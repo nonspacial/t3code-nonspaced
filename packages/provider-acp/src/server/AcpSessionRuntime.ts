@@ -29,7 +29,12 @@ import * as EffectAcpErrors from "effect-acp/errors";
 import type * as EffectAcpSchema from "effect-acp/compat";
 import * as EffectAcpProtocol from "effect-acp/protocol";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
-import { AgentScope, AgentScopeThreadId, RAISE_OOM_SCORE_LINE } from "@t3tools/shared/AgentScope";
+import {
+  AgentScope,
+  AgentScopeThreadId,
+  prependPath,
+  RAISE_OOM_SCORE_LINE,
+} from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { windowsSystem32Path } from "@t3tools/shared/windowsSystem";
 
@@ -1534,20 +1539,20 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           ...wrapCommandForLinuxCgroup(linuxCgroupLease, containedTargetCommand, spawnCommand.args),
           shell: false,
         };
-  // The lease skips `wrap`, which puts T3's agent commands on PATH for every other agent.
-  const agentBin = linuxCgroupLease === undefined ? undefined : yield* agentScope.agentBin;
+  // `wrap` puts T3's agent commands on PATH; a lease or shell launch skips it, so add them here.
+  const agentBin = scopedLaunch === undefined ? yield* agentScope.agentBin : undefined;
+  const agentPath =
+    agentBin === undefined ? {} : { PATH: prependPath(agentBin, commandLookupEnv.PATH) };
   const spawnEnvironment =
     linuxCgroupLease === undefined
-      ? options.spawn.env
+      ? agentBin === undefined
+        ? options.spawn.env
+        : { ...options.spawn.env, ...agentPath }
       : {
           ...options.spawn.env,
           ELECTRON_RUN_AS_NODE: "1",
           T3_ACP_CGROUP_WRAPPER: "1",
-          ...(agentBin === undefined
-            ? {}
-            : {
-                PATH: commandLookupEnv.PATH ? `${agentBin}:${commandLookupEnv.PATH}` : agentBin,
-              }),
+          ...agentPath,
         };
   const child = yield* spawner
     .spawn(

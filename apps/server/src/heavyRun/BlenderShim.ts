@@ -5,17 +5,17 @@ import {
   type SelfInvocation,
   selfInvocationArgs,
 } from "@t3tools/shared/nodeRuntime";
+import { quoteShell } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as BlenderDetection from "../blend/BlenderDetection.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { HEAVY_RUN_SLICE } from "./HeavyRunHost.ts";
-
-const quoteShell = (value: string) => `'${value.replaceAll("'", `'"'"'`)}'`;
 
 /**
  * The `blender` agents' shells find first. A background run (`-b`, before any `--`) waits in
@@ -54,33 +54,49 @@ export const renderBlenderShim = (input: {
   ].join("\n");
 };
 
+/**
+ * Writes the shim into `dir` for `blender`, or removes it when there is no Blender or the
+ * detected one is the shim itself: a server started from an agent's shell can find it on PATH,
+ * by any spelling of the folder.
+ */
+export const updateBlenderShim = Effect.fn("BlenderShim.update")(function* (input: {
+  readonly dir: string;
+  readonly blender: string | null;
+  readonly t3: SelfInvocation;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const shimPath = path.join(input.dir, "blender");
+  const realPath = (file: string) => fs.realPath(file).pipe(Effect.option);
+  const shim = yield* realPath(shimPath);
+  const found = input.blender === null ? Option.none<string>() : yield* realPath(input.blender);
+  const isShim = Option.isSome(shim) && Option.isSome(found) && shim.value === found.value;
+  if (input.blender === null || isShim) {
+    yield* fs.remove(shimPath, { force: true });
+    return;
+  }
+  yield* fs.makeDirectory(input.dir, { recursive: true });
+  // Renamed into place, so a shell never runs a half-written shim.
+  const written = `${shimPath}.${process.pid}`;
+  yield* fs.writeFileString(written, renderBlenderShim({ blender: input.blender, t3: input.t3 }));
+  yield* fs.chmod(written, 0o755);
+  yield* fs.rename(written, shimPath);
+});
+
 /** Keeps the shim in the agents' command folder in step with the Blender the server detects. */
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     if ((yield* HostProcess.Platform) !== "linux") return;
     const dir = yield* (yield* AgentScope).agentBin;
     if (dir === undefined) return;
-    const fs = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const detection = yield* BlenderDetection.BlenderDetection;
     const settings = yield* ServerSettings.ServerSettingsService;
     const t3 = yield* resolveSelfInvocation();
-    const shimPath = path.join(dir, "blender");
+    const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
 
-    const update = Effect.gen(function* () {
-      const blender = yield* detection.find;
-      // A server started from an agent's shell could otherwise detect its own shim.
-      if (blender === null || path.dirname(blender.path) === dir) {
-        yield* fs.remove(shimPath, { force: true });
-        return;
-      }
-      yield* fs.makeDirectory(dir, { recursive: true });
-      // Renamed into place, so a shell never runs a half-written shim.
-      const written = `${shimPath}.${process.pid}`;
-      yield* fs.writeFileString(written, renderBlenderShim({ blender: blender.path, t3 }));
-      yield* fs.chmod(written, 0o755);
-      yield* fs.rename(written, shimPath);
-    }).pipe(
+    const update = detection.find.pipe(
+      Effect.flatMap((blender) => updateBlenderShim({ dir, blender: blender?.path ?? null, t3 })),
+      Effect.provideContext(context),
       Effect.catchCause((cause) =>
         Effect.logWarning("Could not update the blender shim for agents", { cause }),
       ),

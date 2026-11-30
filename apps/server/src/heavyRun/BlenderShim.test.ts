@@ -10,7 +10,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { renderBlenderShim } from "./BlenderShim.ts";
+import { renderBlenderShim, updateBlenderShim } from "./BlenderShim.ts";
 
 const userScopes =
   HostProcess.Platform.defaultValue() === "linux" &&
@@ -23,6 +23,8 @@ const userScopes =
     "true",
   ]).status === 0;
 const REAL_BLENDER = "/usr/bin/blender";
+const GiB = 1024 ** 3;
+const HELD_BYTES = 300 * 1024 ** 2;
 const realBlender = userScopes && NodeFS.existsSync(REAL_BLENDER);
 
 const writeExecutable = (path: string, text: string) =>
@@ -105,6 +107,25 @@ describe("blender shim", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("never writes a shim that runs itself, however its folder is spelled", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-blender-shim-self-" });
+      const real = NodePath.join(root, "agent-bin");
+      const linked = NodePath.join(root, "linked");
+      NodeFS.mkdirSync(real);
+      NodeFS.symlinkSync(real, linked);
+      const t3 = { command: process.execPath, entrypoint: "/app/bin.mjs" };
+      const shim = NodePath.join(real, "blender");
+
+      yield* updateBlenderShim({ dir: linked, blender: "/opt/blender/blender", t3 });
+      expect(NodeFS.readFileSync(shim, "utf8")).toContain("blender='/opt/blender/blender'");
+      // A server started from an agent's shell finds the shim on PATH by its real path.
+      yield* updateBlenderShim({ dir: linked, blender: shim, t3 });
+      expect(NodeFS.existsSync(shim)).toBe(false);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.live.skipIf(!realBlender)(
     "queues a real `blender -b` under the agent's thread in its own scope, records its peak, and passes --version through",
     () =>
@@ -129,7 +150,8 @@ describe("blender shim", () => {
             .split("\n")
             .map((line) => JSON.parse(line));
 
-        // Held past a second, so the queue samples its peak.
+        // Written, so the pages count. The queue reads the scope's peak once a second while the
+        // scope lives, so the job outlives one reading.
         const background = runShim(
           bin,
           [
@@ -140,7 +162,8 @@ describe("blender shim", () => {
               "import time",
               "cgroup = open('/proc/self/cgroup').read().splitlines()",
               "print('scope:', [line for line in cgroup if line.startswith('0::')][0])",
-              "time.sleep(2.5)",
+              `held = b"\\x01" * ${HELD_BYTES}`,
+              "time.sleep(1.5)",
             ].join("\n"),
           ],
           env,
@@ -153,7 +176,9 @@ describe("blender shim", () => {
           job: "blender",
           exitCode: 0,
         });
-        expect(record.peakBytes).toBeGreaterThan(0);
+        // Blender itself, files read and Python come to about 0.2 GB on top.
+        expect(record.peakBytes).toBeGreaterThan(HELD_BYTES);
+        expect(record.peakBytes).toBeLessThan(HELD_BYTES + GiB);
 
         const version = runShim(bin, ["--version"], env);
         expect(version.status).toBe(0);

@@ -696,6 +696,37 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
     }),
   );
 
+  it.effect("puts T3's agent commands on PATH for a CLI script entry, which skips the scope", () =>
+    Effect.gen(function* () {
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-claude-cli-"));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+      );
+      const reported = NodePath.join(dir, "path");
+      NodeChildProcess.execFileSync("mkfifo", [reported]);
+      const cli = NodePath.join(dir, "cli.mjs");
+      NodeFS.writeFileSync(
+        cli,
+        `import * as fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(reported)}, process.env.PATH);\nprocess.stdin.resume();\n`,
+      );
+      const path = Effect.promise(() => NodeFS.promises.readFile(reported, "utf8"));
+      const session = yield* openFakeCli(cli).pipe(
+        Effect.provide(
+          realQueryRunner.pipe(
+            Layer.provide(
+              Layer.succeed(AgentScope, {
+                ...AgentScope.defaultValue(),
+                agentBin: Effect.succeed("/t3/agent-bin"),
+              }),
+            ),
+          ),
+        ),
+      );
+      assert.match(yield* path, /^\/t3\/agent-bin:./);
+      yield* session.close;
+    }),
+  );
+
   // The default AgentScope is what macOS gets: no systemd scope to catch a job outside the CLI's group.
   it.effect("stops a job the CLI started in its own process group when the session closes", () =>
     Effect.gen(function* () {

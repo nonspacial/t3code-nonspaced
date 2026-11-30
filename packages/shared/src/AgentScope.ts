@@ -1,6 +1,8 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
+import { quoteShell } from "./shell.ts";
+
 export interface AgentScopeShape {
   readonly wrap: (input: {
     readonly command: string;
@@ -20,7 +22,8 @@ export interface AgentScopeShape {
   }) => Effect.Effect<AgentScopeCommand>;
   /**
    * The folder of T3's commands for agents' shells, such as its `blender` shim, which `wrap`
-   * puts first on PATH. Undefined without scopes; a launch that skips `wrap` adds it itself.
+   * puts first on PATH. Undefined without scopes. A launch that skips `wrap` (Claude's script
+   * entries, ACP leases and shell spawns, ACP client terminals) adds it with `prependPath`.
    */
   readonly agentBin: Effect.Effect<string | undefined>;
   readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
@@ -90,24 +93,22 @@ export const RAISE_OOM_SCORE_LINE = `{ echo ${AGENT_OOM_SCORE_ADJ} >/proc/self/o
 
 const LAUNCH_SCRIPT = [RAISE_OOM_SCORE_LINE, 'exec "$@"'].join("\n");
 
-// systemd-run needs XDG_RUNTIME_DIR to reach this user's manager.
-const SCOPED_LAUNCH_SCRIPT = [
-  RAISE_OOM_SCORE_LINE,
-  ': "${XDG_RUNTIME_DIR:=$1}"',
-  "export XDG_RUNTIME_DIR",
-  "shift",
-  'exec "$@"',
-].join("\n");
+// systemd-run needs XDG_RUNTIME_DIR to reach this user's manager. With `pathFirst`, the folder
+// after it goes first on PATH.
+const scopedLaunchScript = (pathFirst: boolean) =>
+  [
+    RAISE_OOM_SCORE_LINE,
+    ': "${XDG_RUNTIME_DIR:=$1}"',
+    "export XDG_RUNTIME_DIR",
+    ...(pathFirst ? ['PATH="$2${PATH:+:$PATH}"', "export PATH", "shift 2"] : ["shift"]),
+    'exec "$@"',
+  ].join("\n");
+const SCOPED_LAUNCH_SCRIPT = scopedLaunchScript(false);
+const SCOPED_LAUNCH_ON_PATH_SCRIPT = scopedLaunchScript(true);
 
-const SCOPED_LAUNCH_ON_PATH_SCRIPT = [
-  RAISE_OOM_SCORE_LINE,
-  ': "${XDG_RUNTIME_DIR:=$1}"',
-  "export XDG_RUNTIME_DIR",
-  'PATH="$2${PATH:+:$PATH}"',
-  "export PATH",
-  "shift 2",
-  'exec "$@"',
-].join("\n");
+/** `dir` first on a POSIX PATH, which may be unset. */
+export const prependPath = (dir: string, path: string | undefined) =>
+  path ? `${dir}:${path}` : dir;
 
 export interface AgentSystemdScope {
   readonly systemdRun: string;
@@ -118,8 +119,6 @@ export interface AgentSystemdScope {
   /** A folder put first on the command's PATH. */
   readonly pathFirst?: string | undefined;
 }
-
-const quoteShell = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
 /** An executable file for launchers that take a path, not a command line, such as Playwright. */
 export function agentScopeLauncherScript(launch: AgentScopeCommand): string {

@@ -580,10 +580,13 @@ const layerDevice = DeviceService.layer.pipe(
   Layer.provide(NetService.layer),
 );
 
-// The setup check reuses the 3D preview's Blender detection, so both find the same Blender.
+// One detection for the 3D preview, hosted Blender setup and the agents' `blender` shim, so all
+// find the same Blender.
+const layerBlenderDetection = BlenderDetection.layer.pipe(Layer.provide(ProcessRunner.layer));
+
 const layerHostedBlenderSetup = HostedBlenderSetup.layer.pipe(
   Layer.provide(HiddenDisplayBinary.layer),
-  Layer.provide(BlenderDetection.layer.pipe(Layer.provide(ProcessRunner.layer))),
+  Layer.provide(layerBlenderDetection),
   Layer.provide(ProcessRunner.layer),
 );
 
@@ -631,7 +634,7 @@ const layerWorkspace = Layer.mergeAll(
         layerWorkspaceFileSystem,
         layerKnownWorkspaces,
         ProcessRunner.layer,
-        BlenderDetection.layer.pipe(Layer.provide(ProcessRunner.layer)),
+        layerBlenderDetection,
         BlendFileWatcher.layer,
       ),
     ),
@@ -815,9 +818,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerHostedBlender,
   HostedBlenderAgents.layerFollowSetup.pipe(Layer.provide(layerHostedBlenderSetup)),
   // The `blender` agents' shells find first, which queues their background runs.
-  BlenderShim.layer.pipe(
-    Layer.provide(BlenderDetection.layer.pipe(Layer.provide(ProcessRunner.layer))),
-  ),
+  BlenderShim.layer.pipe(Layer.provide(layerBlenderDetection)),
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
