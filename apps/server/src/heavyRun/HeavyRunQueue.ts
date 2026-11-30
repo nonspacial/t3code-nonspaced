@@ -162,7 +162,11 @@ export function describeRun(
       : leftMs <= 0
         ? ", past its expected end"
         : `, about ${Math.max(1, minutes(leftMs))} min left`;
-  return `${run.holder} (${run.job}) uses ${gigabytes(run.usedBytes ?? 0)} of its ${gigabytes(run.budgetBytes)} GB, running ${elapsed}${left}`;
+  const use =
+    run.usedBytes === undefined
+      ? `has a ${gigabytes(run.budgetBytes)} GB budget (use not measured yet)`
+      : `uses ${gigabytes(run.usedBytes)} of its ${gigabytes(run.budgetBytes)} GB`;
+  return `${run.holder} (${run.job}) ${use}, running ${elapsed}${left}`;
 }
 
 /** Who holds the memory, how much, and roughly until when. */
