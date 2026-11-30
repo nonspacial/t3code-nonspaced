@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, NonNegativeInt } from "./baseSchemas.ts";
+import { IsoDateTime, NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 
 export const HeavyRunState = Schema.Literals(["waiting", "running"]);
 export type HeavyRunState = typeof HeavyRunState.Type;
@@ -34,3 +34,51 @@ export const HeavyRunQueueStatus = Schema.Struct({
   waiting: Schema.Array(HeavyRun),
 });
 export type HeavyRunQueueStatus = typeof HeavyRunQueueStatus.Type;
+
+export const HeavyRunToolInput = Schema.Struct({
+  command: TrimmedNonEmptyString.annotate({
+    description: "A shell command line, as you would type it.",
+  }),
+  cwd: Schema.optionalKey(
+    TrimmedNonEmptyString.annotate({
+      description: "Working directory inside the thread's workspace. Default: its root.",
+    }),
+  ),
+  mem: Schema.optionalKey(
+    TrimmedNonEmptyString.annotate({
+      description:
+        "Memory it needs, such as `13G`. Default: its last measured peak, else half of RAM.",
+    }),
+  ),
+  label: Schema.optionalKey(
+    TrimmedNonEmptyString.annotate({ description: "What other agents see it as." }),
+  ),
+});
+export type HeavyRunToolInput = typeof HeavyRunToolInput.Type;
+
+export const HeavyRunToolResult = Schema.Struct({
+  /** The run's id in the machine's queue. */
+  id: Schema.String,
+  /** `waiting` and `running` return before the run ends; its result reaches the thread later. */
+  status: Schema.Literals(["waiting", "running", "finished", "cancelled"]),
+  /** Why it waits, and who holds the memory. */
+  waiting: Schema.optionalKey(Schema.String),
+  exitCode: Schema.optionalKey(Schema.Int),
+  waited: Schema.optionalKey(Schema.String),
+  ran: Schema.optionalKey(Schema.String),
+  /** Measured peak memory against the run's budget. */
+  peak: Schema.optionalKey(Schema.String),
+  /** The end of stdout and stderr together. */
+  output: Schema.optionalKey(Schema.String),
+  next: Schema.optionalKey(Schema.String),
+});
+export type HeavyRunToolResult = typeof HeavyRunToolResult.Type;
+
+export class HeavyRunToolError extends Schema.TaggedError<HeavyRunToolError>()(
+  "HeavyRunToolError",
+  { reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}

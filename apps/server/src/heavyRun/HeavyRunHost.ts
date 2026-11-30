@@ -7,11 +7,13 @@ import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -67,13 +69,17 @@ export class HeavyRunHost extends Context.Service<
     readonly stopScope: (unit: string) => Effect.Effect<boolean>;
     /** A loaded scope's cgroup, found by its unit name. */
     readonly findScope: (unit: string) => Effect.Effect<string | undefined>;
-    /** Starts the command in its own scope named `unit` when scopes are on, with this process's stdio. */
+    /**
+     * Starts the command in its own scope named `unit` when scopes are on, with this process's
+     * stdio, or with its stdout and stderr handed to `onOutput` and no stdin.
+     */
     readonly launch: (input: {
       readonly unit: string;
       readonly command: string;
       readonly args: ReadonlyArray<string>;
       readonly cwd?: string | undefined;
       readonly env?: Record<string, string> | undefined;
+      readonly onOutput?: ((chunk: Uint8Array) => Effect.Effect<void>) | undefined;
     }) => Effect.Effect<LaunchedRun, HeavyRunLaunchError, Scope.Scope>;
   }
 >()("t3/heavyRun/HeavyRunHost") {}
@@ -82,6 +88,7 @@ export class HeavyRunHost extends Context.Service<
 // restart leaves runs alone.
 export const HEAVY_RUN_SLICE = "app-t3code-heavy.slice";
 const SCOPE_OPTIONS = ["--collect", "--property=TimeoutStopSec=10s"];
+const OUTPUT_GRACE = "2 seconds";
 
 /**
  * Field 22 of /proc/<pid>/stat, counted after the command name, which may hold spaces.
@@ -279,15 +286,16 @@ const make = Effect.gen(function* () {
                 options: systemd.options,
               },
             });
+      const { onOutput } = input;
       const handle = yield* spawner
         .spawn(
           ChildProcess.make(launchCommand.command, launchCommand.args, {
             cwd,
             env: input.env,
             extendEnv: true,
-            stdin: "inherit",
-            stdout: "inherit",
-            stderr: "inherit",
+            stdin: onOutput === undefined ? "inherit" : "ignore",
+            stdout: onOutput === undefined ? "inherit" : "pipe",
+            stderr: onOutput === undefined ? "inherit" : "pipe",
             // The run stays in the caller's process group, so Ctrl-C reaches it as if run directly.
             detached: false,
           }),
@@ -295,6 +303,11 @@ const make = Effect.gen(function* () {
         .pipe(
           Effect.mapError((cause) => new HeavyRunLaunchError({ command: input.command, cause })),
         );
+      // Read for as long as anything in the run holds the pipes open; an unread pipe would stall it.
+      const drained =
+        onOutput === undefined
+          ? undefined
+          : yield* handle.all.pipe(Stream.runForEach(onOutput), Effect.ignore, Effect.forkScoped);
       const pid = Number(handle.pid);
       const ref: ProcessRef = { pid, startTime: (yield* readStartTime(pid)) ?? "" };
       const controlGroup =
@@ -321,6 +334,12 @@ const make = Effect.gen(function* () {
             ? Effect.fail(new HeavyRunLaunchError({ command: input.command, cause }))
             : Effect.succeed(code);
         }),
+        // The last output lands just after the exit; a child that keeps the pipes open can't hold it up.
+        Effect.tap(() =>
+          drained === undefined
+            ? Effect.void
+            : Fiber.await(drained).pipe(Effect.timeoutOption(OUTPUT_GRACE)),
+        ),
       );
       const stop =
         systemd === undefined

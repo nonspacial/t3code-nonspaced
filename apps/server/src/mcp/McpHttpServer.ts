@@ -37,6 +37,7 @@ import * as SessionStore from "../auth/SessionStore.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as DeviceService from "../device/DeviceService.ts";
+import * as AgentHeavyRuns from "../heavyRun/AgentHeavyRuns.ts";
 import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
@@ -115,6 +116,8 @@ import {
   BLENDER_HOSTED_MCP_SERVER,
   BLENDER_MASTER_MCP_SERVER,
 } from "../provider/hostedBlenderMcp.ts";
+import * as HeavyRunHandlers from "./toolkits/heavyRun/handlers.ts";
+import { HeavyRunToolkit } from "./toolkits/heavyRun/tools.ts";
 import * as HostedBlenderHandlers from "./toolkits/hostedBlender/handlers.ts";
 import { HostedBlenderToolkit } from "./toolkits/hostedBlender/tools.ts";
 import {
@@ -1586,6 +1589,11 @@ export const layerHostedBlenderToolkit = toolkitRegistration(
   HostedBlenderHandlers.layer,
 );
 
+export const layerHeavyRunToolkit = toolkitRegistration(
+  HeavyRunToolkit,
+  HeavyRunHandlers.layer,
+).pipe(Layer.provide(AgentHeavyRuns.layer));
+
 /**
  * `McpServer` for in-process calls, which provide `McpInvocationContext`
  * around `callTool` as the auth middleware does for each /mcp request.
@@ -1632,6 +1640,7 @@ export const layerTools = Layer.mergeAll(
   layerIssuesToolkit,
   layerDeviceToolkit,
   layerHostedBlenderToolkit,
+  layerHeavyRunToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
 );

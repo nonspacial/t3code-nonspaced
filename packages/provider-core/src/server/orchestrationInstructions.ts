@@ -66,6 +66,7 @@ const T3_CODE_HOSTED_BLENDER_TOOLS = [
   "blender_master_open",
   "blender_status",
   "blender_quit",
+  "heavy_run",
 ];
 
 const hostedBlenderToolInstructions = (loadTools: string) => `## T3 Code hosted Blender
@@ -74,6 +75,8 @@ To change a \`.blend\` file, work in a hosted working copy unless the user says 
 1. Call \`blender_start\` with the path of the file the user wants changed, the master. T3 copies it to \`<name>.wip-<id>.blend\` beside it and opens the copy in this thread's hosted Blender. Call it again after a crash.
 2. Edit the copy with the \`blender-hosted\` MCP tools. \`blender_status\` shows what is running; \`blender_quit\` quits it, with \`save: true\` to save first.
 3. When you finish, or the user asks to watch, post the working copy as a file link; it opens the Blender pane. To point at something, add \`#view=x,y,z,tx,ty,tz\` (camera position, then target, in scene coordinates), as in \`[hero](/abs/models/hero.wip-1a2b3c4d.blend#view=4,-6,3,0,0,1)\`.
+
+Run headless Blender, renders, check suites and other memory-heavy commands with \`heavy_run\`, after \`blender_status\` shows who holds the machine's memory.
 
 To copy proven changes back, call \`blender_master_open\` with the master's path and use the MCP server it names (\`blender\` or \`blender-master\`); if it says \`desktopUnchecked\`, warn the user their desktop Blender may have the master open too. Then, in this order:
 1. Check \`bpy.data.filepath\` is the master; stop if not. Repeat in every later request.

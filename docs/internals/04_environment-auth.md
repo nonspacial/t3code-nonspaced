@@ -72,6 +72,9 @@ model.
   read. A command that waited for another one's turn is checked again, who asked, file and
   approval, before it starts; one refused then ran nothing, so the project's `remove` does not run
   for it either.
+- **`heavy_run` follows the same rule.** It runs an agent's command as the server's OS user with
+  no approval prompt, so `projectCommandsForAgent` must say `permitted`: below Full access, in
+  Plan mode, or for work from a fenced link, it refuses and the agent uses its own shell.
 - **A repository's push hooks run for an agent below Full access only as a person approved
   them.** `pull_request_create` pushes as the server's OS user, and Git would run the checkout's
   `pre-push` and `reference-transaction` hooks, which the agent may have written. By the rule

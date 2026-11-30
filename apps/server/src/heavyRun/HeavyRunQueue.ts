@@ -53,6 +53,10 @@ export interface HeavyRunRequest {
   readonly env?: Record<string, string> | undefined;
   /** Overrides the learned or unmeasured budget. */
   readonly budgetBytes?: number | undefined;
+  /** Shown as the run's job instead of its script or executable; budgets are still learned by script. */
+  readonly label?: string | undefined;
+  /** Takes the run's stdout and stderr, which otherwise share this process's. */
+  readonly onOutput?: ((chunk: Uint8Array) => Effect.Effect<void>) | undefined;
 }
 
 export type HeavyRunProgress =
@@ -157,6 +161,22 @@ export function scriptOf(command: string, args: ReadonlyArray<string>): string |
   return first === undefined || first.startsWith("-") ? undefined : first;
 }
 
+const MEMORY_UNITS: Record<string, number> = {
+  "": 1024 ** 3,
+  K: 1024,
+  M: 1024 ** 2,
+  G: 1024 ** 3,
+  T: 1024 ** 4,
+};
+
+/** `13G`, `13GB`, `500M`, `1.5T`; a bare number is GB. */
+export function parseMemorySize(text: string): number | undefined {
+  const match = /^(\d+(?:\.\d+)?)\s*([KMGT]?)(?:i?B)?$/i.exec(text.trim());
+  if (match === null) return undefined;
+  const bytes = Math.round(Number(match[1]) * MEMORY_UNITS[match[2]!.toUpperCase()]!);
+  return bytes > 0 ? bytes : undefined;
+}
+
 /**
  * A program run by its path, such as `./chain.sh`, that may be a script: the queue learns it by
  * file name once its first line is a `#!`. A program found on PATH, Blender or an interpreter
@@ -169,7 +189,7 @@ export function executableScriptOf(command: string): string | undefined {
 }
 
 const jobNameOf = (input: HeavyRunRequest) =>
-  baseName(scriptOf(input.command, input.args) ?? input.command);
+  input.label ?? baseName(scriptOf(input.command, input.args) ?? input.command);
 
 /** `12.3`: gigabytes to a tenth, without the unit. */
 export const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
