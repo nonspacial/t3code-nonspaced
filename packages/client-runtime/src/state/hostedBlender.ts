@@ -1,4 +1,9 @@
-import { HostedBlenderError, type HostedBlenderKeptFile, WS_METHODS } from "@t3tools/contracts";
+import {
+  HostedBlenderError,
+  type HostedBlenderKeptFile,
+  type HostedBlenderThreadState,
+  WS_METHODS,
+} from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import type { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
@@ -28,6 +33,14 @@ export const chatHostedBlenderThread = <T>(
     | undefined,
   thread: T | null,
 ): T | null => (serverConfig?.settings.hostedBlenderEnabled === true ? thread : null);
+
+/** The thread's hosted Blender, when there is one to watch; watching needs only read access. */
+export function watchableHostedBlender(
+  state: HostedBlenderThreadState | null,
+): { readonly fileName: string } | null {
+  if (state?.status !== "running" && state?.status !== "starting") return null;
+  return { fileName: state.relativePath.slice(state.relativePath.lastIndexOf("/") + 1) };
+}
 
 const isHostedBlenderError = Schema.is(HostedBlenderError);
 

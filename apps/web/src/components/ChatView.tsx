@@ -10,7 +10,11 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
-import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
+import {
+  ScrollToEndControl,
+  TimelineEndControls,
+  WorkspaceFileDropOverlay,
+} from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -216,7 +220,11 @@ import {
 } from "../previewMiniPlayerStore";
 import { decideFloatingBlender } from "./blender/floatingBlender";
 import { agentWorkingInBlender, workingInBlenderBannerItem } from "./blender/workingInBlender";
-import { chatHostedBlenderThread } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  chatHostedBlenderThread,
+  watchableHostedBlender,
+} from "@t3tools/client-runtime/state/hosted-blender";
+import { HostedBlenderPill } from "./blender/HostedBlenderPill";
 import { useHostedBlenderState } from "../state/hostedBlender";
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
@@ -2191,18 +2199,28 @@ export default function ChatView(props: ChatViewProps) {
       )
     : linkedThreadPullRequestKey;
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
-  // The thread's hosted Blender is only watched while a turn runs or its pane floats.
-  const floatingBlenderThreadRef = chatHostedBlenderThread(
+  const hostedBlenderThreadRef = chatHostedBlenderThread(
     serverConfig,
-    isServerThread && !embedded && !shouldUsePlanSidebarSheet ? activeThreadRef : null,
+    isServerThread ? activeThreadRef : null,
   );
+  const chatBlenderThreadRef = embedded ? null : hostedBlenderThreadRef;
+  const floatingBlenderThreadRef = shouldUsePlanSidebarSheet ? null : chatBlenderThreadRef;
   const floatingSource = activePreviewMiniPlayer?.source ?? null;
+  // The thread's hosted Blender is only watched while a turn runs or its pane floats.
   const floatingBlenderState = useHostedBlenderState(
-    floatingBlenderThreadRef && (activeRunningTurnId !== null || floatingSource?.kind === "blender")
-      ? floatingBlenderThreadRef
+    chatBlenderThreadRef && (activeRunningTurnId !== null || floatingSource?.kind === "blender")
+      ? chatBlenderThreadRef
       : null,
   );
   const blenderPanelShown = renderedRightPanelSurface?.kind === "blender";
+  // As on mobile, only while a turn runs; hidden once the pane shows, docked or floating.
+  const blenderPill =
+    chatBlenderThreadRef &&
+    activeRunningTurnId !== null &&
+    !blenderPanelShown &&
+    shownPreviewMiniPlayer?.source.kind !== "blender"
+      ? watchableHostedBlender(floatingBlenderState)
+      : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Floats the Blender pane over chat while the shown thread's agent works, and closes it when its Blender stops.
   useEffect(() => {
     if (!floatingBlenderThreadRef) return;
@@ -2572,6 +2590,8 @@ export default function ChatView(props: ChatViewProps) {
     publishComposerOverlayHeightStable,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The scroll-to-bottom button changes the overlay's height without resizing the observed node first.
     showScrollToBottom,
+    // The Blender pill widens the controls row the clearance is measured against.
+    blenderPill !== null,
   ]);
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(activeThreadRef);
   const activeThreadReferenceCopyTarget =
@@ -3856,13 +3876,22 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </WorkspaceMutationIdContext>
 
-              {showScrollToBottom && !isThreadFindActive && (
-                <ScrollToEndButton
-                  bottom={scrollToEndClearance + 4}
-                  summary={scrollToEndSummary}
-                  onScrollToEnd={() => scrollToEnd(true)}
-                />
-              )}
+              {(showScrollToBottom && !isThreadFindActive) || blenderPill ? (
+                <TimelineEndControls bottom={scrollToEndClearance + 4}>
+                  {blenderPill && chatBlenderThreadRef ? (
+                    <HostedBlenderPill
+                      threadRef={chatBlenderThreadRef}
+                      fileName={blenderPill.fileName}
+                    />
+                  ) : null}
+                  {showScrollToBottom && !isThreadFindActive ? (
+                    <ScrollToEndControl
+                      summary={scrollToEndSummary}
+                      onScrollToEnd={() => scrollToEnd(true)}
+                    />
+                  ) : null}
+                </TimelineEndControls>
+              ) : null}
             </div>
 
             <div
@@ -4385,10 +4414,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
-          blenderThreadRef={chatHostedBlenderThread(
-            serverConfig,
-            isServerThread ? activeThreadRef : null,
-          )}
+          blenderThreadRef={hostedBlenderThreadRef}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}

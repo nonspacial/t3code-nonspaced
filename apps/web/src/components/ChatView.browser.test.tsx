@@ -37,7 +37,7 @@ import stylesheet from "~/index.css?inline";
 import { environmentContextRecord } from "~/lib/composerContextRecords";
 import { startWorkspaceFocus } from "~/lib/workspaceFocus";
 import { usePromptStashStore } from "~/promptStashStore";
-import { useRightPanelStore } from "~/rightPanelStore";
+import { selectActiveRightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
@@ -1476,4 +1476,59 @@ it("picking /clear while editing a queued message does not arm a fresh session",
   await expect
     .element(page.getByText("Your next message starts a fresh session"))
     .not.toBeInTheDocument();
+});
+
+it("offers the hosted Blender its agent works in above the composer, and opens its pane", async () => {
+  const thread = threadWithHistory("blender-pill", 1);
+  using _environment = installFakeEnvironment([thread], {
+    settings: { hostedBlenderEnabled: true },
+  });
+  let watches = 0;
+  using _blender = answerRpc(WS_METHODS.hostedBlenderSubscribeThread, () => {
+    watches += 1;
+    return Stream.concat(
+      Stream.make({
+        status: "running",
+        relativePath: "models/Captain-MASTER.wip-c875f8c3.blend",
+        dirty: false,
+      }),
+      Stream.never,
+    );
+  });
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    // A floating Blender pane is already shown, which hides the pill.
+    browserAutoShowFloatingPreview: false,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const pill = page.getByRole("button", {
+    name: "Watch Captain-MASTER.wip-c875f8c3.blend in Blender",
+  });
+
+  // A thread read between turns watches no Blender, so it offers none.
+  expect(watches).toBe(0);
+  expect(pill.query()).toBeNull();
+
+  const running = { ...thread.runs[0]!, status: "running" as const, completedAt: null };
+  await act(() => emitThreadEvent(thread.id, { type: "run.updated", payload: running }));
+  await expect.element(pill).toBeVisible();
+  await expect.element(pill).toHaveTextContent("Captain-MASTER.wip-c875f8c3.blend");
+
+  await pill.click();
+  expect(
+    selectActiveRightPanelSurface(
+      useRightPanelStore.getState().byThreadKey,
+      scopeThreadRef(ENVIRONMENT_ID, thread.id),
+    )?.kind,
+  ).toBe("blender");
+  await expect.element(pill).not.toBeInTheDocument();
 });
