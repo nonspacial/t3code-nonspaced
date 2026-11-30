@@ -116,31 +116,12 @@ const defaultFloorBytes = (totalBytes: number) => Math.max(Math.round(totalBytes
 const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 
 const INTERPRETER = /^(python[\d.]*|node|nodejs|bash|sh|zsh|dash|ruby|perl|wine|wine64)$/i;
-// Code given inline leaves no file whose runs are alike.
-const INLINE_CODE = new Set(["-c", "-e", "-m", "-p", "--eval", "--print"]);
-// Flags known to take no value. Any other option before the script might take the next
-// argument (`node --require preload.cjs heavy.js`), so the script isn't known for sure.
-const VALUELESS_FLAGS = new Set([
-  "--",
-  "-u",
-  "-B",
-  "-b",
-  "-O",
-  "-OO",
-  "-s",
-  "-S",
-  "-E",
-  "-I",
-  "-q",
-  "-x",
-  "-v",
-  "-l",
-]);
 
 /**
- * The script file a run executes: Blender's `--python` file, or an interpreter's first file
- * argument. Only these runs are alike enough to learn a budget from; `blender -b file.blend`,
- * inline code and bare executables stay unmeasured.
+ * The script file a run executes: Blender's `--python` file, or a file straight after the
+ * interpreter. Only these runs are alike enough to learn a budget from. Any option before
+ * the file might take it as its value (`bash -O extglob x.sh`), so such runs, inline code,
+ * `blender -b file.blend` and bare executables stay unmeasured.
  */
 function scriptOf(command: string, args: ReadonlyArray<string>): string | undefined {
   const executable = baseName(command);
@@ -149,12 +130,8 @@ function scriptOf(command: string, args: ReadonlyArray<string>): string | undefi
     return flag === -1 ? undefined : args[flag + 1];
   }
   if (!INTERPRETER.test(executable)) return undefined;
-  for (const arg of args) {
-    if (INLINE_CODE.has(arg)) return undefined;
-    if (!arg.startsWith("-")) return arg;
-    if (!arg.includes("=") && !VALUELESS_FLAGS.has(arg)) return undefined;
-  }
-  return undefined;
+  const first = args[0];
+  return first === undefined || first.startsWith("-") ? undefined : first;
 }
 
 const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
@@ -243,10 +220,14 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   // A run that appears after this read counts as alive with all of its budget still to grow.
   const observe = Effect.fn("HeavyRunQueue.observe")(function* () {
     const rows = yield* use((state) => state.runs());
-    const readRuns = Effect.forEach(rows, (row) =>
-      row.controlGroup === null
-        ? Effect.succeed<HeavyRunHost.RunMemory>({})
-        : host.readMemory(row.controlGroup),
+    // An owner that died before saving its run's cgroup leaves the scope findable by name.
+    const groups = yield* Effect.forEach(rows, (row) =>
+      row.controlGroup !== null || row.state !== "running"
+        ? Effect.succeed(row.controlGroup ?? undefined)
+        : host.findScope(unitOf(row.id)),
+    );
+    const readRuns = Effect.forEach(groups, (group) =>
+      group === undefined ? Effect.succeed<HeavyRunHost.RunMemory>({}) : host.readMemory(group),
     );
     // MemAvailable and a run's use can't be read at one instant. Reading the use on both
     // sides and crediting the smaller means memory a run frees or takes between the reads
@@ -341,7 +322,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
 
   const record = (entry: {
     readonly id: string;
-    readonly input: HeavyRunRequest;
+    readonly holder: string;
+    /** Unknown for a run cancelled after its owner died: the queue doesn't store it. */
+    readonly command: ReadonlyArray<string> | null;
     readonly job: string;
     readonly askedAt: number;
     readonly waitedMs: number;
@@ -356,11 +339,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         logFile,
         `${JSON.stringify({
           id: entry.id,
-          holder: entry.input.holder,
+          holder: entry.holder,
           job: entry.job,
-          command: [entry.input.command, ...entry.input.args]
-            .join(" ")
-            .slice(0, LOGGED_COMMAND_LENGTH),
+          command: entry.command?.join(" ").slice(0, LOGGED_COMMAND_LENGTH) ?? null,
           askedAt: iso(entry.askedAt),
           waitedMs: entry.waitedMs,
           ranMs: entry.ranMs,
@@ -388,7 +369,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const ranMs = (yield* Clock.currentTimeMillis) - startedAt;
     yield* record({
       id,
-      input,
+      holder: input.holder,
+      command: [input.command, ...input.args],
       job: jobOf(input).job,
       askedAt: startedAt,
       waitedMs: 0,
@@ -457,7 +439,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           yield* use((state) => state.transaction(() => state.delete(id)));
           yield* record({
             id,
-            input,
+            holder: input.holder,
+            command: [input.command, ...input.args],
             job,
             askedAt,
             waitedMs: (phase === "waiting" ? now : startedAt) - askedAt,
@@ -482,7 +465,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         yield* use((state) => state.transaction(() => state.delete(id)));
         yield* record({
           id,
-          input,
+          holder: input.holder,
+          command: [input.command, ...input.args],
           job,
           askedAt,
           waitedMs: now - askedAt,
@@ -590,7 +574,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     );
     yield* record({
       id,
-      input,
+      holder: input.holder,
+      command: [input.command, ...input.args],
       job,
       askedAt,
       waitedMs: startedAt - askedAt,
@@ -668,6 +653,20 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         return yield* new HeavyRunStopError({ id });
       }
       yield* use((state) => state.transaction(() => state.delete(id)));
+      const now = yield* Clock.currentTimeMillis;
+      yield* record({
+        id,
+        holder: row.holder,
+        command: null,
+        job: row.job,
+        askedAt: row.askedAt,
+        waitedMs: (row.startedAt ?? now) - row.askedAt,
+        ranMs: row.startedAt === null ? null : now - row.startedAt,
+        budgetBytes: row.budget,
+        peakBytes: null,
+        exitCode: null,
+        outcome: "cancelled",
+      });
       return true;
     },
   );

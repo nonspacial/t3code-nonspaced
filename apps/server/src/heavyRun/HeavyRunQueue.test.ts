@@ -29,6 +29,8 @@ class FakeMachine {
   available = 100 * GiB;
   scopes = true;
   stopWorks = true;
+  /** Runs whose owner never learns their cgroup: only systemd knows it, by unit name. */
+  hideGroups = false;
   /** Runs when the queue reads MemAvailable, to move memory between its reads. */
   onAvailableRead: () => void = () => {};
   readonly dead = new Set<number>();
@@ -48,6 +50,13 @@ class FakeMachine {
       isAlive: (process) => Effect.sync(() => !this.dead.has(process.pid)),
       readMemory: (controlGroup) =>
         Effect.sync(() => this.runs.get(controlGroup.split(":")[1]!)?.memory ?? {}),
+      findScope: (unit) =>
+        Effect.sync(() => {
+          for (const [command, run] of machine.runs) {
+            if (run.unit === unit) return `${unit}:${command}`;
+          }
+          return undefined;
+        }),
       stopScope: (unit) =>
         Effect.gen(function* () {
           if (!machine.stopWorks) return false;
@@ -70,7 +79,9 @@ class FakeMachine {
           machine.runs.set(input.command, run);
           return {
             process: { pid: run.pid, startTime: "boot" },
-            controlGroup: Effect.succeed(`${input.unit}:${input.command}`),
+            controlGroup: Effect.succeed(
+              machine.hideGroups ? undefined : `${input.unit}:${input.command}`,
+            ),
             exitCode: Deferred.await(run.exit),
             stop: Effect.suspend(() => {
               run.stopped = true;
@@ -228,14 +239,17 @@ describe("HeavyRunQueue", () => {
             blender("T", []),
             { holder: "T", command: "node", args: ["-e", "1"] },
             { holder: "T", command: "bash", args: [] },
-            // `--require` takes the next argument, so the script operand isn't certain.
+            // An option before the file might take it as its value.
             { holder: "T", command: "node", args: ["--require", "./preload.cjs", "heavy.js"] },
+            { holder: "T", command: "bash", args: ["-O", "extglob", "script.sh"] },
+            { holder: "T", command: "node", args: ["--eval=1", "arg.js"] },
+            { holder: "T", command: "python3", args: ["-u", "/work/bake.py"] },
           ]) {
             yield* run(request, Math.round(0.2 * GiB));
             expect(yield* run(request, Math.round(0.2 * GiB))).toBe(64 * GiB);
           }
 
-          yield* run({ holder: "T", command: "python3", args: ["-u", "/work/bake.py"] }, 10 * GiB);
+          yield* run({ holder: "T", command: "python3", args: ["/work/bake.py"] }, 10 * GiB);
           expect(
             yield* run({ holder: "T", command: "python3", args: ["/work/bake.py", "--fast"] }, 0),
           ).toBe(Math.round(11 * GiB));
@@ -445,9 +459,46 @@ describe("HeavyRunQueue", () => {
         expect(yield* home.cancel(started.id)).toBe(true);
         expect(machine.run("job-a").stopped).toBe(true);
 
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const records = (yield* fs.readFileString(path.join(stateDir, "runs.jsonl")))
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line));
+        expect(records).toContainEqual(
+          expect.objectContaining({
+            id: started.id,
+            holder: "A",
+            job: "job-a",
+            outcome: "cancelled",
+            budgetBytes: 10 * GiB,
+          }),
+        );
+
         machine.stopWorks = false;
         const failure = yield* home.cancel(second.id).pipe(Effect.flip);
         expect(failure._tag).toBe("HeavyRunStopError");
+      }),
+    ),
+  );
+
+  it.effect("keeps a run whose owner died before saving its cgroup while its scope is in use", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        machine.hideGroups = true;
+        const home = yield* makeQueue(machine, stateDir, 1001);
+        const other = yield* makeQueue(machine, stateDir, 2002);
+        const a = yield* start(other, job("A", "job-a", 90 * GiB));
+        yield* a.next;
+        // The command returned, its owner died, and its children still run in the scope.
+        machine.run("job-a").memory = { populated: true };
+        machine.dead.add(2002);
+        machine.dead.add(machine.run("job-a").pid);
+
+        expect((yield* home.status).running.map((run) => run.holder)).toEqual(["A"]);
+        machine.run("job-a").memory = { populated: false };
+        expect((yield* home.status).running).toEqual([]);
       }),
     ),
   );

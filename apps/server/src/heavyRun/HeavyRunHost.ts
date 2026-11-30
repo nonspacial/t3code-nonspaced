@@ -5,6 +5,7 @@ import { agentScopeCommand } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
+import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -64,6 +65,8 @@ export class HeavyRunHost extends Context.Service<
     readonly readMemory: (controlGroup: string) => Effect.Effect<RunMemory>;
     /** Stops a run's scope from any process, such as one whose owner died. False when it failed. */
     readonly stopScope: (unit: string) => Effect.Effect<boolean>;
+    /** A loaded scope's cgroup, found by its unit name. */
+    readonly findScope: (unit: string) => Effect.Effect<string | undefined>;
     /** Starts the command in its own scope named `unit` when scopes are on, with this process's stdio. */
     readonly launch: (input: {
       readonly unit: string;
@@ -80,8 +83,14 @@ export class HeavyRunHost extends Context.Service<
 const HEAVY_RUN_SLICE = "app-t3code-heavy.slice";
 const SCOPE_OPTIONS = ["--collect", "--property=TimeoutStopSec=10s"];
 
-/** Field 22 of /proc/<pid>/stat, counted after the command name, which may hold spaces. */
-const parseStartTime = (stat: string) => stat.slice(stat.lastIndexOf(")") + 2).split(" ")[19];
+/**
+ * Field 22 of /proc/<pid>/stat, counted after the command name, which may hold spaces.
+ * Undefined for a zombie: it has exited, though nobody has reaped it yet.
+ */
+const parseStartTime = (stat: string) => {
+  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  return fields[0] === "Z" || fields[0] === "X" ? undefined : fields[19];
+};
 
 const parseMemAvailable = (meminfo: string) => {
   const kib = /^MemAvailable:\s+(\d+) kB$/m.exec(meminfo)?.[1];
@@ -128,7 +137,11 @@ const make = Effect.gen(function* () {
   const uid = linux ? globalThis.process.getuid?.() : undefined;
   const runtimeDir =
     hostEnvironment.XDG_RUNTIME_DIR || (uid === undefined ? undefined : `/run/user/${uid}`);
-  const exitCodeOf = (command: string, args: ReadonlyArray<string>) =>
+  const exitCodeOf = (
+    command: string,
+    args: ReadonlyArray<string>,
+    deadline: Duration.Input = "10 seconds",
+  ) =>
     spawner
       .exitCode(
         ChildProcess.make(command, args, {
@@ -140,7 +153,7 @@ const make = Effect.gen(function* () {
         }),
       )
       .pipe(
-        Effect.timeoutOption("10 seconds"),
+        Effect.timeoutOption(deadline),
         Effect.map((code) => (code._tag === "Some" ? Number(code.value) : undefined)),
         Effect.orElseSucceed(() => undefined),
       );
@@ -225,10 +238,15 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => undefined),
       );
 
+  const findScope: HeavyRunHost["Service"]["findScope"] = (unit) =>
+    systemd === undefined ? Effect.undefined : scopeControlGroup(systemd.systemctl, unit);
+
   const stopScope: HeavyRunHost["Service"]["stopScope"] = Effect.fn("HeavyRunHost.stopScope")(
     function* (unit) {
       if (systemd === undefined) return false;
-      return (yield* exitCodeOf(systemd.systemctl, ["--user", "stop", unit])) === 0;
+      // Well past TimeoutStopSec, so a run that ignores SIGTERM is still stopped by its SIGKILL.
+      const stopped = yield* exitCodeOf(systemd.systemctl, ["--user", "stop", unit], "30 seconds");
+      return stopped === 0;
     },
   );
 
@@ -287,8 +305,13 @@ const make = Effect.gen(function* () {
                 const group = /^0::(.+)$/m.exec(text)?.[1];
                 return group?.endsWith(`/${input.unit}`) ? group : undefined;
               }),
-              // The command may already have exited, leaving its children in the scope.
-              Effect.catch(() => scopeControlGroup(systemd.systemctl, input.unit)),
+              Effect.orElseSucceed(() => undefined),
+              // The command may already have exited, or been reused, leaving its children in
+              // the scope: ask systemd for the scope by name.
+              Effect.filterOrElse(
+                (group): group is string => group !== undefined,
+                () => findScope(input.unit),
+              ),
             );
       const exitCode = handle.exitCode.pipe(
         Effect.map(Number),
@@ -335,6 +358,7 @@ const make = Effect.gen(function* () {
       };
     }),
     stopScope,
+    findScope,
     launch,
   });
 });

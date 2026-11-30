@@ -29,14 +29,20 @@ const cli = Effect.fn("heavyRun.test.cli")(function* (
   stateDir: string,
   args: ReadonlyArray<string>,
   env: Record<string, string | undefined> = {},
+  /** A launcher the CLI runs under, such as a shell that never reaps it. */
+  wrapper: ReadonlyArray<string> = [],
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const [command, ...wrapperArgs] = [
+    ...wrapper,
+    process.execPath,
+    NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url)),
+  ];
   const child = yield* spawner.spawn(
-    ChildProcess.make(
-      process.execPath,
-      [NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url)), "heavy-run", ...args],
-      { env: { T3CODE_HEAVY_RUN_DIR: stateDir, T3CODE_THREAD_ID: "", ...env }, extendEnv: true },
-    ),
+    ChildProcess.make(command!, [...wrapperArgs, "heavy-run", ...args], {
+      env: { T3CODE_HEAVY_RUN_DIR: stateDir, T3CODE_THREAD_ID: "", ...env },
+      extendEnv: true,
+    }),
   );
   const output = { stdout: "", stderr: "" };
   const seen = (stream: "stdout" | "stderr", text: string) =>
@@ -187,27 +193,38 @@ it.live.skipIf(!userScopes)("stops a run whose owner died when it is cancelled",
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-heavy-run-cli-" });
-    const owner = yield* cli(stateDir, [
-      "--who",
-      "orphan",
-      "--mem",
-      "1G",
-      // Ends once the test's folder is gone, so a failed test leaves nothing running.
-      ...job(
-        `console.log("holding");
-         setInterval(() => require("node:fs").existsSync(process.argv[1]) || process.exit(0), 100);`,
-        stateDir,
-      ),
-    ]);
+    // The shell becomes `sleep`, which never reaps the CLI: once killed, the owner stays a zombie.
+    const owner = yield* cli(
+      stateDir,
+      [
+        "--who",
+        "orphan",
+        "--mem",
+        "1G",
+        // Ignores SIGTERM, so systemd needs its stop grace and SIGKILL. Ends once the test's
+        // folder is gone, so a failed test leaves nothing running.
+        ...job(
+          `process.on("SIGTERM", () => {});
+           console.log("holding");
+           setInterval(() => require("node:fs").existsSync(process.argv[1]) || process.exit(0), 100);`,
+          stateDir,
+        ),
+      ],
+      {},
+      ["sh", "-c", '"$@" & echo "owner $!" >&2; exec sleep 600', "sh"],
+    );
+    const ownerStarted = yield* owner.seen("stderr", "\n");
     yield* Deferred.await(yield* owner.seen("stdout", "holding"));
+    yield* Deferred.await(ownerStarted);
+    const ownerPid = Number(/owner (\d+)/.exec(owner.output.stderr)?.[1]);
     // Only the CLI dies; the command keeps running in its scope.
-    process.kill(Number(owner.child.pid), "SIGKILL");
-    yield* owner.child.exitCode.pipe(Effect.ignore);
+    process.kill(ownerPid, "SIGKILL");
 
     const before = yield* cli(stateDir, ["--status"]);
     yield* Deferred.await(yield* before.seen("stdout", "orphan"));
     const id = /([0-9a-f]{12}) {2}orphan/.exec(before.output.stdout)?.[1];
     expect(id, before.output.stdout).toBeDefined();
+    expect(yield* fs.readFileString(`/proc/${ownerPid}/stat`)).toMatch(/\) Z /);
 
     const cancel = yield* cli(stateDir, ["--cancel", id!]);
     expect(Number(yield* cancel.child.exitCode)).toBe(0);
