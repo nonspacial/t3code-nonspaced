@@ -96,6 +96,8 @@ vi.mock("../../components/ui/useBarInset", () => ({ useContentTopInset: () => 0 
 vi.mock("../../components/ui/EmptyState", () => ({ EmptyState: stub }));
 vi.mock("../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: stub }));
 vi.mock("../../components/LoadingScreen", () => ({ LoadingScreen: stub }));
+vi.mock("../blender/useOpenInHostedBlender", () => ({ useOpenInHostedBlender: () => null }));
+vi.mock("./ModelFileFacts", () => ({ BlendFileFacts: stub, ModelFileNotice: stub }));
 vi.mock("../../lib/attachmentDocument", () => ({
   attachmentTextAtom: () => null,
   noAttachmentText: null,
