@@ -337,6 +337,17 @@ export const HostedBlenderOpenInput = Schema.Struct({
 });
 export type HostedBlenderOpenInput = typeof HostedBlenderOpenInput.Type;
 
+/**
+ * Open in hosted Blender. `desktop` is the person's answer once the desktop Blender was found with
+ * the file open: `openHere` opens the saved file anyway, `move` runs Move into T3 for it. Without
+ * one, that open is refused with `desktopOpen` or `desktopUnsaved` so the person can choose.
+ */
+export const HostedBlenderOpenFileInput = Schema.Struct({
+  ...HostedBlenderOpenInput.fields,
+  desktop: Schema.optionalKey(Schema.Literals(["openHere", "move"])),
+});
+export type HostedBlenderOpenFileInput = typeof HostedBlenderOpenFileInput.Type;
+
 export const HostedBlenderQuitInput = Schema.Struct({
   threadId: ThreadId,
   /** Save the file before quitting. */
@@ -502,6 +513,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "masterUnsaved",
       "masterChanged",
       "desktopAlias",
+      "desktopOpen",
+      "desktopUnsaved",
       "masterBusy",
       "openFileChanged",
       "changedOnDisk",
@@ -562,6 +575,10 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "The desktop Blender no longer has this master open.";
       case "desktopDidNotQuit":
         return "The desktop Blender didn't save and quit. Check it for an error, then try again.";
+      case "desktopOpen":
+        return "The desktop Blender has this file open too. Move it into T3 Code, or open it here as well.";
+      case "desktopUnsaved":
+        return "The desktop Blender has this file open with unsaved changes. Move it into T3 Code to keep them, or open the saved file here without them.";
       case "masterUnsaved":
         return "This thread's master Blender has unsaved changes. Save or quit it in the Blender pane's Master view first.";
       case "masterChanged":

@@ -729,3 +729,37 @@ it.each([
     expect(hosted.open.mock.calls).toEqual(opened);
   },
 );
+
+it.each([
+  { choice: "move", button: "Move into T3 Code", role: "master" },
+  { choice: "openHere", button: "Open saved file here", role: "working" },
+] as const)(
+  "asks first when the desktop Blender has the file with unsaved changes, then runs $choice",
+  async ({ choice, button, role }) => {
+    setup();
+    hosted.thread = { status: "stopped" };
+    hosted.open.mockImplementationOnce(async () => ({
+      _tag: "Failure",
+      cause: Cause.fail(new HostedBlenderError({ reason: "desktopUnsaved" })),
+    }));
+    useBlenderRoleStore.getState().setRole(threadRef, "working");
+    using showPane = vi.spyOn(useRightPanelStore.getState(), "open");
+    await using _screen = await render(
+      <OpenInHostedBlender threadRef={threadRef} relativePath="models/hero.blend" />,
+    );
+    await userEvent.click(page.getByRole("button", { name: "Open in hosted Blender" }));
+    await expect
+      .element(page.getByText("Your desktop Blender has unsaved changes to hero.blend"))
+      .toBeInTheDocument();
+    expect(showPane, "nothing opens before the person chooses").not.toHaveBeenCalled();
+    await userEvent.click(page.getByRole("button", { name: button }));
+    await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "blender"));
+    expect(hosted.open.mock.calls.at(-1)).toEqual([
+      {
+        environmentId: threadRef.environmentId,
+        input: { threadId: threadRef.threadId, relativePath: "models/hero.blend", desktop: choice },
+      },
+    ]);
+    expect(blenderRoleFor(threadRef)).toBe(role);
+  },
+);

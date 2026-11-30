@@ -7974,3 +7974,64 @@ describe("Move into T3, round two", () => {
       }).pipe(Effect.scoped),
   );
 });
+
+describe("Open in hosted Blender with the file open on the desktop", () => {
+  it.live(
+    "asks first when the desktop Blender has the file, then opens it here or moves it as chosen",
+    () =>
+      Effect.gen(function* () {
+        const { service, desktop, launched, dir } = yield* desktopHost((file) =>
+          fakeDesktop({ _tag: "open", filepath: file, dirty: true }),
+        );
+        const cube = NodePath.join(dir, "cube.blend");
+        const unsaved = yield* service
+          .open({ threadId, relativePath: "cube.blend" })
+          .pipe(Effect.flip);
+        expect(unsaved.reason).toBe("desktopUnsaved");
+        expect(launched(), "no second Blender on the file before the person chooses").toBe(false);
+        // Opened under another name for the same file, it is still the desktop Blender's.
+        const aliased = yield* service
+          .open({ threadId, relativePath: "alias.blend" })
+          .pipe(Effect.flip);
+        expect(aliased.reason).toBe("desktopUnsaved");
+        desktop.set({ _tag: "open", filepath: cube, dirty: false });
+        const saved = yield* service
+          .open({ threadId, relativePath: "cube.blend" })
+          .pipe(Effect.flip);
+        expect(saved.reason).toBe("desktopOpen");
+        expect(launched()).toBe(false);
+
+        // Move into T3: the desktop Blender saves and quits, and the file opens as the master.
+        desktop.set({ _tag: "open", filepath: cube, dirty: true });
+        yield* service.open({ threadId, relativePath: "cube.blend", desktop: "move" });
+        expect(desktop.saved).toEqual([cube]);
+        yield* service.masterState(threadId).pipe(
+          Stream.filter((state) => state.status === "running"),
+          Stream.runHead,
+        );
+        expect((yield* firstState(service)).status, "no working Blender").toBe("stopped");
+        yield* service.quit({ threadId, save: false, role: "master" });
+
+        // Opened here anyway: the saved file opens beside the desktop Blender's.
+        desktop.set({ _tag: "open", filepath: cube, dirty: true });
+        yield* service.open({ threadId, relativePath: "cube.blend", desktop: "openHere" });
+        expect(desktop.saved, "nothing more asked of the desktop Blender").toHaveLength(1);
+        expect((yield* firstState(service)).status).not.toBe("stopped");
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("opens as before when the desktop Blender can't be asked or has another file", () =>
+    Effect.gen(function* () {
+      for (const probe of [
+        { _tag: "noAddon" },
+        { _tag: "none" },
+        { _tag: "open", filepath: "/elsewhere/other.blend", dirty: true },
+      ] as const) {
+        const { service } = yield* desktopHost(() => fakeDesktop(probe));
+        yield* service.open({ threadId, relativePath: "cube.blend" });
+        const { status } = yield* firstState(service);
+        expect({ probe: probe._tag, status }).toEqual({ probe: probe._tag, status: "starting" });
+      }
+    }).pipe(Effect.scoped),
+  );
+});

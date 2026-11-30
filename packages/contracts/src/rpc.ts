@@ -378,6 +378,7 @@ import {
   HostedBlenderHeldList,
   HostedBlenderMasterState,
   HostedBlenderHits,
+  HostedBlenderOpenFileInput,
   HostedBlenderOpenInput,
   HostedBlenderQuitInput,
   HostedBlenderReopenInput,
@@ -2222,7 +2223,7 @@ const WsSubscribeDeviceStateRpc = Rpc.make(WS_METHODS.subscribeDeviceState, {
 });
 
 const WsHostedBlenderOpenRpc = Rpc.make(WS_METHODS.hostedBlenderOpen, {
-  payload: HostedBlenderOpenInput,
+  payload: HostedBlenderOpenFileInput,
   error: Schema.Union([HostedBlenderError, EnvironmentAuthorizationError]),
 });
 
