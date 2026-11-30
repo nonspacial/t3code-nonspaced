@@ -260,6 +260,36 @@ describe("HeavyRunQueue", () => {
       ),
   );
 
+  it.effect("budgets a job's first run on a seeded peak, and seeds a known job no more", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const seeded = {
+          holder: "T",
+          script: "/work/rig_fix.py",
+          peakBytes: 50 * GiB,
+          durationMs: 60_000,
+        };
+
+        expect(yield* queue.seed(seeded)).toBe(true);
+        // An import run twice, or one after the queue measured the job, changes nothing.
+        expect(yield* queue.seed({ ...seeded, peakBytes: 90 * GiB })).toBe(false);
+
+        const first = yield* start(queue, {
+          holder: "T",
+          command: "blender",
+          args: ["-b", "model.blend", "--python", "rig_fix.py"],
+          cwd: "/work",
+        });
+        expect(yield* first.next).toMatchObject({
+          type: "started",
+          budgetBytes: Math.round(55 * GiB),
+        });
+      }),
+    ),
+  );
+
   it.effect("lets a run that has waited past the aging limit go before newer runs", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
