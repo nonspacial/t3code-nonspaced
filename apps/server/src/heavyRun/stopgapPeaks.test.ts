@@ -22,6 +22,7 @@ it.effect("maps the stopgap's peaks to the queue's jobs only where its log names
       JSON.stringify({
         "Rig :: rig_fix.py": 10_240,
         "Rig :: chain49.sh": 74_466,
+        "Rig :: render": 8192,
         "Rig :: bake.py": 2048,
         "Rig :: python3": 4096,
         "Rig :: check.py": 1024,
@@ -36,7 +37,8 @@ it.effect("maps the stopgap's peaks to the queue's jobs only where its log names
         "not json",
         logged("Rig :: rig_fix.py", "blender -b /work/m.blend --python /work/rig_fix.py", 90),
         logged("Rig :: rig_fix.py", "blender -b /work/m.blend --python /work/rig_fix.py -- x", 120),
-        logged("Rig :: chain49.sh", ".scratch/chain49.sh"),
+        logged("Rig :: chain49.sh", ".scratch/chain49.sh", 4181),
+        logged("Rig :: render", "render scene.blend"),
         logged("Rig :: bake.py", "blender -b m.blend --python bake.py"),
         logged("Rig :: python3", "python3 /work/a.py"),
         logged("Rig :: check.py", "blender -b m.blend --python /a/check.py"),
@@ -54,9 +56,16 @@ it.effect("maps the stopgap's peaks to the queue's jobs only where its log names
         peakBytes: 10_240 * MiB,
         durationMs: 120_000,
       },
+      {
+        key: "Rig :: chain49.sh",
+        holder: "Rig",
+        script: "chain49.sh",
+        peakBytes: 74_466 * MiB,
+        durationMs: 4_181_000,
+      },
     ]);
     expect(skipped.map((skip) => skip.key)).toEqual([
-      "Rig :: chain49.sh",
+      "Rig :: render",
       "Rig :: bake.py",
       "Rig :: python3",
       "Rig :: check.py",

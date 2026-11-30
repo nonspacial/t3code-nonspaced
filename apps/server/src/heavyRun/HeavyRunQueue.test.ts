@@ -260,6 +260,40 @@ describe("HeavyRunQueue", () => {
       ),
   );
 
+  it.effect("learns a script run by its path by its file name, wherever it's run from", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const run = (request: HeavyRunQueue.HeavyRunRequest, peak: number) =>
+          Effect.gen(function* () {
+            const started = yield* start(queue, request);
+            const event = yield* started.next;
+            machine.run(request.command).memory = { peak };
+            yield* machine.exit(request.command, 0);
+            yield* started.next;
+            return event.type === "started" ? event.budgetBytes : undefined;
+          });
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const chain = path.join(stateDir, "chain.sh");
+        yield* fs.writeFileString(chain, "#!/bin/sh\n");
+        yield* fs.writeFileString(path.join(stateDir, "tool"), "\x7fELF");
+        expect(
+          yield* run({ holder: "T", command: "./chain.sh", args: [], cwd: stateDir }, 10 * GiB),
+        ).toBe(64 * GiB);
+        expect(yield* run({ holder: "T", command: chain, args: ["--again"] }, 0)).toBe(
+          Math.round(11 * GiB),
+        );
+        // A program that isn't a script, or isn't there, says nothing about the job.
+        for (const command of [path.join(stateDir, "tool"), path.join(stateDir, "gone.sh")]) {
+          yield* run({ holder: "T", command, args: [] }, 10 * GiB);
+          expect(yield* run({ holder: "T", command, args: [] }, 0)).toBe(64 * GiB);
+        }
+      }),
+    ),
+  );
+
   it.effect("budgets a job's first run on a seeded peak, and seeds a known job no more", () =>
     withState((stateDir) =>
       Effect.gen(function* () {

@@ -96,7 +96,7 @@ export type HeavyRunProgress =
 
 export interface SeededJob {
   readonly holder: string;
-  /** Absolute, as the queue resolves a run's script. */
+  /** The script's absolute path, or the file name of a script run by its path (`./chain.sh`). */
   readonly script: string;
   readonly peakBytes: number;
   readonly durationMs: number;
@@ -140,8 +140,8 @@ const INTERPRETER = /^(python[\d.]*|node|nodejs|bash|sh|zsh|dash|ruby|perl|wine|
 /**
  * The script file a run executes: Blender's `--python` file, or a file straight after the
  * interpreter. Only these runs are alike enough to learn a budget from. Any option before
- * the file might take it as its value (`bash -O extglob x.sh`), so such runs, inline code,
- * `blender -b file.blend` and bare executables stay unmeasured.
+ * the file might take it as its value (`bash -O extglob x.sh`), so such runs, inline code
+ * and `blender -b file.blend` stay unmeasured. See `executableScriptOf` for `./chain.sh`.
  */
 export function scriptOf(command: string, args: ReadonlyArray<string>): string | undefined {
   const executable = baseName(command);
@@ -152,6 +152,17 @@ export function scriptOf(command: string, args: ReadonlyArray<string>): string |
   if (!INTERPRETER.test(executable)) return undefined;
   const first = args[0];
   return first === undefined || first.startsWith("-") ? undefined : first;
+}
+
+/**
+ * A program run by its path, such as `./chain.sh`, that may be a script: the queue learns it by
+ * file name once its first line is a `#!`. A program found on PATH, Blender or an interpreter
+ * says nothing about the job.
+ */
+export function executableScriptOf(command: string): string | undefined {
+  if (!/[\\/]/.test(command)) return undefined;
+  const name = baseName(command);
+  return /^blender/i.test(name) || INTERPRETER.test(name) ? undefined : name;
 }
 
 const jobKeyOf = (holder: string, script: string) => `${holder} :: ${script}`;
@@ -253,15 +264,29 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       )
     : undefined;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
-  const jobOf = (input: HeavyRunRequest) => {
+  const startsWithShebang = (file: string) =>
+    fileSystem.open(file).pipe(
+      Effect.flatMap((handle) => handle.readAlloc(2)),
+      Effect.map(
+        (head) => head._tag === "Some" && head.value[0] === 0x23 && head.value[1] === 0x21,
+      ),
+      Effect.scoped,
+      Effect.orElseSucceed(() => false),
+    );
+  const jobOf = Effect.fnUntraced(function* (input: HeavyRunRequest) {
+    const cwd = input.cwd ?? workingDirectory;
     const script = scriptOf(input.command, input.args);
-    return script === undefined
-      ? { job: baseName(input.command), jobKey: null }
-      : {
-          job: baseName(script),
-          jobKey: jobKeyOf(input.holder, path.resolve(input.cwd ?? workingDirectory, script)),
-        };
-  };
+    if (script !== undefined) {
+      return { job: baseName(script), jobKey: jobKeyOf(input.holder, path.resolve(cwd, script)) };
+    }
+    const named = executableScriptOf(input.command);
+    const isScript =
+      named !== undefined && (yield* startsWithShebang(path.resolve(cwd, input.command)));
+    return {
+      job: baseName(input.command),
+      jobKey: isScript ? jobKeyOf(input.holder, named) : null,
+    };
+  });
   const use = <A>(body: (state: HeavyRunState) => A) =>
     state === undefined
       ? Effect.die("The heavy-run queue is off on this machine.")
@@ -430,7 +455,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       id,
       holder: input.holder,
       command: [input.command, ...input.args],
-      job: jobOf(input).job,
+      job: (yield* jobOf(input)).job,
       askedAt: startedAt,
       waitedMs: 0,
       ranMs,
@@ -457,7 +482,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     id: string,
     emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
   ) {
-    const { job, jobKey } = jobOf(input);
+    const { job, jobKey } = yield* jobOf(input);
     const askedAt = yield* Clock.currentTimeMillis;
     const budgetOf = (state: HeavyRunState) => {
       if (input.budgetBytes !== undefined) return input.budgetBytes;

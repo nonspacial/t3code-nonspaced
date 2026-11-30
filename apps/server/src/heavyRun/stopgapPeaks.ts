@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { scriptOf, type SeededJob } from "./HeavyRunQueue.ts";
+import { executableScriptOf, scriptOf, type SeededJob } from "./HeavyRunQueue.ts";
 
 export class StopgapReadError extends Schema.TaggedError<StopgapReadError>()("StopgapReadError", {
   file: Schema.String,
@@ -39,8 +39,7 @@ const decodeLoggedRun = Schema.decodeUnknownOption(
 
 /**
  * The stopgap wrapper's learned peaks (`state/peaks.json`, in MiB, keyed `who :: script name`),
- * mapped to the queue's jobs (holder plus absolute script path) through the commands its
- * `runs.log` recorded.
+ * mapped to the queue's jobs through the commands its `runs.log` recorded.
  */
 export const readStopgapPeaks = Effect.fn("readStopgapPeaks")(function* (dir: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -67,32 +66,29 @@ export const readStopgapPeaks = Effect.fn("readStopgapPeaks")(function* (dir: st
       continue;
     }
     // The log joined each command with spaces and cut it at 300 characters, so the script
-    // found must still be the one the key names.
+    // found must still be the one the key names. A script run by its path is keyed by name, as
+    // the queue keys it; whether it starts with `#!` can't be checked without its folder.
     const scripts = new Set(
       logged.map((run) => {
         const [command = "", ...args] = run.cmd.split(" ");
-        return scriptOf(command, args);
+        const script = scriptOf(command, args);
+        if (script === undefined) return executableScriptOf(command);
+        return path.isAbsolute(script) ? script : null;
       }),
     );
     const [script] = scripts;
-    if (script === undefined) {
-      skipped.push({
-        key,
-        reason:
-          "not a script run by Blender or an interpreter, which the queue doesn't learn budgets for",
-      });
-      continue;
-    }
     const reason =
       scripts.size > 1
         ? "its peak covers several scripts with one name"
-        : !path.isAbsolute(script)
-          ? "a relative script path, and the folder it ran in wasn't recorded"
-          : `${latest.who} :: ${path.basename(script)}` !== key
-            ? "its peak covers every run of that program, not one script"
-            : undefined;
-    if (reason !== undefined) {
-      skipped.push({ key, reason });
+        : script === undefined
+          ? "not a script, which the queue doesn't learn budgets for"
+          : script === null
+            ? "a relative script path, and the folder it ran in wasn't recorded"
+            : `${latest.who} :: ${path.basename(script)}` !== key
+              ? "its peak covers every run of that program, not one script"
+              : undefined;
+    if (reason !== undefined || typeof script !== "string") {
+      skipped.push({ key, reason: reason ?? "not a script" });
       continue;
     }
     jobs.push({
