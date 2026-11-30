@@ -35,7 +35,7 @@ export function TimelineEndControls(props: {
       style={{ bottom: props.bottom }}
     >
       <div
-        data-scroll-to-end="true"
+        data-timeline-end-controls="true"
         className="pointer-events-auto flex min-w-0 max-w-full items-center gap-2"
       >
         {props.children}
@@ -65,17 +65,5 @@ export function ScrollToEndControl(props: {
         </span>
       )}
     </Button>
-  );
-}
-
-export function ScrollToEndButton(props: {
-  readonly bottom: number;
-  readonly summary: string | null;
-  readonly onScrollToEnd: () => void;
-}) {
-  return (
-    <TimelineEndControls bottom={props.bottom}>
-      <ScrollToEndControl summary={props.summary} onScrollToEnd={props.onScrollToEnd} />
-    </TimelineEndControls>
   );
 }

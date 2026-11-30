@@ -2199,6 +2199,8 @@ export default function ChatView(props: ChatViewProps) {
       )
     : linkedThreadPullRequestKey;
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
+  // The thread's hosted Blender: for the add menu wherever Hosted Blender is on, for the pill
+  // outside an embedded chat, and to float over chat only where the right panel isn't a sheet.
   const hostedBlenderThreadRef = chatHostedBlenderThread(
     serverConfig,
     isServerThread ? activeThreadRef : null,
@@ -2207,26 +2209,30 @@ export default function ChatView(props: ChatViewProps) {
   const floatingBlenderThreadRef = shouldUsePlanSidebarSheet ? null : chatBlenderThreadRef;
   const floatingSource = activePreviewMiniPlayer?.source ?? null;
   // The thread's hosted Blender is only watched while a turn runs or its pane floats.
-  const floatingBlenderState = useHostedBlenderState(
+  const watchedBlenderState = useHostedBlenderState(
     chatBlenderThreadRef && (activeRunningTurnId !== null || floatingSource?.kind === "blender")
       ? chatBlenderThreadRef
       : null,
   );
   const blenderPanelShown = renderedRightPanelSurface?.kind === "blender";
   // As on mobile, only while a turn runs; hidden once the pane shows, docked or floating.
-  const blenderPill =
+  const watchableBlender =
     chatBlenderThreadRef &&
     activeRunningTurnId !== null &&
     !blenderPanelShown &&
     shownPreviewMiniPlayer?.source.kind !== "blender"
-      ? watchableHostedBlender(floatingBlenderState)
+      ? watchableHostedBlender(watchedBlenderState)
+      : null;
+  const blenderPill =
+    chatBlenderThreadRef && watchableBlender
+      ? { threadRef: chatBlenderThreadRef, fileName: watchableBlender.fileName }
       : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Floats the Blender pane over chat while the shown thread's agent works, and closes it when its Blender stops.
   useEffect(() => {
     if (!floatingBlenderThreadRef) return;
     const action = decideFloatingBlender(scopedThreadKey(floatingBlenderThreadRef), {
       runningTurnId: activeRunningTurnId,
-      state: floatingBlenderState,
+      state: watchedBlenderState,
       autoShowFloatingPreview: clientSettingsHydrated
         ? getClientSettings().browserAutoShowFloatingPreview
         : null,
@@ -2239,7 +2245,7 @@ export default function ChatView(props: ChatViewProps) {
   }, [
     floatingBlenderThreadRef,
     activeRunningTurnId,
-    floatingBlenderState,
+    watchedBlenderState,
     floatingSource,
     blenderPanelShown,
     clientSettingsHydrated,
@@ -2533,8 +2539,9 @@ export default function ChatView(props: ChatViewProps) {
     const mainSurface = composerOverlayElement?.querySelector<HTMLElement>(
       '[data-chat-composer-main-surface="true"]',
     );
-    const button =
-      composerOverlayElement?.parentElement?.querySelector<HTMLElement>("[data-scroll-to-end]");
+    const button = composerOverlayElement?.parentElement?.querySelector<HTMLElement>(
+      "[data-timeline-end-controls]",
+    );
     const clearance =
       composerOverlayElement && mainSurface && button
         ? resolveScrollToEndClearance({
@@ -3027,6 +3034,7 @@ export default function ChatView(props: ChatViewProps) {
     : EMPTY_PROVIDER_SKILLS;
   const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
   const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
+  const scrollToEndShown = showScrollToBottom && !isThreadFindActive;
   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
       openThreadFind(activeThreadKey);
@@ -3876,15 +3884,10 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </WorkspaceMutationIdContext>
 
-              {(showScrollToBottom && !isThreadFindActive) || blenderPill ? (
+              {scrollToEndShown || blenderPill ? (
                 <TimelineEndControls bottom={scrollToEndClearance + 4}>
-                  {blenderPill && chatBlenderThreadRef ? (
-                    <HostedBlenderPill
-                      threadRef={chatBlenderThreadRef}
-                      fileName={blenderPill.fileName}
-                    />
-                  ) : null}
-                  {showScrollToBottom && !isThreadFindActive ? (
+                  {blenderPill ? <HostedBlenderPill {...blenderPill} /> : null}
+                  {scrollToEndShown ? (
                     <ScrollToEndControl
                       summary={scrollToEndSummary}
                       onScrollToEnd={() => scrollToEnd(true)}

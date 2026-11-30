@@ -43,6 +43,7 @@ import type {
   EnvironmentConnectionLease,
   RouteCheck,
 } from "@t3tools/client-runtime/connection";
+import type { ServerSettings } from "@t3tools/contracts/settings";
 import type { WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { APP_VERSION } from "~/branding";
@@ -112,7 +113,7 @@ const decodeServerConfig = Schema.decodeUnknownSync(ServerConfig);
 const makeServerConfig = (
   providers: ReadonlyArray<unknown>,
   supportsIssues = false,
-  settings: Record<string, unknown> = {},
+  settings: Partial<typeof ServerSettings.Encoded> = {},
 ): ServerConfig => ({
   ...decodeServerConfig({
     environment: {
@@ -634,7 +635,7 @@ export function installFakeEnvironment(
     readonly holdCommand?: (command: OrchestrationV2Command) => boolean;
     readonly providers?: ReadonlyArray<unknown>;
     /** The server's settings, encoded; omitted ones take their defaults. */
-    readonly settings?: Record<string, unknown>;
+    readonly settings?: Partial<typeof ServerSettings.Encoded>;
   },
 ): Disposable {
   threads = fixtures;
