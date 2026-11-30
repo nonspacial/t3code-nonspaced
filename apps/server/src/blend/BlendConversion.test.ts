@@ -253,8 +253,12 @@ describe("BlendConversion", () => {
       yield* fileSystem.symlink(path.join(outside, "b.blend"), path.join(root, "bracket.blend"));
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(a.fiber);
-      const refused = yield* Fiber.join(b.fiber).pipe(Effect.flip);
-      expect(refused._tag).toBe("WorkspaceFilePathEscapeError");
+      yield* Fiber.join(b.fiber);
+      // Reads may follow a link out of the workspace now, but a conversion still never runs one.
+      expect(yield* Queue.takeAll(b.progress)).toContainEqual({
+        status: "unavailable",
+        reason: "outsideWorkspace",
+      });
       expect(runs).toHaveLength(1);
     }).pipe(Effect.provide(layerFor({ run })));
   });
