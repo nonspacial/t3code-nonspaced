@@ -69,7 +69,7 @@ As soon as the agent starts its working copy, or the thread opens a master, the 
 
 ### Move into T3 Code
 
-If your desktop Blender has the master open, the pane's **Master** side offers **Move into T3 Code**. T3 Code has your desktop Blender save the file, with any unsaved changes, and quit, then opens the file in a master Blender. Undo history from your desktop Blender is lost. T3 Code opens the file only once your desktop Blender has saved it and quit; if you save it under another name first, nothing moves. Every thread that chose that master moves with it. This needs Blender Lab's MCP add-on running in your desktop Blender on its usual port; without it, T3 Code can't tell what your Blender has open, so it only warns you, before opening the file and above a master Blender it opened that way. A desktop Blender with a different file open is left alone.
+If your desktop Blender has the master open, the pane's **Master** side offers **Move into T3 Code**. **Open in hosted Blender** checks your desktop Blender the same way: if it has that file open, T3 Code asks first. **Move into T3 Code** makes the file the thread's master and moves it; the other choice opens the file as last saved, beside your desktop Blender, and whichever Blender saves second overwrites the other's work. T3 Code has your desktop Blender save the file, with any unsaved changes, and quit, then opens the file in a master Blender. Undo history from your desktop Blender is lost. T3 Code opens the file only once your desktop Blender has saved it and quit; if you save it under another name first, nothing moves. Every thread that chose that master moves with it. This needs Blender Lab's MCP add-on running in your desktop Blender on its usual port; without it, T3 Code can't tell what your Blender has open, so it only warns you, before opening the file and above a master Blender it opened that way. A desktop Blender with a different file open is left alone.
 
 ## Watching
 
@@ -132,7 +132,7 @@ A link to the open `.blend` that ends in `#view=` and six numbers, such as `mode
 
 ## On a phone
 
-In the mobile app, open a `.blend` from the thread's files and choose **Open in hosted Blender** from the file's menu. While the agent is working and a hosted Blender is running, the thread also shows a Blender button beside its device and browser previews, so anyone who can see the thread can watch it; otherwise open the file again to watch it. Blender opens full screen, view-only, with the same permissions as on desktop: anyone who can see the thread can watch, and taking control needs permission to use terminals.
+In the mobile app, open a `.blend` from the thread's files and choose **Open in hosted Blender** from the file's menu. While the agent is working and a hosted Blender is running, the thread also shows a Blender button beside its device and browser previews, so anyone who can see the thread can watch it; otherwise open the file again to watch it. If your desktop Blender has the file open, the app asks first, as on desktop; a file you move into T3 Code opens in the thread's master Blender, which only web and desktop show for now. Blender opens full screen, view-only, with the same permissions as on desktop: anyone who can see the thread can watch, and taking control needs permission to use terminals.
 
 Tap the stream, or choose **Take control** (**Take over** while another device has it), to control the viewport window by touch:
 

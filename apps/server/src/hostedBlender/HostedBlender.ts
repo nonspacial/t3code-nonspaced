@@ -14,6 +14,7 @@ import {
   HostedBlenderKeptFile,
   HostedBlenderHits,
   type HostedBlenderMasterState,
+  type HostedBlenderOpenFileInput,
   type HostedBlenderOpenInput,
   type HostedBlenderQuitInput,
   type HostedBlenderReopenInput,
@@ -552,10 +553,11 @@ export class HostedBlender extends Context.Service<
   {
     /**
      * `agentWorkingCopy`: `blender_start` opens the thread's working copy, the only file whose
-     * Blender listens for the thread's agent.
+     * Blender listens for the thread's agent. Any other open first asks the desktop Blender, as
+     * a master does, and is refused while it has the file open unless `desktop` says what to do.
      */
     readonly open: (
-      input: HostedBlenderOpenInput,
+      input: HostedBlenderOpenFileInput,
       options?: { readonly agentWorkingCopy?: boolean },
     ) => Effect.Effect<void, HostedBlenderError>;
     /**
@@ -3948,11 +3950,19 @@ const make = Effect.gen(function* () {
   });
 
   const open: HostedBlender["Service"]["open"] = Effect.fn("HostedBlender.open")(function* (
-    { threadId, relativePath },
+    { threadId, relativePath, desktop: choice },
     options,
   ) {
-    yield* Effect.annotateCurrentSpan({ threadId });
+    yield* Effect.annotateCurrentSpan({ threadId, desktop: choice ?? "ask" });
     yield* afterSalvage;
+    // Move into T3 for a file the thread hasn't made its master yet: opening it as the master
+    // finds it on the desktop, and the Move hands it over from there.
+    if (choice === "move") {
+      // The master is stored by the path the workspace check gives, which the Move must name.
+      const chosen = (yield* checkedBlend(threadId, relativePath)).relativePath;
+      yield* openMasterFile({ threadId, relativePath: chosen }, { desktopOnly: true }, undefined);
+      return yield* moveIntoT3({ threadId, relativePath: chosen });
+    }
     yield* openingCopy(
       threadId,
       relativePath,
@@ -3963,11 +3973,34 @@ const make = Effect.gen(function* () {
         ) {
           return yield* new HostedBlenderError({ reason: "stillSaving" });
         }
+        if (options?.agentWorkingCopy !== true && choice === undefined) {
+          yield* refuseOnDesktop(threadId, file.blendPath);
+        }
         yield* claimLock.withPermits(1)(
           startWorking(threadId, file, null, false, options?.agentWorkingCopy === true),
         );
       }),
     );
+  });
+
+  /**
+   * The desktop Blender has this file open, by any name: a second Blender on it would lose
+   * whichever's work saves first, so the person chooses. One T3 can't ask opens as before.
+   */
+  // Runs inside open's span.
+  const refuseOnDesktop = Effect.fnUntraced(function* (threadId: ThreadId, blendPath: string) {
+    // The thread's Blender already has a file open: opening starts nothing new.
+    if (Option.isNone(desktop) || instances.has(threadId)) return;
+    const probe = yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
+    if (
+      Option.isSome(probe) &&
+      probe.value._tag === "open" &&
+      (yield* sameFile(probe.value.filepath, blendPath))
+    ) {
+      return yield* new HostedBlenderError({
+        reason: probe.value.dirty ? "desktopUnsaved" : "desktopOpen",
+      });
+    }
   });
 
   /** The thread's working Blender, or the master Blender it uses. */
@@ -5256,7 +5289,8 @@ const make = Effect.gen(function* () {
    */
   const openMasterFile = Effect.fnUntraced(function* (
     { threadId, relativePath }: { readonly threadId: ThreadId; readonly relativePath: string },
-    options: { readonly agentSession?: string } | undefined,
+    /** `desktopOnly`: the preview's Move, which goes ahead only while the desktop Blender has it. */
+    options: { readonly agentSession?: string; readonly desktopOnly?: boolean } | undefined,
     recover: string | null | undefined,
   ) {
     yield* afterSalvage;
@@ -5266,6 +5300,8 @@ const make = Effect.gen(function* () {
     }
     return yield* inThreadQueue(threadId)(
       Effect.gen(function* () {
+        // A refused Move leaves the thread's master as it was.
+        if (options?.desktopOnly === true) yield* desktopMoveTarget(file.blendPath);
         const previous = threadMasters.get(threadId);
         if (previous !== undefined && previous.blendPath !== file.blendPath) {
           yield* leave(threadId);
@@ -5288,7 +5324,9 @@ const make = Effect.gen(function* () {
         threadMasters.set(threadId, known);
         heldStale = true;
         yield* checkMasters(file.blendPath).pipe(Effect.forkIn(serviceScope));
-        return yield* inMasterQueue(file.blendPath)(joinMaster(threadId, file, recover));
+        return yield* inMasterQueue(file.blendPath)(
+          joinMaster(threadId, file, recover, options?.desktopOnly === true),
+        );
       }),
     );
   });
@@ -5302,6 +5340,8 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     file: Effect.Success<ReturnType<typeof checkedBlend>>,
     recover: string | null | undefined = undefined,
+    /** Starts and joins nothing unless the desktop Blender still has the file. */
+    desktopOnly = false,
   ) {
     // Switched off while it waited in the master's queue.
     if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
@@ -5334,6 +5374,9 @@ const make = Effect.gen(function* () {
       }),
     );
     const start = Effect.gen(function* () {
+      if (existing !== undefined && desktopOnly) {
+        return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
+      }
       if (existing !== undefined) return { instance: existing, desktopUnchecked: false };
       const probe = Option.isNone(desktop)
         ? Option.some<DesktopBlender.DesktopBlenderProbe>({ _tag: "none" })
@@ -5352,6 +5395,7 @@ const make = Effect.gen(function* () {
         }
         return undefined;
       }
+      if (desktopOnly) return yield* new HostedBlenderError({ reason: desktopGone(probe) });
       failedMasters.delete(file.blendPath);
       const instance = yield* claimLock.withPermits(1)(
         Effect.suspend(() => {
@@ -5398,6 +5442,37 @@ const make = Effect.gen(function* () {
     yield* syncForwards(instance);
     yield* publishNow();
     return { _tag: "hosted" as const, desktopUnchecked: instance.desktopUnchecked };
+  });
+
+  /** Why a Move can't go ahead once the desktop Blender doesn't show the file. */
+  const desktopGone = (probe: Option.Option<DesktopBlender.DesktopBlenderProbe>) =>
+    Option.isSome(probe) && probe.value._tag !== "noAddon"
+      ? ("desktopOtherFile" as const)
+      : ("desktopUnreachable" as const);
+
+  /**
+   * The preview's Move may go ahead: the desktop Blender has the file, and no hosted Blender does,
+   * whose saved work the desktop Blender's save would replace. Checked again as the master opens.
+   */
+  // Runs in the thread's queue, inside open's span.
+  const desktopMoveTarget = Effect.fnUntraced(function* (blendPath: string) {
+    // By any name for the file, as joinMaster checks it.
+    const claim = yield* claimedBy(blendPath);
+    if (claim === "released") return yield* new HostedBlenderError({ reason: "stillSaving" });
+    if (claim !== undefined) {
+      return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
+    }
+    const probe = Option.isNone(desktop)
+      ? Option.none<DesktopBlender.DesktopBlenderProbe>()
+      : yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
+    if (
+      Option.isSome(probe) &&
+      probe.value._tag === "open" &&
+      (yield* sameFile(probe.value.filepath, blendPath))
+    ) {
+      return;
+    }
+    return yield* new HostedBlenderError({ reason: desktopGone(probe) });
   });
 
   type QuitOutcome = "quit" | "refused" | "uncertain";
