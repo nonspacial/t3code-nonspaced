@@ -3958,8 +3958,10 @@ const make = Effect.gen(function* () {
     // Move into T3 for a file the thread hasn't made its master yet: opening it as the master
     // finds it on the desktop, and the Move hands it over from there.
     if (choice === "move") {
-      yield* openMasterFile({ threadId, relativePath }, { desktopOnly: true }, undefined);
-      return yield* moveIntoT3({ threadId, relativePath });
+      // The master is stored by the path the workspace check gives, which the Move must name.
+      const chosen = (yield* checkedBlend(threadId, relativePath)).relativePath;
+      yield* openMasterFile({ threadId, relativePath: chosen }, { desktopOnly: true }, undefined);
+      return yield* moveIntoT3({ threadId, relativePath: chosen });
     }
     yield* openingCopy(
       threadId,
@@ -5298,6 +5300,8 @@ const make = Effect.gen(function* () {
     }
     return yield* inThreadQueue(threadId)(
       Effect.gen(function* () {
+        // A refused Move leaves the thread's master as it was.
+        if (options?.desktopOnly === true) yield* desktopMoveTarget(file.blendPath);
         const previous = threadMasters.get(threadId);
         if (previous !== undefined && previous.blendPath !== file.blendPath) {
           yield* leave(threadId);
@@ -5370,9 +5374,10 @@ const make = Effect.gen(function* () {
       }),
     );
     const start = Effect.gen(function* () {
-      if (existing !== undefined && !desktopOnly) {
-        return { instance: existing, desktopUnchecked: false };
+      if (existing !== undefined && desktopOnly) {
+        return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
       }
+      if (existing !== undefined) return { instance: existing, desktopUnchecked: false };
       const probe = Option.isNone(desktop)
         ? Option.some<DesktopBlender.DesktopBlenderProbe>({ _tag: "none" })
         : yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
@@ -5390,13 +5395,7 @@ const make = Effect.gen(function* () {
         }
         return undefined;
       }
-      if (desktopOnly) {
-        const asked = Option.isSome(probe) && probe.value._tag !== "noAddon";
-        return yield* new HostedBlenderError({
-          reason: asked ? "desktopOtherFile" : "desktopUnreachable",
-        });
-      }
-      if (existing !== undefined) return { instance: existing, desktopUnchecked: false };
+      if (desktopOnly) return yield* new HostedBlenderError({ reason: desktopGone(probe) });
       failedMasters.delete(file.blendPath);
       const instance = yield* claimLock.withPermits(1)(
         Effect.suspend(() => {
@@ -5443,6 +5442,34 @@ const make = Effect.gen(function* () {
     yield* syncForwards(instance);
     yield* publishNow();
     return { _tag: "hosted" as const, desktopUnchecked: instance.desktopUnchecked };
+  });
+
+  /** Why a Move can't go ahead once the desktop Blender doesn't show the file. */
+  const desktopGone = (probe: Option.Option<DesktopBlender.DesktopBlenderProbe>) =>
+    Option.isSome(probe) && probe.value._tag !== "noAddon"
+      ? ("desktopOtherFile" as const)
+      : ("desktopUnreachable" as const);
+
+  /**
+   * The preview's Move may go ahead: the desktop Blender has the file, and no master Blender does,
+   * whose saved work the desktop Blender's save would replace. Checked again as the master opens.
+   */
+  // Runs in the thread's queue, inside open's span.
+  const desktopMoveTarget = Effect.fnUntraced(function* (blendPath: string) {
+    if (instances.has(masterKey(blendPath))) {
+      return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
+    }
+    const probe = Option.isNone(desktop)
+      ? Option.none<DesktopBlender.DesktopBlenderProbe>()
+      : yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
+    if (
+      Option.isSome(probe) &&
+      probe.value._tag === "open" &&
+      (yield* sameFile(probe.value.filepath, blendPath))
+    ) {
+      return;
+    }
+    return yield* new HostedBlenderError({ reason: desktopGone(probe) });
   });
 
   type QuitOutcome = "quit" | "refused" | "uncertain";

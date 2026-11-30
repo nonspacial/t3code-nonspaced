@@ -8046,6 +8046,57 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.live(
+    "a refused Move keeps the thread's master, and none runs while a master Blender has the file",
+    () =>
+      Effect.gen(function* () {
+        const host = yield* desktopHost(() => fakeDesktop({ _tag: "none" }));
+        const { service, desktop } = host;
+        const running = (id: ThreadId, relativePath: string) =>
+          service.masterState(id).pipe(
+            Stream.filter(
+              (state) => state.status === "running" && state.relativePath === relativePath,
+            ),
+            Stream.runHead,
+          );
+        yield* service.openMaster({ threadId, relativePath: "other.blend" });
+        yield* running(threadId, "other.blend");
+
+        // The desktop Blender closed the file before Move was pressed: the old master stays.
+        const gone = yield* service
+          .open({ threadId, relativePath: "cube.blend", desktop: "move" })
+          .pipe(Effect.flip);
+        expect(gone.reason).toBe("desktopOtherFile");
+        expect(yield* firstMaster(service, threadId)).toMatchObject({
+          status: "running",
+          relativePath: "other.blend",
+        });
+
+        // A master Blender has the file: the desktop Blender's save would land under it.
+        yield* service.openMaster({ threadId: otherThreadId, relativePath: "cube.blend" });
+        yield* running(otherThreadId, "cube.blend");
+        desktop.set({ _tag: "open", filepath: NodePath.join(host.dir, "cube.blend"), dirty: true });
+        for (const id of [otherThreadId, threadId]) {
+          const hosted = yield* service
+            .open({ threadId: id, relativePath: "cube.blend", desktop: "move" })
+            .pipe(Effect.flip);
+          expect({ id, reason: hosted.reason }).toEqual({ id, reason: "openInAnotherThread" });
+        }
+        expect(desktop.saved, "nothing saved or quit").toEqual([]);
+        expect(yield* firstMaster(service, threadId)).toMatchObject({
+          relativePath: "other.blend",
+        });
+
+        // Named another way in the preview, the file moves as the master it is stored as.
+        yield* service.quit({ threadId: otherThreadId, save: false, role: "master" });
+        yield* service.quit({ threadId, save: false, role: "master" });
+        yield* service.open({ threadId, relativePath: "./cube.blend", desktop: "move" });
+        expect(desktop.saved).toHaveLength(1);
+        yield* running(threadId, "cube.blend");
+        yield* service.quit({ threadId, save: false, role: "master" });
+      }).pipe(Effect.scoped),
+  );
+
   it.live("opens as before when the desktop Blender can't be asked or has another file", () =>
     Effect.gen(function* () {
       for (const probe of [
