@@ -1,0 +1,569 @@
+import type { HeavyRun, HeavyRunQueueStatus } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Queue from "effect/Queue";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import * as HeavyRunHost from "./HeavyRunHost.ts";
+import { HeavyRunState, type RunRow } from "./heavyRunState.ts";
+
+export class HeavyRunStateError extends Schema.TaggedError<HeavyRunStateError>()(
+  "HeavyRunStateError",
+  { stateDir: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return `The heavy-run queue could not use its state folder ${this.stateDir}.`;
+  }
+}
+
+export interface HeavyRunSettings {
+  /** Shared by every T3 home and the CLI on the machine. */
+  readonly stateDir: string;
+  readonly floorBytes?: number | undefined;
+  readonly unmeasuredBytes?: number | undefined;
+  readonly agingLimit?: Duration.Input | undefined;
+}
+
+export interface HeavyRunRequest {
+  /** The thread or label the run is for; with the job, it keys learned budgets. */
+  readonly holder: string;
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly cwd?: string | undefined;
+  readonly env?: Record<string, string> | undefined;
+  /** Overrides the learned or unmeasured budget. */
+  readonly budgetBytes?: number | undefined;
+}
+
+export type HeavyRunProgress =
+  | {
+      readonly type: "waiting";
+      readonly id: string;
+      /** `aging`: an older run has waited past the aging limit and goes first. */
+      readonly reason: "memory" | "aging";
+      readonly budgetBytes: number;
+      /** Memory above the floor that running runs won't grow into. */
+      readonly spareBytes: number;
+      readonly floorBytes: number;
+      readonly holders: ReadonlyArray<HeavyRun>;
+      readonly ahead: HeavyRun | undefined;
+    }
+  | {
+      readonly type: "started";
+      readonly id: string;
+      readonly budgetBytes: number;
+      readonly waitedMs: number;
+      /** False where the queue is off and the command runs directly. */
+      readonly measured: boolean;
+    }
+  | {
+      readonly type: "finished";
+      readonly id: string;
+      readonly exitCode: number;
+      readonly waitedMs: number;
+      readonly ranMs: number;
+      readonly budgetBytes: number;
+      readonly peakBytes: number | undefined;
+      readonly cancelled: boolean;
+    }
+  | { readonly type: "cancelled"; readonly id: string; readonly waitedMs: number };
+
+/** One queue for the whole machine that admits heavy commands by memory, not by count. */
+export class HeavyRunQueue extends Context.Service<
+  HeavyRunQueue,
+  {
+    /** Waits for memory, runs the command in its own scope, and ends with `finished` or `cancelled`. */
+    readonly request: (
+      input: HeavyRunRequest,
+    ) => Stream.Stream<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>;
+    readonly status: Effect.Effect<HeavyRunQueueStatus, HeavyRunStateError>;
+    /** Cancels a waiting or running run from any home. False when it isn't queued. */
+    readonly cancel: (id: string) => Effect.Effect<boolean, HeavyRunStateError>;
+  }
+>()("t3/heavyRun/HeavyRunQueue") {}
+
+const GiB = 1024 ** 3;
+const AGING_LIMIT = "20 minutes";
+// Other homes can't signal this process, so waits re-check on a timer.
+const POLL_INTERVAL = "2 seconds";
+// A scope's counters vanish when its last process exits, so the peak is read while it runs.
+const SAMPLE_INTERVAL = "1 second";
+const LEARNED_MARGIN = 1.1;
+const LOGGED_COMMAND_LENGTH = 300;
+
+/** About 20 GB on a 125 GB machine. */
+const defaultFloorBytes = (totalBytes: number) => Math.max(Math.round(totalBytes * 0.16), 8 * GiB);
+
+const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
+
+/** The `--python` script for Blender, else the executable's name. */
+function jobOf(command: string, args: ReadonlyArray<string>): string {
+  const executable = baseName(command);
+  if (/^blender/i.test(executable)) {
+    const flag = args.findIndex((arg) => arg === "--python" || arg === "-P");
+    const script = flag === -1 ? undefined : args[flag + 1];
+    if (script !== undefined) return baseName(script);
+  }
+  return executable;
+}
+
+const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
+const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
+
+/** Who holds the memory, how much, and roughly until when. */
+export function describeHolders(holders: ReadonlyArray<HeavyRun>, nowMs: number): string {
+  if (holders.length === 0) return "no heavy run is running";
+  return holders
+    .map((run) => {
+      const left =
+        run.expectedEnd === undefined
+          ? ""
+          : `, about ${minutes(Date.parse(run.expectedEnd) - nowMs)} min left`;
+      return `${run.holder} (${run.job}) uses ${gigabytes(run.usedBytes ?? 0)} of its ${gigabytes(run.budgetBytes)} GB, running ${minutes(nowMs - Date.parse(run.since))} min${left}`;
+    })
+    .join("; ");
+}
+
+export function describeWaiting(
+  event: Extract<HeavyRunProgress, { type: "waiting" }>,
+  nowMs: number,
+): string {
+  const why =
+    event.reason === "aging" && event.ahead !== undefined
+      ? `${event.ahead.holder} (${event.ahead.job}) has waited ${minutes(nowMs - Date.parse(event.ahead.since))} min and goes first`
+      : `needs ${gigabytes(event.budgetBytes)} GB, and ${gigabytes(event.spareBytes)} GB is spare above the ${gigabytes(event.floorBytes)} GB floor`;
+  return `Waiting: ${why}. Holding the memory: ${describeHolders(event.holders, nowMs)}.`;
+}
+
+const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+
+interface Facts {
+  readonly available: number;
+  readonly byId: ReadonlyMap<
+    string,
+    { readonly alive: boolean; readonly memory: HeavyRunHost.RunMemory }
+  >;
+}
+
+const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettings) {
+  const host = yield* HeavyRunHost.HeavyRunHost;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const random = yield* SecureRandom.SecureRandom;
+  const { stateDir } = settings;
+  const floor = settings.floorBytes ?? defaultFloorBytes(host.totalMemory);
+  const unmeasured = settings.unmeasuredBytes ?? Math.round(host.totalMemory / 2);
+  const agingMs = Duration.toMillis(Duration.fromInputUnsafe(settings.agingLimit ?? AGING_LIMIT));
+  const stateError = (cause: unknown) => new HeavyRunStateError({ stateDir, cause });
+  const logFile = path.join(stateDir, "runs.jsonl");
+
+  const state = host.scopes
+    ? yield* Effect.acquireRelease(
+        fileSystem.makeDirectory(stateDir, { recursive: true }).pipe(
+          Effect.andThen(
+            Effect.try({
+              try: () => HeavyRunState.open(path.join(stateDir, "queue.sqlite")),
+              catch: stateError,
+            }),
+          ),
+          Effect.mapError(stateError),
+        ),
+        (opened) => Effect.sync(() => opened.close()),
+      )
+    : undefined;
+  const use = <A>(body: (state: HeavyRunState) => A) =>
+    state === undefined
+      ? Effect.die("The heavy-run queue is off on this machine.")
+      : Effect.try({ try: () => body(state), catch: stateError });
+
+  // Liveness and memory are read before the lock is taken, so the lock never waits on I/O.
+  // A run that appears after this read counts as alive with all of its budget still to grow.
+  const observe = Effect.fn("HeavyRunQueue.observe")(function* () {
+    const rows = yield* use((state) => state.runs());
+    const byId = new Map<string, { alive: boolean; memory: HeavyRunHost.RunMemory }>();
+    for (const row of rows) {
+      // A running run outlives its owner (a restarted server), so it counts until it exits.
+      const alive = yield* host.isAlive(
+        row.runPid === null
+          ? { pid: row.ownerPid, startTime: row.ownerStart }
+          : { pid: row.runPid, startTime: row.runStart ?? "" },
+      );
+      const memory = row.controlGroup === null ? {} : yield* host.readMemory(row.controlGroup);
+      byId.set(row.id, { alive, memory });
+    }
+    return { available: yield* host.availableMemory, byId } satisfies Facts;
+  });
+
+  const sweep = (state: HeavyRunState, facts: Facts) =>
+    state.runs().filter((row) => {
+      if (facts.byId.get(row.id)?.alive !== false) return true;
+      state.delete(row.id);
+      return false;
+    });
+
+  const toHeavyRun = (state: HeavyRunState, row: RunRow, facts: Facts): HeavyRun => {
+    const memory = facts.byId.get(row.id)?.memory ?? {};
+    const durationMs = row.startedAt === null ? undefined : state.learned(row.jobKey)?.durationMs;
+    return {
+      id: row.id,
+      holder: row.holder,
+      job: row.job,
+      state: row.state,
+      budgetBytes: row.budget,
+      ...(row.state === "running" && memory.current !== undefined
+        ? { usedBytes: memory.current }
+        : {}),
+      ...(row.state === "running" && memory.peak !== undefined ? { peakBytes: memory.peak } : {}),
+      since: iso(row.startedAt ?? row.askedAt),
+      ...(row.startedAt !== null && durationMs !== undefined
+        ? { expectedEnd: iso(row.startedAt + durationMs) }
+        : {}),
+    };
+  };
+
+  const decide = (state: HeavyRunState, id: string, facts: Facts, now: number) => {
+    const rows = sweep(state, facts);
+    const mine = rows.find((row) => row.id === id);
+    if (mine === undefined || mine.cancelled === 1) return { type: "cancelled" } as const;
+    const running = rows.filter((row) => row.state === "running");
+    const aged = rows.find((row) => row.state === "waiting" && now - row.askedAt > agingMs);
+    const ahead = aged !== undefined && aged.id !== id ? aged : undefined;
+    const headroom = running.reduce(
+      (total, row) =>
+        total + Math.max(0, row.budget - (facts.byId.get(row.id)?.memory.current ?? 0)),
+      0,
+    );
+    if (
+      ahead === undefined &&
+      (running.length === 0 || facts.available - headroom - mine.budget >= floor)
+    ) {
+      state.admit(id, now);
+      return { type: "admitted" } as const;
+    }
+    return {
+      type: "waiting",
+      reason: ahead === undefined ? "memory" : "aging",
+      spareBytes: Math.max(0, facts.available - headroom - floor),
+      holders: running.map((row) => toHeavyRun(state, row, facts)),
+      ahead: ahead === undefined ? undefined : toHeavyRun(state, ahead, facts),
+    } as const;
+  };
+
+  const record = (entry: {
+    readonly id: string;
+    readonly input: HeavyRunRequest;
+    readonly job: string;
+    readonly askedAt: number;
+    readonly waitedMs: number;
+    readonly ranMs: number | null;
+    readonly budgetBytes: number;
+    readonly peakBytes: number | null;
+    readonly exitCode: number | null;
+    readonly outcome: "finished" | "cancelled";
+  }) =>
+    fileSystem
+      .writeFileString(
+        logFile,
+        `${JSON.stringify({
+          id: entry.id,
+          holder: entry.input.holder,
+          job: entry.job,
+          command: [entry.input.command, ...entry.input.args]
+            .join(" ")
+            .slice(0, LOGGED_COMMAND_LENGTH),
+          askedAt: iso(entry.askedAt),
+          waitedMs: entry.waitedMs,
+          ranMs: entry.ranMs,
+          budgetBytes: entry.budgetBytes,
+          peakBytes: entry.peakBytes,
+          exitCode: entry.exitCode,
+          outcome: entry.outcome,
+        })}\n`,
+        { flag: "a" },
+      )
+      .pipe(Effect.mapError(stateError));
+
+  const localCancels = new Map<string, Deferred.Deferred<void>>();
+
+  const runDirectly = Effect.fn("HeavyRunQueue.runDirectly")(function* (
+    input: HeavyRunRequest,
+    id: string,
+    emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
+  ) {
+    const budgetBytes = input.budgetBytes ?? unmeasured;
+    const startedAt = yield* Clock.currentTimeMillis;
+    const launched = yield* host.launch({ unit: `t3-heavy-run-${id}.scope`, ...input });
+    yield* emit({ type: "started", id, budgetBytes, waitedMs: 0, measured: false });
+    const exitCode = yield* launched.exitCode;
+    const ranMs = (yield* Clock.currentTimeMillis) - startedAt;
+    yield* emit({
+      type: "finished",
+      id,
+      exitCode,
+      waitedMs: 0,
+      ranMs,
+      budgetBytes,
+      peakBytes: undefined,
+      cancelled: false,
+    });
+  });
+
+  const runQueued = Effect.fn("HeavyRunQueue.request")(function* (
+    input: HeavyRunRequest,
+    id: string,
+    emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
+  ) {
+    const job = jobOf(input.command, input.args);
+    const jobKey = `${input.holder} :: ${job}`;
+    const askedAt = yield* Clock.currentTimeMillis;
+    const learned = yield* use((state) => state.learned(jobKey));
+    const budgetBytes =
+      input.budgetBytes ??
+      (learned === undefined ? unmeasured : Math.round(learned.peak * LEARNED_MARGIN));
+    const localCancel = yield* Deferred.make<void>();
+    let phase: "waiting" | "running" | "done" = "waiting";
+    let startedAt = askedAt;
+
+    yield* Effect.acquireRelease(
+      use((state) =>
+        state.transaction(() =>
+          state.insert({
+            id,
+            holder: input.holder,
+            job,
+            jobKey,
+            command: input.command,
+            state: "waiting",
+            budget: budgetBytes,
+            askedAt,
+            startedAt: null,
+            ownerPid: host.self.pid,
+            ownerStart: host.self.startTime,
+            runPid: null,
+            runStart: null,
+            controlGroup: null,
+            cancelled: 0,
+          }),
+        ),
+      ).pipe(Effect.tap(() => Effect.sync(() => localCancels.set(id, localCancel)))),
+      // Interrupted before it finished: the caller went away, which cancels the run.
+      () =>
+        Effect.gen(function* () {
+          localCancels.delete(id);
+          if (phase === "done") return;
+          const now = yield* Clock.currentTimeMillis;
+          yield* use((state) => state.transaction(() => state.delete(id)));
+          yield* record({
+            id,
+            input,
+            job,
+            askedAt,
+            waitedMs: (phase === "waiting" ? now : startedAt) - askedAt,
+            ranMs: phase === "running" ? now - startedAt : null,
+            budgetBytes,
+            peakBytes: null,
+            exitCode: null,
+            outcome: "cancelled",
+          });
+        }).pipe(Effect.ignore),
+    );
+
+    let lastWaiting = "";
+    while (true) {
+      const facts = yield* observe();
+      const now = yield* Clock.currentTimeMillis;
+      const decision = yield* use((state) =>
+        state.transaction(() => decide(state, id, facts, now)),
+      );
+      if (decision.type === "cancelled") {
+        phase = "done";
+        yield* use((state) => state.transaction(() => state.delete(id)));
+        yield* record({
+          id,
+          input,
+          job,
+          askedAt,
+          waitedMs: now - askedAt,
+          ranMs: null,
+          budgetBytes,
+          peakBytes: null,
+          exitCode: null,
+          outcome: "cancelled",
+        });
+        yield* emit({ type: "cancelled", id, waitedMs: now - askedAt });
+        return;
+      }
+      if (decision.type === "admitted") {
+        startedAt = now;
+        break;
+      }
+      const shown = [
+        decision.reason,
+        decision.ahead?.id,
+        ...decision.holders.map((run) => run.id),
+      ].join(" ");
+      if (shown !== lastWaiting) {
+        lastWaiting = shown;
+        yield* emit({ ...decision, id, budgetBytes, floorBytes: floor });
+      }
+      yield* Deferred.await(localCancel).pipe(Effect.timeoutOption(POLL_INTERVAL));
+    }
+
+    phase = "running";
+    const launched = yield* host.launch({ unit: `t3-heavy-run-${id}.scope`, ...input });
+    // Registered after the launch, so it stops the whole scope before the spawner's own release.
+    yield* Effect.addFinalizer(() => (phase === "done" ? Effect.void : launched.stop));
+    yield* use((state) =>
+      state.transaction(() => state.launched(id, launched.process.pid, launched.process.startTime)),
+    );
+    yield* emit({
+      type: "started",
+      id,
+      budgetBytes,
+      waitedMs: startedAt - askedAt,
+      measured: true,
+    });
+
+    let peak = 0;
+    let controlGroup: string | undefined;
+    const sample = Effect.gen(function* () {
+      if (controlGroup === undefined) {
+        controlGroup = yield* launched.controlGroup;
+        if (controlGroup !== undefined) {
+          const found = controlGroup;
+          yield* use((state) => state.transaction(() => state.measured(id, found)));
+        }
+      }
+      if (controlGroup === undefined) return;
+      const memory = yield* host.readMemory(controlGroup);
+      peak = Math.max(peak, memory.peak ?? 0, memory.current ?? 0);
+    }).pipe(Effect.ignore);
+
+    let cancelled = false;
+    const watch = Effect.gen(function* () {
+      while (true) {
+        yield* sample;
+        const flagged = yield* use((state) => state.cancelled(id)).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (flagged === true || (yield* Deferred.isDone(localCancel))) {
+          cancelled = true;
+          yield* launched.stop;
+          return yield* Effect.never;
+        }
+        yield* Deferred.await(localCancel).pipe(Effect.timeoutOption(SAMPLE_INTERVAL));
+      }
+    });
+    const exitCode = yield* Effect.raceFirst(launched.exitCode, watch);
+    yield* sample;
+
+    const endedAt = yield* Clock.currentTimeMillis;
+    const ranMs = endedAt - startedAt;
+    const peakBytes = peak > 0 ? peak : undefined;
+    phase = "done";
+    yield* use((state) =>
+      state.transaction(() => {
+        state.delete(id);
+        if (exitCode === 0 && !cancelled && peakBytes !== undefined) {
+          state.learn(jobKey, { peak: peakBytes, durationMs: ranMs });
+        }
+      }),
+    );
+    yield* record({
+      id,
+      input,
+      job,
+      askedAt,
+      waitedMs: startedAt - askedAt,
+      ranMs,
+      budgetBytes,
+      peakBytes: peakBytes ?? null,
+      exitCode,
+      outcome: cancelled ? "cancelled" : "finished",
+    });
+    yield* emit({
+      type: "finished",
+      id,
+      exitCode,
+      waitedMs: startedAt - askedAt,
+      ranMs,
+      budgetBytes,
+      peakBytes,
+      cancelled,
+    });
+  });
+
+  const request: HeavyRunQueue["Service"]["request"] = (input) =>
+    Stream.callback<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>(
+      (queue) =>
+        Effect.gen(function* () {
+          const id = (yield* random.uuidV4()).replaceAll("-", "").slice(0, 12);
+          const emit = (event: HeavyRunProgress) => Queue.offer(queue, event);
+          yield* host.scopes ? runQueued(input, id, emit) : runDirectly(input, id, emit);
+          yield* Queue.end(queue);
+        }),
+    );
+
+  const status: HeavyRunQueue["Service"]["status"] = Effect.gen(function* () {
+    if (!host.scopes) {
+      return {
+        queueing: false,
+        availableBytes: yield* host.availableMemory,
+        floorBytes: floor,
+        running: [],
+        waiting: [],
+      };
+    }
+    const facts = yield* observe();
+    const runs = yield* use((state) =>
+      state.transaction(() => sweep(state, facts).map((row) => toHeavyRun(state, row, facts))),
+    );
+    return {
+      queueing: true,
+      availableBytes: facts.available,
+      floorBytes: floor,
+      running: runs.filter((run) => run.state === "running"),
+      waiting: runs.filter((run) => run.state === "waiting"),
+    };
+  }).pipe(Effect.withSpan("HeavyRunQueue.status"));
+
+  const cancel: HeavyRunQueue["Service"]["cancel"] = Effect.fn("HeavyRunQueue.cancel")(
+    function* (id) {
+      if (!host.scopes) return false;
+      const found = yield* use((state) => state.cancel(id));
+      const local = localCancels.get(id);
+      if (local !== undefined) yield* Deferred.succeed(local, undefined);
+      return found;
+    },
+  );
+
+  return HeavyRunQueue.of({ request, status, cancel });
+});
+
+export const layer = (settings: HeavyRunSettings) => Layer.effect(HeavyRunQueue, make(settings));
+
+/**
+ * One folder per user, whichever T3 home or shell asks. It ignores XDG_STATE_HOME, which a
+ * service and a desktop app may see differently, so their queues can't split.
+ */
+const machineStateDir = Effect.gen(function* () {
+  const environment = yield* HostProcess.Environment;
+  const override = environment.T3CODE_HEAVY_RUN_DIR?.trim();
+  if (override !== undefined && override.length > 0) return override;
+  const path = yield* Path.Path;
+  return path.join(yield* HostProcess.HomeDirectory, ".local", "state", "t3code", "heavy-runs");
+});
+
+export const layerMachine = Layer.unwrap(
+  machineStateDir.pipe(Effect.map((stateDir) => layer({ stateDir }))),
+);
