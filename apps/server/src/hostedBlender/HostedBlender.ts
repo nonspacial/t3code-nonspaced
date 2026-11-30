@@ -5451,12 +5451,15 @@ const make = Effect.gen(function* () {
       : ("desktopUnreachable" as const);
 
   /**
-   * The preview's Move may go ahead: the desktop Blender has the file, and no master Blender does,
+   * The preview's Move may go ahead: the desktop Blender has the file, and no hosted Blender does,
    * whose saved work the desktop Blender's save would replace. Checked again as the master opens.
    */
   // Runs in the thread's queue, inside open's span.
   const desktopMoveTarget = Effect.fnUntraced(function* (blendPath: string) {
-    if (instances.has(masterKey(blendPath))) {
+    // By any name for the file, as joinMaster checks it.
+    const claim = yield* claimedBy(blendPath);
+    if (claim === "released") return yield* new HostedBlenderError({ reason: "stillSaving" });
+    if (claim !== undefined) {
       return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
     }
     const probe = Option.isNone(desktop)

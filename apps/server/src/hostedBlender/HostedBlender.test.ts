@@ -8082,8 +8082,14 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
             .pipe(Effect.flip);
           expect({ id, reason: hosted.reason }).toEqual({ id, reason: "openInAnotherThread" });
         }
+        // Under a hard link to it, the file is still the one that master Blender has.
+        const aliased = yield* service
+          .open({ threadId, relativePath: "alias.blend", desktop: "move" })
+          .pipe(Effect.flip);
+        expect(aliased.reason).toBe("openInAnotherThread");
         expect(desktop.saved, "nothing saved or quit").toEqual([]);
         expect(yield* firstMaster(service, threadId)).toMatchObject({
+          status: "running",
           relativePath: "other.blend",
         });
 
