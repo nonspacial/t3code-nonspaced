@@ -49,8 +49,7 @@ function parseMemorySize(text: string): number | undefined {
 
 const GiB = 1024 ** 3;
 const gigabytes = (bytes: number) => `${(bytes / GiB).toFixed(1)} GB`;
-const duration = (ms: number) =>
-  ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${(ms / 60_000).toFixed(1)} min`;
+const duration = HeavyRunQueue.preciseDuration;
 
 const printStatus = Effect.gen(function* () {
   const queue = yield* HeavyRunQueue.HeavyRunQueue;
@@ -71,7 +70,7 @@ const printStatus = Effect.gen(function* () {
   }
   if (status.waiting.length > 0) yield* Console.log("Waiting:");
   for (const run of status.waiting) {
-    yield* Console.log(`  ${run.id}  ${HeavyRunQueue.describeRun(run, now)}`);
+    yield* Console.log(`  ${run.id}  ${HeavyRunQueue.describeRun(run, now, { precise: true })}`);
   }
 });
 

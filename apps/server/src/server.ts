@@ -600,8 +600,8 @@ const layerHostedBlender = HostedBlender.layer.pipe(
 // it can't open leaves blender_status without heavy runs rather than stopping the server.
 const layerHeavyRunQueue = HeavyRunQueue.layerMachine.pipe(
   Layer.provide(HeavyRunHost.layer),
-  Layer.catchCause((cause) =>
-    Layer.effectDiscard(Effect.logWarning("The heavy-run queue is unavailable.", cause)),
+  Layer.catchTag("HeavyRunStateError", (error) =>
+    Layer.effectDiscard(Effect.logWarning("The heavy-run queue is unavailable.", error)),
   ),
 );
 

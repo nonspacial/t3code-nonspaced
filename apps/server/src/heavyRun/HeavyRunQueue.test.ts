@@ -608,3 +608,34 @@ describe("describeHolders", () => {
     expect(text).toContain("64.0 GB");
   });
 });
+
+describe("describeRun", () => {
+  const now = Date.parse("2026-11-30T12:00:00Z");
+  const run = {
+    id: "1",
+    holder: "rig thread",
+    job: "rig_fix.py",
+    budgetBytes: 14 * GiB,
+    since: "2026-11-30T11:55:48.000Z",
+  };
+
+  it("says a run past its expected end is overdue, not that 0 min are left", () => {
+    const text = HeavyRunQueue.describeRun(
+      { ...run, state: "running", expectedEnd: "2026-11-30T11:59:50.000Z" },
+      now,
+    );
+    expect(text).toContain("past its expected end");
+    expect(text).not.toContain("min left");
+  });
+
+  it("gives a person a wait to a tenth, and agents whole minutes", () => {
+    const waiting = { ...run, state: "waiting" as const };
+    expect(HeavyRunQueue.describeRun(waiting, now, { precise: true })).toContain("waiting 4.2 min");
+    expect(
+      HeavyRunQueue.describeRun({ ...waiting, since: "2026-11-30T11:59:30.000Z" }, now, {
+        precise: true,
+      }),
+    ).toContain("waiting 30.0 s");
+    expect(HeavyRunQueue.describeRun(waiting, now)).toContain("waiting 4 min");
+  });
+});
