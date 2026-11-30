@@ -1375,11 +1375,8 @@ function BlenderStream(props: {
         container.focus();
       },
       fullscreen: () => {
-        // Keyboard Lock works only in fullscreen; it lets Ctrl+W, Ctrl+T and Ctrl+N through.
-        void container
-          .requestFullscreen()
-          .then(() => (navigator as KeyboardLockNavigator).keyboard?.lock?.())
-          .catch(() => undefined);
+        // No Keyboard Lock: on Wayland it stops the compositor's own shortcuts (Alt+Tab) too.
+        void container.requestFullscreen().catch(() => undefined);
       },
       focus: () => container.focus(),
     };
@@ -1465,18 +1462,10 @@ function BlenderStream(props: {
     input.setCaptured(capturedRef.current);
     inputRef.current = input;
     void window.desktopBridge?.setMenuShortcutsIgnored?.(true).catch(() => undefined);
-    const onFullscreenChange = () => {
-      if (document.fullscreenElement === null) {
-        (navigator as KeyboardLockNavigator).keyboard?.unlock?.();
-      }
-    };
-    document.addEventListener("fullscreenchange", onFullscreenChange);
     return () => {
-      document.removeEventListener("fullscreenchange", onFullscreenChange);
-      // Losing control (a take over, a disconnect) leaves fullscreen and its keyboard lock.
+      // Losing control (a take over, a disconnect) leaves fullscreen.
       if (document.fullscreenElement === container)
         void document.exitFullscreen().catch(() => undefined);
-      (navigator as KeyboardLockNavigator).keyboard?.unlock?.();
       void window.desktopBridge?.setMenuShortcutsIgnored?.(false).catch(() => undefined);
       inputRef.current = null;
       input.dispose();
@@ -1664,8 +1653,4 @@ function BlenderStatusStrip(props: {
       ) : null}
     </div>
   );
-}
-
-interface KeyboardLockNavigator extends Navigator {
-  readonly keyboard?: { readonly lock?: () => Promise<void>; readonly unlock?: () => void };
 }
