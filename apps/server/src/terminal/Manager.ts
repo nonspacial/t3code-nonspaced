@@ -2971,6 +2971,7 @@ export const makeWithOptions = Effect.fn("TerminalManager.makeWithOptions")(func
         name: "terminal",
         env: spawnEnv,
         survivesRestart: true,
+        agentCommands: false,
       })
       .pipe(withShellPreparationTimeout);
 

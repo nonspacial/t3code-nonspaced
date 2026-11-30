@@ -80,7 +80,7 @@ export class HeavyRunHost extends Context.Service<
 
 // Under app-t3code.slice beside the agents, outside any server's own slice, so a server
 // restart leaves runs alone.
-const HEAVY_RUN_SLICE = "app-t3code-heavy.slice";
+export const HEAVY_RUN_SLICE = "app-t3code-heavy.slice";
 const SCOPE_OPTIONS = ["--collect", "--property=TimeoutStopSec=10s"];
 
 /**

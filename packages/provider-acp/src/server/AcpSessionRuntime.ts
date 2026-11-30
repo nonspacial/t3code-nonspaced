@@ -1534,6 +1534,8 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           ...wrapCommandForLinuxCgroup(linuxCgroupLease, containedTargetCommand, spawnCommand.args),
           shell: false,
         };
+  // The lease skips `wrap`, which puts T3's agent commands on PATH for every other agent.
+  const agentBin = linuxCgroupLease === undefined ? undefined : yield* agentScope.agentBin;
   const spawnEnvironment =
     linuxCgroupLease === undefined
       ? options.spawn.env
@@ -1541,6 +1543,11 @@ export const make = Effect.fn("AcpSessionRuntime.make")(function* (
           ...options.spawn.env,
           ELECTRON_RUN_AS_NODE: "1",
           T3_ACP_CGROUP_WRAPPER: "1",
+          ...(agentBin === undefined
+            ? {}
+            : {
+                PATH: commandLookupEnv.PATH ? `${agentBin}:${commandLookupEnv.PATH}` : agentBin,
+              }),
         };
   const child = yield* spawner
     .spawn(

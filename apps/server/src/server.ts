@@ -162,6 +162,7 @@ import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as BlendConversion from "./blend/BlendConversion.ts";
 import * as BlendFileWatcher from "./blend/BlendFileWatcher.ts";
 import * as BlenderDetection from "./blend/BlenderDetection.ts";
+import * as BlenderShim from "./heavyRun/BlenderShim.ts";
 import * as BlendPreview from "./blend/BlendPreview.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
@@ -813,6 +814,10 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // WebSocket handlers and the stream route share the one instance per server.
   layerHostedBlender,
   HostedBlenderAgents.layerFollowSetup.pipe(Layer.provide(layerHostedBlenderSetup)),
+  // The `blender` agents' shells find first, which queues their background runs.
+  BlenderShim.layer.pipe(
+    Layer.provide(BlenderDetection.layer.pipe(Layer.provide(ProcessRunner.layer))),
+  ),
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {

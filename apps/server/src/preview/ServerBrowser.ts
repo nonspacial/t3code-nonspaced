@@ -744,7 +744,12 @@ const make = Effect.gen(function* () {
     // An agent scope keeps Chrome out of the server's memory protection and OOM score.
     launcher: async (executable) => {
       const launch = await runPromise(
-        agentScope.wrap({ command: executable, args: [], name: "preview-browser" }),
+        agentScope.wrap({
+          command: executable,
+          args: [],
+          name: "preview-browser",
+          agentCommands: false,
+        }),
       );
       if (launch.command === executable) return undefined;
       await NodeFSP.mkdir(launchersDir, { recursive: true });

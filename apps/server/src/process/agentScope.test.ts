@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- fake systemd binaries live in a temp dir.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -406,6 +407,57 @@ describe("AgentScope service", () => {
           expect(launch.args).toContain("--property=Delegate=yes");
         }
       }),
+    ),
+  );
+
+  it.effect("puts T3's agent commands first on PATH for agents, but not for terminals", () =>
+    withFakeSystemd(({ scope, stateDir }) =>
+      Effect.gen(function* () {
+        const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "p" });
+        // Runs each launch for real: systemd-run hands over to the agent, which prints its PATH.
+        const bin = NodePath.dirname(String(agent.args.at(-1)));
+        NodeFS.writeFileSync(
+          NodePath.join(bin, "systemd-run"),
+          '#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n',
+          { mode: 0o755 },
+        );
+        NodeFS.writeFileSync(NodePath.join(bin, "agent"), '#!/bin/sh\necho "$PATH"\n', {
+          mode: 0o755,
+        });
+        const pathOf = (launch: {
+          readonly command: string;
+          readonly args: ReadonlyArray<unknown>;
+        }) =>
+          NodeChildProcess.spawnSync(launch.command, launch.args.map(String), {
+            env: { PATH: "/usr/bin:/bin" },
+            encoding: "utf8",
+          }).stdout;
+
+        const agentBin = yield* scope.agentBin;
+        expect(agentBin).toBe(NodePath.join(stateDir, "agent-bin"));
+        expect(pathOf(agent)).toBe(`${agentBin}:/usr/bin:/bin\n`);
+        expect(pathOf(yield* launchCodex(scope, "p"))).toBe(`${agentBin}:/usr/bin:/bin\n`);
+        const terminal = yield* scope.wrap({
+          command: "agent",
+          args: [],
+          name: "terminal",
+          survivesRestart: true,
+          agentCommands: false,
+        });
+        expect(pathOf(terminal)).toBe("/usr/bin:/bin\n");
+      }),
+    ),
+  );
+
+  it.effect("gives agents no T3 commands where the heavy-run queue can't scope them", () =>
+    withFakeSystemd(
+      ({ scope }) =>
+        Effect.gen(function* () {
+          expect(yield* scope.agentBin).toBeUndefined();
+          const agent = yield* scope.wrap({ command: "agent", args: [], name: "t" });
+          expect(agent.args.join(" ")).not.toContain("agent-bin");
+        }),
+      { noScopes: true },
     ),
   );
 

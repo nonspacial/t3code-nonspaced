@@ -41,6 +41,7 @@ import {
 import { GrokSettings } from "@t3tools/provider-grok/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { deriveBlockedOnThreadWait } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { AgentScope } from "@t3tools/shared/AgentScope";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -7040,6 +7041,87 @@ describe("AcpAdapterV2", () => {
       yield* Scope.close(sessionScope, Exit.void);
       assert.isFalse(isLive(agentPid!), "closing the session must still tear the agent down");
       assert.isFalse(leaseExists, "closing the session must remove the lease");
+    }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live("puts T3's agent commands first on PATH for an agent in a cgroup lease (Grok)", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) !== "linux") return;
+      const realSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const selfInvocation = yield* resolveSelfInvocation();
+      const mockAgentPath = yield* bundledMockAgentPath;
+      const leasePath = yield* fileSystem.makeTempDirectoryScoped();
+      yield* fileSystem.writeFileString(path.join(leasePath, "cgroup.procs"), "");
+      const relativePath = AcpSessionRuntime.parseUnifiedCgroupPath(
+        NodeFS.readFileSync("/proc/self/cgroup", "utf8"),
+      );
+      if (relativePath === undefined) return;
+      let leaseExists = true;
+      const linuxCgroupController: AcpSessionRuntime.AcpLinuxCgroupController = {
+        create: () => ({
+          contains: () => false,
+          exists: () => leaseExists,
+          path: leasePath,
+          relativePath,
+          kill: () => undefined,
+          populated: () => false,
+          remove: () => {
+            leaseExists = false;
+          },
+        }),
+      };
+      const spawnedPaths: Array<string | undefined> = [];
+      const childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"] = {
+        ...realSpawner,
+        spawn: (command) => {
+          if (ChildProcess.isStandardCommand(command)) {
+            const path = command.options.env?.PATH;
+            spawnedPaths.push(typeof path === "string" ? path : undefined);
+          }
+          return realSpawner.spawn(command);
+        },
+      };
+      const instanceId = ProviderInstanceId.make("acp-test-cgroup-agent-bin");
+      const adapter = yield* makeAcpAdapterV2({
+        instanceId,
+        flavor: {
+          driver: ACP_TEST_DRIVER,
+          capabilities: AcpProviderCapabilitiesV2,
+          makeRuntime: makeMockRuntime({
+            childProcessSpawner,
+            linuxCgroupController,
+            mockAgentPath,
+            environment: { PATH: "/usr/bin:/bin" },
+            ownDescendantProcessGroups: true,
+            ownDetachedProcessGroup: true,
+          }),
+        },
+        selfInvocation,
+      }).pipe(
+        Effect.provideService(AgentScope, {
+          ...AgentScope.defaultValue(),
+          agentBin: Effect.succeed("/t3/agent-bin"),
+        }),
+      );
+      const threadId = ThreadId.make("thread-acp-cgroup-agent-bin");
+      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        cwd: process.cwd(),
+      });
+      const sessionScope = yield* Scope.fork(yield* Scope.Scope);
+      yield* adapter
+        .openSession({
+          threadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-cgroup-agent-bin"),
+          modelSelection: { instanceId, model: "default" },
+          runtimePolicy,
+        })
+        .pipe(Effect.provideService(Scope.Scope, sessionScope));
+      yield* Scope.close(sessionScope, Exit.void);
+      assert.deepEqual(spawnedPaths, ["/t3/agent-bin:/usr/bin:/bin"]);
     }).pipe(Effect.provide(layerTest)),
   );
 

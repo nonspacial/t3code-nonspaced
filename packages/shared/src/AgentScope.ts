@@ -15,7 +15,14 @@ export interface AgentScopeShape {
      * Falls back to ordinary scope behavior on older systemd.
      */
     readonly shared?: boolean | undefined;
+    /** False for what isn't an agent, such as a terminal: it doesn't get `agentBin` on PATH. */
+    readonly agentCommands?: boolean | undefined;
   }) => Effect.Effect<AgentScopeCommand>;
+  /**
+   * The folder of T3's commands for agents' shells, such as its `blender` shim, which `wrap`
+   * puts first on PATH. Undefined without scopes; a launch that skips `wrap` adds it itself.
+   */
+  readonly agentBin: Effect.Effect<string | undefined>;
   readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
   /**
    * Reaps processes left after the owning agent exits, including setsid
@@ -63,6 +70,7 @@ export interface AgentScopeCommand {
 export const AgentScope = Context.Reference<AgentScopeShape>("@t3tools/shared/AgentScope", {
   defaultValue: () => ({
     wrap: ({ command, args }) => Effect.succeed({ command, args }),
+    agentBin: Effect.undefined,
     oomKilled: () => Effect.succeed(false),
     stop: () => Effect.void,
     kill: () => Effect.succeed(false),
@@ -91,12 +99,24 @@ const SCOPED_LAUNCH_SCRIPT = [
   'exec "$@"',
 ].join("\n");
 
+const SCOPED_LAUNCH_ON_PATH_SCRIPT = [
+  RAISE_OOM_SCORE_LINE,
+  ': "${XDG_RUNTIME_DIR:=$1}"',
+  "export XDG_RUNTIME_DIR",
+  'PATH="$2${PATH:+:$PATH}"',
+  "export PATH",
+  "shift 2",
+  'exec "$@"',
+].join("\n");
+
 export interface AgentSystemdScope {
   readonly systemdRun: string;
   readonly slice: string;
   readonly unit: string;
   readonly runtimeDir: string;
   readonly options: ReadonlyArray<string>;
+  /** A folder put first on the command's PATH. */
+  readonly pathFirst?: string | undefined;
 }
 
 const quoteShell = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
@@ -122,9 +142,10 @@ export function agentScopeCommand(input: {
     command: shell,
     args: [
       "-c",
-      SCOPED_LAUNCH_SCRIPT,
+      scope.pathFirst === undefined ? SCOPED_LAUNCH_SCRIPT : SCOPED_LAUNCH_ON_PATH_SCRIPT,
       "t3-agent",
       scope.runtimeDir,
+      ...(scope.pathFirst === undefined ? [] : [scope.pathFirst]),
       scope.systemdRun,
       "--user",
       "--scope",
