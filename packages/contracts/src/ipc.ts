@@ -430,6 +430,8 @@ export interface DesktopSshEnvironmentBootstrap {
   httpBaseUrl: string;
   wsBaseUrl: string;
   pairingToken: string | null;
+  /** Opaque claim on this exact live forward, returned only when requested. */
+  tunnelClaim?: string;
   remotePort?: number;
   remoteServerKind?: "external" | "managed";
 }
@@ -439,6 +441,7 @@ export const DesktopSshEnvironmentBootstrapSchema = Schema.Struct({
   httpBaseUrl: Schema.String,
   wsBaseUrl: Schema.String,
   pairingToken: Schema.NullOr(Schema.String),
+  tunnelClaim: Schema.optionalKey(Schema.String),
   remotePort: Schema.optionalKey(Schema.Number),
   remoteServerKind: Schema.optionalKey(Schema.Literals(["external", "managed"])),
 });
@@ -460,7 +463,11 @@ export const DesktopSshPasswordPromptCancelledResultSchema = Schema.Struct({
 
 export const DesktopSshEnvironmentEnsureOptionsSchema = Schema.Struct({
   issuePairingToken: Schema.optionalKey(Schema.Boolean),
+  claimTunnel: Schema.optionalKey(Schema.Boolean),
 });
+
+export type DesktopSshEnvironmentEnsureOptions =
+  typeof DesktopSshEnvironmentEnsureOptionsSchema.Type;
 
 export const DesktopSshEnvironmentEnsureInputSchema = Schema.Struct({
   target: DesktopSshEnvironmentTargetSchema,
@@ -857,15 +864,51 @@ export const PreviewAnnotationElementTargetSchema: Schema.Codec<PreviewAnnotatio
     rect: PreviewAnnotationRectSchema,
   });
 
+export type PreviewAnnotationVector = readonly [x: number, y: number, z: number];
+
+export const PreviewAnnotationVectorSchema: Schema.Codec<PreviewAnnotationVector> = Schema.Tuple([
+  Schema.Finite,
+  Schema.Finite,
+  Schema.Finite,
+]);
+
+/** A 3D view's camera, in the coordinates of the file it shows (Blender's Z-up for `.blend`). */
+export interface PreviewAnnotationCameraView {
+  position: PreviewAnnotationVector;
+  target: PreviewAnnotationVector;
+  upAxis: "y" | "z";
+}
+
+export const PreviewAnnotationCameraViewSchema: Schema.Codec<PreviewAnnotationCameraView> =
+  Schema.Struct({
+    position: PreviewAnnotationVectorSchema,
+    target: PreviewAnnotationVectorSchema,
+    upAxis: Schema.Literals(["y", "z"]),
+  });
+
+/** What a mark on a 3D view covers: the first surface under it, in the model file's coordinates (the same space as the camera view). */
+export interface PreviewAnnotationHit {
+  /** The object or mesh name; null when the file names none. */
+  object: string | null;
+  point: PreviewAnnotationVector;
+}
+
+export const PreviewAnnotationHitSchema: Schema.Codec<PreviewAnnotationHit> = Schema.Struct({
+  object: Schema.NullOr(Schema.String),
+  point: PreviewAnnotationVectorSchema,
+});
+
 export interface PreviewAnnotationRegionTarget {
   id: string;
   rect: PreviewAnnotationRect;
+  hit?: PreviewAnnotationHit;
 }
 
 export const PreviewAnnotationRegionTargetSchema: Schema.Codec<PreviewAnnotationRegionTarget> =
   Schema.Struct({
     id: Schema.String,
     rect: PreviewAnnotationRectSchema,
+    hit: Schema.optionalKey(PreviewAnnotationHitSchema),
   });
 
 export interface PreviewAnnotationStrokeTarget {
@@ -874,6 +917,7 @@ export interface PreviewAnnotationStrokeTarget {
   width: number;
   points: ReadonlyArray<PreviewAnnotationPoint>;
   bounds: PreviewAnnotationRect;
+  hit?: PreviewAnnotationHit;
 }
 
 export const PreviewAnnotationStrokeTargetSchema: Schema.Codec<PreviewAnnotationStrokeTarget> =
@@ -883,6 +927,7 @@ export const PreviewAnnotationStrokeTargetSchema: Schema.Codec<PreviewAnnotation
     width: Schema.Number,
     points: Schema.Array(PreviewAnnotationPointSchema),
     bounds: PreviewAnnotationRectSchema,
+    hit: Schema.optionalKey(PreviewAnnotationHitSchema),
   });
 
 export interface PreviewAnnotationStyleChange {
@@ -927,6 +972,8 @@ export interface PreviewAnnotationPayload {
   strokes: ReadonlyArray<PreviewAnnotationStrokeTarget>;
   styleChanges: ReadonlyArray<PreviewAnnotationStyleChange>;
   screenshot: PreviewAnnotationScreenshot | null;
+  /** Set when the annotation was drawn on a 3D view. */
+  cameraView?: PreviewAnnotationCameraView;
   createdAt: string;
 }
 
@@ -941,6 +988,7 @@ export const PreviewAnnotationPayloadSchema: Schema.Codec<PreviewAnnotationPaylo
     strokes: Schema.Array(PreviewAnnotationStrokeTargetSchema),
     styleChanges: Schema.Array(PreviewAnnotationStyleChangeSchema),
     screenshot: Schema.NullOr(PreviewAnnotationScreenshotSchema),
+    cameraView: Schema.optionalKey(PreviewAnnotationCameraViewSchema),
     createdAt: Schema.String,
   },
 );
@@ -1146,7 +1194,7 @@ export interface DesktopBridge {
   getClientSettings: () => Promise<ClientSettings | null>;
   setClientSettings: (settings: ClientSettings) => Promise<void>;
   getConnectionCatalog: () => Promise<string | null>;
-  setConnectionCatalog: (catalog: string) => Promise<boolean>;
+  setConnectionCatalog: (catalog: string, sshTunnelClaim?: string) => Promise<boolean>;
   discoverSshHosts: () => Promise<readonly DesktopDiscoveredSshHost[]>;
   resolveSshHost: (alias: string) => Promise<DesktopSshEnvironmentTarget>;
   requestSnapShotPermissions: (includeAccessibility: boolean) => Promise<void>;
@@ -1169,8 +1217,9 @@ export interface DesktopBridge {
   acknowledgeSnapShot: (id: string) => Promise<void>;
   ensureSshEnvironment: (
     target: DesktopSshEnvironmentTarget,
-    options?: { issuePairingToken?: boolean },
+    options?: DesktopSshEnvironmentEnsureOptions,
   ) => Promise<DesktopSshEnvironmentBootstrap>;
+  releaseSshTunnelClaim: (claim: string) => Promise<void>;
   disconnectSshEnvironment: (target: DesktopSshEnvironmentTarget) => Promise<void>;
   fetchSshEnvironmentDescriptor: (httpBaseUrl: string) => Promise<ExecutionEnvironmentDescriptor>;
   bootstrapSshBearerSession: (
@@ -1210,6 +1259,8 @@ export interface DesktopBridge {
   openExternal: (url: string) => Promise<boolean>;
   /** Reads http(s) media in the main process, outside renderer CORS and CSP; null on network failure. */
   readMedia: (url: string) => Promise<DesktopMediaRead | null>;
+  /** While a hosted Blender has the keyboard, the app's menu shortcuts reach it instead. */
+  setMenuShortcutsIgnored?: (ignored: boolean) => Promise<void>;
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;

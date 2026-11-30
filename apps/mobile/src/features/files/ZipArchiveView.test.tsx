@@ -82,7 +82,7 @@ vi.mock("expo-file-system", () => ({
   File: class {
     constructor(private readonly uri: string) {}
     get exists() {
-      return false;
+      return files.has(this.uri);
     }
     get size() {
       return files.get(this.uri)?.byteLength ?? null;
@@ -134,12 +134,19 @@ vi.mock("../../components/ui/useBarInset", () => ({
 vi.mock("../../components/ui/AppSymbol", () => ({ SymbolView: () => null }));
 vi.mock("../../components/ui/Progress", () => ({ Progress: () => null }));
 vi.mock("../../components/PierreEntryIcon", () => ({ PierreEntryIcon: () => null }));
-vi.mock("../../components/ui/FilePreviewModal", () => ({ FilePreviewModal: () => null }));
+vi.mock("../../components/ui/FilePreviewModal", () => ({
+  FilePreviewModal: () => <p>native viewer open</p>,
+}));
+vi.mock("./ModelFileFacts", () => ({ BlendFileFacts: () => <p>blend facts</p> }));
+vi.mock("../../state/projects", () => ({
+  projectEnvironment: { readBlendAttachmentPreview: () => null },
+}));
 vi.mock("../../lib/copyTextWithHaptic", () => ({}));
 vi.mock("./SourceFileSurface", () => ({
   SourceFileSurface: (props: { readonly contents: string }) => <pre>{props.contents}</pre>,
 }));
 vi.mock("./AudioFilePreview", () => ({ AudioFilePreview: () => null }));
+vi.mock("./EpubFilePreview", () => ({ EpubFilePreview: () => null }));
 vi.mock("./FileMarkdownPreview", () => ({ FileMarkdownPreview: () => null }));
 vi.mock("./WorkspaceFileWebPreview", () => ({ WorkspaceFileWebPreview: () => null }));
 vi.mock("../threads/HtmlRenderWebView", () => ({ HtmlRenderWebView: () => null }));
@@ -252,6 +259,80 @@ it("opens a ZIP chat attachment as a browsable archive on the attachment file sc
   expect(add?.disabled).toBe(false);
 });
 
+it("opens a .blend attachment's facts, and its file viewer from the menu", async () => {
+  const screen = setup();
+  await act(async () =>
+    screen.root.render(
+      <AttachmentFileScreen
+        route={{
+          params: {
+            environmentId: "environment-1",
+            threadId: "thread-1",
+            attachmentId: "attachment-1",
+            name: "rig.blend",
+            // Some uploaders label any binary a ZIP; the .blend view still wins.
+            mimeType: "application/zip",
+            sizeBytes: "200",
+          },
+        }}
+      />,
+    ),
+  );
+  const openViewer = () =>
+    Array.from(screen.container.querySelectorAll("button")).find(
+      (button) => button.textContent === "Open in file viewer",
+    );
+  await screen.settle(() => {
+    expect(screen.container.textContent).toContain("blend facts");
+    expect(openViewer()).toBeDefined();
+  });
+  expect(screen.container.textContent).not.toContain("native viewer open");
+  await act(async () => openViewer()!.click());
+  await screen.settle(() => expect(screen.container.textContent).toContain("native viewer open"));
+
+  // An unsent draft labelled the same way. Readable ZIP bytes, so only the .blend guard keeps the
+  // ZIP browser from opening.
+  files.set("file:///rig.blend", files.get("file:///first.zip")!);
+  appAtomRegistry.set(composerDraftsAtom, {
+    "draft-1": {
+      text: "",
+      attachments: [
+        {
+          id: "attachment-2",
+          type: "file",
+          name: "rig.blend",
+          mimeType: "application/zip",
+          sizeBytes: 200,
+          fileUri: "file:///rig.blend",
+        },
+      ],
+    },
+  });
+  await act(async () =>
+    screen.root.render(
+      <AttachmentFileScreen
+        key="draft"
+        route={{
+          params: {
+            attachmentId: "attachment-2",
+            name: "rig.blend",
+            mimeType: "application/zip",
+            sizeBytes: "200",
+            draftKey: "draft-1",
+          },
+        }}
+      />,
+    ),
+  );
+  await screen.settle(() => {
+    expect(
+      screen.container.querySelector('[aria-label="Filter files in ZIP"]'),
+      "a draft .blend opens no ZIP browser",
+    ).toBeNull();
+    expect(screen.container.textContent).not.toContain("first.txt");
+  });
+});
+
 it("keeps the ZIP filter and archive open when native Back closes a selected entry", async () => {
   const screen = setup();
   await screen.render();
@@ -285,14 +366,16 @@ it("keeps the ZIP filter and archive open when native Back closes a selected ent
   ).toBe("first");
 });
 
-it("explains why an encrypted ZIP cannot be browsed", async () => {
+it("asks for a password before browsing encrypted entries", async () => {
   const screen = setup();
   const bytes = files.get("file:///first.zip")!;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const directory = view.getUint32(bytes.length - 6, true);
   view.setUint16(directory + 8, view.getUint16(directory + 8, true) | 1, true);
   await screen.render();
-  await screen.settle(() => expect(screen.container.textContent).toContain("Encrypted zip"));
+  await screen.settle(() =>
+    expect(screen.container.textContent).toContain("This file requires a password."),
+  );
   expect(screen.container.querySelector('[aria-label="first.txt"]')).toBeNull();
 });
 

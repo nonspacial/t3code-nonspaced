@@ -100,11 +100,24 @@ vi.mock(import("../state/filesystem"), async (original) => {
         : actual.useFilesystemReadAccess(environmentId)) as never,
   };
 });
+const hostedBlender = vi.hoisted(() => ({
+  state: { status: "stopped" } as { status: string; relativePath?: string; dirty?: boolean },
+  setView: vi.fn(async () => "moved" as const),
+}));
+vi.mock(import("../state/hostedBlender"), async (original) => ({
+  ...(await original()),
+  readHostedBlenderState: (async () => hostedBlender.state) as never,
+  readHostedBlenderMasterState: (async () => null) as never,
+  setHostedBlenderView: hostedBlender.setView as never,
+}));
 const threadWorktrees = vi.hoisted(() => new Map<string, string>());
+// A link to a hosted Blender's file asks for its state only where Hosted Blender is on.
+const hostedBlenderSetting = vi.hoisted(() => ({ enabled: false }));
 vi.mock(import("../state/entities"), async (original) => {
   const actual = await original();
   return {
     ...actual,
+    readEnvironmentHostedBlenderEnabled: () => hostedBlenderSetting.enabled,
     readThreadShell: ((ref: { threadId: string }) => {
       const worktreePath = threadWorktrees.get(ref.threadId);
       return worktreePath === undefined ? actual.readThreadShell(ref as never) : { worktreePath };
@@ -190,6 +203,7 @@ function setup() {
   appearance.value = "light";
   parsedSources.length = 0;
   settingsOverrides.mathRenderingEnabled = false;
+  hostedBlenderSetting.enabled = false;
   nativeFileDrag.enabled = false;
   renderDiagram.mockReset();
   threadWorktrees.clear();
@@ -315,19 +329,37 @@ it("sizes a raw HTML image by width and height written with px units", async () 
   expect({ width, height }).toEqual({ width: 14, height: 7 });
 });
 
-it("reuses the parse of a streaming reply's finished blocks when it remounts", async () => {
+it("fades a streaming reply's blocks in once, not again when it remounts", async () => {
   setup();
+  const isFading = (element: Element) =>
+    element.getAnimations().some((animation) => animation instanceof CSSTransition);
   const message = (
-    <ChatMarkdown cwd="/tmp/project" text={"Finished block\n\nStill growing"} isStreaming />
+    <ChatMarkdown
+      cwd="/tmp/project"
+      text={"Finished block\n\nStill growing"}
+      isStreaming
+      streamingId="remounted-reply"
+    />
   );
   {
     await using first = await render(
-      <ChatMarkdown cwd="/tmp/project" text={"Finished block\n\n"} isStreaming />,
+      <ChatMarkdown
+        cwd="/tmp/project"
+        text={"Finished block\n\n"}
+        isStreaming
+        streamingId="remounted-reply"
+      />,
+    );
+    await vi.waitFor(() =>
+      expect(isFading(first.getByText("Finished block").element())).toBe(true),
     );
     await first.rerender(message);
+    await vi.waitFor(() => expect(isFading(first.getByText("Still growing").element())).toBe(true));
   }
   await using screen = await render(message);
-  await expect.element(screen.getByText("Still growing")).toBeVisible();
+  await expect
+    .element(screen.getByText("Still growing"))
+    .toHaveStyle({ opacity: "1", transitionDuration: "0s" });
   expect(parsedSources.filter((source) => source.includes("Finished block"))).toHaveLength(1);
 });
 
@@ -366,6 +398,53 @@ it("highlights a code block's own source when an earlier block of the same lengt
   }
   await using screen = await renderText(`\`\`\`ts\n${second}\n\`\`\``);
   await vi.waitFor(() => expect(highlightedText(screen.container)).toBe(second));
+});
+
+describe("Markdown fence previews", () => {
+  it.each(["markdown", "md"])(
+    "switches a %s fence between source and rendered Markdown",
+    async (language) => {
+      setup();
+      const source = "# Release notes\n\nThis is **ready**.";
+      const text = [`\`\`\`${language}`, source, "```"].join("\n");
+      const message = (isStreaming: boolean) => (
+        <ChatMarkdown
+          cwd="/tmp/project"
+          text={text}
+          isStreaming={isStreaming}
+          previewMarkdownFences
+        />
+      );
+
+      await using screen = await render(message(true));
+      const showPreview = screen.getByRole("button", { name: "Show rendered markdown" });
+      const heading = screen.getByRole("heading", { name: "Release notes" });
+      await expect.element(showPreview).not.toBeInTheDocument();
+
+      await screen.rerender(message(false));
+      await expect.element(heading).not.toBeInTheDocument();
+      await showPreview.click();
+      await expect.element(heading).toBeVisible();
+      expect(screen.container.querySelector("strong")?.textContent).toBe("ready");
+
+      using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+      await screen.getByRole("button", { name: "Copy code" }).click();
+      expect(write).toHaveBeenCalledWith(source);
+
+      await screen.getByRole("button", { name: "Show markdown source" }).click();
+      await expect.element(heading).not.toBeInTheDocument();
+      await expect.element(showPreview).toBeVisible();
+    },
+  );
+
+  it("only offers previews for Markdown fences in enabled messages", async () => {
+    setup();
+    const text = "```md\n# Example\n```\n\n```text\n# Plain text\n```";
+    await using screen = await renderText(text);
+    expect(buttonsLabelled(screen.container, "Show rendered markdown")).toHaveLength(0);
+    await screen.rerender(<ChatMarkdown cwd="/tmp/project" text={text} previewMarkdownFences />);
+    expect(buttonsLabelled(screen.container, "Show rendered markdown")).toHaveLength(1);
+  });
 });
 
 describe("ChatMarkdown favicon privacy", () => {
@@ -578,7 +657,7 @@ describe("ChatMarkdown workspace file opens", () => {
     await act(async () => other!.click());
     await act(async () => resolvePending(result));
 
-    expect(openFile).toHaveBeenCalledExactlyOnceWith(threadRef, "/elsewhere/b.md", 9);
+    expect(openFile).toHaveBeenCalledExactlyOnceWith(threadRef, "/elsewhere/b.md", 9, undefined);
     expect(workspaceSearch).toHaveBeenCalledOnce();
   });
 
@@ -598,6 +677,7 @@ describe("ChatMarkdown workspace file opens", () => {
       expect(openFile).toHaveBeenCalledExactlyOnceWith(
         scratchThread,
         "/repo-a/packages/state/filesystem.ts",
+        undefined,
         undefined,
       ),
     );
@@ -684,6 +764,37 @@ describe("ChatMarkdown workspace file opens", () => {
   });
 });
 
+describe("ChatMarkdown 3D view links", () => {
+  const threadRef = {
+    environmentId: EnvironmentId.make("workspace"),
+    threadId: ThreadId.make("thread-view-links"),
+  };
+
+  it("moves the hosted Blender's viewport window to a view link on its open file", async () => {
+    setup();
+    hostedBlenderSetting.enabled = true;
+    threadWorktrees.set(threadRef.threadId, "/repo");
+    hostedBlender.state = { status: "running", relativePath: "bracket-5.blend", dirty: false };
+    hostedBlender.setView.mockClear();
+    await using screen = await renderText("look from [here](bracket-5.blend#view=6,-6,5,0,0,0)", {
+      cwd: "/repo",
+      threadRef,
+    });
+    await act(async () => screen.container.querySelector("a")!.click());
+    await vi.waitFor(() =>
+      expect(hostedBlender.setView).toHaveBeenCalledWith(
+        threadRef,
+        "bracket-5.blend",
+        { position: [6, -6, 5], target: [0, 0, 0] },
+        "working",
+      ),
+    );
+    expect(
+      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
+    ).toMatchObject({ kind: "blender" });
+  });
+});
+
 describe("ChatMarkdown skill chips", () => {
   it("shows the skill's details and opens its instructions, closing the details", async () => {
     setup();
@@ -730,6 +841,24 @@ describe("ChatMarkdown skill chips", () => {
 });
 
 describe("ChatMarkdown headings", () => {
+  it("keeps user-content in authored fragments distinct from the sanitizer prefix", async () => {
+    setup();
+    await using screen = await renderText(
+      "[Open deployment](#deployment)\n\n" +
+        "[Open user content deployment](#user-content-deployment)\n\n" +
+        "## Deployment\n\n## User Content Deployment",
+    );
+    const [deployment, userContentDeployment] = screen.container.querySelectorAll("h2");
+    using scrollDeployment = vi.spyOn(deployment!, "scrollIntoView");
+    using scrollUserContentDeployment = vi.spyOn(userContentDeployment!, "scrollIntoView");
+
+    await userEvent.click(screen.getByRole("link", { name: "Open deployment" }));
+    await userEvent.click(screen.getByRole("link", { name: "Open user content deployment" }));
+
+    expect(scrollDeployment).toHaveBeenCalledExactlyOnceWith({ block: "start" });
+    expect(scrollUserContentDeployment).toHaveBeenCalledExactlyOnceWith({ block: "start" });
+  });
+
   it("keeps insight streaming, reference links, and heading anchors in one message", async () => {
     setup();
     const rule = "─".repeat(20);
@@ -1140,6 +1269,104 @@ describe("ChatMarkdown copy", () => {
       [...pasted.querySelectorAll('ol[start="2"] > li')].map((item) => item.textContent),
     ).toEqual(["Configure", "Deploy"]);
   });
+
+  it.each([
+    {
+      label: "the full table",
+      from: "Name",
+      to: "20",
+      text: "| Name | Role | Score |\n| --- | :---: | ---: |\n| Alice | Engineer | 10 |\n| Bob | Designer | 20 |",
+      cells: 9,
+    },
+    {
+      label: "cells in one row",
+      from: "Alice",
+      to: "Engineer",
+      text: "| Alice | Engineer |\n| --- | :---: |",
+      cells: 2,
+    },
+    {
+      label: "a row whose selection stops at the start of the next row",
+      from: "Name",
+      to: "Alice",
+      skipTo: true,
+      text: "| Name | Role | Score |\n| --- | :---: | ---: |",
+      cells: 3,
+    },
+    {
+      label: "one cell whose selection stops at the start of the next cell, as plain text",
+      from: "Alice",
+      to: "Engineer",
+      skipTo: true,
+      text: "Alice",
+      cells: 0,
+    },
+    {
+      label: "an empty cell the selection ends in",
+      source: "| Item | Note |\n| --- | --- |\n| Alpha |  |",
+      from: "Item",
+      to: "",
+      text: "| Item | Note |\n| --- | --- |\n| Alpha |  |",
+      cells: 4,
+    },
+    {
+      label: "cells from a middle column into the next row",
+      from: "Engineer",
+      to: "20",
+      text: "|  | Engineer | 10 |\n| --- | :---: | ---: |\n| Bob | Designer | 20 |",
+      cells: 6,
+    },
+    {
+      label: "cells from a middle column into the paragraph after the table",
+      source:
+        "| Key | Pair | Note |\n| --- | --- | --- |\n| A1 | B1 | C1 |\n| A2 | B2 | C2 |\n\nAfter",
+      from: "B1",
+      to: "After",
+      text: "|  | B1 | C1 |\n| --- | --- | --- |\n| A2 | B2 | C2 |\n\nAfter",
+      cells: 6,
+    },
+    {
+      label: "cells from a nested table's second cell into the next outer row",
+      source:
+        "<table><tr><td><table><tr><td>I1</td><td>I2</td></tr></table></td><td>O1</td></tr><tr><td>O2</td><td>O3</td></tr></table>",
+      from: "I2",
+      to: "O3",
+      text: "| \\| I2 \\| \\| --- \\| | O1 |\n| --- | --- |\n| O2 | O3 |",
+      cells: 5,
+    },
+  ])(
+    "copies $label from a rendered table",
+    async ({
+      source = "| Name | Role | Score |\n| :--- | :---: | ---: |\n| Alice | Engineer | 10 |\n| Bob | Designer | 20 |",
+      from,
+      to,
+      skipTo,
+      text,
+      cells,
+    }) => {
+      setup();
+      await using screen = await renderText(source);
+      const cellNode = (shown: string) => {
+        const cell = [...screen.container.querySelectorAll("th, td, p")].find(
+          (cell) => cell.textContent === shown,
+        )!;
+        return cell.firstChild ?? cell;
+      };
+      const end = cellNode(to);
+      const range = document.createRange();
+      range.setStart(cellNode(from), 0);
+      range.setEnd(end, skipTo ? 0 : end.textContent!.length);
+      const selection = window.getSelection()!;
+      selection.removeAllRanges();
+      selection.addRange(range);
+
+      const payload = chatMarkdownClipboardPayload(selection);
+      expect(payload?.text).toBe(text);
+      const pasted = new DOMParser().parseFromString(payload!.html, "text/html");
+      expect(serializeRenderedMarkdownFragment(pasted.body)).toBe(text);
+      expect(pasted.querySelectorAll("table th, table td")).toHaveLength(cells);
+    },
+  );
 });
 
 describe("ChatMarkdown file chip tooltips", () => {
@@ -1245,5 +1472,33 @@ describe("ChatMarkdown host media", () => {
       expect(screen.container.textContent).toContain(MISSING_FILE_ACCESS_MESSAGE),
     );
     expect(screen.container.textContent).not.toContain("Retry video");
+  });
+});
+
+describe("ChatMarkdown copy of line breaks", () => {
+  it.each([
+    { text: "first line\nsecond line", user: true },
+    { text: "first line  \nsecond line", user: false },
+    { text: "first line\\\nsecond line", user: false },
+  ])("copies each line break once: $text", async ({ text, user }) => {
+    setup();
+    await using screen = await renderText(
+      text,
+      user
+        ? {
+            className: "user-message-markdown",
+            lineBreaks: true,
+            parseRawHtml: false,
+            extensions: { userMessage: true, leadingWhitespace: true },
+          }
+        : undefined,
+    );
+    const range = document.createRange();
+    range.selectNodeContents(screen.container);
+    const selection = window.getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+
+    expect(chatMarkdownClipboardPayload(selection)?.text).toBe("first line\nsecond line");
   });
 });

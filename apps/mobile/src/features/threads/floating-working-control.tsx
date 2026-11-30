@@ -23,6 +23,7 @@ import { ControlPill } from "../../components/ui/ControlPill";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { BrowserPreviewButton } from "../browser/browser-preview-button";
 import { DevicePreviewButton } from "../devices/device-preview-button";
+import { BlenderPreviewButton } from "../blender/blender-preview-button";
 import type { FloatingStatusAction, FloatingWorkingStatus } from "./floating-working-status";
 import { ShimmeringWorkContent } from "./thread-work-log";
 
@@ -65,6 +66,7 @@ export function FloatingWorkingControl(props: {
   readonly extensionStatus?: { readonly label: string; readonly onPress: () => void } | null;
   readonly devicePreview: { readonly count: number; readonly onPress: () => void } | null;
   readonly browserPreview: { readonly count: number; readonly onPress: () => void } | null;
+  readonly blenderPreview: { readonly fileName: string; readonly onPress: () => void } | null;
   readonly showScrollToEnd: boolean;
   readonly onScrollToEnd: () => void;
   readonly agents: SubagentPillSegment | null;
@@ -91,7 +93,10 @@ export function FloatingWorkingControl(props: {
         : [];
   const [agentsWidth, setAgentsWidth] = useState(0);
   const hasQueue = props.queuedCount > 0;
-  const hasPreview = props.devicePreview !== null || props.browserPreview !== null;
+  const previewCount = [props.devicePreview, props.browserPreview, props.blenderPreview].filter(
+    (preview) => preview !== null,
+  ).length;
+  const hasPreview = previewCount > 0;
   const [previewWidth, setPreviewWidth] = useState(0);
   const agents = props.agents;
   const hasAgents = agents !== null;
@@ -156,15 +161,13 @@ export function FloatingWorkingControl(props: {
     width: capsuleWidth.value ?? 0,
   }));
 
+  // Pressing "Scroll to end" hides it, so it must act on release, not press-in: React Native's
+  // responder stays on a view removed mid-touch, and the next tap (often Send) is lost.
   if (!hasCapsule && !props.showScrollToEnd) {
     return null;
   }
 
-  const previewCompact =
-    hasStatus ||
-    hasAgents ||
-    hasQueue ||
-    (props.devicePreview !== null && props.browserPreview !== null);
+  const previewCompact = hasStatus || hasAgents || hasQueue || previewCount > 1;
   const statusInteractive =
     props.status?.kind === "connection" ||
     props.status?.kind === "extension" ||
@@ -255,6 +258,9 @@ export function FloatingWorkingControl(props: {
           ) : null}
           {props.browserPreview !== null ? (
             <BrowserPreviewButton {...props.browserPreview} compact={previewCompact} />
+          ) : null}
+          {props.blenderPreview !== null ? (
+            <BlenderPreviewButton {...props.blenderPreview} compact={previewCompact} />
           ) : null}
         </View>
       ) : null}
@@ -357,7 +363,6 @@ export function FloatingWorkingControl(props: {
           >
             <ControlPill
               accessibilityLabel={gt("Scroll to end")}
-              activateOnPressIn
               className="h-11 w-11 border border-border bg-glass-fallback shadow-md shadow-black/10"
               disabled={!props.showScrollToEnd}
               icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
@@ -377,7 +382,6 @@ export function FloatingWorkingControl(props: {
       ) : (
         <ControlPill
           accessibilityLabel={gt("Scroll to end")}
-          activateOnPressIn
           className="h-11 w-11 border border-border bg-glass-fallback shadow-md shadow-black/10"
           icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}
           onPress={props.onScrollToEnd}
@@ -556,7 +560,6 @@ function ScrollToEndButton(props: { readonly disabled?: boolean; readonly onPres
   return (
     <ControlPill
       accessibilityLabel={gt("Scroll to end")}
-      activateOnPressIn
       className="h-11 w-11 bg-transparent"
       disabled={props.disabled}
       icon={{ ios: "chevron.down", android: "keyboard_arrow_down" }}

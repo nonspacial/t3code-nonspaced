@@ -31,6 +31,10 @@
       "types": "./src/workspaceBasenameLookup.ts",
       "default": "./src/workspaceBasenameLookup.ts"
     },
+    "./thread-row-layout": {
+      "types": "./src/threadRowLayout.ts",
+      "default": "./src/threadRowLayout.ts"
+    },
     "./saved-views": {
       "types": "./src/savedViews.ts",
       "default": "./src/savedViews.ts"
@@ -78,6 +82,22 @@
     "./device/hub-access": {
       "types": "./src/device/hubAccess.ts",
       "default": "./src/device/hubAccess.ts"
+    },
+    "./hosted-blender/input": {
+      "types": "./src/hostedBlender/input.ts",
+      "default": "./src/hostedBlender/input.ts"
+    },
+    "./hosted-blender/touch": {
+      "types": "./src/hostedBlender/touch.ts",
+      "default": "./src/hostedBlender/touch.ts"
+    },
+    "./hosted-blender/stream": {
+      "types": "./src/hostedBlender/stream.ts",
+      "default": "./src/hostedBlender/stream.ts"
+    },
+    "./state/hosted-blender": {
+      "types": "./src/state/hostedBlender.ts",
+      "default": "./src/state/hostedBlender.ts"
     },
     "./preview/server-browser-stream": {
       "types": "./src/preview/serverBrowserStream.ts",
@@ -150,6 +170,10 @@
     "./connect-device-notices": {
       "types": "./src/connectDeviceNotices.ts",
       "default": "./src/connectDeviceNotices.ts"
+    },
+    "./host-pressure-dismissals": {
+      "types": "./src/hostPressureDismissals.ts",
+      "default": "./src/hostPressureDismissals.ts"
     },
     "./environment": {
       "types": "./src/environment/index.ts",
@@ -583,6 +607,18 @@
       "types": "./src/device/duoControl.ts",
       "default": "./src/device/duoControl.ts"
     },
+    "./model/blend-facts": {
+      "types": "./src/model/blendFacts.ts",
+      "default": "./src/model/blendFacts.ts"
+    },
+    "./model/preview-scene": {
+      "types": "./src/model/previewScene.ts",
+      "default": "./src/model/previewScene.ts"
+    },
+    "./model/decoders": {
+      "types": "./src/model/modelDecoders.ts",
+      "default": "./src/model/modelDecoders.ts"
+    },
     "./diff-count": {
       "types": "./src/diffCount.ts",
       "default": "./src/diffCount.ts"
@@ -674,8 +710,7 @@
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",
-    "test": "vp test run",
-    "bench": "vp test bench"
+    "test": "vp test run"
   },
   "dependencies": {
     "@pierre/diffs": "catalog:",
@@ -694,6 +729,7 @@
     "@t3tools/shared": "workspace:*",
     "@t3tools/source-control-core": "workspace:*",
     "@t3tools/source-control-definitions": "workspace:*",
+    "@zip.js/zip.js": "2.25.0",
     "effect": "catalog:",
     "gt-i18n": "1.0.40",
     "jszip": "3.10.1",

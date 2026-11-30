@@ -27,6 +27,7 @@ import {
   createEnvironmentCommand,
   createEnvironmentRpcCommand,
   createEnvironmentRpcQueryAtomFamily,
+  createEnvironmentRpcSubscriptionAtomFamily,
 } from "./runtime.ts";
 import { createProject, deleteProject, updateProject } from "../operations/commands.ts";
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -103,7 +104,9 @@ export function createProjectEnvironmentAtoms<R, E>(
   const readFile = createEnvironmentRpcQueryAtomFamily(runtime, {
     label: "environment-data:projects:read-file",
     tag: WS_METHODS.projectsReadFile,
-    staleTimeMs: 30_000,
+    // A file can change outside this client, so reopening it reads it again. The idle TTL only
+    // keeps the last contents on screen while that read runs.
+    staleTimeMs: 0,
     idleTtlMs: 5 * 60_000,
     onAnswer: (target, _value, registry): Effect.Effect<void> =>
       Effect.sync(() => {
@@ -169,6 +172,24 @@ export function createProjectEnvironmentAtoms<R, E>(
       staleTimeMs: 15_000,
     }),
     readFile,
+    readBlendPreview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:projects:read-blend-preview",
+      tag: WS_METHODS.projectsReadBlendPreview,
+      staleTimeMs: 30_000,
+      idleTtlMs: 5 * 60_000,
+    }),
+    // A closed preview stops its conversion soon after, whether it is waiting or running.
+    convertBlend: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+      label: "environment-data:projects:convert-blend",
+      tag: WS_METHODS.projectsSubscribeBlendConversion,
+      idleTtlMs: 1_000,
+    }),
+    readBlendAttachmentPreview: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:projects:read-blend-attachment-preview",
+      tag: WS_METHODS.assetsReadBlendPreview,
+      staleTimeMs: 30_000,
+      idleTtlMs: 5 * 60_000,
+    }),
     optimisticFile: (target: OptimisticProjectFileTarget) =>
       optimisticFileFamily(optimisticProjectFileKey(target)),
     create: createEnvironmentCommand(runtime, {

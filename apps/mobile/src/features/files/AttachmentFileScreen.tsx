@@ -5,7 +5,8 @@ import {
   clampFileAttachmentUploadBytes,
   formatAttachmentSize,
 } from "@t3tools/client-runtime/state/attachments";
-import { msg, useGT } from "gt-react-native";
+import { isBlendPreviewPath } from "@t3tools/shared/filePreview";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { useRef, useState } from "react";
 import { View } from "react-native";
 
@@ -23,6 +24,10 @@ import { scopedThreadKey } from "../../lib/scopedEntities";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { isZipFile, ZipArchiveView } from "./ZipArchiveView";
 import { AttachmentDocumentBody, nativeViewerKind } from "./AttachmentDocumentBody";
+import { readsBlendAttachmentFacts } from "./filePath";
+import { BlendFileFacts } from "./ModelFileFacts";
+import { useEnvironmentQuery } from "../../state/query";
+import { projectEnvironment } from "../../state/projects";
 
 export type AttachmentFileRouteParams = {
   readonly environmentId?: string;
@@ -40,6 +45,7 @@ type AttachmentFileScreenProps = StaticScreenProps<AttachmentFileRouteParams>;
 export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
   const navigation = useNavigation();
   const gt = useGT();
+  const messages = useMessages();
   const { appearance, setCodeWordBreak } = useAppearancePreferences();
   const params = props.route.params;
   const environmentId = params.environmentId?.trim()
@@ -61,8 +67,21 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
     environmentId,
     attachment: localAttachment,
   });
+  const blendFacts = readsBlendAttachmentFacts({
+    name: params.name,
+    hasEnvironment: environmentId !== null,
+    local: localAttachment !== null,
+  });
+  const blendPreview = useEnvironmentQuery(
+    blendFacts && environmentId !== null
+      ? projectEnvironment.readBlendAttachmentPreview({
+          environmentId,
+          input: { attachmentId: params.attachmentId },
+        })
+      : null,
+  );
   const [nativeOpen, setNativeOpen] = useState(false);
-  const nativeKind = nativeViewerKind(document.kind);
+  const nativeKind = blendFacts ? null : nativeViewerKind(document.kind);
   const [nativeViewer, setNativeViewer] = useState<"pending" | "open" | "unavailable" | null>(
     nativeKind ? "pending" : null,
   );
@@ -218,15 +237,21 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
   const subtitle =
     sizeBytes > 0
       ? draftKey
-        ? gt("Draft attachment · {size}", { size: formatAttachmentSize(sizeBytes) })
-        : gt("Attachment · {size}", { size: formatAttachmentSize(sizeBytes) })
+        ? gt("Draft attachment · {size}", { size: formatAttachmentSize(sizeBytes, messages) })
+        : gt("Attachment · {size}", { size: formatAttachmentSize(sizeBytes, messages) })
       : draftKey
         ? gt("Draft attachment")
         : gt("Attachment");
   const refresh = useRefreshAssetUrl(environmentId, resource);
   const capabilities = useEnvironmentServerConfig(environmentId)?.environment.capabilities;
 
-  if (document.kind === "archive" && isZipFile(params) && !document.error) {
+  // A .blend is never a ZIP, even sent or drafted with a ZIP label.
+  if (
+    !isBlendPreviewPath(params.name) &&
+    document.kind === "archive" &&
+    isZipFile(params) &&
+    !document.error
+  ) {
     const threadDraftKey =
       environmentId && params.threadId
         ? scopedThreadKey(environmentId, ThreadId.make(params.threadId))
@@ -256,18 +281,22 @@ export function AttachmentFileScreen(props: AttachmentFileScreenProps) {
   return (
     <View className="flex-1 bg-sheet">
       <AppBar title={params.name} subtitle={subtitle} onBack={handleBack} menus={[fileMenu]} />
-      <AttachmentDocumentBody
-        document={document}
-        name={params.name}
-        environmentId={environmentId}
-        htmlRender={params.htmlRender === "1"}
-        nativeViewer={nativeViewer}
-        nativeError={nativeError}
-        onOpenNative={() => {
-          setNativeViewer((current) => (current === null ? null : "open"));
-          setNativeOpen(true);
-        }}
-      />
+      {blendFacts ? (
+        <BlendFileFacts name={params.name} query={blendPreview} />
+      ) : (
+        <AttachmentDocumentBody
+          document={document}
+          name={params.name}
+          environmentId={environmentId}
+          htmlRender={params.htmlRender === "1"}
+          nativeViewer={nativeViewer}
+          nativeError={nativeError}
+          onOpenNative={() => {
+            setNativeViewer((current) => (current === null ? null : "open"));
+            setNativeOpen(true);
+          }}
+        />
+      )}
       {nativeOpen && nativeSource ? (
         <FilePreviewModal
           source={nativeSource}

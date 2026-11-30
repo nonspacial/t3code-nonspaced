@@ -50,6 +50,7 @@ import * as Stream from "effect/Stream";
 
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
 import * as AssetSigner from "./AssetSigner.ts";
+import { blendCacheDir, isBlendCacheFileName } from "../blend/blendCache.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -201,6 +202,13 @@ const AssetClaimsSchema = Schema.Union([
   }),
   Schema.Struct({
     version: Schema.Literal(1),
+    kind: Schema.Literal("blend-glb"),
+    /** A cache entry's name; only the server mints these, after converting a workspace file. */
+    fileName: Schema.String,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
     kind: Schema.Literal(SOURCE_CONTROL_MEDIA_ASSET),
     /** A host's `fetchUrl`, narrowed at mint time; the signature is what keeps it there. */
     url: Schema.String,
@@ -332,6 +340,8 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
     readonly relativePath: string;
     /** The HTML entry's folder, relative to the root, when serving one of its dependencies. */
     readonly previewBaseRelativePath?: string;
+    /** The request is for the opened page itself, which may be a link to elsewhere in the root. */
+    readonly previewEntry?: boolean;
   }) {
     const fileSystem = yield* FileSystem.FileSystem;
     const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
@@ -354,16 +364,17 @@ const resolveCanonicalWorkspaceFile = Effect.fn("AssetAccess.resolveCanonicalWor
     if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return null;
 
     if (input.previewBaseRelativePath !== undefined) {
-      // The opened entry's own folder may be hidden; nothing below it, or reached outside it, may.
+      // The opened entry's own folder may be hidden; nothing below it may.
       const canonicalBase = yield* ProjectFaviconResolver.optionOnNotFound(
         fileSystem.realPath(path.join(canonicalRoot.value, input.previewBaseRelativePath)),
       );
       const belowBase = Option.isSome(canonicalBase)
         ? path.relative(canonicalBase.value, canonicalFile.value)
         : "..";
-      const dependency =
-        belowBase.startsWith("..") || path.isAbsolute(belowBase) ? relative : belowBase;
-      if (!isPreviewDependencyPath(dependency, path)) return null;
+      const outsideBase = belowBase.startsWith("..") || path.isAbsolute(belowBase);
+      // Only the opened page may resolve outside its folder; the files it loads may not.
+      if (outsideBase && input.previewEntry !== true) return null;
+      if (!isPreviewDependencyPath(outsideBase ? relative : belowBase, path)) return null;
     }
 
     const info = yield* ProjectFaviconResolver.optionOnNotFound(
@@ -379,6 +390,7 @@ const resolveCanonicalWorkspaceFileForRequest = (input: {
   readonly workspaceRoot: string;
   readonly relativePath: string;
   readonly previewBaseRelativePath?: string;
+  readonly previewEntry?: boolean;
 }) =>
   resolveCanonicalWorkspaceFile(input).pipe(
     Effect.tapError((cause) =>
@@ -545,6 +557,19 @@ const finalizeWorkspaceFileAsset = Effect.fn("AssetAccess.finalizeWorkspaceFileA
       ),
     );
     if (!canonicalFile) {
+      // A link out of the root gets the single-file grant an absolute path would.
+      const linkedFile = yield* resolveCanonicalFile(resolved.absolutePath).pipe(
+        Effect.mapError(
+          (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
+        ),
+      );
+      if (linkedFile) {
+        return yield* finalizeAbsoluteMediaFileAsset({
+          ...input,
+          requestedPath: linkedFile,
+          expectedCanonicalPath: linkedFile,
+        });
+      }
       return yield* new AssetWorkspaceAssetNotFoundError({
         resource: input.resource,
       });
@@ -975,6 +1000,18 @@ export const issueAssetUrl = Effect.fn("AssetAccess.issueAssetUrl")(function* (i
   };
 });
 
+/** A URL for a `.blend` conversion's cached GLB, which no client can name itself. */
+export const issueBlendGlbUrl = Effect.fn("AssetAccess.issueBlendGlbUrl")(function* (
+  fileName: string,
+) {
+  const expiresAt = (yield* Clock.currentTimeMillis) + ASSET_TOKEN_TTL_MS;
+  const encodedPayload = base64UrlEncode(
+    encodeAssetClaims({ version: 1, kind: "blend-glb", fileName, expiresAt }),
+  );
+  const signature = yield* (yield* AssetSigner.AssetSigner).sign(encodedPayload);
+  return `${ASSET_ROUTE_PREFIX}/${encodedPayload}.${signature}/scene.glb`;
+});
+
 export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   token: string,
   relativePath: string,
@@ -1083,6 +1120,28 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     return file ? ({ kind: "file", path: background.path, file } satisfies ResolvedAsset) : null;
   }
 
+  if (claims.kind === "blend-glb") {
+    if (!isBlendCacheFileName(claims.fileName)) return null;
+    const config = yield* ServerConfig.ServerConfig;
+    const path = yield* Path.Path;
+    const fileSystem = yield* FileSystem.FileSystem;
+    // openMediaFile refuses any path that is not canonical, and the T3 home may be a symlink.
+    const cacheDir = yield* fileSystem
+      .realPath(blendCacheDir(path, config.providerStatusCacheDir))
+      .pipe(Effect.orElseSucceed(() => null));
+    if (cacheDir === null) return null;
+    const glbPath = path.join(cacheDir, claims.fileName);
+    const file = yield* openMediaFile(glbPath).pipe(Effect.orElseSucceed(() => null));
+    return file
+      ? ({
+          kind: "file",
+          path: glbPath,
+          mimeType: "model/gltf-binary",
+          file,
+        } satisfies ResolvedAsset)
+      : null;
+  }
+
   if (claims.kind === "native-app-icon") {
     const nativeAppIconResolver = yield* NativeAppIconResolver.NativeAppIconResolver;
     const iconPath = yield* nativeAppIconResolver.resolve(claims.app);
@@ -1153,6 +1212,7 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
     workspaceRoot: claims.workspaceRoot,
     relativePath: joinedRelativePath,
     previewBaseRelativePath: claims.baseRelativePath,
+    previewEntry: decodedPath === claims.entryFileName,
   });
   return workspaceFile
     ? ({ kind: "file", path: workspaceFile, renderIntent: "file-preview" } satisfies ResolvedAsset)

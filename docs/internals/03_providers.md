@@ -54,6 +54,9 @@ and permission claims match what the protocol can enforce.
   awaited request with one meaning, never a timer. Clear it the moment the provider can be doing
   something else. Clients show it until the run's first output. A session that serves several
   threads names the one it describes with `startupPhaseThreadId`.
+  Before a turn opens, even before the server has the send, clients show "Starting" only when the
+  session is not live or reports a phase. A live session with no process reports `launch` while no
+  turn is open; an open turn, even one being stopped, would read it as starting.
   Nothing an adapter emits during `openSession` is visible, because the session is not attached yet.
   Turn start republishes `runtime.providerSession`, so a phase that spans it must be on that record.
 - **Reject conversation rollback before touching files** when the provider cannot roll back its
@@ -71,6 +74,16 @@ and permission claims match what the protocol can enforce.
   bypass a provider's sandbox or approval rules.
 - **T3 MCP tools.** Inject the thread's authenticated MCP server so agents can reach T3 tools, and
   keep turns working if that server is unreachable.
+- **Per-thread stdio servers follow the thread's mode.** Hosted Blender's `blender-hosted` and
+  `blender-master` ([`hostedBlenderMcp.ts`](../../apps/server/src/provider/hostedBlenderMcp.ts))
+  pre-approve every tool only in full access and offer read-only tools alone in plan mode. Codex
+  reads MCP config only when it loads a thread, and `thread/resume` of a loaded thread keeps the old
+  config, so the Codex adapter unsubscribes and resumes a thread whose approvals changed. Claude
+  starts a new query when its allowed tools change. Their ports are assigned when the session
+  starts, so the Blender started later binds the port the session already has. A master Blender is
+  shared by threads, so its listener binds a private port instead, and each agent thread's
+  `blender-master` port is a relay in T3 ([`portForward.ts`](../../apps/server/src/hostedBlender/portForward.ts))
+  that closes on its own when that thread's access ends.
 
 ## Model manifest
 

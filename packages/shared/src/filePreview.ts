@@ -10,7 +10,28 @@ export {
   mediaMimeTypeFromExtension,
 } from "./mediaPreview.ts";
 import { GENERIC_MIME_TYPES } from "./image.ts";
+import { parseUrl } from "./url.ts";
 import { videoMimeType } from "./video.ts";
+
+const EPUB_PREVIEW_PATH = "/epub-preview.html";
+
+export function epubPreviewRequest(url: URL): { src: string; name: string } | null {
+  const params = new URLSearchParams(url.hash.slice(1));
+  const path = params.get("file");
+  if (!path?.startsWith("/api/assets/")) return null;
+  const asset = parseUrl(path, url.origin);
+  if (asset?.origin !== url.origin || !asset.pathname.startsWith("/api/assets/")) return null;
+  return { src: asset.href, name: params.get("name")?.slice(0, 300) || "EPUB" };
+}
+
+export function epubPreviewUrl(uri: string, name: string) {
+  const asset = parseUrl(uri);
+  if (!asset || (asset.protocol !== "https:" && asset.protocol !== "http:")) return null;
+  if (!asset.pathname.startsWith("/api/assets/") || asset.username || asset.password) return null;
+  const viewer = new URL(EPUB_PREVIEW_PATH, asset.origin);
+  viewer.hash = new URLSearchParams({ file: asset.pathname + asset.search, name }).toString();
+  return viewer.href;
+}
 
 export type FilePreviewKind =
   | "image"
@@ -21,6 +42,8 @@ export type FilePreviewKind =
   | "markdown"
   | "mermaid"
   | "font"
+  | "model"
+  | "blend"
   | "archive"
   | "sqlite"
   | "docx"
@@ -44,8 +67,12 @@ export function filePreviewKind(
   const extension = name.slice(name.lastIndexOf("."));
   const generic = !mime || GENERIC_MIME_TYPES.has(mime) || mime === "text/plain";
   const richDocuments = options?.richDocuments !== false;
+  // Read on the server; checked first, since a name like README.blend would otherwise be text.
+  if (richDocuments && isBlendPreviewPath(name)) return "blend";
   const office = richDocuments ? officePreviewKind(file) : null;
   if (office) return office;
+  // A 3MF file is a zip, and some systems label it as one.
+  if (richDocuments && modelPreviewFormat(file) !== null) return "model";
   const binary = binaryPreviewKind(file);
   if (binary) return binary;
   if (mime === "application/pdf") return "pdf";
@@ -160,6 +187,8 @@ export function officePreviewKind(file: {
       (!mime ||
         GENERIC_MIME_TYPES.has(mime) ||
         mime === "text/plain" ||
+        ((kind === "docx" || kind === "xlsx" || kind === "pptx") &&
+          (mime === "application/x-ole-storage" || mime === "application/cdfv2")) ||
         (kind === "ipynb" && mime === "application/json")) &&
       file.name.toLowerCase().endsWith(`.${kind}`)
     )
@@ -168,19 +197,29 @@ export function officePreviewKind(file: {
   return null;
 }
 
+// GB18030 (a superset of GBK) covers Chinese sources that are not UTF-8. Hermes lacks it, so mobile
+// installs a TextDecoder polyfill; any other runtime without it keeps the UTF-8-only error.
+const FILE_PREVIEW_ENCODINGS = ["utf-8", "gb18030"] as const;
+
+function decodeBoundedText(bounded: Uint8Array, truncated: boolean) {
+  for (const encoding of FILE_PREVIEW_ENCODINGS) {
+    try {
+      // `stream` drops a multi-byte character the byte cap cut in half instead of failing on it.
+      return new TextDecoder(encoding, { fatal: true }).decode(bounded, { stream: truncated });
+    } catch {}
+  }
+  return null;
+}
+
 export function decodeFilePreviewText(bytes: Uint8Array, truncated = false) {
   const bounded = bytes.subarray(0, FILE_TEXT_PREVIEW_MAX_BYTES);
   if (bounded.some((byte) => byte === 0))
     throw new Error("This file contains binary data and cannot be shown as text.");
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  try {
-    return {
-      text: decoder.decode(bounded, { stream: truncated || bytes.length > bounded.length }),
-      truncated: truncated || bytes.length > bounded.length,
-    };
-  } catch {
+  const isTruncated = truncated || bytes.length > bounded.length;
+  const text = decodeBoundedText(bounded, isTruncated);
+  if (text === null)
     throw new Error("This file is not UTF-8 text. Open it in another app to view its contents.");
-  }
+  return { text, truncated: isTruncated };
 }
 
 export const WORKSPACE_BROWSER_PREVIEW_EXTENSIONS = [".htm", ".html", ".pdf"] as const;
@@ -200,6 +239,69 @@ const FONT_MIME_TYPE_BY_EXTENSION = new Map([
 
 export function isWorkspaceFontPreviewPath(path: string): boolean {
   return /\.(ttf|otf|woff2?)$/i.test(path);
+}
+
+export type ModelPreviewFormat = "glb" | "gltf" | "stl" | "ply" | "obj" | "3mf" | "fbx";
+
+const MODEL_FORMAT_BY_EXTENSION = new Map<string, ModelPreviewFormat>([
+  [".glb", "glb"],
+  [".gltf", "gltf"],
+  [".stl", "stl"],
+  [".ply", "ply"],
+  [".obj", "obj"],
+  [".3mf", "3mf"],
+  [".fbx", "fbx"],
+]);
+
+const MODEL_FORMAT_BY_MIME = new Map<string, ModelPreviewFormat>([
+  ["model/gltf-binary", "glb"],
+  ["model/gltf+json", "gltf"],
+  ["model/stl", "stl"],
+  ["model/x.stl-binary", "stl"],
+  ["model/x.stl-ascii", "stl"],
+  ["application/sla", "stl"],
+  ["application/vnd.ply", "ply"],
+  ["model/obj", "obj"],
+  ["model/3mf", "3mf"],
+  ["application/vnd.ms-package.3dmanufacturing-3dmodel+xml", "3mf"],
+  ["application/vnd.fbx", "fbx"],
+]);
+
+// Linux's MIME database also maps .obj to COFF objects and TGIF drawings, and Windows maps .stl
+// to certificate trust lists, so these count only with a model extension.
+const MODEL_MIME_ALIASES = new Set([
+  "application/x-coff",
+  "application/x-tgif",
+  "application/vnd.ms-pki.stl",
+]);
+
+/** The 3D format a file is rendered as in the browser, by extension and then by MIME type. */
+export function modelPreviewFormat(file: {
+  readonly name: string;
+  readonly mimeType?: string;
+}): ModelPreviewFormat | null {
+  const mime = file.mimeType?.split(";", 1)[0]?.trim().toLowerCase() ?? "";
+  const name = file.name.toLowerCase();
+  const byExtension = MODEL_FORMAT_BY_EXTENSION.get(name.slice(name.lastIndexOf(".")));
+  const byMime = MODEL_FORMAT_BY_MIME.get(mime);
+  if (
+    byExtension &&
+    (!mime ||
+      GENERIC_MIME_TYPES.has(mime) ||
+      mime === "text/plain" ||
+      byMime !== undefined ||
+      MODEL_MIME_ALIASES.has(mime) ||
+      (byExtension === "gltf" && mime === "application/json") ||
+      (byExtension === "3mf" &&
+        (mime === "application/zip" || mime === "application/x-zip-compressed")))
+  )
+    return byExtension;
+  return byMime ?? null;
+}
+
+/** A Blender file, or one of the `.blend1` backups Blender keeps beside it. */
+export function isBlendPreviewPath(path: string): boolean {
+  return /\.blend\d*$/i.test(path);
 }
 
 export function hostPreviewMimeTypeFromExtension(extension: string): string | null {

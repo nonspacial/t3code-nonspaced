@@ -1,12 +1,12 @@
 import "~/index.css";
 
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { commands, page, userEvent } from "vite-plus/test/browser";
 
 import { InputGroup, InputGroupAddon, InputGroupInput } from "~/components/ui/input-group";
-import type { RightPanelSurface } from "~/rightPanelStore";
+import { type RightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
 import { act, render, stubGlobal } from "../../test/render";
 import { HistorySwipeNavigation } from "./HistorySwipeNavigation";
 import { RightPanelTabs, type RightPanelTabsProps } from "./RightPanelTabs";
@@ -14,6 +14,14 @@ import { subscribePreviewAction } from "./preview/previewActionBus";
 
 const navigateHistory = vi.hoisted(() => vi.fn());
 vi.mock("../navigationHistory", () => ({ canNavigateHistory: () => true, navigateHistory }));
+const blender = vi.hoisted(() => ({ state: null as unknown, watched: [] as unknown[] }));
+vi.mock(import("~/state/hostedBlender"), async (original) => ({
+  ...(await original()),
+  useHostedBlenderState: ((threadRef: unknown) => {
+    blender.watched.push(threadRef);
+    return threadRef === null ? null : blender.state;
+  }) as never,
+}));
 
 // Chromium starts a gesture scroll, and Electron reports its begin, only for a
 // wheel event the page did not preventDefault; it then scrolls the latched scroller.
@@ -100,6 +108,7 @@ describe("RightPanelTabs", () => {
           terminalLabelsById={new Map(surfaces.map((surface) => [surface.id, "Terminal"]))}
           onActivate={noop}
           onCloseSurface={noop}
+          onCloseSelectedSurfaces={noop}
           onCloseOtherSurfaces={noop}
           onCloseSurfacesToRight={noop}
           onCloseAllSurfaces={noop}
@@ -151,7 +160,7 @@ const BROWSER_SURFACE: RightPanelSurface = {
 };
 const DIFF_SURFACE: RightPanelSurface = { id: "diff", kind: "diff" };
 
-function panel(activeSurface: RightPanelSurface) {
+function panel(activeSurface: RightPanelSurface, extra: Partial<RightPanelTabsProps> = {}) {
   const noop = () => {};
   const props: RightPanelTabsProps = {
     mode: "inline",
@@ -173,6 +182,7 @@ function panel(activeSurface: RightPanelSurface) {
     terminalLabelsById: new Map(),
     onActivate: noop,
     onCloseSurface: noop,
+    onCloseSelectedSurfaces: noop,
     onCloseOtherSurfaces: noop,
     onCloseSurfacesToRight: noop,
     onCloseAllSurfaces: noop,
@@ -202,9 +212,60 @@ function panel(activeSurface: RightPanelSurface) {
         </InputGroup>
       </div>
     ),
+    ...extra,
   };
   return <RightPanelTabs {...props} />;
 }
+
+it("drags a Shift-clicked range and closes it from a selected tab's menu", async () => {
+  const files: RightPanelSurface = { id: "files", kind: "files" };
+  const linkedItems: RightPanelSurface = { id: "pull-requests", kind: "pull-requests" };
+  const onMoveSurfaces = vi.fn();
+  const onCloseSelectedSurfaces = vi.fn();
+  await using screen = await render(
+    <RightPanelTabs
+      {...(panel(DIFF_SURFACE).props as RightPanelTabsProps)}
+      surfaces={[DIFF_SURFACE, files, linkedItems]}
+      onMoveSurfaces={onMoveSurfaces}
+      onCloseSelectedSurfaces={onCloseSelectedSurfaces}
+    >
+      {null}
+    </RightPanelTabs>,
+  );
+  const diffTab = screen.getByRole("button", { name: "Diff", exact: true });
+  const filesTab = screen.getByRole("button", { name: "Files", exact: true });
+  const linkedItemsTab = screen.getByRole("button", { name: "Linked items", exact: true });
+
+  await userEvent.click(linkedItemsTab, { modifiers: ["Shift"] });
+  await expect.element(filesTab).toHaveAttribute("aria-pressed", "true");
+  await userEvent.keyboard("{Escape}");
+  await expect.element(filesTab).toHaveAttribute("aria-pressed", "false");
+
+  await userEvent.click(filesTab, { modifiers: ["Shift"] });
+  await expect.element(diffTab).toHaveAttribute("aria-pressed", "true");
+  await expect.element(filesTab).toHaveAttribute("aria-pressed", "true");
+  await expect.element(linkedItemsTab).toHaveAttribute("aria-pressed", "false");
+
+  await userEvent.hover(filesTab);
+  await commands.pointerDown();
+  try {
+    await userEvent.hover(filesTab, { position: { x: 1, y: 5 } });
+    await userEvent.hover(linkedItemsTab, { force: true });
+    await vi.waitFor(() => {
+      const dragged = getComputedStyle(filesTab.element().closest("[data-selected-tab]")!);
+      const peer = getComputedStyle(diffTab.element().closest("[data-selected-tab]")!);
+      expect(dragged.transform).not.toBe("none");
+      expect(peer.transform).toBe(dragged.transform);
+    });
+  } finally {
+    await commands.pointerUp();
+  }
+  expect(onMoveSurfaces).toHaveBeenCalledExactlyOnceWith(["diff", "files"], "pull-requests");
+
+  await userEvent.click(diffTab, { button: "right" });
+  await userEvent.click(page.getByRole("menuitem", { name: "Close selected tabs" }));
+  expect(onCloseSelectedSurfaces).toHaveBeenCalledExactlyOnceWith([DIFF_SURFACE, files]);
+});
 
 // Chromium focuses on an uncancelled mousedown and runs history back/forward on an
 // uncancelled button 3/4 mouseup.
@@ -291,6 +352,34 @@ describe("device tab rename", () => {
     await userEvent.fill(input, "日本語");
     await userEvent.keyboard("{Enter}");
     expect(onRenameDevice).toHaveBeenCalledExactlyOnceWith(DEVICE_SURFACE.id, "日本語");
+  });
+});
+
+describe("the + menu's Blender entry", () => {
+  it("opens the thread's Blender pane where Hosted Blender is on, before its state answers, watching it only while open", async () => {
+    blender.state = null;
+    blender.watched = [];
+    const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+    const { Atom } = await import("effect/reactivity");
+    using _open = vi
+      .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+      .mockReturnValue(Atom.make(true) as never);
+    using openPane = vi.spyOn(useRightPanelStore.getState(), "open").mockImplementation(() => {});
+    const threadRef = {
+      environmentId: EnvironmentId.make("environment-1"),
+      threadId: ThreadId.make("thread-1"),
+    };
+    await using screen = await render(panel(DIFF_SURFACE, { blenderThreadRef: threadRef }));
+    expect(blender.watched.every((watched) => watched === null)).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Add panel surface" }));
+    await userEvent.click(page.getByRole("menuitem", { name: /Blender/ }));
+    expect(openPane).toHaveBeenCalledWith(threadRef, "blender");
+
+    // Where Hosted Blender is off, the entry isn't offered.
+    await screen.rerender(panel(DIFF_SURFACE, { blenderThreadRef: null }));
+    await userEvent.click(screen.getByRole("button", { name: "Add panel surface" }));
+    await expect.element(page.getByRole("menuitem", { name: /Files/ })).toBeInTheDocument();
+    await expect.element(page.getByRole("menuitem", { name: /Blender/ })).not.toBeInTheDocument();
   });
 });
 
