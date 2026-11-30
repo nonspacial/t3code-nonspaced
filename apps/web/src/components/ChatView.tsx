@@ -460,6 +460,7 @@ const EMPTY_TURN_ITEMS: ThreadStructure["turnItems"] = [];
 const EMPTY_RUNS: ThreadStructure["runs"] = [];
 const EMPTY_AUTO_UPDATE_ENVIRONMENTS: ReadonlyArray<EnvironmentPresentation> = [];
 const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
+const TIMELINE_END_CONTROLS_OFFSET = 4;
 
 const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
 
@@ -2515,10 +2516,6 @@ export default function ChatView(props: ChatViewProps) {
   const publishComposerOverlayHeight = (height: number) => {
     const nextHeight = Math.ceil(height);
     if (nextHeight <= 0) return;
-    if (composerTimelineInsetRef.current !== nextHeight) {
-      composerTimelineInsetRef.current = nextHeight;
-      setComposerTimelineInset(nextHeight);
-    }
     // Reserve the expanded composer height for the terminal drawer and empty placeholder.
     // Keep it while the mobile strip collapses, but allow growth from approvals or tasks.
     // A hero overlay fills the pane, so reserve only its stack.
@@ -2539,15 +2536,15 @@ export default function ChatView(props: ChatViewProps) {
     const mainSurface = composerOverlayElement?.querySelector<HTMLElement>(
       '[data-chat-composer-main-surface="true"]',
     );
-    const button = composerOverlayElement?.parentElement?.querySelector<HTMLElement>(
+    const controls = composerOverlayElement?.parentElement?.querySelector<HTMLElement>(
       "[data-timeline-end-controls]",
     );
     const clearance =
-      composerOverlayElement && mainSurface && button
+      composerOverlayElement && mainSurface && controls
         ? resolveScrollToEndClearance({
             overlayHeight: nextHeight,
             mainSurfaceTop: mainSurface.getBoundingClientRect().top,
-            button: button.getBoundingClientRect(),
+            button: controls.getBoundingClientRect(),
             attachments: Array.from(
               composerOverlayElement.querySelectorAll<HTMLElement>(
                 '[data-composer-banner-surface="attached"]',
@@ -2557,6 +2554,21 @@ export default function ChatView(props: ChatViewProps) {
           })
         : nextHeight;
     setScrollToEndClearance(clearance);
+    // The Blender pill shows at the timeline's end, so the timeline ends above its row. Scroll
+    // to end shows only away from the end, so it covers nothing that needs room.
+    const controlsRow = blenderPill ? controls?.parentElement : null;
+    const timelineInset = controlsRow
+      ? Math.max(
+          nextHeight,
+          clearance +
+            TIMELINE_END_CONTROLS_OFFSET +
+            Math.ceil(controlsRow.getBoundingClientRect().height),
+        )
+      : nextHeight;
+    if (composerTimelineInsetRef.current !== timelineInset) {
+      composerTimelineInsetRef.current = timelineInset;
+      setComposerTimelineInset(timelineInset);
+    }
   };
   const publishComposerOverlayHeightStable = useStableCallback(publishComposerOverlayHeight);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the composer overlay element before paint for a new thread or composer mount
@@ -2587,8 +2599,12 @@ export default function ChatView(props: ChatViewProps) {
     const stack = isDraftHeroState
       ? composerOverlayElement.querySelector<HTMLElement>('[data-chat-composer-stack="true"]')
       : null;
+    // The clearance and the pill's inset are measured against the controls row while it shows.
+    const controls = composerOverlayElement.parentElement?.querySelector<HTMLElement>(
+      "[data-timeline-end-controls]",
+    );
     return observeResize(
-      stack ? [composerOverlayElement, stack] : composerOverlayElement,
+      [composerOverlayElement, ...(stack ? [stack] : []), ...(controls ? [controls] : [])],
       updateHeight,
     );
   }, [
@@ -2597,7 +2613,7 @@ export default function ChatView(props: ChatViewProps) {
     publishComposerOverlayHeightStable,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The scroll-to-bottom button changes the overlay's height without resizing the observed node first.
     showScrollToBottom,
-    // The Blender pill widens the controls row the clearance is measured against.
+    // The controls row mounts and unmounts with the Blender pill, as with the scroll button.
     blenderPill !== null,
   ]);
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(activeThreadRef);
@@ -3885,7 +3901,7 @@ export default function ChatView(props: ChatViewProps) {
               </WorkspaceMutationIdContext>
 
               {scrollToEndShown || blenderPill ? (
-                <TimelineEndControls bottom={scrollToEndClearance + 4}>
+                <TimelineEndControls bottom={scrollToEndClearance + TIMELINE_END_CONTROLS_OFFSET}>
                   {blenderPill ? <HostedBlenderPill {...blenderPill} /> : null}
                   {scrollToEndShown ? (
                     <ScrollToEndControl

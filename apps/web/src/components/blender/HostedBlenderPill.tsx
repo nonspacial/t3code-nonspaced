@@ -15,7 +15,7 @@ export function HostedBlenderPill(props: {
     <Button
       size="xs"
       variant="glass"
-      className="min-w-0"
+      className="min-w-0 shrink"
       aria-label={gt("Watch {name} in Blender", { name: props.fileName })}
       onClick={() => useRightPanelStore.getState().open(props.threadRef, "blender")}
     >
