@@ -1994,6 +1994,8 @@
   "024dbab85fa79066": "Na tym serwerze brakuje: {list}. Zainstaluj je na serwerze, a potem otwórz to ponownie.",
   "220d670980efbeff": "Przeniesiono do T3 Code",
   "567ca676da5fd2ac": "Plik {name} jest otwarty w głównym Blenderze tego wątku. Pokazuje go panel Blendera w T3 Code w przeglądarce lub na komputerze.",
+  "480e7d6ae9f2908a": "Twój desktopowy Blender nadal ma niezapisane zmiany w pliku {name}",
+  "e9549187cc6e083b": "Blender, który zapisze jako drugi, nadpisze pracę drugiego.",
   "70da4581cf87971c": "Nie udało się przenieść do T3 Code",
   "907a0f7ed16a709d": "Nie udało się otworzyć w hostowanym Blenderze",
   "e147ed8f54af1a38": "Twój desktopowy Blender ma niezapisane zmiany w pliku {name}",

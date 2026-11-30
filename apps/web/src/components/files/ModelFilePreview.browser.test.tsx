@@ -731,18 +731,19 @@ it.each([
 );
 
 it.each([
-  { choice: "move", button: "Move into T3 Code", role: "master" },
-  { choice: "openHere", button: "Open saved file here", role: "working" },
+  { choice: "move", button: "Move into T3 Code", from: "working", role: "master" },
+  // The pane was last on Master: the working Blender that just opened is what it shows.
+  { choice: "openHere", button: "Open saved file here", from: "master", role: "working" },
 ] as const)(
   "asks first when the desktop Blender has the file with unsaved changes, then runs $choice",
-  async ({ choice, button, role }) => {
+  async ({ choice, button, from, role }) => {
     setup();
     hosted.thread = { status: "stopped" };
     hosted.open.mockImplementationOnce(async () => ({
       _tag: "Failure",
       cause: Cause.fail(new HostedBlenderError({ reason: "desktopUnsaved" })),
     }));
-    useBlenderRoleStore.getState().setRole(threadRef, "working");
+    useBlenderRoleStore.getState().setRole(threadRef, from);
     using showPane = vi.spyOn(useRightPanelStore.getState(), "open");
     await using _screen = await render(
       <OpenInHostedBlender threadRef={threadRef} relativePath="models/hero.blend" />,

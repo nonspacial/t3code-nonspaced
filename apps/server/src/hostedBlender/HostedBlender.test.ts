@@ -8020,6 +8020,32 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.live(
+    "moves nothing once the desktop Blender no longer has the file when Move is pressed",
+    () =>
+      Effect.gen(function* () {
+        const { service, desktop, launched } = yield* desktopHost((file) =>
+          fakeDesktop({ _tag: "open", filepath: file, dirty: true }),
+        );
+        for (const [probe, reason] of [
+          [{ _tag: "noAddon" }, "desktopUnreachable"],
+          [{ _tag: "open", filepath: "/elsewhere/other.blend", dirty: true }, "desktopOtherFile"],
+        ] as const) {
+          desktop.set(probe);
+          const refused = yield* service
+            .open({ threadId, relativePath: "cube.blend", desktop: "move" })
+            .pipe(Effect.flip);
+          expect({ probe: probe._tag, reason: refused.reason }).toEqual({
+            probe: probe._tag,
+            reason,
+          });
+        }
+        // No master Blender on the saved file beside the desktop Blender's unsaved one.
+        expect(launched()).toBe(false);
+        expect(desktop.saved).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
   it.live("opens as before when the desktop Blender can't be asked or has another file", () =>
     Effect.gen(function* () {
       for (const probe of [

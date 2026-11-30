@@ -3958,10 +3958,8 @@ const make = Effect.gen(function* () {
     // Move into T3 for a file the thread hasn't made its master yet: opening it as the master
     // finds it on the desktop, and the Move hands it over from there.
     if (choice === "move") {
-      const opened = yield* openMaster({ threadId, relativePath });
-      const known = threadMasters.get(threadId);
-      if (opened._tag === "hosted" || known === undefined) return;
-      return yield* moveIntoT3({ threadId, relativePath: known.relativePath });
+      yield* openMasterFile({ threadId, relativePath }, { desktopOnly: true }, undefined);
+      return yield* moveIntoT3({ threadId, relativePath });
     }
     yield* openingCopy(
       threadId,
@@ -5289,7 +5287,8 @@ const make = Effect.gen(function* () {
    */
   const openMasterFile = Effect.fnUntraced(function* (
     { threadId, relativePath }: { readonly threadId: ThreadId; readonly relativePath: string },
-    options: { readonly agentSession?: string } | undefined,
+    /** `desktopOnly`: the preview's Move, which goes ahead only while the desktop Blender has it. */
+    options: { readonly agentSession?: string; readonly desktopOnly?: boolean } | undefined,
     recover: string | null | undefined,
   ) {
     yield* afterSalvage;
@@ -5321,7 +5320,9 @@ const make = Effect.gen(function* () {
         threadMasters.set(threadId, known);
         heldStale = true;
         yield* checkMasters(file.blendPath).pipe(Effect.forkIn(serviceScope));
-        return yield* inMasterQueue(file.blendPath)(joinMaster(threadId, file, recover));
+        return yield* inMasterQueue(file.blendPath)(
+          joinMaster(threadId, file, recover, options?.desktopOnly === true),
+        );
       }),
     );
   });
@@ -5335,6 +5336,8 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     file: Effect.Success<ReturnType<typeof checkedBlend>>,
     recover: string | null | undefined = undefined,
+    /** Starts and joins nothing unless the desktop Blender still has the file. */
+    desktopOnly = false,
   ) {
     // Switched off while it waited in the master's queue.
     if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
@@ -5367,7 +5370,9 @@ const make = Effect.gen(function* () {
       }),
     );
     const start = Effect.gen(function* () {
-      if (existing !== undefined) return { instance: existing, desktopUnchecked: false };
+      if (existing !== undefined && !desktopOnly) {
+        return { instance: existing, desktopUnchecked: false };
+      }
       const probe = Option.isNone(desktop)
         ? Option.some<DesktopBlender.DesktopBlenderProbe>({ _tag: "none" })
         : yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
@@ -5385,6 +5390,13 @@ const make = Effect.gen(function* () {
         }
         return undefined;
       }
+      if (desktopOnly) {
+        const asked = Option.isSome(probe) && probe.value._tag !== "noAddon";
+        return yield* new HostedBlenderError({
+          reason: asked ? "desktopOtherFile" : "desktopUnreachable",
+        });
+      }
+      if (existing !== undefined) return { instance: existing, desktopUnchecked: false };
       failedMasters.delete(file.blendPath);
       const instance = yield* claimLock.withPermits(1)(
         Effect.suspend(() => {

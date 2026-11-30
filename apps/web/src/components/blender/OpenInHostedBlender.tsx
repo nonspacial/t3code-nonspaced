@@ -120,9 +120,12 @@ export function OpenInHostedBlender(props: {
       },
     });
     setPending(false);
-    // Moved, the file is the thread's master, open in its master Blender.
-    if (desktop === "move" && result._tag === "Success") {
-      useBlenderRoleStore.getState().setRole(props.threadRef, "master");
+    // Moved, the file is the thread's master, open in its master Blender; otherwise the pane
+    // shows the working Blender that opened it, whichever side it was on.
+    if (result._tag === "Success") {
+      useBlenderRoleStore
+        .getState()
+        .setRole(props.threadRef, desktop === "move" ? "master" : "working");
     }
     if (desktop === "openHere" && desktopDirty && result._tag === "Success") {
       toastManager.add(

@@ -51,7 +51,8 @@ export function useOpenInHostedBlender(
       threadId: String(target.threadId),
     });
   const name = target.relativePath.slice(target.relativePath.lastIndexOf("/") + 1);
-  const openFile = async (desktop?: "openHere" | "move") => {
+  /** `desktopDirty`: the desktop Blender had unsaved changes when the person chose. */
+  const openFile = async (desktop?: "openHere" | "move", desktopDirty = false) => {
     // Switched off, Blender says so. Otherwise opening checks the server, the first time or
     // again once when it wasn't ready, as on web.
     if (alreadyOpen || (state.status === "notSetUp" && state.missing.includes("enabled"))) {
@@ -76,6 +77,13 @@ export function useOpenInHostedBlender(
             { name },
           ),
         ),
+      );
+    }
+    if (result._tag === "Success" && desktop === "openHere" && desktopDirty) {
+      showBlender();
+      return Dialog.alert(
+        m(msg("Your desktop Blender still has unsaved changes to {name}", { name })),
+        m(msg("Whichever Blender saves second overwrites the other's work.")),
       );
     }
     if (result._tag === "Success") return showBlender();
@@ -126,7 +134,7 @@ export function useOpenInHostedBlender(
         { text: m(msg("Cancel")), style: "cancel" },
         {
           text: dirty ? m(msg("Open saved file here")) : m(msg("Open here as well")),
-          onPress: () => void openFile("openHere"),
+          onPress: () => void openFile("openHere", dirty),
         },
         { text: m(msg("Move into T3 Code")), onPress: () => void openFile("move") },
       ],
