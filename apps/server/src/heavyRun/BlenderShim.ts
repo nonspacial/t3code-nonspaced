@@ -83,6 +83,30 @@ export const updateBlenderShim = Effect.fn("BlenderShim.update")(function* (inpu
   yield* fs.rename(written, shimPath);
 });
 
+/** The Blender a shim written by `renderBlenderShim` runs. */
+const bakedBlender = (shim: string) => {
+  const quoted = /^blender='(.*)'$/m.exec(shim)?.[1];
+  return quoted === undefined ? null : quoted.replaceAll("'\\''", "'");
+};
+
+/**
+ * Points a shim a previous T3 left at this T3, keeping its Blender while that still exists, so
+ * agents launched before detection finishes never run a T3 that has moved or updated.
+ */
+export const refreshBlenderShim = Effect.fn("BlenderShim.refresh")(function* (input: {
+  readonly dir: string;
+  readonly t3: SelfInvocation;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const previous = yield* fs.readFileString(path.join(input.dir, "blender")).pipe(Effect.option);
+  if (Option.isNone(previous)) return;
+  const blender = bakedBlender(previous.value);
+  const exists =
+    blender !== null && (yield* fs.exists(blender).pipe(Effect.orElseSucceed(() => false)));
+  yield* updateBlenderShim({ dir: input.dir, blender: exists ? blender : null, t3: input.t3 });
+});
+
 /** Keeps the shim in the agents' command folder in step with the Blender the server detects. */
 export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -94,6 +118,12 @@ export const layer = Layer.effectDiscard(
     const t3 = yield* resolveSelfInvocation();
     const context = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
 
+    // Detection runs `blender --version` (about 0.3 s warm), too slow to hold up startup for.
+    yield* refreshBlenderShim({ dir, t3 }).pipe(
+      Effect.catchCause((cause) =>
+        Effect.logWarning("Could not refresh the blender shim for agents", { cause }),
+      ),
+    );
     const update = detection.find.pipe(
       Effect.flatMap((blender) => updateBlenderShim({ dir, blender: blender?.path ?? null, t3 })),
       Effect.provideContext(context),

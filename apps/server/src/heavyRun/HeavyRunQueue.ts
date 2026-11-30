@@ -214,8 +214,13 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const stateError = (cause: unknown) => new HeavyRunStateError({ stateDir, cause });
   const logFile = path.join(stateDir, "runs.jsonl");
 
-  // Runs are recorded even where they aren't queued.
-  yield* fileSystem.makeDirectory(stateDir, { recursive: true }).pipe(Effect.mapError(stateError));
+  // Without scopes nothing is queued, so a folder this process can't write (a sandbox) must not
+  // stop the run: only its record needs it.
+  if (host.scopes) {
+    yield* fileSystem
+      .makeDirectory(stateDir, { recursive: true })
+      .pipe(Effect.mapError(stateError));
+  }
   const state = host.scopes
     ? yield* Effect.acquireRelease(
         Effect.try({
@@ -358,25 +363,33 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     readonly exitCode: number | null;
     readonly outcome: "finished" | "cancelled";
   }) =>
-    fileSystem
-      .writeFileString(
-        logFile,
-        `${JSON.stringify({
-          id: entry.id,
-          holder: entry.holder,
-          job: entry.job,
-          command: entry.command?.join(" ").slice(0, LOGGED_COMMAND_LENGTH) ?? null,
-          askedAt: iso(entry.askedAt),
-          waitedMs: entry.waitedMs,
-          ranMs: entry.ranMs,
-          budgetBytes: entry.budgetBytes,
-          peakBytes: entry.peakBytes,
-          exitCode: entry.exitCode,
-          outcome: entry.outcome,
-        })}\n`,
-        { flag: "a" },
-      )
-      .pipe(Effect.mapError(stateError));
+    fileSystem.makeDirectory(stateDir, { recursive: true }).pipe(
+      Effect.andThen(
+        fileSystem.writeFileString(
+          logFile,
+          `${JSON.stringify({
+            id: entry.id,
+            holder: entry.holder,
+            job: entry.job,
+            command: entry.command?.join(" ").slice(0, LOGGED_COMMAND_LENGTH) ?? null,
+            askedAt: iso(entry.askedAt),
+            waitedMs: entry.waitedMs,
+            ranMs: entry.ranMs,
+            budgetBytes: entry.budgetBytes,
+            peakBytes: entry.peakBytes,
+            exitCode: entry.exitCode,
+            outcome: entry.outcome,
+          })}\n`,
+          { flag: "a" },
+        ),
+      ),
+      // The record is history, not the run's result: losing it never costs the exit code.
+      Effect.catch((cause) =>
+        Effect.logWarning(
+          `heavy-run: could not record run ${entry.id} in ${logFile}: ${cause.message}`,
+        ),
+      ),
+    );
 
   const localCancels = new Map<string, Deferred.Deferred<void>>();
 

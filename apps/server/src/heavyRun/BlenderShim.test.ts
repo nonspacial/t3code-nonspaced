@@ -10,10 +10,12 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
-import { renderBlenderShim, updateBlenderShim } from "./BlenderShim.ts";
+import { refreshBlenderShim, renderBlenderShim, updateBlenderShim } from "./BlenderShim.ts";
 
+// The shim is Linux's: the tests run POSIX scripts and link folders.
+const linux = HostProcess.Platform.defaultValue() === "linux";
 const userScopes =
-  HostProcess.Platform.defaultValue() === "linux" &&
+  linux &&
   NodeChildProcess.spawnSync("systemd-run", [
     "--user",
     "--scope",
@@ -46,7 +48,7 @@ const runShim = (dir: string, args: ReadonlyArray<string>, env: Record<string, s
   runOnPath(dir, "blender", args, env);
 
 describe("blender shim", () => {
-  it.effect(
+  it.effect.skipIf(!linux)(
     "queues background runs through t3 heavy-run and passes everything else to Blender",
     () =>
       Effect.gen(function* () {
@@ -107,23 +109,49 @@ describe("blender shim", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("never writes a shim that runs itself, however its folder is spelled", () =>
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-blender-shim-self-" });
-      const real = NodePath.join(root, "agent-bin");
-      const linked = NodePath.join(root, "linked");
-      NodeFS.mkdirSync(real);
-      NodeFS.symlinkSync(real, linked);
-      const t3 = { command: process.execPath, entrypoint: "/app/bin.mjs" };
-      const shim = NodePath.join(real, "blender");
+  it.effect.skipIf(!linux)(
+    "never writes a shim that runs itself, however its folder is spelled",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-blender-shim-self-" });
+        const real = NodePath.join(root, "agent-bin");
+        const linked = NodePath.join(root, "linked");
+        NodeFS.mkdirSync(real);
+        NodeFS.symlinkSync(real, linked);
+        const t3 = { command: process.execPath, entrypoint: "/app/bin.mjs" };
+        const shim = NodePath.join(real, "blender");
 
-      yield* updateBlenderShim({ dir: linked, blender: "/opt/blender/blender", t3 });
-      expect(NodeFS.readFileSync(shim, "utf8")).toContain("blender='/opt/blender/blender'");
-      // A server started from an agent's shell finds the shim on PATH by its real path.
-      yield* updateBlenderShim({ dir: linked, blender: shim, t3 });
-      expect(NodeFS.existsSync(shim)).toBe(false);
-    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+        yield* updateBlenderShim({ dir: linked, blender: "/opt/blender/blender", t3 });
+        expect(NodeFS.readFileSync(shim, "utf8")).toContain("blender='/opt/blender/blender'");
+        // A server started from an agent's shell finds the shim on PATH by its real path.
+        yield* updateBlenderShim({ dir: linked, blender: shim, t3 });
+        expect(NodeFS.existsSync(shim)).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect.skipIf(!linux)(
+    "points a shim a previous T3 left at this T3 before detection runs",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-blender-shim-refresh-" });
+        const blender = NodePath.join(dir, "blender it's");
+        writeExecutable(blender, "#!/bin/sh\n");
+        const shim = NodePath.join(dir, "blender");
+        writeExecutable(
+          shim,
+          renderBlenderShim({ blender, t3: { command: "/old/t3", entrypoint: undefined } }),
+        );
+        const t3 = { command: process.execPath, entrypoint: "/app/bin.mjs" };
+
+        yield* refreshBlenderShim({ dir, t3 });
+        expect(NodeFS.readFileSync(shim, "utf8")).toBe(renderBlenderShim({ blender, t3 }));
+        // A Blender that has gone leaves no shim pointing at it.
+        NodeFS.rmSync(blender);
+        yield* refreshBlenderShim({ dir, t3 });
+        expect(NodeFS.existsSync(shim)).toBe(false);
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
   it.live.skipIf(!realBlender)(
