@@ -118,6 +118,8 @@ import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as HiddenDisplayBinary from "./hostedBlender/HiddenDisplayBinary.ts";
 import * as DesktopBlender from "./hostedBlender/DesktopBlender.ts";
+import * as HeavyRunHost from "./heavyRun/HeavyRunHost.ts";
+import * as HeavyRunQueue from "./heavyRun/HeavyRunQueue.ts";
 import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as HostedBlenderAgents from "./hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./hostedBlender/HostedBlenderMcpProxy.ts";
@@ -594,6 +596,15 @@ const layerHostedBlender = HostedBlender.layer.pipe(
   Layer.provide(NetService.layer),
 );
 
+// The machine's heavy-run queue, shared with other T3 homes and `t3 heavy-run`. A state folder
+// it can't open leaves blender_status without heavy runs rather than stopping the server.
+const layerHeavyRunQueue = HeavyRunQueue.layerMachine.pipe(
+  Layer.provide(HeavyRunHost.layer),
+  Layer.catchCause((cause) =>
+    Layer.effectDiscard(Effect.logWarning("The heavy-run queue is unavailable.", cause)),
+  ),
+);
+
 // Below provider sessions, which give threads its MCP; setup's readiness is fed in from above.
 const layerHostedBlenderAgents = HostedBlenderAgents.layer.pipe(
   Layer.provide(layerServerSettings),
@@ -991,6 +1002,7 @@ const layerMakeRoutes = Layer.mergeAll(
   McpHttpServer.layer.pipe(
     // One Blender Lab server per agent session and role, started on its first call.
     Layer.provide(HostedBlenderMcpProxy.layer),
+    Layer.provide(layerHeavyRunQueue),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),

@@ -67,13 +67,11 @@ const printStatus = Effect.gen(function* () {
   );
   yield* Console.log(status.running.length === 0 ? "Running: nothing" : "Running:");
   for (const run of status.running) {
-    yield* Console.log(`  ${run.id}  ${HeavyRunQueue.describeHolders([run], now)}`);
+    yield* Console.log(`  ${run.id}  ${HeavyRunQueue.describeRun(run, now)}`);
   }
   if (status.waiting.length > 0) yield* Console.log("Waiting:");
   for (const run of status.waiting) {
-    yield* Console.log(
-      `  ${run.id}  ${run.holder} (${run.job}) needs ${gigabytes(run.budgetBytes)}, waiting ${duration(now - Date.parse(run.since))}`,
-    );
+    yield* Console.log(`  ${run.id}  ${HeavyRunQueue.describeRun(run, now)}`);
   }
 });
 

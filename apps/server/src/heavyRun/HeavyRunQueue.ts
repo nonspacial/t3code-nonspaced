@@ -137,18 +137,23 @@ function scriptOf(command: string, args: ReadonlyArray<string>): string | undefi
 const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
 const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
 
+/** A running run: who, how much, and roughly until when. A waiting one: what it needs. */
+export function describeRun(run: HeavyRun, nowMs: number): string {
+  const elapsed = minutes(nowMs - Date.parse(run.since));
+  if (run.state === "waiting") {
+    return `${run.holder} (${run.job}) needs ${gigabytes(run.budgetBytes)} GB, waiting ${elapsed} min`;
+  }
+  const left =
+    run.expectedEnd === undefined
+      ? ""
+      : `, about ${minutes(Date.parse(run.expectedEnd) - nowMs)} min left`;
+  return `${run.holder} (${run.job}) uses ${gigabytes(run.usedBytes ?? 0)} of its ${gigabytes(run.budgetBytes)} GB, running ${elapsed} min${left}`;
+}
+
 /** Who holds the memory, how much, and roughly until when. */
 export function describeHolders(holders: ReadonlyArray<HeavyRun>, nowMs: number): string {
   if (holders.length === 0) return "no heavy run is running";
-  return holders
-    .map((run) => {
-      const left =
-        run.expectedEnd === undefined
-          ? ""
-          : `, about ${minutes(Date.parse(run.expectedEnd) - nowMs)} min left`;
-      return `${run.holder} (${run.job}) uses ${gigabytes(run.usedBytes ?? 0)} of its ${gigabytes(run.budgetBytes)} GB, running ${minutes(nowMs - Date.parse(run.since))} min${left}`;
-    })
-    .join("; ");
+  return holders.map((run) => describeRun(run, nowMs)).join("; ");
 }
 
 export function describeWaiting(
