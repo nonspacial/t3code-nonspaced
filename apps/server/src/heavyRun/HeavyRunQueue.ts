@@ -26,6 +26,15 @@ export class HeavyRunStateError extends Schema.TaggedError<HeavyRunStateError>()
   }
 }
 
+export class HeavyRunStopError extends Schema.TaggedError<HeavyRunStopError>()(
+  "HeavyRunStopError",
+  { id: Schema.String },
+) {
+  override get message(): string {
+    return `Could not stop heavy run ${this.id}: its owner is gone and systemd did not stop its scope.`;
+  }
+}
+
 export interface HeavyRunSettings {
   /** Shared by every T3 home and the CLI on the machine. */
   readonly stateDir: string;
@@ -88,7 +97,7 @@ export class HeavyRunQueue extends Context.Service<
     ) => Stream.Stream<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>;
     readonly status: Effect.Effect<HeavyRunQueueStatus, HeavyRunStateError>;
     /** Cancels a waiting or running run from any home. False when it isn't queued. */
-    readonly cancel: (id: string) => Effect.Effect<boolean, HeavyRunStateError>;
+    readonly cancel: (id: string) => Effect.Effect<boolean, HeavyRunStateError | HeavyRunStopError>;
   }
 >()("t3/heavyRun/HeavyRunQueue") {}
 
@@ -109,6 +118,24 @@ const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 const INTERPRETER = /^(python[\d.]*|node|nodejs|bash|sh|zsh|dash|ruby|perl|wine|wine64)$/i;
 // Code given inline leaves no file whose runs are alike.
 const INLINE_CODE = new Set(["-c", "-e", "-m", "-p", "--eval", "--print"]);
+// Flags known to take no value. Any other option before the script might take the next
+// argument (`node --require preload.cjs heavy.js`), so the script isn't known for sure.
+const VALUELESS_FLAGS = new Set([
+  "--",
+  "-u",
+  "-B",
+  "-b",
+  "-O",
+  "-OO",
+  "-s",
+  "-S",
+  "-E",
+  "-I",
+  "-q",
+  "-x",
+  "-v",
+  "-l",
+]);
 
 /**
  * The script file a run executes: Blender's `--python` file, or an interpreter's first file
@@ -125,6 +152,7 @@ function scriptOf(command: string, args: ReadonlyArray<string>): string | undefi
   for (const arg of args) {
     if (INLINE_CODE.has(arg)) return undefined;
     if (!arg.startsWith("-")) return arg;
+    if (!arg.includes("=") && !VALUELESS_FLAGS.has(arg)) return undefined;
   }
   return undefined;
 }
@@ -157,14 +185,20 @@ export function describeWaiting(
   return `Waiting: ${why}. Holding the memory: ${describeHolders(event.holders, nowMs)}.`;
 }
 
+const unitOf = (id: string) => `t3-heavy-run-${id}.scope`;
+
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
+
+interface RunFacts {
+  readonly alive: boolean;
+  readonly memory: HeavyRunHost.RunMemory;
+  /** Use that may be taken off the run's budget: see `observe`. */
+  readonly credited: number;
+}
 
 interface Facts {
   readonly available: number;
-  readonly byId: ReadonlyMap<
-    string,
-    { readonly alive: boolean; readonly memory: HeavyRunHost.RunMemory }
-  >;
+  readonly byId: ReadonlyMap<string, RunFacts>;
 }
 
 const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettings) {
@@ -209,18 +243,33 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   // A run that appears after this read counts as alive with all of its budget still to grow.
   const observe = Effect.fn("HeavyRunQueue.observe")(function* () {
     const rows = yield* use((state) => state.runs());
-    const byId = new Map<string, { alive: boolean; memory: HeavyRunHost.RunMemory }>();
-    for (const row of rows) {
-      // A running run outlives its owner (a restarted server), so it counts until it exits.
-      const alive = yield* host.isAlive(
-        row.runPid === null
-          ? { pid: row.ownerPid, startTime: row.ownerStart }
-          : { pid: row.runPid, startTime: row.runStart ?? "" },
-      );
-      const memory = row.controlGroup === null ? {} : yield* host.readMemory(row.controlGroup);
-      byId.set(row.id, { alive, memory });
+    const readRuns = Effect.forEach(rows, (row) =>
+      row.controlGroup === null
+        ? Effect.succeed<HeavyRunHost.RunMemory>({})
+        : host.readMemory(row.controlGroup),
+    );
+    // MemAvailable and a run's use can't be read at one instant. Reading the use on both
+    // sides and crediting the smaller means memory a run frees or takes between the reads
+    // is never counted both as free and as already used.
+    const before = yield* readRuns;
+    const available = yield* host.availableMemory;
+    const after = yield* readRuns;
+    const byId = new Map<string, RunFacts>();
+    for (const [index, row] of rows.entries()) {
+      const memory = after[index] ?? {};
+      // A running run outlives its owner (a restarted server), and its children outlive the
+      // command (a suite's background Blenders), so it counts until its scope is empty.
+      const alive =
+        memory.populated === true ||
+        (yield* host.isAlive(
+          row.runPid === null
+            ? { pid: row.ownerPid, startTime: row.ownerStart }
+            : { pid: row.runPid, startTime: row.runStart ?? "" },
+        ));
+      const credited = Math.min(before[index]?.unreclaimable ?? 0, memory.unreclaimable ?? 0);
+      byId.set(row.id, { alive, memory, credited });
     }
-    return { available: yield* host.availableMemory, byId } satisfies Facts;
+    return { available, byId } satisfies Facts;
   });
 
   const sweep = (state: HeavyRunState, facts: Facts) =>
@@ -253,27 +302,36 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     };
   };
 
-  const decide = (state: HeavyRunState, id: string, facts: Facts, now: number) => {
+  const decide = (
+    state: HeavyRunState,
+    id: string,
+    budgetOf: (state: HeavyRunState) => number,
+    facts: Facts,
+    now: number,
+  ) => {
     const rows = sweep(state, facts);
     const mine = rows.find((row) => row.id === id);
     if (mine === undefined || mine.cancelled === 1) return { type: "cancelled" } as const;
+    // A run that finished while this one waited may have taught the job a new budget.
+    const budget = budgetOf(state);
+    if (budget !== mine.budget) state.setBudget(id, budget);
     const running = rows.filter((row) => row.state === "running");
     const aged = rows.find((row) => row.state === "waiting" && now - row.askedAt > agingMs);
     const ahead = aged !== undefined && aged.id !== id ? aged : undefined;
     const headroom = running.reduce(
-      (total, row) =>
-        total + Math.max(0, row.budget - (facts.byId.get(row.id)?.memory.current ?? 0)),
+      (total, row) => total + Math.max(0, row.budget - (facts.byId.get(row.id)?.credited ?? 0)),
       0,
     );
     if (
       ahead === undefined &&
-      (running.length === 0 || facts.available - headroom - mine.budget >= floor)
+      (running.length === 0 || facts.available - headroom - budget >= floor)
     ) {
       state.admit(id, now);
-      return { type: "admitted" } as const;
+      return { type: "admitted", budget } as const;
     }
     return {
       type: "waiting",
+      budget,
       reason: ahead === undefined ? "memory" : "aging",
       spareBytes: Math.max(0, facts.available - headroom - floor),
       holders: running.map((row) => toHeavyRun(state, row, facts)),
@@ -324,7 +382,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   ) {
     const budgetBytes = input.budgetBytes ?? unmeasured;
     const startedAt = yield* Clock.currentTimeMillis;
-    const launched = yield* host.launch({ unit: `t3-heavy-run-${id}.scope`, ...input });
+    const launched = yield* host.launch({ unit: unitOf(id), ...input });
     yield* emit({ type: "started", id, budgetBytes, waitedMs: 0, measured: false });
     const exitCode = yield* launched.exitCode;
     const ranMs = (yield* Clock.currentTimeMillis) - startedAt;
@@ -359,10 +417,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   ) {
     const { job, jobKey } = jobOf(input);
     const askedAt = yield* Clock.currentTimeMillis;
-    const learned = jobKey === null ? undefined : yield* use((state) => state.learned(jobKey));
-    const budgetBytes =
-      input.budgetBytes ??
-      (learned === undefined ? unmeasured : Math.round(learned.peak * LEARNED_MARGIN));
+    const budgetOf = (state: HeavyRunState) => {
+      if (input.budgetBytes !== undefined) return input.budgetBytes;
+      const learned = jobKey === null ? undefined : state.learned(jobKey);
+      return learned === undefined ? unmeasured : Math.round(learned.peak * LEARNED_MARGIN);
+    };
+    let budgetBytes = yield* use(budgetOf);
     const localCancel = yield* Deferred.make<void>();
     let phase: "waiting" | "running" | "done" = "waiting";
     let startedAt = askedAt;
@@ -375,7 +435,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
             holder: input.holder,
             job,
             jobKey,
-            command: input.command,
             state: "waiting",
             budget: budgetBytes,
             askedAt,
@@ -416,7 +475,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       const facts = yield* observe();
       const now = yield* Clock.currentTimeMillis;
       const decision = yield* use((state) =>
-        state.transaction(() => decide(state, id, facts, now)),
+        state.transaction(() => decide(state, id, budgetOf, facts, now)),
       );
       if (decision.type === "cancelled") {
         phase = "done";
@@ -437,9 +496,11 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         return;
       }
       if (decision.type === "admitted") {
+        budgetBytes = decision.budget;
         startedAt = now;
         break;
       }
+      budgetBytes = decision.budget;
       const shown = [
         decision.reason,
         decision.ahead?.id,
@@ -447,13 +508,14 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       ].join(" ");
       if (shown !== lastWaiting) {
         lastWaiting = shown;
-        yield* emit({ ...decision, id, budgetBytes, floorBytes: floor });
+        const { budget: _, ...waiting } = decision;
+        yield* emit({ ...waiting, id, budgetBytes, floorBytes: floor });
       }
       yield* Deferred.await(localCancel).pipe(Effect.timeoutOption(POLL_INTERVAL));
     }
 
     phase = "running";
-    const launched = yield* host.launch({ unit: `t3-heavy-run-${id}.scope`, ...input });
+    const launched = yield* host.launch({ unit: unitOf(id), ...input });
     // Registered after the launch, so it stops the whole scope before the spawner's own release.
     yield* Effect.addFinalizer(() => (phase === "done" ? Effect.void : launched.stop));
     yield* use((state) =>
@@ -470,6 +532,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     });
 
     let peak = 0;
+    let populated = false;
     let controlGroup: string | undefined;
     const sample = Effect.gen(function* () {
       if (controlGroup === undefined) {
@@ -482,6 +545,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       if (controlGroup === undefined) return;
       const memory = yield* host.readMemory(controlGroup);
       peak = Math.max(peak, memory.peak ?? 0, memory.current ?? 0);
+      populated = memory.populated === true;
     }).pipe(Effect.ignore);
 
     let cancelled = false;
@@ -501,6 +565,15 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     });
     const exitCode = yield* Effect.raceFirst(launched.exitCode, watch);
     yield* sample;
+    // The command can return while children it started keep running in its scope, still
+    // holding memory, so the run keeps its reservation until the scope is empty.
+    const emptied = Effect.gen(function* () {
+      while (populated) {
+        yield* Effect.sleep(SAMPLE_INTERVAL);
+        yield* sample;
+      }
+    });
+    if (populated) yield* Effect.raceFirst(emptied, watch);
 
     const endedAt = yield* Clock.currentTimeMillis;
     const ranMs = endedAt - startedAt;
@@ -576,10 +649,26 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const cancel: HeavyRunQueue["Service"]["cancel"] = Effect.fn("HeavyRunQueue.cancel")(
     function* (id) {
       if (!host.scopes) return false;
-      const found = yield* use((state) => state.cancel(id));
+      const row = yield* use((state) =>
+        state.transaction(() => {
+          const found = state.run(id);
+          if (found !== undefined) state.cancel(id);
+          return found;
+        }),
+      );
+      if (row === undefined) return false;
       const local = localCancels.get(id);
-      if (local !== undefined) yield* Deferred.succeed(local, undefined);
-      return found;
+      if (local !== undefined) {
+        yield* Deferred.succeed(local, undefined);
+        return true;
+      }
+      // A live owner stops its run on its next check; nobody is left to stop an orphan's.
+      if (yield* host.isAlive({ pid: row.ownerPid, startTime: row.ownerStart })) return true;
+      if (row.state === "running" && !(yield* host.stopScope(unitOf(id)))) {
+        return yield* new HeavyRunStopError({ id });
+      }
+      yield* use((state) => state.transaction(() => state.delete(id)));
+      return true;
     },
   );
 

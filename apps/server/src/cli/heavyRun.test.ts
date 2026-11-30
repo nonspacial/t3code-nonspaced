@@ -28,13 +28,14 @@ const MiB = 1024 ** 2;
 const cli = Effect.fn("heavyRun.test.cli")(function* (
   stateDir: string,
   args: ReadonlyArray<string>,
+  env: Record<string, string | undefined> = {},
 ) {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const child = yield* spawner.spawn(
     ChildProcess.make(
       process.execPath,
       [NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url)), "heavy-run", ...args],
-      { env: { T3CODE_HEAVY_RUN_DIR: stateDir, T3CODE_THREAD_ID: "" }, extendEnv: true },
+      { env: { T3CODE_HEAVY_RUN_DIR: stateDir, T3CODE_THREAD_ID: "", ...env }, extendEnv: true },
     ),
   );
   const output = { stdout: "", stderr: "" };
@@ -70,32 +71,41 @@ const job = (script: string, ...args: ReadonlyArray<string>) => [
 ];
 
 it.live.skipIf(!userScopes)(
-  "runs a command in its own scope with its output and exit code unchanged, and records its peak",
+  "runs a command in its own scope with its arguments, output and exit code unchanged, and records its peak",
   () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-heavy-run-cli-" });
-      const run = yield* cli(stateDir, [
-        "--who",
-        "real check",
-        "--mem",
-        "1G",
-        ...job(
-          `const held = Buffer.alloc(${256 * MiB}, 1);
-           const cgroups = require("node:fs").readFileSync("/proc/self/cgroup", "utf8");
-           console.log(cgroups.split("\\n").find((line) => line.startsWith("0::")));
-           setTimeout(() => process.exit(held.length > 0 ? 7 : 0), 2500);`,
-        ),
-      ]);
-      const stdoutDone = yield* run.seen("stdout", "\n");
+      const run = yield* cli(
+        stateDir,
+        [
+          "--who",
+          "real check",
+          "--mem",
+          "1G",
+          ...job(
+            `const held = Buffer.alloc(${256 * MiB}, 1);
+             const cgroups = require("node:fs").readFileSync("/proc/self/cgroup", "utf8");
+             console.log(cgroups.split("\\n").find((line) => line.startsWith("0::")));
+             console.log(process.argv[1]);
+             setTimeout(() => process.exit(held.length > 0 ? 7 : 0), 2500);`,
+            "$HOME stays literal",
+          ),
+        ],
+        // A service or sudo shell may lack it; the scope still works through the user's bus.
+        { XDG_RUNTIME_DIR: undefined },
+      );
+      const stdoutDone = yield* run.seen("stdout", "literal\n");
       const stderrDone = yield* run.seen("stderr", "heavy-run: done");
       const exitCode = Number(yield* run.child.exitCode);
       yield* Deferred.await(stdoutDone);
       yield* Deferred.await(stderrDone);
 
       expect(exitCode).toBe(7);
-      expect(run.output.stdout).toMatch(/^0::\/.*\/t3-heavy-run-[0-9a-f]{12}\.scope\n$/);
+      expect(run.output.stdout).toMatch(
+        /^0::\/.*\/t3-heavy-run-[0-9a-f]{12}\.scope\n\$HOME stays literal\n$/,
+      );
       const [record] = (yield* fs.readFileString(path.join(stateDir, "runs.jsonl")))
         .trim()
         .split("\n")
@@ -115,17 +125,27 @@ it.live.skipIf(!userScopes)(
       const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-heavy-run-cli-" });
       const release = path.join(stateDir, "release");
 
-      // Larger than any machine's RAM, so nothing else fits beside it.
+      // Larger than any machine's RAM, so nothing else fits beside it. The command returns at
+      // once, leaving a child in its scope that holds on, as a suite's background Blenders do.
       const holder = yield* cli(stateDir, [
         "--who",
         "holder thread",
         "--mem",
         "100000G",
         ...job(
-          `console.log("holding");
-           const fs = require("node:fs");
-           setInterval(() => fs.existsSync(process.argv[1]) && process.exit(0), 100);`,
+          `require("node:child_process")
+             .spawn(process.execPath, ["-e", process.argv[2], process.argv[1]], {
+               detached: true,
+               stdio: "ignore",
+             })
+             .unref();
+           console.log("holding");`,
           release,
+          `const fs = require("node:fs");
+           const release = process.argv[1];
+           // Also ends once the test's folder is gone, so a failed test leaves nothing running.
+           const done = () => fs.existsSync(release) || !fs.existsSync(require("node:path").dirname(release));
+           setInterval(() => done() && process.exit(0), 100);`,
         ),
       ]);
       yield* Deferred.await(yield* holder.seen("stdout", "holding"));
@@ -161,4 +181,43 @@ it.live.skipIf(!userScopes)(
       yield* Deferred.await(ran);
       expect(waiter.output.stdout).toBe("waiter ran\n");
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.skipIf(!userScopes)("stops a run whose owner died when it is cancelled", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-heavy-run-cli-" });
+    const owner = yield* cli(stateDir, [
+      "--who",
+      "orphan",
+      "--mem",
+      "1G",
+      // Ends once the test's folder is gone, so a failed test leaves nothing running.
+      ...job(
+        `console.log("holding");
+         setInterval(() => require("node:fs").existsSync(process.argv[1]) || process.exit(0), 100);`,
+        stateDir,
+      ),
+    ]);
+    yield* Deferred.await(yield* owner.seen("stdout", "holding"));
+    // Only the CLI dies; the command keeps running in its scope.
+    process.kill(Number(owner.child.pid), "SIGKILL");
+    yield* owner.child.exitCode.pipe(Effect.ignore);
+
+    const before = yield* cli(stateDir, ["--status"]);
+    yield* Deferred.await(yield* before.seen("stdout", "orphan"));
+    const id = /([0-9a-f]{12}) {2}orphan/.exec(before.output.stdout)?.[1];
+    expect(id, before.output.stdout).toBeDefined();
+
+    const cancel = yield* cli(stateDir, ["--cancel", id!]);
+    expect(Number(yield* cancel.child.exitCode)).toBe(0);
+    const after = yield* cli(stateDir, ["--status"]);
+    yield* Deferred.await(yield* after.seen("stdout", "Running: nothing"));
+    const unit = NodeChildProcess.spawnSync("systemctl", [
+      "--user",
+      "is-active",
+      `t3-heavy-run-${id}.scope`,
+    ]);
+    expect(String(unit.stdout).trim()).not.toBe("active");
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

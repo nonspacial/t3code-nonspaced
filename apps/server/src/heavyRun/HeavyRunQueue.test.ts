@@ -18,6 +18,7 @@ const GiB = 1024 ** 3;
 
 interface FakeRun {
   readonly pid: number;
+  readonly unit: string;
   readonly exit: Deferred.Deferred<number>;
   memory: HeavyRunHost.RunMemory;
   stopped: boolean;
@@ -27,6 +28,9 @@ interface FakeRun {
 class FakeMachine {
   available = 100 * GiB;
   scopes = true;
+  stopWorks = true;
+  /** Runs when the queue reads MemAvailable, to move memory between its reads. */
+  onAvailableRead: () => void = () => {};
   readonly dead = new Set<number>();
   readonly runs = new Map<string, FakeRun>();
   private nextPid = 5000;
@@ -36,15 +40,29 @@ class FakeMachine {
     return HeavyRunHost.HeavyRunHost.of({
       scopes: this.scopes,
       totalMemory: 125 * GiB,
-      availableMemory: Effect.sync(() => this.available),
+      availableMemory: Effect.sync(() => {
+        this.onAvailableRead();
+        return this.available;
+      }),
       self: { pid, startTime: "boot" },
       isAlive: (process) => Effect.sync(() => !this.dead.has(process.pid)),
       readMemory: (controlGroup) =>
         Effect.sync(() => this.runs.get(controlGroup.split(":")[1]!)?.memory ?? {}),
+      stopScope: (unit) =>
+        Effect.gen(function* () {
+          if (!machine.stopWorks) return false;
+          for (const run of machine.runs.values()) {
+            if (run.unit !== unit) continue;
+            run.stopped = true;
+            yield* Deferred.succeed(run.exit, 143);
+          }
+          return true;
+        }),
       launch: (input) =>
         Effect.gen(function* () {
           const run: FakeRun = {
             pid: machine.nextPid++,
+            unit: input.unit,
             exit: yield* Deferred.make<number>(),
             memory: {},
             stopped: false,
@@ -123,13 +141,17 @@ describe("HeavyRunQueue", () => {
 
         const a = yield* start(queue, job("A", "job-a", 40 * GiB));
         expect(yield* a.next).toMatchObject({ type: "started", budgetBytes: 40 * GiB });
-        machine.run("job-a").memory = { current: 10 * GiB, peak: 10 * GiB };
+        machine.run("job-a").memory = {
+          current: 10 * GiB,
+          unreclaimable: 10 * GiB,
+          peak: 10 * GiB,
+        };
         machine.available = 90 * GiB;
 
         // 90 free - 30 that A may still take - 40 = 20: exactly the floor.
         const b = yield* start(queue, job("B", "job-b", 40 * GiB));
         expect(yield* b.next).toMatchObject({ type: "started" });
-        machine.run("job-b").memory = { current: 10 * GiB };
+        machine.run("job-b").memory = { current: 10 * GiB, unreclaimable: 10 * GiB };
         machine.available = 80 * GiB;
 
         // 80 - 30 - 30 - 10 = 10, below the floor.
@@ -206,6 +228,8 @@ describe("HeavyRunQueue", () => {
             blender("T", []),
             { holder: "T", command: "node", args: ["-e", "1"] },
             { holder: "T", command: "bash", args: [] },
+            // `--require` takes the next argument, so the script operand isn't certain.
+            { holder: "T", command: "node", args: ["--require", "./preload.cjs", "heavy.js"] },
           ]) {
             yield* run(request, Math.round(0.2 * GiB));
             expect(yield* run(request, Math.round(0.2 * GiB))).toBe(64 * GiB);
@@ -318,6 +342,112 @@ describe("HeavyRunQueue", () => {
           expect(status.running).toHaveLength(1);
           expect(status.waiting).toHaveLength(1);
         }
+      }),
+    ),
+  );
+
+  it.effect("counts neither memory a run frees nor memory it takes between reads twice", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const a = yield* start(queue, job("A", "job-a", 40 * GiB));
+        yield* a.next;
+        const held = (unreclaimable: number) => ({ current: unreclaimable, unreclaimable });
+
+        // Truly 55 free with A holding 10: 55 - 30 - 10 = 15, below the floor. A frees 9 GB
+        // while MemAvailable is read: 64 free with A holding 1 is still 15.
+        machine.available = 55 * GiB;
+        machine.run("job-a").memory = held(10 * GiB);
+        machine.onAvailableRead = () => {
+          machine.available = 64 * GiB;
+          machine.run("job-a").memory = held(1 * GiB);
+        };
+        const b = yield* start(queue, job("B", "job-b", 10 * GiB));
+        expect(yield* b.next).toMatchObject({ type: "waiting" });
+
+        // Truly 64 free with A holding 1: 15. A takes 9 GB as MemAvailable is read.
+        machine.onAvailableRead = () => {
+          machine.run("job-a").memory = held(10 * GiB);
+        };
+        machine.available = 64 * GiB;
+        machine.run("job-a").memory = held(1 * GiB);
+        const c = yield* start(queue, job("C", "job-c", 10 * GiB));
+        expect(yield* c.next).toMatchObject({ type: "waiting" });
+      }),
+    ),
+  );
+
+  it.effect("credits a running run only with memory the kernel can't reclaim", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const a = yield* start(queue, job("A", "job-a", 40 * GiB));
+        yield* a.next;
+        // 9 of A's 10 GB is file cache, which MemAvailable already counts as free.
+        machine.run("job-a").memory = { current: 10 * GiB, unreclaimable: 1 * GiB };
+        machine.available = 75 * GiB;
+        // 75 - 39 - 20 = 16, below the floor; crediting all 10 GB would wrongly give 25.
+        const b = yield* start(queue, job("B", "job-b", 20 * GiB));
+        expect(yield* b.next).toMatchObject({ type: "waiting" });
+      }),
+    ),
+  );
+
+  it.effect("admits a waiting run on the budget its job learned while it waited", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const rig = (budgetBytes?: number) => ({
+          holder: "T",
+          command: "blender",
+          args: ["-b", "--python", "/work/rig.py"],
+          ...(budgetBytes === undefined ? {} : { budgetBytes }),
+        });
+        const x = yield* start(queue, job("X", "job-x", 50 * GiB));
+        yield* x.next;
+        const first = yield* start(queue, rig(5 * GiB));
+        yield* first.next;
+        // Unmeasured, it asks for 64 GB: 100 - 50 - 5 - 64 is far below the floor.
+        const second = yield* start(queue, rig());
+        expect(yield* second.next).toMatchObject({ type: "waiting", budgetBytes: 64 * GiB });
+
+        machine.run("blender").memory = { peak: 4 * GiB };
+        yield* machine.exit("blender", 0);
+        yield* first.next;
+        yield* TestClock.adjust("2 seconds");
+        expect(yield* second.next).toMatchObject({
+          type: "started",
+          budgetBytes: Math.round(4.4 * GiB),
+        });
+        const status = yield* queue.status;
+        expect(status.running.find((run) => run.holder === "T")?.budgetBytes).toBe(
+          Math.round(4.4 * GiB),
+        );
+      }),
+    ),
+  );
+
+  it.effect("stops a run whose owner died when it is cancelled, and says when it can't", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const home = yield* makeQueue(machine, stateDir, 1001);
+        const other = yield* makeQueue(machine, stateDir, 2002);
+        const a = yield* start(other, job("A", "job-a", 10 * GiB));
+        const started = yield* a.next;
+        const b = yield* start(other, job("B", "job-b", 10 * GiB));
+        const second = yield* b.next;
+        machine.dead.add(2002);
+
+        expect(yield* home.cancel(started.id)).toBe(true);
+        expect(machine.run("job-a").stopped).toBe(true);
+
+        machine.stopWorks = false;
+        const failure = yield* home.cancel(second.id).pipe(Effect.flip);
+        expect(failure._tag).toBe("HeavyRunStopError");
       }),
     ),
   );

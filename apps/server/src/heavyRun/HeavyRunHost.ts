@@ -23,6 +23,13 @@ export interface ProcessRef {
 export interface RunMemory {
   readonly current?: number | undefined;
   readonly peak?: number | undefined;
+  /**
+   * Use the kernel can't reclaim (anon + shmem). `current` also holds file cache, which
+   * MemAvailable already counts as free.
+   */
+  readonly unreclaimable?: number | undefined;
+  /** False once no process is left in the scope, even if the command's children outlived it. */
+  readonly populated?: boolean | undefined;
 }
 
 export interface LaunchedRun {
@@ -55,6 +62,8 @@ export class HeavyRunHost extends Context.Service<
     readonly self: ProcessRef;
     readonly isAlive: (process: ProcessRef) => Effect.Effect<boolean>;
     readonly readMemory: (controlGroup: string) => Effect.Effect<RunMemory>;
+    /** Stops a run's scope from any process, such as one whose owner died. False when it failed. */
+    readonly stopScope: (unit: string) => Effect.Effect<boolean>;
     /** Starts the command in its own scope named `unit` when scopes are on, with this process's stdio. */
     readonly launch: (input: {
       readonly unit: string;
@@ -77,6 +86,11 @@ const parseStartTime = (stat: string) => stat.slice(stat.lastIndexOf(")") + 2).s
 const parseMemAvailable = (meminfo: string) => {
   const kib = /^MemAvailable:\s+(\d+) kB$/m.exec(meminfo)?.[1];
   return kib === undefined ? undefined : Number(kib) * 1024;
+};
+
+const parseStat = (text: string, key: string) => {
+  const value = new RegExp(`^${key} (\\d+)$`, "m").exec(text)?.[1];
+  return value === undefined ? undefined : Number(value);
 };
 
 const parseCounter = (text: string) => {
@@ -109,10 +123,21 @@ const make = Effect.gen(function* () {
         )
       : Effect.succeed("");
 
+  // systemd-run reaches the user manager through D-Bus or the runtime dir; supply the
+  // runtime dir when a service or sudo shell lacks it.
+  const uid = linux ? globalThis.process.getuid?.() : undefined;
+  const runtimeDir =
+    hostEnvironment.XDG_RUNTIME_DIR || (uid === undefined ? undefined : `/run/user/${uid}`);
   const exitCodeOf = (command: string, args: ReadonlyArray<string>) =>
     spawner
       .exitCode(
-        ChildProcess.make(command, args, { stdin: "ignore", stdout: "ignore", stderr: "ignore" }),
+        ChildProcess.make(command, args, {
+          stdin: "ignore",
+          stdout: "ignore",
+          stderr: "ignore",
+          env: runtimeDir === undefined ? {} : { XDG_RUNTIME_DIR: runtimeDir },
+          extendEnv: true,
+        }),
       )
       .pipe(
         Effect.timeoutOption("10 seconds"),
@@ -121,8 +146,7 @@ const make = Effect.gen(function* () {
       );
 
   const findSystemd = Effect.gen(function* () {
-    const runtimeDir = hostEnvironment.XDG_RUNTIME_DIR;
-    if (!linux || runtimeDir === undefined || runtimeDir.length === 0) return undefined;
+    if (!linux || runtimeDir === undefined) return undefined;
     const resolve = (command: string) =>
       resolveCommandPath(command, { env: hostEnvironment }).pipe(
         Effect.provideService(FileSystem.FileSystem, fileSystem),
@@ -132,16 +156,24 @@ const make = Effect.gen(function* () {
     const systemdRun = yield* resolve("systemd-run");
     const systemctl = yield* resolve("systemctl");
     if (systemdRun === null || systemctl === null) return undefined;
-    const works = yield* exitCodeOf(systemdRun, [
-      "--user",
-      "--scope",
-      "--quiet",
-      `--slice=${HEAVY_RUN_SLICE}`,
-      ...SCOPE_OPTIONS,
-      "--",
-      "true",
-    ]);
-    return works === 0 ? { systemdRun, systemctl, runtimeDir } : undefined;
+    const works = (options: ReadonlyArray<string>) =>
+      exitCodeOf(systemdRun, [
+        "--user",
+        "--scope",
+        "--quiet",
+        `--slice=${HEAVY_RUN_SLICE}`,
+        ...options,
+        "--",
+        "true",
+      ]).pipe(Effect.map((code) => code === 0));
+    // systemd 254+ expands `$VAR` in the command's arguments unless told not to; older
+    // managers don't expand and don't know the option.
+    const literal = [...SCOPE_OPTIONS, "--expand-environment=no"];
+    if (yield* works(literal)) return { systemdRun, systemctl, runtimeDir, options: literal };
+    if (yield* works(SCOPE_OPTIONS)) {
+      return { systemdRun, systemctl, runtimeDir, options: SCOPE_OPTIONS };
+    }
+    return undefined;
   });
   const systemd = yield* findSystemd;
 
@@ -170,6 +202,36 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => undefined),
     );
 
+  const scopeControlGroup = (systemctl: string, unit: string) =>
+    spawner
+      .string(
+        ChildProcess.make(
+          systemctl,
+          ["--user", "show", "--property=ControlGroup", "--value", unit],
+          {
+            stdin: "ignore",
+            stderr: "ignore",
+            env: runtimeDir === undefined ? {} : { XDG_RUNTIME_DIR: runtimeDir },
+            extendEnv: true,
+          },
+        ),
+      )
+      .pipe(
+        Effect.timeoutOption("10 seconds"),
+        Effect.map((shown) => {
+          const group = shown._tag === "Some" ? shown.value.trim() : "";
+          return group.endsWith(`/${unit}`) ? group : undefined;
+        }),
+        Effect.orElseSucceed(() => undefined),
+      );
+
+  const stopScope: HeavyRunHost["Service"]["stopScope"] = Effect.fn("HeavyRunHost.stopScope")(
+    function* (unit) {
+      if (systemd === undefined) return false;
+      return (yield* exitCodeOf(systemd.systemctl, ["--user", "stop", unit])) === 0;
+    },
+  );
+
   const launch: HeavyRunHost["Service"]["launch"] = Effect.fn("HeavyRunHost.launch")(
     function* (input) {
       const cwd = input.cwd ?? (yield* HostProcess.WorkingDirectory);
@@ -196,7 +258,7 @@ const make = Effect.gen(function* () {
                 runtimeDir: systemd.runtimeDir,
                 slice: HEAVY_RUN_SLICE,
                 unit: input.unit,
-                options: SCOPE_OPTIONS,
+                options: systemd.options,
               },
             });
       const handle = yield* spawner
@@ -225,7 +287,8 @@ const make = Effect.gen(function* () {
                 const group = /^0::(.+)$/m.exec(text)?.[1];
                 return group?.endsWith(`/${input.unit}`) ? group : undefined;
               }),
-              Effect.orElseSucceed(() => undefined),
+              // The command may already have exited, leaving its children in the scope.
+              Effect.catch(() => scopeControlGroup(systemd.systemctl, input.unit)),
             );
       const exitCode = handle.exitCode.pipe(
         Effect.map(Number),
@@ -239,7 +302,7 @@ const make = Effect.gen(function* () {
       const stop =
         systemd === undefined
           ? handle.kill({ forceKillAfter: "10 seconds" }).pipe(Effect.ignore)
-          : exitCodeOf(systemd.systemctl, ["--user", "stop", input.unit]).pipe(Effect.asVoid);
+          : stopScope(input.unit).pipe(Effect.asVoid);
       return { process: ref, controlGroup, exitCode, stop } satisfies LaunchedRun;
     },
   );
@@ -254,11 +317,24 @@ const make = Effect.gen(function* () {
     },
     isAlive,
     readMemory: Effect.fn("HeavyRunHost.readMemory")(function* (controlGroup: string) {
+      const readFile = (file: string) =>
+        fileSystem
+          .readFileString(path.join("/sys/fs/cgroup", controlGroup, file))
+          .pipe(Effect.orElseSucceed(() => undefined));
+      const stat = yield* readFile("memory.stat");
+      const events = yield* readFile("cgroup.events");
+      const anon = stat === undefined ? undefined : parseStat(stat, "anon");
+      const shmem = stat === undefined ? undefined : parseStat(stat, "shmem");
+      const populated = events === undefined ? undefined : parseStat(events, "populated");
       return {
         current: yield* readCounter(controlGroup, "memory.current"),
         peak: yield* readCounter(controlGroup, "memory.peak"),
+        unreclaimable: anon === undefined ? undefined : anon + (shmem ?? 0),
+        // A removed scope has no events file: nothing is left in it.
+        populated: populated === undefined ? false : populated === 1,
       };
     }),
+    stopScope,
     launch,
   });
 });

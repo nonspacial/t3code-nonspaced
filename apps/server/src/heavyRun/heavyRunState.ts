@@ -7,7 +7,6 @@ export interface RunRow {
   readonly job: string;
   /** The holder and script file a budget is learned for; null without a script file. */
   readonly jobKey: string | null;
-  readonly command: string;
   readonly state: "waiting" | "running";
   readonly budget: number;
   readonly askedAt: number;
@@ -33,7 +32,6 @@ CREATE TABLE IF NOT EXISTS runs (
   holder TEXT NOT NULL,
   job TEXT NOT NULL,
   jobKey TEXT,
-  command TEXT NOT NULL,
   state TEXT NOT NULL,
   budget INTEGER NOT NULL,
   askedAt INTEGER NOT NULL,
@@ -65,8 +63,9 @@ export class HeavyRunState {
   }
 
   static open(file: string): HeavyRunState {
+    // The default rollback journal: switching a new file to WAL fails with SQLITE_BUSY when
+    // two processes open it at once, before the busy timeout can help.
     const db = new NodeSqlite.DatabaseSync(file, { timeout: 5_000 });
-    db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
     db.exec(SCHEMA);
     return new HeavyRunState(db);
   }
@@ -97,12 +96,22 @@ export class HeavyRunState {
   insert(row: RunRow): void {
     this.db
       .prepare(
-        `INSERT INTO runs (id, holder, job, jobKey, command, state, budget, askedAt, startedAt,
+        `INSERT INTO runs (id, holder, job, jobKey, state, budget, askedAt, startedAt,
           ownerPid, ownerStart, runPid, runStart, controlGroup, cancelled)
-         VALUES (:id, :holder, :job, :jobKey, :command, :state, :budget, :askedAt, :startedAt,
+         VALUES (:id, :holder, :job, :jobKey, :state, :budget, :askedAt, :startedAt,
           :ownerPid, :ownerStart, :runPid, :runStart, :controlGroup, :cancelled)`,
       )
       .run({ ...row });
+  }
+
+  run(id: string): RunRow | undefined {
+    return this.db.prepare("SELECT * FROM runs WHERE id = ?").get(id) as unknown as
+      | RunRow
+      | undefined;
+  }
+
+  setBudget(id: string, budget: number): void {
+    this.db.prepare("UPDATE runs SET budget = ? WHERE id = ?").run(budget, id);
   }
 
   delete(id: string): void {
