@@ -87,7 +87,7 @@ import {
   MCP_APP_OUTPUT_KEY,
   mcpAppToolResourceUri,
 } from "@t3tools/shared/mcpApp";
-import { AgentScope } from "@t3tools/shared/AgentScope";
+import { AgentScope, prependPath } from "@t3tools/shared/AgentScope";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -1815,9 +1815,17 @@ export const layerQueryRunner: Layer.Layer<
               threadId: input.threadId,
               env: queryOptions.env,
             });
+      // `wrap` puts T3's agent commands on PATH; a launch without it adds them here.
+      const agentBin = launch === undefined ? yield* agentScope.agentBin : undefined;
+      const launchEnv: NodeJS.ProcessEnv = queryOptions.env;
       const options =
         launch === undefined || launch.args.length === 0
-          ? queryOptions
+          ? agentBin === undefined
+            ? queryOptions
+            : {
+                ...queryOptions,
+                env: { ...queryOptions.env, PATH: prependPath(agentBin, launchEnv.PATH) },
+              }
           : {
               ...queryOptions,
               pathToClaudeCodeExecutable: launch.command,

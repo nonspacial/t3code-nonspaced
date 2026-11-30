@@ -84,8 +84,15 @@ export type HeavyRunProgress =
       readonly budgetBytes: number;
       readonly peakBytes: number | undefined;
       readonly cancelled: boolean;
+      /** Why the run log couldn't record the run; the run's result stands. */
+      readonly unrecorded?: string | undefined;
     }
-  | { readonly type: "cancelled"; readonly id: string; readonly waitedMs: number };
+  | {
+      readonly type: "cancelled";
+      readonly id: string;
+      readonly waitedMs: number;
+      readonly unrecorded?: string | undefined;
+    };
 
 /** One queue for the whole machine that admits heavy commands by memory, not by count. */
 export class HeavyRunQueue extends Context.Service<
@@ -214,8 +221,13 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const stateError = (cause: unknown) => new HeavyRunStateError({ stateDir, cause });
   const logFile = path.join(stateDir, "runs.jsonl");
 
-  // Runs are recorded even where they aren't queued.
-  yield* fileSystem.makeDirectory(stateDir, { recursive: true }).pipe(Effect.mapError(stateError));
+  // Without scopes nothing is queued, so a folder this process can't write (a sandbox) must not
+  // stop the run: only its record needs it.
+  if (host.scopes) {
+    yield* fileSystem
+      .makeDirectory(stateDir, { recursive: true })
+      .pipe(Effect.mapError(stateError));
+  }
   const state = host.scopes
     ? yield* Effect.acquireRelease(
         Effect.try({
@@ -358,25 +370,33 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     readonly exitCode: number | null;
     readonly outcome: "finished" | "cancelled";
   }) =>
-    fileSystem
-      .writeFileString(
-        logFile,
-        `${JSON.stringify({
-          id: entry.id,
-          holder: entry.holder,
-          job: entry.job,
-          command: entry.command?.join(" ").slice(0, LOGGED_COMMAND_LENGTH) ?? null,
-          askedAt: iso(entry.askedAt),
-          waitedMs: entry.waitedMs,
-          ranMs: entry.ranMs,
-          budgetBytes: entry.budgetBytes,
-          peakBytes: entry.peakBytes,
-          exitCode: entry.exitCode,
-          outcome: entry.outcome,
-        })}\n`,
-        { flag: "a" },
-      )
-      .pipe(Effect.mapError(stateError));
+    fileSystem.makeDirectory(stateDir, { recursive: true }).pipe(
+      Effect.andThen(
+        fileSystem.writeFileString(
+          logFile,
+          `${JSON.stringify({
+            id: entry.id,
+            holder: entry.holder,
+            job: entry.job,
+            command: entry.command?.join(" ").slice(0, LOGGED_COMMAND_LENGTH) ?? null,
+            askedAt: iso(entry.askedAt),
+            waitedMs: entry.waitedMs,
+            ranMs: entry.ranMs,
+            budgetBytes: entry.budgetBytes,
+            peakBytes: entry.peakBytes,
+            exitCode: entry.exitCode,
+            outcome: entry.outcome,
+          })}\n`,
+          { flag: "a" },
+        ),
+      ),
+      // The record is history, not the run's result: losing it never costs the exit code. The
+      // caller says why, on its own stream, as the run's output may be another program's input.
+      Effect.as(undefined),
+      Effect.catch((cause) =>
+        Effect.succeed(`could not record run ${entry.id} in ${logFile}: ${cause.message}`),
+      ),
+    );
 
   const localCancels = new Map<string, Deferred.Deferred<void>>();
 
@@ -391,7 +411,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     yield* emit({ type: "started", id, budgetBytes, waitedMs: 0, measured: false });
     const exitCode = yield* launched.exitCode;
     const ranMs = (yield* Clock.currentTimeMillis) - startedAt;
-    yield* record({
+    const unrecorded = yield* record({
       id,
       holder: input.holder,
       command: [input.command, ...input.args],
@@ -413,6 +433,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       budgetBytes,
       peakBytes: undefined,
       cancelled: false,
+      unrecorded,
     });
   });
 
@@ -487,7 +508,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       if (decision.type === "cancelled") {
         phase = "done";
         yield* use((state) => state.transaction(() => state.delete(id)));
-        yield* record({
+        const unrecorded = yield* record({
           id,
           holder: input.holder,
           command: [input.command, ...input.args],
@@ -500,7 +521,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           exitCode: null,
           outcome: "cancelled",
         });
-        yield* emit({ type: "cancelled", id, waitedMs: now - askedAt });
+        yield* emit({ type: "cancelled", id, waitedMs: now - askedAt, unrecorded });
         return;
       }
       if (decision.type === "admitted") {
@@ -596,7 +617,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         }
       }),
     );
-    yield* record({
+    const unrecorded = yield* record({
       id,
       holder: input.holder,
       command: [input.command, ...input.args],
@@ -618,6 +639,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       budgetBytes,
       peakBytes,
       cancelled,
+      unrecorded,
     });
   });
 

@@ -41,6 +41,7 @@ import {
 import { GrokSettings } from "@t3tools/provider-grok/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { deriveBlockedOnThreadWait } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import { AgentScope } from "@t3tools/shared/AgentScope";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -6949,7 +6950,19 @@ describe("AcpAdapterV2", () => {
   it.live("does not poll the process ledger while a cgroup lease owns teardown", () =>
     Effect.gen(function* () {
       if ((yield* HostProcess.Platform) !== "linux") return;
-      const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      const realSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+      // A lease skips `wrap`, so the runtime puts T3's agent commands (Grok's `blender`) on PATH.
+      const spawnedPaths: Array<string | undefined> = [];
+      const childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"] = {
+        ...realSpawner,
+        spawn: (command) => {
+          if (ChildProcess.isStandardCommand(command)) {
+            const path = command.options.env?.PATH;
+            spawnedPaths.push(typeof path === "string" ? path : undefined);
+          }
+          return realSpawner.spawn(command);
+        },
+      };
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const selfInvocation = yield* resolveSelfInvocation();
@@ -7008,12 +7021,18 @@ describe("AcpAdapterV2", () => {
             linuxCgroupController,
             posixProcessTreeController,
             mockAgentPath,
+            environment: { PATH: "/usr/bin:/bin" },
             ownDescendantProcessGroups: true,
             ownDetachedProcessGroup: true,
           }),
         },
         selfInvocation,
-      });
+      }).pipe(
+        Effect.provideService(AgentScope, {
+          ...AgentScope.defaultValue(),
+          agentBin: Effect.succeed("/t3/agent-bin"),
+        }),
+      );
       const threadId = ThreadId.make("thread-acp-cgroup-ledger-idle");
       const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
         runtimeMode: "full-access",
@@ -7040,6 +7059,7 @@ describe("AcpAdapterV2", () => {
       yield* Scope.close(sessionScope, Exit.void);
       assert.isFalse(isLive(agentPid!), "closing the session must still tear the agent down");
       assert.isFalse(leaseExists, "closing the session must remove the lease");
+      assert.deepEqual(spawnedPaths, ["/t3/agent-bin:/usr/bin:/bin"]);
     }).pipe(Effect.provide(layerTest)),
   );
 

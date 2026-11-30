@@ -526,6 +526,44 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect("keeps a run's exit code when its state folder or record can't be written", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        // A sandboxed shell: no scopes, and a state folder it can't create.
+        const blocked = path.join(stateDir, "file");
+        yield* fs.writeFileString(blocked, "");
+        const sandboxed = new FakeMachine();
+        sandboxed.scopes = false;
+        const direct = yield* start(
+          yield* makeQueue(sandboxed, path.join(blocked, "state"), 1001),
+          job("A", "job-a"),
+        );
+        expect(yield* direct.next).toMatchObject({ type: "started", measured: false });
+        yield* sandboxed.exit("job-a", 4);
+        // Said on the event, for the caller's stderr: the job's stdout stays its own.
+        expect(yield* direct.next).toMatchObject({
+          type: "finished",
+          exitCode: 4,
+          unrecorded: expect.stringContaining("could not record run"),
+        });
+
+        // With scopes the queue works, but the run log can't be appended to.
+        yield* fs.makeDirectory(path.join(stateDir, "runs.jsonl"));
+        const machine = new FakeMachine();
+        const queued = yield* start(yield* makeQueue(machine, stateDir, 1001), job("B", "job-b"));
+        expect(yield* queued.next).toMatchObject({ type: "started", measured: true });
+        yield* machine.exit("job-b", 2);
+        expect(yield* queued.next).toMatchObject({
+          type: "finished",
+          exitCode: 2,
+          unrecorded: expect.stringContaining("could not record run"),
+        });
+      }),
+    ),
+  );
+
   it.effect("records every run in the run log", () =>
     withState((stateDir) =>
       Effect.gen(function* () {

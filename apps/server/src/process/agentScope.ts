@@ -110,6 +110,8 @@ export const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
   const ownedSlice = ownedAgentSlice(stateDir);
+  // T3's commands that agents' shells find first on PATH, such as its `blender` shim.
+  const agentBinDir = path.join(stateDir, "agent-bin");
   const layerScope = yield* Effect.scope;
 
   const resolve = (command: string, env: NodeJS.ProcessEnv) =>
@@ -474,6 +476,7 @@ export const make = Effect.gen(function* () {
       env,
       survivesRestart,
       shared,
+      agentCommands,
     }) {
       const resolved = yield* resolve(command, env ?? hostEnvironment);
       if (resolved === null) return { command, args };
@@ -501,6 +504,7 @@ export const make = Effect.gen(function* () {
             : []),
           ...(owned ? [] : ["--collect"]),
         ],
+        ...(agentCommands === false ? {} : { pathFirst: agentBinDir }),
       };
       // systemd-run does not search the caller's cwd, so anchor a relative path to it. Keep ".."
       // as spelled: collapsing it would skip a symlinked parent directory.
@@ -512,6 +516,7 @@ export const make = Effect.gen(function* () {
         unit,
       };
     }),
+    agentBin: systemd.pipe(Effect.map((scope) => (scope === undefined ? undefined : agentBinDir))),
     oomKilled,
     stop,
     kill,
