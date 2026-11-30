@@ -123,6 +123,28 @@ it.live.skipIf(!userScopes)(
 );
 
 it.live.skipIf(!userScopes)(
+  "keeps stdout the job's own and its exit code when the run can't be recorded",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-heavy-run-cli-" });
+      yield* fs.makeDirectory(path.join(stateDir, "runs.jsonl"));
+      const run = yield* cli(stateDir, [
+        "--mem",
+        "1G",
+        ...job(`console.log(42); process.exitCode = 3;`),
+      ]);
+      const stdoutDone = yield* run.seen("stdout", "42\n");
+      const stderrDone = yield* run.seen("stderr", "could not record run");
+      expect(Number(yield* run.child.exitCode)).toBe(3);
+      yield* Deferred.await(stdoutDone);
+      yield* Deferred.await(stderrDone);
+      expect(run.output.stdout).toBe("42\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.skipIf(!userScopes)(
   "makes a run that doesn't fit wait, says who holds the memory, then runs it",
   () =>
     Effect.gen(function* () {

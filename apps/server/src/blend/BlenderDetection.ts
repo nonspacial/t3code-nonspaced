@@ -1,3 +1,4 @@
+import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
@@ -108,6 +109,22 @@ const make = Effect.gen(function* () {
   const environment = yield* HostProcess.Environment;
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const lookupContext = yield* Effect.context<Path.Path | FileSystem.FileSystem>();
+  const agentBin = yield* (yield* AgentScope).agentBin;
+  const realPath = (file: string) =>
+    fileSystem.realPath(file).pipe(Effect.orElseSucceed(() => path.resolve(file)));
+  // T3's own `blender` shim answers `--version` as the real Blender, so PATH is searched without
+  // the folder it lives in, however that folder is spelled. That folder exists only on Linux.
+  const searchEnvironment = Effect.gen(function* () {
+    if (agentBin === undefined) return environment;
+    const own = yield* realPath(agentBin);
+    const entries = (environment.PATH ?? "").split(":");
+    const kept = yield* Effect.forEach(entries, (entry) =>
+      entry === ""
+        ? Effect.succeed([entry])
+        : realPath(entry).pipe(Effect.map((real) => (real === own ? [] : [entry]))),
+    );
+    return { ...environment, PATH: kept.flat().join(":") };
+  });
   // `--version` starts Blender, so each binary is asked once per modification.
   const versions = new Map<string, string | null>();
 
@@ -142,10 +159,11 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => ""),
     );
     // Probed and later run by absolute path, so no working directory can change which program runs.
+    const env = yield* searchEnvironment;
     const absolute = (command: string) =>
       /[\\/]/.test(command)
         ? Effect.succeed(path.resolve(command))
-        : resolveCommandPath(command).pipe(
+        : resolveCommandPath(command, { env }).pipe(
             Effect.provideContext(lookupContext),
             Effect.map((found) => (found === null ? null : path.resolve(found))),
           );

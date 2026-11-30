@@ -151,10 +151,16 @@ export const heavyRunCommand = Command.make("heavy-run", {
                 }
                 return;
               case "cancelled":
+                if (event.unrecorded !== undefined) {
+                  yield* Console.error(`heavy-run: ${event.unrecorded}`);
+                }
                 exitCode = 130;
                 yield* Console.error("heavy-run: cancelled while waiting");
                 return;
               case "finished":
+                if (event.unrecorded !== undefined) {
+                  yield* Console.error(`heavy-run: ${event.unrecorded}`);
+                }
                 exitCode = event.exitCode;
                 if (event.peakBytes !== undefined || event.cancelled) {
                   yield* Console.error(

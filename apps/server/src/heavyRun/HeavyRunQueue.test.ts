@@ -542,7 +542,12 @@ describe("HeavyRunQueue", () => {
         );
         expect(yield* direct.next).toMatchObject({ type: "started", measured: false });
         yield* sandboxed.exit("job-a", 4);
-        expect(yield* direct.next).toMatchObject({ type: "finished", exitCode: 4 });
+        // Said on the event, for the caller's stderr: the job's stdout stays its own.
+        expect(yield* direct.next).toMatchObject({
+          type: "finished",
+          exitCode: 4,
+          unrecorded: expect.stringContaining("could not record run"),
+        });
 
         // With scopes the queue works, but the run log can't be appended to.
         yield* fs.makeDirectory(path.join(stateDir, "runs.jsonl"));
@@ -550,7 +555,11 @@ describe("HeavyRunQueue", () => {
         const queued = yield* start(yield* makeQueue(machine, stateDir, 1001), job("B", "job-b"));
         expect(yield* queued.next).toMatchObject({ type: "started", measured: true });
         yield* machine.exit("job-b", 2);
-        expect(yield* queued.next).toMatchObject({ type: "finished", exitCode: 2 });
+        expect(yield* queued.next).toMatchObject({
+          type: "finished",
+          exitCode: 2,
+          unrecorded: expect.stringContaining("could not record run"),
+        });
       }),
     ),
   );
