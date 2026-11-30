@@ -57,6 +57,11 @@ export interface HeavyRunRequest {
   readonly label?: string | undefined;
   /** Takes the run's stdout and stderr, which otherwise share this process's. */
   readonly onOutput?: ((chunk: Uint8Array) => Effect.Effect<void>) | undefined;
+  /**
+   * Asked once the run is admitted, before it starts: a reason not to start, such as the
+   * caller's access having changed while it waited, cancels it instead.
+   */
+  readonly mayStart?: Effect.Effect<string | undefined> | undefined;
 }
 
 export type HeavyRunProgress =
@@ -97,6 +102,8 @@ export type HeavyRunProgress =
       readonly id: string;
       readonly waitedMs: number;
       readonly unrecorded?: string | undefined;
+      /** Set when `mayStart` refused the run. */
+      readonly refused?: string | undefined;
     };
 
 export interface SeededJob {
@@ -193,11 +200,23 @@ const jobNameOf = (input: HeavyRunRequest) =>
 
 /** `12.3`: gigabytes to a tenth, without the unit. */
 export const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
+/** `13.2 GB` */
+export const formatGigabytes = (bytes: number) => `${gigabytes(bytes)} GB`;
 const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
 
 /** `12.3 s` under a minute, else `4.2 min`. */
 export const preciseDuration = (ms: number) =>
   ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${(ms / 60_000).toFixed(1)} min`;
+
+/** A finished run's times and measured peak, as the CLI and the `heavy_run` tool show them. */
+export const describeFinished = (event: Extract<HeavyRunProgress, { type: "finished" }>) => ({
+  waited: preciseDuration(event.waitedMs),
+  ran: preciseDuration(event.ranMs),
+  peak:
+    event.peakBytes === undefined
+      ? undefined
+      : `${formatGigabytes(event.peakBytes)} of a ${formatGigabytes(event.budgetBytes)} budget`,
+});
 
 /**
  * A running run: who, how much, and roughly until when. A waiting one: what it needs.
@@ -609,6 +628,27 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         yield* emit({ ...waiting, id, budgetBytes, floorBytes: floor });
       }
       yield* Deferred.await(localCancel).pipe(Effect.timeoutOption(POLL_INTERVAL));
+    }
+
+    const refused = input.mayStart === undefined ? undefined : yield* input.mayStart;
+    if (refused !== undefined) {
+      phase = "done";
+      yield* use((state) => state.transaction(() => state.delete(id)));
+      const unrecorded = yield* record({
+        id,
+        holder: input.holder,
+        command: [input.command, ...input.args],
+        job,
+        askedAt,
+        waitedMs: startedAt - askedAt,
+        ranMs: null,
+        budgetBytes,
+        peakBytes: null,
+        exitCode: null,
+        outcome: "cancelled",
+      });
+      yield* emit({ type: "cancelled", id, waitedMs: startedAt - askedAt, refused, unrecorded });
+      return;
     }
 
     phase = "running";

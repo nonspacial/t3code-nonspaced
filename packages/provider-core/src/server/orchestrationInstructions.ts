@@ -23,6 +23,7 @@ Ordinary coding tasks need no T3 tools.
 - In your reply, mention a thread by its \`link\`, verbatim, never a plain title or bare id.
 - A login, token, PIN, pairing code or sudo password only the user can give: call \`request_secret\`, not a chat ask or a handoff. Not for access you have. Sudo: if \`sudo -n <cmd>\` needs a password, use \`delivery: "file"\` and run \`sudo -S -p '' <cmd> < "$file"\`; the password takes stdin, so give other input as a file argument. Asked only to schedule: \`schedule_task\` without running its prompt.
 - Adding or changing an MCP server for T3 Code's agents: \`t3_mcp_server_update\`, never settings.json.
+- Run long or memory-heavy commands (headless Blender, renders, big test suites) with \`heavy_run\`, which waits until the machine has the memory.
 - T3 tools may load late. Try the name once before you call it absent.`,
   `### Visuals and preview
 
@@ -66,17 +67,14 @@ const T3_CODE_HOSTED_BLENDER_TOOLS = [
   "blender_master_open",
   "blender_status",
   "blender_quit",
-  "heavy_run",
 ];
 
 const hostedBlenderToolInstructions = (loadTools: string) => `## T3 Code hosted Blender
 
 To change a \`.blend\` file, work in a hosted working copy unless the user says to use their desktop Blender (then use their own \`blender\` MCP tools).${loadTools}
 1. Call \`blender_start\` with the path of the file the user wants changed, the master. T3 copies it to \`<name>.wip-<id>.blend\` beside it and opens the copy in this thread's hosted Blender. Call it again after a crash.
-2. Edit the copy with the \`blender-hosted\` MCP tools. \`blender_status\` shows what is running; \`blender_quit\` quits it, with \`save: true\` to save first.
+2. Edit the copy with the \`blender-hosted\` MCP tools. \`blender_status\` shows what is running (and who holds the machine's memory); \`blender_quit\` quits it, with \`save: true\` to save first.
 3. When you finish, or the user asks to watch, post the working copy as a file link; it opens the Blender pane. To point at something, add \`#view=x,y,z,tx,ty,tz\` (camera position, then target, in scene coordinates), as in \`[hero](/abs/models/hero.wip-1a2b3c4d.blend#view=4,-6,3,0,0,1)\`.
-
-Run headless Blender, renders, check suites and other memory-heavy commands with \`heavy_run\`, after \`blender_status\` shows who holds the machine's memory.
 
 To copy proven changes back, call \`blender_master_open\` with the master's path and use the MCP server it names (\`blender\` or \`blender-master\`); if it says \`desktopUnchecked\`, warn the user their desktop Blender may have the master open too. Then, in this order:
 1. Check \`bpy.data.filepath\` is the master; stop if not. Repeat in every later request.

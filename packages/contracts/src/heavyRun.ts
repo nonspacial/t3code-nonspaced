@@ -36,9 +36,16 @@ export const HeavyRunQueueStatus = Schema.Struct({
 export type HeavyRunQueueStatus = typeof HeavyRunQueueStatus.Type;
 
 export const HeavyRunToolInput = Schema.Struct({
-  command: TrimmedNonEmptyString.annotate({
-    description: "A shell command line, as you would type it.",
-  }),
+  command: Schema.optionalKey(
+    TrimmedNonEmptyString.annotate({
+      description: "A shell command line, as you would type it.",
+    }),
+  ),
+  cancel: Schema.optionalKey(
+    TrimmedNonEmptyString.annotate({
+      description: "Instead of `command`: the `id` of this thread's run to cancel.",
+    }),
+  ),
   cwd: Schema.optionalKey(
     TrimmedNonEmptyString.annotate({
       description: "Working directory inside the thread's workspace. Default: its root.",
@@ -70,6 +77,8 @@ export const HeavyRunToolResult = Schema.Struct({
   peak: Schema.optionalKey(Schema.String),
   /** The end of stdout and stderr together. */
   output: Schema.optionalKey(Schema.String),
+  /** Why T3 cancelled it. */
+  reason: Schema.optionalKey(Schema.String),
   next: Schema.optionalKey(Schema.String),
 });
 export type HeavyRunToolResult = typeof HeavyRunToolResult.Type;

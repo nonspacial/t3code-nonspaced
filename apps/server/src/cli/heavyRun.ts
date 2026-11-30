@@ -33,7 +33,7 @@ class HeavyRunNotQueuedError extends Schema.TaggedError<HeavyRunNotQueuedError>(
   }
 }
 
-const gigabytes = (bytes: number) => `${HeavyRunQueue.gigabytes(bytes)} GB`;
+const gigabytes = HeavyRunQueue.formatGigabytes;
 const duration = HeavyRunQueue.preciseDuration;
 
 const printStatus = Effect.gen(function* () {
@@ -180,8 +180,9 @@ export const heavyRunCommand = Command.make("heavy-run", {
                 }
                 exitCode = event.exitCode;
                 if (event.peakBytes !== undefined || event.cancelled) {
+                  const facts = HeavyRunQueue.describeFinished(event);
                   yield* Console.error(
-                    `heavy-run: ${event.cancelled ? "cancelled" : "done"} after ${duration(event.ranMs)}, peak ${gigabytes(event.peakBytes ?? 0)} of a ${gigabytes(event.budgetBytes)} budget, exit ${event.exitCode}`,
+                    `heavy-run: ${event.cancelled ? "cancelled" : "done"} after ${facts.ran}, peak ${facts.peak ?? "not measured"}, exit ${event.exitCode}`,
                   );
                 }
             }

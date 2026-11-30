@@ -595,6 +595,37 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect("asks a waiting run whether it may start once admitted, and cancels it if not", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        let asked = 0;
+        const mayStart = Effect.sync(() => {
+          asked++;
+          return "Its thread left Full access.";
+        });
+
+        const a = yield* start(queue, job("A", "job-a", 90 * GiB));
+        yield* a.next;
+        const b = yield* start(queue, { ...job("B", "job-b", 40 * GiB), mayStart });
+        expect(yield* b.next).toMatchObject({ type: "waiting" });
+        expect(asked).toBe(0);
+        yield* machine.exit("job-a", 0);
+        yield* a.next;
+        yield* TestClock.adjust("2 seconds");
+
+        expect(yield* b.next).toMatchObject({
+          type: "cancelled",
+          refused: "Its thread left Full access.",
+        });
+        expect(asked).toBe(1);
+        expect(machine.runs.has("job-b")).toBe(false);
+        expect((yield* queue.status).waiting).toEqual([]);
+      }),
+    ),
+  );
+
   it.effect("records a run on a machine without scopes, where it runs directly", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
