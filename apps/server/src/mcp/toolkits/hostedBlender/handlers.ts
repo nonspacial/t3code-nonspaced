@@ -5,12 +5,14 @@ import {
   type HostedBlenderToolStatusResult,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import * as HeavyRunQueue from "../../../heavyRun/HeavyRunQueue.ts";
 import { masterAccessHelp, openAgentMaster } from "../../../hostedBlender/agentMaster.ts";
 import {
   startAgentWorkingCopy,
@@ -154,6 +156,77 @@ const workingStatus = Effect.fnUntraced(function* (threadId: ThreadId, unavailab
   ] as const;
 });
 
+const inThreadWorkspace = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const root = yield* threadWorkspaceRoot(threadId);
+  const path = yield* Path.Path;
+  return (relativePath: string) =>
+    root === undefined ? relativePath : path.join(root, relativePath);
+});
+
+const blenderStatuses = Effect.fnUntraced(function* (
+  threadId: ThreadId,
+  unavailable: string | null,
+) {
+  const hostedBlender = yield* HostedBlender.HostedBlender;
+  const working = yield* workingStatus(threadId, unavailable);
+  const master = Option.getOrUndefined(yield* Stream.runHead(hostedBlender.masterState(threadId)));
+  if (master?.status === "failed") {
+    return [...working, { role: "master", status: "failed" } as const];
+  }
+  // The master's one copy, kept for whichever threads use that file.
+  if (master?.status === "closed" || master?.status === "crashed") {
+    const inWorkspace = yield* inThreadWorkspace(threadId);
+    return [...working, ...master.copies.map((copy) => keptEntry("master", copy, inWorkspace))];
+  }
+  if (master?.status !== "starting" && master?.status !== "running") return working;
+  const inWorkspace = yield* inThreadWorkspace(threadId);
+  const path = yield* Path.Path;
+  const listener = yield* hostedBlender.agentListener(threadId, { wait: false, role: "master" });
+  return [
+    ...working,
+    {
+      role: "master" as const,
+      status: master.status,
+      file: inWorkspace(master.relativePath),
+      unsavedChanges: master.dirty,
+      // Only this thread's own `blender-master` port reaches the shared master.
+      agentAccess: listener?.state === "ready" && unavailable === null,
+      ...(listener?.ended == null ? {} : { agentAccessEnded: listener.ended }),
+      ...(listener?.state === "untested"
+        ? { agentAccessRefused: "untestedBlenderLab" as const }
+        : {}),
+      ...(listener?.state === "ready" || listener?.state === "starting"
+        ? unavailable === null
+          ? {}
+          : { agentAccessHelp: unavailable }
+        : { agentAccessHelp: masterAccessHelp(path.basename(master.relativePath), listener) }),
+    },
+  ];
+});
+
+/**
+ * Every heavy run on the machine, as the queue describes them. A server without a queue, or
+ * one that can't read it, adds nothing: status is for planning, not worth failing over.
+ */
+const machineHeavyRuns = Effect.fnUntraced(function* (threadId: ThreadId) {
+  const queue = yield* Effect.serviceOption(HeavyRunQueue.HeavyRunQueue);
+  if (Option.isNone(queue)) return [];
+  const status = yield* queue.value.status.pipe(
+    Effect.tapError((error) =>
+      Effect.logWarning("blender_status could not read heavy runs", error),
+    ),
+    Effect.option,
+  );
+  if (Option.isNone(status)) return [];
+  const now = yield* Clock.currentTimeMillis;
+  return [...status.value.running, ...status.value.waiting].map((run) =>
+    HeavyRunQueue.describeRun(
+      run.holder === threadId ? { ...run, holder: "this thread" } : run,
+      now,
+    ),
+  );
+});
+
 const handlers = {
   blender_start: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
@@ -176,66 +249,16 @@ const handlers = {
   blender_status: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
       const threadId = yield* requireHostedBlender;
-      const hostedBlender = yield* HostedBlender.HostedBlender;
       const proxy = yield* HostedBlenderMcpProxy.HostedBlenderMcpProxy;
       const unavailable = yield* proxy.unavailable({
         threadId,
         providerSessionId: yield* callerSession,
       });
-      const working = yield* workingStatus(threadId, unavailable);
-      const master = Option.getOrUndefined(
-        yield* Stream.runHead(hostedBlender.masterState(threadId)),
-      );
-      if (master?.status === "failed") {
-        return { blenders: [...working, { role: "master", status: "failed" }] };
-      }
-      // The master's one copy, kept for whichever threads use that file.
-      if (master?.status === "closed" || master?.status === "crashed") {
-        const root = yield* threadWorkspaceRoot(threadId);
-        const path = yield* Path.Path;
-        return {
-          blenders: [
-            ...working,
-            ...master.copies.map((copy) =>
-              keptEntry("master", copy, (relativePath) =>
-                root === undefined ? relativePath : path.join(root, relativePath),
-              ),
-            ),
-          ],
-        } satisfies HostedBlenderToolStatusResult;
-      }
-      if (master?.status !== "starting" && master?.status !== "running") {
-        return { blenders: working };
-      }
-      const root = yield* threadWorkspaceRoot(threadId);
-      const path = yield* Path.Path;
-      const listener = yield* hostedBlender.agentListener(threadId, {
-        wait: false,
-        role: "master",
-      });
+      const blenders = yield* blenderStatuses(threadId, unavailable);
+      const heavyRuns = yield* machineHeavyRuns(threadId);
       return {
-        blenders: [
-          ...working,
-          {
-            role: "master",
-            status: master.status,
-            file: root === undefined ? master.relativePath : path.join(root, master.relativePath),
-            unsavedChanges: master.dirty,
-            // Only this thread's own `blender-master` port reaches the shared master.
-            agentAccess: listener?.state === "ready" && unavailable === null,
-            ...(listener?.ended == null ? {} : { agentAccessEnded: listener.ended }),
-            ...(listener?.state === "untested"
-              ? { agentAccessRefused: "untestedBlenderLab" as const }
-              : {}),
-            ...(listener?.state === "ready" || listener?.state === "starting"
-              ? unavailable === null
-                ? {}
-                : { agentAccessHelp: unavailable }
-              : {
-                  agentAccessHelp: masterAccessHelp(path.basename(master.relativePath), listener),
-                }),
-          },
-        ],
+        blenders,
+        ...(heavyRuns.length === 0 ? {} : { heavyRuns }),
       } satisfies HostedBlenderToolStatusResult;
     }),
   ),
