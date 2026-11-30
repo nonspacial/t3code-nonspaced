@@ -35,7 +35,7 @@ export interface HeavyRunSettings {
 }
 
 export interface HeavyRunRequest {
-  /** The thread or label the run is for; with the job, it keys learned budgets. */
+  /** The thread or label the run is for; with the script file, it keys learned budgets. */
   readonly holder: string;
   readonly command: string;
   readonly args: ReadonlyArray<string>;
@@ -106,15 +106,27 @@ const defaultFloorBytes = (totalBytes: number) => Math.max(Math.round(totalBytes
 
 const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 
-/** The `--python` script for Blender, else the executable's name. */
-function jobOf(command: string, args: ReadonlyArray<string>): string {
+const INTERPRETER = /^(python[\d.]*|node|nodejs|bash|sh|zsh|dash|ruby|perl|wine|wine64)$/i;
+// Code given inline leaves no file whose runs are alike.
+const INLINE_CODE = new Set(["-c", "-e", "-m", "-p", "--eval", "--print"]);
+
+/**
+ * The script file a run executes: Blender's `--python` file, or an interpreter's first file
+ * argument. Only these runs are alike enough to learn a budget from; `blender -b file.blend`,
+ * inline code and bare executables stay unmeasured.
+ */
+function scriptOf(command: string, args: ReadonlyArray<string>): string | undefined {
   const executable = baseName(command);
   if (/^blender/i.test(executable)) {
     const flag = args.findIndex((arg) => arg === "--python" || arg === "-P");
-    const script = flag === -1 ? undefined : args[flag + 1];
-    if (script !== undefined) return baseName(script);
+    return flag === -1 ? undefined : args[flag + 1];
   }
-  return executable;
+  if (!INTERPRETER.test(executable)) return undefined;
+  for (const arg of args) {
+    if (INLINE_CODE.has(arg)) return undefined;
+    if (!arg.startsWith("-")) return arg;
+  }
+  return undefined;
 }
 
 const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
@@ -167,20 +179,27 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const stateError = (cause: unknown) => new HeavyRunStateError({ stateDir, cause });
   const logFile = path.join(stateDir, "runs.jsonl");
 
+  // Runs are recorded even where they aren't queued.
+  yield* fileSystem.makeDirectory(stateDir, { recursive: true }).pipe(Effect.mapError(stateError));
   const state = host.scopes
     ? yield* Effect.acquireRelease(
-        fileSystem.makeDirectory(stateDir, { recursive: true }).pipe(
-          Effect.andThen(
-            Effect.try({
-              try: () => HeavyRunState.open(path.join(stateDir, "queue.sqlite")),
-              catch: stateError,
-            }),
-          ),
-          Effect.mapError(stateError),
-        ),
+        Effect.try({
+          try: () => HeavyRunState.open(path.join(stateDir, "queue.sqlite")),
+          catch: stateError,
+        }),
         (opened) => Effect.sync(() => opened.close()),
       )
     : undefined;
+  const workingDirectory = yield* HostProcess.WorkingDirectory;
+  const jobOf = (input: HeavyRunRequest) => {
+    const script = scriptOf(input.command, input.args);
+    return script === undefined
+      ? { job: baseName(input.command), jobKey: null }
+      : {
+          job: baseName(script),
+          jobKey: `${input.holder} :: ${path.resolve(input.cwd ?? workingDirectory, script)}`,
+        };
+  };
   const use = <A>(body: (state: HeavyRunState) => A) =>
     state === undefined
       ? Effect.die("The heavy-run queue is off on this machine.")
@@ -213,7 +232,10 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
 
   const toHeavyRun = (state: HeavyRunState, row: RunRow, facts: Facts): HeavyRun => {
     const memory = facts.byId.get(row.id)?.memory ?? {};
-    const durationMs = row.startedAt === null ? undefined : state.learned(row.jobKey)?.durationMs;
+    const durationMs =
+      row.startedAt === null || row.jobKey === null
+        ? undefined
+        : state.learned(row.jobKey)?.durationMs;
     return {
       id: row.id,
       holder: row.holder,
@@ -306,6 +328,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     yield* emit({ type: "started", id, budgetBytes, waitedMs: 0, measured: false });
     const exitCode = yield* launched.exitCode;
     const ranMs = (yield* Clock.currentTimeMillis) - startedAt;
+    yield* record({
+      id,
+      input,
+      job: jobOf(input).job,
+      askedAt: startedAt,
+      waitedMs: 0,
+      ranMs,
+      budgetBytes,
+      peakBytes: null,
+      exitCode,
+      outcome: "finished",
+    });
     yield* emit({
       type: "finished",
       id,
@@ -323,10 +357,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     id: string,
     emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
   ) {
-    const job = jobOf(input.command, input.args);
-    const jobKey = `${input.holder} :: ${job}`;
+    const { job, jobKey } = jobOf(input);
     const askedAt = yield* Clock.currentTimeMillis;
-    const learned = yield* use((state) => state.learned(jobKey));
+    const learned = jobKey === null ? undefined : yield* use((state) => state.learned(jobKey));
     const budgetBytes =
       input.budgetBytes ??
       (learned === undefined ? unmeasured : Math.round(learned.peak * LEARNED_MARGIN));
@@ -424,7 +457,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     // Registered after the launch, so it stops the whole scope before the spawner's own release.
     yield* Effect.addFinalizer(() => (phase === "done" ? Effect.void : launched.stop));
     yield* use((state) =>
-      state.transaction(() => state.launched(id, launched.process.pid, launched.process.startTime)),
+      state.transaction(() =>
+        state.setRunProcess(id, launched.process.pid, launched.process.startTime),
+      ),
     );
     yield* emit({
       type: "started",
@@ -441,7 +476,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         controlGroup = yield* launched.controlGroup;
         if (controlGroup !== undefined) {
           const found = controlGroup;
-          yield* use((state) => state.transaction(() => state.measured(id, found)));
+          yield* use((state) => state.transaction(() => state.setControlGroup(id, found)));
         }
       }
       if (controlGroup === undefined) return;
@@ -474,7 +509,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     yield* use((state) =>
       state.transaction(() => {
         state.delete(id);
-        if (exitCode === 0 && !cancelled && peakBytes !== undefined) {
+        // Failed and out-of-memory runs count: their peak is the one that matters.
+        if (jobKey !== null && !cancelled && peakBytes !== undefined) {
           state.learn(jobKey, { peak: peakBytes, durationMs: ranMs });
         }
       }),

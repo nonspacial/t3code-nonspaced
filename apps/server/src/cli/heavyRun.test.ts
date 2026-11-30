@@ -143,6 +143,18 @@ it.live.skipIf(!userScopes)(
       expect(waiter.output.stdout).toBe("");
       expect(waiter.output.stderr).toContain("holder thread (node) uses");
 
+      // A waiting run can be found by its id in --status and cancelled from another shell.
+      const quitter = yield* cli(stateDir, ["--who", "quitter", "--mem", "1G", ...job("1")]);
+      yield* Deferred.await(yield* quitter.seen("stderr", "Waiting"));
+      const status = yield* cli(stateDir, ["--status"]);
+      yield* Deferred.await(yield* status.seen("stdout", "quitter"));
+      expect(Number(yield* status.child.exitCode)).toBe(0);
+      const id = /([0-9a-f]{12}) {2}quitter/.exec(status.output.stdout)?.[1];
+      expect(id, status.output.stdout).toBeDefined();
+      const cancel = yield* cli(stateDir, ["--cancel", id!]);
+      expect(Number(yield* cancel.child.exitCode)).toBe(0);
+      expect(Number(yield* quitter.child.exitCode)).toBe(130);
+
       yield* fs.writeFileString(release, "");
       expect(Number(yield* holder.child.exitCode)).toBe(0);
       expect(Number(yield* waiter.child.exitCode)).toBe(0);

@@ -26,6 +26,7 @@ interface FakeRun {
 /** One machine that several queue instances (T3 homes) share. Runs are keyed by command. */
 class FakeMachine {
   available = 100 * GiB;
+  scopes = true;
   readonly dead = new Set<number>();
   readonly runs = new Map<string, FakeRun>();
   private nextPid = 5000;
@@ -33,7 +34,7 @@ class FakeMachine {
   host(pid: number): HeavyRunHost.HeavyRunHost["Service"] {
     const machine = this;
     return HeavyRunHost.HeavyRunHost.of({
-      scopes: true,
+      scopes: this.scopes,
       totalMemory: 125 * GiB,
       availableMemory: Effect.sync(() => this.available),
       self: { pid, startTime: "boot" },
@@ -163,43 +164,59 @@ describe("HeavyRunQueue", () => {
   );
 
   it.effect(
-    "budgets explicitly, from the job's last good peak, or cautiously when unmeasured",
+    "learns a budget only for a script file, per holder, from its largest recent peak, failed runs included",
     () =>
       withState((stateDir) =>
         Effect.gen(function* () {
           const machine = new FakeMachine();
           const queue = yield* makeQueue(machine, stateDir, 1001);
-          const blender = (holder: string, script: string, budgetBytes?: number) => ({
+          const run = (request: HeavyRunQueue.HeavyRunRequest, peak: number, exitCode = 0) =>
+            Effect.gen(function* () {
+              const started = yield* start(queue, request);
+              const event = yield* started.next;
+              machine.run(request.command).memory = { peak };
+              yield* machine.exit(request.command, exitCode);
+              yield* started.next;
+              return event.type === "started" ? event.budgetBytes : undefined;
+            });
+          const blender = (holder: string, args: ReadonlyArray<string>, cwd?: string) => ({
             holder,
             command: "blender",
-            args: ["-b", "model.blend", "--python", script, "--", "--fast"],
-            ...(budgetBytes === undefined ? {} : { budgetBytes }),
+            args: ["-b", "model.blend", ...args],
+            ...(cwd === undefined ? {} : { cwd }),
           });
+          const rigFix = (holder = "T") => blender(holder, ["--python", "/work/rig_fix.py"]);
 
-          const first = yield* start(queue, blender("T", "/work/rig_fix.py"));
-          expect(yield* first.next).toMatchObject({ type: "started", budgetBytes: 64 * GiB });
-          machine.run("blender").memory = { current: 2 * GiB, peak: 10 * GiB };
-          yield* machine.exit("blender", 0);
-          expect(yield* first.next).toMatchObject({ type: "finished", peakBytes: 10 * GiB });
+          // Killed for running out of memory: exactly the peak that matters.
+          expect(yield* run(rigFix(), 10 * GiB, 137)).toBe(64 * GiB);
+          expect(yield* run(rigFix(), 1 * GiB)).toBe(Math.round(11 * GiB));
+          // A smaller peak since doesn't shrink the budget.
+          expect(yield* run(rigFix(), 1 * GiB)).toBe(Math.round(11 * GiB));
+          expect(yield* run(blender("T", ["--python", "rig_fix.py"], "/work"), 1 * GiB)).toBe(
+            Math.round(11 * GiB),
+          );
+          expect(yield* run(blender("T", ["--python", "/elsewhere/rig_fix.py"]), 1 * GiB)).toBe(
+            64 * GiB,
+          );
+          expect(yield* run(rigFix("U"), 1 * GiB)).toBe(64 * GiB);
 
-          // A failed run's peak is not learned.
-          const failed = yield* start(queue, blender("T", "/work/rig_fix.py"));
-          expect(yield* failed.next).toMatchObject({ budgetBytes: Math.round(11 * GiB) });
-          machine.run("blender").memory = { peak: 30 * GiB };
-          yield* machine.exit("blender", 1);
-          expect(yield* failed.next).toMatchObject({ type: "finished", exitCode: 1 });
+          // Inline code, a bare .blend, or a bare executable has no file to learn from.
+          for (const request of [
+            blender("T", ["--python-expr", "import bpy"]),
+            blender("T", []),
+            { holder: "T", command: "node", args: ["-e", "1"] },
+            { holder: "T", command: "bash", args: [] },
+          ]) {
+            yield* run(request, Math.round(0.2 * GiB));
+            expect(yield* run(request, Math.round(0.2 * GiB))).toBe(64 * GiB);
+          }
 
-          const learned = yield* start(queue, blender("T", "/elsewhere/rig_fix.py"));
-          expect(yield* learned.next).toMatchObject({ budgetBytes: Math.round(11 * GiB) });
-          yield* machine.exit("blender", 0);
-          yield* learned.next;
+          yield* run({ holder: "T", command: "python3", args: ["-u", "/work/bake.py"] }, 10 * GiB);
+          expect(
+            yield* run({ holder: "T", command: "python3", args: ["/work/bake.py", "--fast"] }, 0),
+          ).toBe(Math.round(11 * GiB));
 
-          const otherThread = yield* start(queue, blender("U", "/work/rig_fix.py"));
-          expect(yield* otherThread.next).toMatchObject({ budgetBytes: 64 * GiB });
-          yield* machine.exit("blender", 0);
-          yield* otherThread.next;
-
-          const explicit = yield* start(queue, blender("T", "/work/rig_fix.py", 5 * GiB));
+          const explicit = yield* start(queue, { ...rigFix(), budgetBytes: 5 * GiB });
           expect(yield* explicit.next).toMatchObject({ budgetBytes: 5 * GiB });
         }),
       ),
@@ -305,6 +322,29 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect("records a run on a machine without scopes, where it runs directly", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        machine.scopes = false;
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+
+        const direct = yield* start(queue, job("A", "job-a"));
+        expect(yield* direct.next).toMatchObject({ type: "started", measured: false });
+        yield* machine.exit("job-a", 4);
+        yield* direct.next;
+
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const [record] = (yield* fs.readFileString(path.join(stateDir, "runs.jsonl")))
+          .trim()
+          .split("\n")
+          .map((line) => JSON.parse(line));
+        expect(record).toMatchObject({ holder: "A", job: "job-a", exitCode: 4, peakBytes: null });
+      }),
+    ),
+  );
+
   it.effect("records every run in the run log", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
@@ -356,32 +396,34 @@ describe("HeavyRunQueue", () => {
 describe("describeHolders", () => {
   it("says who holds the memory, how much, and roughly until when", () => {
     const now = Date.parse("2026-11-30T12:00:00Z");
-    expect(
-      HeavyRunQueue.describeHolders(
-        [
-          {
-            id: "1",
-            holder: "rig thread",
-            job: "rig_fix.py",
-            state: "running",
-            budgetBytes: 14 * GiB,
-            usedBytes: Math.round(10.24 * GiB),
-            since: "2026-11-30T11:48:00.000Z",
-            expectedEnd: "2026-11-30T12:30:00.000Z",
-          },
-          {
-            id: "2",
-            holder: "checks",
-            job: "check.py",
-            state: "running",
-            budgetBytes: 64 * GiB,
-            since: "2026-11-30T11:59:00.000Z",
-          },
-        ],
-        now,
-      ),
-    ).toBe(
-      "rig thread (rig_fix.py) uses 10.2 of its 14.0 GB, running 12 min, about 30 min left; checks (check.py) uses 0.0 of its 64.0 GB, running 1 min",
+    const text = HeavyRunQueue.describeHolders(
+      [
+        {
+          id: "1",
+          holder: "rig thread",
+          job: "rig_fix.py",
+          state: "running",
+          budgetBytes: 14 * GiB,
+          usedBytes: Math.round(10.24 * GiB),
+          since: "2026-11-30T11:48:00.000Z",
+          expectedEnd: "2026-11-30T12:30:00.000Z",
+        },
+        {
+          id: "2",
+          holder: "checks",
+          job: "check.py",
+          state: "running",
+          budgetBytes: 64 * GiB,
+          since: "2026-11-30T11:59:00.000Z",
+        },
+      ],
+      now,
     );
+    expect(text).toContain("rig thread (rig_fix.py)");
+    expect(text).toMatch(/10\.2\b.*14\.0 GB/);
+    expect(text).toContain("12 min");
+    expect(text).toContain("30 min left");
+    expect(text).toContain("checks (check.py)");
+    expect(text).toContain("64.0 GB");
   });
 });

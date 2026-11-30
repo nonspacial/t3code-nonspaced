@@ -5,8 +5,8 @@ export interface RunRow {
   readonly id: string;
   readonly holder: string;
   readonly job: string;
-  /** Learned budgets are kept per holder and job. */
-  readonly jobKey: string;
+  /** The holder and script file a budget is learned for; null without a script file. */
+  readonly jobKey: string | null;
   readonly command: string;
   readonly state: "waiting" | "running";
   readonly budget: number;
@@ -20,6 +20,8 @@ export interface RunRow {
   readonly cancelled: number;
 }
 
+const RECENT_PEAKS = 3;
+
 export interface LearnedJob {
   readonly peak: number;
   readonly durationMs: number;
@@ -30,7 +32,7 @@ CREATE TABLE IF NOT EXISTS runs (
   id TEXT PRIMARY KEY,
   holder TEXT NOT NULL,
   job TEXT NOT NULL,
-  jobKey TEXT NOT NULL,
+  jobKey TEXT,
   command TEXT NOT NULL,
   state TEXT NOT NULL,
   budget INTEGER NOT NULL,
@@ -43,11 +45,12 @@ CREATE TABLE IF NOT EXISTS runs (
   controlGroup TEXT,
   cancelled INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS jobs (
-  jobKey TEXT PRIMARY KEY,
+CREATE TABLE IF NOT EXISTS peaks (
+  jobKey TEXT NOT NULL,
   peak INTEGER NOT NULL,
   durationMs INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS peaksByJob ON peaks (jobKey);
 `;
 
 /**
@@ -112,11 +115,11 @@ export class HeavyRunState {
       .run(startedAt, id);
   }
 
-  launched(id: string, pid: number, start: string): void {
+  setRunProcess(id: string, pid: number, start: string): void {
     this.db.prepare("UPDATE runs SET runPid = ?, runStart = ? WHERE id = ?").run(pid, start, id);
   }
 
-  measured(id: string, controlGroup: string): void {
+  setControlGroup(id: string, controlGroup: string): void {
     this.db.prepare("UPDATE runs SET controlGroup = ? WHERE id = ?").run(controlGroup, id);
   }
 
@@ -132,18 +135,25 @@ export class HeavyRunState {
     return row === undefined ? undefined : row.cancelled === 1;
   }
 
+  /** The largest of the job's recent peaks, so one short or small run can't shrink its budget. */
   learned(jobKey: string): LearnedJob | undefined {
-    return this.db
-      .prepare("SELECT peak, durationMs FROM jobs WHERE jobKey = ?")
-      .get(jobKey) as unknown as LearnedJob | undefined;
+    const recent = this.db
+      .prepare("SELECT peak, durationMs FROM peaks WHERE jobKey = ? ORDER BY rowid DESC")
+      .all(jobKey) as unknown as ReadonlyArray<LearnedJob>;
+    const latest = recent[0];
+    if (latest === undefined) return undefined;
+    return { peak: Math.max(...recent.map((run) => run.peak)), durationMs: latest.durationMs };
   }
 
   learn(jobKey: string, job: LearnedJob): void {
     this.db
-      .prepare(
-        `INSERT INTO jobs (jobKey, peak, durationMs) VALUES (?, ?, ?)
-         ON CONFLICT (jobKey) DO UPDATE SET peak = excluded.peak, durationMs = excluded.durationMs`,
-      )
+      .prepare("INSERT INTO peaks (jobKey, peak, durationMs) VALUES (?, ?, ?)")
       .run(jobKey, job.peak, job.durationMs);
+    this.db
+      .prepare(
+        `DELETE FROM peaks WHERE jobKey = ? AND rowid NOT IN
+          (SELECT rowid FROM peaks WHERE jobKey = ? ORDER BY rowid DESC LIMIT ?)`,
+      )
+      .run(jobKey, jobKey, RECENT_PEAKS);
   }
 }

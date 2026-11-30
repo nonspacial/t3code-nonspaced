@@ -22,6 +22,15 @@ class HeavyRunUsageError extends Schema.TaggedError<HeavyRunUsageError>()("Heavy
   }
 }
 
+class HeavyRunNotQueuedError extends Schema.TaggedError<HeavyRunNotQueuedError>()(
+  "HeavyRunNotQueuedError",
+  { id: Schema.String },
+) {
+  override get message(): string {
+    return `No heavy run ${this.id} is waiting or running.`;
+  }
+}
+
 const UNITS: Record<string, number> = {
   "": 1024 ** 3,
   K: 1024,
@@ -56,14 +65,14 @@ const printStatus = Effect.gen(function* () {
   yield* Console.log(
     `Free now: ${gigabytes(status.availableBytes)} (floor ${gigabytes(status.floorBytes)})`,
   );
-  yield* Console.log(
-    status.running.length === 0
-      ? "Running: nothing"
-      : `Running: ${HeavyRunQueue.describeHolders(status.running, now)}`,
-  );
+  yield* Console.log(status.running.length === 0 ? "Running: nothing" : "Running:");
+  for (const run of status.running) {
+    yield* Console.log(`  ${run.id}  ${HeavyRunQueue.describeHolders([run], now)}`);
+  }
+  if (status.waiting.length > 0) yield* Console.log("Waiting:");
   for (const run of status.waiting) {
     yield* Console.log(
-      `Waiting: ${run.holder} (${run.job}) needs ${gigabytes(run.budgetBytes)}, waiting ${duration(now - Date.parse(run.since))}`,
+      `  ${run.id}  ${run.holder} (${run.job}) needs ${gigabytes(run.budgetBytes)}, waiting ${duration(now - Date.parse(run.since))}`,
     );
   }
 });
@@ -80,8 +89,12 @@ export const heavyRunCommand = Command.make("heavy-run", {
     Flag.optional,
   ),
   status: Flag.Boolean("status").pipe(
-    Flag.withDescription("Show the machine's running and waiting heavy runs."),
+    Flag.withDescription("Show the machine's running and waiting heavy runs, with their ids."),
     Flag.withDefault(false),
+  ),
+  cancel: Flag.String("cancel").pipe(
+    Flag.withDescription("Cancel a waiting or running heavy run by the id --status shows."),
+    Flag.optional,
   ),
   command: Argument.String("command").pipe(
     Argument.withDescription("The command to run, after `--`."),
@@ -91,9 +104,16 @@ export const heavyRunCommand = Command.make("heavy-run", {
   Command.withDescription(
     "Run a memory-heavy command through the machine-wide queue: it starts when it fits in memory beside the runs already going, and exits with the command's exit code.",
   ),
-  Command.withHandler(({ who, mem, status, command }) =>
+  Command.withHandler(({ who, mem, status, cancel, command }) =>
     Effect.gen(function* () {
       if (status) return yield* printStatus;
+      if (Option.isSome(cancel)) {
+        const queue = yield* HeavyRunQueue.HeavyRunQueue;
+        if (!(yield* queue.cancel(cancel.value))) {
+          return yield* new HeavyRunNotQueuedError({ id: cancel.value });
+        }
+        return yield* Console.log(`Cancelled heavy run ${cancel.value}.`);
+      }
       const [executable, ...args] = command;
       if (executable === undefined) {
         return yield* new HeavyRunUsageError({
