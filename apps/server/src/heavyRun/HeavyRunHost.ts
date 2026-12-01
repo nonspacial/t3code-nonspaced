@@ -424,7 +424,12 @@ const make = Effect.gen(function* () {
         .spawn(
           ChildProcess.make(launchCommand.command, launchCommand.args, {
             cwd,
-            shell: "shell" in launchCommand ? launchCommand.shell : false,
+            // Only a direct Windows batch launch asks the spawner for a shell; a scope's
+            // `shell` names the interpreter already in its command.
+            shell:
+              "shell" in launchCommand && typeof launchCommand.shell === "boolean"
+                ? launchCommand.shell
+                : false,
             // The shim starts the CLI with ELECTRON_RUN_AS_NODE, which would make an Electron
             // app the run opens run as Node and exit.
             env: {

@@ -131,6 +131,7 @@ export const FEEDBACK_CLI_CLIENT_LABEL = "t3 feedback cli";
 export const T3_CLI_COMMANDS: ReadonlyArray<string> = [
   "t3",
   "t3 help",
+  "t3 heavy-run",
   "t3 serve",
   "t3 app",
   "t3 pair",
