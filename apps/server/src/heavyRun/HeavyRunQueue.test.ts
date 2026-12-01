@@ -941,6 +941,48 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "keeps its folder, queue and run log to its user, tightening ones an older T3 made",
+    () =>
+      withState((stateDir) =>
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const modeOf = (file: string) =>
+            fs.stat(file).pipe(Effect.map((info) => info.mode & 0o777));
+          const runOnce = (machine: FakeMachine, dir: string) =>
+            Effect.gen(function* () {
+              const run = yield* start(yield* makeQueue(machine, dir, 1001), job("A", "job-a"));
+              yield* run.next;
+              yield* machine.exit("job-a", 0);
+              yield* run.next;
+            });
+
+          const fresh = path.join(stateDir, "fresh", "queue");
+          yield* runOnce(new FakeMachine(), fresh);
+          expect(yield* modeOf(fresh)).toBe(0o700);
+          expect(yield* modeOf(path.join(fresh, "queue.sqlite"))).toBe(0o600);
+          expect(yield* modeOf(path.join(fresh, "runs.jsonl"))).toBe(0o600);
+
+          const older = path.join(stateDir, "older");
+          yield* fs.makeDirectory(older, { mode: 0o755 });
+          yield* fs.writeFileString(path.join(older, "runs.jsonl"), "", { mode: 0o644 });
+          yield* fs.chmod(older, 0o755);
+          yield* makeQueue(new FakeMachine(), older, 1001);
+          expect(yield* modeOf(older)).toBe(0o700);
+          expect(yield* modeOf(path.join(older, "runs.jsonl"))).toBe(0o600);
+
+          // Without scopes, the run log alone is written.
+          const direct = new FakeMachine();
+          direct.scopes = false;
+          const directDir = path.join(stateDir, "direct", "queue");
+          yield* runOnce(direct, directDir);
+          expect(yield* modeOf(directDir)).toBe(0o700);
+          expect(yield* modeOf(path.join(directDir, "runs.jsonl"))).toBe(0o600);
+        }),
+      ),
+  );
+
   it.effect("records every run in the run log", () =>
     withState((stateDir) =>
       Effect.gen(function* () {

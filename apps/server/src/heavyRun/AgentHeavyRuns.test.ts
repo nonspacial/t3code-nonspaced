@@ -234,3 +234,37 @@ it.live.skipIf(!userScopes)(
       expect(jobs).toEqual(["shell command", "sleep"]);
     }).pipe(Effect.scoped),
 );
+
+it.live.skipIf(!userScopes)("keeps a tool run's journal, output and exit code to its user", () =>
+  Effect.gen(function* () {
+    const root = yield* folders;
+    const context = yield* Layer.build(server(root, []));
+    const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
+    const queue = Context.get(context, HeavyRunQueue.HeavyRunQueue);
+    const output = NodePath.join(root, "queue", "output");
+    const modeOf = (file: string) => NodeFS.statSync(file).mode & 0o777;
+    const files = () => (NodeFS.existsSync(output) ? NodeFS.readdirSync(output) : []);
+    const call = yield* runs.run({ threadId, command: "sleep 60" }).pipe(Effect.forkChild);
+    yield* eventually(() => files().some((name) => name.endsWith(".log")), 20);
+    const id = files()
+      .find((name) => name.endsWith(".log"))!
+      .replace(/\.log$/, "");
+    expect(modeOf(output)).toBe(0o700);
+    expect([
+      modeOf(NodePath.join(output, `${id}.json`)),
+      modeOf(NodePath.join(output, `${id}.log`)),
+    ]).toEqual([0o600, 0o600]);
+    yield* runs.cancel({ threadId, id });
+    yield* Fiber.join(call);
+
+    // The exit code a detached run leaves, which the tool forgets once reported.
+    const detached = {
+      output: NodePath.join(output, "x.log"),
+      exit: NodePath.join(output, "x.exit"),
+    };
+    yield* queue
+      .request({ holder: "mode test", command: "true", args: [], detached })
+      .pipe(Stream.runDrain);
+    expect([modeOf(detached.output), modeOf(detached.exit)]).toEqual([0o600, 0o600]);
+  }).pipe(Effect.scoped),
+);

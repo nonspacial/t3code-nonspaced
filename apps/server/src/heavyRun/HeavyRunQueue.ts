@@ -322,6 +322,10 @@ export function describeWaiting(
 
 const unitOf = (id: string) => `t3-heavy-run-${id}.scope`;
 
+/** The queue's folders and files are its user's alone: they name every thread's jobs. */
+export const OWNER_ONLY_FOLDER = 0o700;
+export const OWNER_ONLY_FILE = 0o600;
+
 const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
 interface RunFacts {
@@ -354,18 +358,27 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   // stop the run: only its record needs it.
   if (host.scopes) {
     yield* fileSystem
-      .makeDirectory(stateDir, { recursive: true })
+      .makeDirectory(stateDir, { recursive: true, mode: OWNER_ONLY_FOLDER })
       .pipe(Effect.mapError(stateError));
   }
+  const queueFile = path.join(stateDir, "queue.sqlite");
   const state = host.scopes
     ? yield* Effect.acquireRelease(
-        Effect.try({
-          try: () => HeavyRunState.open(path.join(stateDir, "queue.sqlite")),
-          catch: stateError,
-        }),
+        Effect.try({ try: () => HeavyRunState.open(queueFile), catch: stateError }),
         (opened) => Effect.sync(() => opened.close()),
       )
     : undefined;
+  // A folder an older T3 made is tightened where it can be: one this user doesn't own is left be.
+  if (host.scopes) {
+    yield* Effect.forEach(
+      [
+        [stateDir, OWNER_ONLY_FOLDER],
+        [queueFile, OWNER_ONLY_FILE],
+        [logFile, OWNER_ONLY_FILE],
+      ] as const,
+      ([file, mode]) => fileSystem.chmod(file, mode).pipe(Effect.ignore),
+    );
+  }
   const workingDirectory = yield* HostProcess.WorkingDirectory;
   const startsWithShebang = (file: string) =>
     fileSystem.stat(file).pipe(
@@ -520,7 +533,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     readonly exitCode: number | null;
     readonly outcome: "finished" | "cancelled";
   }) =>
-    fileSystem.makeDirectory(stateDir, { recursive: true }).pipe(
+    fileSystem.makeDirectory(stateDir, { recursive: true, mode: OWNER_ONLY_FOLDER }).pipe(
       Effect.andThen(
         fileSystem.writeFileString(
           logFile,
@@ -536,7 +549,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
             exitCode: entry.exitCode,
             outcome: entry.outcome,
           })}\n`,
-          { flag: "a" },
+          { flag: "a", mode: OWNER_ONLY_FILE },
         ),
       ),
       // The record is history, not the run's result: losing it never costs the exit code. The

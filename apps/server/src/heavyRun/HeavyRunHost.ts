@@ -54,9 +54,10 @@ export interface RunFiles {
 
 // Sends the command's output to a file and leaves its exit code in another, written whole.
 // The command runs in a subshell, so an `exec` in it can't replace the wrapper, and the wrapper
-// ignores the stop's SIGTERM, so a stopped run still leaves its exit code (143).
+// ignores the stop's SIGTERM, so a stopped run still leaves its exit code (143). Both files are
+// created owner-only in subshells of their own, so the command keeps the caller's umask.
 const DETACHED_WRAPPER =
-  'trap : TERM; ("$@") >"$T3_HEAVY_RUN_OUTPUT" 2>&1 </dev/null; code=$?; printf "%s\\n" "$code" >"$T3_HEAVY_RUN_EXIT.part" && mv -f "$T3_HEAVY_RUN_EXIT.part" "$T3_HEAVY_RUN_EXIT"; exit "$code"';
+  'trap : TERM; (umask 077 && : >>"$T3_HEAVY_RUN_OUTPUT"); ("$@") >"$T3_HEAVY_RUN_OUTPUT" 2>&1 </dev/null; code=$?; (umask 077 && printf "%s\\n" "$code" >"$T3_HEAVY_RUN_EXIT.part") && mv -f "$T3_HEAVY_RUN_EXIT.part" "$T3_HEAVY_RUN_EXIT"; exit "$code"';
 
 export class HeavyRunLaunchError extends Schema.TaggedError<HeavyRunLaunchError>()(
   "HeavyRunLaunchError",

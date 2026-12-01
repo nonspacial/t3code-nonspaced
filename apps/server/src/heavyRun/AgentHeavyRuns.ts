@@ -376,7 +376,9 @@ const make = Effect.gen(function* () {
   const writeJournal = (dir: string, journal: Journal) => {
     const file = filesOf(dir, journal.id).journal;
     return encodeJournal(journal).pipe(
-      Effect.flatMap((text) => fileSystem.writeFileString(`${file}.part`, text)),
+      Effect.flatMap((text) =>
+        fileSystem.writeFileString(`${file}.part`, text, { mode: HeavyRunQueue.OWNER_ONLY_FILE }),
+      ),
       Effect.andThen(fileSystem.rename(`${file}.part`, file)),
     );
   };
@@ -598,10 +600,12 @@ const make = Effect.gen(function* () {
       shownAs,
       askedAt: yield* Clock.currentTimeMillis,
     };
-    yield* fileSystem.makeDirectory(dir, { recursive: true }).pipe(
-      Effect.andThen(writeJournal(dir, journal)),
-      Effect.mapError((cause) => new AgentHeavyRunFailedError({ cause })),
-    );
+    yield* fileSystem
+      .makeDirectory(dir, { recursive: true, mode: HeavyRunQueue.OWNER_ONLY_FOLDER })
+      .pipe(
+        Effect.andThen(writeJournal(dir, journal)),
+        Effect.mapError((cause) => new AgentHeavyRunFailedError({ cause })),
+      );
 
     let kept: Array<Uint8Array> = [];
     let keptBytes = 0;
@@ -715,6 +719,7 @@ const make = Effect.gen(function* () {
   const adoptAll = Effect.gen(function* () {
     if (Option.isNone(queue) || Option.isNone(outputDir)) return;
     const dir = outputDir.value;
+    yield* fileSystem.chmod(dir, HeavyRunQueue.OWNER_ONLY_FOLDER).pipe(Effect.ignore);
     const names = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
     for (const name of names.filter((file) => file.endsWith(".json"))) {
       const journal = yield* fileSystem
