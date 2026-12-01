@@ -64,6 +64,7 @@ T3 Code is an open-source control plane for coding agents. It gives the coding a
 - [SnapShots](./snap-shot.md) — Desktop window capture with accessibility text attached to drafts.
 - [Voice input](./voice-input.md) — On-device, environment, and cloud speech-to-text dictation and transcript cleanup.
 - [Prompt links](./prompt-links.md) — Shareable prefilled draft links and thread links.
+- [Heavy runs](./heavy-runs.md) — The machine-wide memory queue for agents' `blender -b`, `t3 heavy-run` and `heavy_run` commands.
 
 ### Projects, automation & customization
 

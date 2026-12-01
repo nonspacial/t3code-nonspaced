@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -10,6 +11,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HeavyRunHost from "./HeavyRunHost.ts";
 import * as HeavyRunQueue from "./HeavyRunQueue.ts";
@@ -197,7 +199,7 @@ describe("HeavyRunQueue", () => {
   );
 
   it.effect(
-    "learns a budget only for a script file, per holder, from its largest recent peak, failed runs included",
+    "learns a budget only for a script file from its largest recent peak, failed runs included, borrowing another holder's until the holder has its own",
     () =>
       withState((stateDir) =>
         Effect.gen(function* () {
@@ -231,7 +233,9 @@ describe("HeavyRunQueue", () => {
           expect(yield* run(blender("T", ["--python", "/elsewhere/rig_fix.py"]), 1 * GiB)).toBe(
             64 * GiB,
           );
-          expect(yield* run(rigFix("U"), 1 * GiB)).toBe(64 * GiB);
+          // U borrows T's recent 1 GiB peak, then its own smaller one replaces it.
+          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(1.1 * GiB));
+          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(0.55 * GiB));
 
           // Inline code, a bare .blend, or a bare executable has no file to learn from.
           for (const request of [
@@ -258,6 +262,94 @@ describe("HeavyRunQueue", () => {
           expect(yield* explicit.next).toMatchObject({ budgetBytes: 5 * GiB });
         }),
       ),
+  );
+
+  it.effect("learns a script run by its path by its file name, wherever it's run from", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const run = (request: HeavyRunQueue.HeavyRunRequest, peak: number) =>
+          Effect.gen(function* () {
+            const started = yield* start(queue, request);
+            const event = yield* started.next;
+            machine.run(request.command).memory = { peak };
+            yield* machine.exit(request.command, 0);
+            yield* started.next;
+            return event.type === "started" ? event.budgetBytes : undefined;
+          });
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const chain = path.join(stateDir, "chain.sh");
+        yield* fs.writeFileString(chain, "#!/bin/sh\n");
+        yield* fs.writeFileString(path.join(stateDir, "tool"), "\x7fELF");
+        expect(
+          yield* run({ holder: "T", command: "./chain.sh", args: [], cwd: stateDir }, 10 * GiB),
+        ).toBe(64 * GiB);
+        expect(yield* run({ holder: "T", command: chain, args: ["--again"] }, 0)).toBe(
+          Math.round(11 * GiB),
+        );
+        // A script named like Blender is still a script.
+        const render = path.join(stateDir, "blender-render.sh");
+        yield* fs.writeFileString(render, "#!/bin/sh\n");
+        yield* run({ holder: "T", command: render, args: [] }, 10 * GiB);
+        expect(yield* run({ holder: "T", command: render, args: [] }, 0)).toBe(
+          Math.round(11 * GiB),
+        );
+        // A program that isn't a script, isn't there, or is a FIFO (which would block a read)
+        // says nothing about the job.
+        const notScripts = [path.join(stateDir, "tool"), path.join(stateDir, "gone.sh")];
+        if (!(yield* HostProcess.isWindows)) {
+          const fifo = path.join(stateDir, "fifo.sh");
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          expect(yield* spawner.exitCode(ChildProcess.make("mkfifo", [fifo]))).toBe(0);
+          notScripts.push(fifo);
+        }
+        for (const command of notScripts) {
+          yield* run({ holder: "T", command, args: [] }, 10 * GiB);
+          expect(yield* run({ holder: "T", command, args: [] }, 0)).toBe(64 * GiB);
+        }
+      }),
+    ),
+  );
+
+  it.effect("budgets a job's first run on a seeded peak, and seeds a known job no more", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const seeded = {
+          holder: "T",
+          script: "/work/rig_fix.py",
+          peakBytes: 50 * GiB,
+          durationMs: 60_000,
+        };
+
+        expect(yield* queue.seed(seeded)).toBe(true);
+        // An import run twice, or one after the queue measured the job, changes nothing.
+        expect(yield* queue.seed({ ...seeded, peakBytes: 90 * GiB })).toBe(false);
+
+        const first = yield* start(queue, {
+          holder: "T",
+          command: "blender",
+          args: ["-b", "model.blend", "--python", "rig_fix.py"],
+          cwd: "/work",
+        });
+        expect(yield* first.next).toMatchObject({
+          type: "started",
+          budgetBytes: Math.round(55 * GiB),
+        });
+
+        // A holder label holding the separator still lends its script's peak.
+        yield* queue.seed({ ...seeded, holder: "Rig :: Main", script: "/work/b.py" });
+        const other = yield* start(queue, {
+          holder: "U",
+          command: "blender",
+          args: ["-b", "model.blend", "--python", "/work/b.py"],
+        });
+        expect(yield* other.next).toMatchObject({ budgetBytes: Math.round(55 * GiB) });
+      }),
+    ),
   );
 
   it.effect("lets a run that has waited past the aging limit go before newer runs", () =>

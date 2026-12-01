@@ -9,13 +9,14 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as HeavyRunHost from "./HeavyRunHost.ts";
-import { HeavyRunState, type RunRow } from "./heavyRunState.ts";
+import { HeavyRunState, jobKeyOf, type RunRow } from "./heavyRunState.ts";
 
 export class HeavyRunStateError extends Schema.TaggedError<HeavyRunStateError>()(
   "HeavyRunStateError",
@@ -94,6 +95,14 @@ export type HeavyRunProgress =
       readonly unrecorded?: string | undefined;
     };
 
+export interface SeededJob {
+  readonly holder: string;
+  /** The script's absolute path, or the file name of a script run by its path (`./chain.sh`). */
+  readonly script: string;
+  readonly peakBytes: number;
+  readonly durationMs: number;
+}
+
 /** One queue for the whole machine that admits heavy commands by memory, not by count. */
 export class HeavyRunQueue extends Context.Service<
   HeavyRunQueue,
@@ -105,6 +114,11 @@ export class HeavyRunQueue extends Context.Service<
     readonly status: Effect.Effect<HeavyRunQueueStatus, HeavyRunStateError>;
     /** Cancels a waiting or running run from any home. False when it isn't queued. */
     readonly cancel: (id: string) => Effect.Effect<boolean, HeavyRunStateError | HeavyRunStopError>;
+    /**
+     * Gives a job a peak measured outside the queue. False when the queue already has a
+     * budget for the job, so seeding twice changes nothing and its own measurements win.
+     */
+    readonly seed: (job: SeededJob) => Effect.Effect<boolean, HeavyRunStateError>;
   }
 >()("t3/heavyRun/HeavyRunQueue") {}
 
@@ -122,17 +136,19 @@ const defaultFloorBytes = (totalBytes: number) => Math.max(Math.round(totalBytes
 
 const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 
+// The names BlenderDetection finds, and the launchers official builds ship beside them.
+const BLENDER = /^(blender(-\d+(\.\d+)*|-launcher|-softwaregl)?(\.exe)?|org\.blender\.Blender)$/i;
 const INTERPRETER = /^(python[\d.]*|node|nodejs|bash|sh|zsh|dash|ruby|perl|wine|wine64)$/i;
 
 /**
  * The script file a run executes: Blender's `--python` file, or a file straight after the
  * interpreter. Only these runs are alike enough to learn a budget from. Any option before
- * the file might take it as its value (`bash -O extglob x.sh`), so such runs, inline code,
- * `blender -b file.blend` and bare executables stay unmeasured.
+ * the file might take it as its value (`bash -O extglob x.sh`), so such runs, inline code
+ * and `blender -b file.blend` stay unmeasured. See `executableScriptOf` for `./chain.sh`.
  */
-function scriptOf(command: string, args: ReadonlyArray<string>): string | undefined {
+export function scriptOf(command: string, args: ReadonlyArray<string>): string | undefined {
   const executable = baseName(command);
-  if (/^blender/i.test(executable)) {
+  if (BLENDER.test(executable)) {
     const flag = args.findIndex((arg) => arg === "--python" || arg === "-P");
     return flag === -1 ? undefined : args[flag + 1];
   }
@@ -141,7 +157,22 @@ function scriptOf(command: string, args: ReadonlyArray<string>): string | undefi
   return first === undefined || first.startsWith("-") ? undefined : first;
 }
 
-const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
+/**
+ * A program run by its path, such as `./chain.sh`, that may be a script: the queue learns it by
+ * file name once its first line is a `#!`. A program found on PATH, Blender or an interpreter
+ * says nothing about the job.
+ */
+export function executableScriptOf(command: string): string | undefined {
+  if (!/[\\/]/.test(command)) return undefined;
+  const name = baseName(command);
+  return BLENDER.test(name) || INTERPRETER.test(name) ? undefined : name;
+}
+
+const jobNameOf = (input: HeavyRunRequest) =>
+  baseName(scriptOf(input.command, input.args) ?? input.command);
+
+/** `12.3`: gigabytes to a tenth, without the unit. */
+export const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
 const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
 
 /** `12.3 s` under a minute, else `4.2 min`. */
@@ -238,15 +269,26 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       )
     : undefined;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
-  const jobOf = (input: HeavyRunRequest) => {
+  const startsWithShebang = (file: string) =>
+    fileSystem.stat(file).pipe(
+      // Opening a FIFO or device to read would block or take its data.
+      Effect.filterOrFail((info) => info.type === "File"),
+      Effect.andThen(fileSystem.open(file)),
+      Effect.flatMap((handle) => handle.readAlloc(2)),
+      Effect.map((head) => Option.isSome(head) && head.value[0] === 0x23 && head.value[1] === 0x21),
+      Effect.scoped,
+      // A program that can't be read can't be told to be a script: it runs unmeasured.
+      Effect.orElseSucceed(() => false),
+    );
+  /** The script a run's budget is learned for, as its job key names it; null for none. */
+  const learnedScriptOf = Effect.fnUntraced(function* (input: HeavyRunRequest) {
+    const cwd = input.cwd ?? workingDirectory;
     const script = scriptOf(input.command, input.args);
-    return script === undefined
-      ? { job: baseName(input.command), jobKey: null }
-      : {
-          job: baseName(script),
-          jobKey: `${input.holder} :: ${path.resolve(input.cwd ?? workingDirectory, script)}`,
-        };
-  };
+    if (script !== undefined) return path.resolve(cwd, script);
+    const named = executableScriptOf(input.command);
+    if (named === undefined) return null;
+    return (yield* startsWithShebang(path.resolve(cwd, input.command))) ? named : null;
+  });
   const use = <A>(body: (state: HeavyRunState) => A) =>
     state === undefined
       ? Effect.die("The heavy-run queue is off on this machine.")
@@ -415,7 +457,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       id,
       holder: input.holder,
       command: [input.command, ...input.args],
-      job: jobOf(input).job,
+      job: jobNameOf(input),
       askedAt: startedAt,
       waitedMs: 0,
       ranMs,
@@ -442,12 +484,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     id: string,
     emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
   ) {
-    const { job, jobKey } = jobOf(input);
+    const job = jobNameOf(input);
+    const script = yield* learnedScriptOf(input);
+    const jobKey = script === null ? null : jobKeyOf(input.holder, script);
     const askedAt = yield* Clock.currentTimeMillis;
     const budgetOf = (state: HeavyRunState) => {
       if (input.budgetBytes !== undefined) return input.budgetBytes;
-      const learned = jobKey === null ? undefined : state.learned(jobKey);
-      return learned === undefined ? unmeasured : Math.round(learned.peak * LEARNED_MARGIN);
+      // A holder new to a job borrows the largest peak any other holder measured for it.
+      const peak =
+        script === null
+          ? undefined
+          : (state.learned(jobKeyOf(input.holder, script))?.peak ?? state.largestPeakOf(script));
+      return peak === undefined ? unmeasured : Math.round(peak * LEARNED_MARGIN);
     };
     let budgetBytes = yield* use(budgetOf);
     const localCancel = yield* Deferred.make<void>();
@@ -717,7 +765,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     },
   );
 
-  return HeavyRunQueue.of({ request, status, cancel });
+  const seed: HeavyRunQueue["Service"]["seed"] = Effect.fn("HeavyRunQueue.seed")(function* (job) {
+    const jobKey = jobKeyOf(job.holder, job.script);
+    return yield* use((state) =>
+      state.transaction(() => {
+        if (state.learned(jobKey) !== undefined) return false;
+        state.learn(jobKey, { peak: job.peakBytes, durationMs: job.durationMs });
+        return true;
+      }),
+    );
+  });
+
+  return HeavyRunQueue.of({ request, status, cancel, seed });
 });
 
 export const layer = (settings: HeavyRunSettings) => Layer.effect(HeavyRunQueue, make(settings));

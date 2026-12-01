@@ -11,6 +11,8 @@ import { Argument, Command, Flag } from "effect/cli";
 
 import * as HeavyRunHost from "../heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
+import { jobKeyOf } from "../heavyRun/heavyRunState.ts";
+import { readStopgapPeaks } from "../heavyRun/stopgapPeaks.ts";
 
 class HeavyRunUsageError extends Schema.TaggedError<HeavyRunUsageError>()("HeavyRunUsageError", {
   detail: Schema.String,
@@ -47,8 +49,7 @@ function parseMemorySize(text: string): number | undefined {
   return bytes > 0 ? bytes : undefined;
 }
 
-const GiB = 1024 ** 3;
-const gigabytes = (bytes: number) => `${(bytes / GiB).toFixed(1)} GB`;
+const gigabytes = (bytes: number) => `${HeavyRunQueue.gigabytes(bytes)} GB`;
 const duration = HeavyRunQueue.preciseDuration;
 
 const printStatus = Effect.gen(function* () {
@@ -74,6 +75,31 @@ const printStatus = Effect.gen(function* () {
   }
 });
 
+const importStopgap = Effect.fn("heavyRun.importStopgap")(function* (dir: string) {
+  const queue = yield* HeavyRunQueue.HeavyRunQueue;
+  if (!(yield* queue.status).queueing) {
+    yield* Console.log(
+      "Heavy runs aren't queued on this machine (no systemd user scopes): nothing to import.",
+    );
+    return;
+  }
+  const { jobs, skipped } = yield* readStopgapPeaks(dir);
+  let seeded = 0;
+  for (const job of jobs) {
+    const fresh = yield* queue.seed(job);
+    if (fresh) seeded += 1;
+    yield* Console.log(
+      fresh
+        ? `Imported: ${jobKeyOf(job.holder, job.script)} (peak ${gigabytes(job.peakBytes)})`
+        : `Kept: ${jobKeyOf(job.holder, job.script)} already has a budget`,
+    );
+  }
+  for (const skip of skipped) yield* Console.log(`Skipped: ${skip.key}: ${skip.reason}`);
+  yield* Console.log(
+    `Imported ${seeded} of ${jobs.length + skipped.length} stopgap peaks; ${jobs.length - seeded} already had a budget, ${skipped.length} skipped.`,
+  );
+});
+
 export const heavyRunCommand = Command.make("heavy-run", {
   who: Flag.String("who").pipe(
     Flag.withDescription("Who the run is for. Default: the agent's thread, else `shell`."),
@@ -93,6 +119,12 @@ export const heavyRunCommand = Command.make("heavy-run", {
     Flag.withDescription("Cancel a waiting or running heavy run by the id --status shows."),
     Flag.optional,
   ),
+  importStopgap: Flag.String("import-stopgap").pipe(
+    Flag.withDescription(
+      "Give jobs the peaks the old heavy-run stopgap wrapper measured, from its folder. Jobs the queue has measured keep their own.",
+    ),
+    Flag.optional,
+  ),
   command: Argument.String("command").pipe(
     Argument.withDescription("The command to run, after `--`."),
     Argument.variadic(),
@@ -101,9 +133,10 @@ export const heavyRunCommand = Command.make("heavy-run", {
   Command.withDescription(
     "Run a memory-heavy command through the machine-wide queue: it starts when it fits in memory beside the runs already going, and exits with the command's exit code.",
   ),
-  Command.withHandler(({ who, mem, status, cancel, command }) =>
+  Command.withHandler(({ who, mem, status, cancel, importStopgap: stopgap, command }) =>
     Effect.gen(function* () {
       if (status) return yield* printStatus;
+      if (Option.isSome(stopgap)) return yield* importStopgap(stopgap.value);
       if (Option.isSome(cancel)) {
         const queue = yield* HeavyRunQueue.HeavyRunQueue;
         if (!(yield* queue.cancel(cancel.value))) {

@@ -20,6 +20,11 @@ export interface RunRow {
 }
 
 const RECENT_PEAKS = 3;
+const JOB_KEY_SEPARATOR = " :: ";
+
+/** A learned budget belongs to who ran the job and its script. */
+export const jobKeyOf = (holder: string, script: string) =>
+  `${holder}${JOB_KEY_SEPARATOR}${script}`;
 
 export interface LearnedJob {
   readonly peak: number;
@@ -152,6 +157,22 @@ export class HeavyRunState {
     const latest = recent[0];
     if (latest === undefined) return undefined;
     return { peak: Math.max(...recent.map((run) => run.peak)), durationMs: latest.durationMs };
+  }
+
+  /**
+   * The largest recent peak of a script under any holder, for a holder new to it. A key's
+   * script is all of it after the last separator: a holder label may hold one, while a file
+   * name or path practically never does.
+   */
+  largestPeakOf(script: string): number | undefined {
+    if (script.includes(JOB_KEY_SEPARATOR)) return undefined;
+    const row = this.db
+      .prepare(
+        `SELECT MAX(peak) AS peak FROM peaks WHERE length(jobKey) > length(:suffix)
+          AND substr(jobKey, length(jobKey) - length(:suffix) + 1) = :suffix`,
+      )
+      .get({ suffix: `${JOB_KEY_SEPARATOR}${script}` }) as { peak: number | null } | undefined;
+    return row?.peak ?? undefined;
   }
 
   learn(jobKey: string, job: LearnedJob): void {
