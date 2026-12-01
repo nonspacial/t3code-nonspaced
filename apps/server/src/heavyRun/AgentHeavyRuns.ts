@@ -251,6 +251,10 @@ const toResult = (
   }
 };
 
+/** A fence longer than any run of backticks in `text`, so the output can't close it early. */
+const fenceFor = (text: string) =>
+  "`".repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), (run) => run[0].length + 1)));
+
 const completionText = (label: string, ended: Ended) => {
   if (ended._tag === "failed") {
     return `heavy_run (${label}) failed before it could finish: T3 could not start or track it.`;
@@ -274,7 +278,7 @@ const completionText = (label: string, ended: Ended) => {
   const output =
     result.output === undefined || result.output.length === 0
       ? "\n\nIt printed nothing."
-      : `\n\nEnd of its output:\n\`\`\`\n${result.output}\n\`\`\``;
+      : `\n\nEnd of its output:\n${fenceFor(result.output)}\n${result.output}\n${fenceFor(result.output)}`;
   return `heavy_run ${result.id} (${label}) ${ending}${facts.length === 0 ? "" : `: ${facts.join(", ")}`}${why}.${output}`;
 };
 

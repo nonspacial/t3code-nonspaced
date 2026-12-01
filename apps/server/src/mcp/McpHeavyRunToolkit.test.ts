@@ -465,6 +465,38 @@ describe("heavy_run", () => {
       }),
   );
 
+  it.effect("fences the output it reports with more backticks than the output holds", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
+      const freed = yield* Deferred.make<void>();
+      const watch = yield* watching;
+      const script: Script = (request, emit) =>
+        Effect.gen(function* () {
+          yield* emit(started(request.id!));
+          yield* Deferred.await(freed);
+          yield* emit(finished(request.id!));
+        });
+      yield* Effect.gen(function* () {
+        const pending = yield* call({ command: "make docs" }).pipe(Effect.forkChild);
+        yield* untilRequested(watch);
+        yield* TestClock.adjust("31 seconds");
+        yield* Fiber.join(pending);
+        const id = requests[0]!.id!;
+        NodeFS.writeFileSync(
+          NodePath.join(outputDir(root), `${id}.log`),
+          "built:\n````md\n```js\nx\n```\n````\n",
+        );
+        yield* Deferred.succeed(freed, undefined);
+        const sent = yield* untilSent(watch);
+        expect(sent.text).toContain(
+          "End of its output:\n`````\nbuilt:\n````md\n```js\nx\n```\n````\n`````",
+        );
+      }).pipe(Effect.provide(layerFor({ root, script, requests, sends, watch })));
+    }),
+  );
+
   it.effect("hands back the run's id at the deadline even before the queue has answered", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
