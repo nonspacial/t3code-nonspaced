@@ -1692,71 +1692,68 @@ describe("heavy runs after a restart", () => {
     }),
   );
 
-  it.effect("clears journals whose home is gone or that are over a week old, and no others", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(now);
-      const root = yield* workspace;
-      const home = yield* homeStateDir(root);
-      const dir = outputDir(root);
-      NodeFS.mkdirSync(dir, { recursive: true });
-      const journal = (id: string, of: string) => {
-        NodeFS.writeFileSync(
-          NodePath.join(dir, `${id}.json`),
-          JSON.stringify({ id, home: of, threadId, shownAs: `job ${id}`, report: "done" }),
-        );
-        NodeFS.writeFileSync(NodePath.join(dir, `${id}.log`), "output\n");
-        NodeFS.writeFileSync(NodePath.join(dir, `${id}.exit`), "0\n");
-      };
-      journal("orphaned", NodePath.join(root, "deleted-home"));
-      journal("old", home);
-      const eightDaysAgo = (now - 8 * 24 * 60 * 60_000) / 1000;
-      NodeFS.utimesSync(NodePath.join(dir, "old.json"), eightDaysAgo, eightDaysAgo);
-      // Another home that still exists keeps its own.
-      journal("theirs", root);
-      yield* Layer.build(layerFor({ root, sends: [] })).pipe(Effect.scoped);
-      expect(NodeFS.readdirSync(dir).toSorted()).toEqual([
-        "theirs.exit",
-        "theirs.json",
-        "theirs.log",
-      ]);
-    }),
-  );
-
-  it.effect("never clears a stale journal whose run is still queued, and follows this home's", () =>
-    Effect.gen(function* () {
-      yield* TestClock.setTime(now);
-      const root = yield* workspace;
-      const home = yield* homeStateDir(root);
-      const dir = outputDir(root);
-      NodeFS.mkdirSync(dir, { recursive: true });
-      const journal = (id: string, of: string) =>
-        NodeFS.writeFileSync(
-          NodePath.join(dir, `${id}.json`),
-          JSON.stringify({ id, home: of, threadId, shownAs: `job ${id}` }),
-        );
-      journal("orphaned", NodePath.join(root, "deleted-home"));
-      journal("old", home);
-      const eightDaysAgo = (now - 8 * 24 * 60 * 60_000) / 1000;
-      NodeFS.utimesSync(NodePath.join(dir, "old.json"), eightDaysAgo, eightDaysAgo);
-      const adopted: Array<string> = [];
-      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) => {
-        adopted.push(id);
-        return Stream.never;
-      };
-      const status = {
-        queueing: true,
-        availableBytes: 0,
-        floorBytes: 0,
-        running: [
-          { ...holder, id: "orphaned" },
-          { ...holder, id: "old" },
-        ],
-        waiting: [],
-      };
-      yield* Layer.build(layerFor({ root, sends: [], adopt, status })).pipe(Effect.scoped);
-      expect(adopted).toEqual(["old"]);
-      expect(NodeFS.readdirSync(dir).toSorted()).toEqual(["old.json", "orphaned.json"]);
-    }),
+  it.effect(
+    "clears journals whose home is gone or that are over a week old, and no others, nor any whose run is still queued",
+    () =>
+      Effect.gen(function* () {
+        yield* TestClock.setTime(now);
+        const root = yield* workspace;
+        const home = yield* homeStateDir(root);
+        const dir = outputDir(root);
+        NodeFS.mkdirSync(dir, { recursive: true });
+        const eightDaysAgo = (now - 8 * 24 * 60 * 60_000) / 1000;
+        const journal = (id: string, of: string, options: { ended?: boolean; old?: boolean }) => {
+          NodeFS.writeFileSync(
+            NodePath.join(dir, `${id}.json`),
+            JSON.stringify({
+              id,
+              home: of,
+              threadId,
+              shownAs: `job ${id}`,
+              ...(options.ended === true ? { report: "done" } : {}),
+            }),
+          );
+          if (options.ended === true) {
+            NodeFS.writeFileSync(NodePath.join(dir, `${id}.log`), "output\n");
+            NodeFS.writeFileSync(NodePath.join(dir, `${id}.exit`), "0\n");
+          }
+          if (options.old === true) {
+            NodeFS.utimesSync(NodePath.join(dir, `${id}.json`), eightDaysAgo, eightDaysAgo);
+          }
+        };
+        const deleted = NodePath.join(root, "deleted-home");
+        journal("orphaned", deleted, { ended: true });
+        journal("old", home, { ended: true, old: true });
+        // Another home that still exists keeps its own.
+        journal("theirs", root, { ended: true });
+        // Still queued: one stays followed and cancellable, and this home's is adopted.
+        journal("queued-orphaned", deleted, {});
+        journal("queued-old", home, { old: true });
+        const status = {
+          queueing: true,
+          availableBytes: 0,
+          floorBytes: 0,
+          running: [
+            { ...holder, id: "queued-orphaned" },
+            { ...holder, id: "queued-old" },
+          ],
+          waiting: [],
+        };
+        const adopted: Array<string> = [];
+        const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) => {
+          adopted.push(id);
+          return Stream.never;
+        };
+        yield* Layer.build(layerFor({ root, sends: [], adopt, status })).pipe(Effect.scoped);
+        expect(adopted).toEqual(["queued-old"]);
+        expect(NodeFS.readdirSync(dir).toSorted()).toEqual([
+          "queued-old.json",
+          "queued-orphaned.json",
+          "theirs.exit",
+          "theirs.json",
+          "theirs.log",
+        ]);
+      }),
   );
 
   // An ambiguous failure may follow an accepted send, so only a confirmed rejection moves on.

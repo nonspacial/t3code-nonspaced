@@ -1146,93 +1146,54 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
-  it.effect("keeps a borrowed budget through a new holder's first failed run", () =>
-    withState((stateDir) =>
-      Effect.gen(function* () {
-        const machine = new FakeMachine();
-        const queue = yield* makeQueue(machine, stateDir, 1001);
-        const bake = (holder: string) => ({
-          holder,
-          command: "blender",
-          args: ["-b", "--python", "/work/bake.py"],
-        });
-        const run = (holder: string, peak: number, exitCode: number) =>
-          Effect.gen(function* () {
-            const started = yield* start(queue, bake(holder));
-            const event = yield* started.next;
-            machine.run("blender").memory = { peak };
-            yield* machine.exit("blender", exitCode);
-            yield* started.next;
-            return event.type === "started" ? event.budgetBytes : undefined;
-          });
-        yield* run("A", 48 * GiB, 0);
-        expect(yield* run("B", 128 * 1024 ** 2, 1)).toBe(Math.round(52.8 * GiB));
-        // And when its end is recovered after a restart.
-        yield* queue
-          .adopt({
-            id: "crashC",
-            exit: Effect.succeed({ code: 1 }),
-            facts: {
-              holder: "C",
-              job: "bake.py",
-              askedAt: 0,
-              startedAt: 0,
-              budgetBytes: Math.round(52.8 * GiB),
-              jobKey: jobKeyOf("C", "/work/bake.py"),
-            },
-            peakBytes: 128 * 1024 ** 2,
-          })
-          .pipe(Stream.runDrain);
-        for (const holder of ["B", "C"]) {
-          expect(yield* run(holder, 48 * GiB, 0)).toBe(Math.round(52.8 * GiB));
-        }
-      }),
-    ),
-  );
-
-  it.effect("learns a swept failed run only when it held more than the job has learned", () =>
-    withState((stateDir) =>
-      Effect.gen(function* () {
-        const path = yield* Path.Path;
-        const jobKey = jobKeyOf("T", "/work/rig.py");
-        const earlier = HeavyRunState.open(path.join(stateDir, "queue.sqlite"));
-        earlier.learn(jobKey, { peak: 10 * GiB, durationMs: 0 });
-        earlier.close();
-        const machine = new FakeMachine();
-        const queue = yield* makeQueue(machine, stateDir, 1001);
-        const swept = (id: string, code: number, peakBytes: number) =>
-          queue
-            .adopt({
-              id,
-              exit: Effect.succeed({ code }),
-              facts: {
-                holder: "T",
-                job: "rig.py",
-                askedAt: 0,
-                startedAt: 0,
-                budgetBytes: 0,
-                jobKey,
-              },
-              peakBytes,
-            })
-            .pipe(Stream.runDrain);
-        const budget = Effect.gen(function* () {
-          const run = yield* start(queue, {
-            holder: "T",
+  it.effect(
+    "a failed run, ended or recovered, never lowers the budget it ran on, borrowed included, while one out of memory raises it",
+    () =>
+      withState((stateDir) =>
+        Effect.gen(function* () {
+          const machine = new FakeMachine();
+          const queue = yield* makeQueue(machine, stateDir, 1001);
+          const bake = (holder: string) => ({
+            holder,
             command: "blender",
-            args: ["-b", "--python", "/work/rig.py"],
+            args: ["-b", "--python", "/work/bake.py"],
           });
-          const event = yield* run.next;
-          yield* queue.cancel(event.id);
-          yield* run.next;
-          return event.type === "started" ? event.budgetBytes : undefined;
-        });
-        for (const id of ["crash1", "crash2", "crash3"]) yield* swept(id, 1, 0.01 * GiB);
-        expect(yield* budget).toBe(Math.round(11 * GiB));
-        yield* swept("oom", 137, 20 * GiB);
-        expect(yield* budget).toBe(Math.round(22 * GiB));
-      }),
-    ),
+          const run = (holder: string, peak: number, exitCode: number) =>
+            Effect.gen(function* () {
+              const started = yield* start(queue, bake(holder));
+              const event = yield* started.next;
+              machine.run("blender").memory = { peak };
+              yield* machine.exit("blender", exitCode);
+              yield* started.next;
+              return event.type === "started" ? event.budgetBytes : undefined;
+            });
+          yield* run("A", 48 * GiB, 0);
+          expect(yield* run("B", 128 * 1024 ** 2, 1)).toBe(Math.round(52.8 * GiB));
+          // And when its end is recovered after a restart.
+          const recovered = (id: string, code: number, peakBytes: number) =>
+            queue
+              .adopt({
+                id,
+                exit: Effect.succeed({ code }),
+                facts: {
+                  holder: "C",
+                  job: "bake.py",
+                  askedAt: 0,
+                  startedAt: 0,
+                  budgetBytes: Math.round(52.8 * GiB),
+                  jobKey: jobKeyOf("C", "/work/bake.py"),
+                },
+                peakBytes,
+              })
+              .pipe(Stream.runDrain);
+          yield* recovered("crashC", 1, 128 * 1024 ** 2);
+          for (const holder of ["B", "C"]) {
+            expect(yield* run(holder, 48 * GiB, 0)).toBe(Math.round(52.8 * GiB));
+          }
+          yield* recovered("oomC", 137, 60 * GiB);
+          expect(yield* run("C", 1 * GiB, 0)).toBe(Math.round(66 * GiB));
+        }),
+      ),
   );
 
   it.effect("reports a run cancelled while its home was down as cancelled, when adopted", () =>
@@ -1296,6 +1257,16 @@ describe("HeavyRunQueue", () => {
           concurrency: "unbounded",
         });
         expect(withRow.filter(Boolean)).toHaveLength(1);
+        // The claim outlives the row, as when the run ends and another home's read sweeps it,
+        // until it is let go.
+        const [rowWinner, rowLoser] = withRow[0] ? [x, y] : [y, x];
+        const path = yield* Path.Path;
+        const state = HeavyRunState.open(path.join(stateDir, "queue.sqlite"));
+        state.delete("rowed1");
+        state.close();
+        expect(yield* rowLoser.claim("rowed1")).toBe(false);
+        yield* rowWinner.release("rowed1");
+        expect(yield* rowLoser.claim("rowed1")).toBe(true);
         // A run with no row, such as one swept after it ended.
         const swept = yield* Effect.all([x.claim("swept1"), y.claim("swept1")], {
           concurrency: "unbounded",
@@ -1308,39 +1279,6 @@ describe("HeavyRunQueue", () => {
         expect(yield* loser.claim("swept1")).toBe(false);
         machine.dead.add(swept[0] ? 1002 : 2002);
         expect(yield* loser.claim("swept1")).toBe(true);
-      }),
-    ),
-  );
-
-  it.effect("keeps a claim taken through a run's row once the row is gone", () =>
-    withState((stateDir) =>
-      Effect.gen(function* () {
-        const machine = new FakeMachine();
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const first = yield* makeQueue(machine, stateDir, 1001);
-            const run = yield* start(first, {
-              ...job("A", "job-a", 8 * GiB),
-              id: "rowed3",
-              detached: { output: `${stateDir}/c.log`, exit: `${stateDir}/c.exit` },
-            });
-            yield* run.next;
-          }),
-        );
-        machine.dead.add(1001);
-        const [x, y] = [
-          yield* makeQueue(machine, stateDir, 1002),
-          yield* makeQueue(machine, stateDir, 2002),
-        ];
-        expect(yield* x.claim("rowed3")).toBe(true);
-        // Its run ended and another home's read swept the row, while x still reports it.
-        const path = yield* Path.Path;
-        const state = HeavyRunState.open(path.join(stateDir, "queue.sqlite"));
-        state.delete("rowed3");
-        state.close();
-        expect(yield* y.claim("rowed3")).toBe(false);
-        yield* x.release("rowed3");
-        expect(yield* y.claim("rowed3")).toBe(true);
       }),
     ),
   );
