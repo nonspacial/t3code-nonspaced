@@ -327,6 +327,8 @@ const iso = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));
 
 interface RunFacts {
   readonly alive: boolean;
+  /** A waiting run whose owner is stopped (Ctrl-Z) can't start, so it doesn't hold others back. */
+  readonly stopped: boolean;
   readonly memory: HeavyRunHost.RunMemory;
   /** Use that may be taken off the run's budget: see `observe`. */
   readonly credited: number;
@@ -427,7 +429,10 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
             : { pid: row.runPid, startTime: row.runStart ?? "" },
         ));
       const credited = Math.min(before[index]?.unreclaimable ?? 0, memory.unreclaimable ?? 0);
-      byId.set(row.id, { alive, memory, credited });
+      const stopped =
+        row.state === "waiting" &&
+        (yield* host.isStopped({ pid: row.ownerPid, startTime: row.ownerStart }));
+      byId.set(row.id, { alive, stopped, memory, credited });
     }
     return { available, byId } satisfies Facts;
   });
@@ -476,7 +481,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const budget = budgetOf(state);
     if (budget !== mine.budget) state.setBudget(id, budget);
     const running = rows.filter((row) => row.state === "running");
-    const aged = rows.find((row) => row.state === "waiting" && now - row.askedAt > agingMs);
+    const aged = rows.find(
+      (row) =>
+        row.state === "waiting" &&
+        now - row.askedAt > agingMs &&
+        facts.byId.get(row.id)?.stopped !== true,
+    );
     const ahead = aged !== undefined && aged.id !== id ? aged : undefined;
     const headroom = running.reduce(
       (total, row) => total + Math.max(0, row.budget - (facts.byId.get(row.id)?.credited ?? 0)),

@@ -40,6 +40,7 @@ class FakeMachine {
   /** Runs when the queue reads MemAvailable, to move memory between its reads. */
   onAvailableRead: () => void = () => {};
   readonly dead = new Set<number>();
+  readonly stopped = new Set<number>();
   readonly runs = new Map<string, FakeRun>();
   private nextPid = 5000;
 
@@ -54,6 +55,7 @@ class FakeMachine {
       }),
       self: { pid, startTime: "boot" },
       isAlive: (process) => Effect.sync(() => !this.dead.has(process.pid)),
+      isStopped: (process) => Effect.sync(() => this.stopped.has(process.pid)),
       readMemory: (controlGroup) =>
         Effect.sync(() => this.runs.get(controlGroup.split(":")[1]!)?.memory ?? {}),
       findScope: (unit) =>
@@ -414,6 +416,30 @@ describe("HeavyRunQueue", () => {
         expect(yield* b.next).toMatchObject({ type: "started" });
         yield* TestClock.adjust("2 seconds");
         expect(yield* c.next).toMatchObject({ type: "started" });
+      }),
+    ),
+  );
+
+  it.effect("lets newer runs past an aged run whose owner is stopped, until it goes on", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const home = yield* makeQueue(machine, stateDir, 1001);
+        const other = yield* makeQueue(machine, stateDir, 2002);
+
+        const a = yield* start(home, job("A", "job-a", 50 * GiB));
+        yield* a.next;
+        const b = yield* start(other, job("B", "job-b", 40 * GiB));
+        expect(yield* b.next).toMatchObject({ type: "waiting", reason: "memory" });
+        yield* TestClock.adjust("21 minutes");
+        // B's shell was suspended with Ctrl-Z: it can't start, so it holds nobody back.
+        machine.stopped.add(2002);
+        const c = yield* start(home, job("C", "job-c", 5 * GiB));
+        expect(yield* c.next).toMatchObject({ type: "started" });
+
+        machine.stopped.delete(2002);
+        const d = yield* start(home, job("D", "job-d", 5 * GiB));
+        expect(yield* d.next).toMatchObject({ type: "waiting", reason: "aging" });
       }),
     ),
   );

@@ -77,6 +77,8 @@ export class HeavyRunHost extends Context.Service<
     readonly availableMemory: Effect.Effect<number>;
     readonly self: ProcessRef;
     readonly isAlive: (process: ProcessRef) => Effect.Effect<boolean>;
+    /** Stopped by a signal or a tracer, such as a shell's Ctrl-Z: alive, but not going on. */
+    readonly isStopped: (process: ProcessRef) => Effect.Effect<boolean>;
     readonly readMemory: (controlGroup: string) => Effect.Effect<RunMemory>;
     /** Stops a run's scope from any process, such as one whose owner died. False when it failed. */
     readonly stopScope: (unit: string) => Effect.Effect<boolean>;
@@ -108,12 +110,15 @@ export const HEAVY_RUN_SLICE = "app-t3code-heavy.slice";
 const SCOPE_OPTIONS = ["--collect", "--property=TimeoutStopSec=10s"];
 const OUTPUT_GRACE = "2 seconds";
 
+/** /proc/<pid>/stat from field 3, the state, on: the command name before it may hold spaces. */
+const statFields = (stat: string) => stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+
 /**
  * Field 22 of /proc/<pid>/stat, counted after the command name, which may hold spaces.
  * Undefined for a zombie: it has exited, though nobody has reaped it yet.
  */
 const parseStartTime = (stat: string) => {
-  const fields = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+  const fields = statFields(stat);
   return fields[0] === "Z" || fields[0] === "X" ? undefined : fields[19];
 };
 
@@ -248,6 +253,17 @@ const make = Effect.gen(function* () {
             return error instanceof Error && "code" in error && error.code === "EPERM";
           }
         });
+
+  const isStopped = (process: ProcessRef) =>
+    linux
+      ? fileSystem.readFileString(`/proc/${process.pid}/stat`).pipe(
+          Effect.map((stat) => {
+            const fields = statFields(stat);
+            return fields[19] === process.startTime && (fields[0] === "T" || fields[0] === "t");
+          }),
+          Effect.orElseSucceed(() => false),
+        )
+      : Effect.succeed(false);
 
   const readCounter = (controlGroup: string, file: string) =>
     fileSystem.readFileString(path.join("/sys/fs/cgroup", controlGroup, file)).pipe(
@@ -411,6 +427,7 @@ const make = Effect.gen(function* () {
       startTime: (yield* readStartTime(globalThis.process.pid)) ?? "",
     },
     isAlive,
+    isStopped,
     readMemory: Effect.fn("HeavyRunHost.readMemory")(function* (controlGroup: string) {
       const readFile = (file: string) =>
         fileSystem
