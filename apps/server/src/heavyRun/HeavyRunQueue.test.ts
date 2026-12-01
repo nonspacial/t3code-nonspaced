@@ -626,6 +626,101 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect("a recheck that hangs, or a cancel that comes during it, never starts the run", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+
+        const hung = yield* start(queue, { ...job("A", "job-hung"), mayStart: Effect.never });
+        yield* TestClock.adjust("31 seconds");
+        expect(yield* hung.next).toMatchObject({
+          type: "cancelled",
+          refused: "T3 could not recheck whether this run may start.",
+        });
+
+        const checking = yield* Deferred.make<void>();
+        const answer = yield* Deferred.make<string | undefined>();
+        const late = yield* start(queue, {
+          ...job("B", "job-late"),
+          id: "late1",
+          mayStart: Deferred.succeed(checking, undefined).pipe(
+            Effect.andThen(Deferred.await(answer)),
+          ),
+        });
+        yield* Deferred.await(checking);
+        expect(yield* queue.cancel("late1")).toBe(true);
+        yield* Deferred.succeed(answer, undefined);
+        expect(yield* late.next).toMatchObject({ type: "cancelled", id: "late1" });
+        expect(machine.runs.has("job-hung") || machine.runs.has("job-late")).toBe(false);
+      }),
+    ),
+  );
+
+  it.effect("leaves a detached run going when its request ends, for the next owner to adopt", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const files = { output: `${stateDir}/x.log`, exit: `${stateDir}/x.exit` };
+        // The first server starts a detached run, then stops.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* makeQueue(machine, stateDir, 1001);
+            const run = yield* start(first, { ...job("A", "job-a", 8 * GiB), detached: files });
+            expect(yield* run.next).toMatchObject({ type: "started" });
+            machine.run("job-a").memory = { populated: true, current: 3 * GiB, peak: 5 * GiB };
+          }),
+        );
+        machine.dead.add(1001);
+        expect(machine.run("job-a").stopped).toBe(false);
+
+        // The next server of that home adopts it and finishes it once its scope is empty.
+        const second = yield* makeQueue(machine, stateDir, 1002);
+        const [running] = (yield* second.status).running;
+        expect(running).toMatchObject({ holder: "A", state: "running" });
+        const events = yield* Queue.unbounded<HeavyRunQueue.HeavyRunProgress>();
+        yield* second.adopt({ id: running!.id, exitCode: Effect.succeed(7) }).pipe(
+          Stream.runForEach((event) => Queue.offer(events, event)),
+          Effect.forkScoped,
+        );
+        yield* TestClock.adjust("2 seconds");
+        machine.run("job-a").memory = { populated: false, peak: 6 * GiB };
+        machine.dead.add(machine.run("job-a").pid);
+        yield* TestClock.adjust("2 seconds");
+        expect(yield* Queue.take(events)).toMatchObject({
+          type: "finished",
+          id: running!.id,
+          exitCode: 7,
+          peakBytes: 6 * GiB,
+          cancelled: false,
+        });
+        expect((yield* second.status).running).toEqual([]);
+        // A run the queue no longer knows yields nothing to adopt.
+        const none = yield* second
+          .adopt({ id: running!.id, exitCode: Effect.succeed(0) })
+          .pipe(Stream.runCollect);
+        expect(none).toHaveLength(0);
+      }),
+    ),
+  );
+
+  it.effect("cancels a run on a machine without scopes, which only its owner can see", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        machine.scopes = false;
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+
+        const direct = yield* start(queue, { ...job("A", "job-a"), id: "direct1" });
+        yield* direct.next;
+        expect(yield* queue.cancel("direct1")).toBe(true);
+        expect(yield* direct.next).toMatchObject({ type: "finished", cancelled: true });
+        expect(machine.run("job-a").stopped).toBe(true);
+        expect(yield* queue.cancel("direct1")).toBe(false);
+      }),
+    ),
+  );
+
   it.effect("records a run on a machine without scopes, where it runs directly", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
@@ -767,6 +862,37 @@ describe("describeHolders", () => {
     expect(text).toContain("30 min left");
     expect(text).toContain("checks (check.py)");
     expect(text).toContain("64.0 GB");
+  });
+});
+
+describe("describeWaiting", () => {
+  it("names a few holders briefly for an agent and counts the rest", () => {
+    const now = Date.parse("2026-11-30T12:00:00Z");
+    const holders = Array.from({ length: 5 }, (_, index) => ({
+      id: String(index),
+      holder: index === 0 ? "w".repeat(500) : `thread-${index}`,
+      job: "check.py",
+      state: "running" as const,
+      budgetBytes: 10 * GiB,
+      since: "2026-11-30T11:50:00.000Z",
+    }));
+    const event = {
+      type: "waiting" as const,
+      id: "x",
+      reason: "memory" as const,
+      budgetBytes: 66 * GiB,
+      spareBytes: 4 * GiB,
+      floorBytes: 20 * GiB,
+      holders,
+      ahead: undefined,
+    };
+    const brief = HeavyRunQueue.describeWaiting(event, now, { brief: true });
+    expect(brief).toContain(`${"w".repeat(59)}…`);
+    expect(brief).not.toContain("w".repeat(61));
+    expect(brief).toContain("thread-2");
+    expect(brief).not.toContain("thread-3");
+    expect(brief).toContain("and 2 more");
+    expect(HeavyRunQueue.describeWaiting(event, now)).toContain("thread-4");
   });
 });
 

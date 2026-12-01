@@ -133,6 +133,13 @@ export class HeavyRunState {
     this.db.prepare("UPDATE runs SET runPid = ?, runStart = ? WHERE id = ?").run(pid, start, id);
   }
 
+  /** Hands a running run to a new owner, such as the same home's server after a restart. */
+  setOwner(id: string, pid: number, start: string): void {
+    this.db
+      .prepare("UPDATE runs SET ownerPid = ?, ownerStart = ? WHERE id = ?")
+      .run(pid, start, id);
+  }
+
   setControlGroup(id: string, controlGroup: string): void {
     this.db.prepare("UPDATE runs SET controlGroup = ? WHERE id = ?").run(controlGroup, id);
   }

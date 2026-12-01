@@ -9,11 +9,13 @@ import {
   EnvironmentId,
   type HeavyRun,
   type HeavyRunQueueStatus,
+  ProjectId,
   ProviderInstanceId,
   type ProviderInteractionMode,
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -24,6 +26,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
+import { ServerConfig } from "../config.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import type * as ThreadManagementTypes from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -62,7 +65,7 @@ const mcpClient = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 
-/** The thread's worktree, a real folder with a `sub` folder in it. */
+/** The thread's worktree, with a `sub` folder, the queue's folder and the home's state folder. */
 const workspace = Effect.acquireRelease(
   Effect.sync(() => {
     const root = NodeFS.realpathSync(
@@ -73,6 +76,17 @@ const workspace = Effect.acquireRelease(
   }),
   (root) => Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true })),
 );
+const queueDir = (root: string) => NodePath.join(root, ".queue");
+const homeDir = (root: string) => NodePath.join(root, ".home");
+/** The state folder of the T3 home the test server runs as. */
+const homeStateDir = (root: string) =>
+  ServerConfig.pipe(
+    Effect.map((config) => config.stateDir),
+    Effect.provide(
+      ServerConfig.layerTest(root, homeDir(root)).pipe(Layer.provideMerge(NodeServices.layer)),
+    ),
+  );
+const outputDir = (root: string) => NodePath.join(queueDir(root), "output");
 
 /** Several events at once arrive in one chunk, as a fast queue can deliver them. */
 type Emit = (...events: ReadonlyArray<HeavyRunQueue.HeavyRunProgress>) => Effect.Effect<unknown>;
@@ -85,37 +99,49 @@ interface ThreadNow {
   archived?: boolean;
 }
 
+type Sent = ThreadManagementTypes.ThreadManagementSendInput;
+
 const layerFor = (input: {
   readonly root: string;
-  readonly script: Script;
-  readonly requests: Array<HeavyRunQueue.HeavyRunRequest>;
-  readonly sent: Deferred.Deferred<ThreadManagementTypes.ThreadManagementSendInput>;
+  readonly script?: Script;
+  readonly requests?: Array<HeavyRunQueue.HeavyRunRequest>;
+  /** Every send to a thread, the failed ones included. */
+  readonly sends: Array<Sent>;
   readonly thread?: ThreadNow;
   readonly status?: HeavyRunQueueStatus;
-  readonly cancels?: Array<string>;
+  readonly onCancel?: (id: string) => Effect.Effect<void>;
+  readonly adopt?: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"];
+  /** Sends that fail before one lands. */
+  readonly failingSends?: number;
 }) =>
   McpHttpServer.layerHeavyRunToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(
       Layer.mock(HeavyRunQueue.HeavyRunQueue)({
+        stateDir: queueDir(input.root),
         request: (request) =>
           Stream.callback<HeavyRunQueue.HeavyRunProgress>((queue) =>
-            Effect.sync(() => input.requests.push(request)).pipe(
-              Effect.andThen(input.script(request, (...events) => Queue.offerAll(queue, events))),
+            Effect.sync(() => input.requests?.push(request)).pipe(
+              Effect.andThen(
+                (input.script ?? (() => Effect.never))(request, (...events) =>
+                  Queue.offerAll(queue, events),
+                ),
+              ),
               Effect.andThen(Queue.end(queue)),
             ),
           ),
         status: Effect.sync(
           () =>
             input.status ?? {
-              queueing: true,
+              queueing: false,
               availableBytes: 0,
               floorBytes: 0,
               running: [],
               waiting: [],
             },
         ),
-        cancel: (id) => Effect.sync(() => input.cancels?.push(id) !== undefined),
+        cancel: (id) => (input.onCancel?.(id) ?? Effect.void).pipe(Effect.as(true)),
+        adopt: input.adopt ?? (() => Stream.empty),
       }),
     ),
     Layer.provideMerge(
@@ -136,12 +162,22 @@ const layerFor = (input: {
               };
             }),
           sendToThread: (send) =>
-            Deferred.succeed(input.sent, send).pipe(
-              Effect.andThen(Effect.die("the test reads only what was sent")),
-            ),
+            Effect.suspend(() => {
+              input.sends.push(send);
+              return input.sends.length <= (input.failingSends ?? 0)
+                ? Effect.fail(
+                    new ThreadManagement.ThreadManagementThreadNotFoundError({
+                      projectId: ProjectId.make("project:mcp-test"),
+                      threadId: send.threadId,
+                    }),
+                  )
+                : Effect.die("the test reads only what was sent");
+            }),
         }),
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(ServerSettings.ServerSettingsService)({ managedPolicy: undefined }),
+        ServerConfig.layerTest(input.root, homeDir(input.root)),
+        SecureRandom.layerWebCrypto,
       ),
     ),
     Layer.provideMerge(NodeServices.layer),
@@ -208,28 +244,42 @@ const settle = Effect.gen(function* () {
   for (let turn = 0; turn < 20; turn++) yield* Effect.yieldNow;
 });
 
+/** What follows real file work, which the test clock doesn't move, reached by `expect.poll`. */
+const eventually = (check: () => boolean) =>
+  Effect.promise(() => expect.poll(check, { timeout: 10_000 }).toBe(true)).pipe(
+    Effect.andThen(settle),
+  );
+
+/**
+ * Until the call has reached the queue: a call does real file work first, and moving the test
+ * clock before it sets its deadline would skip that deadline.
+ */
+const untilRequested = (requests: ReadonlyArray<unknown>, count = 1) =>
+  eventually(() => requests.length >= count);
+
 describe("heavy_run", () => {
   it.effect("runs a command that fits at once and returns its exit code and output tail", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
       const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
-      const sent = yield* Deferred.make<ThreadManagementTypes.ThreadManagementSendInput>();
+      const sends: Array<Sent> = [];
       const script: Script = (request, emit) =>
         Effect.gen(function* () {
-          yield* emit(started("run1"));
+          yield* emit(started(request.id!));
           const lines = Array.from({ length: 60 }, (_, index) => `line ${index + 1}`);
           yield* request.onOutput!(text(`\u001b[32m${lines.join("\n")}\u001b[0m\n`));
           yield* request.onOutput!(text("progress 10%\rprogress 100%\n"));
-          yield* emit(finished("run1", 3));
+          yield* emit(finished(request.id!, 3));
         });
       const result = yield* call({
         command: "blender -b 'models/hero rig.blend' --python scripts/rig.py",
         cwd: "sub",
-      }).pipe(Effect.provide(layerFor({ root, script, requests, sent })));
+      }).pipe(Effect.provide(layerFor({ root, script, requests, sends })));
 
       expect(result.isError).toBe(false);
+      const id = requests[0]!.id!;
       expect(structured(result)).toMatchObject({
-        id: "run1",
+        id,
         status: "finished",
         exitCode: 3,
         waited: "0.0 s",
@@ -247,10 +297,32 @@ describe("heavy_run", () => {
           command: "blender",
           args: ["-b", "models/hero rig.blend", "--python", "scripts/rig.py"],
           cwd: NodePath.join(root, "sub"),
+          detached: {
+            output: NodePath.join(outputDir(root), `${id}.log`),
+            exit: NodePath.join(outputDir(root), `${id}.exit`),
+          },
         },
       ]);
       expect(requests[0]?.label).toBeUndefined();
-      expect(Deferred.isDoneUnsafe(sent)).toBe(false);
+      yield* eventually(() => NodeFS.readdirSync(outputDir(root)).length === 0);
+      expect(sends).toEqual([]);
+      // Reported, so nothing is left for a later server to adopt.
+      expect(NodeFS.readdirSync(outputDir(root))).toEqual([]);
+    }),
+  );
+
+  it.effect.each([
+    { name: "a newline", command: "echo one\necho two" },
+    { name: "a pipe", command: "make check | tee log" },
+  ])("runs a command line with $name through a shell", ({ command }) =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const script: Script = (request, emit) => emit(finished(request.id!)).pipe(Effect.asVoid);
+      yield* call({ command }).pipe(
+        Effect.provide(layerFor({ root, script, requests, sends: [] })),
+      );
+      expect(requests).toMatchObject([{ command: "sh", args: ["-c", command] }]);
     }),
   );
 
@@ -261,16 +333,15 @@ describe("heavy_run", () => {
         yield* TestClock.setTime(now);
         const root = yield* workspace;
         const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
-        const sent = yield* Deferred.make<ThreadManagementTypes.ThreadManagementSendInput>();
+        const sends: Array<Sent> = [];
         const freed = yield* Deferred.make<void>();
         const script: Script = (request, emit) =>
           Effect.gen(function* () {
-            yield* emit(waiting("run2"));
+            yield* emit(waiting(request.id!));
             yield* Deferred.await(freed);
-            yield* emit({ ...started("run2"), waitedMs: 40 * 60_000 });
-            yield* request.onOutput!(text("15 checks passed\n"));
+            yield* emit({ ...started(request.id!), waitedMs: 40 * 60_000 });
             yield* emit({
-              ...finished("run2"),
+              ...finished(request.id!),
               waitedMs: 40 * 60_000,
               ranMs: 12 * 60_000,
               budgetBytes: 66 * GiB,
@@ -282,11 +353,13 @@ describe("heavy_run", () => {
             command: "scripts/check_rigs.sh hero && echo done",
             mem: "66G",
           }).pipe(Effect.forkChild);
+          yield* untilRequested(requests);
           yield* TestClock.adjust("31 seconds");
           const handed = yield* Fiber.join(pending);
+          const id = requests[0]!.id!;
 
           expect(handed.isError).toBe(false);
-          expect(structured(handed)).toMatchObject({ id: "run2", status: "waiting" });
+          expect(structured(handed)).toMatchObject({ id, status: "waiting" });
           expect(structured(handed).waiting).toBe(
             "Waiting: needs 66.0 GB, and 4.0 GB is spare above the 20.0 GB floor. Holding the memory: thread-other (rig_chain.py) uses 58.0 of its 63.0 GB, running 12 min.",
           );
@@ -299,177 +372,238 @@ describe("heavy_run", () => {
               label: "scripts/check_rigs.sh hero && echo done",
             },
           ]);
-          expect(Deferred.isDoneUnsafe(sent)).toBe(false);
+          expect(sends).toEqual([]);
 
+          // A detached run's output is in its file.
+          NodeFS.writeFileSync(NodePath.join(outputDir(root), `${id}.log`), "15 checks passed\n");
           yield* Deferred.succeed(freed, undefined);
-          const report = yield* Deferred.await(sent);
-          expect(report).toMatchObject({
+          yield* eventually(() => sends.length > 0);
+          expect(sends).toHaveLength(1);
+          expect(sends[0]).toMatchObject({
             threadId,
             mode: "auto",
             createdBy: "system",
             creationSource: "server",
-            commandId: "heavy-run:run2",
-            messageId: "heavy-run-message:run2",
+            commandId: `heavy-run:${id}`,
+            messageId: `heavy-run-message:${id}`,
           });
-          expect(report.text).toBe(
-            "heavy_run run2 (scripts/check_rigs.sh hero && echo done) finished with exit code 0: waited 40.0 min, ran 12.0 min, peak 61.0 GB of a 66.0 GB budget.\n\nEnd of its output:\n```\n15 checks passed\n```",
+          expect(sends[0]!.text).toBe(
+            `heavy_run ${id} (scripts/check_rigs.sh hero && echo done) finished with exit code 0: waited 40.0 min, ran 12.0 min, peak 61.0 GB of a 66.0 GB budget.\n\nEnd of its output:\n\`\`\`\n15 checks passed\n\`\`\``,
           );
-        }).pipe(Effect.provide(layerFor({ root, script, requests, sent })));
+        }).pipe(Effect.provide(layerFor({ root, script, requests, sends })));
       }),
   );
 
-  // The call hands off once its budget passes and the run has a first event. Ending the run
-  // a few scheduler turns later lands its end on each side of that handoff.
+  it.effect("hands back the run's id at the deadline even before the queue has answered", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      yield* Effect.gen(function* () {
+        const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
+        yield* untilRequested(requests);
+        yield* TestClock.adjust("31 seconds");
+        const handed = structured(yield* Fiber.join(pending));
+        expect(handed).toMatchObject({ id: requests[0]!.id, status: "waiting" });
+      }).pipe(Effect.provide(layerFor({ root, requests, sends: [] })));
+    }),
+  );
+
+  // The call hands off once its budget passes. Ending the run a few scheduler turns after its
+  // first event lands its end on each side of that handoff.
   it.effect.each([-1, 0, 1, 4, 12].map((turns) => ({ turns })))(
     "reports a run that ends as the call hands it off exactly once ($turns turns apart)",
     ({ turns }) =>
       Effect.gen(function* () {
         const root = yield* workspace;
-        const sent = yield* Deferred.make<ThreadManagementTypes.ThreadManagementSendInput>();
-        const script: Script = (_request, emit) =>
+        const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+        const sends: Array<Sent> = [];
+        const script: Script = (request, emit) =>
           Effect.gen(function* () {
             yield* Effect.sleep("31 seconds");
-            // -1: the end comes with the first event, before the call can hand off.
-            if (turns < 0) return yield* emit(started("run3"), finished("run3"));
-            yield* emit(started("run3"));
+            // -1: the end comes with the first event.
+            if (turns < 0) return yield* emit(started(request.id!), finished(request.id!));
+            yield* emit(started(request.id!));
             for (let turn = 0; turn < turns; turn++) yield* Effect.yieldNow;
-            yield* emit(finished("run3"));
+            yield* emit(finished(request.id!));
           });
         yield* Effect.gen(function* () {
           const pending = yield* call({ command: "make render" }).pipe(Effect.forkChild);
+          yield* untilRequested(requests);
           yield* TestClock.adjust("31 seconds");
           const answered = structured(yield* Fiber.join(pending));
-          yield* settle;
-          expect(["finished", "running"]).toContain(answered.status);
-          expect(Deferred.isDoneUnsafe(sent)).toBe(answered.status === "running");
-        }).pipe(Effect.provide(layerFor({ root, script, requests: [], sent })));
+          yield* eventually(() => answered.status === "finished" || sends.length > 0);
+          expect(["finished", "running", "waiting"]).toContain(answered.status);
+          expect(sends).toHaveLength(answered.status === "finished" ? 0 : 1);
+        }).pipe(Effect.provide(layerFor({ root, script, requests, sends })));
       }),
   );
 
-  it.effect("cancels the thread's own run by its id, and no other thread's", () =>
-    Effect.gen(function* () {
-      const root = yield* workspace;
-      const sent = yield* Deferred.make<ThreadManagementTypes.ThreadManagementSendInput>();
-      const stop = yield* Deferred.make<void>();
-      const cancels: Array<string> = [];
-      const script: Script = (_request, emit) =>
-        Effect.gen(function* () {
-          yield* emit(waiting("run4"));
-          yield* Deferred.await(stop);
-          yield* emit({ type: "cancelled", id: "run4", waitedMs: 60_000 });
-        });
-      const status: HeavyRunQueueStatus = {
-        queueing: true,
-        availableBytes: 0,
-        floorBytes: 0,
-        running: [holder],
-        waiting: [
-          {
-            id: "run4",
-            holder: threadId,
-            job: "make",
-            state: "waiting",
-            budgetBytes: GiB,
-            since: holder.since,
-          },
-        ],
-      };
-      yield* Effect.gen(function* () {
-        const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
-        yield* TestClock.adjust("31 seconds");
-        expect(structured(yield* Fiber.join(pending)).status).toBe("waiting");
+  it.effect(
+    "only asks a run to stop when cancelled, even where the queue can't list it, and refuses another thread's",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* workspace;
+        const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+        const sends: Array<Sent> = [];
+        const stop = yield* Deferred.make<void>();
+        const cancels: Array<string> = [];
+        const script: Script = (request, emit) =>
+          Effect.gen(function* () {
+            yield* emit(waiting(request.id!));
+            yield* Deferred.await(stop);
+            yield* emit({ type: "cancelled", id: request.id!, waitedMs: 60_000 });
+          });
+        const status: HeavyRunQueueStatus = {
+          queueing: true,
+          availableBytes: 0,
+          floorBytes: 0,
+          running: [holder],
+          waiting: [],
+        };
+        const onCancel = (id: string) =>
+          Effect.sync(() => cancels.push(id)).pipe(
+            Effect.andThen(Deferred.succeed(stop, undefined)),
+          );
+        yield* Effect.gen(function* () {
+          const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
+          yield* untilRequested(requests);
+          yield* TestClock.adjust("31 seconds");
+          expect(structured(yield* Fiber.join(pending)).status).toBe("waiting");
+          const id = requests[0]!.id!;
 
-        const refused = yield* call({ cancel: "other1" });
-        expect(refused.isError).toBe(true);
-        expect(JSON.stringify(refused.content)).toContain("no waiting or running heavy run");
+          const refused = yield* call({ cancel: "other1" });
+          expect(refused.isError).toBe(true);
+          expect(JSON.stringify(refused.content)).toContain("no waiting or running heavy run");
 
-        const cancelling = yield* call({ cancel: "run4" }).pipe(Effect.forkChild);
-        yield* settle;
-        expect(cancels).toEqual(["run4"]);
-        yield* Deferred.succeed(stop, undefined);
-        const cancelled = yield* Fiber.join(cancelling);
-        expect(structured(cancelled)).toMatchObject({ id: "run4", status: "cancelled" });
-        yield* settle;
-        // The cancelling call answered, so the thread isn't told again.
-        expect(Deferred.isDoneUnsafe(sent)).toBe(false);
-      }).pipe(Effect.provide(layerFor({ root, script, requests: [], sent, status, cancels })));
-    }),
+          // The queue's status doesn't list this run (no scopes here), but this server follows it.
+          const cancelled = yield* call({ cancel: id });
+          expect(structured(cancelled)).toMatchObject({
+            id,
+            status: "waiting",
+            next: "Cancel requested. T3 sends this run's result to this thread once it has stopped.",
+          });
+          expect(cancels).toEqual([id]);
+          yield* eventually(() => sends.length > 0);
+          // How it ended goes to the thread, once.
+          expect(sends.map((send) => send.text)).toEqual([
+            `heavy_run ${id} (make check) was cancelled before it started, after waiting 1.0 min`,
+          ]);
+        }).pipe(Effect.provide(layerFor({ root, script, requests, sends, status, onCancel })));
+      }),
   );
 
   it.effect("cancels a waiting run when its call is interrupted", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
-      const sent = yield* Deferred.make<ThreadManagementTypes.ThreadManagementSendInput>();
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
       const dropped = yield* Deferred.make<void>();
-      const script: Script = (_request, emit) =>
-        emit(waiting("run5")).pipe(
+      const script: Script = (request, emit) =>
+        emit(waiting(request.id!)).pipe(
           Effect.andThen(Effect.never),
           Effect.onInterrupt(() => Deferred.succeed(dropped, undefined)),
         );
       yield* Effect.gen(function* () {
         const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
+        yield* untilRequested(requests);
         yield* TestClock.adjust("5 seconds");
         yield* Fiber.interrupt(pending);
         expect(Deferred.isDoneUnsafe(dropped)).toBe(true);
-        expect(Deferred.isDoneUnsafe(sent)).toBe(false);
-      }).pipe(Effect.provide(layerFor({ root, script, requests: [], sent })));
+        expect(sends).toEqual([]);
+        expect(NodeFS.readdirSync(outputDir(root))).toEqual([]);
+      }).pipe(Effect.provide(layerFor({ root, script, requests, sends })));
     }),
   );
 
   it.effect("checks access again before a waiting run starts, and tells the thread", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
-      const sent = yield* Deferred.make<ThreadManagementTypes.ThreadManagementSendInput>();
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
       const freed = yield* Deferred.make<void>();
       const thread: ThreadNow = {};
       const ran: Array<string> = [];
       const script: Script = (request, emit) =>
         Effect.gen(function* () {
-          yield* emit(waiting("run6"));
+          yield* emit(waiting(request.id!));
           yield* Deferred.await(freed);
           const refused = yield* request.mayStart!;
           if (refused !== undefined) {
-            return yield* emit({ type: "cancelled", id: "run6", waitedMs: 120_000, refused });
+            return yield* emit({ type: "cancelled", id: request.id!, waitedMs: 120_000, refused });
           }
-          ran.push("run6");
+          ran.push(request.id!);
         });
       yield* Effect.gen(function* () {
         const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
+        yield* untilRequested(requests);
         yield* TestClock.adjust("31 seconds");
         yield* Fiber.join(pending);
         thread.interactionMode = "plan";
         yield* Deferred.succeed(freed, undefined);
-        const report = yield* Deferred.await(sent);
-        expect(report.text).toBe(
-          "heavy_run run6 (make check) was cancelled before it started, after waiting 2.0 min: heavy_run runs a command, and Plan mode is read-only. Ask the user to leave Plan mode first.",
-        );
+        yield* eventually(() => sends.length > 0);
+        expect(sends.map((send) => send.text)).toEqual([
+          `heavy_run ${requests[0]!.id} (make check) was cancelled before it started, after waiting 2.0 min: heavy_run runs a command, and Plan mode is read-only. Ask the user to leave Plan mode first.`,
+        ]);
         expect(ran).toEqual([]);
-      }).pipe(Effect.provide(layerFor({ root, script, requests: [], sent, thread })));
+      }).pipe(Effect.provide(layerFor({ root, script, requests, sends, thread })));
     }),
   );
 
-  it.effect("stops a running run once its thread is archived", () =>
+  it.effect("cancels a running run once its thread is archived", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
-      const sent = yield* Deferred.make<ThreadManagementTypes.ThreadManagementSendInput>();
-      const stopped = yield* Deferred.make<void>();
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
+      const stop = yield* Deferred.make<void>();
       const thread: ThreadNow = {};
-      const script: Script = (_request, emit) =>
-        emit(started("run7")).pipe(
-          Effect.andThen(Effect.never),
-          Effect.onInterrupt(() => Deferred.succeed(stopped, undefined)),
-        );
+      const script: Script = (request, emit) =>
+        Effect.gen(function* () {
+          yield* emit(started(request.id!));
+          yield* Deferred.await(stop);
+          yield* emit({ ...finished(request.id!, 143), cancelled: true });
+        });
+      const onCancel = () => Deferred.succeed(stop, undefined).pipe(Effect.asVoid);
       yield* Effect.gen(function* () {
         const pending = yield* call({ command: "make render" }).pipe(Effect.forkChild);
+        yield* untilRequested(requests);
         yield* TestClock.adjust("31 seconds");
         expect(structured(yield* Fiber.join(pending)).status).toBe("running");
-        expect(Deferred.isDoneUnsafe(stopped)).toBe(false);
+        expect(Deferred.isDoneUnsafe(stop)).toBe(false);
         thread.archived = true;
         yield* TestClock.adjust("30 seconds");
-        yield* Deferred.await(stopped);
-        yield* settle;
-        expect(Deferred.isDoneUnsafe(sent)).toBe(false);
-      }).pipe(Effect.provide(layerFor({ root, script, requests: [], sent, thread })));
+        yield* eventually(() => Deferred.isDoneUnsafe(stop));
+        expect(Deferred.isDoneUnsafe(stop)).toBe(true);
+        // An archived thread takes no messages.
+        expect(sends).toEqual([]);
+      }).pipe(Effect.provide(layerFor({ root, script, requests, sends, thread, onCancel })));
+    }),
+  );
+
+  it.effect("tries a failed report again with the same ids", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
+      const freed = yield* Deferred.make<void>();
+      const script: Script = (request, emit) =>
+        Effect.gen(function* () {
+          yield* emit(started(request.id!));
+          yield* Deferred.await(freed);
+          yield* emit(finished(request.id!));
+        });
+      yield* Effect.gen(function* () {
+        const pending = yield* call({ command: "make render" }).pipe(Effect.forkChild);
+        yield* untilRequested(requests);
+        yield* TestClock.adjust("31 seconds");
+        yield* Fiber.join(pending);
+        yield* Deferred.succeed(freed, undefined);
+        yield* eventually(() => sends.length > 0);
+        expect(sends).toHaveLength(1);
+        yield* TestClock.adjust("2 seconds");
+        yield* eventually(() => sends.length > 1);
+        expect(sends).toHaveLength(2);
+        expect(sends[1]).toEqual(sends[0]);
+      }).pipe(Effect.provide(layerFor({ root, script, requests, sends, failingSends: 1 })));
     }),
   );
 
@@ -497,15 +631,66 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
-      const sent = yield* Deferred.make<ThreadManagementTypes.ThreadManagementSendInput>();
       const refused = yield* call({ command: "make check", ...args }).pipe(
-        Effect.provide(
-          layerFor({ root, script: () => Effect.void, requests, sent, thread: { ...thread } }),
-        ),
+        Effect.provide(layerFor({ root, requests, sends: [], thread: { ...thread } })),
       );
       expect(refused.isError).toBe(true);
       if (refusal !== undefined) expect(JSON.stringify(refused.content)).toContain(refusal);
       expect(requests).toEqual([]);
+    }),
+  );
+});
+
+describe("heavy runs after a restart", () => {
+  it.effect("reports this home's runs from before a restart, and leaves other homes' alone", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      const journal = (id: string, home: string) =>
+        NodeFS.writeFileSync(
+          NodePath.join(dir, `${id}.json`),
+          JSON.stringify({ id, home, threadId, shownAs: `job ${id}` }),
+        );
+      // Still running: the queue adopts it.
+      journal("adopted", home);
+      NodeFS.writeFileSync(NodePath.join(dir, "adopted.log"), "rig done\n");
+      // Ended while no server was up: only its files are left.
+      journal("ended", home);
+      NodeFS.writeFileSync(NodePath.join(dir, "ended.exit"), "4\n");
+      NodeFS.writeFileSync(NodePath.join(dir, "ended.log"), "it failed\n");
+      // Left neither a row nor an exit code.
+      journal("lost", home);
+      // Another T3 home's run.
+      journal("theirs", "/elsewhere/home");
+
+      const sends: Array<Sent> = [];
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) =>
+        id === "adopted"
+          ? Stream.make({ ...finished(id, 0), waitedMs: 0, ranMs: 9 * 60_000 })
+          : Stream.empty;
+      yield* eventually(() => sends.length === 3 && NodeFS.readdirSync(dir).length === 1).pipe(
+        Effect.provide(layerFor({ root, sends, adopt })),
+      );
+
+      expect(new Map(sends.map((send) => [String(send.commandId), send.text]))).toEqual(
+        new Map([
+          [
+            "heavy-run:adopted",
+            "heavy_run adopted (job adopted) finished with exit code 0: waited 0.0 s, ran 9.0 min, peak 2.0 GB of a 4.0 GB budget.\n\nEnd of its output:\n```\nrig done\n```",
+          ],
+          [
+            "heavy-run:ended",
+            "heavy_run ended (job ended) finished with exit code 4.\n\nEnd of its output:\n```\nit failed\n```",
+          ],
+          [
+            "heavy-run:lost",
+            "heavy_run lost (job lost) ended without a result: T3 restarted, and the run left no exit code: it was stopped, or never started. Run it again if it is still needed.",
+          ],
+        ]),
+      );
+      expect(NodeFS.readdirSync(dir)).toEqual(["theirs.json"]);
     }),
   );
 });

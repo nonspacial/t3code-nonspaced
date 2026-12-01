@@ -45,6 +45,17 @@ export interface LaunchedRun {
   readonly stop: Effect.Effect<void>;
 }
 
+/** Files a detached run writes, so whoever follows it later can read how it went. */
+export interface RunFiles {
+  readonly output: string;
+  /** Holds the exit code once the command has ended, as a shell reports it. */
+  readonly exit: string;
+}
+
+// Sends the command's output to a file and leaves its exit code in another, written whole.
+const DETACHED_WRAPPER =
+  '"$@" >"$T3_HEAVY_RUN_OUTPUT" 2>&1 </dev/null; code=$?; printf "%s\\n" "$code" >"$T3_HEAVY_RUN_EXIT.part" && mv -f "$T3_HEAVY_RUN_EXIT.part" "$T3_HEAVY_RUN_EXIT"; exit "$code"';
+
 export class HeavyRunLaunchError extends Schema.TaggedError<HeavyRunLaunchError>()(
   "HeavyRunLaunchError",
   { command: Schema.String, cause: Schema.Defect() },
@@ -80,6 +91,11 @@ export class HeavyRunHost extends Context.Service<
       readonly cwd?: string | undefined;
       readonly env?: Record<string, string> | undefined;
       readonly onOutput?: ((chunk: Uint8Array) => Effect.Effect<void>) | undefined;
+      /**
+       * Detaches the run from this process instead: its output and exit code go to these files,
+       * and closing the scope leaves it running. Only with scopes, which hold it apart.
+       */
+      readonly files?: RunFiles | undefined;
     }) => Effect.Effect<LaunchedRun, HeavyRunLaunchError, Scope.Scope>;
   }
 >()("t3/heavyRun/HeavyRunHost") {}
@@ -272,12 +288,18 @@ const make = Effect.gen(function* () {
         path.isAbsolute(resolved) || !resolved.includes(path.sep)
           ? resolved
           : path.join(cwd, resolved);
+      const files = systemd === undefined ? undefined : input.files;
+      const command = files === undefined ? executable : "sh";
+      const args =
+        files === undefined
+          ? input.args
+          : ["-c", DETACHED_WRAPPER, "t3-heavy-run", executable, ...input.args];
       const launchCommand =
         systemd === undefined
-          ? { command: executable, args: input.args }
+          ? { command, args }
           : agentScopeCommand({
-              command: executable,
-              args: input.args,
+              command,
+              args,
               scope: {
                 systemdRun: systemd.systemdRun,
                 runtimeDir: systemd.runtimeDir,
@@ -286,23 +308,37 @@ const make = Effect.gen(function* () {
                 options: systemd.options,
               },
             });
-      const { onOutput } = input;
+      const onOutput = files === undefined ? input.onOutput : undefined;
+      const quiet = files !== undefined || onOutput !== undefined;
       const handle = yield* spawner
         .spawn(
           ChildProcess.make(launchCommand.command, launchCommand.args, {
             cwd,
-            env: input.env,
+            env: {
+              ...input.env,
+              ...(files === undefined
+                ? {}
+                : { T3_HEAVY_RUN_OUTPUT: files.output, T3_HEAVY_RUN_EXIT: files.exit }),
+            },
             extendEnv: true,
-            stdin: onOutput === undefined ? "inherit" : "ignore",
-            stdout: onOutput === undefined ? "inherit" : "pipe",
-            stderr: onOutput === undefined ? "inherit" : "pipe",
-            // The run stays in the caller's process group, so Ctrl-C reaches it as if run directly.
-            detached: false,
+            stdin: quiet ? "ignore" : "inherit",
+            stdout: files !== undefined ? "ignore" : onOutput === undefined ? "inherit" : "pipe",
+            stderr: files !== undefined ? "ignore" : onOutput === undefined ? "inherit" : "pipe",
+            // The run stays in the caller's process group, so Ctrl-C reaches it as if run
+            // directly; a detached one leads its own, as nothing of this process should stop it.
+            detached: files !== undefined,
           }),
         )
         .pipe(
           Effect.mapError((cause) => new HeavyRunLaunchError({ command: input.command, cause })),
         );
+      // No longer this scope's to stop: the queue stops it by its scope when cancelled.
+      if (files !== undefined) {
+        yield* handle.unref.pipe(
+          Effect.asVoid,
+          Effect.mapError((cause) => new HeavyRunLaunchError({ command: input.command, cause })),
+        );
+      }
       // Read for as long as anything in the run holds the pipes open; an unread pipe would stall it.
       const drained =
         onOutput === undefined
