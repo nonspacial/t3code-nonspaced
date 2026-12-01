@@ -28,25 +28,16 @@ import { agentSliceMemoryLimits } from "../process/agentScope.ts";
 import * as AgentHeavyRuns from "./AgentHeavyRuns.ts";
 import * as HeavyRunHost from "./HeavyRunHost.ts";
 import * as HeavyRunQueue from "./HeavyRunQueue.ts";
+import { cleanUpSlices, removeSlice, testSlice, userScopes } from "./realScopes.testkit.ts";
 import { watchedFiles } from "./watchedFiles.testkit.ts";
-
-const userScopes =
-  HostProcess.Platform.defaultValue() === "linux" &&
-  NodeChildProcess.spawnSync("systemd-run", [
-    "--user",
-    "--scope",
-    "--quiet",
-    "--collect",
-    "--",
-    "true",
-  ]).status === 0;
 
 const threadId = ThreadId.make("thread-heavy-run-restart");
 
 const systemPath = process.env.PATH ?? "";
 
-// Under the live heavy-run slice, whose own settings tests never change.
-const TEST_SLICE = "app-t3code-heavy-test.slice";
+const TEST_SLICE = testSlice("agentruns");
+const LIMITS_SLICE = testSlice("limits");
+cleanUpSlices(TEST_SLICE, LIMITS_SLICE);
 const hostOn = (slice: string, env: NodeJS.ProcessEnv = {}) =>
   HeavyRunHost.layer.pipe(
     Layer.provide(
@@ -353,7 +344,11 @@ it.live.skipIf(!userScopes)(
           const context = yield* Layer.build(server(root, sends));
           const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
           const call = yield* runs
-            .run({ threadId, command: `until [ -e '${go}' ]; do sleep 0.2; done; exit 5` })
+            .run({
+              threadId,
+              // Bounded, should the test fail before it writes the file.
+              command: `timeout 120 sh -c "until [ -e '${go}' ]; do sleep 0.2; done"; exit 5`,
+            })
             .pipe(Effect.forkChild);
           // Launched, though the tool may not have seen it start: the run is the thread's now.
           // The wrapper, a real process, opens the log; systemd can be slow to start it here.
@@ -422,10 +417,9 @@ it.live.skipIf(!userScopes)(
   "holds heavy runs to the agents' memory limits, on a slice of their own",
   () =>
     Effect.gen(function* () {
-      const slice = "app-t3code-heavy-limits.slice";
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => NodeChildProcess.spawnSync("systemctl", ["--user", "revert", slice])),
-      );
+      const slice = LIMITS_SLICE;
+      // Its limits go with it, whether the test passes or not.
+      yield* Effect.addFinalizer(() => Effect.sync(() => removeSlice(slice)));
       // A systemctl that notes each call before running the real one.
       const root = yield* folders;
       const bin = NodePath.join(root, "bin");

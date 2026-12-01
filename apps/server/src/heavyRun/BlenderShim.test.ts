@@ -11,19 +11,12 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 
 import { refreshBlenderShim, renderBlenderShim, updateBlenderShim } from "./BlenderShim.ts";
+import { cleanUpSlices, testSlice, userScopes } from "./realScopes.testkit.ts";
 
 // The shim is Linux's: the tests run POSIX scripts and link folders.
 const linux = HostProcess.Platform.defaultValue() === "linux";
-const userScopes =
-  linux &&
-  NodeChildProcess.spawnSync("systemd-run", [
-    "--user",
-    "--scope",
-    "--quiet",
-    "--collect",
-    "--",
-    "true",
-  ]).status === 0;
+const SHIM_SLICE = testSlice("shim");
+cleanUpSlices(SHIM_SLICE);
 const REAL_BLENDER = "/usr/bin/blender";
 const GiB = 1024 ** 3;
 const HELD_BYTES = 300 * 1024 ** 2;
@@ -174,8 +167,7 @@ describe("blender shim", () => {
         const env = {
           T3CODE_HEAVY_RUN_DIR: queueDir,
           T3CODE_THREAD_ID: "thread-blender-shim",
-          // Under the live heavy-run slice, whose own settings tests never change.
-          T3CODE_HEAVY_RUN_SLICE: "app-t3code-heavy-test.slice",
+          T3CODE_HEAVY_RUN_SLICE: SHIM_SLICE,
         };
         const records = () =>
           NodeFS.readFileSync(NodePath.join(queueDir, "runs.jsonl"), "utf8")

@@ -4,7 +4,6 @@ import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -12,16 +11,10 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-const userScopes =
-  HostProcess.Platform.defaultValue() === "linux" &&
-  NodeChildProcess.spawnSync("systemd-run", [
-    "--user",
-    "--scope",
-    "--quiet",
-    "--collect",
-    "--",
-    "true",
-  ]).status === 0;
+import { cleanUpSlices, testSlice, userScopes } from "../heavyRun/realScopes.testkit.ts";
+
+const CLI_SLICE = testSlice("cli");
+cleanUpSlices(CLI_SLICE);
 
 const MiB = 1024 ** 2;
 
@@ -42,8 +35,7 @@ const cli = Effect.fn("heavyRun.test.cli")(function* (
     ChildProcess.make(command!, [...wrapperArgs, "heavy-run", ...args], {
       env: {
         T3CODE_HEAVY_RUN_DIR: stateDir,
-        // Under the live heavy-run slice, whose own settings tests never change.
-        T3CODE_HEAVY_RUN_SLICE: "app-t3code-heavy-test.slice",
+        T3CODE_HEAVY_RUN_SLICE: CLI_SLICE,
         T3CODE_THREAD_ID: "",
         ...env,
       },
