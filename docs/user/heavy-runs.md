@@ -1,6 +1,6 @@
 # Heavy runs
 
-Agents working side by side on one computer can each start a long, memory-hungry command, such as a headless Blender job, a render or a big test suite. Two at once can use up the computer's memory, and the system then kills programs, possibly a Blender holding unsaved work. Heavy runs go through one queue for the whole computer. A run starts as soon as it fits in memory beside the runs already going. One that doesn't fit waits.
+Agents working side by side on one computer can each start a long, memory-hungry command, such as a headless Blender job, a render or a big test suite. Two at once can use up the computer's memory, and the system then kills programs, possibly a Blender holding unsaved work. Heavy runs go through one queue for your user account on the computer. A run starts as soon as it fits in memory beside the runs already going. One that doesn't fit waits.
 
 The queue works on Linux with systemd, where T3 Code can measure each run's memory. Elsewhere, heavy runs start straight away, as if run directly.
 
@@ -18,7 +18,7 @@ The queue works on Linux with systemd, where T3 Code can measure each run's memo
 
 - **The `heavy_run` tool.** Agents can run a command through the queue with this tool. If the run hasn't finished within about 30 seconds, the tool hands back an id and the agent carries on; the result arrives in the thread when the run ends.
 
-There's one queue per computer, so runs started by the background service, the desktop app and any shell all wait for each other. A run that's going keeps going if T3 Code restarts or updates.
+There's one queue per OS user, shared across that user's T3 apps and shells, so runs started by the background service, the desktop app and any shell all wait for each other. A run that's going keeps going if T3 Code restarts or updates.
 
 ## Why a run waits
 
@@ -48,7 +48,7 @@ While a run waits, it says why and who holds the memory: each running run's hold
 ## See the queue
 
 - `t3 heavy-run --status` shows free memory, the floor, and each running and waiting run with its id.
-- Agents call `blender_status`, which lists every heavy run on the computer. Their own thread's runs show as "this thread".
+- Agents call `blender_status`, which lists every heavy run in the queue. Their own thread's runs show as "this thread".
 
 ## Cancel a run
 

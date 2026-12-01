@@ -136,6 +136,8 @@ const defaultFloorBytes = (totalBytes: number) => Math.max(Math.round(totalBytes
 
 const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 
+// The names BlenderDetection finds, and the launchers official builds ship beside them.
+const BLENDER = /^(blender(-launcher|-softwaregl)?(\.exe)?|org\.blender\.Blender)$/i;
 const INTERPRETER = /^(python[\d.]*|node|nodejs|bash|sh|zsh|dash|ruby|perl|wine|wine64)$/i;
 
 /**
@@ -146,7 +148,7 @@ const INTERPRETER = /^(python[\d.]*|node|nodejs|bash|sh|zsh|dash|ruby|perl|wine|
  */
 export function scriptOf(command: string, args: ReadonlyArray<string>): string | undefined {
   const executable = baseName(command);
-  if (/^blender/i.test(executable)) {
+  if (BLENDER.test(executable)) {
     const flag = args.findIndex((arg) => arg === "--python" || arg === "-P");
     return flag === -1 ? undefined : args[flag + 1];
   }
@@ -163,7 +165,7 @@ export function scriptOf(command: string, args: ReadonlyArray<string>): string |
 export function executableScriptOf(command: string): string | undefined {
   if (!/[\\/]/.test(command)) return undefined;
   const name = baseName(command);
-  return /^blender/i.test(name) || INTERPRETER.test(name) ? undefined : name;
+  return BLENDER.test(name) || INTERPRETER.test(name) ? undefined : name;
 }
 
 const jobNameOf = (input: HeavyRunRequest) =>
@@ -268,7 +270,10 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     : undefined;
   const workingDirectory = yield* HostProcess.WorkingDirectory;
   const startsWithShebang = (file: string) =>
-    fileSystem.open(file).pipe(
+    fileSystem.stat(file).pipe(
+      // Opening a FIFO or device to read would block or take its data.
+      Effect.filterOrFail((info) => info.type === "File"),
+      Effect.andThen(fileSystem.open(file)),
       Effect.flatMap((handle) => handle.readAlloc(2)),
       Effect.map((head) => Option.isSome(head) && head.value[0] === 0x23 && head.value[1] === 0x21),
       Effect.scoped,

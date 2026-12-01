@@ -34,6 +34,8 @@ const decodeLoggedRun = Schema.decodeUnknownOption(
       who: Schema.String,
       cmd: Schema.String,
       ran_s: Schema.optional(Schema.Number),
+      exit: Schema.optional(Schema.Number),
+      peak_mib: Schema.optional(Schema.Number),
     }),
   ),
 );
@@ -56,7 +58,7 @@ const lookUpScript = (path: Path.Path, cmd: string): ScriptLookup => {
       : { _tag: "Script", script: named };
   }
   return path.isAbsolute(script)
-    ? { _tag: "Script", script }
+    ? { _tag: "Script", script: path.resolve(script) }
     : { _tag: "Skip", reason: "a relative script path, and the folder it ran in wasn't recorded" };
 };
 
@@ -83,10 +85,13 @@ export const readStopgapPeaks = Effect.fn("readStopgapPeaks")(function* (dir: st
   const jobs: Array<StopgapPeaks["jobs"][number]> = [];
   const skipped: Array<StopgapPeaks["skipped"][number]> = [];
   for (const [key, peakMiB] of Object.entries(peaks)) {
-    const logged = runs.filter((run) => run.key === key);
+    // The stopgap saved a peak only after a run that succeeded, so only those runs explain it.
+    const logged = runs.filter(
+      (run) => run.key === key && run.exit === 0 && run.peak_mib === peakMiB,
+    );
     const latest = logged.at(-1);
     if (latest === undefined) {
-      skipped.push({ key, reason: "no run of it in runs.log, so its command is unknown" });
+      skipped.push({ key, reason: "no successful run with its peak in runs.log" });
       continue;
     }
     // The log joined each command with spaces and cut it at 300 characters, so every run must

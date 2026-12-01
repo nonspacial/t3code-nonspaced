@@ -10,6 +10,7 @@ import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HeavyRunHost from "./HeavyRunHost.ts";
 import * as HeavyRunQueue from "./HeavyRunQueue.ts";
@@ -287,8 +288,19 @@ describe("HeavyRunQueue", () => {
         expect(yield* run({ holder: "T", command: chain, args: ["--again"] }, 0)).toBe(
           Math.round(11 * GiB),
         );
-        // A program that isn't a script, or isn't there, says nothing about the job.
-        for (const command of [path.join(stateDir, "tool"), path.join(stateDir, "gone.sh")]) {
+        // A script named like Blender is still a script.
+        const render = path.join(stateDir, "blender-render.sh");
+        yield* fs.writeFileString(render, "#!/bin/sh\n");
+        yield* run({ holder: "T", command: render, args: [] }, 10 * GiB);
+        expect(yield* run({ holder: "T", command: render, args: [] }, 0)).toBe(
+          Math.round(11 * GiB),
+        );
+        // A program that isn't a script, isn't there, or is a FIFO (which would block a read)
+        // says nothing about the job.
+        const fifo = path.join(stateDir, "fifo.sh");
+        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        expect(yield* spawner.exitCode(ChildProcess.make("mkfifo", [fifo]))).toBe(0);
+        for (const command of [path.join(stateDir, "tool"), path.join(stateDir, "gone.sh"), fifo]) {
           yield* run({ holder: "T", command, args: [] }, 10 * GiB);
           expect(yield* run({ holder: "T", command, args: [] }, 0)).toBe(64 * GiB);
         }
@@ -322,6 +334,15 @@ describe("HeavyRunQueue", () => {
           type: "started",
           budgetBytes: Math.round(55 * GiB),
         });
+
+        // A script that only ends like another key's isn't borrowed from.
+        yield* queue.seed({ ...seeded, script: "/a :: /work/b.py" });
+        const other = yield* start(queue, {
+          holder: "U",
+          command: "blender",
+          args: ["-b", "model.blend", "--python", "/work/b.py"],
+        });
+        expect(yield* other.next).toMatchObject({ budgetBytes: 64 * GiB });
       }),
     ),
   );

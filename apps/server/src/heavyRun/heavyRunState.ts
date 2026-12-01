@@ -159,14 +159,18 @@ export class HeavyRunState {
     return { peak: Math.max(...recent.map((run) => run.peak)), durationMs: latest.durationMs };
   }
 
-  /** The largest recent peak of a script under any holder, for a holder new to it. */
+  /**
+   * The largest recent peak of a script under any holder, for a holder new to it. A key's
+   * script is all of it after the first separator, so a holder or path holding one can't pass
+   * for another script.
+   */
   largestPeakOf(script: string): number | undefined {
     const row = this.db
       .prepare(
-        `SELECT MAX(peak) AS peak FROM peaks WHERE length(jobKey) > length(:suffix)
-          AND substr(jobKey, length(jobKey) - length(:suffix) + 1) = :suffix`,
+        `SELECT MAX(peak) AS peak FROM peaks WHERE instr(jobKey, :separator) > 0
+          AND substr(jobKey, instr(jobKey, :separator) + length(:separator)) = :script`,
       )
-      .get({ suffix: `${JOB_KEY_SEPARATOR}${script}` }) as { peak: number | null } | undefined;
+      .get({ separator: JOB_KEY_SEPARATOR, script }) as { peak: number | null } | undefined;
     return row?.peak ?? undefined;
   }
 
