@@ -6,7 +6,7 @@ The queue works on Linux with systemd, where T3 Code can measure each run's memo
 
 ## What goes through the queue
 
-- **`blender -b` from an agent's shell.** When T3 Code finds Blender, an agent that runs Blender in the background (`-b` or `--background`) waits in the queue, with its thread as the holder. Any other Blender call, such as opening Blender or `blender --version`, runs as usual. Your own terminal's `blender` isn't affected.
+- **`blender -b` from an agent's shell.** When T3 Code finds Blender, an agent that runs Blender in the background (`-b` or `--background`) waits in the queue, with its thread as the holder. Any other Blender call, such as opening Blender or `blender --version`, runs as usual. Your own terminal's `blender` isn't affected. Such a run belongs to the agent, so it stops with the agent when T3 Code restarts.
 - **`t3 heavy-run`.** Run any command through the queue from a shell:
 
   ```sh
@@ -18,9 +18,11 @@ The queue works on Linux with systemd, where T3 Code can measure each run's memo
 
 - **The `heavy_run` tool.** Agents in a thread with Full access can run a command through the queue with this tool; it isn't available in Plan mode. If the run hasn't finished within about 30 seconds, the tool hands back an id and the agent carries on, and the result arrives in the thread when the run ends. The result gives the exit code, the end of the output, how long the run waited and ran, and its peak memory, or "peak unknown" when T3 Code couldn't measure it.
 
-  A `heavy_run` run that's going keeps going if T3 Code restarts, and the next start reports it to its thread, even if it ended while T3 Code was closed. One still waiting when T3 Code restarts is dropped, and its thread is told to run it again.
+  Where the queue works, a `heavy_run` run that's going keeps going if T3 Code restarts or updates, and the next start reports it to its thread, even if it ended while T3 Code was closed. One still waiting when T3 Code restarts is dropped, and its thread is told to run it again. Elsewhere, a restart stops it.
 
-There's one queue per OS user, shared across that user's T3 apps and shells, so runs started by the background service, the desktop app and any shell all wait for each other. A run that's going keeps going if T3 Code restarts or updates.
+There's one queue per OS user, shared across that user's T3 apps and shells, so runs started by the background service, the desktop app and any shell all wait for each other. A run you start with `t3 heavy-run` from your own terminal keeps going if T3 Code restarts.
+
+Together, heavy runs are held to the same memory limits as agents, so one that grows far past its budget is slowed, then stopped, before the computer runs out of memory.
 
 ## Why a run waits
 
@@ -28,14 +30,15 @@ Each run has a memory budget:
 
 1. The size given with `--mem` or the tool, if any.
 2. Otherwise, about 10% more than the most this holder's recent runs of the job used.
-3. Otherwise, if this holder hasn't run the job before, about 10% more than the most anyone's recent runs of it used.
-4. Otherwise, about half of the computer's memory, until the job has run once.
+3. Otherwise, if this holder hasn't run the job before, about 10% more than the most anyone's recent runs of the same script used, from any thread.
+4. Otherwise, for a script run by its path, such as `./chain.sh`, a budget imported from the old stopgap wrapper with `t3 heavy-run --import-stopgap <folder>` for a script of that name.
+5. Otherwise, about half of the computer's memory, until the job has run once.
 
 T3 Code remembers how much a job used, by holder and script, for:
 
 - the script Blender runs with `--python`
 - a script file given straight to an interpreter, such as `python3 bake.py` or `bash chain.sh`
-- a script run by its path, such as `./chain.sh`, which is known by its file name wherever it runs from
+- a script run by its path, such as `./chain.sh`, which is known by where it is, so `./run.sh` in two projects are two jobs
 
 Other commands, such as a program run by name, `blender -b scene.blend` on its own, or inline code, are budgeted at about half of memory every time, so give them `--mem`.
 
@@ -57,5 +60,6 @@ While a run waits, it says why and who holds the memory: each running run's hold
 - `t3 heavy-run --cancel <id>`, with the id from `--status`, cancels a waiting or running run from any shell. A run that was going is stopped with everything it started.
 - Pressing Ctrl+C on `t3 heavy-run` or `blender -b` stops it as it would the command itself. A run still waiting leaves the queue.
 - An agent cancels its thread's run by its id with `heavy_run`. That asks the run to stop; how it ended arrives in the thread as usual.
+- Stopping an agent's turn cancels the `heavy_run` runs it started that are still waiting, and the thread isn't told, so the stopped agent doesn't start again. A run that has started keeps going.
 
 `t3 heavy-run` exits with code 130 when its run is cancelled while waiting.
