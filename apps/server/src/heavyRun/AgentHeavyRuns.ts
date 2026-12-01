@@ -132,6 +132,8 @@ const CANCEL_REQUESTED =
 const THREAD_GONE = "Its thread was archived or deleted.";
 const TURN_STOPPED = "The turn that started it was stopped.";
 const CALLER_LEFT = "The call that asked for it went away.";
+const STOP_UNREAD =
+  "T3 could not read whether the turn that asked for it was stopped. Run it again if it is still needed.";
 // How often a server looks for runs whose server died since its last look, as at a start.
 const RESCAN = Duration.minutes(1);
 /** A journal this old, or of a home that's gone, is left by a run no start will report. */
@@ -789,8 +791,19 @@ const make = Effect.gen(function* () {
       readonly jobKey: string | null;
     }) =>
       access(input.threadId).pipe(
-        Effect.andThen(turn === null ? Effect.succeed(false) : turnStopped(input.threadId, turn)),
-        Effect.map((stop) => (stop ? TURN_STOPPED : undefined)),
+        Effect.andThen(
+          turn === null
+            ? Effect.undefined
+            : readTurnStopped(input.threadId, turn).pipe(
+                // Well within the queue's deadline for this check; a turn whose stop can't be
+                // read never has its run started.
+                Effect.retry({ times: 4, schedule: Schedule.exponential("500 millis") }),
+                Effect.match({
+                  onFailure: () => STOP_UNREAD,
+                  onSuccess: (stop) => (stop ? TURN_STOPPED : undefined),
+                }),
+              ),
+        ),
         Effect.catchTags({ AgentHeavyRunError: (refusal) => Effect.succeed(refusal.message) }),
         Effect.filterOrElse(
           (refused): refused is string => refused !== undefined,
