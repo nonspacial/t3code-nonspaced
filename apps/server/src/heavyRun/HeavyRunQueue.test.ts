@@ -35,6 +35,8 @@ class FakeMachine {
   hideGroups = false;
   /** Launches that never finish, as when the owner dies between admitting and starting. */
   hangLaunch = false;
+  /** Launches that fail, as when the run's folder is gone. */
+  failLaunch = false;
   /** Runs when the queue reads MemAvailable, to move memory between its reads. */
   onAvailableRead: () => void = () => {};
   readonly dead = new Set<number>();
@@ -74,6 +76,12 @@ class FakeMachine {
       launch: (input) =>
         Effect.gen(function* () {
           if (machine.hangLaunch) return yield* Effect.never;
+          if (machine.failLaunch) {
+            return yield* new HeavyRunHost.HeavyRunLaunchError({
+              command: input.command,
+              cause: "ENOENT",
+            });
+          }
           const run: FakeRun = {
             pid: machine.nextPid++,
             unit: input.unit,
@@ -731,13 +739,10 @@ describe("HeavyRunQueue", () => {
         const machine = new FakeMachine();
         machine.hangLaunch = true;
         const files = { output: `${stateDir}/y.log`, exit: `${stateDir}/y.exit` };
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const first = yield* makeQueue(machine, stateDir, 1001);
-            yield* start(first, { ...job("A", "job-a", 8 * GiB), id: "never1", detached: files });
-            yield* TestClock.adjust("1 second");
-          }),
-        );
+        // The owner crashes while launching: none of its cleanup runs, so its row stays.
+        const first = yield* makeQueue(machine, stateDir, 1001);
+        yield* start(first, { ...job("A", "job-a", 8 * GiB), id: "never1", detached: files });
+        yield* TestClock.adjust("1 second");
         machine.dead.add(1001);
 
         const second = yield* makeQueue(machine, stateDir, 1002);
@@ -752,6 +757,29 @@ describe("HeavyRunQueue", () => {
         expect(adopted._tag).toBe("Failure");
         // It no longer holds memory, though a live owner adopted it.
         expect((yield* second.status).running).toEqual([]);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        expect(yield* fs.readFileString(path.join(stateDir, "runs.jsonl"))).toContain(
+          '"outcome":"cancelled"',
+        );
+      }),
+    ),
+  );
+
+  it.effect("removes a run whose launch failed, so it holds no memory", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        machine.failLaunch = true;
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const failed = yield* queue
+          .request({
+            ...job("A", "job-a", 8 * GiB),
+            detached: { output: `${stateDir}/z.log`, exit: `${stateDir}/z.exit` },
+          })
+          .pipe(Stream.runCollect, Effect.exit);
+        expect(failed._tag).toBe("Failure");
+        expect((yield* queue.status).running).toEqual([]);
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
         expect(yield* fs.readFileString(path.join(stateDir, "runs.jsonl"))).toContain(

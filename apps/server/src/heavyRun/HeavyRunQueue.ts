@@ -728,8 +728,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       return;
     }
 
-    phase = "running";
     const launched = yield* host.launch({ unit: unitOf(id), ...input, files: input.detached });
+    // Only a run that started is left going: one whose launch failed is cancelled and removed.
+    phase = "running";
     // Registered after the launch, so it stops the whole scope before the spawner's own release.
     yield* Effect.addFinalizer(() =>
       phase === "done" || input.detached !== undefined ? Effect.void : launched.stop,
@@ -812,8 +813,11 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         );
         if (flagged === true || (yield* Deferred.isDone(localCancel))) {
           cancelled = true;
-          yield* launched.stop;
-          return yield* Effect.never;
+          // Again each interval until the run is gone: a stop can fail, or miss a late child.
+          return yield* launched.stop.pipe(
+            Effect.andThen(Effect.sleep(SAMPLE_INTERVAL)),
+            Effect.forever,
+          );
         }
         yield* Deferred.await(localCancel).pipe(Effect.timeoutOption(SAMPLE_INTERVAL));
       }

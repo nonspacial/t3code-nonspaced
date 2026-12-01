@@ -11,7 +11,9 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../config.ts";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
@@ -113,4 +115,71 @@ it.live.skipIf(!userScopes)(
       expect(sends[0]!.text).toContain("survived");
       expect(NodeFS.readdirSync(NodePath.join(root, "queue", "output"))).toEqual([]);
     }),
+);
+
+/** The last record in a queue's run log. */
+const lastRecord = (root: string) =>
+  JSON.parse(
+    NodeFS.readFileSync(NodePath.join(root, "queue", "runs.jsonl"), "utf8")
+      .trim()
+      .split("\n")
+      .at(-1)!,
+  ) as { readonly outcome: string; readonly exitCode: number | null };
+
+it.live.skipIf(!userScopes)(
+  "cancelling a started tool run ends it as cancelled with exit code 143, and records it",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* folders;
+      const sends: Array<ThreadManagementTypes.ThreadManagementSendInput> = [];
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const context = yield* Layer.build(server(root, sends));
+          const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
+          const call = yield* runs.run({ threadId, command: "sleep 60" }).pipe(Effect.forkChild);
+          const output = NodePath.join(root, "queue", "output");
+          const logs = () =>
+            NodeFS.existsSync(output)
+              ? NodeFS.readdirSync(output).filter((name) => name.endsWith(".log"))
+              : [];
+          // The wrapper opens the run's log once the command is launched.
+          yield* eventually(() => logs().length > 0, 20);
+          const id = logs()[0]!.replace(/\.log$/, "");
+          const asked = yield* runs.cancel({ threadId, id });
+          expect(asked.next).toContain("Cancel requested");
+          const ended = yield* Fiber.join(call);
+          expect(ended).toMatchObject({ id, status: "cancelled", exitCode: 143 });
+        }),
+      );
+      expect(lastRecord(root)).toMatchObject({ outcome: "cancelled", exitCode: 143 });
+      expect(sends).toEqual([]);
+    }),
+);
+
+it.live.skipIf(!userScopes)(
+  "cancelling a started run that shares this process's output ends it with exit code 143",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* folders;
+      const context = yield* Layer.build(
+        HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
+          Layer.provide(HeavyRunHost.layer),
+          Layer.provide(SecureRandom.layerWebCrypto),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      );
+      const queue = Context.get(context, HeavyRunQueue.HeavyRunQueue);
+      const events: Array<HeavyRunQueue.HeavyRunProgress> = [];
+      const run = yield* queue
+        .request({ id: "attached1", holder: "cancel test", command: "sleep", args: ["60"] })
+        .pipe(
+          Stream.runForEach((event) => Effect.sync(() => events.push(event))),
+          Effect.forkChild,
+        );
+      yield* eventually(() => events.some((event) => event.type === "started"), 20);
+      expect(yield* queue.cancel("attached1")).toBe(true);
+      yield* Fiber.join(run);
+      expect(events.at(-1)).toMatchObject({ type: "finished", cancelled: true, exitCode: 143 });
+      expect(lastRecord(root)).toMatchObject({ outcome: "cancelled", exitCode: 143 });
+    }).pipe(Effect.scoped),
 );

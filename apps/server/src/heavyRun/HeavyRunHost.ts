@@ -53,8 +53,10 @@ export interface RunFiles {
 }
 
 // Sends the command's output to a file and leaves its exit code in another, written whole.
+// The command runs in a subshell, so an `exec` in it can't replace the wrapper, and the wrapper
+// ignores the stop's SIGTERM, so a stopped run still leaves its exit code (143).
 const DETACHED_WRAPPER =
-  '"$@" >"$T3_HEAVY_RUN_OUTPUT" 2>&1 </dev/null; code=$?; printf "%s\\n" "$code" >"$T3_HEAVY_RUN_EXIT.part" && mv -f "$T3_HEAVY_RUN_EXIT.part" "$T3_HEAVY_RUN_EXIT"; exit "$code"';
+  'trap : TERM; ("$@") >"$T3_HEAVY_RUN_OUTPUT" 2>&1 </dev/null; code=$?; printf "%s\\n" "$code" >"$T3_HEAVY_RUN_EXIT.part" && mv -f "$T3_HEAVY_RUN_EXIT.part" "$T3_HEAVY_RUN_EXIT"; exit "$code"';
 
 export class HeavyRunLaunchError extends Schema.TaggedError<HeavyRunLaunchError>()(
   "HeavyRunLaunchError",
@@ -130,8 +132,23 @@ const parseCounter = (text: string) => {
   return text.trim().length > 0 && Number.isSafeInteger(value) ? value : undefined;
 };
 
+/** The texts of an error and the errors it wraps, as `cause` and `reason`. */
+const causeTexts = (cause: unknown, depth = 0): ReadonlyArray<string> => {
+  if (cause === null || typeof cause !== "object" || depth > 6) return [String(cause)];
+  const message = Reflect.get(cause, "message");
+  return [
+    String(cause),
+    ...(typeof message === "string" ? [message] : []),
+    ...causeTexts(Reflect.get(cause, "cause"), depth + 1),
+    ...causeTexts(Reflect.get(cause, "reason"), depth + 1),
+  ];
+};
+
+/** The spawner reports a signal death only as text, deep in the error it wraps. */
 const signalExitCode = (cause: unknown) => {
-  const signal = /receipt of signal: '(\w+)'/.exec(String(cause))?.[1];
+  const signal = causeTexts(cause)
+    .map((text) => /receipt of signal: '(\w+)'/.exec(text)?.[1])
+    .find((found) => found !== undefined);
   const number =
     signal === undefined
       ? undefined
