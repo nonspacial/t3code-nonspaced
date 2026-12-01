@@ -915,6 +915,17 @@ describe("HeavyRunQueue", () => {
   );
 });
 
+describe("scriptOf", () => {
+  it("stops reading Blender's options at `--`, as Blender and the shim do", () => {
+    expect(HeavyRunQueue.scriptOf("blender", ["-b", "--python", "rig.py", "--", "x"])).toBe(
+      "rig.py",
+    );
+    expect(HeavyRunQueue.scriptOf("blender", ["-b", "x.blend", "--", "--python", "x.py"])).toBe(
+      undefined,
+    );
+  });
+});
+
 describe("describeHolders", () => {
   it("says who holds the memory, how much, and roughly until when", () => {
     const now = Date.parse("2026-11-30T12:00:00Z");

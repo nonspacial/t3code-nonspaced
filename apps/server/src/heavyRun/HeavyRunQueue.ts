@@ -191,8 +191,11 @@ const INTERPRETER = /^(python[\d.]*|node|nodejs|bash|sh|zsh|dash|ruby|perl|wine|
 export function scriptOf(command: string, args: ReadonlyArray<string>): string | undefined {
   const executable = baseName(command);
   if (BLENDER.test(executable)) {
-    const flag = args.findIndex((arg) => arg === "--python" || arg === "-P");
-    return flag === -1 ? undefined : args[flag + 1];
+    // Blender hands everything after `--` to the script, as the shim does.
+    const end = args.indexOf("--");
+    const options = end === -1 ? args : args.slice(0, end);
+    const flag = options.findIndex((arg) => arg === "--python" || arg === "-P");
+    return flag === -1 ? undefined : options[flag + 1];
   }
   if (!INTERPRETER.test(executable)) return undefined;
   const first = args[0];
