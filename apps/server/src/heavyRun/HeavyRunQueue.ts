@@ -20,6 +20,7 @@ import {
   HeavyRunClaims,
   HeavyRunState,
   jobKeyOf,
+  type LearnedJob,
   type RunRow,
   seedKeyOf,
 } from "./heavyRunState.ts";
@@ -408,6 +409,15 @@ export function describeWaiting(
 }
 
 const unitOf = (id: string) => `t3-heavy-run-${id}.scope`;
+
+/**
+ * A failed run counts only when it held more than the job has learned, as one that ran out of
+ * memory does: quick crashes must not push a real peak out of the recent ones.
+ */
+const learnRun = (state: HeavyRunState, jobKey: string, job: LearnedJob, exitCode: number) => {
+  if (exitCode !== 0 && job.peak <= (state.learned(jobKey)?.peak ?? 0)) return;
+  state.learn(jobKey, job);
+};
 
 /** The queue's folders and files are its user's alone: they name every thread's jobs. */
 export const OWNER_ONLY_FOLDER = 0o700;
@@ -1048,9 +1058,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       use((state) =>
         state.transaction(() => {
           state.delete(id);
-          // Failed and out-of-memory runs count: their peak is the one that matters.
           if (jobKey !== null && !cancelled && peakBytes !== undefined && run.learns) {
-            state.learn(jobKey, { peak: peakBytes, durationMs: ranMs });
+            learnRun(state, jobKey, { peak: peakBytes, durationMs: ranMs }, exitCode);
           }
         }),
       ),
@@ -1128,7 +1137,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       Option.isSome(ended)
     ) {
       yield* use((state) =>
-        state.transaction(() => state.learn(jobKey, { peak: peakBytes, durationMs: ranMs ?? 0 })),
+        state.transaction(() =>
+          learnRun(state, jobKey, { peak: peakBytes, durationMs: ranMs ?? 0 }, ended.value.code),
+        ),
       ).pipe(Effect.ignore);
     }
     yield* record({

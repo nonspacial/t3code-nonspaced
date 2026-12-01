@@ -272,7 +272,7 @@ describe("HeavyRunQueue", () => {
   );
 
   it.effect(
-    "learns a budget only for a script file from its largest recent peak, failed runs included, borrowing another holder's until the holder has its own",
+    "learns a budget only for a script file from its largest recent peak, a failed run only when larger, borrowing another holder's until the holder has its own",
     () =>
       withState((stateDir) =>
         Effect.gen(function* () {
@@ -309,6 +309,14 @@ describe("HeavyRunQueue", () => {
           // U borrows T's recent 1 GiB peak, then its own smaller one replaces it.
           expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(1.1 * GiB));
           expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(0.55 * GiB));
+          // Quick failures can't push a real peak out of the recent ones.
+          for (let crash = 0; crash < 3; crash++) {
+            expect(yield* run(rigFix("U"), 0.01 * GiB, 1)).toBe(Math.round(0.55 * GiB));
+          }
+          // A larger failed run, such as one that ran out of memory, still raises it.
+          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(0.55 * GiB));
+          yield* run(rigFix("U"), 2 * GiB, 137);
+          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(2.2 * GiB));
 
           // Inline code, a bare .blend, or a bare executable has no file to learn from.
           for (const request of [
@@ -1076,6 +1084,51 @@ describe("HeavyRunQueue", () => {
         yield* adopt;
         const next = yield* start(second, rig);
         expect(yield* next.next).toMatchObject({ budgetBytes: Math.round(72 * GiB * 1.1) });
+      }),
+    ),
+  );
+
+  it.effect("learns a swept failed run only when it held more than the job has learned", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const path = yield* Path.Path;
+        const jobKey = jobKeyOf("T", "/work/rig.py");
+        const earlier = HeavyRunState.open(path.join(stateDir, "queue.sqlite"));
+        earlier.learn(jobKey, { peak: 10 * GiB, durationMs: 0 });
+        earlier.close();
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const swept = (id: string, code: number, peakBytes: number) =>
+          queue
+            .adopt({
+              id,
+              exit: Effect.succeed({ code }),
+              facts: {
+                holder: "T",
+                job: "rig.py",
+                askedAt: 0,
+                startedAt: 0,
+                budgetBytes: 0,
+                jobKey,
+              },
+              peakBytes,
+            })
+            .pipe(Stream.runDrain);
+        const budget = Effect.gen(function* () {
+          const run = yield* start(queue, {
+            holder: "T",
+            command: "blender",
+            args: ["-b", "--python", "/work/rig.py"],
+          });
+          const event = yield* run.next;
+          yield* queue.cancel(event.id);
+          yield* run.next;
+          return event.type === "started" ? event.budgetBytes : undefined;
+        });
+        for (const id of ["crash1", "crash2", "crash3"]) yield* swept(id, 1, 0.01 * GiB);
+        expect(yield* budget).toBe(Math.round(11 * GiB));
+        yield* swept("oom", 137, 20 * GiB);
+        expect(yield* budget).toBe(Math.round(22 * GiB));
       }),
     ),
   );
