@@ -28,6 +28,7 @@ import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEven
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import { signalProcessGroup } from "@t3tools/provider-core/server/processGroup";
 import * as PortScanner from "../../preview/PortScanner.ts";
+import * as LaunchedChild from "../../process/launchedChild.ts";
 import {
   ClaudeAgentSdkQueryRunner,
   type ClaudeAgentSdkQueryOpenInput,
@@ -696,6 +697,37 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
     }),
   );
 
+  it.effect("puts T3's agent commands on PATH for a CLI script entry, which skips the scope", () =>
+    Effect.gen(function* () {
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-claude-cli-"));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+      );
+      const reported = NodePath.join(dir, "path");
+      NodeChildProcess.execFileSync("mkfifo", [reported]);
+      const cli = NodePath.join(dir, "cli.mjs");
+      NodeFS.writeFileSync(
+        cli,
+        `import * as fs from "node:fs";\nfs.writeFileSync(${JSON.stringify(reported)}, process.env.PATH);\nprocess.stdin.resume();\n`,
+      );
+      const path = Effect.promise(() => NodeFS.promises.readFile(reported, "utf8"));
+      const session = yield* openFakeCli(cli).pipe(
+        Effect.provide(
+          realQueryRunner.pipe(
+            Layer.provide(
+              Layer.succeed(AgentScope, {
+                ...AgentScope.defaultValue(),
+                agentBin: Effect.succeed("/t3/agent-bin"),
+              }),
+            ),
+          ),
+        ),
+      );
+      assert.match(yield* path, /^\/t3\/agent-bin:./);
+      yield* session.close;
+    }),
+  );
+
   // The default AgentScope is what macOS gets: no systemd scope to catch a job outside the CLI's group.
   it.effect("stops a job the CLI started in its own process group when the session closes", () =>
     Effect.gen(function* () {
@@ -1210,13 +1242,15 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude CLI pro
           NodeFS.writeFileSync(NodePath.join(dir, "record"), String(pid));
           return () => Deferred.doneUnsafe(forgotten, Effect.void);
         },
+        // Linux servers launch it, so its pid and record come only once it has started.
+        LaunchedChild.makeLaunch(yield* ChildProcessSpawner.ChildProcessSpawner),
       );
       const seen = yield* Effect.promise(() =>
         NodeFS.promises.readFile(NodePath.join(dir, "seen"), "utf8"),
       );
       assert.equal(seen, `${registered} ${registered}`);
       yield* Deferred.await(forgotten);
-    }),
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("marks the CLI's jobs with its thread and counts it as an agent until it exits", () => {

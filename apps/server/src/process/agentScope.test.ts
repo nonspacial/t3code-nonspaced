@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off -- fake systemd binaries live in a temp dir.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -70,6 +71,7 @@ const withFakeSystemd = <A, E>(
     liveOwner = false,
     noBinSh = false,
     noScopes = false,
+    relativePath = false,
   }: {
     readonly oomPolicy?: boolean;
     readonly stopFails?: boolean;
@@ -77,6 +79,7 @@ const withFakeSystemd = <A, E>(
     readonly liveOwner?: boolean;
     readonly noBinSh?: boolean;
     readonly noScopes?: boolean;
+    readonly relativePath?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -85,6 +88,7 @@ const withFakeSystemd = <A, E>(
       NodeFS.writeFileSync(NodePath.join(bin, name), "", { mode: 0o755 });
     }
     const cgroupRoot = NodePath.join(bin, "cgroup");
+    const searchPath = relativePath ? NodePath.relative(process.cwd(), bin) : bin;
     const units = new Map<string, FakeUnit>();
     const calls: Array<ReadonlyArray<string>> = [];
     const failingVerbs = new Set<string>();
@@ -136,7 +140,7 @@ const withFakeSystemd = <A, E>(
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provideService(
         HostProcess.Environment,
-        noScopes ? { PATH: bin } : { PATH: bin, XDG_RUNTIME_DIR: "/run/user/1" },
+        noScopes ? { PATH: searchPath } : { PATH: searchPath, XDG_RUNTIME_DIR: "/run/user/1" },
       ),
       Effect.provideService(FileSystem.FileSystem, {
         ...fileSystem,
@@ -219,20 +223,20 @@ describe("AgentScope service", () => {
         scope.wrap({ command: "agent", args: [], name: "t" }),
       );
       expect(withScopes.command).toBe("/bin/sh");
-      const scoped = yield* withFakeSystemd(
-        ({ scope }) => scope.wrap({ command: "agent", args: [], name: "t" }),
-        { noBinSh: true },
-      );
-      const unscoped = yield* withFakeSystemd(
-        ({ scope }) => scope.wrap({ command: "agent", args: [], name: "t" }),
-        { noBinSh: true, noScopes: true },
-      );
-      for (const launch of [scoped, unscoped]) {
-        expect(NodePath.basename(launch.command)).toBe("sh");
-        expect(launch.command).not.toBe("/bin/sh");
-        expect(NodePath.basename(String(launch.args.at(-1)))).toBe("agent");
+      for (const noScopes of [false, true]) {
+        for (const relativePath of [false, true]) {
+          const launch = yield* withFakeSystemd(
+            ({ scope }) => scope.wrap({ command: "agent", args: [], name: "t" }),
+            { noBinSh: true, noScopes, relativePath },
+          );
+          expect(NodePath.basename(launch.command)).toBe("sh");
+          expect(launch.command).not.toBe("/bin/sh");
+          expect(NodePath.isAbsolute(launch.command)).toBe(true);
+          expect(launch.shell).toBe(launch.command);
+          expect(NodePath.basename(String(launch.args.at(-1)))).toBe("agent");
+          if (noScopes) expect(launch.args).not.toContain("--scope");
+        }
       }
-      expect(unscoped.args).not.toContain("--scope");
     }),
   );
 
@@ -407,6 +411,65 @@ describe("AgentScope service", () => {
         }
       }),
     ),
+  );
+
+  // Runs POSIX launch scripts through /bin/sh, as only Linux agents get scopes.
+  it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
+    "puts T3's agent commands first on PATH for scoped agents only",
+    () =>
+      Effect.gen(function* () {
+        // Without scopes the heavy-run queue can't measure a run, so agents get no commands.
+        yield* withFakeSystemd(
+          ({ scope }) =>
+            Effect.gen(function* () {
+              expect(yield* scope.agentBin).toBeUndefined();
+              const agent = yield* scope.wrap({ command: "agent", args: [], name: "t" });
+              expect(agent.args.join(" ")).not.toContain("agent-bin");
+            }),
+          { noScopes: true },
+        );
+        yield* withFakeSystemd(({ scope, stateDir }) =>
+          Effect.gen(function* () {
+            const agent = yield* scope.wrap({
+              command: "agent",
+              args: [],
+              name: "t",
+              threadId: "p",
+            });
+            // Runs each launch for real: systemd-run hands over to the agent, which prints its PATH.
+            const bin = NodePath.dirname(String(agent.args.at(-1)));
+            NodeFS.writeFileSync(
+              NodePath.join(bin, "systemd-run"),
+              '#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n',
+              { mode: 0o755 },
+            );
+            NodeFS.writeFileSync(NodePath.join(bin, "agent"), '#!/bin/sh\necho "$PATH"\n', {
+              mode: 0o755,
+            });
+            const pathOf = (launch: {
+              readonly command: string;
+              readonly args: ReadonlyArray<unknown>;
+            }) =>
+              NodeChildProcess.spawnSync(launch.command, launch.args.map(String), {
+                env: { PATH: "/usr/bin:/bin" },
+                encoding: "utf8",
+              }).stdout;
+
+            const agentBin = yield* scope.agentBin;
+            expect(agentBin).toBe(NodePath.join(stateDir, "agent-bin"));
+            expect(pathOf(agent)).toBe(`${agentBin}:/usr/bin:/bin\n`);
+            expect(pathOf(yield* launchCodex(scope, "p"))).toBe(`${agentBin}:/usr/bin:/bin\n`);
+            const terminal = yield* scope.wrap({
+              command: "agent",
+              args: [],
+              name: "terminal",
+              survivesRestart: true,
+              agentCommands: false,
+            });
+            expect(pathOf(terminal)).toBe("/usr/bin:/bin\n");
+          }),
+        );
+      }),
   );
 
   it.effect("caps agent memory and yields CPU, disk, and tasks to the server", () =>

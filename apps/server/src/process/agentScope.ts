@@ -41,7 +41,7 @@ const GiB = 1024 ** 3;
  * least half and three quarters of RAM go to agents) so the server and sshd keep
  * working. Without swap, MemoryHigh stalls every agent and never reaches the kill.
  */
-function agentSliceMemoryLimits(totalBytes: number, hasSwap: boolean) {
+export function agentSliceMemoryLimits(totalBytes: number, hasSwap: boolean) {
   return {
     high: hasSwap ? Math.max(totalBytes - 6 * GiB, Math.floor(totalBytes / 2)) : "infinity",
     max: Math.max(totalBytes - 4 * GiB, Math.floor(totalBytes * 0.75)),
@@ -110,6 +110,8 @@ export const make = Effect.gen(function* () {
   const { stateDir } = yield* ServerConfig.ServerConfig;
   const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
   const ownedSlice = ownedAgentSlice(stateDir);
+  // T3's commands that agents' shells find first on PATH, such as its `blender` shim.
+  const agentBinDir = path.join(stateDir, "agent-bin");
   const layerScope = yield* Effect.scope;
 
   const resolve = (command: string, env: NodeJS.ProcessEnv) =>
@@ -119,10 +121,16 @@ export const make = Effect.gen(function* () {
       Effect.provideService(HostProcess.Platform, platform),
     );
 
-  // Termux and similar hosts have no /bin/sh, only an `sh` on PATH.
+  // systemd-run does not search the caller's cwd, so anchor a relative path to it. Keep ".."
+  // as spelled: collapsing it would skip a symlinked parent directory.
+  const anchor = (resolved: string) =>
+    path.isAbsolute(resolved) ? resolved : `${process.cwd()}${path.sep}${resolved}`;
+
+  // Termux and similar hosts have no /bin/sh, only an `sh` on PATH. Launcher
+  // scripts put it in a shebang, which needs an absolute path.
   const shell = (yield* fileSystem.exists("/bin/sh").pipe(Effect.orElseSucceed(() => false)))
     ? "/bin/sh"
-    : ((yield* resolve("sh", hostEnvironment)) ?? "/bin/sh");
+    : anchor((yield* resolve("sh", hostEnvironment)) ?? "/bin/sh");
 
   const run = (command: string, args: ReadonlyArray<string>) =>
     runner.run({ command, args, timeout: "5 seconds" }).pipe(Effect.option);
@@ -474,6 +482,7 @@ export const make = Effect.gen(function* () {
       env,
       survivesRestart,
       shared,
+      agentCommands,
     }) {
       const resolved = yield* resolve(command, env ?? hostEnvironment);
       if (resolved === null) return { command, args };
@@ -501,17 +510,14 @@ export const make = Effect.gen(function* () {
             : []),
           ...(owned ? [] : ["--collect"]),
         ],
+        ...(agentCommands === false ? {} : { pathFirst: agentBinDir }),
       };
-      // systemd-run does not search the caller's cwd, so anchor a relative path to it. Keep ".."
-      // as spelled: collapsing it would skip a symlinked parent directory.
-      const executable = path.isAbsolute(resolved)
-        ? resolved
-        : `${process.cwd()}${path.sep}${resolved}`;
       return {
-        ...agentScopeCommand({ command: executable, args, scope: systemdScope, shell }),
+        ...agentScopeCommand({ command: anchor(resolved), args, scope: systemdScope, shell }),
         unit,
       };
     }),
+    agentBin: systemd.pipe(Effect.map((scope) => (scope === undefined ? undefined : agentBinDir))),
     oomKilled,
     stop,
     kill,

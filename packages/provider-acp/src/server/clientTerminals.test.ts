@@ -8,6 +8,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
+import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
 import {
@@ -150,6 +151,31 @@ describe("AcpClientTerminals", () => {
       }),
       // Exercise Windows' case-insensitive variable names on every OS.
       Effect.provideService(HostProcess.Platform, "win32"),
+      Effect.provide(NodeServices.layer),
+    ),
+  );
+
+  it.live("puts T3's agent commands first on a terminal's PATH", () =>
+    Effect.gen(function* () {
+      const terminals = yield* makeAcpClientTerminals({ defaultCwd: process.cwd() });
+      yield* Effect.addFinalizer(() => terminals.disposeAll);
+      const created = yield* terminals.create({
+        sessionId: "session",
+        command: process.execPath,
+        args: ["-e", "process.stdout.write(process.env.PATH)"],
+      });
+      yield* terminals.waitForExit({ sessionId: "session", terminalId: created.terminalId });
+      const output = yield* terminals.output({
+        sessionId: "session",
+        terminalId: created.terminalId,
+      });
+      expect(output.output).toBe("/t3/agent-bin:/usr/bin:/bin");
+    }).pipe(
+      Effect.provideService(AgentScope, {
+        ...AgentScope.defaultValue(),
+        agentBin: Effect.succeed("/t3/agent-bin"),
+      }),
+      Effect.provideService(HostProcess.Environment, { PATH: "/usr/bin:/bin" }),
       Effect.provide(NodeServices.layer),
     ),
   );

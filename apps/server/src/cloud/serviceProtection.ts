@@ -1,3 +1,4 @@
+import { quoteShell } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
@@ -96,7 +97,6 @@ export function protectionPlan(input: {
   };
 }
 
-const quoteShell = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 const directoryOf = (file: string) => file.slice(0, file.lastIndexOf("/"));
 
 export function renderPrivilegedScript(plan: ProtectionPlan, mode: "apply" | "undo"): string {

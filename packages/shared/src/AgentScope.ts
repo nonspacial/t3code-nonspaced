@@ -1,6 +1,8 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 
+import { quoteShell } from "./shell.ts";
+
 export interface AgentScopeShape {
   readonly wrap: (input: {
     readonly command: string;
@@ -15,7 +17,15 @@ export interface AgentScopeShape {
      * Falls back to ordinary scope behavior on older systemd.
      */
     readonly shared?: boolean | undefined;
+    /** False for what isn't an agent, such as a terminal: it doesn't get `agentBin` on PATH. */
+    readonly agentCommands?: boolean | undefined;
   }) => Effect.Effect<AgentScopeCommand>;
+  /**
+   * The folder of T3's commands for agents' shells, such as its `blender` shim, which `wrap`
+   * puts first on PATH. Undefined without scopes. A launch that skips `wrap` (Claude's script
+   * entries, ACP leases and shell spawns, ACP client terminals) adds it with `prependPath`.
+   */
+  readonly agentBin: Effect.Effect<string | undefined>;
   readonly oomKilled: (threadId: string) => Effect.Effect<boolean>;
   /**
    * Reaps processes left after the owning agent exits, including setsid
@@ -58,11 +68,14 @@ export interface AgentScopeCommand {
   readonly args: ReadonlyArray<string>;
   /** The systemd scope the command runs in, for `stop`. */
   readonly unit?: string | undefined;
+  /** The POSIX shell that runs the launch script; hosts without /bin/sh resolve another. */
+  readonly shell?: string | undefined;
 }
 
 export const AgentScope = Context.Reference<AgentScopeShape>("@t3tools/shared/AgentScope", {
   defaultValue: () => ({
     wrap: ({ command, args }) => Effect.succeed({ command, args }),
+    agentBin: Effect.undefined,
     oomKilled: () => Effect.succeed(false),
     stop: () => Effect.void,
     kill: () => Effect.succeed(false),
@@ -76,20 +89,31 @@ export const AgentScopeThreadId = Context.Reference<string | undefined>(
   { defaultValue: () => undefined },
 );
 
-export const AGENT_OOM_SCORE_ADJ = 800;
+// Above the user manager's default (200) so agents die before the session, but close
+// to it: jobs agents detach with `systemd-run --user` get that default, so a detached
+// job using most of memory dies before an agent does.
+export const AGENT_OOM_SCORE_ADJ = 300;
 
 export const RAISE_OOM_SCORE_LINE = `{ echo ${AGENT_OOM_SCORE_ADJ} >/proc/self/oom_score_adj; } 2>/dev/null`;
 
 const LAUNCH_SCRIPT = [RAISE_OOM_SCORE_LINE, 'exec "$@"'].join("\n");
 
-// systemd-run needs XDG_RUNTIME_DIR to reach this user's manager.
-const SCOPED_LAUNCH_SCRIPT = [
-  RAISE_OOM_SCORE_LINE,
-  ': "${XDG_RUNTIME_DIR:=$1}"',
-  "export XDG_RUNTIME_DIR",
-  "shift",
-  'exec "$@"',
-].join("\n");
+// systemd-run needs XDG_RUNTIME_DIR to reach this user's manager. With `pathFirst`, the folder
+// after it goes first on PATH.
+const scopedLaunchScript = (pathFirst: boolean) =>
+  [
+    RAISE_OOM_SCORE_LINE,
+    ': "${XDG_RUNTIME_DIR:=$1}"',
+    "export XDG_RUNTIME_DIR",
+    ...(pathFirst ? ['PATH="$2${PATH:+:$PATH}"', "export PATH", "shift 2"] : ["shift"]),
+    'exec "$@"',
+  ].join("\n");
+const SCOPED_LAUNCH_SCRIPT = scopedLaunchScript(false);
+const SCOPED_LAUNCH_ON_PATH_SCRIPT = scopedLaunchScript(true);
+
+/** `dir` first on a POSIX PATH, which may be unset. */
+export const prependPath = (dir: string, path: string | undefined) =>
+  path ? `${dir}:${path}` : dir;
 
 export interface AgentSystemdScope {
   readonly systemdRun: string;
@@ -97,14 +121,18 @@ export interface AgentSystemdScope {
   readonly unit: string;
   readonly runtimeDir: string;
   readonly options: ReadonlyArray<string>;
+  /** A folder put first on the command's PATH. */
+  readonly pathFirst?: string | undefined;
 }
 
-const quoteShell = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+const DEFAULT_SHELL = "/bin/sh";
 
 /** An executable file for launchers that take a path, not a command line, such as Playwright. */
 export function agentScopeLauncherScript(launch: AgentScopeCommand): string {
   const command = [launch.command, ...launch.args].map(quoteShell).join(" ");
-  return `#!/bin/sh\nexec ${command} "$@"\n`;
+  const shell = launch.shell ?? DEFAULT_SHELL;
+  const interpreter = shell.startsWith("/") && !/[\s\0]/.test(shell) ? shell : DEFAULT_SHELL;
+  return `#!${interpreter}\nexec ${command} "$@"\n`;
 }
 
 /** Exec at every step preserves the agent PID, stdio, and signals; systemd-run places it and descendants in the scope. */
@@ -114,17 +142,18 @@ export function agentScopeCommand(input: {
   readonly scope?: AgentSystemdScope | undefined;
   readonly shell?: string | undefined;
 }): AgentScopeCommand {
-  const { command, args, scope, shell = "/bin/sh" } = input;
+  const { command, args, scope, shell = DEFAULT_SHELL } = input;
   if (scope === undefined) {
-    return { command: shell, args: ["-c", LAUNCH_SCRIPT, "t3-agent", command, ...args] };
+    return { command: shell, args: ["-c", LAUNCH_SCRIPT, "t3-agent", command, ...args], shell };
   }
   return {
     command: shell,
     args: [
       "-c",
-      SCOPED_LAUNCH_SCRIPT,
+      scope.pathFirst === undefined ? SCOPED_LAUNCH_SCRIPT : SCOPED_LAUNCH_ON_PATH_SCRIPT,
       "t3-agent",
       scope.runtimeDir,
+      ...(scope.pathFirst === undefined ? [] : [scope.pathFirst]),
       scope.systemdRun,
       "--user",
       "--scope",
@@ -136,5 +165,6 @@ export function agentScopeCommand(input: {
       command,
       ...args,
     ],
+    shell,
   };
 }

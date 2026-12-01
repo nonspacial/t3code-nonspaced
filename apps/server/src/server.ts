@@ -102,6 +102,9 @@ import * as RemoteDelegation from "./peer/RemoteDelegation.ts";
 import * as PeerClientPairing from "./peer/PeerClientPairing.ts";
 import * as PeerClientPairingHttp from "./peer/http.ts";
 import * as PeerLinkRequests from "./peer/PeerLinkRequests.ts";
+import * as HandoffGit from "./peer/handoff/HandoffGit.ts";
+import * as HandoffImport from "./peer/handoff/HandoffImport.ts";
+import * as ThreadHandoff from "./peer/handoff/ThreadHandoff.ts";
 import * as PeerLinks from "./peer/PeerLinks.ts";
 import * as PeerMcpClient from "./peer/PeerMcpClient.ts";
 import * as PeerThreadRelay from "./peer/PeerThreadRelay.ts";
@@ -118,6 +121,8 @@ import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
 import * as HiddenDisplayBinary from "./hostedBlender/HiddenDisplayBinary.ts";
 import * as DesktopBlender from "./hostedBlender/DesktopBlender.ts";
+import * as HeavyRunHost from "./heavyRun/HeavyRunHost.ts";
+import * as HeavyRunQueue from "./heavyRun/HeavyRunQueue.ts";
 import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as HostedBlenderAgents from "./hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./hostedBlender/HostedBlenderMcpProxy.ts";
@@ -160,6 +165,7 @@ import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
 import * as BlendConversion from "./blend/BlendConversion.ts";
 import * as BlendFileWatcher from "./blend/BlendFileWatcher.ts";
 import * as BlenderDetection from "./blend/BlenderDetection.ts";
+import * as BlenderShim from "./heavyRun/BlenderShim.ts";
 import * as BlendPreview from "./blend/BlendPreview.ts";
 import * as WorkspacePaths from "./workspace/WorkspacePaths.ts";
 import * as GitVcsDriver from "./vcs/GitVcsDriver.ts";
@@ -577,10 +583,13 @@ const layerDevice = DeviceService.layer.pipe(
   Layer.provide(NetService.layer),
 );
 
-// The setup check reuses the 3D preview's Blender detection, so both find the same Blender.
+// One detection for the 3D preview, hosted Blender setup and the agents' `blender` shim, so all
+// find the same Blender.
+const layerBlenderDetection = BlenderDetection.layer.pipe(Layer.provide(ProcessRunner.layer));
+
 const layerHostedBlenderSetup = HostedBlenderSetup.layer.pipe(
   Layer.provide(HiddenDisplayBinary.layer),
-  Layer.provide(BlenderDetection.layer.pipe(Layer.provide(ProcessRunner.layer))),
+  Layer.provide(layerBlenderDetection),
   Layer.provide(ProcessRunner.layer),
 );
 
@@ -592,6 +601,15 @@ const layerHostedBlender = HostedBlender.layer.pipe(
   Layer.provide(BlendFileWatcher.layer),
   Layer.provide(WorkspacePaths.layer),
   Layer.provide(NetService.layer),
+);
+
+// The machine's heavy-run queue, shared with other T3 homes and `t3 heavy-run`. A state folder
+// it can't open leaves blender_status without heavy runs rather than stopping the server.
+const layerHeavyRunQueue = HeavyRunQueue.layerMachine.pipe(
+  Layer.provide(HeavyRunHost.layer),
+  Layer.catchTag("HeavyRunStateError", (error) =>
+    Layer.effectDiscard(Effect.logWarning("The heavy-run queue is unavailable.", error)),
+  ),
 );
 
 // Below provider sessions, which give threads its MCP; setup's readiness is fed in from above.
@@ -619,7 +637,7 @@ const layerWorkspace = Layer.mergeAll(
         layerWorkspaceFileSystem,
         layerKnownWorkspaces,
         ProcessRunner.layer,
-        BlenderDetection.layer.pipe(Layer.provide(ProcessRunner.layer)),
+        layerBlenderDetection,
         BlendFileWatcher.layer,
       ),
     ),
@@ -802,6 +820,8 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // WebSocket handlers and the stream route share the one instance per server.
   layerHostedBlender,
   HostedBlenderAgents.layerFollowSetup.pipe(Layer.provide(layerHostedBlenderSetup)),
+  // The `blender` agents' shells find first, which queues their background runs.
+  BlenderShim.layer.pipe(Layer.provide(layerBlenderDetection)),
   DelegatedTaskAnalytics.layer,
   Layer.effectDiscard(
     Effect.gen(function* () {
@@ -991,6 +1011,7 @@ const layerMakeRoutes = Layer.mergeAll(
   McpHttpServer.layer.pipe(
     // One Blender Lab server per agent session and role, started on its first call.
     Layer.provide(HostedBlenderMcpProxy.layer),
+    Layer.provide(layerHeavyRunQueue),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),
@@ -998,6 +1019,10 @@ const layerMakeRoutes = Layer.mergeAll(
   // Follows delegated tasks running in linked environments, including after a restart.
   Layer.effectDiscard(
     RemoteDelegation.RemoteDelegation.pipe(Effect.flatMap((remote) => remote.start())),
+  ),
+  // Runs moves that waited for a turn to end, and settles any a restart cut short.
+  Layer.effectDiscard(
+    ThreadHandoff.ThreadHandoff.pipe(Effect.flatMap((handoff) => handoff.start_())),
   ),
 ).pipe(
   Layer.provide(
@@ -1007,6 +1032,14 @@ const layerMakeRoutes = Layer.mergeAll(
   Layer.provide(RemoteDelegation.layer.pipe(Layer.provide(ProjectionStoreV2.layer))),
   // Links agents ask for: shown in a thread from /mcp, answered over WebSocket.
   Layer.provide(PeerLinkRequests.layer),
+  // Moving a thread to a linked environment, from Settings, menus and agents,
+  // and applying one moved here (t3_thread_import).
+  Layer.provide(
+    Layer.merge(
+      ThreadHandoff.layer.pipe(Layer.provide(ProjectionStoreV2.layer)),
+      HandoffImport.layer,
+    ).pipe(Layer.provideMerge(HandoffGit.layer)),
+  ),
   // Share the service so HTTP/WS clients single-flight reads and invalidate each other's cached patches.
   Layer.provide(layerPullRequestService),
   Layer.provide(layerThreadIssueService),

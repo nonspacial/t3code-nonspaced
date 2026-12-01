@@ -795,6 +795,8 @@ export const HostedBlenderToolStatusResult = Schema.Struct({
       agentAccessHelp: Schema.optionalKey(Schema.String),
     }),
   ),
+  /** The machine's running and waiting heavy runs, from every thread and T3 home; absent when none. */
+  heavyRuns: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type HostedBlenderToolStatusResult = typeof HostedBlenderToolStatusResult.Type;
 

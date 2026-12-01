@@ -7,6 +7,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  type HeavyRunQueueStatus,
   type HostedBlenderMasterState,
   type HostedBlenderOpenInput,
   type HostedBlenderQuitInput,
@@ -16,12 +17,15 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
+import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as HostedBlender from "../hostedBlender/HostedBlender.ts";
 import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
@@ -93,9 +97,25 @@ const layerFor = (input: {
     | { readonly _tag: "desktop" }
     | { readonly _tag: "hosted"; readonly desktopUnchecked: boolean };
   readonly opens?: Array<readonly [HostedBlenderOpenInput, unknown]>;
+  /** The machine's heavy-run queue; the server has none by default. */
+  readonly heavyRuns?: HeavyRunQueueStatus | "unreadable";
 }) =>
   McpHttpServer.layerHostedBlenderToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    // Only to the registration, as the server provides it: the caller's context never has it.
+    Layer.provide(
+      input.heavyRuns === undefined
+        ? Layer.empty
+        : Layer.mock(HeavyRunQueue.HeavyRunQueue)({
+            stateDir: "/state",
+            status:
+              input.heavyRuns === "unreadable"
+                ? Effect.fail(
+                    new HeavyRunQueue.HeavyRunStateError({ stateDir: "/state", cause: "locked" }),
+                  )
+                : Effect.succeed(input.heavyRuns),
+          }),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         Layer.mock(HostedBlender.HostedBlender)({
@@ -188,6 +208,29 @@ const symlinkedWorkspace = Effect.acquireRelease(
     }),
 );
 
+const GiB = 1024 ** 3;
+const now = Date.parse("2026-11-30T12:00:00.000Z");
+const minutesAgo = (minutes: number) =>
+  DateTime.formatIso(DateTime.makeUnsafe(now - minutes * 60_000));
+const noHeavyRuns: HeavyRunQueueStatus = {
+  queueing: true,
+  availableBytes: 90 * GiB,
+  floorBytes: 20 * GiB,
+  running: [],
+  waiting: [],
+};
+const workingOnly = {
+  blenders: [
+    {
+      role: "working",
+      status: "running",
+      file: `${workspace}/models/hero.wip-41cbc0de.blend`,
+      unsavedChanges: true,
+      agentAccess: true,
+    },
+  ],
+};
+
 const statusRows: ReadonlyArray<{
   readonly name: string;
   readonly given: Effect.Effect<LayerInput & { readonly linked?: string }, never, Scope.Scope>;
@@ -199,19 +242,70 @@ const statusRows: ReadonlyArray<{
   {
     name: "the thread's working Blender",
     given: Effect.succeed({ state: running }),
+    check: (result) => expect(result.structuredContent).toEqual(workingOnly),
+  },
+  {
+    name: "the machine's heavy runs, this thread's and others', running and waiting",
+    given: Effect.as(TestClock.setTime(now), {
+      state: running,
+      heavyRuns: {
+        ...noHeavyRuns,
+        running: [
+          {
+            id: "a1",
+            holder: threadId,
+            job: "rig_chain.py",
+            state: "running",
+            budgetBytes: 30 * GiB,
+            usedBytes: 12 * GiB,
+            since: minutesAgo(14),
+            expectedEnd: minutesAgo(-26),
+          },
+          {
+            id: "b2",
+            holder: "thread-other",
+            job: "render.py",
+            state: "running",
+            budgetBytes: 48 * GiB,
+            usedBytes: 40 * GiB,
+            since: minutesAgo(5),
+          },
+        ],
+        // A label from another T3 home's shell, as long as `--who` was given.
+        waiting: [
+          {
+            id: "c3",
+            holder: `check-suite ${"x".repeat(200)}`,
+            job: "check_all.py",
+            state: "waiting",
+            budgetBytes: 64 * GiB,
+            since: minutesAgo(3),
+          },
+        ],
+      },
+    } satisfies LayerInput),
     check: (result) =>
       expect(result.structuredContent).toEqual({
-        blenders: [
-          {
-            role: "working",
-            status: "running",
-            file: `${workspace}/models/hero.wip-41cbc0de.blend`,
-            unsavedChanges: true,
-            agentAccess: true,
-          },
+        ...workingOnly,
+        heavyRuns: [
+          "[a1] this thread (rig_chain.py) uses 12.0 GB of its 30.0 GB budget, running 14 min, about 26 min left",
+          "[b2] thread-other (render.py) uses 40.0 GB of its 48.0 GB budget, running 5 min",
+          `[c3] check-suite ${"x".repeat(47)}… (check_all.py) needs 64.0 GB, waiting 3 min`,
         ],
       }),
   },
+  ...(
+    [
+      ["no heavy runs", noHeavyRuns],
+      ["a machine where heavy runs aren't queued", { ...noHeavyRuns, queueing: false }],
+      ["a heavy-run queue it can't read", "unreadable"],
+    ] as const
+  ).map(([why, heavyRuns]) => ({
+    name: `only its Blenders for ${why}`,
+    given: Effect.succeed({ state: running, heavyRuns } satisfies LayerInput),
+    check: (result: { readonly structuredContent?: unknown }) =>
+      expect(result.structuredContent).toEqual(workingOnly),
+  })),
   {
     name: "no agent access until Blender Lab's listener is ready",
     given: Effect.succeed({ state: running, listener: "starting" }),
