@@ -265,22 +265,26 @@ export class HeavyRunState {
   }
 
   /**
-   * The largest recent peak of a script under any holder, for a holder new to it. A key's
-   * script is all of it after the last separator: a holder label may hold one, while a file
-   * name or path practically never does.
+   * The largest recent peak the queue measured for a script under any holder, for a holder new
+   * to it. A key's script is all of it after the last separator: a holder label may hold one,
+   * while a file name or path practically never does.
    */
   largestPeakOf(script: string): number | undefined {
     if (script.includes(JOB_KEY_SEPARATOR)) return undefined;
     const row = this.db
       .prepare(
-        `SELECT MAX(peak) AS peak FROM peaks WHERE length(jobKey) > length(:suffix)
+        `SELECT MAX(peak) AS peak FROM peaks
+          WHERE substr(jobKey, 1, length(:prefix)) != :prefix
+          AND length(jobKey) > length(:suffix)
           AND substr(jobKey, length(jobKey) - length(:suffix) + 1) = :suffix`,
       )
-      .get({ suffix: `${JOB_KEY_SEPARATOR}${script}` }) as { peak: number | null } | undefined;
+      .get({ prefix: SEED_HOLDER_PREFIX, suffix: `${JOB_KEY_SEPARATOR}${script}` }) as
+      | { peak: number | null }
+      | undefined;
     return row?.peak ?? undefined;
   }
 
-  /** The largest imported stopgap peak for a script file name, under any holder. */
+  /** The largest imported stopgap peak for a script path or file name, under any holder. */
   largestSeedPeakOf(name: string): number | undefined {
     if (name.includes(JOB_KEY_SEPARATOR)) return undefined;
     const row = this.db

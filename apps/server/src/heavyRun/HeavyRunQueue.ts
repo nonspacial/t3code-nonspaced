@@ -740,12 +740,13 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const budgetOf = (state: HeavyRunState) => {
       if (input.budgetBytes !== undefined) return input.budgetBytes;
       // A holder new to a job borrows the largest peak any other holder measured for its file,
-      // and only then a stopgap peak for a script of its name, wherever that one ran.
+      // and only then a stopgap peak: for its path, then for a script of its name.
       const peak =
         script === null
           ? undefined
           : (state.learned(jobKeyOf(input.holder, script.path))?.peak ??
             state.largestPeakOf(script.path) ??
+            state.largestSeedPeakOf(script.path) ??
             (script.seedName === undefined ? undefined : state.largestSeedPeakOf(script.seedName)));
       return peak === undefined ? unmeasured : Math.round(peak * LEARNED_MARGIN);
     };

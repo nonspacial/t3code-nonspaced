@@ -525,6 +525,32 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect("budgets on another thread's measurement before any stopgap peak", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const script = path.join(stateDir, "bake.py");
+        yield* fs.writeFileString(script, "");
+        yield* queue.seed({ holder: "V", script, peakBytes: 48 * GiB, durationMs: 0 });
+        const bake = (holder: string) => ({
+          holder,
+          command: "blender",
+          args: ["-b", "--python", script],
+        });
+        const measured = yield* start(queue, bake("T"));
+        expect(yield* measured.next).toMatchObject({ budgetBytes: Math.round(52.8 * GiB) });
+        machine.run("blender").memory = { peak: 8 * GiB };
+        yield* machine.exit("blender", 0);
+        yield* measured.next;
+        const next = yield* start(queue, bake("U"));
+        expect(yield* next.next).toMatchObject({ budgetBytes: Math.round(8.8 * GiB) });
+      }),
+    ),
+  );
+
   it.effect("lets a run that has waited past the aging limit go before newer runs", () =>
     withState((stateDir) =>
       Effect.gen(function* () {

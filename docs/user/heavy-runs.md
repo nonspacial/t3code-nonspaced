@@ -31,7 +31,7 @@ Each run has a memory budget:
 1. The size given with `--mem` or the tool, if any.
 2. Otherwise, about 10% more than the most this holder's recent runs of the job used.
 3. Otherwise, if this holder hasn't run the job before, about 10% more than the most anyone's recent runs of the same script used, from any thread.
-4. Otherwise, for a script run by its path, such as `./chain.sh`, a budget imported from the old stopgap wrapper with `t3 heavy-run --import-stopgap <folder>` for a script of that name.
+4. Otherwise, a budget imported from the old stopgap wrapper with `t3 heavy-run --import-stopgap <folder>` for the same script, or, for a script run by its path such as `./chain.sh`, for a script of that name. A measured run always comes first.
 5. Otherwise, about half of the computer's memory, until the job has run once.
 
 T3 Code remembers how much a job used, by holder and script, for:
