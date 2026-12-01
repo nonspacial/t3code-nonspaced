@@ -143,8 +143,14 @@ export class HeavyRunQueue extends Context.Service<
       input: HeavyRunRequest,
     ) => Stream.Stream<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>;
     readonly status: Effect.Effect<HeavyRunQueueStatus, HeavyRunStateError>;
-    /** Cancels a waiting or running run from any home. False when it isn't queued. */
-    readonly cancel: (id: string) => Effect.Effect<boolean, HeavyRunStateError | HeavyRunStopError>;
+    /**
+     * Cancels a waiting or running run from any home. False when it isn't queued, or with
+     * `waitingOnly`, once it has been admitted.
+     */
+    readonly cancel: (
+      id: string,
+      options?: { readonly waitingOnly?: boolean },
+    ) => Effect.Effect<boolean, HeavyRunStateError | HeavyRunStopError>;
     /**
      * Gives a job a peak measured outside the queue. False when the queue already has a
      * budget for the job, so seeding twice changes nothing and its own measurements win.
@@ -1100,17 +1106,21 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   }).pipe(Effect.withSpan("HeavyRunQueue.status"));
 
   const cancel: HeavyRunQueue["Service"]["cancel"] = Effect.fn("HeavyRunQueue.cancel")(
-    function* (id) {
+    function* (id, options) {
       if (!host.scopes) {
         const direct = localCancels.get(id);
-        if (direct === undefined) return false;
+        // Without scopes a run starts as soon as it is asked for.
+        if (direct === undefined || options?.waitingOnly === true) return false;
         yield* Deferred.succeed(direct, undefined);
         return true;
       }
       const row = yield* use((state) =>
         state.transaction(() => {
           const found = state.run(id);
-          if (found !== undefined) state.cancel(id);
+          if (found === undefined || (options?.waitingOnly === true && found.state !== "waiting")) {
+            return undefined;
+          }
+          state.cancel(id);
           return found;
         }),
       );

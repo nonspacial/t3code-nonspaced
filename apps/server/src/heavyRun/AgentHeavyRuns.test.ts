@@ -77,6 +77,8 @@ const server = (
       Layer.mergeAll(
         Layer.mock(ThreadManagement.ThreadManagementService)({
           getThreadShell: (id) => Effect.succeed({ ...liveThreadShell(id), worktreePath: root }),
+          // No turn is ever stopped here.
+          getThreadRecords: () => Effect.succeed({ turnItems: [] } as never),
           // The test reads only what was sent, not what a landed send returns.
           sendToThread: (send) =>
             Effect.sync(() => {

@@ -496,6 +496,9 @@ describe("HeavyRunQueue", () => {
         expect(yield* b.next).toMatchObject({ type: "cancelled" });
         expect((yield* home.status).waiting).toEqual([]);
 
+        // A cancel for waiting runs only, as a stopped turn's, leaves one that has started.
+        expect(yield* other.cancel(started.id, { waitingOnly: true })).toBe(false);
+        expect(machine.run("job-a").stopped).toBe(false);
         expect(yield* other.cancel(started.id)).toBe(true);
         yield* TestClock.adjust("1 second");
         expect(yield* a.next).toMatchObject({ type: "finished", exitCode: 143, cancelled: true });

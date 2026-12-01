@@ -99,6 +99,8 @@ interface ThreadNow {
   runtimeMode?: RuntimeMode;
   interactionMode?: ProviderInteractionMode;
   archived?: boolean;
+  /** The turn that made the call was stopped: its run has an interrupt request. */
+  stopped?: boolean;
 }
 
 type Sent = ThreadManagementTypes.ThreadManagementSendInput;
@@ -114,7 +116,10 @@ const layerFor = (input: {
   readonly sends: Array<Sent>;
   readonly thread?: ThreadNow;
   readonly status?: HeavyRunQueueStatus;
-  readonly onCancel?: (id: string) => Effect.Effect<void>;
+  readonly onCancel?: (
+    id: string,
+    options?: { readonly waitingOnly?: boolean },
+  ) => Effect.Effect<void>;
   readonly adopt?: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"];
   /** Sends that fail before one lands. */
   readonly failingSends?: number;
@@ -149,7 +154,8 @@ const layerFor = (input: {
               waiting: [],
             },
         ),
-        cancel: (id) => (input.onCancel?.(id) ?? Effect.void).pipe(Effect.as(true)),
+        cancel: (id, options) =>
+          (input.onCancel?.(id, options) ?? Effect.void).pipe(Effect.as(true)),
         adopt: input.adopt ?? (() => Stream.empty),
       }),
     ),
@@ -177,6 +183,15 @@ const layerFor = (input: {
                 archivedAt: thread.archived === true ? DateTime.makeUnsafe(now) : null,
               };
             }),
+          // Only stop requests are asked for, of the caller's turn.
+          getThreadRecords: () =>
+            Effect.sync(
+              () =>
+                ({
+                  turnItems:
+                    input.thread?.stopped === true ? [{ type: "run_interrupt_request" }] : [],
+                }) as never,
+            ),
           sendToThread: (send) =>
             Effect.suspend(() => {
               input.sends.push(send);
@@ -574,6 +589,81 @@ describe("heavy_run", () => {
           `heavy_run ${requests[0]!.id} (make check) was cancelled before it started, after waiting 2.0 min: heavy_run runs a command, and Plan mode is read-only. Ask the user to leave Plan mode first.`,
         ]);
         expect(ran).toEqual([]);
+      }).pipe(Effect.provide(layerFor({ root, script, requests, sends, thread })));
+    }),
+  );
+
+  it.effect("drops a waiting run whose turn was stopped, and tells the thread nothing", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
+      const thread: ThreadNow = {};
+      const asked: Array<boolean | undefined> = [];
+      const dropped = yield* Deferred.make<void>();
+      const script: Script = (request, emit) =>
+        Effect.gen(function* () {
+          yield* emit(waiting(request.id!));
+          yield* Deferred.await(dropped);
+          yield* emit({ type: "cancelled", id: request.id!, waitedMs: 90_000 });
+        });
+      const onCancel = (_id: string, options?: { readonly waitingOnly?: boolean }) =>
+        Effect.sync(() => asked.push(options?.waitingOnly)).pipe(
+          Effect.andThen(Deferred.succeed(dropped, undefined)),
+          Effect.asVoid,
+        );
+      yield* Effect.gen(function* () {
+        const pending = yield* call({ command: "make render" }).pipe(Effect.forkChild);
+        yield* untilRequested(requests);
+        yield* TestClock.adjust("31 seconds");
+        expect(structured(yield* Fiber.join(pending)).status).toBe("waiting");
+        yield* TestClock.adjust("30 seconds");
+        yield* settle;
+        expect(asked).toEqual([]);
+
+        thread.stopped = true;
+        yield* TestClock.adjust("30 seconds");
+        yield* eventually(() => Deferred.isDoneUnsafe(dropped));
+        // Only while it waits: one that has started by then goes on.
+        expect(asked).toEqual([true]);
+        yield* eventually(() => NodeFS.readdirSync(outputDir(root)).length === 0);
+        expect(sends).toEqual([]);
+      }).pipe(Effect.provide(layerFor({ root, script, requests, sends, thread, onCancel })));
+    }),
+  );
+
+  it.effect.each([
+    { name: "stopped, so it never starts", stopped: true },
+    { name: "ended normally, so it starts and reports", stopped: false },
+  ])("asks at admission whether the run's turn was $name", ({ stopped }) =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
+      const freed = yield* Deferred.make<void>();
+      const thread: ThreadNow = {};
+      const script: Script = (request, emit) =>
+        Effect.gen(function* () {
+          yield* emit(waiting(request.id!));
+          yield* Deferred.await(freed);
+          const refused = yield* request.mayStart!;
+          if (refused !== undefined) {
+            return yield* emit({ type: "cancelled", id: request.id!, waitedMs: 20_000, refused });
+          }
+          yield* emit(started(request.id!), finished(request.id!));
+        });
+      yield* Effect.gen(function* () {
+        const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
+        yield* untilRequested(requests);
+        yield* TestClock.adjust("31 seconds");
+        yield* Fiber.join(pending);
+        // Stopped, or over, before the watcher's next look: admission still sees it.
+        thread.stopped = stopped;
+        yield* Deferred.succeed(freed, undefined);
+        yield* eventually(() => NodeFS.readdirSync(outputDir(root)).length === 0);
+        expect(sends.map((send) => send.text.split(":")[0])).toEqual(
+          stopped ? [] : [`heavy_run ${requests[0]!.id} (make check) finished with exit code 0`],
+        );
       }).pipe(Effect.provide(layerFor({ root, script, requests, sends, thread })));
     }),
   );

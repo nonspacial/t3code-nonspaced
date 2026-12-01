@@ -1,4 +1,10 @@
-import { CommandId, type HeavyRunToolResult, MessageId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  type HeavyRunToolResult,
+  MessageId,
+  type RunId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { AgentScope, prependPath } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
@@ -129,6 +135,7 @@ const NEXT =
 const CANCEL_REQUESTED =
   "Cancel requested. T3 sends this run's result to this thread once it has stopped.";
 const THREAD_GONE = "Its thread was archived or deleted.";
+const TURN_STOPPED = "The turn that started it was stopped.";
 const RESTART_DROPPED = "T3 restarted while it waited. Run it again if it is still needed.";
 const RESTART_LOST =
   "T3 restarted, and the run left no exit code: it was stopped, or never started. Run it again if it is still needed.";
@@ -315,18 +322,32 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new AgentHeavyRunError({ reason: "belowFullAccess" });
     }
+    return shell;
   });
 
-  /** Ends once the thread is archived or deleted; a read that fails is tried again later. */
-  const threadGone = Effect.fn("AgentHeavyRuns.threadGone")(function* (threadId: ThreadId) {
-    while (true) {
-      yield* Effect.sleep(THREAD_CHECK);
-      const shell = yield* threads.getThreadShell(threadId).pipe(Effect.option);
-      if (Option.isNone(shell)) continue;
-      const found = shell.value;
-      if (found === null || found.deletedAt !== null || found.archivedAt !== null) return;
-    }
-  });
+  /** Archived or deleted; a read that fails says no, and is tried again later. */
+  const threadGone = (threadId: ThreadId) =>
+    threads.getThreadShell(threadId).pipe(
+      Effect.map(
+        (shell) => shell === null || shell.deletedAt !== null || shell.archivedAt !== null,
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+
+  /**
+   * Stopped by the user or an interrupt, not ended as it should: a turn that ends normally
+   * leaves its waiting runs to report to the thread. A read that fails says no.
+   */
+  const turnStopped = (threadId: ThreadId, turn: RunId) =>
+    threads
+      .getThreadRecords(threadId, ["turnItems"], {
+        turnItemTypes: ["run_interrupt_request"],
+        turnItemRunIds: [turn],
+      })
+      .pipe(
+        Effect.map(({ turnItems }) => turnItems.length > 0),
+        Effect.orElseSucceed(() => false),
+      );
 
   const resolveCwd = Effect.fn("AgentHeavyRuns.resolveCwd")(function* (
     threadId: ThreadId,
@@ -490,12 +511,16 @@ const make = Effect.gen(function* () {
     readonly unknown: Effect.Effect<Ended>;
     /** Why the queue cancelled it, when the queue gives no reason of its own. */
     readonly cancelReason?: string;
+    /** The turn that asked for it: stopping that turn drops the run while it still waits. */
+    readonly turn?: RunId | undefined;
   }) {
     const entry = { threadId: run.threadId, status: "waiting" };
     followed.set(run.id, entry);
     let journal = run.journal;
     let ending: HeavyRunToolResult | undefined;
     let gone = false;
+    // Dropped as its turn was stopped: telling the thread would start the turn the user stopped.
+    let stopped = false;
     const outputNow = Effect.gen(function* () {
       const chunks = run.chunks?.() ?? [];
       if (chunks.length > 0) return outputTail(Buffer.concat(chunks));
@@ -506,6 +531,7 @@ const make = Effect.gen(function* () {
       const output = event.type === "finished" ? yield* outputNow : "";
       const result = toResult(event, yield* Clock.currentTimeMillis, output);
       if (event.type === "finished" || event.type === "cancelled") {
+        stopped ||= event.type === "cancelled" && event.refused === TURN_STOPPED;
         const reason = gone
           ? THREAD_GONE
           : (result.reason ?? (event.type === "cancelled" ? run.cancelReason : undefined));
@@ -525,13 +551,27 @@ const make = Effect.gen(function* () {
         yield* writeJournal(run.dir, journal).pipe(Effect.ignore);
       }
     });
-    // A run whose thread is gone stops counting against the machine.
-    const watcher = threadGone(run.threadId).pipe(
-      Effect.andThen(() => {
-        gone = true;
-        return run.queue.cancel(run.id).pipe(Effect.ignore);
-      }),
-    );
+    // A run whose thread is gone stops counting against the machine; one whose turn was
+    // stopped, while it still waits. One that has started goes on.
+    const watcher = Effect.gen(function* () {
+      while (true) {
+        yield* Effect.sleep(THREAD_CHECK);
+        if (yield* threadGone(run.threadId)) {
+          gone = true;
+          return yield* run.queue.cancel(run.id).pipe(Effect.ignore);
+        }
+        if (
+          run.turn !== undefined &&
+          entry.status === "waiting" &&
+          (yield* turnStopped(run.threadId, run.turn)) &&
+          (yield* run.queue
+            .cancel(run.id, { waitingOnly: true })
+            .pipe(Effect.orElseSucceed(() => false)))
+        ) {
+          stopped = true;
+        }
+      }
+    });
     const end = yield* Effect.scoped(
       Effect.gen(function* () {
         yield* Effect.forkScoped(watcher);
@@ -551,7 +591,7 @@ const make = Effect.gen(function* () {
     );
     followed.delete(run.id);
     const before = yield* Ref.getAndSet(run.phase, "done");
-    if (before !== "detached") {
+    if (before !== "detached" || stopped) {
       // Forgotten before the call has its answer: a server stopping right after could
       // otherwise find the run's journal and tell the thread again.
       yield* forget(run.dir, run.id);
@@ -580,7 +620,7 @@ const make = Effect.gen(function* () {
     if (Option.isNone(queue) || Option.isNone(outputDir)) {
       return yield* new AgentHeavyRunError({ reason: "noQueue" });
     }
-    yield* access(input.threadId);
+    const { activeRunId: turn } = yield* access(input.threadId);
     const budgetBytes =
       input.mem === undefined ? undefined : HeavyRunQueue.parseMemorySize(input.mem);
     if (input.mem !== undefined && budgetBytes === undefined) {
@@ -640,7 +680,8 @@ const make = Effect.gen(function* () {
     const phase = yield* Ref.make<Phase>("call");
 
     const mayStart = access(input.threadId).pipe(
-      Effect.as(undefined),
+      Effect.andThen(turn === null ? Effect.succeed(false) : turnStopped(input.threadId, turn)),
+      Effect.map((stop) => (stop ? TURN_STOPPED : undefined)),
       Effect.catchTags({ AgentHeavyRunError: (refusal) => Effect.succeed(refusal.message) }),
     );
     const background = follow({
@@ -650,6 +691,7 @@ const make = Effect.gen(function* () {
       shownAs,
       dir,
       journal,
+      turn: turn ?? undefined,
       progress: queue.value.request({
         id,
         holder: input.threadId,
