@@ -156,6 +156,8 @@ export const directCommand = (
   env: NodeJS.ProcessEnv,
 ) => resolveSpawnCommand(command, args, { env });
 
+const withoutRunAsNode = ({ ELECTRON_RUN_AS_NODE: _runAsNode, ...env }: NodeJS.ProcessEnv) => env;
+
 /** The texts of an error and the errors it wraps, as `cause` and `reason`. */
 const causeTexts = (cause: unknown, depth = 0): ReadonlyArray<string> => {
   if (cause === null || typeof cause !== "object" || depth > 6) return [String(cause)];
@@ -423,13 +425,15 @@ const make = Effect.gen(function* () {
           ChildProcess.make(launchCommand.command, launchCommand.args, {
             cwd,
             shell: "shell" in launchCommand ? launchCommand.shell : false,
+            // The shim starts the CLI with ELECTRON_RUN_AS_NODE, which would make an Electron
+            // app the run opens run as Node and exit.
             env: {
-              ...input.env,
+              ...withoutRunAsNode(env),
               ...(files === undefined
                 ? {}
                 : { T3_HEAVY_RUN_OUTPUT: files.output, T3_HEAVY_RUN_EXIT: files.exit }),
             },
-            extendEnv: true,
+            extendEnv: false,
             stdin: quiet ? "ignore" : "inherit",
             stdout: files !== undefined ? "ignore" : onOutput === undefined ? "inherit" : "pipe",
             stderr: files !== undefined ? "ignore" : onOutput === undefined ? "inherit" : "pipe",

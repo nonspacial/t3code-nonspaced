@@ -313,3 +313,21 @@ it.live.skipIf(!userScopes)(
       expect(Number(code)).toBe(0);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.live.skipIf(!userScopes)(
+  "runs a job without the ELECTRON_RUN_AS_NODE the shim starts the CLI with",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-heavy-run-cli-" });
+      const run = yield* cli(
+        stateDir,
+        ["--mem", "1G", "--", "sh", "-c", 'echo "[${ELECTRON_RUN_AS_NODE-unset}]"'],
+        { ELECTRON_RUN_AS_NODE: "1" },
+      );
+      const said = yield* run.seen("stdout", "]\n");
+      expect(Number(yield* run.child.exitCode)).toBe(0);
+      yield* Deferred.await(said);
+      expect(run.output.stdout).toBe("[unset]\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
