@@ -114,6 +114,15 @@ export type HeavyRunProgress =
       readonly refused?: string | undefined;
     };
 
+/** What the caller kept of a run, to record it should its row be gone before it is adopted. */
+export interface AdoptedRunFacts {
+  readonly holder: string;
+  readonly job: string;
+  readonly askedAt: number;
+  readonly startedAt: number | undefined;
+  readonly budgetBytes: number;
+}
+
 export interface SeededJob {
   readonly holder: string;
   /**
@@ -155,6 +164,11 @@ export class HeavyRunQueue extends Context.Service<
         { readonly code: number; readonly endedAt?: number | undefined },
         HeavyRunHost.HeavyRunLaunchError
       >;
+      /**
+       * Records the run, once, when another home swept its row after it ended. Without these,
+       * a run no longer queued is left unrecorded.
+       */
+      readonly facts?: AdoptedRunFacts | undefined;
     }) => Stream.Stream<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>;
     /** The machine's queue folder, shared by every home. */
     readonly stateDir: string;
@@ -231,7 +245,8 @@ export function executableScriptOf(command: string): string | undefined {
   return BLENDER.test(name) || INTERPRETER.test(name) ? undefined : name;
 }
 
-const jobNameOf = (input: HeavyRunRequest) =>
+/** What a run's job is shown as: its label, else its script's or executable's name. */
+export const jobNameOf = (input: Pick<HeavyRunRequest, "label" | "command" | "args">) =>
   input.label ?? baseName(scriptOf(input.command, input.args) ?? input.command);
 
 /** `12.3`: gigabytes to a tenth, without the unit. */
@@ -904,13 +919,51 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     });
   });
 
+  /**
+   * A run whose row went before it was adopted: another home's read swept it once it ended. It
+   * is recorded from what its caller kept, unless the log has it already, as when this home
+   * recorded it and stopped before telling its thread.
+   */
+  const recordSwept = Effect.fn("HeavyRunQueue.recordSwept")(function* (
+    id: string,
+    facts: AdoptedRunFacts,
+    exit: Parameters<HeavyRunQueue["Service"]["adopt"]>[0]["exit"],
+  ) {
+    const logged = yield* fileSystem.readFileString(logFile).pipe(
+      Effect.map((log) => log.includes(`{"id":${JSON.stringify(id)},`)),
+      Effect.orElseSucceed(() => false),
+    );
+    if (logged) return;
+    const ended = yield* exit.pipe(Effect.option);
+    const now = yield* Clock.currentTimeMillis;
+    const { startedAt } = facts;
+    yield* record({
+      id,
+      holder: facts.holder,
+      job: facts.job,
+      askedAt: facts.askedAt,
+      waitedMs: Math.max(0, (startedAt ?? now) - facts.askedAt),
+      ranMs:
+        startedAt === undefined || Option.isNone(ended)
+          ? null
+          : Math.max(0, (ended.value.endedAt ?? now) - startedAt),
+      budgetBytes: facts.budgetBytes,
+      peakBytes: null,
+      exitCode: Option.isSome(ended) ? ended.value.code : null,
+      outcome: Option.isSome(ended) ? "finished" : "cancelled",
+    });
+  });
+
   const adoptRun = Effect.fn("HeavyRunQueue.adopt")(function* (
     input: Parameters<HeavyRunQueue["Service"]["adopt"]>[0],
     emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
   ) {
     const { id } = input;
     const row = yield* use((state) => state.run(id));
-    if (row === undefined) return;
+    if (row === undefined) {
+      if (input.facts !== undefined) yield* recordSwept(id, input.facts, input.exit);
+      return;
+    }
     const now = yield* Clock.currentTimeMillis;
     if (row.state === "waiting") {
       // Its owner died while it waited; nobody is left to start it.

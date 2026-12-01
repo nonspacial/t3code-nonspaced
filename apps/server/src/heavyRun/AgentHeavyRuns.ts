@@ -159,6 +159,9 @@ const Journal = Schema.Struct({
   /** When it was asked for and when it started, for its times should its queue row be gone. */
   askedAt: Schema.optionalKey(Schema.Number),
   startedAt: Schema.optionalKey(Schema.Number),
+  /** Its job and budget, to record it should another home sweep its row before it is adopted. */
+  job: Schema.optionalKey(Schema.String),
+  budgetBytes: Schema.optionalKey(Schema.Number),
 });
 type Journal = typeof Journal.Type;
 const decodeJournal = Schema.decodeUnknownEffect(Schema.fromJsonString(Journal));
@@ -508,9 +511,14 @@ const make = Effect.gen(function* () {
       }
       entry.status = result.status;
       run.onProgress(result);
-      if (event.type === "started" && journal.startedAt === undefined) {
-        journal = { ...journal, startedAt: yield* Clock.currentTimeMillis };
-        // Only for the times a later start may need; the run doesn't wait on it.
+      const started = event.type === "started" && journal.startedAt === undefined;
+      if (started || event.budgetBytes !== journal.budgetBytes) {
+        journal = {
+          ...journal,
+          budgetBytes: event.budgetBytes,
+          ...(started ? { startedAt: yield* Clock.currentTimeMillis } : {}),
+        };
+        // Only for what a later start may need; the run doesn't wait on it.
         yield* writeJournal(run.dir, journal).pipe(Effect.ignore);
       }
     });
@@ -599,6 +607,7 @@ const make = Effect.gen(function* () {
       threadId: input.threadId,
       shownAs,
       askedAt: yield* Clock.currentTimeMillis,
+      job: HeavyRunQueue.jobNameOf({ label, command: command!, args }),
     };
     yield* fileSystem
       .makeDirectory(dir, { recursive: true, mode: HeavyRunQueue.OWNER_ONLY_FOLDER })
@@ -777,6 +786,16 @@ const make = Effect.gen(function* () {
           progress: queue.value
             .adopt({
               id: found.id,
+              facts:
+                askedAt === undefined || found.job === undefined || found.budgetBytes === undefined
+                  ? undefined
+                  : {
+                      holder: found.threadId,
+                      job: found.job,
+                      askedAt,
+                      startedAt,
+                      budgetBytes: found.budgetBytes,
+                    },
               exit: exitOf(files.exit).pipe(
                 Effect.mapError(
                   (cause) =>

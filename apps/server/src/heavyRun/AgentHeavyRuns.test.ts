@@ -268,3 +268,71 @@ it.live.skipIf(!userScopes)("keeps a tool run's journal, output and exit code to
     expect([modeOf(detached.output), modeOf(detached.exit)]).toEqual([0o600, 0o600]);
   }).pipe(Effect.scoped),
 );
+
+it.live.skipIf(!userScopes)(
+  "a tool run that ended, and that another home swept, is recorded once by its next server",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* folders;
+      const sends: Array<ThreadManagementTypes.ThreadManagementSendInput> = [];
+      const output = NodePath.join(root, "queue", "output");
+      const named = (suffix: string) =>
+        NodeFS.existsSync(output)
+          ? NodeFS.readdirSync(output).filter((name) => name.endsWith(suffix))
+          : [];
+      // The run ends once the test says so, after its server has stopped.
+      const go = NodePath.join(root, "go");
+      // The first server starts a run, its call goes away while it runs, and the server stops.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const context = yield* Layer.build(server(root, sends));
+          const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
+          const call = yield* runs
+            .run({ threadId, command: `until [ -e '${go}' ]; do sleep 0.2; done; exit 5` })
+            .pipe(Effect.forkChild);
+          // Started, as the tool has seen it: a call that leaves before then takes its run along.
+          yield* eventually(
+            () =>
+              named(".json").some((name) =>
+                NodeFS.readFileSync(NodePath.join(output, name), "utf8").includes("startedAt"),
+              ),
+            60,
+          );
+          yield* Fiber.interrupt(call);
+        }),
+      );
+      NodeFS.writeFileSync(go, "");
+      yield* eventually(() => named(".exit").length > 0, 30);
+      const id = named(".exit")[0]!.replace(/\.exit$/, "");
+      // Another home reads the queue: the run is over, so its row goes.
+      const other = yield* Layer.build(
+        HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
+          Layer.provide(HeavyRunHost.layer),
+          Layer.provide(SecureRandom.layerWebCrypto),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      );
+      expect((yield* Context.get(other, HeavyRunQueue.HeavyRunQueue).status).running).toEqual([]);
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          yield* Layer.build(server(root, sends));
+          yield* eventually(() => sends.length > 0 && named(".json").length === 0, 30);
+        }),
+      );
+      expect(sends[0]!.text).toMatch(/finished with exit code 5\b/);
+      const records = NodeFS.readFileSync(NodePath.join(root, "queue", "runs.jsonl"), "utf8")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line))
+        .filter((record) => record.id === id);
+      expect(records).toEqual([
+        expect.objectContaining({
+          holder: threadId,
+          job: "shell command",
+          exitCode: 5,
+          outcome: "finished",
+        }),
+      ]);
+    }).pipe(Effect.scoped),
+);

@@ -141,6 +141,18 @@ const withState = <A, E, R>(body: (stateDir: string) => Effect.Effect<A, E, R>) 
 
 type Queued = HeavyRunQueue.HeavyRunQueue["Service"];
 
+/** The run log's records of one run. */
+const recordsOf = (stateDir: string, id: string) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    return (yield* fs.readFileString(path.join(stateDir, "runs.jsonl")))
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line))
+      .filter((record) => record.id === id);
+  });
+
 const start = (queue: Queued, request: HeavyRunQueue.HeavyRunRequest) =>
   Effect.gen(function* () {
     const events = yield* Queue.unbounded<HeavyRunQueue.HeavyRunProgress>();
@@ -798,11 +810,61 @@ describe("HeavyRunQueue", () => {
         if (endedBefore) expect(ranMs).toBe(90_000);
         else expect(ranMs).toBeLessThan(10_000);
         expect((yield* second.status).running).toEqual([]);
-        // A run the queue no longer knows yields nothing to adopt.
+        // A run the queue no longer knows yields nothing to adopt, and isn't recorded again.
+        const facts = { holder: "A", job: "job-a", askedAt: 0, startedAt: 0, budgetBytes: 1 };
         const none = yield* second
-          .adopt({ id: running!.id, exit: Effect.succeed({ code: 0 }) })
+          .adopt({ id: running!.id, exit: Effect.succeed({ code: 0 }), facts })
           .pipe(Stream.runCollect);
         expect(none).toHaveLength(0);
+        expect(yield* recordsOf(stateDir, running!.id)).toHaveLength(1);
+      }),
+    ),
+  );
+
+  it.effect("records once a detached run another home swept before it was adopted", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const files = { output: `${stateDir}/s.log`, exit: `${stateDir}/s.exit` };
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* makeQueue(machine, stateDir, 1001);
+            const run = yield* start(first, {
+              ...job("A", "job-a", 8 * GiB),
+              id: "swept1",
+              detached: files,
+            });
+            yield* run.next;
+          }),
+        );
+        // Its server stopped, then it ended, and another home's read swept its row.
+        machine.dead.add(1001);
+        machine.run("job-a").memory = { populated: false };
+        machine.dead.add(machine.run("job-a").pid);
+        expect((yield* (yield* makeQueue(machine, stateDir, 2002)).status).running).toEqual([]);
+
+        const second = yield* makeQueue(machine, stateDir, 1002);
+        const adopt = second
+          .adopt({
+            id: "swept1",
+            exit: Effect.succeed({ code: 7, endedAt: 5000 }),
+            facts: { holder: "A", job: "job-a", askedAt: 0, startedAt: 1000, budgetBytes: 8 * GiB },
+          })
+          .pipe(Stream.runCollect);
+        expect(yield* adopt).toHaveLength(0);
+        yield* adopt;
+        expect(yield* recordsOf(stateDir, "swept1")).toEqual([
+          expect.objectContaining({
+            holder: "A",
+            job: "job-a",
+            waitedMs: 1000,
+            ranMs: 4000,
+            budgetBytes: 8 * GiB,
+            peakBytes: null,
+            exitCode: 7,
+            outcome: "finished",
+          }),
+        ]);
       }),
     ),
   );
