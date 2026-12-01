@@ -6,7 +6,7 @@ The queue works on Linux with systemd, where T3 Code can measure each run's memo
 
 ## What goes through the queue
 
-- **`blender -b` from an agent's shell.** When T3 Code finds Blender, an agent that runs Blender in the background (`-b` or `--background`) waits in the queue, with its thread as the holder. Any other Blender call, such as opening Blender or `blender --version`, runs as usual. Your own terminal's `blender` isn't affected. Such a run belongs to the agent, so it stops with the agent when T3 Code restarts.
+- **`blender -b` from an agent's shell.** When T3 Code finds Blender, an agent that runs Blender in the background (`-b` or `--background`) waits in the queue, with its thread as the holder. Any other Blender call, such as opening Blender or `blender --version`, runs as usual. Your own terminal's `blender` isn't affected. Such a run belongs to the agent, so it stops with the agent when T3 Code restarts cleanly. If T3 Code is force-killed, the run can keep going on its own: check `t3 heavy-run --status` before you start the job again, and cancel the old run if it's still there.
 - **`t3 heavy-run`.** Run any command through the queue from a shell:
 
   ```sh
