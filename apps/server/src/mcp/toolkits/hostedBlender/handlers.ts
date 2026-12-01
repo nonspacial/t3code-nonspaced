@@ -219,11 +219,13 @@ const machineHeavyRuns = Effect.fnUntraced(function* (threadId: ThreadId) {
   );
   if (Option.isNone(status)) return [];
   const now = yield* Clock.currentTimeMillis;
-  return [...status.value.running, ...status.value.waiting].map((run) =>
-    HeavyRunQueue.describeRun(
-      run.holder === threadId ? { ...run, holder: "this thread" } : run,
-      now,
-    ),
+  // Led by its id, which `heavy_run`'s `cancel` takes.
+  return [...status.value.running, ...status.value.waiting].map(
+    (run) =>
+      `[${run.id}] ${HeavyRunQueue.describeRun(
+        HeavyRunQueue.briefly(run.holder === threadId ? { ...run, holder: "this thread" } : run),
+        now,
+      )}`,
   );
 });
 

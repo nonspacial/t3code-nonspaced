@@ -272,11 +272,11 @@ const statusRows: ReadonlyArray<{
             since: minutesAgo(5),
           },
         ],
-        // A label from another T3 home's shell.
+        // A label from another T3 home's shell, as long as `--who` was given.
         waiting: [
           {
             id: "c3",
-            holder: "check-suite",
+            holder: `check-suite ${"x".repeat(200)}`,
             job: "check_all.py",
             state: "waiting",
             budgetBytes: 64 * GiB,
@@ -289,9 +289,9 @@ const statusRows: ReadonlyArray<{
       expect(result.structuredContent).toEqual({
         ...workingOnly,
         heavyRuns: [
-          "this thread (rig_chain.py) uses 12.0 of its 30.0 GB, running 14 min, about 26 min left",
-          "thread-other (render.py) uses 40.0 of its 48.0 GB, running 5 min",
-          "check-suite (check_all.py) needs 64.0 GB, waiting 3 min",
+          "[a1] this thread (rig_chain.py) uses 12.0 of its 30.0 GB, running 14 min, about 26 min left",
+          "[b2] thread-other (render.py) uses 40.0 of its 48.0 GB, running 5 min",
+          `[c3] check-suite ${"x".repeat(47)}… (check_all.py) needs 64.0 GB, waiting 3 min`,
         ],
       }),
   },

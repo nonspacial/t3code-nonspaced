@@ -342,7 +342,8 @@ export function describeRun(
 
 const clip = (name: string) =>
   name.length <= BRIEF_NAME_LENGTH ? name : `${name.slice(0, BRIEF_NAME_LENGTH - 1)}…`;
-const briefly = (run: HeavyRun): HeavyRun => ({
+/** A run's holder and job clipped for an agent's context: a CLI `--who` can be any length. */
+export const briefly = (run: HeavyRun): HeavyRun => ({
   ...run,
   holder: clip(run.holder),
   job: clip(run.job),
