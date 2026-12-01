@@ -230,7 +230,7 @@ const jobNameOf = (input: HeavyRunRequest) =>
   input.label ?? baseName(scriptOf(input.command, input.args) ?? input.command);
 
 /** `12.3`: gigabytes to a tenth, without the unit. */
-export const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
+const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
 /** `13.2 GB` */
 export const formatGigabytes = (bytes: number) => `${gigabytes(bytes)} GB`;
 const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
@@ -908,9 +908,29 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const runProcess =
       row.runPid === null ? undefined : { pid: row.runPid, startTime: row.runStart ?? "" };
     let endedAt: number | undefined;
+    // Gone without an exit code, such as a run its owner admitted but died before starting:
+    // it holds no memory, so it stops counting before its follower is told.
+    const retire = Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      yield* use((state) => state.transaction(() => state.delete(id)));
+      yield* record({
+        id,
+        holder: row.holder,
+        command: null,
+        job: row.job,
+        askedAt: row.askedAt,
+        waitedMs: (row.startedAt ?? now) - row.askedAt,
+        ranMs: null,
+        budgetBytes: row.budget,
+        peakBytes: null,
+        exitCode: null,
+        outcome: "cancelled",
+      });
+    }).pipe(Effect.ignore);
     // Not this process's child: the run has ended once its scope is empty and its process gone.
     // A scope systemd can't name in time is not taken for an empty one.
     const exitCode = Effect.gen(function* () {
+      let seenGoing = false;
       while (true) {
         const group = yield* controlGroup;
         const memory = group === undefined ? {} : yield* host.readMemory(group);
@@ -918,10 +938,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           memory.populated === true ||
           (runProcess !== undefined && (yield* host.isAlive(runProcess)));
         if (!going) {
-          const exit = yield* input.exit;
-          endedAt = exit.endedAt;
+          const exit = yield* input.exit.pipe(Effect.tapError(() => retire));
+          // One seen running ended when it was seen to; one already over, when its file says.
+          endedAt = seenGoing ? undefined : exit.endedAt;
           return exit.code;
         }
+        seenGoing = true;
         yield* Effect.sleep(SAMPLE_INTERVAL);
       }
     });

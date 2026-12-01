@@ -33,6 +33,8 @@ class FakeMachine {
   stopWorks = true;
   /** Runs whose owner never learns their cgroup: only systemd knows it, by unit name. */
   hideGroups = false;
+  /** Launches that never finish, as when the owner dies between admitting and starting. */
+  hangLaunch = false;
   /** Runs when the queue reads MemAvailable, to move memory between its reads. */
   onAvailableRead: () => void = () => {};
   readonly dead = new Set<number>();
@@ -71,6 +73,7 @@ class FakeMachine {
         }),
       launch: (input) =>
         Effect.gen(function* () {
+          if (machine.hangLaunch) return yield* Effect.never;
           const run: FakeRun = {
             pid: machine.nextPid++,
             unit: input.unit,
@@ -657,7 +660,10 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
-  it.effect("leaves a detached run going when its request ends, for the next owner to adopt", () =>
+  it.effect.each([
+    { name: "seen running at adoption, timed to when it is seen to end", endedBefore: false },
+    { name: "already over at adoption, timed by its exit file", endedBefore: true },
+  ])("leaves a detached run going for the next owner to adopt: $name", ({ endedBefore }) =>
     withState((stateDir) =>
       Effect.gen(function* () {
         const machine = new FakeMachine();
@@ -666,45 +672,91 @@ describe("HeavyRunQueue", () => {
         yield* Effect.scoped(
           Effect.gen(function* () {
             const first = yield* makeQueue(machine, stateDir, 1001);
-            const run = yield* start(first, { ...job("A", "job-a", 8 * GiB), detached: files });
+            const run = yield* start(first, {
+              ...job("A", "job-a", 8 * GiB),
+              id: "detached1",
+              detached: files,
+            });
             expect(yield* run.next).toMatchObject({ type: "started" });
             machine.run("job-a").memory = { populated: true, current: 3 * GiB, peak: 5 * GiB };
           }),
         );
         machine.dead.add(1001);
         expect(machine.run("job-a").stopped).toBe(false);
+        const end = () => {
+          machine.run("job-a").memory = { populated: false, peak: 6 * GiB };
+          machine.dead.add(machine.run("job-a").pid);
+        };
+        if (endedBefore) end();
 
-        // The next server of that home adopts it and finishes it once its scope is empty.
+        // The next server of that home adopts it and finishes it once its scope is empty. It
+        // reads no status first: that would sweep a run already over, as another home may.
         const second = yield* makeQueue(machine, stateDir, 1002);
-        const [running] = (yield* second.status).running;
-        expect(running).toMatchObject({ holder: "A", state: "running" });
-        // It ended while no server ran it: its time is up to then, not to its adoption.
-        const ended = Date.parse(running!.since) + 90_000;
+        const running = { id: "detached1" };
+        const exitFileTime = 90_000;
         const events = yield* Queue.unbounded<HeavyRunQueue.HeavyRunProgress>();
         yield* second
-          .adopt({ id: running!.id, exit: Effect.succeed({ code: 7, endedAt: ended }) })
+          .adopt({ id: running!.id, exit: Effect.succeed({ code: 7, endedAt: exitFileTime }) })
           .pipe(
             Stream.runForEach((event) => Queue.offer(events, event)),
             Effect.forkScoped,
           );
         yield* TestClock.adjust("2 seconds");
-        machine.run("job-a").memory = { populated: false, peak: 6 * GiB };
-        machine.dead.add(machine.run("job-a").pid);
+        if (!endedBefore) end();
         yield* TestClock.adjust("2 seconds");
-        expect(yield* Queue.take(events)).toMatchObject({
+        const finished = yield* Queue.take(events);
+        expect(finished).toMatchObject({
           type: "finished",
           id: running!.id,
           exitCode: 7,
-          ranMs: 90_000,
           peakBytes: 6 * GiB,
           cancelled: false,
         });
+        const ranMs = finished.type === "finished" ? finished.ranMs : -1;
+        if (endedBefore) expect(ranMs).toBe(90_000);
+        else expect(ranMs).toBeLessThan(10_000);
         expect((yield* second.status).running).toEqual([]);
         // A run the queue no longer knows yields nothing to adopt.
         const none = yield* second
           .adopt({ id: running!.id, exit: Effect.succeed({ code: 0 }) })
           .pipe(Stream.runCollect);
         expect(none).toHaveLength(0);
+      }),
+    ),
+  );
+
+  it.effect("retires a run its owner admitted but never started, once adoption finds it gone", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        machine.hangLaunch = true;
+        const files = { output: `${stateDir}/y.log`, exit: `${stateDir}/y.exit` };
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* makeQueue(machine, stateDir, 1001);
+            yield* start(first, { ...job("A", "job-a", 8 * GiB), id: "never1", detached: files });
+            yield* TestClock.adjust("1 second");
+          }),
+        );
+        machine.dead.add(1001);
+
+        const second = yield* makeQueue(machine, stateDir, 1002);
+        const adopted = yield* second
+          .adopt({
+            id: "never1",
+            exit: Effect.fail(
+              new HeavyRunHost.HeavyRunLaunchError({ command: "x", cause: "none" }),
+            ),
+          })
+          .pipe(Stream.runCollect, Effect.exit);
+        expect(adopted._tag).toBe("Failure");
+        // It no longer holds memory, though a live owner adopted it.
+        expect((yield* second.status).running).toEqual([]);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        expect(yield* fs.readFileString(path.join(stateDir, "runs.jsonl"))).toContain(
+          '"outcome":"cancelled"',
+        );
       }),
     ),
   );

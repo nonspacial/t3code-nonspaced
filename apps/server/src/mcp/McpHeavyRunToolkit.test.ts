@@ -271,6 +271,14 @@ const eventually = (check: () => boolean) =>
     Effect.andThen(settle),
   );
 
+/** The attempt a run's journal holds, once its rewrite has landed. */
+const attemptOf = (root: string, id: string) => {
+  const file = NodePath.join(outputDir(root), `${id}.json`);
+  return NodeFS.existsSync(file)
+    ? (JSON.parse(NodeFS.readFileSync(file, "utf8")) as { attempt?: number }).attempt
+    : undefined;
+};
+
 /**
  * Until the call has reached the queue: a call does real file work first, and moving the test
  * clock before it sets its deadline would skip that deadline.
@@ -669,17 +677,19 @@ describe("heavy runs after a restart", () => {
       const home = yield* homeStateDir(root);
       const dir = outputDir(root);
       NodeFS.mkdirSync(dir, { recursive: true });
-      const journal = (id: string, home: string) =>
+      const journal = (id: string, home: string, times: object = {}) =>
         NodeFS.writeFileSync(
           NodePath.join(dir, `${id}.json`),
-          JSON.stringify({ id, home, threadId, shownAs: `job ${id}` }),
+          JSON.stringify({ id, home, threadId, shownAs: `job ${id}`, ...times }),
         );
       // Still running: the queue adopts it.
       journal("adopted", home);
       NodeFS.writeFileSync(NodePath.join(dir, "adopted.log"), "rig done\n");
       // Ended while no server was up: only its files are left.
-      journal("ended", home);
+      // Its row was swept by another home, so its times come from its journal and exit file.
+      journal("ended", home, { askedAt: 1_000, startedAt: 3_000 });
       NodeFS.writeFileSync(NodePath.join(dir, "ended.exit"), "4\n");
+      NodeFS.utimesSync(NodePath.join(dir, "ended.exit"), 63, 63);
       NodeFS.writeFileSync(NodePath.join(dir, "ended.log"), "it failed\n");
       // Left neither a row nor an exit code.
       journal("lost", home);
@@ -703,7 +713,7 @@ describe("heavy runs after a restart", () => {
           ],
           [
             "heavy-run:ended",
-            "heavy_run ended (job ended) finished with exit code 4: peak unknown.\n\nEnd of its output:\n```\nit failed\n```",
+            "heavy_run ended (job ended) finished with exit code 4: waited 2.0 s, ran 1.0 min, peak unknown.\n\nEnd of its output:\n```\nit failed\n```",
           ],
           [
             "heavy-run:lost",
@@ -715,7 +725,11 @@ describe("heavy runs after a restart", () => {
     }),
   );
 
-  it.effect("reports again under a fresh id when T3 rejected the first send", () =>
+  // An ambiguous failure may follow an accepted send, so only a confirmed rejection moves on.
+  it.effect.each([
+    { name: "an ambiguous failure, with the same ids", confirmed: false },
+    { name: "a confirmed rejection, under a fresh id", confirmed: true },
+  ])("reports again after $name", ({ confirmed }) =>
     Effect.gen(function* () {
       const root = yield* workspace;
       const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
@@ -727,7 +741,8 @@ describe("heavy runs after a restart", () => {
           yield* Deferred.await(freed);
           yield* emit(finished(request.id!));
         });
-      // As at a start before the orchestrator had recovered: the id's rejection then sticks.
+      // As at a start before the orchestrator had recovered: the dispatch fails, and then, if
+      // T3 kept the id as rejected, says so.
       const answer = (send: Sent) =>
         sends.length === 1
           ? Effect.fail(
@@ -736,7 +751,15 @@ describe("heavy runs after a restart", () => {
                 commandType: "message.dispatch",
               }),
             )
-          : undefined;
+          : sends.length === 2 && confirmed
+            ? Effect.fail(
+                new Orchestrator.OrchestratorCommandPreviouslyRejectedError({
+                  commandId: send.commandId,
+                  commandType: "message.dispatch",
+                  detail: "rejected",
+                }),
+              )
+            : undefined;
       yield* Effect.gen(function* () {
         const pending = yield* call({ command: "make render" }).pipe(Effect.forkChild);
         yield* untilRequested(requests);
@@ -745,14 +768,70 @@ describe("heavy runs after a restart", () => {
         yield* Deferred.succeed(freed, undefined);
         yield* eventually(() => sends.length > 0);
         yield* TestClock.adjust("2 seconds");
+        yield* eventually(() => sends.length > 1);
+        // A confirmed rejection rewrites the journal before the next try waits.
+        if (confirmed) yield* eventually(() => attemptOf(root, requests[0]!.id!) === 1);
+        yield* TestClock.adjust("4 seconds");
         yield* eventually(() => NodeFS.readdirSync(outputDir(root)).length === 0);
         const id = requests[0]!.id!;
-        expect(sends.map((send) => String(send.commandId))).toEqual([
-          `heavy-run:${id}`,
-          `heavy-run:${id}:1`,
-        ]);
-        expect(sends[1]!.text).toBe(sends[0]!.text);
+        expect(sends.map((send) => String(send.commandId))).toEqual(
+          confirmed
+            ? [`heavy-run:${id}`, `heavy-run:${id}`, `heavy-run:${id}:1`]
+            : [`heavy-run:${id}`, `heavy-run:${id}`],
+        );
+        expect(new Set(sends.map((send) => send.text)).size).toBe(1);
       }).pipe(Effect.provide(layerFor({ root, script, requests, sends, answer })));
+    }),
+  );
+
+  it.effect("moves to a fresh id only once the journal keeps it", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "stuck.json"),
+        JSON.stringify({
+          id: "stuck",
+          home,
+          threadId,
+          shownAs: "job stuck",
+          report: "done",
+          attempt: 1,
+        }),
+      );
+      // The journal can't be rewritten: a folder stands where its new copy would go.
+      NodeFS.mkdirSync(NodePath.join(dir, "stuck.json.part"));
+      const sends: Array<Sent> = [];
+      const answer = (send: Sent) =>
+        Effect.fail(
+          new Orchestrator.OrchestratorCommandPreviouslyRejectedError({
+            commandId: send.commandId,
+            commandType: "message.dispatch",
+            detail: "rejected",
+          }),
+        );
+      yield* Effect.gen(function* () {
+        yield* eventually(() => sends.length > 0);
+        // Each try waits for its failed write before it waits for the next one.
+        for (const [count, wait] of [
+          [2, "2 seconds"],
+          [3, "4 seconds"],
+        ] as const) {
+          yield* TestClock.adjust(wait);
+          yield* eventually(() => sends.length >= count);
+        }
+      }).pipe(Effect.provide(layerFor({ root, sends, answer })));
+      expect(new Set(sends.map((send) => String(send.commandId)))).toEqual(
+        new Set(["heavy-run:stuck:1"]),
+      );
+      expect(
+        JSON.parse(NodeFS.readFileSync(NodePath.join(dir, "stuck.json"), "utf8")),
+      ).toMatchObject({
+        attempt: 1,
+        report: "done",
+      });
     }),
   );
 
@@ -804,7 +883,7 @@ describe("heavy runs after a restart", () => {
           // Nothing goes out before the orchestrator is ready for commands.
           expect(sends).toEqual([]);
           yield* Deferred.succeed(ready, undefined);
-          yield* eventually(() => sends.length > 0);
+          yield* eventually(() => sends.length > 0 && attemptOf(root, "kept") === 2);
           yield* TestClock.adjust("2 seconds");
           yield* eventually(() => NodeFS.readdirSync(dir).length === 0);
         }).pipe(Effect.provide(layerFor({ root, sends, answer, ready })));
