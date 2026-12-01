@@ -370,8 +370,17 @@ const make = Effect.gen(function* () {
     function* (input) {
       const cwd = input.cwd ?? (yield* HostProcess.WorkingDirectory);
       const env = { ...hostEnvironment, ...input.env };
+      // A relative or empty PATH entry is a folder under the run's cwd, as for a shell there;
+      // a command spelled with a path is looked up as spelled.
+      const delimiter = platform === "win32" ? ";" : ":";
+      const lookupPath =
+        env.PATH === undefined || input.command.includes(path.sep)
+          ? env.PATH
+          : env.PATH.split(delimiter)
+              .map((entry) => (entry === "" ? cwd : path.resolve(cwd, entry)))
+              .join(delimiter);
       const resolved =
-        (yield* resolveCommandPath(input.command, { env }).pipe(
+        (yield* resolveCommandPath(input.command, { env: { ...env, PATH: lookupPath } }).pipe(
           Effect.provideService(FileSystem.FileSystem, fileSystem),
           Effect.provideService(Path.Path, path),
           Effect.orElseSucceed(() => null),

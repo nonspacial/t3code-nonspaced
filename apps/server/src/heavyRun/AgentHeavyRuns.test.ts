@@ -527,3 +527,52 @@ it.live.skipIf(!userScopes)(
       expect(inodes[1]).toBe(inodes[0]);
     }).pipe(Effect.scoped),
 );
+
+it.live.skipIf(!userScopes)(
+  "finds a command on an empty or relative PATH entry in the run's folder",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* folders;
+      const tool = (folder: string, said: string) => {
+        for (const at of [folder, NodePath.join(folder, "bin")]) {
+          NodeFS.mkdirSync(at, { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(at, "tool"), `#!/bin/sh\necho ${said}\n`, {
+            mode: 0o755,
+          });
+        }
+      };
+      const work = NodePath.join(root, "work");
+      tool(work, "run folder");
+      // The server's own folder has a tool of that name too.
+      const server = NodePath.join(root, "server");
+      tool(server, "server folder");
+      const before = process.cwd();
+      process.chdir(server);
+      yield* Effect.addFinalizer(() => Effect.sync(() => process.chdir(before)));
+      const context = yield* Layer.build(
+        HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
+          Layer.provide(hostOn(TEST_SLICE)),
+          Layer.provide(SecureRandom.layerWebCrypto),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      );
+      // An empty entry is the folder itself; a relative one, a folder under it.
+      for (const entries of [`:${systemPath}`, `bin:${systemPath}`]) {
+        const chunks: Array<Uint8Array> = [];
+        yield* Context.get(context, HeavyRunQueue.HeavyRunQueue)
+          .request({
+            holder: "path test",
+            command: "tool",
+            args: [],
+            cwd: work,
+            env: { PATH: entries },
+            onOutput: (chunk) => Effect.sync(() => chunks.push(chunk)),
+          })
+          .pipe(Stream.runDrain);
+        expect([entries.split(":")[0], Buffer.concat(chunks).toString()]).toEqual([
+          entries.split(":")[0],
+          "run folder\n",
+        ]);
+      }
+    }).pipe(Effect.scoped),
+);
