@@ -102,6 +102,32 @@ describe("blender shim", () => {
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
+  it.effect.skipIf(!userScopes)(
+    "runs a background Blender at once from inside a heavy run, without the CLI",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-blender-shim-inside-" });
+        const blender = NodePath.join(dir, "blender-real");
+        const t3 = NodePath.join(dir, "t3");
+        const shim = NodePath.join(dir, "blender");
+        writeExecutable(blender, "#!/bin/sh\necho blender\n");
+        writeExecutable(t3, "#!/bin/sh\necho t3\n");
+        writeExecutable(
+          shim,
+          renderBlenderShim({ blender, t3: { command: t3, entrypoint: "/app/bin.mjs" } }),
+        );
+        // In a scope of this file's slice, which sits under the heavy-run slice.
+        const inScope = NodeChildProcess.spawnSync(
+          "systemd-run",
+          ["--user", "--scope", "--quiet", "--collect", `--slice=${SHIM_SLICE}`, "--", shim, "-b"],
+          { encoding: "utf8", timeout: 60_000 },
+        );
+        expect(inScope.stdout).toBe("blender\n");
+        expect(NodeChildProcess.spawnSync(shim, ["-b"], { encoding: "utf8" }).stdout).toBe("t3\n");
+      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   it.effect.skipIf(!linux)(
     "never writes a shim that runs itself, however its folder is spelled",
     () =>
