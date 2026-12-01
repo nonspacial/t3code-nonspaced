@@ -1493,6 +1493,18 @@ describe("scriptOf", () => {
   });
 });
 
+describe("parseMemorySize", () => {
+  it("reads an explicit B as bytes, and a bare number as gigabytes", () => {
+    expect(HeavyRunQueue.parseMemorySize("1048576B")).toBe(1024 ** 2);
+    expect(HeavyRunQueue.parseMemorySize("512 b")).toBe(512);
+    expect(HeavyRunQueue.parseMemorySize("13")).toBe(13 * GiB);
+    expect(HeavyRunQueue.parseMemorySize("13GB")).toBe(13 * GiB);
+    expect(HeavyRunQueue.parseMemorySize("500MiB")).toBe(500 * 1024 ** 2);
+    expect(HeavyRunQueue.parseMemorySize("1.5T")).toBe(1.5 * 1024 ** 4);
+    expect(HeavyRunQueue.parseMemorySize("5iB")).toBe(undefined);
+  });
+});
+
 describe("describeHolders", () => {
   it("says who holds the memory, how much, and roughly until when", () => {
     const now = Date.parse("2026-11-30T12:00:00Z");

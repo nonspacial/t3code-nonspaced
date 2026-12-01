@@ -292,11 +292,12 @@ const MEMORY_UNITS: Record<string, number> = {
   T: 1024 ** 4,
 };
 
-/** `13G`, `13GB`, `500M`, `1.5T`; a bare number is GB. */
+/** `13G`, `13GB`, `500M`, `1.5T`, `1048576B`; a bare number is GB. */
 export function parseMemorySize(text: string): number | undefined {
-  const match = /^(\d+(?:\.\d+)?)\s*([KMGT]?)(?:i?B)?$/i.exec(text.trim());
+  const match = /^(\d+(?:\.\d+)?)\s*(?:([KMGT])(?:i?B)?|(B))?$/i.exec(text.trim());
   if (match === null) return undefined;
-  const bytes = Math.round(Number(match[1]) * MEMORY_UNITS[match[2]!.toUpperCase()]!);
+  const unit = match[3] === undefined ? MEMORY_UNITS[(match[2] ?? "").toUpperCase()]! : 1;
+  const bytes = Math.round(Number(match[1]) * unit);
   return bytes > 0 ? bytes : undefined;
 }
 
