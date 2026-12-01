@@ -134,6 +134,8 @@ const TURN_STOPPED = "The turn that started it was stopped.";
 const CALLER_LEFT = "The call that asked for it went away.";
 /** A journal a server has taken to adopt: `<id>.json.claim-<pid>-<start time>`. */
 const CLAIM = /^(.+\.json)\.claim-(\d+)-(.+)$/;
+/** A journal this old, or of a home that's gone, is left by a run no start will report. */
+const JOURNAL_KEPT = Duration.days(7);
 const RESTART_DROPPED = "T3 restarted while it waited. Run it again if it is still needed.";
 const RESTART_LOST =
   "T3 restarted, and the run left no exit code: it was stopped, or never started. Run it again if it is still needed.";
@@ -838,6 +840,21 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** Why no start will ever report a journal's run, if none will. */
+  const staleness = Effect.fnUntraced(function* (file: string, journal: Journal) {
+    if (!(yield* fileSystem.exists(journal.home).pipe(Effect.orElseSucceed(() => true)))) {
+      return `its T3 home ${journal.home} is gone`;
+    }
+    const written = yield* fileSystem.stat(file).pipe(
+      Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
+      Effect.orElseSucceed(() => undefined),
+    );
+    const now = yield* Clock.currentTimeMillis;
+    return written !== undefined && now - written > Duration.toMillis(JOURNAL_KEPT)
+      ? "it is over 7 days old"
+      : undefined;
+  });
+
   /** This home's runs from before a restart: finish each and tell its thread how it went. */
   const adoptAll = Effect.gen(function* () {
     if (Option.isNone(queue) || Option.isNone(outputDir)) return;
@@ -867,9 +884,17 @@ const make = Effect.gen(function* () {
       const read = yield* fileSystem
         .readFileString(file)
         .pipe(Effect.flatMap(decodeJournal), Effect.option);
-      if (Option.isNone(read) || read.value.home !== home) continue;
-      // A live server of this home, such as a second one on the same folder, keeps its runs.
+      if (Option.isNone(read)) continue;
+      // A live server, such as a second one on the same folder, keeps its runs.
       if (read.value.owner !== undefined && (yield* liveOther(read.value.owner))) continue;
+      // The folder is every home's, so a journal no start will report is cleared by any.
+      const stale = yield* staleness(file, read.value);
+      if (stale !== undefined) {
+        yield* Effect.logInfo(`Removed heavy-run journal ${read.value.id}: ${stale}.`);
+        yield* forget(dir, read.value.id);
+        continue;
+      }
+      if (read.value.home !== home) continue;
       // Taken in one step, so two servers starting at once never both adopt it: the rename
       // only one of them can make.
       const claimed = `${file}.claim-${self.pid}-${self.startTime}`;

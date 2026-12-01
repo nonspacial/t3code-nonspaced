@@ -217,6 +217,8 @@ const PEAK_STEP_BYTES = 256 * 1024 ** 2;
 // must not fill the disk.
 const OUTPUT_CAP_BYTES = 64 * 1024 ** 2;
 const OUTPUT_KEPT_BYTES = 1024 ** 2;
+// The run log only grows, and a run is recorded as it ends: its last part holds any recent one.
+const LOG_TAIL_BYTES = 1024 ** 2;
 // A start recheck that hangs would hold the run's reservation, so it fails closed.
 const MAY_START_LIMIT = "30 seconds";
 const MAY_START_TIMEOUT = "T3 could not recheck whether this run may start.";
@@ -1027,10 +1029,22 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     /** The most its owner saw it hold, kept by the caller: no one is left to see more. */
     peakBytes: number | undefined,
   ) {
-    const logged = yield* fileSystem.readFileString(logFile).pipe(
-      Effect.map((log) => log.includes(`{"id":${JSON.stringify(id)},`)),
-      Effect.orElseSucceed(() => false),
-    );
+    const logged = yield* Effect.scoped(
+      Effect.gen(function* () {
+        const file = yield* fileSystem.open(logFile);
+        const { size } = yield* file.stat;
+        yield* file.seek(
+          size > BigInt(LOG_TAIL_BYTES) ? size - BigInt(LOG_TAIL_BYTES) : 0n,
+          "start",
+        );
+        const tail = yield* file.readAlloc(LOG_TAIL_BYTES);
+        return (
+          Option.isSome(tail) &&
+          // Ids are the queue's own hex, written by `record` as its first field.
+          new TextDecoder().decode(tail.value).includes(`{"id":"${id}",`)
+        );
+      }),
+    ).pipe(Effect.orElseSucceed(() => false));
     if (logged) return;
     const ended = yield* exit.pipe(Effect.option);
     const now = yield* Clock.currentTimeMillis;

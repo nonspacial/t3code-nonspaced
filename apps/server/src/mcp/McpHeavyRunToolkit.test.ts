@@ -966,8 +966,10 @@ describe("heavy runs after a restart", () => {
       NodeFS.writeFileSync(NodePath.join(dir, "measured.exit"), "0\n");
       // Left neither a row nor an exit code.
       journal("lost", home);
-      // Another T3 home's run.
-      journal("theirs", "/elsewhere/home");
+      // Another T3 home's run, a home that still exists.
+      const elsewhere = NodePath.join(root, "other-home");
+      NodeFS.mkdirSync(elsewhere);
+      journal("theirs", elsewhere);
 
       const sends: Array<Sent> = [];
       const watch = yield* watching;
@@ -1130,6 +1132,36 @@ describe("heavy runs after a restart", () => {
         stopped ? [] : ["heavy-run:told", "heavy-run:waited"],
       );
       expect(NodeFS.readdirSync(dir)).toEqual([]);
+    }),
+  );
+
+  it.effect("clears journals whose home is gone or that are over a week old, and no others", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now);
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      const journal = (id: string, of: string) => {
+        NodeFS.writeFileSync(
+          NodePath.join(dir, `${id}.json`),
+          JSON.stringify({ id, home: of, threadId, shownAs: `job ${id}`, report: "done" }),
+        );
+        NodeFS.writeFileSync(NodePath.join(dir, `${id}.log`), "output\n");
+        NodeFS.writeFileSync(NodePath.join(dir, `${id}.exit`), "0\n");
+      };
+      journal("orphaned", NodePath.join(root, "deleted-home"));
+      journal("old", home);
+      const eightDaysAgo = (now - 8 * 24 * 60 * 60_000) / 1000;
+      NodeFS.utimesSync(NodePath.join(dir, "old.json"), eightDaysAgo, eightDaysAgo);
+      // Another home that still exists keeps its own.
+      journal("theirs", root);
+      yield* Layer.build(layerFor({ root, sends: [] })).pipe(Effect.scoped);
+      expect(NodeFS.readdirSync(dir).toSorted()).toEqual([
+        "theirs.exit",
+        "theirs.json",
+        "theirs.log",
+      ]);
     }),
   );
 
