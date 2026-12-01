@@ -57,10 +57,11 @@ const server = (root: string, sends: Array<ThreadManagementTypes.ThreadManagemen
       Layer.mergeAll(
         Layer.mock(ThreadManagement.ThreadManagementService)({
           getThreadShell: (id) => Effect.succeed({ ...liveThreadShell(id), worktreePath: root }),
+          // The test reads only what was sent, not what a landed send returns.
           sendToThread: (send) =>
-            Effect.suspend(() => {
+            Effect.sync(() => {
               sends.push(send);
-              return Effect.die("the test reads only what was sent");
+              return {} as ThreadManagementTypes.ThreadManagementSendResult;
             }),
         }),
         Layer.mock(ProjectService.ProjectService)({}),
@@ -101,7 +102,9 @@ it.live.skipIf(!userScopes)(
       yield* Effect.scoped(
         Effect.gen(function* () {
           yield* Layer.build(server(root, sends));
-          yield* eventually(() => sends.length > 0, 60);
+          const output = NodePath.join(root, "queue", "output");
+          // Its files go once the thread has the report.
+          yield* eventually(() => sends.length > 0 && NodeFS.readdirSync(output).length === 0, 60);
         }),
       );
       expect(sends).toHaveLength(1);

@@ -18,6 +18,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../config.ts";
+import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import { threadWorkspaceRoot } from "../project/threadWorkspaceRoot.ts";
@@ -111,7 +112,14 @@ const KEPT_OUTPUT_BYTES = 64 * 1024;
 const TAIL_LINES = 40;
 const TAIL_CHARS = 4000;
 const LABEL_CHARS = 60;
-const DELIVERY_RETRIES = 5;
+const DELIVERY_RETRIES = 8;
+/** Failures after which T3 holds the command id as rejected: a retry needs a fresh one. */
+const SPENT_ID = new Set([
+  "OrchestratorDispatchError",
+  "OrchestratorCommandRejectedError",
+  "OrchestratorCommandPreviouslyRejectedError",
+  "OrchestratorCommandIdConflictError",
+]);
 const NEXT =
   "T3 sends this run's result to this thread when it ends. Carry on with other work meanwhile.";
 const CANCEL_REQUESTED =
@@ -141,6 +149,10 @@ const Journal = Schema.Struct({
   home: Schema.String,
   threadId: Schema.String,
   shownAs: Schema.String,
+  /** What the thread is told, kept once the run has ended until the thread has it. */
+  report: Schema.optionalKey(Schema.String),
+  /** Sends whose command id T3 rejected, so the next send takes a fresh one. */
+  attempt: Schema.optionalKey(Schema.Int),
 });
 type Journal = typeof Journal.Type;
 const decodeJournal = Schema.decodeUnknownEffect(Schema.fromJsonString(Journal));
@@ -221,7 +233,7 @@ const toResult = (
         status: event.cancelled ? "cancelled" : "finished",
         exitCode: event.exitCode,
         ...times,
-        ...(peak === undefined ? {} : { peak }),
+        peak: peak ?? "unknown",
         output,
       };
     }
@@ -354,31 +366,76 @@ const make = Effect.gen(function* () {
 
   const forget = (dir: string, id: string) => {
     const { journal, files } = filesOf(dir, id);
-    return Effect.forEach([journal, files.output, files.exit], (file) =>
+    return Effect.forEach([journal, `${journal}.part`, files.output, files.exit], (file) =>
       fileSystem.remove(file, { force: true }).pipe(Effect.ignore),
     );
   };
 
-  /** Steers a running turn and starts an idle one, as a delegated task's result does. */
-  const deliver = Effect.fn("AgentHeavyRuns.deliver")(function* (
-    threadId: ThreadId,
-    id: string,
-    text: string,
-  ) {
-    const shell = yield* threads.getThreadShell(threadId);
-    if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) return;
-    // The same ids each try, so a send that landed before a failure isn't sent twice.
-    yield* threads.sendToThread({
-      projectId: shell.projectId,
-      commandId: CommandId.make(`heavy-run:${id}`),
-      threadId,
-      messageId: MessageId.make(`heavy-run-message:${id}`),
-      text,
-      attachments: [],
-      mode: "auto",
-      createdBy: "system",
-      creationSource: "server",
+  /** Written whole, so a start that reads it mid-write never sees half of it. */
+  const writeJournal = (dir: string, journal: Journal) => {
+    const file = filesOf(dir, journal.id).journal;
+    return encodeJournal(journal).pipe(
+      Effect.flatMap((text) => fileSystem.writeFileString(`${file}.part`, text)),
+      Effect.andThen(fileSystem.rename(`${file}.part`, file)),
+    );
+  };
+
+  // A send before the orchestrator has recovered its threads is rejected, and the rejection
+  // sticks to its command id. Startup is absent where nothing starts, as in tests.
+  const startup = yield* Effect.serviceOption(ServerRuntimeStartup.ServerRuntimeStartup);
+  const commandsReady = Option.match(startup, {
+    onNone: () => Effect.void,
+    onSome: (found) => found.awaitCommandReady.pipe(Effect.ignore),
+  });
+
+  /**
+   * Tells the thread how its run ended, then forgets the run. Until a send lands the journal
+   * keeps the report, so a later start of this home tells it instead. Each attempt keeps its
+   * ids: a send that landed before a failure replays instead of repeating.
+   */
+  const report = Effect.fn("AgentHeavyRuns.report")(function* (dir: string, journal: Journal) {
+    let current = journal;
+    const send = Effect.gen(function* () {
+      const threadId = ThreadId.make(current.threadId);
+      const shell = yield* threads.getThreadShell(threadId);
+      if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) return;
+      const key =
+        current.attempt === undefined || current.attempt === 0
+          ? current.id
+          : `${current.id}:${current.attempt}`;
+      yield* threads
+        .sendToThread({
+          projectId: shell.projectId,
+          commandId: CommandId.make(`heavy-run:${key}`),
+          threadId,
+          messageId: MessageId.make(`heavy-run-message:${key}`),
+          text: current.report ?? "",
+          attachments: [],
+          // Steers a running turn and starts an idle one, as a delegated task's result does.
+          mode: "auto",
+          createdBy: "system",
+          creationSource: "server",
+        })
+        .pipe(
+          Effect.tapError((error) => {
+            if (!SPENT_ID.has(error._tag)) return Effect.void;
+            current = { ...current, attempt: (current.attempt ?? 0) + 1 };
+            return writeJournal(dir, current).pipe(Effect.ignore);
+          }),
+        );
     });
+    yield* commandsReady;
+    const sent = yield* send.pipe(
+      Effect.retry({ times: DELIVERY_RETRIES, schedule: Schedule.exponential("1 second") }),
+      Effect.tapError((error) =>
+        Effect.logWarning(
+          "heavy_run could not report a run to its thread; the next start of this home tries again",
+          error,
+        ),
+      ),
+      Effect.option,
+    );
+    if (Option.isSome(sent)) yield* forget(dir, journal.id);
   });
 
   /**
@@ -455,26 +512,29 @@ const make = Effect.gen(function* () {
     followed.delete(run.id);
     const before = yield* Ref.getAndSet(run.phase, "done");
     yield* Deferred.succeed(run.ended, end);
-    if (before === "detached") {
-      yield* deliver(run.threadId, run.id, completionText(run.shownAs, end)).pipe(
-        Effect.retry({ times: DELIVERY_RETRIES, schedule: Schedule.exponential("1 second") }),
-        Effect.catchCause((cause) =>
-          Effect.logWarning("heavy_run could not report a finished run to its thread", cause),
-        ),
-      );
-    }
-    yield* forget(run.dir, run.id);
+    if (before !== "detached") return yield* forget(run.dir, run.id);
+    const journal: Journal = {
+      id: run.id,
+      home,
+      threadId: run.threadId,
+      shownAs: run.shownAs,
+      report: completionText(run.shownAs, end),
+    };
+    // Kept first, so a server that stops before the thread has it still tells it.
+    yield* writeJournal(run.dir, journal).pipe(Effect.ignore);
+    yield* report(run.dir, journal);
   });
 
-  const exitCodeOf = (file: string) =>
-    fileSystem.readFileString(file).pipe(
-      Effect.flatMap((text) => {
-        const code = Number(text.trim());
-        return text.trim().length > 0 && Number.isInteger(code)
-          ? Effect.succeed(code)
-          : Effect.fail(`no exit code in ${file}`);
-      }),
-    );
+  /** The exit code the wrapper left, and when: the file is written as the command ends. */
+  const exitOf = Effect.fn("AgentHeavyRuns.exitOf")(function* (file: string) {
+    const text = (yield* fileSystem.readFileString(file)).trim();
+    const code = Number(text);
+    if (text.length === 0 || !Number.isInteger(code)) {
+      return yield* Effect.fail(`no exit code in ${file}`);
+    }
+    const info = yield* fileSystem.stat(file);
+    return { code, endedAt: Option.getOrUndefined(info.mtime)?.getTime() };
+  });
 
   const run: AgentHeavyRuns["Service"]["run"] = Effect.fn("AgentHeavyRuns.run")(function* (input) {
     if (Option.isNone(queue) || Option.isNone(outputDir)) {
@@ -627,14 +687,19 @@ const make = Effect.gen(function* () {
         .pipe(Effect.flatMap(decodeJournal), Effect.option);
       if (Option.isNone(journal) || journal.value.home !== home) continue;
       const found: Journal = journal.value;
+      // Ended and accounted for; only the thread has yet to hear.
+      if (found.report !== undefined) {
+        yield* FiberSet.run(runs)(report(dir, found));
+        continue;
+      }
       const { files } = filesOf(dir, found.id);
       // Without a row the run ended, or never started, while no server of this home was up.
-      const unknown = exitCodeOf(files.exit).pipe(
-        Effect.flatMap((exitCode) =>
+      const unknown = exitOf(files.exit).pipe(
+        Effect.flatMap(({ code }) =>
           fileTail(files.output).pipe(
             Effect.map((output): Ended => ({
               _tag: "result",
-              result: { id: found.id, status: "finished", exitCode, output },
+              result: { id: found.id, status: "finished", exitCode: code, peak: "unknown", output },
             })),
           ),
         ),
@@ -654,7 +719,7 @@ const make = Effect.gen(function* () {
           progress: queue.value
             .adopt({
               id: found.id,
-              exitCode: exitCodeOf(files.exit).pipe(
+              exit: exitOf(files.exit).pipe(
                 Effect.mapError(
                   (cause) =>
                     new HeavyRunHost.HeavyRunLaunchError({ command: found.shownAs, cause }),

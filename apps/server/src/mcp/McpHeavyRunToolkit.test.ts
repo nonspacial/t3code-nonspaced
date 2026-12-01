@@ -27,6 +27,8 @@ import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { ServerConfig } from "../config.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import type * as ThreadManagementTypes from "../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -100,6 +102,9 @@ interface ThreadNow {
 }
 
 type Sent = ThreadManagementTypes.ThreadManagementSendInput;
+type SendFailure = Effect.Error<
+  ReturnType<ThreadManagement.ThreadManagementService["Service"]["sendToThread"]>
+>;
 
 const layerFor = (input: {
   readonly root: string;
@@ -113,6 +118,10 @@ const layerFor = (input: {
   readonly adopt?: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"];
   /** Sends that fail before one lands. */
   readonly failingSends?: number;
+  /** How a send is answered in place of the default; `undefined` lands it. */
+  readonly answer?: (send: Sent) => Effect.Effect<void, SendFailure> | undefined;
+  /** Held until the server is ready for commands. */
+  readonly ready?: Deferred.Deferred<void>;
 }) =>
   McpHttpServer.layerHeavyRunToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -144,6 +153,13 @@ const layerFor = (input: {
         adopt: input.adopt ?? (() => Stream.empty),
       }),
     ),
+    Layer.provide(
+      input.ready === undefined
+        ? Layer.empty
+        : Layer.mock(ServerRuntimeStartup.ServerRuntimeStartup)({
+            awaitCommandReady: Deferred.await(input.ready),
+          }),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         Layer.mock(ThreadManagement.ThreadManagementService)({
@@ -164,14 +180,19 @@ const layerFor = (input: {
           sendToThread: (send) =>
             Effect.suspend(() => {
               input.sends.push(send);
-              return input.sends.length <= (input.failingSends ?? 0)
-                ? Effect.fail(
-                    new ThreadManagement.ThreadManagementThreadNotFoundError({
-                      projectId: ProjectId.make("project:mcp-test"),
-                      threadId: send.threadId,
-                    }),
-                  )
-                : Effect.die("the test reads only what was sent");
+              const answered = input.answer?.(send);
+              const failed =
+                answered ??
+                (input.sends.length <= (input.failingSends ?? 0)
+                  ? Effect.fail(
+                      new ThreadManagement.ThreadManagementThreadNotFoundError({
+                        projectId: ProjectId.make("project:mcp-test"),
+                        threadId: send.threadId,
+                      }),
+                    )
+                  : Effect.void);
+              // The test reads only what was sent, not what a landed send returns.
+              return failed.pipe(Effect.as({} as ThreadManagementTypes.ThreadManagementSendResult));
             }),
         }),
         Layer.mock(ProjectService.ProjectService)({}),
@@ -682,7 +703,7 @@ describe("heavy runs after a restart", () => {
           ],
           [
             "heavy-run:ended",
-            "heavy_run ended (job ended) finished with exit code 4.\n\nEnd of its output:\n```\nit failed\n```",
+            "heavy_run ended (job ended) finished with exit code 4: peak unknown.\n\nEnd of its output:\n```\nit failed\n```",
           ],
           [
             "heavy-run:lost",
@@ -692,5 +713,105 @@ describe("heavy runs after a restart", () => {
       );
       expect(NodeFS.readdirSync(dir)).toEqual(["theirs.json"]);
     }),
+  );
+
+  it.effect("reports again under a fresh id when T3 rejected the first send", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
+      const freed = yield* Deferred.make<void>();
+      const script: Script = (request, emit) =>
+        Effect.gen(function* () {
+          yield* emit(started(request.id!));
+          yield* Deferred.await(freed);
+          yield* emit(finished(request.id!));
+        });
+      // As at a start before the orchestrator had recovered: the id's rejection then sticks.
+      const answer = (send: Sent) =>
+        sends.length === 1
+          ? Effect.fail(
+              new Orchestrator.OrchestratorDispatchError({
+                commandId: send.commandId,
+                commandType: "message.dispatch",
+              }),
+            )
+          : undefined;
+      yield* Effect.gen(function* () {
+        const pending = yield* call({ command: "make render" }).pipe(Effect.forkChild);
+        yield* untilRequested(requests);
+        yield* TestClock.adjust("31 seconds");
+        yield* Fiber.join(pending);
+        yield* Deferred.succeed(freed, undefined);
+        yield* eventually(() => sends.length > 0);
+        yield* TestClock.adjust("2 seconds");
+        yield* eventually(() => NodeFS.readdirSync(outputDir(root)).length === 0);
+        const id = requests[0]!.id!;
+        expect(sends.map((send) => String(send.commandId))).toEqual([
+          `heavy-run:${id}`,
+          `heavy-run:${id}:1`,
+        ]);
+        expect(sends[1]!.text).toBe(sends[0]!.text);
+      }).pipe(Effect.provide(layerFor({ root, script, requests, sends, answer })));
+    }),
+  );
+
+  it.effect(
+    "keeps a report the thread couldn't take, and the next start sends it once, after readiness",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* workspace;
+        const home = yield* homeStateDir(root);
+        const dir = outputDir(root);
+        NodeFS.mkdirSync(dir, { recursive: true });
+        // A server reported once under `:1`, was rejected again, and stopped.
+        NodeFS.writeFileSync(
+          NodePath.join(dir, "kept.json"),
+          JSON.stringify({
+            id: "kept",
+            home,
+            threadId,
+            shownAs: "job kept",
+            report: "heavy_run kept (job kept) finished with exit code 0.",
+            attempt: 1,
+          }),
+        );
+        NodeFS.writeFileSync(NodePath.join(dir, "kept.log"), "done\n");
+
+        // This start can't reach the thread at all: the report stays for the next one.
+        const failing: Array<Sent> = [];
+        yield* Effect.gen(function* () {
+          yield* eventually(() => failing.length > 0);
+          yield* TestClock.adjust("10 minutes");
+          yield* eventually(() => failing.length === 9);
+        }).pipe(Effect.provide(layerFor({ root, sends: failing, failingSends: 100 })));
+        expect(NodeFS.readdirSync(dir).toSorted()).toEqual(["kept.json", "kept.log"]);
+
+        const sends: Array<Sent> = [];
+        const ready = yield* Deferred.make<void>();
+        const answer = (send: Sent) =>
+          String(send.commandId) === "heavy-run:kept:1"
+            ? Effect.fail(
+                new Orchestrator.OrchestratorCommandPreviouslyRejectedError({
+                  commandId: send.commandId,
+                  commandType: "message.dispatch",
+                  detail: "rejected",
+                }),
+              )
+            : undefined;
+        yield* Effect.gen(function* () {
+          yield* settle;
+          // Nothing goes out before the orchestrator is ready for commands.
+          expect(sends).toEqual([]);
+          yield* Deferred.succeed(ready, undefined);
+          yield* eventually(() => sends.length > 0);
+          yield* TestClock.adjust("2 seconds");
+          yield* eventually(() => NodeFS.readdirSync(dir).length === 0);
+        }).pipe(Effect.provide(layerFor({ root, sends, answer, ready })));
+        expect(sends.map((send) => [String(send.commandId), send.text])).toEqual([
+          ["heavy-run:kept:1", "heavy_run kept (job kept) finished with exit code 0."],
+          ["heavy-run:kept:2", "heavy_run kept (job kept) finished with exit code 0."],
+        ]);
+      }),
   );
 });

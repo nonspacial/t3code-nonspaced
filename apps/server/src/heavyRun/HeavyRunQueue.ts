@@ -144,8 +144,14 @@ export class HeavyRunQueue extends Context.Service<
      */
     readonly adopt: (input: {
       readonly id: string;
-      /** Read once the run's scope is empty. */
-      readonly exitCode: Effect.Effect<number, HeavyRunHost.HeavyRunLaunchError>;
+      /**
+       * Read once the run's scope is empty: its exit code, and when it ended, which can be well
+       * before its adoption.
+       */
+      readonly exit: Effect.Effect<
+        { readonly code: number; readonly endedAt?: number | undefined },
+        HeavyRunHost.HeavyRunLaunchError
+      >;
     }) => Stream.Stream<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>;
     /** The machine's queue folder, shared by every home. */
     readonly stateDir: string;
@@ -774,6 +780,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       readonly localCancel: Deferred.Deferred<void>;
       readonly launched: HeavyRunHost.LaunchedRun;
       readonly onDone: () => void;
+      /** When it ended, if not now: a run that ended before it was adopted. */
+      readonly endedAt?: () => number | undefined;
     },
     emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
   ) {
@@ -822,8 +830,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     });
     if (populated) yield* Effect.raceFirst(emptied, watch);
 
-    const endedAt = yield* Clock.currentTimeMillis;
-    const ranMs = endedAt - startedAt;
+    const endedAt = run.endedAt?.() ?? (yield* Clock.currentTimeMillis);
+    const ranMs = Math.max(0, endedAt - startedAt);
     const peakBytes = peak > 0 ? peak : undefined;
     run.onDone();
     yield* use((state) =>
@@ -899,6 +907,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       row.controlGroup === null ? host.findScope(unit) : Effect.succeed(row.controlGroup);
     const runProcess =
       row.runPid === null ? undefined : { pid: row.runPid, startTime: row.runStart ?? "" };
+    let endedAt: number | undefined;
     // Not this process's child: the run has ended once its scope is empty and its process gone.
     // A scope systemd can't name in time is not taken for an empty one.
     const exitCode = Effect.gen(function* () {
@@ -908,7 +917,11 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         const going =
           memory.populated === true ||
           (runProcess !== undefined && (yield* host.isAlive(runProcess)));
-        if (!going) return yield* input.exitCode;
+        if (!going) {
+          const exit = yield* input.exit;
+          endedAt = exit.endedAt;
+          return exit.code;
+        }
         yield* Effect.sleep(SAMPLE_INTERVAL);
       }
     });
@@ -930,6 +943,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           stop: host.stopScope(unit).pipe(Effect.asVoid),
         },
         onDone: () => {},
+        endedAt: () => endedAt,
       },
       emit,
     );

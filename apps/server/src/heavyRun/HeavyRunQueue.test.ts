@@ -678,11 +678,15 @@ describe("HeavyRunQueue", () => {
         const second = yield* makeQueue(machine, stateDir, 1002);
         const [running] = (yield* second.status).running;
         expect(running).toMatchObject({ holder: "A", state: "running" });
+        // It ended while no server ran it: its time is up to then, not to its adoption.
+        const ended = Date.parse(running!.since) + 90_000;
         const events = yield* Queue.unbounded<HeavyRunQueue.HeavyRunProgress>();
-        yield* second.adopt({ id: running!.id, exitCode: Effect.succeed(7) }).pipe(
-          Stream.runForEach((event) => Queue.offer(events, event)),
-          Effect.forkScoped,
-        );
+        yield* second
+          .adopt({ id: running!.id, exit: Effect.succeed({ code: 7, endedAt: ended }) })
+          .pipe(
+            Stream.runForEach((event) => Queue.offer(events, event)),
+            Effect.forkScoped,
+          );
         yield* TestClock.adjust("2 seconds");
         machine.run("job-a").memory = { populated: false, peak: 6 * GiB };
         machine.dead.add(machine.run("job-a").pid);
@@ -691,13 +695,14 @@ describe("HeavyRunQueue", () => {
           type: "finished",
           id: running!.id,
           exitCode: 7,
+          ranMs: 90_000,
           peakBytes: 6 * GiB,
           cancelled: false,
         });
         expect((yield* second.status).running).toEqual([]);
         // A run the queue no longer knows yields nothing to adopt.
         const none = yield* second
-          .adopt({ id: running!.id, exitCode: Effect.succeed(0) })
+          .adopt({ id: running!.id, exit: Effect.succeed({ code: 0 }) })
           .pipe(Stream.runCollect);
         expect(none).toHaveLength(0);
       }),
