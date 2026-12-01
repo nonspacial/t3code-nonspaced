@@ -578,10 +578,16 @@ const make = Effect.gen(function* () {
     readonly cancelReason?: string;
     /** The turn that asked for it: stopping that turn drops the run while it still waits. */
     readonly turn?: RunId | undefined;
+    /**
+     * Adopted: a queue state that can't be read before anything is known of the run says
+     * nothing of how it went, so the run is left for the next look to take.
+     */
+    readonly retryUnread?: boolean;
   }) {
     const entry = { threadId: run.threadId, status: "waiting" };
     followed.set(run.id, entry);
     const journal = run.journal;
+    let heard = false;
     let ending: HeavyRunToolResult | undefined;
     let gone = false;
     // Dropped as its turn was stopped: telling the thread would start the turn the user stopped.
@@ -593,6 +599,7 @@ const make = Effect.gen(function* () {
     });
     // Per progress event, inside the run's span.
     const onEvent = Effect.fnUntraced(function* (event: HeavyRunQueue.HeavyRunProgress) {
+      heard = true;
       const output = event.type === "finished" ? yield* outputNow : "";
       const result = toResult(event, yield* Clock.currentTimeMillis, output);
       if (event.type === "finished" || event.type === "cancelled") {
@@ -637,14 +644,23 @@ const make = Effect.gen(function* () {
     const end = yield* Effect.scoped(
       Effect.gen(function* () {
         yield* Effect.forkScoped(watcher);
-        return yield* run.progress.pipe(Stream.runForEach(onEvent));
+        return yield* run.progress.pipe(
+          Stream.runForEach(onEvent),
+          Effect.as(false),
+          Effect.catchTags({
+            HeavyRunStateError: (error) =>
+              run.retryUnread === true && !heard ? Effect.succeed(true) : Effect.fail(error),
+          }),
+        );
       }),
     ).pipe(
       Effect.matchCauseEffect({
-        onSuccess: () =>
-          ending === undefined
-            ? run.unknown
-            : Effect.succeed<Ended>({ _tag: "result", result: ending }),
+        onSuccess: (unread): Effect.Effect<Ended | "unread"> =>
+          unread
+            ? Effect.succeed("unread")
+            : ending === undefined
+              ? run.unknown
+              : Effect.succeed<Ended>({ _tag: "result", result: ending }),
         onFailure: (cause) =>
           Effect.logWarning("heavy_run failed", cause).pipe(
             Effect.as<Ended>({ _tag: "failed", cause }),
@@ -652,6 +668,14 @@ const make = Effect.gen(function* () {
       }),
     );
     followed.delete(run.id);
+    if (end === "unread") {
+      yield* Effect.logWarning(
+        `heavy_run could not read the queue to adopt run ${run.id}; the next look tries again`,
+      );
+      yield* run.queue.release(run.id);
+      handled.delete(run.id);
+      return;
+    }
     const before = yield* Ref.getAndSet(run.phase, "done");
     if (before !== "detached" || stopped) {
       // Forgotten before the call has its answer: a server stopping right after could
@@ -1018,6 +1042,7 @@ const make = Effect.gen(function* () {
             })
             .pipe(Stream.catchTags({ HeavyRunLaunchError: () => Stream.empty })),
           cancelReason: RESTART_DROPPED,
+          retryUnread: true,
           phase: yield* Ref.make<Phase>("detached"),
           ended: yield* Deferred.make<Ended>(),
           onProgress: () => {},

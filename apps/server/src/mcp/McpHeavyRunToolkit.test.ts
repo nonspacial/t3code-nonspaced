@@ -1397,6 +1397,43 @@ describe("heavy runs after a restart", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("leaves a run for the next look when the queue can't be read to adopt it", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "orphan.json"),
+        JSON.stringify({ id: "orphan", home, threadId, shownAs: "job orphan" }),
+      );
+      NodeFS.writeFileSync(NodePath.join(dir, "orphan.log"), "rig done\n");
+      const sends: Array<Sent> = [];
+      const owners = new Map<string, number>();
+      const watch = yield* watching;
+      let looks = 0;
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) => {
+        looks += 1;
+        return looks === 1
+          ? Stream.fail(
+              new HeavyRunQueue.HeavyRunStateError({ stateDir: queueDir(root), cause: "locked" }),
+            )
+          : Stream.make(finished(id, 0));
+      };
+      yield* Layer.build(layerFor({ root, sends, adopt, owners, watch }));
+      expect(looks).toBe(1);
+      expect(sends).toEqual([]);
+      expect(owners.has("orphan")).toBe(false);
+      expect(NodeFS.readdirSync(dir).toSorted()).toEqual(["orphan.json", "orphan.log"]);
+      // The next look, a minute on, adopts and reports it.
+      yield* TestClock.adjust("61 seconds");
+      yield* untilForgotten(watch, "orphan");
+      expect(sends.map((send) => send.text.split(":")[0])).toEqual([
+        "heavy_run orphan (job orphan) finished with exit code 0",
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("adopts nothing whose claim couldn't be written", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
