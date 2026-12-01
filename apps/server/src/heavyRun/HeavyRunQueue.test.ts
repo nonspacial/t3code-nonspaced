@@ -1,5 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
@@ -297,10 +298,14 @@ describe("HeavyRunQueue", () => {
         );
         // A program that isn't a script, isn't there, or is a FIFO (which would block a read)
         // says nothing about the job.
-        const fifo = path.join(stateDir, "fifo.sh");
-        const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-        expect(yield* spawner.exitCode(ChildProcess.make("mkfifo", [fifo]))).toBe(0);
-        for (const command of [path.join(stateDir, "tool"), path.join(stateDir, "gone.sh"), fifo]) {
+        const notScripts = [path.join(stateDir, "tool"), path.join(stateDir, "gone.sh")];
+        if (!(yield* HostProcess.isWindows)) {
+          const fifo = path.join(stateDir, "fifo.sh");
+          const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+          expect(yield* spawner.exitCode(ChildProcess.make("mkfifo", [fifo]))).toBe(0);
+          notScripts.push(fifo);
+        }
+        for (const command of notScripts) {
           yield* run({ holder: "T", command, args: [] }, 10 * GiB);
           expect(yield* run({ holder: "T", command, args: [] }, 0)).toBe(64 * GiB);
         }
@@ -335,14 +340,14 @@ describe("HeavyRunQueue", () => {
           budgetBytes: Math.round(55 * GiB),
         });
 
-        // A script that only ends like another key's isn't borrowed from.
-        yield* queue.seed({ ...seeded, script: "/a :: /work/b.py" });
+        // A holder label holding the separator still lends its script's peak.
+        yield* queue.seed({ ...seeded, holder: "Rig :: Main", script: "/work/b.py" });
         const other = yield* start(queue, {
           holder: "U",
           command: "blender",
           args: ["-b", "model.blend", "--python", "/work/b.py"],
         });
-        expect(yield* other.next).toMatchObject({ budgetBytes: 64 * GiB });
+        expect(yield* other.next).toMatchObject({ budgetBytes: Math.round(55 * GiB) });
       }),
     ),
   );

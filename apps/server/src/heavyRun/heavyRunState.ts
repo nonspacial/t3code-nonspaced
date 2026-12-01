@@ -161,16 +161,17 @@ export class HeavyRunState {
 
   /**
    * The largest recent peak of a script under any holder, for a holder new to it. A key's
-   * script is all of it after the first separator, so a holder or path holding one can't pass
-   * for another script.
+   * script is all of it after the last separator: a holder label may hold one, while a file
+   * name or path practically never does.
    */
   largestPeakOf(script: string): number | undefined {
+    if (script.includes(JOB_KEY_SEPARATOR)) return undefined;
     const row = this.db
       .prepare(
-        `SELECT MAX(peak) AS peak FROM peaks WHERE instr(jobKey, :separator) > 0
-          AND substr(jobKey, instr(jobKey, :separator) + length(:separator)) = :script`,
+        `SELECT MAX(peak) AS peak FROM peaks WHERE length(jobKey) > length(:suffix)
+          AND substr(jobKey, length(jobKey) - length(:suffix) + 1) = :suffix`,
       )
-      .get({ separator: JOB_KEY_SEPARATOR, script }) as { peak: number | null } | undefined;
+      .get({ suffix: `${JOB_KEY_SEPARATOR}${script}` }) as { peak: number | null } | undefined;
     return row?.peak ?? undefined;
   }
 

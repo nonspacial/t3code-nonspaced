@@ -137,7 +137,7 @@ const defaultFloorBytes = (totalBytes: number) => Math.max(Math.round(totalBytes
 const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 
 // The names BlenderDetection finds, and the launchers official builds ship beside them.
-const BLENDER = /^(blender(-launcher|-softwaregl)?(\.exe)?|org\.blender\.Blender)$/i;
+const BLENDER = /^(blender(-\d+(\.\d+)*|-launcher|-softwaregl)?(\.exe)?|org\.blender\.Blender)$/i;
 const INTERPRETER = /^(python[\d.]*|node|nodejs|bash|sh|zsh|dash|ruby|perl|wine|wine64)$/i;
 
 /**
