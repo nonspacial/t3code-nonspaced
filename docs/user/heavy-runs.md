@@ -40,7 +40,7 @@ T3 Code remembers how much a job used, by holder and script, for:
 - a script file given straight to an interpreter, such as `python3 bake.py` or `bash chain.sh`
 - a script run by its path, such as `./chain.sh`, which is known by where it is, so `./run.sh` in two projects are two jobs
 
-Other commands, such as a program run by name, `blender -b scene.blend` on its own, or inline code, are budgeted at about half of memory every time, so give them `--mem`.
+Other commands, such as a program run by name, `blender -b scene.blend` on its own, or inline code, are budgeted at about half of memory every time, so give them `--mem`. The same goes for a `heavy_run` line with pipes, `&&`, redirects or variables: it is never measured, so pass `mem`, or run the script itself (`./x.sh`, `blender -b … --python x.py`).
 
 A run starts when, after its budget and what the runs already going might still grow into, free memory stays above a floor. The floor keeps T3 Code, hosted Blenders and your desktop responsive. It's about a sixth of the computer's memory (around 20 GB on a 128 GB computer), and at least 8 GB. A run also starts when nothing else is running, even if it's larger than the free memory.
 

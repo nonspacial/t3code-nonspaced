@@ -36,30 +36,23 @@ export const HeavyRunQueueStatus = Schema.Struct({
 export type HeavyRunQueueStatus = typeof HeavyRunQueueStatus.Type;
 
 export const HeavyRunToolInput = Schema.Struct({
-  command: Schema.optionalKey(
-    TrimmedNonEmptyString.annotate({
-      description: "A shell command line, as you would type it.",
-    }),
-  ),
-  cancel: Schema.optionalKey(
-    TrimmedNonEmptyString.annotate({
-      description: "Instead of `command`: the `id` of this thread's run to cancel.",
-    }),
-  ),
-  cwd: Schema.optionalKey(
-    TrimmedNonEmptyString.annotate({
-      description: "Working directory inside the thread's workspace. Default: its root.",
-    }),
-  ),
-  mem: Schema.optionalKey(
-    TrimmedNonEmptyString.annotate({
-      description:
-        "Memory it needs, such as `13G`. Default: its last measured peak, else half of RAM.",
-    }),
-  ),
-  label: Schema.optionalKey(
-    TrimmedNonEmptyString.annotate({ description: "What other agents see it as." }),
-  ),
+  // On the optional field: a description on the refined string inside never reaches the schema.
+  command: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "A shell command line, as you would type it.",
+  }),
+  cancel: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "Instead of `command`: the `id` of this thread's run to cancel.",
+  }),
+  cwd: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "Working directory inside the thread's workspace. Default: its root.",
+  }),
+  mem: Schema.optional(TrimmedNonEmptyString).annotate({
+    description:
+      "Memory it needs, such as `13G`. Default: its last measured peak, else half of RAM. A line with pipes, `&&`, redirects or variables is never measured: pass `mem`, or run the script itself.",
+  }),
+  label: Schema.optional(TrimmedNonEmptyString).annotate({
+    description: "What other agents see it as.",
+  }),
 });
 export type HeavyRunToolInput = typeof HeavyRunToolInput.Type;
 
