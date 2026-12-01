@@ -33,7 +33,7 @@ class HeavyRunNotQueuedError extends Schema.TaggedError<HeavyRunNotQueuedError>(
   }
 }
 
-const gigabytes = HeavyRunQueue.formatGigabytes;
+const { formatSize } = HeavyRunQueue;
 const duration = HeavyRunQueue.preciseDuration;
 
 const printStatus = Effect.gen(function* () {
@@ -47,7 +47,7 @@ const printStatus = Effect.gen(function* () {
   }
   const now = yield* Clock.currentTimeMillis;
   yield* Console.log(
-    `Free now: ${gigabytes(status.availableBytes)} (floor ${gigabytes(status.floorBytes)})`,
+    `Free now: ${formatSize(status.availableBytes)} (floor ${formatSize(status.floorBytes)})`,
   );
   yield* Console.log(status.running.length === 0 ? "Running: nothing" : "Running:");
   for (const run of status.running) {
@@ -74,7 +74,7 @@ const importStopgap = Effect.fn("heavyRun.importStopgap")(function* (dir: string
     if (fresh) seeded += 1;
     yield* Console.log(
       fresh
-        ? `Imported: ${jobKeyOf(job.holder, job.script)} (peak ${gigabytes(job.peakBytes)})`
+        ? `Imported: ${jobKeyOf(job.holder, job.script)} (peak ${formatSize(job.peakBytes)})`
         : `Kept: ${jobKeyOf(job.holder, job.script)} already has a budget`,
     );
   }
@@ -211,7 +211,7 @@ export const heavyRunCommand = Command.make("heavy-run", {
                   }
                   if (waited) {
                     yield* Console.error(
-                      `heavy-run: started after ${duration(event.waitedMs)} waiting (budget ${gigabytes(event.budgetBytes)})`,
+                      `heavy-run: started after ${duration(event.waitedMs)} waiting (budget ${formatSize(event.budgetBytes)})`,
                     );
                   }
                   return;

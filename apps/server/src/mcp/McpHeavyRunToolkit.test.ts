@@ -505,7 +505,7 @@ describe("heavy_run", () => {
           expect(handed.isError).toBe(false);
           expect(structured(handed)).toMatchObject({ id, status: "waiting" });
           expect(structured(handed).waiting).toBe(
-            "Waiting: needs 66.0 GB, and 4.0 GB is spare above the 20.0 GB floor. Holding the memory: thread-other (rig_chain.py) uses 58.0 of its 63.0 GB, running 12 min.",
+            "Waiting: needs 66.0 GB, and 4.0 GB is spare above the 20.0 GB floor. Holding the memory: thread-other (rig_chain.py) uses 58.0 GB of its 63.0 GB budget, running 12 min.",
           );
           // A shell line runs through a shell; other threads see only that it is one.
           expect(requests).toMatchObject([

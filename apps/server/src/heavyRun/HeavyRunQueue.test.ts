@@ -731,6 +731,9 @@ describe("HeavyRunQueue", () => {
         // 75 - 39 - 20 = 16, below the floor; crediting all 10 GB would wrongly give 25.
         const b = yield* start(queue, job("B", "job-b", 20 * GiB));
         expect(yield* b.next).toMatchObject({ type: "waiting" });
+        // And it is shown using what it holds, not its file cache.
+        const shown = (yield* queue.status).running.find((run) => run.holder === "A");
+        expect(shown?.usedBytes).toBe(1 * GiB);
       }),
     ),
   );
@@ -1667,6 +1670,22 @@ describe("describeRun", () => {
     );
     expect(text).toContain("past its expected end");
     expect(text).not.toContain("min left");
+  });
+
+  it("gives sizes under a gigabyte in megabytes, so a small run never reads as 0.0 GB", () => {
+    const small = HeavyRunQueue.describeRun(
+      {
+        ...run,
+        state: "running",
+        budgetBytes: Math.round(0.6 * GiB),
+        usedBytes: 3 * 1024 ** 2,
+      },
+      now,
+    );
+    expect(small).toContain("uses 3 MB of its 614 MB budget");
+    expect(
+      HeavyRunQueue.describeRun({ ...run, state: "running", usedBytes: 2 * GiB }, now),
+    ).toContain("uses 2.0 GB of its 14.0 GB budget");
   });
 
   it("gives a person a wait to a tenth, and agents whole minutes", () => {

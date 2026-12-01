@@ -288,8 +288,8 @@ const statusRows: ReadonlyArray<{
       expect(result.structuredContent).toEqual({
         ...workingOnly,
         heavyRuns: [
-          "[a1] this thread (rig_chain.py) uses 12.0 of its 30.0 GB, running 14 min, about 26 min left",
-          "[b2] thread-other (render.py) uses 40.0 of its 48.0 GB, running 5 min",
+          "[a1] this thread (rig_chain.py) uses 12.0 GB of its 30.0 GB budget, running 14 min, about 26 min left",
+          "[b2] thread-other (render.py) uses 40.0 GB of its 48.0 GB budget, running 5 min",
           `[c3] check-suite ${"x".repeat(47)}… (check_all.py) needs 64.0 GB, waiting 3 min`,
         ],
       }),

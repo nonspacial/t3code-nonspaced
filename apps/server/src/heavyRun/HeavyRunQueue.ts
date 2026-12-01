@@ -317,10 +317,9 @@ export function executableScriptOf(command: string): string | undefined {
 export const jobNameOf = (input: Pick<HeavyRunRequest, "label" | "command" | "args">) =>
   input.label ?? baseName(scriptOf(input.command, input.args) ?? input.command);
 
-/** `12.3`: gigabytes to a tenth, without the unit. */
-const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
-/** `13.2 GB` */
-export const formatGigabytes = (bytes: number) => `${gigabytes(bytes)} GB`;
+/** `13.2 GB`, or `614 MB` under a gigabyte, so a small run never reads as 0.0 GB. */
+export const formatSize = (bytes: number) =>
+  bytes < GiB ? `${Math.round(bytes / 1024 ** 2)} MB` : `${(bytes / GiB).toFixed(1)} GB`;
 const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
 
 /** `12.3 s` under a minute, else `4.2 min`. */
@@ -330,8 +329,8 @@ export const preciseDuration = (ms: number) =>
 /** `3.0 GB of a 4.0 GB budget`, or the peak alone when the budget isn't known. */
 export const describePeak = (peakBytes: number, budgetBytes: number | undefined) =>
   budgetBytes === undefined
-    ? formatGigabytes(peakBytes)
-    : `${formatGigabytes(peakBytes)} of a ${formatGigabytes(budgetBytes)} budget`;
+    ? formatSize(peakBytes)
+    : `${formatSize(peakBytes)} of a ${formatSize(budgetBytes)} budget`;
 
 /** A finished run's times and measured peak, as the CLI and the `heavy_run` tool show them. */
 export const describeFinished = (event: Extract<HeavyRunProgress, { type: "finished" }>) => ({
@@ -353,7 +352,7 @@ export function describeRun(
   const elapsedMs = Math.max(0, nowMs - Date.parse(run.since));
   const elapsed = options?.precise ? preciseDuration(elapsedMs) : `${minutes(elapsedMs)} min`;
   if (run.state === "waiting") {
-    return `${run.holder} (${run.job}) needs ${gigabytes(run.budgetBytes)} GB, waiting ${elapsed}`;
+    return `${run.holder} (${run.job}) needs ${formatSize(run.budgetBytes)}, waiting ${elapsed}`;
   }
   const leftMs = run.expectedEnd === undefined ? undefined : Date.parse(run.expectedEnd) - nowMs;
   const left =
@@ -364,8 +363,8 @@ export function describeRun(
         : `, about ${Math.max(1, minutes(leftMs))} min left`;
   const use =
     run.usedBytes === undefined
-      ? `has a ${gigabytes(run.budgetBytes)} GB budget (use not measured yet)`
-      : `uses ${gigabytes(run.usedBytes)} of its ${gigabytes(run.budgetBytes)} GB`;
+      ? `has a ${formatSize(run.budgetBytes)} budget (use not measured yet)`
+      : `uses ${formatSize(run.usedBytes)} of its ${formatSize(run.budgetBytes)} budget`;
   return `${run.holder} (${run.job}) ${use}, running ${elapsed}${left}`;
 }
 
@@ -404,7 +403,7 @@ export function describeWaiting(
   const why =
     event.reason === "aging" && ahead !== undefined
       ? `${ahead.holder} (${ahead.job}) has waited ${minutes(nowMs - Date.parse(ahead.since))} min and goes first`
-      : `needs ${gigabytes(event.budgetBytes)} GB, and ${gigabytes(event.spareBytes)} GB is spare above the ${gigabytes(event.floorBytes)} GB floor`;
+      : `needs ${formatSize(event.budgetBytes)}, and ${formatSize(event.spareBytes)} is spare above the ${formatSize(event.floorBytes)} floor`;
   return `Waiting: ${why}. Holding the memory: ${describeHolders(event.holders, nowMs, options)}.`;
 }
 
@@ -578,8 +577,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       job: row.job,
       state: row.state,
       budgetBytes: row.budget,
-      ...(row.state === "running" && memory.current !== undefined
-        ? { usedBytes: memory.current }
+      // What it holds that the kernel can't reclaim, as its budget is learned: not file cache.
+      ...(row.state === "running" && memory.unreclaimable !== undefined
+        ? { usedBytes: memory.unreclaimable }
         : {}),
       ...(row.state === "running" && memory.peak !== undefined ? { peakBytes: memory.peak } : {}),
       since: iso(row.startedAt ?? row.askedAt),
