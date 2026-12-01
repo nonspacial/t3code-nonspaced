@@ -177,6 +177,8 @@ const Journal = Schema.Struct({
   turn: Schema.optionalKey(Schema.String),
   /** The most it was seen to hold, for an owner after a restart to resume from. */
   peakBytes: Schema.optionalKey(Schema.Number),
+  /** Kept with its report: whether it ran, or ended before it started. */
+  ran: Schema.optionalKey(Schema.Boolean),
 });
 type Journal = typeof Journal.Type;
 const decodeJournal = Schema.decodeUnknownEffect(Schema.fromJsonString(Journal));
@@ -347,18 +349,18 @@ const make = Effect.gen(function* () {
 
   /**
    * Stopped by the user or an interrupt, not ended as it should: a turn that ends normally
-   * leaves its waiting runs to report to the thread. A read that fails says no.
+   * leaves its waiting runs to report to the thread.
    */
-  const turnStopped = (threadId: ThreadId, turn: RunId) =>
+  const readTurnStopped = (threadId: ThreadId, turn: RunId) =>
     threads
       .getThreadRecords(threadId, ["turnItems"], {
         turnItemTypes: ["run_interrupt_request"],
         turnItemRunIds: [turn],
       })
-      .pipe(
-        Effect.map(({ turnItems }) => turnItems.length > 0),
-        Effect.orElseSucceed(() => false),
-      );
+      .pipe(Effect.map(({ turnItems }) => turnItems.length > 0));
+  /** As `readTurnStopped`, where a read that fails says no and is tried again later. */
+  const turnStopped = (threadId: ThreadId, turn: RunId) =>
+    readTurnStopped(threadId, turn).pipe(Effect.orElseSucceed(() => false));
 
   const resolveCwd = Effect.fn("AgentHeavyRuns.resolveCwd")(function* (
     threadId: ThreadId,
@@ -463,14 +465,13 @@ const make = Effect.gen(function* () {
       readonly recovered?: boolean;
     },
   ) {
-    // Telling a turn the user stopped would start it again: the run is already recorded.
-    if (
+    // After a restart, a run that never started is told only to a turn still going: telling
+    // one the user stopped would start it again. A run that started reports as it would have.
+    const turn = journal.turn;
+    const quietOnStop =
       options.recovered === true &&
-      journal.turn !== undefined &&
-      (yield* turnStopped(ThreadId.make(journal.threadId), RunId.make(journal.turn)))
-    ) {
-      return yield* forget(dir, journal.id);
-    }
+      turn !== undefined &&
+      !(journal.ran ?? journal.startedAt !== undefined);
     let current = journal;
     let kept = options.kept;
     const send = Effect.gen(function* () {
@@ -482,6 +483,15 @@ const make = Effect.gen(function* () {
       const threadId = ThreadId.make(current.threadId);
       const shell = yield* threads.getThreadShell(threadId);
       if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) return;
+      // Each try, just before it sends: the turn may be stopped while an earlier one waits. A
+      // read that fails fails the try, which is tried again.
+      if (
+        quietOnStop &&
+        turn !== undefined &&
+        (yield* readTurnStopped(threadId, RunId.make(turn)))
+      ) {
+        return;
+      }
       const key =
         current.attempt === undefined || current.attempt === 0
           ? current.id
@@ -642,7 +652,11 @@ const make = Effect.gen(function* () {
     yield* Deferred.succeed(run.ended, end);
     yield* report(
       run.dir,
-      { ...journal.get(), report: completionText(run.shownAs, end) },
+      {
+        ...journal.get(),
+        report: completionText(run.shownAs, end),
+        ran: end._tag === "result" && end.result.exitCode !== undefined,
+      },
       { kept: false, recovered: run.recovered === true },
     );
   });

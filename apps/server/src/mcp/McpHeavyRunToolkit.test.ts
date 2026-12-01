@@ -102,6 +102,8 @@ interface ThreadNow {
   archived?: boolean;
   /** The turn that made the call was stopped: its run has an interrupt request. */
   stopped?: boolean;
+  /** Reads of the turn's stop record that fail before one succeeds. */
+  unreadableRecords?: number;
 }
 
 type Sent = ThreadManagementTypes.ThreadManagementSendInput;
@@ -235,14 +237,17 @@ const layerFor = (input: {
               };
             }),
           // Only stop requests are asked for, of the caller's turn.
-          getThreadRecords: () =>
-            Effect.sync(
-              () =>
-                ({
-                  turnItems:
-                    input.thread?.stopped === true ? [{ type: "run_interrupt_request" }] : [],
-                }) as never,
-            ),
+          getThreadRecords: (threadId) =>
+            Effect.suspend(() => {
+              const thread = input.thread;
+              if (thread !== undefined && (thread.unreadableRecords ?? 0) > 0) {
+                thread.unreadableRecords! -= 1;
+                return Effect.fail(new Orchestrator.OrchestratorProjectionError({ threadId }));
+              }
+              return Effect.succeed({
+                turnItems: thread?.stopped === true ? [{ type: "run_interrupt_request" }] : [],
+              } as never);
+            }),
           sendToThread: (send) =>
             Effect.suspend(() => {
               input.sends.push(send);
@@ -1096,7 +1101,7 @@ describe("heavy runs after a restart", () => {
   );
 
   it.effect.each([
-    { name: "is dropped once the turn that asked was stopped", stopped: true },
+    { name: "is dropped once the turn that asked was stopped, unless it ran", stopped: true },
     { name: "still reaches a turn that ended normally", stopped: false },
   ])("a report found at a start $name", ({ stopped }) =>
     Effect.gen(function* () {
@@ -1109,8 +1114,13 @@ describe("heavy runs after a restart", () => {
           NodePath.join(dir, `${id}.json`),
           JSON.stringify({ id, home, threadId, shownAs: `job ${id}`, turn: "run-1", ...extra }),
         );
-      // One ended and was kept to tell; one waited when T3 stopped, and is dropped at adoption.
-      journal("told", { report: "heavy_run told (job told) finished with exit code 0." });
+      // One ran, ended and was kept to tell; one waited when T3 stopped, and is dropped at
+      // adoption. A run that started reports as it would have without the restart.
+      journal("told", {
+        report: "heavy_run told (job told) finished with exit code 0.",
+        startedAt: 2_000,
+        ran: true,
+      });
       journal("waited", { askedAt: 1_000 });
       const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) =>
         Stream.make({ type: "cancelled", id, waitedMs: 1_000 });
@@ -1129,9 +1139,60 @@ describe("heavy runs after a restart", () => {
         }
       }).pipe(Effect.provide(layerFor({ root, sends, adopt, watch, thread: { stopped } })));
       expect(sends.map((send) => String(send.commandId)).toSorted()).toEqual(
-        stopped ? [] : ["heavy-run:told", "heavy-run:waited"],
+        stopped ? ["heavy-run:told"] : ["heavy-run:told", "heavy-run:waited"],
       );
       expect(NodeFS.readdirSync(dir)).toEqual([]);
+    }),
+  );
+
+  it.effect.each([
+    { name: "says nothing once its turn is stopped between tries", unreadable: 0 },
+    { name: "tries again when its turn's stop record can't be read", unreadable: 1 },
+  ])("a recovered report of a run that never started $name", ({ unreadable }) =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "dropped.json"),
+        JSON.stringify({
+          id: "dropped",
+          home,
+          threadId,
+          shownAs: "job dropped",
+          turn: "run-1",
+          report: "heavy_run dropped (job dropped) was cancelled before it started.",
+          ran: false,
+        }),
+      );
+      const thread: ThreadNow = { unreadableRecords: unreadable };
+      const sends: Array<Sent> = [];
+      const watch = yield* watching;
+      // The first try fails without saying whether it landed, as the user presses Stop.
+      const answer = (send: Sent) =>
+        unreadable === 0 && sends.length === 1
+          ? Effect.sync(() => {
+              thread.stopped = true;
+            }).pipe(
+              Effect.andThen(
+                Effect.fail(
+                  new Orchestrator.OrchestratorDispatchError({
+                    commandId: send.commandId,
+                    commandType: "message.dispatch",
+                  }),
+                ),
+              ),
+            )
+          : undefined;
+      yield* Effect.gen(function* () {
+        // The unreadable record fails the first try before any send, as a send would.
+        if (unreadable === 0) yield* untilSent(watch);
+        yield* TestClock.adjust("2 seconds");
+        yield* untilForgotten(watch, "dropped");
+      }).pipe(Effect.provide(layerFor({ root, sends, answer, thread, watch })));
+      // Stopped: only the try before the stop. Unreadable: the one try after the failed read.
+      expect(sends).toHaveLength(1);
     }),
   );
 
