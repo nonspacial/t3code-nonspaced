@@ -132,8 +132,8 @@ const CANCEL_REQUESTED =
 const THREAD_GONE = "Its thread was archived or deleted.";
 const TURN_STOPPED = "The turn that started it was stopped.";
 const CALLER_LEFT = "The call that asked for it went away.";
-/** A journal a server has taken to adopt: `<id>.json.claim-<pid>-<start time>`. */
-const CLAIM = /^(.+\.json)\.claim-(\d+)-(.+)$/;
+// A claim takes milliseconds: a lock this old was left by a server that died while claiming.
+const CLAIM_STALE = Duration.minutes(1);
 /** A journal this old, or of a home that's gone, is left by a run no start will report. */
 const JOURNAL_KEPT = Duration.days(7);
 const RESTART_DROPPED = "T3 restarted while it waited. Run it again if it is still needed.";
@@ -880,18 +880,43 @@ const make = Effect.gen(function* () {
         ? Effect.succeed(false)
         : isAlive(owner);
     yield* fileSystem.chmod(dir, HeavyRunQueue.OWNER_ONLY_FOLDER).pipe(Effect.ignore);
-    const listed = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
-    // A claim whose server died before it rewrote the journal goes back for anyone to take.
-    for (const name of listed) {
-      const stale = CLAIM.exec(name);
-      if (stale === null) continue;
-      const claimant = { pid: Number(stale[2]), startTime: stale[3]! };
-      if (yield* liveOther(claimant)) continue;
-      const journalFile = path.join(dir, stale[1]!);
-      yield* (yield* fileSystem.exists(journalFile).pipe(Effect.orElseSucceed(() => true)))
-        ? fileSystem.remove(path.join(dir, name)).pipe(Effect.ignore)
-        : fileSystem.rename(path.join(dir, name), journalFile).pipe(Effect.ignore);
-    }
+    const lockTaken = (lock: string) =>
+      fileSystem.makeDirectory(lock).pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
+    /**
+     * Takes a journal for this server. One server at a time holds its lock, rereads it, and
+     * leaves it to a live owner, so two starting at once never both adopt it, whatever each
+     * read before. Undefined when another server has it, or is taking it.
+     */
+    const claim = Effect.fnUntraced(function* (file: string) {
+      const lock = `${file}.lock`;
+      if (!(yield* lockTaken(lock))) {
+        const written = yield* fileSystem.stat(lock).pipe(
+          Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
+          Effect.orElseSucceed(() => undefined),
+        );
+        const now = yield* Clock.currentTimeMillis;
+        if (written === undefined || now - written < Duration.toMillis(CLAIM_STALE)) {
+          return undefined;
+        }
+        yield* fileSystem.remove(lock, { recursive: true }).pipe(Effect.ignore);
+        if (!(yield* lockTaken(lock))) return undefined;
+      }
+      return yield* Effect.gen(function* () {
+        const current = yield* fileSystem
+          .readFileString(file)
+          .pipe(Effect.flatMap(decodeJournal), Effect.option);
+        if (Option.isNone(current)) return undefined;
+        const owner = current.value.owner;
+        if (owner !== undefined && (yield* liveOther(owner))) return undefined;
+        const found: Journal = { ...current.value, owner: self };
+        // One that can't be rewritten is still this server's to follow.
+        yield* writeJournal(dir, found).pipe(Effect.ignore);
+        return found;
+      }).pipe(Effect.ensuring(fileSystem.remove(lock, { recursive: true }).pipe(Effect.ignore)));
+    });
     const names = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
     for (const name of names.filter((file) => file.endsWith(".json"))) {
       const file = path.join(dir, name);
@@ -909,16 +934,8 @@ const make = Effect.gen(function* () {
         continue;
       }
       if (read.value.home !== home) continue;
-      // Taken in one step, so two servers starting at once never both adopt it: the rename
-      // only one of them can make.
-      const claimed = `${file}.claim-${self.pid}-${self.startTime}`;
-      if (Option.isNone(yield* fileSystem.rename(file, claimed).pipe(Effect.option))) continue;
-      const found: Journal = { ...read.value, owner: self };
-      const kept = yield* writeJournal(dir, found).pipe(Effect.option);
-      // A journal that can't be rewritten goes back as it was; this server still follows it.
-      yield* (
-        Option.isSome(kept) ? fileSystem.remove(claimed) : fileSystem.rename(claimed, file)
-      ).pipe(Effect.ignore);
+      const found = yield* claim(file);
+      if (found === undefined) continue;
       // Ended and accounted for; only the thread has yet to hear.
       if (found.report !== undefined) {
         yield* FiberSet.run(runs)(report(dir, found, { kept: true, recovered: true }));

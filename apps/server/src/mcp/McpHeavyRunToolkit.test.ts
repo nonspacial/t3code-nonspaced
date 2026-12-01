@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -140,6 +141,33 @@ const untilFile = (watch: Watch, op: FileOp, name: string) =>
 /** A run's files are gone: its journal is removed last. */
 const untilForgotten = (watch: Watch, id: string) => untilFile(watch, "remove", `${id}.json`);
 
+/** The real file system, holding up the first read of one file once it has been read. */
+const pausedRead = (pause: {
+  readonly name: string;
+  readonly reached: Deferred.Deferred<void>;
+  readonly resume: Deferred.Deferred<void>;
+}) =>
+  Layer.effect(
+    FileSystem.FileSystem,
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      let paused = false;
+      return {
+        ...fs,
+        readFileString: (path, encoding) =>
+          fs.readFileString(path, encoding).pipe(
+            Effect.tap(() => {
+              if (paused || !path.endsWith(`/${pause.name}`)) return Effect.void;
+              paused = true;
+              return Deferred.succeed(pause.reached, undefined).pipe(
+                Effect.andThen(Deferred.await(pause.resume)),
+              );
+            }),
+          ),
+      } satisfies FileSystem.FileSystem;
+    }),
+  );
+
 const layerFor = (input: {
   readonly root: string;
   readonly script?: Script;
@@ -168,6 +196,12 @@ const layerFor = (input: {
   readonly readyAsked?: Deferred.Deferred<void>;
   /** No queue, as on a server whose queue folder couldn't be opened. */
   readonly noQueue?: boolean;
+  /** The first read of a file named `name` says so, then waits until told to go on. */
+  readonly pauseRead?: {
+    readonly name: string;
+    readonly reached: Deferred.Deferred<void>;
+    readonly resume: Deferred.Deferred<void>;
+  };
 }) =>
   McpHttpServer.layerHeavyRunToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -278,6 +312,7 @@ const layerFor = (input: {
         ? Layer.empty
         : watchedFiles((op, path) => Queue.offer(input.watch!, { kind: "file", op, path })),
     ),
+    Layer.provideMerge(input.pauseRead === undefined ? Layer.empty : pausedRead(input.pauseRead)),
     Layer.provideMerge(NodeServices.layer),
   );
 
@@ -1057,6 +1092,55 @@ describe("heavy runs after a restart", () => {
       expect(owner("live")).toEqual({ pid: 7, startTime: "a" });
       expect([1, 2]).toContain(owner("orphan").pid);
       expect(NodeFS.readdirSync(dir).toSorted()).toEqual(["live.json", "orphan.json"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("adopts a run once when a second server read it before the first took it", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "orphan.json"),
+        JSON.stringify({
+          id: "orphan",
+          home,
+          threadId,
+          shownAs: "job orphan",
+          owner: { pid: 8, startTime: "b" },
+        }),
+      );
+      const adopted: Array<number> = [];
+      const adopt =
+        (pid: number): HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] =>
+        () => {
+          adopted.push(pid);
+          return Stream.never;
+        };
+      const alive = new Set([1, 2]);
+      const reached = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      // The second server reads the journal, its owner dead, and stops there.
+      const second = yield* Layer.build(
+        layerFor({
+          root,
+          sends: [],
+          adopt: adopt(2),
+          self: { pid: 2, startTime: "s" },
+          alive,
+          pauseRead: { name: "orphan.json", reached, resume },
+        }),
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(reached);
+      // The first takes it meanwhile, then the second goes on from what it read.
+      yield* Layer.build(
+        layerFor({ root, sends: [], adopt: adopt(1), self: { pid: 1, startTime: "s" }, alive }),
+      );
+      yield* Deferred.succeed(resume, undefined);
+      yield* Fiber.join(second);
+      expect(adopted).toEqual([1]);
+      expect(NodeFS.readdirSync(dir)).toEqual(["orphan.json"]);
     }).pipe(Effect.scoped),
   );
 
