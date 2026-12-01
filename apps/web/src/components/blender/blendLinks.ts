@@ -15,7 +15,7 @@ import {
   setHostedBlenderView,
 } from "~/state/hostedBlender";
 
-import { useBlenderRoleStore } from "./blenderRole";
+import { openBlenderPane } from "./blenderRole";
 
 import { keptCopyOf, showKeptCopy } from "./keptCopies";
 
@@ -111,6 +111,5 @@ export async function openBlendLink(input: {
     input.openFile();
     return;
   }
-  useBlenderRoleStore.getState().setRole(input.threadRef, role);
-  useRightPanelStore.getState().open(input.threadRef, "blender");
+  openBlenderPane(input.threadRef, role);
 }

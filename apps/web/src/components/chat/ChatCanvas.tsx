@@ -51,6 +51,7 @@ export function ChatCanvas({
   threadRef,
   preview,
   composerOverlayElement,
+  endControlsInset = 0,
   detailsCardTopInset = 0,
   rightPanelOpen,
   children,
@@ -64,6 +65,8 @@ export function ChatCanvas({
   /** The thread's mini player while it renders on this canvas. */
   preview: ChatCanvasPreview | null;
   composerOverlayElement: HTMLElement | null;
+  /** How far up from the bottom the controls over the timeline's end take room, as the composer does. */
+  endControlsInset?: number;
   detailsCardTopInset?: number;
 }) {
   const elementRef = useRef<HTMLDivElement | null>(null);
@@ -128,7 +131,10 @@ export function ChatCanvas({
           maxChatWidth: Number.parseFloat(styles.width),
           maxHtmlPreviewWidth: Number.parseFloat(getComputedStyle(htmlPreviewProbe).width),
           minChatWidth: Number.parseFloat(styles.minWidth),
-          composerHeight: composerOverlayElement?.getBoundingClientRect().height ?? 0,
+          composerHeight: Math.max(
+            composerOverlayElement?.getBoundingClientRect().height ?? 0,
+            endControlsInset,
+          ),
           timelineGutter: timelineElement
             ? (timelineElement.offsetWidth - timelineElement.clientWidth) / 2
             : 0,
@@ -146,7 +152,14 @@ export function ChatCanvas({
       disposed = true;
       stopObserving();
     };
-  }, [store, composerOverlayElement, timelineElement, detailsCardTopInset, rightPanelOpen]);
+  }, [
+    store,
+    composerOverlayElement,
+    endControlsInset,
+    timelineElement,
+    detailsCardTopInset,
+    rightPanelOpen,
+  ]);
   const detailsCardInlineOpen = useRightPanelStore((state) =>
     threadRef === null
       ? false
