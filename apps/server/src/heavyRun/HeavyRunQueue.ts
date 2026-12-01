@@ -271,10 +271,10 @@ const BLENDER = /^(blender(-\d+(\.\d+)*|-launcher|-softwaregl)?(\.exe)?|org\.ble
 const INTERPRETER = /^(python[\d.]*|node|nodejs|bash|sh|zsh|dash|ruby|perl|wine|wine64)$/i;
 
 /**
- * The script file a run executes: Blender's `--python` file, or a file straight after the
- * interpreter. Only these runs are alike enough to learn a budget from. Any option before
- * the file might take it as its value (`bash -O extglob x.sh`), so such runs, inline code
- * and `blender -b file.blend` stay unmeasured. See `executableScriptOf` for `./chain.sh`.
+ * The file a run's budget is learned for: Blender's `--python` file, else the `.blend` it
+ * renders with no Python, or a file straight after the interpreter. An option before the file
+ * might take it as its value (`bash -O extglob x.sh`), so such runs and inline code stay
+ * unmeasured. See `executableScriptOf` for `./chain.sh`.
  */
 export function scriptOf(command: string, args: ReadonlyArray<string>): string | undefined {
   const executable = baseName(command);
@@ -283,7 +283,9 @@ export function scriptOf(command: string, args: ReadonlyArray<string>): string |
     const end = args.indexOf("--");
     const options = end === -1 ? args : args.slice(0, end);
     const flag = options.findIndex((arg) => arg === "--python" || arg === "-P");
-    return flag === -1 ? undefined : options[flag + 1];
+    if (flag !== -1) return options[flag + 1];
+    if (options.some((arg) => arg.startsWith("--python"))) return undefined;
+    return options.find((arg) => !arg.startsWith("-") && /\.blend$/i.test(arg));
   }
   if (!INTERPRETER.test(executable)) return undefined;
   const first = args[0];

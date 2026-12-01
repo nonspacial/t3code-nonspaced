@@ -318,10 +318,9 @@ describe("HeavyRunQueue", () => {
           yield* run(rigFix("U"), 2 * GiB, 137);
           expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(2.2 * GiB));
 
-          // Inline code, a bare .blend, or a bare executable has no file to learn from.
+          // Inline code or a bare executable has no file to learn from.
           for (const request of [
             blender("T", ["--python-expr", "import bpy"]),
-            blender("T", []),
             { holder: "T", command: "node", args: ["-e", "1"] },
             { holder: "T", command: "bash", args: [] },
             // An option before the file might take it as its value.
@@ -529,6 +528,38 @@ describe("HeavyRunQueue", () => {
           args: ["-b", "model.blend", "--python", "/work/b.py"],
         });
         expect(yield* other.next).toMatchObject({ budgetBytes: Math.round(55 * GiB) });
+      }),
+    ),
+  );
+
+  it.effect("learns a render by the .blend it opens, shared across holders", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        for (const name of ["city.blend", "forest.blend"]) {
+          yield* fs.writeFileString(path.join(stateDir, name), "");
+        }
+        const render = (holder: string, scene: string, peak: number) =>
+          Effect.gen(function* () {
+            const started = yield* start(queue, {
+              holder,
+              command: "blender",
+              args: ["-b", scene, "-a"],
+              cwd: stateDir,
+            });
+            const event = yield* started.next;
+            machine.run("blender").memory = { peak };
+            yield* machine.exit("blender", 0);
+            yield* started.next;
+            return event.type === "started" ? event.budgetBytes : undefined;
+          });
+        expect(yield* render("T", "city.blend", 20 * GiB)).toBe(64 * GiB);
+        // Another thread's frame of the same scene, by another spelling of its path.
+        expect(yield* render("U", path.join(stateDir, "city.blend"), 0)).toBe(22 * GiB);
+        expect(yield* render("T", "forest.blend", 0)).toBe(64 * GiB);
       }),
     ),
   );
