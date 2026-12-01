@@ -2,6 +2,8 @@ import type { HostedBlenderRole, ScopedThreadRef } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { create } from "zustand";
 
+import { useRightPanelStore } from "~/rightPanelStore";
+
 /** Which of a thread's Blenders its pane shows: a link to the master's file picks the master. */
 export const useBlenderRoleStore = create<{
   readonly roles: Readonly<Record<string, HostedBlenderRole>>;
@@ -11,6 +13,12 @@ export const useBlenderRoleStore = create<{
   setRole: (threadRef, role) =>
     set((state) => ({ roles: { ...state.roles, [scopedThreadKey(threadRef)]: role } })),
 }));
+
+/** Opens the thread's Blender pane on `role`'s Blender. */
+export function openBlenderPane(threadRef: ScopedThreadRef, role: HostedBlenderRole): void {
+  useBlenderRoleStore.getState().setRole(threadRef, role);
+  useRightPanelStore.getState().open(threadRef, "blender");
+}
 
 export const blenderRoleFor = (threadRef: ScopedThreadRef): HostedBlenderRole =>
   useBlenderRoleStore.getState().roles[scopedThreadKey(threadRef)] ?? "working";

@@ -50,18 +50,26 @@ export function ScrollToEndControl(props: {
   readonly onScrollToEnd: () => void;
 }) {
   return (
+    // Gives way before the controls beside it, down to its label: the summary truncates first.
     <Button
       onPointerDown={(event) => event.preventDefault()}
       onClick={props.onScrollToEnd}
+      className="shrink-[1000]"
       size="xs"
       variant="glass"
     >
       <ChevronDownIcon className="size-3.5" />
-      <T>Scroll to end</T>
-      {props.summary === null ? null : (
-        <span className="text-muted-foreground">
-          <span aria-hidden>· </span>
-          {props.summary}
+      {props.summary === null ? (
+        <T>Scroll to end</T>
+      ) : (
+        <span className="grid grid-cols-[auto_minmax(0,max-content)] gap-1.5">
+          <span>
+            <T>Scroll to end</T>
+          </span>
+          <span className="truncate text-muted-foreground">
+            <span aria-hidden>· </span>
+            {props.summary}
+          </span>
         </span>
       )}
     </Button>

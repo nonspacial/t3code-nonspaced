@@ -813,6 +813,8 @@ export default function ChatView(props: ChatViewProps) {
   const [composerOverlayElement, setComposerOverlayElement] = useState<HTMLDivElement | null>(null);
   const [composerTimelineInset, setComposerTimelineInset] = useState(0);
   const composerTimelineInsetRef = useRef(0);
+  const [endControlsInset, setEndControlsInset] = useState(0);
+  const endControlsInsetRef = useRef(0);
   const [composerReservedHeight, setComposerReservedHeight] = useState(0);
   const composerReservedHeightRef = useRef(0);
   const composerExpandedHeightRef = useRef(0);
@@ -2557,14 +2559,16 @@ export default function ChatView(props: ChatViewProps) {
     // The Blender pill shows at the timeline's end, so the timeline ends above its row. Scroll
     // to end shows only away from the end, so it covers nothing that needs room.
     const controlsRow = blenderPill ? controls?.parentElement : null;
-    const timelineInset = controlsRow
-      ? Math.max(
-          nextHeight,
-          clearance +
-            TIMELINE_END_CONTROLS_OFFSET +
-            Math.ceil(controlsRow.getBoundingClientRect().height),
-        )
-      : nextHeight;
+    const nextEndControlsInset = controlsRow
+      ? clearance +
+        TIMELINE_END_CONTROLS_OFFSET +
+        Math.ceil(controlsRow.getBoundingClientRect().height)
+      : 0;
+    if (endControlsInsetRef.current !== nextEndControlsInset) {
+      endControlsInsetRef.current = nextEndControlsInset;
+      setEndControlsInset(nextEndControlsInset);
+    }
+    const timelineInset = Math.max(nextHeight, nextEndControlsInset);
     if (composerTimelineInsetRef.current !== timelineInset) {
       composerTimelineInsetRef.current = timelineInset;
       setComposerTimelineInset(timelineInset);
@@ -3760,6 +3764,7 @@ export default function ChatView(props: ChatViewProps) {
             preview={canvasPreview}
             detailsCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
             composerOverlayElement={isDraftHeroState ? null : composerOverlayElement}
+            endControlsInset={isDraftHeroState ? 0 : endControlsInset}
             data-chat-workspace-drop-target="true"
             onDragEnter={workspaceFileDropHandlers.onDragEnter}
             onDragOver={workspaceFileDropHandlers.onDragOver}
