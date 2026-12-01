@@ -1180,10 +1180,10 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const seedKey = seedKeyOf(job.holder, script);
     return yield* use((state) =>
       state.transaction(() => {
-        if (
-          state.learned(seedKey) !== undefined ||
-          state.learned(jobKeyOf(job.holder, script)) !== undefined
-        ) {
+        if (state.learned(seedKey) !== undefined) return false;
+        // A path the queue measured itself keeps its own budget. A row under a file name alone
+        // is an older import or an older build's measurement by name, which nothing borrows.
+        if (path.isAbsolute(script) && state.learned(jobKeyOf(job.holder, script)) !== undefined) {
           return false;
         }
         state.learn(seedKey, { peak: job.peakBytes, durationMs: job.durationMs });

@@ -16,6 +16,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import * as HeavyRunHost from "./HeavyRunHost.ts";
 import * as HeavyRunQueue from "./HeavyRunQueue.ts";
+import { HeavyRunState, jobKeyOf } from "./heavyRunState.ts";
 
 const GiB = 1024 ** 3;
 
@@ -399,6 +400,50 @@ describe("HeavyRunQueue", () => {
         yield* first.next;
         const second = yield* start(queue, rig(path.join(drive, "rig.py")));
         expect(yield* second.next).toMatchObject({ budgetBytes: Math.round(11 * GiB) });
+      }),
+    ),
+  );
+
+  it.effect("imports a stopgap peak over an older build's row for the same file name", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        // Rows keyed by file name alone, as builds before path keys wrote them.
+        const older = HeavyRunState.open(path.join(stateDir, "queue.sqlite"));
+        older.learn(jobKeyOf("T", "chain.sh"), { peak: 2 * GiB, durationMs: 0 });
+        older.learn(jobKeyOf("T", "other.sh"), { peak: 2 * GiB, durationMs: 0 });
+        older.close();
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        expect(
+          yield* queue.seed({
+            holder: "T",
+            script: "chain.sh",
+            peakBytes: 20 * GiB,
+            durationMs: 0,
+          }),
+        ).toBe(true);
+        const project = path.join(stateDir, "project");
+        yield* fs.makeDirectory(project);
+        for (const name of ["chain.sh", "other.sh"]) {
+          yield* fs.writeFileString(path.join(project, name), "#!/bin/sh\n");
+        }
+        const chain = yield* start(queue, {
+          holder: "U",
+          command: "./chain.sh",
+          args: [],
+          cwd: project,
+        });
+        expect(yield* chain.next).toMatchObject({ budgetBytes: 22 * GiB });
+        // An older measurement by name lends nothing.
+        const other = yield* start(queue, {
+          holder: "U",
+          command: "./other.sh",
+          args: [],
+          cwd: project,
+        });
+        expect(yield* other.next).toMatchObject({ type: "waiting", budgetBytes: 64 * GiB });
       }),
     ),
   );
