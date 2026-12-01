@@ -996,6 +996,7 @@ describe("HeavyRunQueue", () => {
             id: "swept1",
             exit: Effect.succeed({ code: 7, endedAt: 5000 }),
             facts: { holder: "A", job: "job-a", askedAt: 0, startedAt: 1000, budgetBytes: 8 * GiB },
+            peakBytes: 3 * GiB,
           })
           .pipe(Stream.runCollect);
         expect(yield* adopt).toHaveLength(0);
@@ -1007,7 +1008,7 @@ describe("HeavyRunQueue", () => {
             waitedMs: 1000,
             ranMs: 4000,
             budgetBytes: 8 * GiB,
-            peakBytes: null,
+            peakBytes: 3 * GiB,
             exitCode: 7,
             outcome: "finished",
           }),

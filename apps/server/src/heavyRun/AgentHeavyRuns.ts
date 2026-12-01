@@ -908,7 +908,11 @@ const make = Effect.gen(function* () {
                 status: "finished",
                 exitCode: code,
                 ...timesOf(endedAt),
-                peak: "unknown",
+                // Its row is gone, so only the peak its journal kept is known.
+                peak:
+                  found.peakBytes === undefined
+                    ? "unknown"
+                    : HeavyRunQueue.describePeak(found.peakBytes, found.budgetBytes),
                 output,
               },
             })),

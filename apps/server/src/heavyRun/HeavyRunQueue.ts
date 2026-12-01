@@ -294,14 +294,18 @@ const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
 export const preciseDuration = (ms: number) =>
   ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${(ms / 60_000).toFixed(1)} min`;
 
+/** `3.0 GB of a 4.0 GB budget`, or the peak alone when the budget isn't known. */
+export const describePeak = (peakBytes: number, budgetBytes: number | undefined) =>
+  budgetBytes === undefined
+    ? formatGigabytes(peakBytes)
+    : `${formatGigabytes(peakBytes)} of a ${formatGigabytes(budgetBytes)} budget`;
+
 /** A finished run's times and measured peak, as the CLI and the `heavy_run` tool show them. */
 export const describeFinished = (event: Extract<HeavyRunProgress, { type: "finished" }>) => ({
   waited: preciseDuration(event.waitedMs),
   ran: preciseDuration(event.ranMs),
   peak:
-    event.peakBytes === undefined
-      ? undefined
-      : `${formatGigabytes(event.peakBytes)} of a ${formatGigabytes(event.budgetBytes)} budget`,
+    event.peakBytes === undefined ? undefined : describePeak(event.peakBytes, event.budgetBytes),
 });
 
 /**
@@ -1020,6 +1024,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     id: string,
     facts: AdoptedRunFacts,
     exit: Parameters<HeavyRunQueue["Service"]["adopt"]>[0]["exit"],
+    /** The most its owner saw it hold, kept by the caller: no one is left to see more. */
+    peakBytes: number | undefined,
   ) {
     const logged = yield* fileSystem.readFileString(logFile).pipe(
       Effect.map((log) => log.includes(`{"id":${JSON.stringify(id)},`)),
@@ -1040,7 +1046,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           ? null
           : Math.max(0, (ended.value.endedAt ?? now) - startedAt),
       budgetBytes: facts.budgetBytes,
-      peakBytes: null,
+      peakBytes: peakBytes ?? null,
       exitCode: Option.isSome(ended) ? ended.value.code : null,
       outcome: Option.isSome(ended) ? "finished" : "cancelled",
     });
@@ -1053,7 +1059,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const { id } = input;
     const row = yield* use((state) => state.run(id));
     if (row === undefined) {
-      if (input.facts !== undefined) yield* recordSwept(id, input.facts, input.exit);
+      if (input.facts !== undefined) {
+        yield* recordSwept(id, input.facts, input.exit, input.peakBytes);
+      }
       return;
     }
     const now = yield* Clock.currentTimeMillis;

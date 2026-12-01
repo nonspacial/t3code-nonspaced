@@ -944,6 +944,9 @@ describe("heavy runs after a restart", () => {
       NodeFS.writeFileSync(NodePath.join(dir, "ended.exit"), "4\n");
       NodeFS.utimesSync(NodePath.join(dir, "ended.exit"), 63, 63);
       NodeFS.writeFileSync(NodePath.join(dir, "ended.log"), "it failed\n");
+      // Swept too, after its owner saw it hold 3 GB.
+      journal("measured", home, { budgetBytes: 4 * GiB, peakBytes: 3 * GiB });
+      NodeFS.writeFileSync(NodePath.join(dir, "measured.exit"), "0\n");
       // Left neither a row nor an exit code.
       journal("lost", home);
       // Another T3 home's run.
@@ -958,7 +961,7 @@ describe("heavy runs after a restart", () => {
       yield* Effect.gen(function* () {
         // Each is told to its thread, then forgotten; the runs go in any order.
         const told = new Set<string>();
-        while (told.size < 3) {
+        while (told.size < 4) {
           told.add(
             yield* until(watch, (seen) =>
               seen.kind === "file" && seen.op === "remove" && seen.path.endsWith(".json")
@@ -978,6 +981,10 @@ describe("heavy runs after a restart", () => {
           [
             "heavy-run:ended",
             "heavy_run ended (job ended) finished with exit code 4: waited 2.0 s, ran 1.0 min, peak unknown.\n\nEnd of its output:\n```\nit failed\n```",
+          ],
+          [
+            "heavy-run:measured",
+            "heavy_run measured (job measured) finished with exit code 0: peak 3.0 GB of a 4.0 GB budget.\n\nIt printed nothing.",
           ],
           [
             "heavy-run:lost",
