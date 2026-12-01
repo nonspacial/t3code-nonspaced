@@ -1,5 +1,8 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Finds the real CLI entrypoint and checks for a systemd user manager before the suite runs.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 import * as NodeURL from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -329,5 +332,68 @@ it.live.skipIf(!userScopes)(
       expect(Number(yield* run.child.exitCode)).toBe(0);
       yield* Deferred.await(said);
       expect(run.output.stdout).toBe("[unset]\n");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+/** A queue folder whose queue.sqlite refuses one kind of write, as a full or broken disk would. */
+const failingQueue = (stateDir: string, refused: "runPid" | "state") =>
+  Effect.gen(function* () {
+    // The CLI makes the queue's file; the test then breaks one write in it.
+    const made = yield* cli(stateDir, ["--status"]);
+    expect(Number(yield* made.child.exitCode)).toBe(0);
+    const db = new NodeSqlite.DatabaseSync(NodePath.join(stateDir, "queue.sqlite"));
+    db.exec(
+      `CREATE TRIGGER refuse BEFORE UPDATE OF ${refused} ON runs BEGIN SELECT RAISE(ABORT, 'refused'); END;`,
+    );
+    db.close();
+  });
+
+it.live.skipIf(!userScopes)(
+  "runs a job once, with its own exit code, when the queue can't save its process",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-heavy-run-cli-" });
+      yield* failingQueue(stateDir, "runPid");
+      const marker = NodePath.join(stateDir, "ran");
+      const run = yield* cli(stateDir, [
+        "--mem",
+        "1G",
+        "--",
+        "sh",
+        "-c",
+        `echo ran >> '${marker}'; exit 4`,
+      ]);
+      // Waited on to its end, so all the CLI said is in: nothing prints this.
+      const stderrEnd = yield* run.seen("stderr", "\u0000");
+      expect(Number(yield* run.child.exitCode)).toBe(4);
+      yield* Deferred.await(stderrEnd).pipe(Effect.flip);
+      expect(NodeFS.readFileSync(marker, "utf8")).toBe("ran\n");
+      // Not stopped and run again outside the queue.
+      expect(run.output.stderr).not.toContain("running directly");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.live.skipIf(!userScopes)(
+  "reports a queue error while a job waits, and never runs it unqueued",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-heavy-run-cli-" });
+      yield* failingQueue(stateDir, "state");
+      const marker = NodePath.join(stateDir, "ran");
+      const run = yield* cli(stateDir, [
+        "--mem",
+        "1G",
+        "--",
+        "sh",
+        "-c",
+        `echo ran >> '${marker}'`,
+      ]);
+      // Reported as the CLI reports any failure, through its logger.
+      const said = yield* run.seen("stdout", "could not use its state folder");
+      expect(Number(yield* run.child.exitCode)).not.toBe(0);
+      yield* Deferred.await(said);
+      expect(NodeFS.existsSync(marker)).toBe(false);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

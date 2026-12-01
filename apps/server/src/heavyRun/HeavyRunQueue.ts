@@ -639,6 +639,17 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       ),
     );
 
+  /**
+   * Bookkeeping once a run has launched: it never fails or reruns the run. Its scope is still
+   * found by its unit's name.
+   */
+  const afterLaunch = (what: string, write: Effect.Effect<void, HeavyRunStateError>) =>
+    write.pipe(
+      Effect.catch((error) =>
+        Effect.logWarning(`The heavy-run queue could not ${what}; the run goes on.`, error),
+      ),
+    );
+
   const localCancels = new Map<string, Deferred.Deferred<void>>();
   const newRunId = random
     .uuidV4()
@@ -851,9 +862,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         yield* Effect.addFinalizer(() =>
           phase === "done" || input.detached !== undefined ? Effect.void : started.stop,
         );
-        yield* use((state) =>
-          state.transaction(() =>
-            state.setRunProcess(id, started.process.pid, started.process.startTime),
+        yield* afterLaunch(
+          "save its process",
+          use((state) =>
+            state.transaction(() =>
+              state.setRunProcess(id, started.process.pid, started.process.startTime),
+            ),
           ),
         );
         return started;
@@ -1006,14 +1020,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const measured = unreclaimablePeak > 0 ? unreclaimablePeak : peak;
     const peakBytes = measured > 0 ? measured : undefined;
     run.onDone();
-    yield* use((state) =>
-      state.transaction(() => {
-        state.delete(id);
-        // Failed and out-of-memory runs count: their peak is the one that matters.
-        if (jobKey !== null && !cancelled && peakBytes !== undefined && run.learns) {
-          state.learn(jobKey, { peak: peakBytes, durationMs: ranMs });
-        }
-      }),
+    // A row left behind is swept once its scope is empty.
+    yield* afterLaunch(
+      "end its row and learn its peak",
+      use((state) =>
+        state.transaction(() => {
+          state.delete(id);
+          // Failed and out-of-memory runs count: their peak is the one that matters.
+          if (jobKey !== null && !cancelled && peakBytes !== undefined && run.learns) {
+            state.learn(jobKey, { peak: peakBytes, durationMs: ranMs });
+          }
+        }),
+      ),
     );
     const unrecorded = yield* record({
       id,

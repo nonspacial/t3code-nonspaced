@@ -172,9 +172,25 @@ export const heavyRunCommand = Command.make("heavy-run", {
       const holder = Option.getOrUndefined(who) ?? (thread || "shell");
       let exitCode = 0;
       let waited = false;
-      let started = false;
       // Running directly because the queue's folder failed: that was said once already.
       let fellBack = false;
+      // Decided once, as the queue opens: a request that fails later is never run again.
+      const queueOrDirect = machineQueue.pipe(
+        Layer.catchTag("HeavyRunStateError", (error) =>
+          Layer.unwrap(
+            Effect.sync(() => {
+              fellBack = true;
+            }).pipe(
+              Effect.andThen(
+                Console.error(
+                  `heavy-run: queue unavailable (${reasonOf(error)}), running directly`,
+                ),
+              ),
+              Effect.as(directQueue),
+            ),
+          ),
+        ),
+      );
       const run = Effect.gen(function* () {
         const queue = yield* HeavyRunQueue.HeavyRunQueue;
         yield* queue.request({ holder, command: executable, args, budgetBytes }).pipe(
@@ -188,7 +204,6 @@ export const heavyRunCommand = Command.make("heavy-run", {
                   );
                   return;
                 case "started":
-                  started = true;
                   if (!event.measured && !fellBack && event.inside !== true) {
                     yield* Console.error(
                       "heavy-run: not queued, running directly: this shell can't start systemd user scopes (a sandbox, or not Linux)",
@@ -224,25 +239,8 @@ export const heavyRunCommand = Command.make("heavy-run", {
         );
       });
       // A queue whose folder can't be used must not cost the job, nor every agent's
-      // `blender -b`: it runs directly, as in a sandbox. Once started, it is never run again.
-      yield* run.pipe(
-        Effect.provide(machineQueue),
-        Effect.catchTags({
-          HeavyRunStateError: (error) =>
-            started
-              ? Effect.fail(error)
-              : Console.error(
-                  `heavy-run: queue unavailable (${reasonOf(error)}), running directly`,
-                ).pipe(
-                  Effect.andThen(
-                    Effect.suspend(() => {
-                      fellBack = true;
-                      return run.pipe(Effect.provide(directQueue));
-                    }),
-                  ),
-                ),
-        }),
-      );
+      // `blender -b`: it runs directly, as in a sandbox.
+      yield* run.pipe(Effect.provide(queueOrDirect));
       // The command's own exit code, unchanged.
       process.exitCode = exitCode;
     }),
