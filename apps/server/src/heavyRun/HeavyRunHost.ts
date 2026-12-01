@@ -3,7 +3,7 @@ import * as NodeOS from "node:os";
 
 import { agentScopeCommand } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveCommandPath } from "@t3tools/shared/shell";
+import { resolveCommandPath, resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -141,6 +141,16 @@ const parseCounter = (text: string) => {
   const value = Number(text.trim());
   return text.trim().length > 0 && Number.isSafeInteger(value) ? value : undefined;
 };
+
+/**
+ * A command started directly, outside any scope: on Windows a `.cmd` or `.bat` runs only
+ * through cmd.exe, which spawning it by name doesn't do.
+ */
+export const directCommand = (
+  command: string,
+  args: ReadonlyArray<string>,
+  env: NodeJS.ProcessEnv,
+) => resolveSpawnCommand(command, args, { env });
 
 /** The texts of an error and the errors it wraps, as `cause` and `reason`. */
 const causeTexts = (cause: unknown, depth = 0): ReadonlyArray<string> => {
@@ -357,7 +367,7 @@ const make = Effect.gen(function* () {
           : ["-c", DETACHED_WRAPPER, "t3-heavy-run", executable, ...input.args];
       const launchCommand =
         systemd === undefined
-          ? { command, args }
+          ? yield* directCommand(command, args, env)
           : agentScopeCommand({
               command,
               args,
@@ -375,6 +385,7 @@ const make = Effect.gen(function* () {
         .spawn(
           ChildProcess.make(launchCommand.command, launchCommand.args, {
             cwd,
+            shell: "shell" in launchCommand ? launchCommand.shell : false,
             env: {
               ...input.env,
               ...(files === undefined
