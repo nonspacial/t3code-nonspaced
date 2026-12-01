@@ -13,7 +13,9 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
+import * as Deferred from "effect/Deferred";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../config.ts";
@@ -26,6 +28,7 @@ import { agentSliceMemoryLimits } from "../process/agentScope.ts";
 import * as AgentHeavyRuns from "./AgentHeavyRuns.ts";
 import * as HeavyRunHost from "./HeavyRunHost.ts";
 import * as HeavyRunQueue from "./HeavyRunQueue.ts";
+import { watchedFiles } from "./watchedFiles.testkit.ts";
 
 const userScopes =
   HostProcess.Platform.defaultValue() === "linux" &&
@@ -70,6 +73,8 @@ const server = (
   root: string,
   sends: Array<ThreadManagementTypes.ThreadManagementSendInput>,
   agentBin?: string,
+  /** Told of each journal this server removes, once it is gone. */
+  forgotten?: Queue.Queue<string>,
 ) =>
   AgentHeavyRuns.layer.pipe(
     Layer.provideMerge(
@@ -102,13 +107,34 @@ const server = (
         }),
       ),
     ),
+    Layer.provideMerge(
+      forgotten === undefined
+        ? Layer.empty
+        : watchedFiles((op, path) =>
+            op === "remove" && path.endsWith(".json")
+              ? Queue.offer(forgotten, NodePath.basename(path, ".json"))
+              : Effect.void,
+          ),
+    ),
     Layer.provideMerge(NodeServices.layer),
   );
 
-/** A real process's progress, reached by `expect.poll` within `seconds`. */
+/**
+ * A real process's file, such as the log its wrapper opens or the exit code it leaves, within
+ * `seconds`. Only for what a process outside the test writes: what T3 does is waited on.
+ */
 const eventually = (check: () => boolean, seconds = 30) =>
   Effect.promise(() => expect.poll(check, { timeout: seconds * 1000 }).toBe(true)).pipe(
     Effect.as(true),
+  );
+
+/** What T3 does in reply to a real process, such as reporting it once it ends, within `seconds`. */
+const within = <A, E, R>(seconds: number, effect: Effect.Effect<A, E, R>) =>
+  effect.pipe(
+    Effect.timeoutOrElse({
+      duration: `${seconds} seconds`,
+      orElse: () => Effect.die(`not done within ${seconds} s`),
+    }),
   );
 
 it.live.skipIf(!userScopes)(
@@ -130,13 +156,13 @@ it.live.skipIf(!userScopes)(
       );
       expect(sends).toEqual([]);
 
-      // The next server adopts it and reports it once the command has really ended.
+      // The next server adopts it and reports it once the command has really ended: its files
+      // go once the thread has the report. The run sleeps 35 s, so this waits up to 60 s.
+      const forgotten = yield* Queue.unbounded<string>();
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* Layer.build(server(root, sends));
-          const output = NodePath.join(root, "queue", "output");
-          // Its files go once the thread has the report.
-          yield* eventually(() => sends.length > 0 && NodeFS.readdirSync(output).length === 0, 60);
+          yield* Layer.build(server(root, sends, undefined, forgotten));
+          yield* within(60, Queue.take(forgotten));
         }),
       );
       expect(sends).toHaveLength(1);
@@ -172,7 +198,7 @@ it.live.skipIf(!userScopes)(
             NodeFS.existsSync(output)
               ? NodeFS.readdirSync(output).filter((name) => name.endsWith(".log"))
               : [];
-          // The wrapper opens the run's log once the command is launched.
+          // The wrapper, a real process, opens the run's log once the command is launched.
           yield* eventually(() => logs().length > 0, 20);
           const id = logs()[0]!.replace(/\.log$/, "");
           const asked = yield* runs.cancel({ threadId, id });
@@ -200,13 +226,21 @@ it.live.skipIf(!userScopes)(
       );
       const queue = Context.get(context, HeavyRunQueue.HeavyRunQueue);
       const events: Array<HeavyRunQueue.HeavyRunProgress> = [];
+      const started = yield* Deferred.make<void>();
       const run = yield* queue
         .request({ id: "attached1", holder: "cancel test", command: "sleep", args: ["60"] })
         .pipe(
-          Stream.runForEach((event) => Effect.sync(() => events.push(event))),
+          Stream.runForEach((event) =>
+            Effect.sync(() => events.push(event)).pipe(
+              Effect.andThen(
+                event.type === "started" ? Deferred.succeed(started, undefined) : Effect.void,
+              ),
+            ),
+          ),
           Effect.forkChild,
         );
-      yield* eventually(() => events.some((event) => event.type === "started"), 20);
+      // A real launch through systemd, which takes a while on a loaded machine.
+      yield* within(30, Deferred.await(started));
       expect(yield* queue.cancel("attached1")).toBe(true);
       yield* Fiber.join(run);
       expect(events.at(-1)).toMatchObject({ type: "finished", cancelled: true, exitCode: 143 });
@@ -275,6 +309,7 @@ it.live.skipIf(!userScopes)("keeps a tool run's journal, output and exit code to
     const modeOf = (file: string) => NodeFS.statSync(file).mode & 0o777;
     const files = () => (NodeFS.existsSync(output) ? NodeFS.readdirSync(output) : []);
     const call = yield* runs.run({ threadId, command: "sleep 60" }).pipe(Effect.forkChild);
+    // The wrapper, a real process, opens the run's log once the command is launched.
     yield* eventually(() => files().some((name) => name.endsWith(".log")), 20);
     const id = files()
       .find((name) => name.endsWith(".log"))!
@@ -321,11 +356,13 @@ it.live.skipIf(!userScopes)(
             .run({ threadId, command: `until [ -e '${go}' ]; do sleep 0.2; done; exit 5` })
             .pipe(Effect.forkChild);
           // Launched, though the tool may not have seen it start: the run is the thread's now.
+          // The wrapper, a real process, opens the log; systemd can be slow to start it here.
           yield* eventually(() => named(".log").length > 0, 60);
           yield* Fiber.interrupt(call);
         }),
       );
       NodeFS.writeFileSync(go, "");
+      // The real process sees the file within its 0.2 s loop and leaves its exit code.
       yield* eventually(() => named(".exit").length > 0, 30);
       const id = named(".exit")[0]!.replace(/\.exit$/, "");
       // Another home reads the queue: the run is over, so its row goes.
@@ -338,10 +375,12 @@ it.live.skipIf(!userScopes)(
       );
       expect((yield* Context.get(other, HeavyRunQueue.HeavyRunQueue).status).running).toEqual([]);
 
+      // Its files go once the thread has the report.
+      const forgotten = yield* Queue.unbounded<string>();
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* Layer.build(server(root, sends));
-          yield* eventually(() => sends.length > 0 && named(".json").length === 0, 30);
+          yield* Layer.build(server(root, sends, undefined, forgotten));
+          expect(yield* within(30, Queue.take(forgotten))).toBe(id);
         }),
       );
       expect(sends[0]!.text).toMatch(/finished with exit code 5\b/);

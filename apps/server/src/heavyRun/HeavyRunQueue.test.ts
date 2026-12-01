@@ -41,8 +41,8 @@ class FakeMachine {
   failLaunch = false;
   /** Held open just after a launch has started its run, until the test opens it. */
   launchGate: Deferred.Deferred<void> | undefined;
-  /** Told when a launch reaches the gate. */
-  launching: Deferred.Deferred<void> | undefined;
+  /** Told when a launch reaches the gate, with the fiber that launches. */
+  launching: Deferred.Deferred<Fiber.Fiber<unknown, unknown>> | undefined;
   /** Runs when the queue reads MemAvailable, to move memory between its reads. */
   onAvailableRead: () => void = () => {};
   readonly dead = new Set<number>();
@@ -99,8 +99,9 @@ class FakeMachine {
             stopped: false,
           };
           machine.runs.set(input.command, run);
-          if (machine.launching !== undefined)
-            yield* Deferred.succeed(machine.launching, undefined);
+          if (machine.launching !== undefined) {
+            yield* Deferred.succeed(machine.launching, yield* Effect.fiber);
+          }
           if (machine.launchGate !== undefined) yield* Deferred.await(machine.launchGate);
           return {
             process: { pid: run.pid, startTime: "boot" },
@@ -1019,7 +1020,7 @@ describe("HeavyRunQueue", () => {
     withState((stateDir) =>
       Effect.gen(function* () {
         const machine = new FakeMachine();
-        machine.launching = yield* Deferred.make<void>();
+        machine.launching = yield* Deferred.make<Fiber.Fiber<unknown, unknown>>();
         machine.launchGate = yield* Deferred.make<void>();
         const queue = yield* makeQueue(machine, stateDir, 1001);
         const request = yield* queue
@@ -1029,13 +1030,13 @@ describe("HeavyRunQueue", () => {
             detached: { output: `${stateDir}/l.log`, exit: `${stateDir}/l.exit` },
           })
           .pipe(Stream.runDrain, Effect.forkChild);
-        yield* Deferred.await(machine.launching);
-        // The caller goes away while the run is being started.
-        const interrupted = yield* Fiber.interrupt(request).pipe(Effect.forkChild);
-        // The interrupt lands while the launch is still under way.
-        for (let turn = 0; turn < 20; turn++) yield* Effect.yieldNow;
+        const launching = yield* Deferred.await(machine.launching);
+        // The run's owner goes away while the run is being started: the fiber that launches is
+        // told at once, while it still waits at the gate.
+        launching.interruptUnsafe();
         yield* Deferred.succeed(machine.launchGate, undefined);
-        yield* Fiber.join(interrupted);
+        yield* Fiber.await(launching);
+        yield* Fiber.interrupt(request);
         expect(machine.run("job-a").stopped).toBe(false);
         expect((yield* queue.status).running.map((run) => run.id)).toEqual(["launching1"]);
         expect((yield* queue.status).running[0]?.budgetBytes).toBe(8 * GiB);
