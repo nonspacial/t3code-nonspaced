@@ -392,13 +392,13 @@ describe("heavy_run", () => {
           expect(structured(handed).waiting).toBe(
             "Waiting: needs 66.0 GB, and 4.0 GB is spare above the 20.0 GB floor. Holding the memory: thread-other (rig_chain.py) uses 58.0 of its 63.0 GB, running 12 min.",
           );
-          // A shell line runs through a shell and is shown as itself.
+          // A shell line runs through a shell; other threads see only that it is one.
           expect(requests).toMatchObject([
             {
               command: "sh",
               args: ["-c", "scripts/check_rigs.sh hero && echo done"],
               budgetBytes: 66 * GiB,
-              label: "scripts/check_rigs.sh hero && echo done",
+              label: "shell command",
             },
           ]);
           expect(sends).toEqual([]);

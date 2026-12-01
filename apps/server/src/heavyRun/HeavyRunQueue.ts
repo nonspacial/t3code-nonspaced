@@ -174,7 +174,6 @@ const MAY_START_TIMEOUT = "T3 could not recheck whether this run may start.";
 // Names in a waiting summary for an agent: the CLI's --who can be any length.
 const BRIEF_HOLDERS = 3;
 const BRIEF_NAME_LENGTH = 60;
-const LOGGED_COMMAND_LENGTH = 300;
 
 /** About 20 GB on a 125 GB machine. */
 const defaultFloorBytes = (totalBytes: number) => Math.max(Math.round(totalBytes * 0.16), 8 * GiB);
@@ -512,8 +511,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const record = (entry: {
     readonly id: string;
     readonly holder: string;
-    /** Unknown for a run cancelled after its owner died: the queue doesn't store it. */
-    readonly command: ReadonlyArray<string> | null;
     readonly job: string;
     readonly askedAt: number;
     readonly waitedMs: number;
@@ -531,7 +528,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
             id: entry.id,
             holder: entry.holder,
             job: entry.job,
-            command: entry.command?.join(" ").slice(0, LOGGED_COMMAND_LENGTH) ?? null,
             askedAt: iso(entry.askedAt),
             waitedMs: entry.waitedMs,
             ranMs: entry.ranMs,
@@ -581,7 +577,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const unrecorded = yield* record({
       id,
       holder: input.holder,
-      command: [input.command, ...input.args],
       job: jobNameOf(input),
       askedAt: startedAt,
       waitedMs: 0,
@@ -662,7 +657,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           yield* record({
             id,
             holder: input.holder,
-            command: [input.command, ...input.args],
             job,
             askedAt,
             waitedMs: (phase === "waiting" ? now : startedAt) - askedAt,
@@ -688,7 +682,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         const unrecorded = yield* record({
           id,
           holder: input.holder,
-          command: [input.command, ...input.args],
           job,
           askedAt,
           waitedMs: now - askedAt,
@@ -737,7 +730,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       const unrecorded = yield* record({
         id,
         holder: input.holder,
-        command: [input.command, ...input.args],
         job,
         askedAt,
         waitedMs: startedAt - askedAt,
@@ -774,7 +766,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       {
         id,
         holder: input.holder,
-        command: [input.command, ...input.args],
         job,
         jobKey,
         askedAt,
@@ -795,7 +786,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     run: {
       readonly id: string;
       readonly holder: string;
-      readonly command: ReadonlyArray<string> | null;
       readonly job: string;
       readonly jobKey: string | null;
       readonly askedAt: number;
@@ -879,7 +869,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const unrecorded = yield* record({
       id,
       holder: run.holder,
-      command: run.command,
       job: run.job,
       askedAt: run.askedAt,
       waitedMs: startedAt - run.askedAt,
@@ -916,7 +905,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       const unrecorded = yield* record({
         id,
         holder: row.holder,
-        command: null,
         job: row.job,
         askedAt: row.askedAt,
         waitedMs: now - row.askedAt,
@@ -949,7 +937,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       yield* record({
         id,
         holder: row.holder,
-        command: null,
         job: row.job,
         askedAt: row.askedAt,
         waitedMs: (row.startedAt ?? now) - row.askedAt,
@@ -984,7 +971,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       {
         id,
         holder: row.holder,
-        command: null,
         job: row.job,
         jobKey: row.jobKey,
         askedAt: row.askedAt,
@@ -1078,7 +1064,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       yield* record({
         id,
         holder: row.holder,
-        command: null,
         job: row.job,
         askedAt: row.askedAt,
         waitedMs: (row.startedAt ?? now) - row.askedAt,

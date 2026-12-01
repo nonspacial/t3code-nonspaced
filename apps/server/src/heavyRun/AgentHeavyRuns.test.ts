@@ -214,3 +214,23 @@ it.live.skipIf(!userScopes)(
       expect(peak).toBeLessThan(64 * 1024 ** 2);
     }).pipe(Effect.scoped),
 );
+
+it.live.skipIf(!userScopes)(
+  "other threads and the run log see a shell line's name, never its arguments",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* folders;
+      const context = yield* Layer.build(server(root, []));
+      const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
+      const ended = yield* runs.run({ threadId, command: "HF_TOKEN=secret123 sh -c 'exit 3'" });
+      expect(ended).toMatchObject({ status: "finished", exitCode: 3 });
+      yield* runs.run({ threadId, command: "sleep 0 secret456" });
+      const log = NodeFS.readFileSync(NodePath.join(root, "queue", "runs.jsonl"), "utf8");
+      expect(log).not.toMatch(/secret/);
+      const jobs = log
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line).job);
+      expect(jobs).toEqual(["shell command", "sleep"]);
+    }).pipe(Effect.scoped),
+);

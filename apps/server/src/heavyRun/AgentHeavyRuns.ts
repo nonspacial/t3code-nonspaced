@@ -111,6 +111,7 @@ const CALL_BUDGET = Duration.seconds(30);
 const THREAD_CHECK = Duration.seconds(30);
 const KEPT_OUTPUT_BYTES = 64 * 1024;
 const LABEL_CHARS = 60;
+const SHELL_LABEL = "shell command";
 const DELIVERY_RETRIES = 8;
 /**
  * Failures that confirm T3 holds the command id as rejected, so a retry needs a fresh one. A
@@ -577,14 +578,15 @@ const make = Effect.gen(function* () {
     const [command, ...args] =
       words ??
       (windows ? ["cmd.exe", "/d", "/s", "/c", input.command] : ["sh", "-c", input.command]);
-    // A shell line has no script to name it by, so others see the line itself.
+    // Other threads see the label, so a shell line, which may set a token, is not shown there.
     const label =
       input.label === undefined
         ? words === undefined
-          ? compact(input.command, LABEL_CHARS)
+          ? SHELL_LABEL
           : undefined
         : compact(input.label, LABEL_CHARS);
-    const shownAs = label ?? compact(input.command, LABEL_CHARS);
+    // Only this thread is told the line itself.
+    const shownAs = compact(input.label ?? input.command, LABEL_CHARS);
 
     const id = (yield* random.uuidV4()).replaceAll("-", "").slice(0, 12);
     const dir = outputDir.value;
