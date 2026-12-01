@@ -654,6 +654,8 @@ const make = Effect.gen(function* () {
         );
       }),
     ).pipe(
+      // However it ends, interrupted with its call included, it is no longer followed here.
+      Effect.ensuring(Effect.sync(() => followed.delete(run.id))),
       Effect.matchCauseEffect({
         onSuccess: (unread): Effect.Effect<Ended | "unread"> =>
           unread
@@ -667,7 +669,6 @@ const make = Effect.gen(function* () {
           ),
       }),
     );
-    followed.delete(run.id);
     if (end === "unread") {
       yield* Effect.logWarning(
         `heavy_run could not read the queue to adopt run ${run.id}; the next look tries again`,
@@ -889,7 +890,10 @@ const make = Effect.gen(function* () {
         )?.state;
       }
       if (state === undefined) return yield* new AgentHeavyRunError({ reason: "notOwnRun" });
-      yield* queue.value.cancel(id).pipe(Effect.mapError(failed));
+      // Gone between the look and the cancel, as when it ended meanwhile.
+      if (!(yield* queue.value.cancel(id).pipe(Effect.mapError(failed)))) {
+        return yield* new AgentHeavyRunError({ reason: "notOwnRun" });
+      }
       // Only acknowledged: how the run ended still goes to its call or its thread, once.
       return {
         id,

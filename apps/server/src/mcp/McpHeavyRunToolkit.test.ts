@@ -205,6 +205,8 @@ const layerFor = (input: {
   readonly owners?: Map<string, number>;
   /** Claims whose write fails. */
   readonly claimFails?: boolean;
+  /** What the queue's cancel answers: false once the run is gone. */
+  readonly cancelFinds?: boolean;
   /** Told what the fakes do, as they do it. */
   readonly watch?: Watch;
   /** Told when the server waits to be ready for commands. */
@@ -270,7 +272,9 @@ const layerFor = (input: {
                 },
             ),
             cancel: (id, options) =>
-              (input.onCancel?.(id, options) ?? Effect.void).pipe(Effect.as(true)),
+              (input.onCancel?.(id, options) ?? Effect.void).pipe(
+                Effect.as(input.cancelFinds ?? true),
+              ),
             adopt: input.adopt ?? (() => Stream.empty),
           }),
     ),
@@ -716,6 +720,24 @@ describe("heavy_run", () => {
     }),
   );
 
+  it.effect("refuses to cancel a run that ended between the look and the cancel", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const status = {
+        queueing: true,
+        availableBytes: 0,
+        floorBytes: 0,
+        running: [{ ...holder, id: "ended1", holder: threadId }],
+        waiting: [],
+      };
+      const result = yield* call({ cancel: "ended1" }).pipe(
+        Effect.provide(layerFor({ root, sends: [], status, cancelFinds: false })),
+      );
+      expect(result.isError).toBe(true);
+      expect(JSON.stringify(result.content)).toContain("no waiting or running heavy run");
+    }),
+  );
+
   it.effect("cancels a waiting run when its call is interrupted", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
@@ -728,6 +750,8 @@ describe("heavy_run", () => {
           Effect.andThen(Effect.never),
           Effect.onInterrupt(() => Deferred.succeed(dropped, undefined)),
         );
+      const cancels: Array<string> = [];
+      const onCancel = (id: string) => Effect.sync(() => cancels.push(id)).pipe(Effect.asVoid);
       yield* Effect.gen(function* () {
         const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
         yield* untilRequested(watch);
@@ -736,7 +760,10 @@ describe("heavy_run", () => {
         expect(Deferred.isDoneUnsafe(dropped)).toBe(true);
         expect(sends).toEqual([]);
         expect(NodeFS.readdirSync(outputDir(root))).toEqual([]);
-      }).pipe(Effect.provide(layerFor({ root, script, requests, sends, watch })));
+        // Gone with its call, it is no longer this thread's to cancel.
+        expect((yield* call({ cancel: requests[0]!.id! })).isError).toBe(true);
+        expect(cancels).toEqual([]);
+      }).pipe(Effect.provide(layerFor({ root, script, requests, sends, watch, onCancel })));
     }),
   );
 
