@@ -16,7 +16,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as HeavyRunHost from "./HeavyRunHost.ts";
-import { HeavyRunState, jobKeyOf, type RunRow } from "./heavyRunState.ts";
+import { HeavyRunState, jobKeyOf, type RunRow, seedKeyOf } from "./heavyRunState.ts";
 
 export class HeavyRunStateError extends Schema.TaggedError<HeavyRunStateError>()(
   "HeavyRunStateError",
@@ -116,7 +116,10 @@ export type HeavyRunProgress =
 
 export interface SeededJob {
   readonly holder: string;
-  /** The script's absolute path, or the file name of a script run by its path (`./chain.sh`). */
+  /**
+   * The script's absolute path, or the file name of a script run by its path (`./chain.sh`),
+   * which then budgets a script of that name in any folder until one is measured.
+   */
   readonly script: string;
   readonly peakBytes: number;
   readonly durationMs: number;
@@ -219,9 +222,9 @@ export function parseMemorySize(text: string): number | undefined {
 }
 
 /**
- * A program run by its path, such as `./chain.sh`, that may be a script: the queue learns it by
- * file name once its first line is a `#!`. A program found on PATH, Blender or an interpreter
- * says nothing about the job.
+ * The file name of a program run by its path, such as `./chain.sh`, that may be a script: the
+ * queue learns it by its path once its first line is a `#!`. A program found on PATH, Blender
+ * or an interpreter says nothing about the job.
  */
 export function executableScriptOf(command: string): string | undefined {
   if (!/[\\/]/.test(command)) return undefined;
@@ -374,14 +377,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       // A program that can't be read can't be told to be a script: it runs unmeasured.
       Effect.orElseSucceed(() => false),
     );
-  /** The script a run's budget is learned for, as its job key names it; null for none. */
+  /**
+   * The script a run's budget is learned for, by its path, as its job key names it; null for
+   * none. `seedName` is the file name an imported stopgap peak may know a `./chain.sh` by.
+   */
   const learnedScriptOf = Effect.fnUntraced(function* (input: HeavyRunRequest) {
     const cwd = input.cwd ?? workingDirectory;
     const script = scriptOf(input.command, input.args);
-    if (script !== undefined) return path.resolve(cwd, script);
+    if (script !== undefined) return { path: path.resolve(cwd, script), seedName: undefined };
     const named = executableScriptOf(input.command);
     if (named === undefined) return null;
-    return (yield* startsWithShebang(path.resolve(cwd, input.command))) ? named : null;
+    const file = path.resolve(cwd, input.command);
+    return (yield* startsWithShebang(file)) ? { path: file, seedName: named } : null;
   });
   const use = <A>(body: (state: HeavyRunState) => A) =>
     state === undefined
@@ -594,15 +601,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   ) {
     const job = jobNameOf(input);
     const script = yield* learnedScriptOf(input);
-    const jobKey = script === null ? null : jobKeyOf(input.holder, script);
+    const jobKey = script === null ? null : jobKeyOf(input.holder, script.path);
     const askedAt = yield* Clock.currentTimeMillis;
     const budgetOf = (state: HeavyRunState) => {
       if (input.budgetBytes !== undefined) return input.budgetBytes;
-      // A holder new to a job borrows the largest peak any other holder measured for it.
+      // A holder new to a job borrows the largest peak any other holder measured for its file,
+      // and only then a stopgap peak for a script of its name, wherever that one ran.
       const peak =
         script === null
           ? undefined
-          : (state.learned(jobKeyOf(input.holder, script))?.peak ?? state.largestPeakOf(script));
+          : (state.learned(jobKeyOf(input.holder, script.path))?.peak ??
+            state.largestPeakOf(script.path) ??
+            (script.seedName === undefined ? undefined : state.largestSeedPeakOf(script.seedName)));
       return peak === undefined ? unmeasured : Math.round(peak * LEARNED_MARGIN);
     };
     let budgetBytes = yield* use(budgetOf);
@@ -1073,11 +1083,16 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   );
 
   const seed: HeavyRunQueue["Service"]["seed"] = Effect.fn("HeavyRunQueue.seed")(function* (job) {
-    const jobKey = jobKeyOf(job.holder, job.script);
+    const seedKey = seedKeyOf(job.holder, job.script);
     return yield* use((state) =>
       state.transaction(() => {
-        if (state.learned(jobKey) !== undefined) return false;
-        state.learn(jobKey, { peak: job.peakBytes, durationMs: job.durationMs });
+        if (
+          state.learned(seedKey) !== undefined ||
+          state.learned(jobKeyOf(job.holder, job.script)) !== undefined
+        ) {
+          return false;
+        }
+        state.learn(seedKey, { peak: job.peakBytes, durationMs: job.durationMs });
         return true;
       }),
     );

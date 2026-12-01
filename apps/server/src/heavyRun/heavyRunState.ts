@@ -26,6 +26,17 @@ const JOB_KEY_SEPARATOR = " :: ";
 export const jobKeyOf = (holder: string, script: string) =>
   `${holder}${JOB_KEY_SEPARATOR}${script}`;
 
+// A holder no thread id or label has, marking peaks imported from the stopgap. Not NUL:
+// SQLite's length() stops at one.
+const SEED_HOLDER_PREFIX = "\u001fstopgap ";
+
+/**
+ * An imported stopgap peak. The stopgap keyed a script run by its path by file name alone, so
+ * only such peaks may match a script by name, after everything measured for its path.
+ */
+export const seedKeyOf = (holder: string, script: string) =>
+  jobKeyOf(`${SEED_HOLDER_PREFIX}${holder}`, script);
+
 export interface LearnedJob {
   readonly peak: number;
   readonly durationMs: number;
@@ -179,6 +190,22 @@ export class HeavyRunState {
           AND substr(jobKey, length(jobKey) - length(:suffix) + 1) = :suffix`,
       )
       .get({ suffix: `${JOB_KEY_SEPARATOR}${script}` }) as { peak: number | null } | undefined;
+    return row?.peak ?? undefined;
+  }
+
+  /** The largest imported stopgap peak for a script file name, under any holder. */
+  largestSeedPeakOf(name: string): number | undefined {
+    if (name.includes(JOB_KEY_SEPARATOR)) return undefined;
+    const row = this.db
+      .prepare(
+        `SELECT MAX(peak) AS peak FROM peaks
+          WHERE substr(jobKey, 1, length(:prefix)) = :prefix
+          AND length(jobKey) > length(:suffix)
+          AND substr(jobKey, length(jobKey) - length(:suffix) + 1) = :suffix`,
+      )
+      .get({ prefix: SEED_HOLDER_PREFIX, suffix: `${JOB_KEY_SEPARATOR}${name}` }) as
+      | { peak: number | null }
+      | undefined;
     return row?.peak ?? undefined;
   }
 

@@ -275,7 +275,7 @@ describe("HeavyRunQueue", () => {
       ),
   );
 
-  it.effect("learns a script run by its path by its file name, wherever it's run from", () =>
+  it.effect("learns a script run by its path by that path, and by name only from the stopgap", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
         const machine = new FakeMachine();
@@ -307,6 +307,33 @@ describe("HeavyRunQueue", () => {
         expect(yield* run({ holder: "T", command: render, args: [] }, 0)).toBe(
           Math.round(11 * GiB),
         );
+        // The same name in another project is another job.
+        const projects = ["projA", "projB"].map((name) => path.join(stateDir, name));
+        for (const project of projects) {
+          yield* fs.makeDirectory(project);
+          yield* fs.writeFileString(path.join(project, "run.sh"), "#!/bin/sh\n");
+        }
+        const [projA, projB] = projects as [string, string];
+        const runSh = (holder: string, cwd: string) => ({
+          holder,
+          command: "./run.sh",
+          args: [],
+          cwd,
+        });
+        yield* run(runSh("T", projA), 1 * GiB);
+        expect(yield* run(runSh("U", projB), 0)).toBe(64 * GiB);
+        // The stopgap knew it by name alone: that budgets it wherever it runs, until its own
+        // file has been measured.
+        expect(
+          yield* queue.seed({ holder: "V", script: "run.sh", peakBytes: 20 * GiB, durationMs: 0 }),
+        ).toBe(true);
+        expect(yield* run(runSh("U", projB), 0)).toBe(22 * GiB);
+        expect(yield* run(runSh("U", projA), 0)).toBe(Math.round(1.1 * GiB));
+        // A name measured by the queue itself never stands in for another folder's script.
+        expect(
+          yield* run({ holder: "U", command: "python3", args: ["run.sh"], cwd: projB }, 0),
+        ).toBe(64 * GiB);
+
         // A program that isn't a script, isn't there, or is a FIFO (which would block a read)
         // says nothing about the job.
         const notScripts = [path.join(stateDir, "tool"), path.join(stateDir, "gone.sh")];
