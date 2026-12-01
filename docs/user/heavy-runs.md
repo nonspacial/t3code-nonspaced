@@ -14,7 +14,7 @@ The queue works on Linux with systemd, where T3 Code can measure each run's memo
   t3 heavy-run --who "Hero rig" --mem 40G -- blender -b hero.blend --python rig_fix.py
   ```
 
-  `--who` names who the run is for (an agent's thread by default, otherwise `shell`). `--mem` gives the memory the run needs, such as `13G` or `500M`. The command's output and exit code come through unchanged; messages from the queue go to stderr.
+  `--who` names who the run is for (an agent's thread by default, otherwise `shell`). `--mem` gives the memory the run needs, such as `13G` or `500M`. The command's output and exit code come through unchanged; messages from the queue go to stderr. A `t3 heavy-run` started inside a heavy run runs at once, as part of that run. If the queue's folder can't be used, it says so on one line and runs the command directly.
 
 - **The `heavy_run` tool.** Agents in a thread with Full access can run a command through the queue with this tool; it isn't available in Plan mode. If the run hasn't finished within about 30 seconds, the tool hands back an id and the agent carries on, and the result arrives in the thread when the run ends. The result gives the exit code, the end of the output, how long the run waited and ran, and its peak memory, or "peak unknown" when T3 Code couldn't measure it.
 
