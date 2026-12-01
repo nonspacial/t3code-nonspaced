@@ -1002,6 +1002,89 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect("learns a swept run's recovered peak, once, as its own end would", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const rig = {
+          holder: "T",
+          command: "blender",
+          args: ["-b", "--python", "/work/rig.py"],
+        };
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* makeQueue(machine, stateDir, 1001);
+            const run = yield* start(first, {
+              ...rig,
+              id: "swept72",
+              detached: { output: `${stateDir}/r.log`, exit: `${stateDir}/r.exit` },
+            });
+            yield* run.next;
+          }),
+        );
+        machine.dead.add(1001);
+        machine.run("blender").memory = { populated: false };
+        machine.dead.add(machine.run("blender").pid);
+        yield* (yield* makeQueue(machine, stateDir, 2002)).status;
+
+        const second = yield* makeQueue(machine, stateDir, 1002);
+        const adopt = second
+          .adopt({
+            id: "swept72",
+            exit: Effect.succeed({ code: 0 }),
+            facts: {
+              holder: "T",
+              job: "rig.py",
+              askedAt: 0,
+              startedAt: 0,
+              budgetBytes: 64 * GiB,
+              jobKey: jobKeyOf("T", "/work/rig.py"),
+            },
+            peakBytes: 72 * GiB,
+          })
+          .pipe(Stream.runDrain);
+        yield* adopt;
+        yield* adopt;
+        const next = yield* start(second, rig);
+        expect(yield* next.next).toMatchObject({ budgetBytes: Math.round(72 * GiB * 1.1) });
+      }),
+    ),
+  );
+
+  it.effect("reports a run cancelled while its home was down as cancelled, when adopted", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* makeQueue(machine, stateDir, 1001);
+            const run = yield* start(first, {
+              ...job("A", "job-a", 8 * GiB),
+              id: "stopped1",
+              detached: { output: `${stateDir}/c.log`, exit: `${stateDir}/c.exit` },
+            });
+            yield* run.next;
+          }),
+        );
+        // Its home is down; another cancels it, stopping its scope and recording it.
+        machine.dead.add(1001);
+        expect(yield* (yield* makeQueue(machine, stateDir, 2002)).cancel("stopped1")).toBe(true);
+
+        const second = yield* makeQueue(machine, stateDir, 1002);
+        const events = yield* second
+          .adopt({
+            id: "stopped1",
+            exit: Effect.succeed({ code: 143 }),
+            facts: { holder: "A", job: "job-a", askedAt: 0, startedAt: 0, budgetBytes: 8 * GiB },
+          })
+          .pipe(Stream.runCollect);
+        expect(Array.from(events)).toEqual([
+          expect.objectContaining({ type: "finished", exitCode: 143, cancelled: true }),
+        ]);
+      }),
+    ),
+  );
+
   it.effect("records once a detached run another home swept before it was adopted", () =>
     withState((stateDir) =>
       Effect.gen(function* () {

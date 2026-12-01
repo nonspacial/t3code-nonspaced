@@ -722,7 +722,11 @@ describe("heavy_run", () => {
         Effect.gen(function* () {
           yield* emit(waiting(request.id!));
           yield* Deferred.await(admitted);
-          const refused = yield* request.mayStart!({ budgetBytes: 4 * GiB, startedAt: now });
+          const refused = yield* request.mayStart!({
+            budgetBytes: 4 * GiB,
+            startedAt: now,
+            jobKey: null,
+          });
           yield* Deferred.succeed(asked, refused);
           if (refused !== undefined) {
             return yield* emit({ type: "cancelled", id: request.id!, waitedMs: 5_000, refused });
@@ -773,7 +777,11 @@ describe("heavy_run", () => {
         Effect.gen(function* () {
           yield* emit(waiting(request.id!));
           yield* Deferred.await(freed);
-          const refused = yield* request.mayStart!({ budgetBytes: 4 * GiB, startedAt: now });
+          const refused = yield* request.mayStart!({
+            budgetBytes: 4 * GiB,
+            startedAt: now,
+            jobKey: null,
+          });
           if (refused !== undefined) {
             return yield* emit({ type: "cancelled", id: request.id!, waitedMs: 120_000, refused });
           }
@@ -850,7 +858,11 @@ describe("heavy_run", () => {
         Effect.gen(function* () {
           yield* emit(waiting(request.id!));
           yield* Deferred.await(freed);
-          const refused = yield* request.mayStart!({ budgetBytes: 4 * GiB, startedAt: now });
+          const refused = yield* request.mayStart!({
+            budgetBytes: 4 * GiB,
+            startedAt: now,
+            jobKey: null,
+          });
           if (refused !== undefined) {
             return yield* emit({ type: "cancelled", id: request.id!, waitedMs: 20_000, refused });
           }
@@ -1152,14 +1164,19 @@ describe("heavy runs after a restart", () => {
       const kept = yield* Deferred.make<void>();
       const script: Script = (request, emit) =>
         Effect.gen(function* () {
+          yield* request.mayStart!({
+            budgetBytes: 13 * GiB,
+            startedAt: now,
+            jobKey: "T :: /w/x.py",
+          });
           yield* emit(started(request.id!));
           yield* request.onPeak!(12 * GiB);
           yield* Deferred.succeed(kept, undefined);
           return yield* Effect.never;
         });
-      const passed: Array<number | undefined> = [];
+      const passed: Array<readonly [number | undefined, string | null | undefined]> = [];
       const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = (input) => {
-        passed.push(input.peakBytes);
+        passed.push([input.peakBytes, input.facts?.jobKey]);
         return Stream.never;
       };
       // The first server sees the run hold 12 GB, then stops while it runs.
@@ -1175,12 +1192,13 @@ describe("heavy runs after a restart", () => {
       const id = requests[0]!.id!;
       expect(
         JSON.parse(NodeFS.readFileSync(NodePath.join(outputDir(root), `${id}.json`), "utf8")),
-      ).toMatchObject({ peakBytes: 12 * GiB });
+      ).toMatchObject({ peakBytes: 12 * GiB, jobKey: "T :: /w/x.py" });
       // The next server of the home resumes from it.
       yield* Layer.build(
         layerFor({ root, sends: [], adopt, self: { pid: 2, startTime: "y" } }),
       ).pipe(Effect.scoped);
-      expect(passed).toEqual([12 * GiB]);
+      // With what a swept run needs to have its peak learned.
+      expect(passed).toEqual([[12 * GiB, "T :: /w/x.py"]]);
     }),
   );
 

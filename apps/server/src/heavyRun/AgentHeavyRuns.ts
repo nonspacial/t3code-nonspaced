@@ -179,6 +179,8 @@ const Journal = Schema.Struct({
   peakBytes: Schema.optionalKey(Schema.Number),
   /** Kept with its report: whether it ran, or ended before it started. */
   ran: Schema.optionalKey(Schema.Boolean),
+  /** What its budget is learned under, for a swept run's peak to be learned still. */
+  jobKey: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 type Journal = typeof Journal.Type;
 const decodeJournal = Schema.decodeUnknownEffect(Schema.fromJsonString(Journal));
@@ -741,7 +743,11 @@ const make = Effect.gen(function* () {
     // The queue launches the run once this says yes, so a caller that leaves from then on hands
     // the run to the thread instead of taking it along: the two are decided in one step. The
     // journal has what a later start needs before the run exists, should nothing see it start.
-    const mayStart = (admitted: { readonly budgetBytes: number; readonly startedAt: number }) =>
+    const mayStart = (admitted: {
+      readonly budgetBytes: number;
+      readonly startedAt: number;
+      readonly jobKey: string | null;
+    }) =>
       access(input.threadId).pipe(
         Effect.andThen(turn === null ? Effect.succeed(false) : turnStopped(input.threadId, turn)),
         Effect.map((stop) => (stop ? TURN_STOPPED : undefined)),
@@ -1004,6 +1010,7 @@ const make = Effect.gen(function* () {
                       askedAt,
                       startedAt,
                       budgetBytes: found.budgetBytes,
+                      jobKey: found.jobKey,
                     },
               exit: exitOf(files.exit).pipe(
                 Effect.mapError(

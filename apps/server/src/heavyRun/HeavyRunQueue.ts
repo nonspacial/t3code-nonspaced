@@ -68,6 +68,8 @@ export interface HeavyRunRequest {
     | ((admitted: {
         readonly budgetBytes: number;
         readonly startedAt: number;
+        /** What its budget is learned under: kept, a swept run's peak can still be learned. */
+        readonly jobKey: string | null;
       }) => Effect.Effect<string | undefined>)
     | undefined;
   /**
@@ -134,6 +136,8 @@ export interface AdoptedRunFacts {
   readonly askedAt: number;
   readonly startedAt: number | undefined;
   readonly budgetBytes: number;
+  /** What a run's budget is learned under, as `mayStart` gave it. */
+  readonly jobKey?: string | null | undefined;
 }
 
 export interface SeededJob {
@@ -221,6 +225,17 @@ const OUTPUT_CAP_BYTES = 64 * 1024 ** 2;
 const OUTPUT_KEPT_BYTES = 1024 ** 2;
 // The run log only grows, and a run is recorded as it ends: its last part holds any recent one.
 const LOG_TAIL_BYTES = 1024 ** 2;
+
+/** A run log line, as `record` writes it: what a swept run's adopter needs of one. */
+const LoggedRun = Schema.Struct({
+  id: Schema.String,
+  waitedMs: Schema.Number,
+  ranMs: Schema.NullOr(Schema.Number),
+  budgetBytes: Schema.Number,
+  peakBytes: Schema.NullOr(Schema.Number),
+  outcome: Schema.Literals(["finished", "cancelled"]),
+});
+const decodeLoggedRun = Schema.decodeUnknownOption(Schema.fromJsonString(LoggedRun));
 // A start recheck that hangs would hold the run's reservation, so it fails closed.
 const MAY_START_LIMIT = "30 seconds";
 const MAY_START_TIMEOUT = "T3 could not recheck whether this run may start.";
@@ -798,7 +813,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const refused =
       input.mayStart === undefined
         ? undefined
-        : yield* input.mayStart({ budgetBytes, startedAt }).pipe(
+        : yield* input.mayStart({ budgetBytes, startedAt, jobKey }).pipe(
             Effect.timeoutOption(MAY_START_LIMIT),
             Effect.map((answer) => (answer._tag === "Some" ? answer.value : MAY_START_TIMEOUT)),
           );
@@ -1046,32 +1061,49 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           "start",
         );
         const tail = yield* file.readAlloc(LOG_TAIL_BYTES);
-        return (
-          Option.isSome(tail) &&
-          // Ids are the queue's own hex, written by `record` as its first field.
-          new TextDecoder().decode(tail.value).includes(`{"id":"${id}",`)
-        );
+        if (Option.isNone(tail)) return undefined;
+        // Ids are the queue's own hex, written by `record` as its first field.
+        const line = new TextDecoder()
+          .decode(tail.value)
+          .split("\n")
+          .findLast((entry) => entry.startsWith(`{"id":"${id}",`));
+        return line === undefined ? undefined : Option.getOrUndefined(decodeLoggedRun(line));
       }),
-    ).pipe(Effect.orElseSucceed(() => false));
-    if (logged) return;
+    ).pipe(Effect.orElseSucceed(() => undefined));
+    // Recorded already, such as by a home that cancelled it while its own was down.
+    if (logged !== undefined) return logged;
     const ended = yield* exit.pipe(Effect.option);
     const now = yield* Clock.currentTimeMillis;
     const { startedAt } = facts;
+    const ranMs =
+      startedAt === undefined || Option.isNone(ended)
+        ? null
+        : Math.max(0, (ended.value.endedAt ?? now) - startedAt);
+    // Learned as a run's own end would learn it, and once: a second adopter finds it logged.
+    const { jobKey } = facts;
+    if (
+      jobKey !== undefined &&
+      jobKey !== null &&
+      peakBytes !== undefined &&
+      Option.isSome(ended)
+    ) {
+      yield* use((state) =>
+        state.transaction(() => state.learn(jobKey, { peak: peakBytes, durationMs: ranMs ?? 0 })),
+      ).pipe(Effect.ignore);
+    }
     yield* record({
       id,
       holder: facts.holder,
       job: facts.job,
       askedAt: facts.askedAt,
       waitedMs: Math.max(0, (startedAt ?? now) - facts.askedAt),
-      ranMs:
-        startedAt === undefined || Option.isNone(ended)
-          ? null
-          : Math.max(0, (ended.value.endedAt ?? now) - startedAt),
+      ranMs,
       budgetBytes: facts.budgetBytes,
       peakBytes: peakBytes ?? null,
       exitCode: Option.isSome(ended) ? ended.value.code : null,
       outcome: Option.isSome(ended) ? "finished" : "cancelled",
     });
+    return undefined;
   });
 
   const adoptRun = Effect.fn("HeavyRunQueue.adopt")(function* (
@@ -1081,8 +1113,25 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const { id } = input;
     const row = yield* use((state) => state.run(id));
     if (row === undefined) {
-      if (input.facts !== undefined) {
-        yield* recordSwept(id, input.facts, input.exit, input.peakBytes);
+      if (input.facts === undefined) return;
+      const logged = yield* recordSwept(id, input.facts, input.exit, input.peakBytes);
+      // Cancelled while this home was down: its follower says so, not that it finished.
+      if (logged?.outcome === "cancelled") {
+        const ended = yield* input.exit.pipe(Effect.option);
+        yield* emit(
+          Option.isNone(ended)
+            ? { type: "cancelled", id, waitedMs: logged.waitedMs }
+            : {
+                type: "finished",
+                id,
+                exitCode: ended.value.code,
+                waitedMs: logged.waitedMs,
+                ranMs: logged.ranMs ?? 0,
+                budgetBytes: logged.budgetBytes,
+                peakBytes: logged.peakBytes ?? input.peakBytes,
+                cancelled: true,
+              },
+        );
       }
       return;
     }
