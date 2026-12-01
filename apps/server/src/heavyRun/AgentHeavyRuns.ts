@@ -175,6 +175,8 @@ const Journal = Schema.Struct({
   turn: Schema.optionalKey(Schema.String),
   /** The most it was seen to hold, for an owner after a restart to resume from. */
   peakBytes: Schema.optionalKey(Schema.Number),
+  /** `peakBytes` began with an adopter that had no peak to resume from: reported, never learned. */
+  partialPeak: Schema.optionalKey(Schema.Boolean),
   /** Kept with its report: whether it ran, or ended before it started. */
   ran: Schema.optionalKey(Schema.Boolean),
   /** What its budget is learned under, for a swept run's peak to be learned still. */
@@ -721,15 +723,21 @@ const make = Effect.gen(function* () {
       job: HeavyRunQueue.jobNameOf({ label, command: command!, args }),
       ...(turn === null ? {} : { turn }),
     };
+    // This server's own from before its journal exists until the journal is gone, row or no
+    // row: never one for a rescan, or another server of this home, to take.
+    handled.add(id);
+    if (!(yield* queue.value.claim(id))) {
+      handled.delete(id);
+      return yield* new AgentHeavyRunFailedError({ cause: `could not claim heavy run ${id}` });
+    }
     yield* fileSystem
       .makeDirectory(dir, { recursive: true, mode: HeavyRunQueue.OWNER_ONLY_FOLDER })
       .pipe(
         Effect.andThen(writeJournal(dir, journal)),
+        Effect.tapError(() => forget(dir, id)),
         Effect.mapError((cause) => new AgentHeavyRunFailedError({ cause })),
       );
     const keeper = yield* keeperOf(dir, journal);
-    // This server's own, never one for a rescan to take.
-    handled.add(id);
 
     let kept: Array<Uint8Array> = [];
     let keptBytes = 0;
@@ -867,6 +875,16 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** Has a row in the queue; a status that fails says yes, so nothing is cleared on it. */
+  const queued = (queue: HeavyRunQueue.HeavyRunQueue["Service"], id: string) =>
+    queue.status.pipe(
+      Effect.map(({ running, waiting }) => [...running, ...waiting].some((run) => run.id === id)),
+      Effect.orElseSucceed(() => true),
+    );
+
+  const readJournal = (file: string) =>
+    fileSystem.readFileString(file).pipe(Effect.flatMap(decodeJournal), Effect.option);
+
   /** Why no start will ever report a journal's run, if none will. */
   const staleness = Effect.fnUntraced(function* (file: string, journal: Journal) {
     if (!(yield* fileSystem.exists(journal.home).pipe(Effect.orElseSucceed(() => true)))) {
@@ -893,14 +911,13 @@ const make = Effect.gen(function* () {
     const names = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
     for (const name of names.filter((file) => file.endsWith(".json"))) {
       const file = path.join(dir, name);
-      const read = yield* fileSystem
-        .readFileString(file)
-        .pipe(Effect.flatMap(decodeJournal), Effect.option);
+      const read = yield* readJournal(file);
       if (Option.isNone(read) || handled.has(read.value.id)) continue;
       // The folder is every home's, so a journal no start will report is cleared by any that
-      // can take it: a live server's never is.
+      // can take it: a live server's never is, nor one whose run is still queued, which stays
+      // followed and cancellable until it ends.
       const stale = yield* staleness(file, read.value);
-      if (stale !== undefined) {
+      if (stale !== undefined && !(yield* queued(queue.value, read.value.id))) {
         if (!(yield* queue.value.claim(read.value.id))) continue;
         yield* Effect.logInfo(`Removed heavy-run journal ${read.value.id}: ${stale}.`);
         yield* forget(dir, read.value.id);
@@ -909,13 +926,24 @@ const make = Effect.gen(function* () {
       if (read.value.home !== home) continue;
       if (!(yield* queue.value.claim(read.value.id))) continue;
       handled.add(read.value.id);
-      const found: Journal = read.value;
+      // Read again now it is this server's: its last owner may have reported it, or learned
+      // more of it, since the read above.
+      const again = yield* readJournal(file);
+      if (Option.isNone(again)) {
+        yield* queue.value.release(read.value.id);
+        handled.delete(read.value.id);
+        continue;
+      }
+      const found: Journal = again.value;
       // Ended and accounted for; only the thread has yet to hear.
       if (found.report !== undefined) {
         yield* FiberSet.run(runs)(report(dir, found, { kept: true, recovered: true }));
         continue;
       }
-      const keeper = yield* keeperOf(dir, found);
+      // Adopted with no peak to resume from, what is left to see may be far below what it held,
+      // through however many restarts.
+      const partialPeak = found.partialPeak === true || found.peakBytes === undefined;
+      const keeper = yield* keeperOf(dir, partialPeak ? { ...found, partialPeak } : found);
       const { files } = filesOf(dir, found.id);
       // Without a row the run ended, or never started, while no server of this home was up.
       const { askedAt, startedAt } = found;
@@ -967,6 +995,7 @@ const make = Effect.gen(function* () {
             .adopt({
               id: found.id,
               peakBytes: found.peakBytes,
+              partialPeak,
               onPeak: (bytes) => keeper.update({ peakBytes: bytes }),
               output: files.output,
               facts:

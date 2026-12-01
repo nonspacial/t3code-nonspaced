@@ -1196,6 +1196,171 @@ describe("heavy runs after a restart", () => {
     }).pipe(Effect.scoped),
   );
 
+  // Each server is built on its own: one built inside another's context would share its services.
+  it.effect("leaves a run to its live server between publishing its journal and queueing it", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
+      const watch = yield* watching;
+      const queued = yield* Deferred.make<void>();
+      // The queue has no row for it until told to go on.
+      const script: Script = (request, emit) =>
+        Deferred.await(queued).pipe(Effect.andThen(emit(finished(request.id!, 7))), Effect.asVoid);
+      const owners = new Map<string, number>();
+      const alive = new Set([1, 2]);
+      const adopted: Array<string> = [];
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) => {
+        adopted.push(id);
+        return Stream.empty;
+      };
+      const first = yield* Layer.build(
+        layerFor({
+          root,
+          script,
+          requests,
+          sends,
+          watch,
+          self: { pid: 1, startTime: "x" },
+          alive,
+          owners,
+        }),
+      );
+      const pending = yield* call({ command: "make render" }).pipe(
+        Effect.provide(first),
+        Effect.forkChild,
+      );
+      const { id } = yield* untilRequested(watch);
+      // A second live server of the home starts, and finds the journal.
+      yield* Layer.build(
+        layerFor({ root, sends, adopt, self: { pid: 2, startTime: "y" }, alive, owners }),
+      );
+      expect(adopted).toEqual([]);
+      expect(owners.get(id!)).toBe(1);
+      yield* Deferred.succeed(queued, undefined);
+      const result = yield* Fiber.join(pending);
+      expect(structured(result)).toMatchObject({ id, status: "finished", exitCode: 7 });
+      expect(sends).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("leaves a run to its live server between its end and its report landing", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
+      const watch = yield* watching;
+      const freed = yield* Deferred.make<void>();
+      const sending = yield* Deferred.make<void>();
+      const land = yield* Deferred.make<void>();
+      const script: Script = (request, emit) =>
+        Effect.gen(function* () {
+          yield* emit(started(request.id!));
+          yield* Deferred.await(freed);
+          yield* emit(finished(request.id!, 7));
+        });
+      // Its report waits to land, its queue row already gone.
+      const answer = () =>
+        Deferred.succeed(sending, undefined).pipe(Effect.andThen(Deferred.await(land)));
+      const owners = new Map<string, number>();
+      const alive = new Set([1, 2]);
+      const adopted: Array<string> = [];
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) => {
+        adopted.push(id);
+        return Stream.empty;
+      };
+      const first = yield* Layer.build(
+        layerFor({
+          root,
+          script,
+          requests,
+          sends,
+          watch,
+          answer,
+          self: { pid: 1, startTime: "x" },
+          alive,
+          owners,
+        }),
+      );
+      const pending = yield* call({ command: "make render" }).pipe(
+        Effect.provide(first),
+        Effect.forkChild,
+      );
+      const { id } = yield* untilRequested(watch);
+      yield* TestClock.adjust("31 seconds");
+      expect(structured(yield* Fiber.join(pending))).toMatchObject({ id, status: "running" });
+      yield* Deferred.succeed(freed, undefined);
+      yield* Deferred.await(sending);
+      yield* Layer.build(
+        layerFor({ root, sends, adopt, self: { pid: 2, startTime: "y" }, alive, owners }),
+      );
+      expect(owners.get(id!)).toBe(1);
+      yield* Deferred.succeed(land, undefined);
+      yield* untilForgotten(watch, id!);
+      expect(adopted).toEqual([]);
+      expect(sends).toHaveLength(1);
+      expect(sends[0]!.text).toContain("finished with exit code 7");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("acts on a journal read again once claimed, not on the copy read before", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
+      const watch = yield* watching;
+      const done = yield* Deferred.make<void>();
+      const script: Script = (request, emit) =>
+        Deferred.await(done).pipe(Effect.andThen(emit(finished(request.id!, 7))), Effect.asVoid);
+      const owners = new Map<string, number>();
+      const alive = new Set([1, 2]);
+      const adopted: Array<string> = [];
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) => {
+        adopted.push(id);
+        return Stream.empty;
+      };
+      const first = yield* Layer.build(
+        layerFor({
+          root,
+          script,
+          requests,
+          sends,
+          watch,
+          self: { pid: 1, startTime: "x" },
+          alive,
+          owners,
+        }),
+      );
+      const pending = yield* call({ command: "make render" }).pipe(
+        Effect.provide(first),
+        Effect.forkChild,
+      );
+      const { id } = yield* untilRequested(watch);
+      // A second server reads the journal, then stops there while the run ends and is told.
+      const reached = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const second = yield* Layer.build(
+        layerFor({
+          root,
+          sends,
+          adopt,
+          self: { pid: 2, startTime: "y" },
+          alive,
+          owners,
+          pauseRead: { name: `${id}.json`, reached, resume },
+        }),
+      ).pipe(Effect.forkChild);
+      yield* Deferred.await(reached);
+      yield* Deferred.succeed(done, undefined);
+      expect(structured(yield* Fiber.join(pending))).toMatchObject({ exitCode: 7 });
+      yield* Deferred.succeed(resume, undefined);
+      yield* Fiber.join(second);
+      expect(adopted).toEqual([]);
+      expect(sends).toEqual([]);
+      expect(owners.has(id!)).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("adopts nothing whose claim couldn't be written", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
@@ -1292,6 +1457,42 @@ describe("heavy runs after a restart", () => {
       ).pipe(Effect.scoped);
       // With what a swept run needs to have its peak learned.
       expect(passed).toEqual([[12 * GiB, "T :: /w/x.py"]]);
+    }),
+  );
+
+  it.effect("never learns a peak an adopter first saw, through two restarts in a row", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      // Its server died before it saw the run hold anything.
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "orphan.json"),
+        JSON.stringify({ id: "orphan", home, threadId, shownAs: "job orphan" }),
+      );
+      const passed: Array<readonly [number | undefined, boolean | undefined]> = [];
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = (input) => {
+        passed.push([input.peakBytes, input.partialPeak]);
+        return Stream.fromEffect(input.onPeak!(1 * GiB)).pipe(
+          Stream.drain,
+          Stream.concat(Stream.never),
+        );
+      };
+      const watch = yield* watching;
+      // The first adopter sees it hold 1 GiB, then its server stops too.
+      yield* untilFile(watch, "rename", "orphan.json").pipe(
+        Effect.provide(
+          layerFor({ root, sends: [], adopt, watch, self: { pid: 1, startTime: "x" } }),
+        ),
+      );
+      yield* Layer.build(
+        layerFor({ root, sends: [], adopt, self: { pid: 2, startTime: "y" } }),
+      ).pipe(Effect.scoped);
+      expect(passed).toEqual([
+        [undefined, true],
+        [1 * GiB, true],
+      ]);
     }),
   );
 
@@ -1418,6 +1619,43 @@ describe("heavy runs after a restart", () => {
         "theirs.json",
         "theirs.log",
       ]);
+    }),
+  );
+
+  it.effect("never clears a stale journal whose run is still queued, and follows this home's", () =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(now);
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      const journal = (id: string, of: string) =>
+        NodeFS.writeFileSync(
+          NodePath.join(dir, `${id}.json`),
+          JSON.stringify({ id, home: of, threadId, shownAs: `job ${id}` }),
+        );
+      journal("orphaned", NodePath.join(root, "deleted-home"));
+      journal("old", home);
+      const eightDaysAgo = (now - 8 * 24 * 60 * 60_000) / 1000;
+      NodeFS.utimesSync(NodePath.join(dir, "old.json"), eightDaysAgo, eightDaysAgo);
+      const adopted: Array<string> = [];
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) => {
+        adopted.push(id);
+        return Stream.never;
+      };
+      const status = {
+        queueing: true,
+        availableBytes: 0,
+        floorBytes: 0,
+        running: [
+          { ...holder, id: "orphaned" },
+          { ...holder, id: "old" },
+        ],
+        waiting: [],
+      };
+      yield* Layer.build(layerFor({ root, sends: [], adopt, status })).pipe(Effect.scoped);
+      expect(adopted).toEqual(["old"]);
+      expect(NodeFS.readdirSync(dir).toSorted()).toEqual(["old.json", "orphaned.json"]);
     }),
   );
 

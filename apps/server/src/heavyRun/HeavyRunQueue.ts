@@ -204,6 +204,11 @@ export class HeavyRunQueue extends Context.Service<
        * is not learned: what is left to see may be far below what it held.
        */
       readonly peakBytes?: number | undefined;
+      /**
+       * `peakBytes` was first seen by an earlier adopter, partway through the run: it is
+       * reported, never learned.
+       */
+      readonly partialPeak?: boolean | undefined;
       readonly onPeak?: ((bytes: number) => Effect.Effect<void>) | undefined;
       /** The output file it writes, kept to its last part as `request` keeps it. */
       readonly output?: string | undefined;
@@ -211,10 +216,10 @@ export class HeavyRunQueue extends Context.Service<
     /** The machine's queue folder, shared by every home. */
     readonly stateDir: string;
     /**
-     * Takes a detached run, queued or not, for this process to follow after its owner died:
-     * true only for the one caller that took it. Its row's owner, or for a run with no row a
-     * claim beside the queue, changes in one step from an owner that was read to be dead. A
-     * write that fails means it isn't this process's.
+     * Takes a detached run for this process to follow: a new one before anything of it is
+     * written, or one whose owner died, true only for the one caller that took it. The claim
+     * beside the queue changes in one step from an owner read to be dead, row or no row, and
+     * holds until released. A write that fails means it isn't this process's.
      */
     readonly claim: (id: string) => Effect.Effect<boolean>;
     /** Lets go of a run this process claimed, once its thread has heard. */
@@ -1100,6 +1105,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     exit: Parameters<HeavyRunQueue["Service"]["adopt"]>[0]["exit"],
     /** The most its owner saw it hold, kept by the caller: no one is left to see more. */
     peakBytes: number | undefined,
+    partialPeak: boolean,
   ) {
     const logged = yield* Effect.scoped(
       Effect.gen(function* () {
@@ -1134,6 +1140,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       jobKey !== undefined &&
       jobKey !== null &&
       peakBytes !== undefined &&
+      !partialPeak &&
       Option.isSome(ended)
     ) {
       yield* use((state) =>
@@ -1165,7 +1172,13 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const row = yield* use((state) => state.run(id));
     if (row === undefined) {
       if (input.facts === undefined) return;
-      const logged = yield* recordSwept(id, input.facts, input.exit, input.peakBytes);
+      const logged = yield* recordSwept(
+        id,
+        input.facts,
+        input.exit,
+        input.peakBytes,
+        input.partialPeak === true,
+      );
       // Cancelled while this home was down: its follower says so, not that it finished.
       if (logged?.outcome === "cancelled") {
         const ended = yield* input.exit.pipe(Effect.option);
@@ -1271,7 +1284,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         onDone: () => {},
         endedAt: () => endedAt,
         peakSoFar: input.peakBytes,
-        learns: input.peakBytes !== undefined,
+        learns: input.peakBytes !== undefined && input.partialPeak !== true,
         onPeak: input.onPeak,
         output: input.output,
       },
@@ -1378,18 +1391,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const heldByOther = (owner: HeavyRunHost.ProcessRef | undefined) =>
     owner === undefined || isSelf(owner) ? Effect.succeed(false) : host.isAlive(owner);
 
+  const release: HeavyRunQueue["Service"]["release"] = (id) =>
+    claims === undefined
+      ? Effect.void
+      : Effect.try({ try: () => claims.release(id, host.self), catch: stateError }).pipe(
+          Effect.ignore,
+        );
+
   const claim: HeavyRunQueue["Service"]["claim"] = Effect.fn("HeavyRunQueue.claim")(function* (id) {
     // Without scopes no run outlives its server, so there is nothing to share.
     if (state === undefined || claims === undefined) return true;
-    const row = yield* use((opened) => opened.run(id)).pipe(Effect.option);
-    if (Option.isNone(row)) return false;
-    if (row.value !== undefined) {
-      const owner = { pid: row.value.ownerPid, startTime: row.value.ownerStart };
-      if (yield* heldByOther(owner)) return false;
-      return yield* use((opened) =>
-        opened.transaction(() => opened.claimRun(id, owner, host.self)),
-      ).pipe(Effect.orElseSucceed(() => false));
-    }
+    // The claims file decides, row or not, so a claim taken before a run's row exists, or kept
+    // after it is gone, still holds. A row's owner is moved too, for whoever stops the run.
     const owner = yield* Effect.try({
       try: () => claims.owner(id),
       catch: stateError,
@@ -1397,18 +1410,25 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     if (Option.isNone(owner)) return false;
     if (owner.value !== undefined && isSelf(owner.value)) return true;
     if (yield* heldByOther(owner.value)) return false;
-    return yield* Effect.try({
+    const row = yield* use((opened) => opened.run(id)).pipe(Effect.option);
+    if (Option.isNone(row)) return false;
+    const rowOwner =
+      row.value === undefined
+        ? undefined
+        : { pid: row.value.ownerPid, startTime: row.value.ownerStart };
+    // A row whose owner lives and took no claim, as an older build leaves it.
+    if (yield* heldByOther(rowOwner)) return false;
+    const took = yield* Effect.try({
       try: () => claims.claim(id, owner.value, host.self),
       catch: stateError,
     }).pipe(Effect.orElseSucceed(() => false));
+    if (!took || rowOwner === undefined || isSelf(rowOwner)) return took;
+    const moved = yield* use((opened) =>
+      opened.transaction(() => opened.claimRun(id, rowOwner, host.self)),
+    ).pipe(Effect.orElseSucceed(() => false));
+    if (!moved) yield* release(id);
+    return moved;
   });
-
-  const release: HeavyRunQueue["Service"]["release"] = (id) =>
-    claims === undefined
-      ? Effect.void
-      : Effect.try({ try: () => claims.release(id, host.self), catch: stateError }).pipe(
-          Effect.ignore,
-        );
 
   const seed: HeavyRunQueue["Service"]["seed"] = Effect.fn("HeavyRunQueue.seed")(function* (job) {
     // Keyed as a run of the same file would be.

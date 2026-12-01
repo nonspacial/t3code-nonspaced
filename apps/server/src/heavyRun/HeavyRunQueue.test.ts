@@ -982,9 +982,14 @@ describe("HeavyRunQueue", () => {
   );
 
   it.effect.each([
-    { name: "resumes from the peak its first owner kept", kept: true },
-    { name: "learns nothing without the peak its first owner saw", kept: false },
-  ])("adopting a run across a restart $name", ({ kept }) =>
+    { name: "resumes from the peak its first owner kept", kept: true, partial: false },
+    { name: "learns nothing without the peak its first owner saw", kept: false, partial: false },
+    {
+      name: "reports, but never learns, a peak an earlier adopter first saw",
+      kept: true,
+      partial: true,
+    },
+  ])("adopting a run across a restart $name", ({ kept, partial }) =>
     withState((stateDir) =>
       Effect.gen(function* () {
         const machine = new FakeMachine();
@@ -1020,6 +1025,7 @@ describe("HeavyRunQueue", () => {
             id: "peak1",
             exit: Effect.succeed({ code: 0 }),
             ...(kept ? { peakBytes: passedOn.at(-1) } : {}),
+            partialPeak: partial,
           })
           .pipe(
             Stream.runForEach((event) => Queue.offer(events, event)),
@@ -1036,7 +1042,7 @@ describe("HeavyRunQueue", () => {
 
         const next = yield* start(second, { ...rig, detached: undefined });
         expect(yield* next.next).toMatchObject({
-          budgetBytes: kept ? Math.round(12 * GiB * 1.1) : 64 * GiB,
+          budgetBytes: kept && !partial ? Math.round(12 * GiB * 1.1) : 64 * GiB,
         });
       }),
     ),
@@ -1083,10 +1089,28 @@ describe("HeavyRunQueue", () => {
             peakBytes: 72 * GiB,
           })
           .pipe(Stream.runDrain);
+        // One whose peak an earlier adopter first saw is recorded, not learned.
+        yield* second
+          .adopt({
+            id: "partial80",
+            exit: Effect.succeed({ code: 0 }),
+            facts: {
+              holder: "T",
+              job: "rig.py",
+              askedAt: 0,
+              startedAt: 0,
+              budgetBytes: 64 * GiB,
+              jobKey: jobKeyOf("T", "/work/rig.py"),
+            },
+            peakBytes: 80 * GiB,
+            partialPeak: true,
+          })
+          .pipe(Stream.runDrain);
         yield* adopt;
         yield* adopt;
         const next = yield* start(second, rig);
         expect(yield* next.next).toMatchObject({ budgetBytes: Math.round(72 * GiB * 1.1) });
+        expect(yield* recordsOf(stateDir, "partial80")).toHaveLength(1);
       }),
     ),
   );
@@ -1209,6 +1233,39 @@ describe("HeavyRunQueue", () => {
         expect(yield* loser.claim("swept1")).toBe(false);
         machine.dead.add(swept[0] ? 1002 : 2002);
         expect(yield* loser.claim("swept1")).toBe(true);
+      }),
+    ),
+  );
+
+  it.effect("keeps a claim taken through a run's row once the row is gone", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* makeQueue(machine, stateDir, 1001);
+            const run = yield* start(first, {
+              ...job("A", "job-a", 8 * GiB),
+              id: "rowed3",
+              detached: { output: `${stateDir}/c.log`, exit: `${stateDir}/c.exit` },
+            });
+            yield* run.next;
+          }),
+        );
+        machine.dead.add(1001);
+        const [x, y] = [
+          yield* makeQueue(machine, stateDir, 1002),
+          yield* makeQueue(machine, stateDir, 2002),
+        ];
+        expect(yield* x.claim("rowed3")).toBe(true);
+        // Its run ended and another home's read swept the row, while x still reports it.
+        const path = yield* Path.Path;
+        const state = HeavyRunState.open(path.join(stateDir, "queue.sqlite"));
+        state.delete("rowed3");
+        state.close();
+        expect(yield* y.claim("rowed3")).toBe(false);
+        yield* x.release("rowed3");
+        expect(yield* y.claim("rowed3")).toBe(true);
       }),
     ),
   );
