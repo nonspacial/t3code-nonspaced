@@ -559,6 +559,64 @@ describe("heavy_run", () => {
     }),
   );
 
+  it.effect.each([
+    {
+      name: "keeps a run whose call goes as it launches, and tells the thread",
+      leavesFirst: false,
+    },
+    { name: "never launches a run whose call went just before", leavesFirst: true },
+  ])("$name", ({ leavesFirst }) =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const sends: Array<Sent> = [];
+      const admitted = yield* Deferred.make<void>();
+      const asked = yield* Deferred.make<string | undefined>();
+      const launched = yield* Deferred.make<void>();
+      const ran: Array<string> = [];
+      // As the queue does: once admitted it asks, then launches without yielding to an interrupt.
+      const script: Script = (request, emit) =>
+        Effect.gen(function* () {
+          yield* emit(waiting(request.id!));
+          yield* Deferred.await(admitted);
+          const refused = yield* request.mayStart!({ budgetBytes: 4 * GiB, startedAt: now });
+          yield* Deferred.succeed(asked, refused);
+          if (refused !== undefined) {
+            return yield* emit({ type: "cancelled", id: request.id!, waitedMs: 5_000, refused });
+          }
+          yield* Effect.uninterruptible(
+            Deferred.await(launched).pipe(Effect.tap(() => Effect.sync(() => ran.push("x")))),
+          );
+          yield* emit(started(request.id!), finished(request.id!));
+        });
+      yield* Effect.gen(function* () {
+        const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
+        yield* untilRequested(requests);
+        yield* TestClock.adjust("5 seconds");
+        if (leavesFirst) {
+          yield* Fiber.interrupt(pending);
+          yield* Deferred.succeed(admitted, undefined);
+          expect(ran).toEqual([]);
+          expect(sends).toEqual([]);
+          expect(NodeFS.readdirSync(outputDir(root))).toEqual([]);
+          return;
+        }
+        yield* Deferred.succeed(admitted, undefined);
+        expect(yield* Deferred.await(asked)).toBeUndefined();
+        // The call goes while the run is being launched, before anything says it started.
+        const left = yield* Fiber.interrupt(pending).pipe(Effect.forkChild);
+        yield* Deferred.succeed(launched, undefined);
+        yield* Fiber.join(left);
+        yield* eventually(() => sends.length > 0);
+        expect(ran).toEqual(["x"]);
+        expect(sends.map((send) => send.text.split(":")[0])).toEqual([
+          `heavy_run ${requests[0]!.id} (make check) finished with exit code 0`,
+        ]);
+        yield* eventually(() => NodeFS.readdirSync(outputDir(root)).length === 0);
+      }).pipe(Effect.provide(layerFor({ root, script, requests, sends })));
+    }),
+  );
+
   it.effect("checks access again before a waiting run starts, and tells the thread", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
@@ -571,7 +629,7 @@ describe("heavy_run", () => {
         Effect.gen(function* () {
           yield* emit(waiting(request.id!));
           yield* Deferred.await(freed);
-          const refused = yield* request.mayStart!;
+          const refused = yield* request.mayStart!({ budgetBytes: 4 * GiB, startedAt: now });
           if (refused !== undefined) {
             return yield* emit({ type: "cancelled", id: request.id!, waitedMs: 120_000, refused });
           }
@@ -646,7 +704,7 @@ describe("heavy_run", () => {
         Effect.gen(function* () {
           yield* emit(waiting(request.id!));
           yield* Deferred.await(freed);
-          const refused = yield* request.mayStart!;
+          const refused = yield* request.mayStart!({ budgetBytes: 4 * GiB, startedAt: now });
           if (refused !== undefined) {
             return yield* emit({ type: "cancelled", id: request.id!, waitedMs: 20_000, refused });
           }

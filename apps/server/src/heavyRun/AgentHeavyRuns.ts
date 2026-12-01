@@ -136,15 +136,17 @@ const CANCEL_REQUESTED =
   "Cancel requested. T3 sends this run's result to this thread once it has stopped.";
 const THREAD_GONE = "Its thread was archived or deleted.";
 const TURN_STOPPED = "The turn that started it was stopped.";
+const CALLER_LEFT = "The call that asked for it went away.";
 const RESTART_DROPPED = "T3 restarted while it waited. Run it again if it is still needed.";
 const RESTART_LOST =
   "T3 restarted, and the run left no exit code: it was stopped, or never started. Run it again if it is still needed.";
 
 /**
  * Who hears how a run ended, changed in one step so it is told exactly once: `call` while an
- * MCP call waits for it, `detached` once its result goes to the thread, `done` once told.
+ * MCP call waits for it, `starting` once the queue is launching it with the call still waiting,
+ * `detached` once its result goes to the thread, `done` once told.
  */
-type Phase = "call" | "detached" | "done";
+type Phase = "call" | "starting" | "detached" | "done";
 
 type Ended =
   | { readonly _tag: "result"; readonly result: HeavyRunToolResult }
@@ -679,11 +681,27 @@ const make = Effect.gen(function* () {
     const ended = yield* Deferred.make<Ended>();
     const phase = yield* Ref.make<Phase>("call");
 
-    const mayStart = access(input.threadId).pipe(
-      Effect.andThen(turn === null ? Effect.succeed(false) : turnStopped(input.threadId, turn)),
-      Effect.map((stop) => (stop ? TURN_STOPPED : undefined)),
-      Effect.catchTags({ AgentHeavyRunError: (refusal) => Effect.succeed(refusal.message) }),
-    );
+    // The queue launches the run once this says yes, so a caller that leaves from then on hands
+    // the run to the thread instead of taking it along: the two are decided in one step. The
+    // journal has what a later start needs before the run exists, should nothing see it start.
+    const mayStart = (admitted: { readonly budgetBytes: number; readonly startedAt: number }) =>
+      access(input.threadId).pipe(
+        Effect.andThen(turn === null ? Effect.succeed(false) : turnStopped(input.threadId, turn)),
+        Effect.map((stop) => (stop ? TURN_STOPPED : undefined)),
+        Effect.catchTags({ AgentHeavyRunError: (refusal) => Effect.succeed(refusal.message) }),
+        Effect.filterOrElse(
+          (refused): refused is string => refused !== undefined,
+          () =>
+            Ref.modify(phase, (now): readonly [string | undefined, Phase] =>
+              now === "done" ? [CALLER_LEFT, now] : [undefined, now === "call" ? "starting" : now],
+            ),
+        ),
+        Effect.tap((refused) =>
+          refused !== undefined
+            ? Effect.void
+            : writeJournal(dir, { ...journal, ...admitted }).pipe(Effect.ignore),
+        ),
+      );
     const background = follow({
       queue: queue.value,
       id,
@@ -724,11 +742,13 @@ const make = Effect.gen(function* () {
 
     // A caller that goes away while its run waits takes the run with it; a running one carries on.
     const callerLeft = Effect.gen(function* () {
-      if (progress.status === "running") {
-        yield* Ref.update(phase, (now) => (now === "call" ? "detached" : now));
-        return;
-      }
-      if ((yield* Ref.getAndSet(phase, "done")) !== "call") return;
+      const running = progress.status === "running";
+      const takesRun = yield* Ref.modify(phase, (now): readonly [boolean, Phase] =>
+        now === "call" && !running
+          ? [true, "done"]
+          : [false, now === "call" || now === "starting" ? "detached" : now],
+      );
+      if (!takesRun) return;
       yield* Fiber.interrupt(fiber);
       yield* forget(dir, id);
     });
@@ -739,7 +759,7 @@ const make = Effect.gen(function* () {
     );
     if (Option.isNone(answered)) {
       const handedOff = yield* Ref.modify(phase, (now): readonly [boolean, Phase] =>
-        now === "call" ? [true, "detached"] : [false, now],
+        now === "call" || now === "starting" ? [true, "detached"] : [false, now],
       );
       // From here `follow` reports the end to the thread, so this call reports only progress.
       if (handedOff) return progress;

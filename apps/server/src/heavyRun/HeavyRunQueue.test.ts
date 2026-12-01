@@ -5,6 +5,7 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
@@ -37,6 +38,10 @@ class FakeMachine {
   hangLaunch = false;
   /** Launches that fail, as when the run's folder is gone. */
   failLaunch = false;
+  /** Held open just after a launch has started its run, until the test opens it. */
+  launchGate: Deferred.Deferred<void> | undefined;
+  /** Told when a launch reaches the gate. */
+  launching: Deferred.Deferred<void> | undefined;
   /** Runs when the queue reads MemAvailable, to move memory between its reads. */
   onAvailableRead: () => void = () => {};
   readonly dead = new Set<number>();
@@ -77,7 +82,8 @@ class FakeMachine {
         }),
       launch: (input) =>
         Effect.gen(function* () {
-          if (machine.hangLaunch) return yield* Effect.never;
+          // The owner dies mid-launch; nothing interrupts the launch itself.
+          if (machine.hangLaunch) return yield* Effect.interruptible(Effect.never);
           if (machine.failLaunch) {
             return yield* new HeavyRunHost.HeavyRunLaunchError({
               command: input.command,
@@ -92,6 +98,9 @@ class FakeMachine {
             stopped: false,
           };
           machine.runs.set(input.command, run);
+          if (machine.launching !== undefined)
+            yield* Deferred.succeed(machine.launching, undefined);
+          if (machine.launchGate !== undefined) yield* Deferred.await(machine.launchGate);
           return {
             process: { pid: run.pid, startTime: "boot" },
             controlGroup: Effect.succeed(
@@ -708,7 +717,7 @@ describe("HeavyRunQueue", () => {
 
         const a = yield* start(queue, job("A", "job-a", 90 * GiB));
         yield* a.next;
-        const b = yield* start(queue, { ...job("B", "job-b", 40 * GiB), mayStart });
+        const b = yield* start(queue, { ...job("B", "job-b", 40 * GiB), mayStart: () => mayStart });
         expect(yield* b.next).toMatchObject({ type: "waiting" });
         expect(asked).toBe(0);
         yield* machine.exit("job-a", 0);
@@ -732,7 +741,7 @@ describe("HeavyRunQueue", () => {
         const machine = new FakeMachine();
         const queue = yield* makeQueue(machine, stateDir, 1001);
 
-        const hung = yield* start(queue, { ...job("A", "job-hung"), mayStart: Effect.never });
+        const hung = yield* start(queue, { ...job("A", "job-hung"), mayStart: () => Effect.never });
         yield* TestClock.adjust("31 seconds");
         expect(yield* hung.next).toMatchObject({
           type: "cancelled",
@@ -744,9 +753,8 @@ describe("HeavyRunQueue", () => {
         const late = yield* start(queue, {
           ...job("B", "job-late"),
           id: "late1",
-          mayStart: Deferred.succeed(checking, undefined).pipe(
-            Effect.andThen(Deferred.await(answer)),
-          ),
+          mayStart: () =>
+            Deferred.succeed(checking, undefined).pipe(Effect.andThen(Deferred.await(answer))),
         });
         yield* Deferred.await(checking);
         expect(yield* queue.cancel("late1")).toBe(true);
@@ -868,6 +876,34 @@ describe("HeavyRunQueue", () => {
             outcome: "finished",
           }),
         ]);
+      }),
+    ),
+  );
+
+  it.effect("keeps a detached run whose request was interrupted as it launched, for adoption", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        machine.launching = yield* Deferred.make<void>();
+        machine.launchGate = yield* Deferred.make<void>();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const request = yield* queue
+          .request({
+            ...job("A", "job-a", 8 * GiB),
+            id: "launching1",
+            detached: { output: `${stateDir}/l.log`, exit: `${stateDir}/l.exit` },
+          })
+          .pipe(Stream.runDrain, Effect.forkChild);
+        yield* Deferred.await(machine.launching);
+        // The caller goes away while the run is being started.
+        const interrupted = yield* Fiber.interrupt(request).pipe(Effect.forkChild);
+        // The interrupt lands while the launch is still under way.
+        for (let turn = 0; turn < 20; turn++) yield* Effect.yieldNow;
+        yield* Deferred.succeed(machine.launchGate, undefined);
+        yield* Fiber.join(interrupted);
+        expect(machine.run("job-a").stopped).toBe(false);
+        expect((yield* queue.status).running.map((run) => run.id)).toEqual(["launching1"]);
+        expect((yield* queue.status).running[0]?.budgetBytes).toBe(8 * GiB);
       }),
     ),
   );

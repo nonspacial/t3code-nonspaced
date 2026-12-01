@@ -314,14 +314,8 @@ it.live.skipIf(!userScopes)(
           const call = yield* runs
             .run({ threadId, command: `until [ -e '${go}' ]; do sleep 0.2; done; exit 5` })
             .pipe(Effect.forkChild);
-          // Started, as the tool has seen it: a call that leaves before then takes its run along.
-          yield* eventually(
-            () =>
-              named(".json").some((name) =>
-                NodeFS.readFileSync(NodePath.join(output, name), "utf8").includes("startedAt"),
-              ),
-            60,
-          );
+          // Launched, though the tool may not have seen it start: the run is the thread's now.
+          yield* eventually(() => named(".log").length > 0, 60);
           yield* Fiber.interrupt(call);
         }),
       );

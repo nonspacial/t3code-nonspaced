@@ -60,10 +60,16 @@ export interface HeavyRunRequest {
   /** Takes the run's stdout and stderr, which otherwise share this process's. */
   readonly onOutput?: ((chunk: Uint8Array) => Effect.Effect<void>) | undefined;
   /**
-   * Asked once the run is admitted, before it starts: a reason not to start, such as the
-   * caller's access having changed while it waited, cancels it instead.
+   * Asked once the run is admitted, with the budget and time it was admitted on, just before it
+   * starts: a reason not to start, such as the caller's access having changed while it waited,
+   * cancels it instead.
    */
-  readonly mayStart?: Effect.Effect<string | undefined> | undefined;
+  readonly mayStart?:
+    | ((admitted: {
+        readonly budgetBytes: number;
+        readonly startedAt: number;
+      }) => Effect.Effect<string | undefined>)
+    | undefined;
   /**
    * Where the run writes its output and, once it ends, its exit code. Such a run outlives this
    * process: interrupting the request leaves a started run going, for `adopt` to finish. Only
@@ -750,7 +756,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const refused =
       input.mayStart === undefined
         ? undefined
-        : yield* input.mayStart.pipe(
+        : yield* input.mayStart({ budgetBytes, startedAt }).pipe(
             Effect.timeoutOption(MAY_START_LIMIT),
             Effect.map((answer) => (answer._tag === "Some" ? answer.value : MAY_START_TIMEOUT)),
           );
@@ -777,17 +783,24 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       return;
     }
 
-    const launched = yield* host.launch({ unit: unitOf(id), ...input, files: input.detached });
-    // Only a run that started is left going: one whose launch failed is cancelled and removed.
-    phase = "running";
-    // Registered after the launch, so it stops the whole scope before the spawner's own release.
-    yield* Effect.addFinalizer(() =>
-      phase === "done" || input.detached !== undefined ? Effect.void : launched.stop,
-    );
-    yield* use((state) =>
-      state.transaction(() =>
-        state.setRunProcess(id, launched.process.pid, launched.process.startTime),
-      ),
+    // One step: an interrupt during the launch finds a started run, left going if detached and
+    // stopped if not, never a running one taken for a waiting one and removed from the queue.
+    const launched = yield* Effect.uninterruptible(
+      Effect.gen(function* () {
+        const started = yield* host.launch({ unit: unitOf(id), ...input, files: input.detached });
+        // Only a run that started is left going: one whose launch failed is cancelled and removed.
+        phase = "running";
+        // Registered after the launch, so it stops the whole scope before the spawner's own release.
+        yield* Effect.addFinalizer(() =>
+          phase === "done" || input.detached !== undefined ? Effect.void : started.stop,
+        );
+        yield* use((state) =>
+          state.transaction(() =>
+            state.setRunProcess(id, started.process.pid, started.process.startTime),
+          ),
+        );
+        return started;
+      }),
     );
     yield* emit({
       type: "started",
