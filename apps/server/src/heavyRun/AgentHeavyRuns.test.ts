@@ -393,3 +393,34 @@ it.live.skipIf(!userScopes)(
       expect(shown).toContain(`MemoryMax=${limits.max}`);
     }).pipe(Effect.scoped),
 );
+
+it.live.skipIf(!userScopes)("runs a relative command as the shell would, through a symlink", () =>
+  Effect.gen(function* () {
+    const root = yield* folders;
+    const work = NodePath.join(root, "work");
+    NodeFS.mkdirSync(NodePath.join(root, "real", "sub"), { recursive: true });
+    NodeFS.mkdirSync(work);
+    NodeFS.symlinkSync(NodePath.join(root, "real", "sub"), NodePath.join(work, "alias"));
+    const script = (said: string) => `#!/bin/sh\necho ${said}\n`;
+    NodeFS.writeFileSync(NodePath.join(root, "real", "job"), script("real"), { mode: 0o755 });
+    NodeFS.writeFileSync(NodePath.join(work, "job"), script("wrong"), { mode: 0o755 });
+    const context = yield* Layer.build(
+      HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
+        Layer.provide(hostOn(TEST_SLICE)),
+        Layer.provide(SecureRandom.layerWebCrypto),
+        Layer.provideMerge(NodeServices.layer),
+      ),
+    );
+    const chunks: Array<Uint8Array> = [];
+    yield* Context.get(context, HeavyRunQueue.HeavyRunQueue)
+      .request({
+        holder: "spelling test",
+        command: "./alias/../job",
+        args: [],
+        cwd: work,
+        onOutput: (chunk) => Effect.sync(() => chunks.push(chunk)),
+      })
+      .pipe(Stream.runDrain);
+    expect(Buffer.concat(chunks).toString()).toBe("real\n");
+  }).pipe(Effect.scoped),
+);

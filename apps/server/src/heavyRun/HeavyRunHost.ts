@@ -343,11 +343,12 @@ const make = Effect.gen(function* () {
           Effect.provideService(Path.Path, path),
           Effect.orElseSucceed(() => null),
         )) ?? input.command;
-      // systemd-run does not search the caller's cwd, so anchor a relative path to it.
+      // systemd-run does not search the caller's cwd, so anchor a relative path to it. Keep ".."
+      // as spelled: collapsing it would skip a symlinked folder, as the shell wouldn't.
       const executable =
         path.isAbsolute(resolved) || !resolved.includes(path.sep)
           ? resolved
-          : path.join(cwd, resolved);
+          : `${cwd}${path.sep}${resolved}`;
       const files = systemd === undefined ? undefined : input.files;
       const command = files === undefined ? executable : "sh";
       const args =
