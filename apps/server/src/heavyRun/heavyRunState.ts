@@ -37,6 +37,79 @@ const SEED_HOLDER_PREFIX = "\u001fstopgap ";
 export const seedKeyOf = (holder: string, script: string) =>
   jobKeyOf(`${SEED_HOLDER_PREFIX}${holder}`, script);
 
+/** A server process, told apart from a later one that reuses its pid. */
+export interface Owner {
+  readonly pid: number;
+  readonly startTime: string;
+}
+
+/**
+ * Who adopted a run that has no row any more, such as one another home swept once it ended:
+ * a file of its own beside queue.sqlite, whose schema every T3 build on the machine shares.
+ */
+export class HeavyRunClaims {
+  private readonly db: NodeSqlite.DatabaseSync;
+
+  private constructor(db: NodeSqlite.DatabaseSync) {
+    this.db = db;
+  }
+
+  static open(file: string): HeavyRunClaims {
+    const db = new NodeSqlite.DatabaseSync(file, { timeout: 5_000 });
+    db.exec(
+      "CREATE TABLE IF NOT EXISTS claims (id TEXT PRIMARY KEY, ownerPid INTEGER NOT NULL, ownerStart TEXT NOT NULL)",
+    );
+    return new HeavyRunClaims(db);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  owner(id: string): Owner | undefined {
+    const row = this.db.prepare("SELECT ownerPid, ownerStart FROM claims WHERE id = ?").get(id) as
+      | { ownerPid: number; ownerStart: string }
+      | undefined;
+    return row === undefined ? undefined : { pid: row.ownerPid, startTime: row.ownerStart };
+  }
+
+  /** Takes it if unclaimed (`from` undefined) or still claimed by `from`: true if this call did. */
+  claim(id: string, from: Owner | undefined, to: Owner): boolean {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const changes =
+        from === undefined
+          ? this.db
+              .prepare("INSERT OR IGNORE INTO claims (id, ownerPid, ownerStart) VALUES (?, ?, ?)")
+              .run(id, to.pid, to.startTime).changes
+          : this.db
+              .prepare(
+                `UPDATE claims SET ownerPid = :toPid, ownerStart = :toStart
+                  WHERE id = :id AND ownerPid = :fromPid AND ownerStart = :fromStart`,
+              )
+              .run({
+                id,
+                toPid: to.pid,
+                toStart: to.startTime,
+                fromPid: from.pid,
+                fromStart: from.startTime,
+              }).changes;
+      this.db.exec("COMMIT");
+      return changes === 1;
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  /** Done with it: its report reached its thread, or was dropped. */
+  release(id: string, owner: Owner): void {
+    this.db
+      .prepare("DELETE FROM claims WHERE id = ? AND ownerPid = ? AND ownerStart = ?")
+      .run(id, owner.pid, owner.startTime);
+  }
+}
+
 export interface LearnedJob {
   readonly peak: number;
   readonly durationMs: number;
@@ -144,11 +217,25 @@ export class HeavyRunState {
     this.db.prepare("UPDATE runs SET runPid = ?, runStart = ? WHERE id = ?").run(pid, start, id);
   }
 
-  /** Hands a running run to a new owner, such as the same home's server after a restart. */
-  setOwner(id: string, pid: number, start: string): void {
-    this.db
-      .prepare("UPDATE runs SET ownerPid = ?, ownerStart = ? WHERE id = ?")
-      .run(pid, start, id);
+  /**
+   * Hands a run to a new owner if its owner is still `from`, as read before: true when this
+   * call made the change, so of two servers adopting it at once only one is told it won.
+   */
+  claimRun(id: string, from: Owner, to: Owner): boolean {
+    return (
+      this.db
+        .prepare(
+          `UPDATE runs SET ownerPid = :toPid, ownerStart = :toStart
+            WHERE id = :id AND ownerPid = :fromPid AND ownerStart = :fromStart`,
+        )
+        .run({
+          id,
+          toPid: to.pid,
+          toStart: to.startTime,
+          fromPid: from.pid,
+          fromStart: from.startTime,
+        }).changes === 1
+    );
   }
 
   setControlGroup(id: string, controlGroup: string): void {

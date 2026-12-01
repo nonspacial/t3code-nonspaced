@@ -16,7 +16,13 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as HeavyRunHost from "./HeavyRunHost.ts";
-import { HeavyRunState, jobKeyOf, type RunRow, seedKeyOf } from "./heavyRunState.ts";
+import {
+  HeavyRunClaims,
+  HeavyRunState,
+  jobKeyOf,
+  type RunRow,
+  seedKeyOf,
+} from "./heavyRunState.ts";
 
 export class HeavyRunStateError extends Schema.TaggedError<HeavyRunStateError>()(
   "HeavyRunStateError",
@@ -203,9 +209,15 @@ export class HeavyRunQueue extends Context.Service<
     }) => Stream.Stream<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>;
     /** The machine's queue folder, shared by every home. */
     readonly stateDir: string;
-    /** This process, as a run's owner is named. */
-    readonly self: HeavyRunHost.ProcessRef;
-    readonly isAlive: (process: HeavyRunHost.ProcessRef) => Effect.Effect<boolean>;
+    /**
+     * Takes a detached run, queued or not, for this process to follow after its owner died:
+     * true only for the one caller that took it. Its row's owner, or for a run with no row a
+     * claim beside the queue, changes in one step from an owner that was read to be dead. A
+     * write that fails means it isn't this process's.
+     */
+    readonly claim: (id: string) => Effect.Effect<boolean>;
+    /** Lets go of a run this process claimed, once its thread has heard. */
+    readonly release: (id: string) => Effect.Effect<void>;
   }
 >()("t3/heavyRun/HeavyRunQueue") {}
 
@@ -442,12 +454,20 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         (opened) => Effect.sync(() => opened.close()),
       )
     : undefined;
+  const claimsFile = path.join(stateDir, "claims.sqlite");
+  const claims = host.scopes
+    ? yield* Effect.acquireRelease(
+        Effect.try({ try: () => HeavyRunClaims.open(claimsFile), catch: stateError }),
+        (opened) => Effect.sync(() => opened.close()),
+      )
+    : undefined;
   // A folder an older T3 made is tightened where it can be, with or without scopes: one this
   // user doesn't own, or a sandbox can't reach, is left be.
   yield* Effect.forEach(
     [
       [stateDir, OWNER_ONLY_FOLDER],
       [queueFile, OWNER_ONLY_FILE],
+      [claimsFile, OWNER_ONLY_FILE],
       [logFile, OWNER_ONLY_FILE],
     ] as const,
     ([file, mode]) => fileSystem.chmod(file, mode).pipe(Effect.ignore),
@@ -1172,9 +1192,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       yield* emit({ type: "cancelled", id, waitedMs: now - row.askedAt, unrecorded });
       return;
     }
-    yield* use((state) =>
-      state.transaction(() => state.setOwner(id, host.self.pid, host.self.startTime)),
-    );
     const localCancel = yield* Deferred.make<void>();
     localCancels.set(id, localCancel);
     yield* Effect.addFinalizer(() => Effect.sync(() => localCancels.delete(id)));
@@ -1342,6 +1359,44 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     },
   );
 
+  const isSelf = (owner: HeavyRunHost.ProcessRef) =>
+    owner.pid === host.self.pid && owner.startTime === host.self.startTime;
+  /** Held by another process that still lives: nobody else's to take. */
+  const heldByOther = (owner: HeavyRunHost.ProcessRef | undefined) =>
+    owner === undefined || isSelf(owner) ? Effect.succeed(false) : host.isAlive(owner);
+
+  const claim: HeavyRunQueue["Service"]["claim"] = Effect.fn("HeavyRunQueue.claim")(function* (id) {
+    // Without scopes no run outlives its server, so there is nothing to share.
+    if (state === undefined || claims === undefined) return true;
+    const row = yield* use((opened) => opened.run(id)).pipe(Effect.option);
+    if (Option.isNone(row)) return false;
+    if (row.value !== undefined) {
+      const owner = { pid: row.value.ownerPid, startTime: row.value.ownerStart };
+      if (yield* heldByOther(owner)) return false;
+      return yield* use((opened) =>
+        opened.transaction(() => opened.claimRun(id, owner, host.self)),
+      ).pipe(Effect.orElseSucceed(() => false));
+    }
+    const owner = yield* Effect.try({
+      try: () => claims.owner(id),
+      catch: stateError,
+    }).pipe(Effect.option);
+    if (Option.isNone(owner)) return false;
+    if (owner.value !== undefined && isSelf(owner.value)) return true;
+    if (yield* heldByOther(owner.value)) return false;
+    return yield* Effect.try({
+      try: () => claims.claim(id, owner.value, host.self),
+      catch: stateError,
+    }).pipe(Effect.orElseSucceed(() => false));
+  });
+
+  const release: HeavyRunQueue["Service"]["release"] = (id) =>
+    claims === undefined
+      ? Effect.void
+      : Effect.try({ try: () => claims.release(id, host.self), catch: stateError }).pipe(
+          Effect.ignore,
+        );
+
   const seed: HeavyRunQueue["Service"]["seed"] = Effect.fn("HeavyRunQueue.seed")(function* (job) {
     // Keyed as a run of the same file would be.
     const script = path.isAbsolute(job.script)
@@ -1369,8 +1424,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     seed,
     adopt,
     stateDir,
-    self: host.self,
-    isAlive: host.isAlive,
+    claim,
+    release,
   });
 });
 

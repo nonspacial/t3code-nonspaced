@@ -168,6 +168,15 @@ const pausedRead = (pause: {
     }),
   );
 
+const defaultOwners = new WeakMap<object, Map<string, number>>();
+/** A test's shared owners, or one map for each layer that has none. */
+const ownersOf = (input: { readonly owners?: Map<string, number> }) => {
+  if (input.owners !== undefined) return input.owners;
+  const found = defaultOwners.get(input) ?? new Map<string, number>();
+  defaultOwners.set(input, found);
+  return found;
+};
+
 const layerFor = (input: {
   readonly root: string;
   readonly script?: Script;
@@ -190,6 +199,10 @@ const layerFor = (input: {
   /** This server's process, and the processes still alive besides it. */
   readonly self?: { readonly pid: number; readonly startTime: string };
   readonly alive?: ReadonlySet<number>;
+  /** Who has claimed which run, shared by servers of one test, as the queue's store would be. */
+  readonly owners?: Map<string, number>;
+  /** Claims whose write fails. */
+  readonly claimFails?: boolean;
   /** Told what the fakes do, as they do it. */
   readonly watch?: Watch;
   /** Told when the server waits to be ready for commands. */
@@ -210,8 +223,24 @@ const layerFor = (input: {
         ? Layer.empty
         : Layer.mock(HeavyRunQueue.HeavyRunQueue)({
             stateDir: queueDir(input.root),
-            self: input.self ?? { pid: 1, startTime: "server" },
-            isAlive: (process) => Effect.succeed(input.alive?.has(process.pid) ?? false),
+            // The queue's compare-and-set: taken when unowned, ours, or its owner is dead.
+            claim: (id) =>
+              Effect.sync(() => {
+                if (input.claimFails === true) return false;
+                const self = input.self?.pid ?? 1;
+                const owners = ownersOf(input);
+                const owner = owners.get(id);
+                if (owner !== undefined && owner !== self && input.alive?.has(owner) === true) {
+                  return false;
+                }
+                owners.set(id, self);
+                return true;
+              }),
+            release: (id) =>
+              Effect.sync(() => {
+                const owners = ownersOf(input);
+                if (owners.get(id) === (input.self?.pid ?? 1)) owners.delete(id);
+              }),
             request: (request) =>
               Stream.callback<HeavyRunQueue.HeavyRunProgress>((queue) =>
                 Effect.sync(() => input.requests?.push(request)).pipe(
@@ -1073,14 +1102,18 @@ describe("heavy runs after a restart", () => {
       const home = yield* homeStateDir(root);
       const dir = outputDir(root);
       NodeFS.mkdirSync(dir, { recursive: true });
-      const journal = (id: string, owner: { readonly pid: number; readonly startTime: string }) =>
+      const journal = (id: string) =>
         NodeFS.writeFileSync(
           NodePath.join(dir, `${id}.json`),
-          JSON.stringify({ id, home, threadId, shownAs: `job ${id}`, owner }),
+          JSON.stringify({ id, home, threadId, shownAs: `job ${id}` }),
         );
       // Another server on the same home still runs this one; this one's server died.
-      journal("live", { pid: 7, startTime: "a" });
-      journal("orphan", { pid: 8, startTime: "b" });
+      journal("live");
+      journal("orphan");
+      const owners = new Map([
+        ["live", 7],
+        ["orphan", 8],
+      ]);
       const adopted: Array<string> = [];
       const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) => {
         adopted.push(id);
@@ -1095,14 +1128,13 @@ describe("heavy runs after a restart", () => {
             adopt,
             self: { pid, startTime: "s" },
             alive: new Set([1, 2, 7]),
+            owners,
           }),
         );
       yield* Effect.all([server(1), server(2)], { concurrency: "unbounded" });
       expect(adopted).toEqual(["orphan"]);
-      const owner = (id: string) =>
-        JSON.parse(NodeFS.readFileSync(NodePath.join(dir, `${id}.json`), "utf8")).owner;
-      expect(owner("live")).toEqual({ pid: 7, startTime: "a" });
-      expect([1, 2]).toContain(owner("orphan").pid);
+      expect(owners.get("live")).toBe(7);
+      expect([1, 2]).toContain(owners.get("orphan"));
       expect(NodeFS.readdirSync(dir).toSorted()).toEqual(["live.json", "orphan.json"]);
     }).pipe(Effect.scoped),
   );
@@ -1120,9 +1152,9 @@ describe("heavy runs after a restart", () => {
           home,
           threadId,
           shownAs: "job orphan",
-          owner: { pid: 8, startTime: "b" },
         }),
       );
+      const owners = new Map([["orphan", 8]]);
       const adopted: Array<number> = [];
       const adopt =
         (pid: number): HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] =>
@@ -1141,18 +1173,79 @@ describe("heavy runs after a restart", () => {
           adopt: adopt(2),
           self: { pid: 2, startTime: "s" },
           alive,
+          owners,
           pauseRead: { name: "orphan.json", reached, resume },
         }),
       ).pipe(Effect.forkChild);
       yield* Deferred.await(reached);
       // The first takes it meanwhile, then the second goes on from what it read.
       yield* Layer.build(
-        layerFor({ root, sends: [], adopt: adopt(1), self: { pid: 1, startTime: "s" }, alive }),
+        layerFor({
+          root,
+          sends: [],
+          adopt: adopt(1),
+          self: { pid: 1, startTime: "s" },
+          alive,
+          owners,
+        }),
       );
       yield* Deferred.succeed(resume, undefined);
       yield* Fiber.join(second);
       expect(adopted).toEqual([1]);
       expect(NodeFS.readdirSync(dir)).toEqual(["orphan.json"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("adopts nothing whose claim couldn't be written", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "orphan.json"),
+        JSON.stringify({ id: "orphan", home, threadId, shownAs: "job orphan" }),
+      );
+      const adopted: Array<string> = [];
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) => {
+        adopted.push(id);
+        return Stream.never;
+      };
+      yield* Layer.build(layerFor({ root, sends: [], adopt, claimFails: true }));
+      expect(adopted).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("takes a run whose server dies while it runs, without a restart", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(dir, "theirs.json"),
+        JSON.stringify({ id: "theirs", home, threadId, shownAs: "job theirs" }),
+      );
+      // Another server of the home claimed it, and is alive when this one starts.
+      const owners = new Map([["theirs", 7]]);
+      const alive = new Set([1, 7]);
+      const adopted: Array<string> = [];
+      const taken = yield* Deferred.make<void>();
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) => {
+        adopted.push(id);
+        return Stream.fromEffect(Deferred.succeed(taken, undefined)).pipe(
+          Stream.drain,
+          Stream.concat(Stream.never),
+        );
+      };
+      yield* Layer.build(layerFor({ root, sends: [], adopt, owners, alive }));
+      expect(adopted).toEqual([]);
+      // It dies, say mid-claim; the next look, a minute on, takes the run.
+      alive.delete(7);
+      yield* TestClock.adjust("61 seconds");
+      yield* Deferred.await(taken);
+      expect(adopted).toEqual(["theirs"]);
+      expect(owners.get("theirs")).toBe(1);
     }).pipe(Effect.scoped),
   );
 

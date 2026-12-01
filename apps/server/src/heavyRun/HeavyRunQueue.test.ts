@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off -- Breaks the queue's real store with a trigger.
+import * as NodeSqlite from "node:sqlite";
+
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -1081,6 +1084,88 @@ describe("HeavyRunQueue", () => {
         expect(Array.from(events)).toEqual([
           expect.objectContaining({ type: "finished", exitCode: 143, cancelled: true }),
         ]);
+      }),
+    ),
+  );
+
+  it.effect("lets exactly one of two homes claim a run, with or without its row", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* makeQueue(machine, stateDir, 1001);
+            const run = yield* start(first, {
+              ...job("A", "job-a", 8 * GiB),
+              id: "rowed1",
+              detached: { output: `${stateDir}/a.log`, exit: `${stateDir}/a.exit` },
+            });
+            yield* run.next;
+          }),
+        );
+        // Its owner is alive: nobody else may take it.
+        const live = yield* makeQueue(machine, stateDir, 3003);
+        expect(yield* live.claim("rowed1")).toBe(false);
+        machine.dead.add(1001);
+        const [x, y] = [
+          yield* makeQueue(machine, stateDir, 1002),
+          yield* makeQueue(machine, stateDir, 2002),
+        ];
+        const withRow = yield* Effect.all([x.claim("rowed1"), y.claim("rowed1")], {
+          concurrency: "unbounded",
+        });
+        expect(withRow.filter(Boolean)).toHaveLength(1);
+        // A run with no row, such as one swept after it ended.
+        const swept = yield* Effect.all([x.claim("swept1"), y.claim("swept1")], {
+          concurrency: "unbounded",
+        });
+        expect(swept.filter(Boolean)).toHaveLength(1);
+        // The winner may take it again; the other may once the winner is gone.
+        const winner = swept[0] ? x : y;
+        const loser = swept[0] ? y : x;
+        expect(yield* winner.claim("swept1")).toBe(true);
+        expect(yield* loser.claim("swept1")).toBe(false);
+        machine.dead.add(swept[0] ? 1002 : 2002);
+        expect(yield* loser.claim("swept1")).toBe(true);
+      }),
+    ),
+  );
+
+  it.effect("takes no run whose claim it couldn't write", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* makeQueue(machine, stateDir, 1001);
+            const run = yield* start(first, {
+              ...job("A", "job-a", 8 * GiB),
+              id: "rowed2",
+              detached: { output: `${stateDir}/b.log`, exit: `${stateDir}/b.exit` },
+            });
+            yield* run.next;
+          }),
+        );
+        machine.dead.add(1001);
+        const queue = yield* makeQueue(machine, stateDir, 1002);
+        const path = yield* Path.Path;
+        // Both stores refuse the write, as a full disk or a broken file would.
+        for (const [file, sql] of [
+          [
+            "queue.sqlite",
+            "CREATE TRIGGER refuse BEFORE UPDATE OF ownerPid ON runs BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+          ],
+          [
+            "claims.sqlite",
+            "CREATE TRIGGER refuse BEFORE INSERT ON claims BEGIN SELECT RAISE(ABORT, 'refused'); END;",
+          ],
+        ] as const) {
+          const db = new NodeSqlite.DatabaseSync(path.join(stateDir, file));
+          db.exec(sql);
+          db.close();
+        }
+        expect(yield* queue.claim("rowed2")).toBe(false);
+        expect(yield* queue.claim("swept2")).toBe(false);
       }),
     ),
   );

@@ -132,8 +132,8 @@ const CANCEL_REQUESTED =
 const THREAD_GONE = "Its thread was archived or deleted.";
 const TURN_STOPPED = "The turn that started it was stopped.";
 const CALLER_LEFT = "The call that asked for it went away.";
-// A claim takes milliseconds: a lock this old was left by a server that died while claiming.
-const CLAIM_STALE = Duration.minutes(1);
+// How often a server looks for runs whose server died since its last look, as at a start.
+const RESCAN = Duration.minutes(1);
 /** A journal this old, or of a home that's gone, is left by a run no start will report. */
 const JOURNAL_KEPT = Duration.days(7);
 const RESTART_DROPPED = "T3 restarted while it waited. Run it again if it is still needed.";
@@ -171,8 +171,6 @@ const Journal = Schema.Struct({
   /** Its job and budget, to record it should another home sweep its row before it is adopted. */
   job: Schema.optionalKey(Schema.String),
   budgetBytes: Schema.optionalKey(Schema.Number),
-  /** The server following it: another server of the home leaves it alone while that one lives. */
-  owner: Schema.optionalKey(Schema.Struct({ pid: Schema.Number, startTime: Schema.String })),
   /** The turn that asked for it: a later start doesn't tell a turn the user stopped. */
   turn: Schema.optionalKey(Schema.String),
   /** The most it was seen to hold, for an owner after a restart to resume from. */
@@ -401,6 +399,9 @@ const make = Effect.gen(function* () {
       }),
     ).pipe(Effect.orElseSucceed(() => ""));
 
+  /** Runs this server follows or reports, so a rescan leaves them be. */
+  const handled = new Set<string>();
+
   /** The journal goes last, so a run whose other files remain is still found at the next start. */
   const forget = (dir: string, id: string) => {
     const { journal, files } = filesOf(dir, id);
@@ -411,7 +412,12 @@ const make = Effect.gen(function* () {
     return Effect.forEach(
       [files.output, files.exit, `${files.exit}.part`, `${journal}.part`],
       remove,
-    ).pipe(Effect.andThen(remove(journal)), Effect.ignore);
+    ).pipe(
+      Effect.andThen(remove(journal)),
+      Effect.ignore,
+      Effect.andThen(Option.isSome(queue) ? queue.value.release(id) : Effect.void),
+      Effect.andThen(Effect.sync(() => handled.delete(id))),
+    );
   };
 
   /** Written whole, so a start that reads it mid-write never sees half of it. */
@@ -713,7 +719,6 @@ const make = Effect.gen(function* () {
       shownAs,
       askedAt: yield* Clock.currentTimeMillis,
       job: HeavyRunQueue.jobNameOf({ label, command: command!, args }),
-      owner: queue.value.self,
       ...(turn === null ? {} : { turn }),
     };
     yield* fileSystem
@@ -723,6 +728,8 @@ const make = Effect.gen(function* () {
         Effect.mapError((cause) => new AgentHeavyRunFailedError({ cause })),
       );
     const keeper = yield* keeperOf(dir, journal);
+    // This server's own, never one for a rescan to take.
+    handled.add(id);
 
     let kept: Array<Uint8Array> = [];
     let keptBytes = 0;
@@ -875,73 +882,34 @@ const make = Effect.gen(function* () {
       : undefined;
   });
 
-  /** This home's runs from before a restart: finish each and tell its thread how it went. */
+  /**
+   * This home's runs whose server is gone, as at a start: finish each and tell its thread how it
+   * went. Journals are only mailboxes: who follows a run is settled by the queue's claim.
+   */
   const adoptAll = Effect.gen(function* () {
     if (Option.isNone(queue) || Option.isNone(outputDir)) return;
     const dir = outputDir.value;
-    const { self, isAlive } = queue.value;
-    // An earlier server of this process has closed; another process's lives while it runs.
-    const liveOther = (owner: HeavyRunHost.ProcessRef) =>
-      owner.pid === self.pid && owner.startTime === self.startTime
-        ? Effect.succeed(false)
-        : isAlive(owner);
     yield* fileSystem.chmod(dir, HeavyRunQueue.OWNER_ONLY_FOLDER).pipe(Effect.ignore);
-    const lockTaken = (lock: string) =>
-      fileSystem.makeDirectory(lock).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      );
-    /**
-     * Takes a journal for this server. One server at a time holds its lock, rereads it, and
-     * leaves it to a live owner, so two starting at once never both adopt it, whatever each
-     * read before. Undefined when another server has it, or is taking it.
-     */
-    const claim = Effect.fnUntraced(function* (file: string) {
-      const lock = `${file}.lock`;
-      if (!(yield* lockTaken(lock))) {
-        const written = yield* fileSystem.stat(lock).pipe(
-          Effect.map((info) => Option.getOrUndefined(info.mtime)?.getTime()),
-          Effect.orElseSucceed(() => undefined),
-        );
-        const now = yield* Clock.currentTimeMillis;
-        if (written === undefined || now - written < Duration.toMillis(CLAIM_STALE)) {
-          return undefined;
-        }
-        yield* fileSystem.remove(lock, { recursive: true }).pipe(Effect.ignore);
-        if (!(yield* lockTaken(lock))) return undefined;
-      }
-      return yield* Effect.gen(function* () {
-        const current = yield* fileSystem
-          .readFileString(file)
-          .pipe(Effect.flatMap(decodeJournal), Effect.option);
-        if (Option.isNone(current)) return undefined;
-        const owner = current.value.owner;
-        if (owner !== undefined && (yield* liveOther(owner))) return undefined;
-        const found: Journal = { ...current.value, owner: self };
-        // One that can't be rewritten is still this server's to follow.
-        yield* writeJournal(dir, found).pipe(Effect.ignore);
-        return found;
-      }).pipe(Effect.ensuring(fileSystem.remove(lock, { recursive: true }).pipe(Effect.ignore)));
-    });
     const names = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
     for (const name of names.filter((file) => file.endsWith(".json"))) {
       const file = path.join(dir, name);
       const read = yield* fileSystem
         .readFileString(file)
         .pipe(Effect.flatMap(decodeJournal), Effect.option);
-      if (Option.isNone(read)) continue;
-      // A live server, such as a second one on the same folder, keeps its runs.
-      if (read.value.owner !== undefined && (yield* liveOther(read.value.owner))) continue;
-      // The folder is every home's, so a journal no start will report is cleared by any.
+      if (Option.isNone(read) || handled.has(read.value.id)) continue;
+      // The folder is every home's, so a journal no start will report is cleared by any that
+      // can take it: a live server's never is.
       const stale = yield* staleness(file, read.value);
       if (stale !== undefined) {
+        if (!(yield* queue.value.claim(read.value.id))) continue;
         yield* Effect.logInfo(`Removed heavy-run journal ${read.value.id}: ${stale}.`);
         yield* forget(dir, read.value.id);
         continue;
       }
       if (read.value.home !== home) continue;
-      const found = yield* claim(file);
-      if (found === undefined) continue;
+      if (!(yield* queue.value.claim(read.value.id))) continue;
+      handled.add(read.value.id);
+      const found: Journal = read.value;
       // Ended and accounted for; only the thread has yet to hear.
       if (found.report !== undefined) {
         yield* FiberSet.run(runs)(report(dir, found, { kept: true, recovered: true }));
@@ -1030,6 +998,8 @@ const make = Effect.gen(function* () {
     }
   });
   yield* adoptAll;
+  // A server that dies while this one runs leaves its runs for this one to take.
+  yield* FiberSet.run(runs)(Effect.sleep(RESCAN).pipe(Effect.andThen(adoptAll), Effect.forever));
 
   return AgentHeavyRuns.of({ run, cancel });
 });
