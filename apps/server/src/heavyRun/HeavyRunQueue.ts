@@ -192,6 +192,8 @@ export class HeavyRunQueue extends Context.Service<
        */
       readonly peakBytes?: number | undefined;
       readonly onPeak?: ((bytes: number) => Effect.Effect<void>) | undefined;
+      /** The output file it writes, kept to its last part as `request` keeps it. */
+      readonly output?: string | undefined;
     }) => Stream.Stream<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>;
     /** The machine's queue folder, shared by every home. */
     readonly stateDir: string;
@@ -211,6 +213,10 @@ const LEARNED_MARGIN = 1.1;
 // A rise in a run's peak worth passing on: a twentieth of it, or 256 MB, whichever is less.
 const PEAK_STEP = 0.05;
 const PEAK_STEP_BYTES = 256 * 1024 ** 2;
+// A detached run's output file past this is cut to its last part: a run that prints without end
+// must not fill the disk.
+const OUTPUT_CAP_BYTES = 64 * 1024 ** 2;
+const OUTPUT_KEPT_BYTES = 1024 ** 2;
 // A start recheck that hangs would hold the run's reservation, so it fails closed.
 const MAY_START_LIMIT = "30 seconds";
 const MAY_START_TIMEOUT = "T3 could not recheck whether this run may start.";
@@ -847,6 +853,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         },
         learns: true,
         onPeak: input.onPeak,
+        output: input.detached?.output,
       },
       emit,
     );
@@ -872,6 +879,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       /** False for a run adopted without its earlier peak: it is recorded, not learned from. */
       readonly learns: boolean;
       readonly onPeak?: ((bytes: number) => Effect.Effect<void>) | undefined;
+      /** A detached run's output file. */
+      readonly output?: string | undefined;
     },
     emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
   ) {
@@ -884,6 +893,31 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     let peak = 0;
     let populated = false;
     let controlGroup: string | undefined;
+    // The run appends to its output, so cutting the file in place leaves its next write at the
+    // new end. What it writes between the read and the cut is lost, as is all but the tail.
+    const output = run.output;
+    const capOutput =
+      output === undefined
+        ? Effect.void
+        : Effect.scoped(
+            Effect.gen(function* () {
+              const file = yield* fileSystem.open(output, { flag: "r+" });
+              const { size } = yield* file.stat;
+              if (size <= BigInt(OUTPUT_CAP_BYTES)) return;
+              yield* file.seek(size - BigInt(OUTPUT_KEPT_BYTES), "start");
+              const tail = yield* file.readAlloc(OUTPUT_KEPT_BYTES);
+              if (Option.isNone(tail)) return;
+              yield* file.seek(0n, "start");
+              yield* file.writeAll(tail.value);
+              yield* file.truncate(tail.value.byteLength);
+            }),
+          ).pipe(Effect.ignore);
+    // On its own schedule: the file work never holds up a sample of the run's memory.
+    yield* capOutput.pipe(
+      Effect.andThen(Effect.sleep(SAMPLE_INTERVAL)),
+      Effect.forever,
+      Effect.forkScoped,
+    );
     const sample = Effect.gen(function* () {
       if (controlGroup === undefined) {
         controlGroup = yield* launched.controlGroup;
@@ -1112,6 +1146,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         peakSoFar: input.peakBytes,
         learns: input.peakBytes !== undefined,
         onPeak: input.onPeak,
+        output: input.output,
       },
       emit,
     );

@@ -492,3 +492,44 @@ it.live.skipIf(!userScopes)("runs a relative command as the shell would, through
     expect(Buffer.concat(chunks).toString()).toBe("real\n");
   }).pipe(Effect.scoped),
 );
+
+it.live.skipIf(!userScopes)(
+  "keeps a detached run's output to its last part once it grows past the cap",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* folders;
+      const context = yield* Layer.build(
+        HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
+          Layer.provide(hostOn(TEST_SLICE)),
+          Layer.provide(SecureRandom.layerWebCrypto),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      );
+      const files = {
+        output: NodePath.join(root, "run.log"),
+        exit: NodePath.join(root, "run.exit"),
+      };
+      // 70 MB, then a pause long enough for the queue's once-a-second look, then a last line.
+      const inodes: Array<number> = [];
+      yield* Context.get(context, HeavyRunQueue.HeavyRunQueue)
+        .request({
+          holder: "log cap test",
+          command: "sh",
+          args: [
+            "-c",
+            `yes 0123456789abcdef | head -c 70000000; stat -c %i '${files.output}' > '${root}/ino'; sleep 3; echo END-MARKER`,
+          ],
+          detached: files,
+        })
+        .pipe(Stream.runDrain);
+      inodes.push(Number(NodeFS.readFileSync(NodePath.join(root, "ino"), "utf8")));
+      inodes.push(NodeFS.statSync(files.output).ino);
+      const kept = NodeFS.readFileSync(files.output);
+      expect(kept.byteLength).toBeLessThanOrEqual(1024 ** 2 + 64);
+      // head stops mid-line, so the marker follows what's left of it.
+      expect(kept.toString().endsWith("0123456789abcdef\n0END-MARKER\n")).toBe(true);
+      // Cut in place: the same file, and the run's next line went to its new end, leaving no hole.
+      expect(kept.includes(0)).toBe(false);
+      expect(inodes[1]).toBe(inodes[0]);
+    }).pipe(Effect.scoped),
+);

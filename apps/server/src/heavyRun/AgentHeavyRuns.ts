@@ -924,6 +924,7 @@ const make = Effect.gen(function* () {
               id: found.id,
               peakBytes: found.peakBytes,
               onPeak: (bytes) => keeper.update({ peakBytes: bytes }),
+              output: files.output,
               facts:
                 askedAt === undefined || found.job === undefined || found.budgetBytes === undefined
                   ? undefined
