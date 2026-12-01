@@ -27,6 +27,7 @@ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as HeavyRunHost from "./HeavyRunHost.ts";
 import * as HeavyRunQueue from "./HeavyRunQueue.ts";
+import { outputTail } from "./outputTail.ts";
 
 /** A request T3 refuses, each with what the agent can do instead. */
 export class AgentHeavyRunError extends Schema.TaggedError<AgentHeavyRunError>()(
@@ -109,8 +110,6 @@ export class AgentHeavyRuns extends Context.Service<
 const CALL_BUDGET = Duration.seconds(30);
 const THREAD_CHECK = Duration.seconds(30);
 const KEPT_OUTPUT_BYTES = 64 * 1024;
-const TAIL_LINES = 40;
-const TAIL_CHARS = 4000;
 const LABEL_CHARS = 60;
 const DELIVERY_RETRIES = 8;
 /**
@@ -197,17 +196,6 @@ function commandWords(line: string): ReadonlyArray<string> | undefined {
 const compact = (text: string, length: number) => {
   const flat = text.replaceAll(/\s+/g, " ").trim();
   return flat.length <= length ? flat : `${flat.slice(0, length - 1)}…`;
-};
-
-/** The end of what the run printed, as the agent would see it at the bottom of a terminal. */
-const outputTail = (bytes: Uint8Array) => {
-  const text = new TextDecoder()
-    .decode(bytes)
-    .replaceAll(/\u001b\[[0-9;?]*[A-Za-z]/g, "")
-    // A progress line redrawn with \r keeps only its last state.
-    .replaceAll(/[^\n]*\r(?!\n)/g, "");
-  const tail = text.trimEnd().split("\n").slice(-TAIL_LINES).join("\n");
-  return tail.length <= TAIL_CHARS ? tail : `…${tail.slice(-TAIL_CHARS)}`;
 };
 
 const toResult = (
