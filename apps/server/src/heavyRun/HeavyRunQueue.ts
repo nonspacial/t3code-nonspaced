@@ -424,12 +424,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
    */
   const learnedScriptOf = Effect.fnUntraced(function* (input: HeavyRunRequest) {
     const cwd = input.cwd ?? workingDirectory;
+    // As spelled, the kernel follows a symlinked folder before its "..", as the shell does.
+    const spelled = (file: string) => (path.isAbsolute(file) ? file : `${cwd}${path.sep}${file}`);
+    // Every spelling of one file is one job, such as ~/Projects through a symlinked drive.
+    const realFile = (file: string) =>
+      fileSystem.realPath(spelled(file)).pipe(Effect.orElseSucceed(() => path.resolve(cwd, file)));
     const script = scriptOf(input.command, input.args);
-    if (script !== undefined) return { path: path.resolve(cwd, script), seedName: undefined };
+    if (script !== undefined) return { path: yield* realFile(script), seedName: undefined };
     const named = executableScriptOf(input.command);
     if (named === undefined) return null;
-    const file = path.resolve(cwd, input.command);
-    return (yield* startsWithShebang(file)) ? { path: file, seedName: named } : null;
+    return (yield* startsWithShebang(spelled(input.command)))
+      ? { path: yield* realFile(input.command), seedName: named }
+      : null;
   });
   const use = <A>(body: (state: HeavyRunState) => A) =>
     state === undefined
@@ -1167,12 +1173,16 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   );
 
   const seed: HeavyRunQueue["Service"]["seed"] = Effect.fn("HeavyRunQueue.seed")(function* (job) {
-    const seedKey = seedKeyOf(job.holder, job.script);
+    // Keyed as a run of the same file would be.
+    const script = path.isAbsolute(job.script)
+      ? yield* fileSystem.realPath(job.script).pipe(Effect.orElseSucceed(() => job.script))
+      : job.script;
+    const seedKey = seedKeyOf(job.holder, script);
     return yield* use((state) =>
       state.transaction(() => {
         if (
           state.learned(seedKey) !== undefined ||
-          state.learned(jobKeyOf(job.holder, job.script)) !== undefined
+          state.learned(jobKeyOf(job.holder, script)) !== undefined
         ) {
           return false;
         }

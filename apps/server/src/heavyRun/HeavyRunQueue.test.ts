@@ -374,6 +374,35 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect("learns a script by the file it is, however its path is spelled", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const drive = path.join(stateDir, "drive", "projects");
+        yield* fs.makeDirectory(drive, { recursive: true });
+        yield* fs.writeFileString(path.join(drive, "rig.py"), "");
+        // ~/Projects as a link to the drive the projects are on.
+        yield* fs.symlink(drive, path.join(stateDir, "Projects"));
+        const rig = (script: string, cwd?: string) => ({
+          holder: "T",
+          command: "blender",
+          args: ["-b", "--python", script],
+          ...(cwd === undefined ? {} : { cwd }),
+        });
+        const first = yield* start(queue, rig("Projects/rig.py", stateDir));
+        yield* first.next;
+        machine.run("blender").memory = { peak: 10 * GiB };
+        yield* machine.exit("blender", 0);
+        yield* first.next;
+        const second = yield* start(queue, rig(path.join(drive, "rig.py")));
+        expect(yield* second.next).toMatchObject({ budgetBytes: Math.round(11 * GiB) });
+      }),
+    ),
+  );
+
   it.effect("budgets a job's first run on a seeded peak, and seeds a known job no more", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
