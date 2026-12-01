@@ -164,44 +164,48 @@ const layerFor = (input: {
   readonly watch?: Watch;
   /** Told when the server waits to be ready for commands. */
   readonly readyAsked?: Deferred.Deferred<void>;
+  /** No queue, as on a server whose queue folder couldn't be opened. */
+  readonly noQueue?: boolean;
 }) =>
   McpHttpServer.layerHeavyRunToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(
-      Layer.mock(HeavyRunQueue.HeavyRunQueue)({
-        stateDir: queueDir(input.root),
-        self: input.self ?? { pid: 1, startTime: "server" },
-        isAlive: (process) => Effect.succeed(input.alive?.has(process.pid) ?? false),
-        request: (request) =>
-          Stream.callback<HeavyRunQueue.HeavyRunProgress>((queue) =>
-            Effect.sync(() => input.requests?.push(request)).pipe(
-              Effect.andThen(
-                input.watch === undefined
-                  ? Effect.void
-                  : Queue.offer(input.watch, { kind: "requested", request }),
-              ),
-              Effect.andThen(
-                (input.script ?? (() => Effect.never))(request, (...events) =>
-                  Queue.offerAll(queue, events),
+      input.noQueue === true
+        ? Layer.empty
+        : Layer.mock(HeavyRunQueue.HeavyRunQueue)({
+            stateDir: queueDir(input.root),
+            self: input.self ?? { pid: 1, startTime: "server" },
+            isAlive: (process) => Effect.succeed(input.alive?.has(process.pid) ?? false),
+            request: (request) =>
+              Stream.callback<HeavyRunQueue.HeavyRunProgress>((queue) =>
+                Effect.sync(() => input.requests?.push(request)).pipe(
+                  Effect.andThen(
+                    input.watch === undefined
+                      ? Effect.void
+                      : Queue.offer(input.watch, { kind: "requested", request }),
+                  ),
+                  Effect.andThen(
+                    (input.script ?? (() => Effect.never))(request, (...events) =>
+                      Queue.offerAll(queue, events),
+                    ),
+                  ),
+                  Effect.andThen(Queue.end(queue)),
                 ),
               ),
-              Effect.andThen(Queue.end(queue)),
+            status: Effect.sync(
+              () =>
+                input.status ?? {
+                  queueing: false,
+                  availableBytes: 0,
+                  floorBytes: 0,
+                  running: [],
+                  waiting: [],
+                },
             ),
-          ),
-        status: Effect.sync(
-          () =>
-            input.status ?? {
-              queueing: false,
-              availableBytes: 0,
-              floorBytes: 0,
-              running: [],
-              waiting: [],
-            },
-        ),
-        cancel: (id, options) =>
-          (input.onCancel?.(id, options) ?? Effect.void).pipe(Effect.as(true)),
-        adopt: input.adopt ?? (() => Stream.empty),
-      }),
+            cancel: (id, options) =>
+              (input.onCancel?.(id, options) ?? Effect.void).pipe(Effect.as(true)),
+            adopt: input.adopt ?? (() => Stream.empty),
+          }),
     ),
     Layer.provide(
       input.ready === undefined
@@ -886,6 +890,19 @@ describe("heavy_run", () => {
         expect(sends).toHaveLength(2);
         expect(sends[1]).toEqual(sends[0]);
       }).pipe(Effect.provide(layerFor({ root, script, requests, sends, failingSends: 1, watch })));
+    }),
+  );
+
+  it.effect("says on one plain line that it has no queue, and runs nothing unqueued", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const refused = yield* call({ command: "make check" }).pipe(
+        Effect.provide(layerFor({ root, sends: [], noQueue: true })),
+      );
+      expect(refused.isError).toBe(true);
+      const said = refused.content.flatMap((part) => (part.type === "text" ? [part.text] : []));
+      expect(said.join("")).toContain("has no heavy-run queue");
+      expect(said.join("")).not.toMatch(/\n|\s{2}|at \w+ \(/);
     }),
   );
 

@@ -84,6 +84,30 @@ const importStopgap = Effect.fn("heavyRun.importStopgap")(function* (dir: string
   );
 });
 
+const machineQueue = HeavyRunQueue.layerMachine.pipe(Layer.provide(HeavyRunHost.layer));
+/** Runs as this process's child, as in a sandbox: for a queue whose folder can't be used. */
+const directQueue = HeavyRunQueue.layerMachine.pipe(
+  Layer.provide(
+    Layer.effect(
+      HeavyRunHost.HeavyRunHost,
+      Effect.map(HeavyRunHost.HeavyRunHost, (host) =>
+        HeavyRunHost.HeavyRunHost.of({ ...host, scopes: false }),
+      ),
+    ),
+  ),
+  Layer.provide(HeavyRunHost.layer),
+);
+
+/** What went wrong with the queue's folder, on one line. */
+const reasonOf = (error: HeavyRunQueue.HeavyRunStateError) => {
+  const cause: unknown = error.cause;
+  const text =
+    cause !== null && typeof cause === "object" && "message" in cause
+      ? String(cause.message)
+      : String(cause);
+  return text.replaceAll(/\s+/g, " ").trim();
+};
+
 export const heavyRunCommand = Command.make("heavy-run", {
   who: Flag.String("who").pipe(
     Flag.withDescription("Who the run is for. Default: the agent's thread, else `shell`."),
@@ -119,14 +143,18 @@ export const heavyRunCommand = Command.make("heavy-run", {
   ),
   Command.withHandler(({ who, mem, status, cancel, importStopgap: stopgap, command }) =>
     Effect.gen(function* () {
-      if (status) return yield* printStatus;
-      if (Option.isSome(stopgap)) return yield* importStopgap(stopgap.value);
+      if (status) return yield* printStatus.pipe(Effect.provide(machineQueue));
+      if (Option.isSome(stopgap)) {
+        return yield* importStopgap(stopgap.value).pipe(Effect.provide(machineQueue));
+      }
       if (Option.isSome(cancel)) {
-        const queue = yield* HeavyRunQueue.HeavyRunQueue;
-        if (!(yield* queue.cancel(cancel.value))) {
-          return yield* new HeavyRunNotQueuedError({ id: cancel.value });
-        }
-        return yield* Console.log(`Cancelled heavy run ${cancel.value}.`);
+        return yield* Effect.gen(function* () {
+          const queue = yield* HeavyRunQueue.HeavyRunQueue;
+          if (!(yield* queue.cancel(cancel.value))) {
+            return yield* new HeavyRunNotQueuedError({ id: cancel.value });
+          }
+          return yield* Console.log(`Cancelled heavy run ${cancel.value}.`);
+        }).pipe(Effect.provide(machineQueue));
       }
       const [executable, ...args] = command;
       if (executable === undefined) {
@@ -142,55 +170,81 @@ export const heavyRunCommand = Command.make("heavy-run", {
       }
       const thread = (yield* HostProcess.Environment).T3CODE_THREAD_ID?.trim();
       const holder = Option.getOrUndefined(who) ?? (thread || "shell");
-      const queue = yield* HeavyRunQueue.HeavyRunQueue;
       let exitCode = 0;
       let waited = false;
-      yield* queue.request({ holder, command: executable, args, budgetBytes }).pipe(
-        Stream.runForEach((event) =>
-          Effect.gen(function* () {
-            switch (event.type) {
-              case "waiting":
-                waited = true;
-                yield* Console.error(
-                  `heavy-run: ${HeavyRunQueue.describeWaiting(event, yield* Clock.currentTimeMillis)}`,
-                );
-                return;
-              case "started":
-                if (!event.measured) {
+      let started = false;
+      // Running directly because the queue's folder failed: that was said once already.
+      let fellBack = false;
+      const run = Effect.gen(function* () {
+        const queue = yield* HeavyRunQueue.HeavyRunQueue;
+        yield* queue.request({ holder, command: executable, args, budgetBytes }).pipe(
+          Stream.runForEach((event) =>
+            Effect.gen(function* () {
+              switch (event.type) {
+                case "waiting":
+                  waited = true;
                   yield* Console.error(
-                    "heavy-run: not queued, running directly: this shell can't start systemd user scopes (a sandbox, or not Linux)",
+                    `heavy-run: ${HeavyRunQueue.describeWaiting(event, yield* Clock.currentTimeMillis)}`,
                   );
-                }
-                if (waited) {
-                  yield* Console.error(
-                    `heavy-run: started after ${duration(event.waitedMs)} waiting (budget ${gigabytes(event.budgetBytes)})`,
-                  );
-                }
-                return;
-              case "cancelled":
-                if (event.unrecorded !== undefined) {
-                  yield* Console.error(`heavy-run: ${event.unrecorded}`);
-                }
-                exitCode = 130;
-                yield* Console.error("heavy-run: cancelled while waiting");
-                return;
-              case "finished":
-                if (event.unrecorded !== undefined) {
-                  yield* Console.error(`heavy-run: ${event.unrecorded}`);
-                }
-                exitCode = event.exitCode;
-                if (event.peakBytes !== undefined || event.cancelled) {
-                  const facts = HeavyRunQueue.describeFinished(event);
-                  yield* Console.error(
-                    `heavy-run: ${event.cancelled ? "cancelled" : "done"} after ${facts.ran}, peak ${facts.peak ?? "not measured"}, exit ${event.exitCode}`,
-                  );
-                }
-            }
-          }),
-        ),
+                  return;
+                case "started":
+                  started = true;
+                  if (!event.measured && !fellBack) {
+                    yield* Console.error(
+                      "heavy-run: not queued, running directly: this shell can't start systemd user scopes (a sandbox, or not Linux)",
+                    );
+                  }
+                  if (waited) {
+                    yield* Console.error(
+                      `heavy-run: started after ${duration(event.waitedMs)} waiting (budget ${gigabytes(event.budgetBytes)})`,
+                    );
+                  }
+                  return;
+                case "cancelled":
+                  if (event.unrecorded !== undefined && !fellBack) {
+                    yield* Console.error(`heavy-run: ${event.unrecorded}`);
+                  }
+                  exitCode = 130;
+                  yield* Console.error("heavy-run: cancelled while waiting");
+                  return;
+                case "finished":
+                  if (event.unrecorded !== undefined && !fellBack) {
+                    yield* Console.error(`heavy-run: ${event.unrecorded}`);
+                  }
+                  exitCode = event.exitCode;
+                  if (event.peakBytes !== undefined || event.cancelled) {
+                    const facts = HeavyRunQueue.describeFinished(event);
+                    yield* Console.error(
+                      `heavy-run: ${event.cancelled ? "cancelled" : "done"} after ${facts.ran}, peak ${facts.peak ?? "not measured"}, exit ${event.exitCode}`,
+                    );
+                  }
+              }
+            }),
+          ),
+        );
+      });
+      // A queue whose folder can't be used must not cost the job, nor every agent's
+      // `blender -b`: it runs directly, as in a sandbox. Once started, it is never run again.
+      yield* run.pipe(
+        Effect.provide(machineQueue),
+        Effect.catchTags({
+          HeavyRunStateError: (error) =>
+            started
+              ? Effect.fail(error)
+              : Console.error(
+                  `heavy-run: queue unavailable (${reasonOf(error)}), running directly`,
+                ).pipe(
+                  Effect.andThen(
+                    Effect.suspend(() => {
+                      fellBack = true;
+                      return run.pipe(Effect.provide(directQueue));
+                    }),
+                  ),
+                ),
+        }),
       );
       // The command's own exit code, unchanged.
       process.exitCode = exitCode;
-    }).pipe(Effect.provide(HeavyRunQueue.layerMachine.pipe(Layer.provide(HeavyRunHost.layer)))),
+    }),
   ),
 );

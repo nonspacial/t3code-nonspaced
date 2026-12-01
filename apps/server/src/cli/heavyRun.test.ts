@@ -258,3 +258,32 @@ it.live.skipIf(!userScopes)("stops a run whose owner died when it is cancelled",
     expect(String(unit.stdout).trim()).not.toBe("active");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.live.skipIf(!userScopes)(
+  "runs the job directly, saying so on one line, when the queue's folder can't be used",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-heavy-run-cli-" });
+      // A folder the queue can't make its own inside.
+      const locked = path.join(dir, "locked");
+      yield* fs.makeDirectory(locked);
+      yield* fs.chmod(locked, 0o500);
+      yield* Effect.addFinalizer(() => fs.chmod(locked, 0o700).pipe(Effect.ignore));
+      const run = yield* cli(
+        path.join(locked, "queue"),
+        job(`console.log("ran"); process.exitCode = 3;`),
+      );
+      // Waited on to their end, so all the CLI said is in: nothing prints this.
+      const stdoutEnd = yield* run.seen("stdout", "\u0000");
+      const stderrEnd = yield* run.seen("stderr", "\u0000");
+      expect(Number(yield* run.child.exitCode)).toBe(3);
+      yield* Deferred.await(stdoutEnd).pipe(Effect.flip);
+      yield* Deferred.await(stderrEnd).pipe(Effect.flip);
+      expect(run.output.stdout).toBe("ran\n");
+      expect(run.output.stderr).toMatch(
+        /^heavy-run: queue unavailable \([^\n]+\), running directly\n$/,
+      );
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
