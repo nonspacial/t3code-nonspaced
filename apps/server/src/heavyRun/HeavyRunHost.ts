@@ -259,14 +259,37 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => true),
     );
     const limits = agentSliceMemoryLimits(NodeOS.totalmem(), hasSwap);
-    const set = yield* exitCodeOf(systemd.systemctl, [
-      "--user",
-      "set-property",
-      "--runtime",
-      slice,
-      `MemoryHigh=${limits.high}`,
-      `MemoryMax=${limits.max}`,
-    ]);
+    // Each start of every home and CLI comes here: only a change reaches systemd.
+    const shown = yield* spawner
+      .string(
+        ChildProcess.make(
+          systemd.systemctl,
+          ["--user", "show", slice, "--property=MemoryHigh,MemoryMax"],
+          {
+            stdin: "ignore",
+            stderr: "ignore",
+            env: { XDG_RUNTIME_DIR: systemd.runtimeDir },
+            extendEnv: true,
+          },
+        ),
+      )
+      .pipe(
+        Effect.timeoutOption("10 seconds"),
+        Effect.map((text) => (text._tag === "Some" ? text.value : "")),
+        Effect.orElseSucceed(() => ""),
+      );
+    const current = (key: string) => new RegExp(`^${key}=(.*)$`, "m").exec(shown)?.[1]?.trim();
+    const set =
+      current("MemoryHigh") === String(limits.high) && current("MemoryMax") === String(limits.max)
+        ? 0
+        : yield* exitCodeOf(systemd.systemctl, [
+            "--user",
+            "set-property",
+            "--runtime",
+            slice,
+            `MemoryHigh=${limits.high}`,
+            `MemoryMax=${limits.max}`,
+          ]);
     if (set !== 0) {
       yield* Effect.logWarning("Could not set memory limits on the heavy-run slice", { slice });
     }

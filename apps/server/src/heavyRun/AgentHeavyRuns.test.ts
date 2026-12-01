@@ -42,10 +42,14 @@ const threadId = ThreadId.make("thread-heavy-run-restart");
 
 // Under the live heavy-run slice, whose own settings tests never change.
 const TEST_SLICE = "app-t3code-heavy-test.slice";
-const hostOn = (slice: string) =>
+const hostOn = (slice: string, env: NodeJS.ProcessEnv = {}) =>
   HeavyRunHost.layer.pipe(
     Layer.provide(
-      Layer.succeed(HostProcess.Environment, { ...process.env, T3CODE_HEAVY_RUN_SLICE: slice }),
+      Layer.succeed(HostProcess.Environment, {
+        ...process.env,
+        T3CODE_HEAVY_RUN_SLICE: slice,
+        ...env,
+      }),
     ),
   );
 
@@ -381,7 +385,30 @@ it.live.skipIf(!userScopes)(
       yield* Effect.addFinalizer(() =>
         Effect.sync(() => NodeChildProcess.spawnSync("systemctl", ["--user", "revert", slice])),
       );
-      yield* Layer.build(hostOn(slice).pipe(Layer.provideMerge(NodeServices.layer)));
+      // A systemctl that notes each call before running the real one.
+      const root = yield* folders;
+      const bin = NodePath.join(root, "bin");
+      const calls = NodePath.join(root, "calls");
+      NodeFS.mkdirSync(bin);
+      const real = NodeChildProcess.spawnSync("sh", ["-c", "command -v systemctl"], {
+        encoding: "utf8",
+      }).stdout.trim();
+      NodeFS.writeFileSync(
+        NodePath.join(bin, "systemctl"),
+        `#!/bin/sh\necho "$*" >> '${calls}'\nexec '${real}' "$@"\n`,
+        { mode: 0o755 },
+      );
+      const env = { PATH: `${bin}:${process.env.PATH ?? ""}` };
+      // Each start: the second finds the limits in place and leaves them.
+      for (let start = 0; start < 2; start++) {
+        yield* Effect.scoped(
+          Layer.build(hostOn(slice, env).pipe(Layer.provideMerge(NodeServices.layer))),
+        );
+      }
+      const setProperty = NodeFS.readFileSync(calls, "utf8")
+        .split("\n")
+        .filter((call) => call.includes("set-property"));
+      expect(setProperty).toHaveLength(1);
       const shown = NodeChildProcess.spawnSync(
         "systemctl",
         ["--user", "show", slice, "--property=MemoryHigh,MemoryMax"],
