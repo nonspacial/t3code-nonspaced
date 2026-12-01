@@ -245,7 +245,9 @@ export function resolvePreviewMiniPlayerFrame(input: {
   const area = availableArea(
     container,
     position && width ? { composer: obstacles.composer, detailsCard: null } : obstacles,
-    position && width ? spanOf(position.x, width) : null,
+    position && width
+      ? spanOf(clampToContainer(position, container, { width, height: 0 }).x, width)
+      : null,
   );
   const size = fitPreviewMiniPlayerWidth(
     width ?? defaultPreviewMiniPlayerWidth(source),

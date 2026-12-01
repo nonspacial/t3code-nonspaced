@@ -116,6 +116,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.hostedBlenderMoveIntoT3]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedBlenderCheckSetup]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedBlenderInstallWithAgent]: AuthOrchestrationOperateScope,
+  // Moving a thread ends its work here and starts it on the linked environment.
+  [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,
+  [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
 } as const;
