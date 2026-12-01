@@ -33,23 +33,7 @@ class HeavyRunNotQueuedError extends Schema.TaggedError<HeavyRunNotQueuedError>(
   }
 }
 
-const UNITS: Record<string, number> = {
-  "": 1024 ** 3,
-  K: 1024,
-  M: 1024 ** 2,
-  G: 1024 ** 3,
-  T: 1024 ** 4,
-};
-
-/** `13G`, `13GB`, `500M`, `1.5T`; a bare number is GB. */
-function parseMemorySize(text: string): number | undefined {
-  const match = /^(\d+(?:\.\d+)?)\s*([KMGT]?)(?:i?B)?$/i.exec(text.trim());
-  if (match === null) return undefined;
-  const bytes = Math.round(Number(match[1]) * UNITS[match[2]!.toUpperCase()]!);
-  return bytes > 0 ? bytes : undefined;
-}
-
-const gigabytes = (bytes: number) => `${HeavyRunQueue.gigabytes(bytes)} GB`;
+const gigabytes = HeavyRunQueue.formatGigabytes;
 const duration = HeavyRunQueue.preciseDuration;
 
 const printStatus = Effect.gen(function* () {
@@ -150,7 +134,7 @@ export const heavyRunCommand = Command.make("heavy-run", {
           detail: "Usage: t3 heavy-run [--who <label>] [--mem <size>] -- <command…>",
         });
       }
-      const budgetBytes = Option.isSome(mem) ? parseMemorySize(mem.value) : undefined;
+      const budgetBytes = Option.isSome(mem) ? HeavyRunQueue.parseMemorySize(mem.value) : undefined;
       if (Option.isSome(mem) && budgetBytes === undefined) {
         return yield* new HeavyRunUsageError({
           detail: `--mem takes a size such as 13G or 500M, not "${mem.value}".`,
@@ -196,8 +180,9 @@ export const heavyRunCommand = Command.make("heavy-run", {
                 }
                 exitCode = event.exitCode;
                 if (event.peakBytes !== undefined || event.cancelled) {
+                  const facts = HeavyRunQueue.describeFinished(event);
                   yield* Console.error(
-                    `heavy-run: ${event.cancelled ? "cancelled" : "done"} after ${duration(event.ranMs)}, peak ${gigabytes(event.peakBytes ?? 0)} of a ${gigabytes(event.budgetBytes)} budget, exit ${event.exitCode}`,
+                    `heavy-run: ${event.cancelled ? "cancelled" : "done"} after ${facts.ran}, peak ${facts.peak ?? "not measured"}, exit ${event.exitCode}`,
                   );
                 }
             }

@@ -16,7 +16,9 @@ The queue works on Linux with systemd, where T3 Code can measure each run's memo
 
   `--who` names who the run is for (an agent's thread by default, otherwise `shell`). `--mem` gives the memory the run needs, such as `13G` or `500M`. The command's output and exit code come through unchanged; messages from the queue go to stderr.
 
-- **The `heavy_run` tool.** Agents can run a command through the queue with this tool. If the run hasn't finished within about 30 seconds, the tool hands back an id and the agent carries on; the result arrives in the thread when the run ends.
+- **The `heavy_run` tool.** Agents in a thread with Full access can run a command through the queue with this tool; it isn't available in Plan mode. If the run hasn't finished within about 30 seconds, the tool hands back an id and the agent carries on, and the result arrives in the thread when the run ends. The result gives the exit code, the end of the output, how long the run waited and ran, and its peak memory, or "peak unknown" when T3 Code couldn't measure it.
+
+  A `heavy_run` run that's going keeps going if T3 Code restarts, and the next start reports it to its thread, even if it ended while T3 Code was closed. One still waiting when T3 Code restarts is dropped, and its thread is told to run it again.
 
 There's one queue per OS user, shared across that user's T3 apps and shells, so runs started by the background service, the desktop app and any shell all wait for each other. A run that's going keeps going if T3 Code restarts or updates.
 
@@ -54,6 +56,6 @@ While a run waits, it says why and who holds the memory: each running run's hold
 
 - `t3 heavy-run --cancel <id>`, with the id from `--status`, cancels a waiting or running run from any shell. A run that was going is stopped with everything it started.
 - Pressing Ctrl+C on `t3 heavy-run` or `blender -b` stops it as it would the command itself. A run still waiting leaves the queue.
-- An agent cancels a `heavy_run` run by its id.
+- An agent cancels its thread's run by its id with `heavy_run`. That asks the run to stop; how it ended arrives in the thread as usual.
 
 `t3 heavy-run` exits with code 130 when its run is cancelled while waiting.

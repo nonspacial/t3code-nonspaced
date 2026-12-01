@@ -107,6 +107,7 @@ const layerFor = (input: {
       input.heavyRuns === undefined
         ? Layer.empty
         : Layer.mock(HeavyRunQueue.HeavyRunQueue)({
+            stateDir: "/state",
             status:
               input.heavyRuns === "unreadable"
                 ? Effect.fail(

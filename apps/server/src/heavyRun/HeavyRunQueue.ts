@@ -45,6 +45,8 @@ export interface HeavyRunSettings {
 }
 
 export interface HeavyRunRequest {
+  /** The caller's id for the run, so it can name the run before the queue answers. */
+  readonly id?: string | undefined;
   /** The thread or label the run is for; with the script file, it keys learned budgets. */
   readonly holder: string;
   readonly command: string;
@@ -53,6 +55,21 @@ export interface HeavyRunRequest {
   readonly env?: Record<string, string> | undefined;
   /** Overrides the learned or unmeasured budget. */
   readonly budgetBytes?: number | undefined;
+  /** Shown as the run's job instead of its script or executable; budgets are still learned by script. */
+  readonly label?: string | undefined;
+  /** Takes the run's stdout and stderr, which otherwise share this process's. */
+  readonly onOutput?: ((chunk: Uint8Array) => Effect.Effect<void>) | undefined;
+  /**
+   * Asked once the run is admitted, before it starts: a reason not to start, such as the
+   * caller's access having changed while it waited, cancels it instead.
+   */
+  readonly mayStart?: Effect.Effect<string | undefined> | undefined;
+  /**
+   * Where the run writes its output and, once it ends, its exit code. Such a run outlives this
+   * process: interrupting the request leaves a started run going, for `adopt` to finish. Only
+   * where scopes are on; without them the run is this process's child.
+   */
+  readonly detached?: HeavyRunHost.RunFiles | undefined;
 }
 
 export type HeavyRunProgress =
@@ -93,6 +110,8 @@ export type HeavyRunProgress =
       readonly id: string;
       readonly waitedMs: number;
       readonly unrecorded?: string | undefined;
+      /** Set when `mayStart` refused the run. */
+      readonly refused?: string | undefined;
     };
 
 export interface SeededJob {
@@ -119,6 +138,23 @@ export class HeavyRunQueue extends Context.Service<
      * budget for the job, so seeding twice changes nothing and its own measurements win.
      */
     readonly seed: (job: SeededJob) => Effect.Effect<boolean, HeavyRunStateError>;
+    /**
+     * Takes over a detached run whose owner died, such as this home's server before a restart,
+     * and follows it as `request` would have: empty when the run is no longer queued.
+     */
+    readonly adopt: (input: {
+      readonly id: string;
+      /**
+       * Read once the run's scope is empty: its exit code, and when it ended, which can be well
+       * before its adoption.
+       */
+      readonly exit: Effect.Effect<
+        { readonly code: number; readonly endedAt?: number | undefined },
+        HeavyRunHost.HeavyRunLaunchError
+      >;
+    }) => Stream.Stream<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>;
+    /** The machine's queue folder, shared by every home. */
+    readonly stateDir: string;
   }
 >()("t3/heavyRun/HeavyRunQueue") {}
 
@@ -129,6 +165,12 @@ const POLL_INTERVAL = "2 seconds";
 // A scope's counters vanish when its last process exits, so the peak is read while it runs.
 const SAMPLE_INTERVAL = "1 second";
 const LEARNED_MARGIN = 1.1;
+// A start recheck that hangs would hold the run's reservation, so it fails closed.
+const MAY_START_LIMIT = "30 seconds";
+const MAY_START_TIMEOUT = "T3 could not recheck whether this run may start.";
+// Names in a waiting summary for an agent: the CLI's --who can be any length.
+const BRIEF_HOLDERS = 3;
+const BRIEF_NAME_LENGTH = 60;
 const LOGGED_COMMAND_LENGTH = 300;
 
 /** About 20 GB on a 125 GB machine. */
@@ -157,6 +199,22 @@ export function scriptOf(command: string, args: ReadonlyArray<string>): string |
   return first === undefined || first.startsWith("-") ? undefined : first;
 }
 
+const MEMORY_UNITS: Record<string, number> = {
+  "": 1024 ** 3,
+  K: 1024,
+  M: 1024 ** 2,
+  G: 1024 ** 3,
+  T: 1024 ** 4,
+};
+
+/** `13G`, `13GB`, `500M`, `1.5T`; a bare number is GB. */
+export function parseMemorySize(text: string): number | undefined {
+  const match = /^(\d+(?:\.\d+)?)\s*([KMGT]?)(?:i?B)?$/i.exec(text.trim());
+  if (match === null) return undefined;
+  const bytes = Math.round(Number(match[1]) * MEMORY_UNITS[match[2]!.toUpperCase()]!);
+  return bytes > 0 ? bytes : undefined;
+}
+
 /**
  * A program run by its path, such as `./chain.sh`, that may be a script: the queue learns it by
  * file name once its first line is a `#!`. A program found on PATH, Blender or an interpreter
@@ -169,15 +227,27 @@ export function executableScriptOf(command: string): string | undefined {
 }
 
 const jobNameOf = (input: HeavyRunRequest) =>
-  baseName(scriptOf(input.command, input.args) ?? input.command);
+  input.label ?? baseName(scriptOf(input.command, input.args) ?? input.command);
 
 /** `12.3`: gigabytes to a tenth, without the unit. */
-export const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
+const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
+/** `13.2 GB` */
+export const formatGigabytes = (bytes: number) => `${gigabytes(bytes)} GB`;
 const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
 
 /** `12.3 s` under a minute, else `4.2 min`. */
 export const preciseDuration = (ms: number) =>
   ms < 60_000 ? `${(ms / 1000).toFixed(1)} s` : `${(ms / 60_000).toFixed(1)} min`;
+
+/** A finished run's times and measured peak, as the CLI and the `heavy_run` tool show them. */
+export const describeFinished = (event: Extract<HeavyRunProgress, { type: "finished" }>) => ({
+  waited: preciseDuration(event.waitedMs),
+  ran: preciseDuration(event.ranMs),
+  peak:
+    event.peakBytes === undefined
+      ? undefined
+      : `${formatGigabytes(event.peakBytes)} of a ${formatGigabytes(event.budgetBytes)} budget`,
+});
 
 /**
  * A running run: who, how much, and roughly until when. A waiting one: what it needs.
@@ -207,21 +277,42 @@ export function describeRun(
   return `${run.holder} (${run.job}) ${use}, running ${elapsed}${left}`;
 }
 
-/** Who holds the memory, how much, and roughly until when. */
-export function describeHolders(holders: ReadonlyArray<HeavyRun>, nowMs: number): string {
+const clip = (name: string) =>
+  name.length <= BRIEF_NAME_LENGTH ? name : `${name.slice(0, BRIEF_NAME_LENGTH - 1)}…`;
+const briefly = (run: HeavyRun): HeavyRun => ({
+  ...run,
+  holder: clip(run.holder),
+  job: clip(run.job),
+});
+
+/**
+ * Who holds the memory, how much, and roughly until when. `brief`, for an agent's context,
+ * names the first few holders with clipped names and counts the rest.
+ */
+export function describeHolders(
+  holders: ReadonlyArray<HeavyRun>,
+  nowMs: number,
+  options?: { readonly brief?: boolean },
+): string {
   if (holders.length === 0) return "no heavy run is running";
-  return holders.map((run) => describeRun(run, nowMs)).join("; ");
+  if (options?.brief !== true) return holders.map((run) => describeRun(run, nowMs)).join("; ");
+  const shown = holders.slice(0, BRIEF_HOLDERS).map((run) => describeRun(briefly(run), nowMs));
+  const more = holders.length - BRIEF_HOLDERS;
+  return [...shown, ...(more > 0 ? [`and ${more} more`] : [])].join("; ");
 }
 
 export function describeWaiting(
   event: Extract<HeavyRunProgress, { type: "waiting" }>,
   nowMs: number,
+  options?: { readonly brief?: boolean },
 ): string {
+  const ahead =
+    event.ahead === undefined || options?.brief !== true ? event.ahead : briefly(event.ahead);
   const why =
-    event.reason === "aging" && event.ahead !== undefined
-      ? `${event.ahead.holder} (${event.ahead.job}) has waited ${minutes(nowMs - Date.parse(event.ahead.since))} min and goes first`
+    event.reason === "aging" && ahead !== undefined
+      ? `${ahead.holder} (${ahead.job}) has waited ${minutes(nowMs - Date.parse(ahead.since))} min and goes first`
       : `needs ${gigabytes(event.budgetBytes)} GB, and ${gigabytes(event.spareBytes)} GB is spare above the ${gigabytes(event.floorBytes)} GB floor`;
-  return `Waiting: ${why}. Holding the memory: ${describeHolders(event.holders, nowMs)}.`;
+  return `Waiting: ${why}. Holding the memory: ${describeHolders(event.holders, nowMs, options)}.`;
 }
 
 const unitOf = (id: string) => `t3-heavy-run-${id}.scope`;
@@ -441,6 +532,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     );
 
   const localCancels = new Map<string, Deferred.Deferred<void>>();
+  const newRunId = random
+    .uuidV4()
+    .pipe(Effect.map((uuid) => uuid.replaceAll("-", "").slice(0, 12)));
 
   const runDirectly = Effect.fn("HeavyRunQueue.runDirectly")(function* (
     input: HeavyRunRequest,
@@ -450,8 +544,19 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const budgetBytes = input.budgetBytes ?? unmeasured;
     const startedAt = yield* Clock.currentTimeMillis;
     const launched = yield* host.launch({ unit: unitOf(id), ...input });
+    // Without scopes no other process can see the run, so only this one can cancel it.
+    const localCancel = yield* Deferred.make<void>();
+    localCancels.set(id, localCancel);
+    yield* Effect.addFinalizer(() => Effect.sync(() => localCancels.delete(id)));
     yield* emit({ type: "started", id, budgetBytes, waitedMs: 0, measured: false });
-    const exitCode = yield* launched.exitCode;
+    let cancelled = false;
+    const stopped = Deferred.await(localCancel).pipe(
+      Effect.andThen(() => {
+        cancelled = true;
+        return launched.stop.pipe(Effect.andThen(launched.exitCode));
+      }),
+    );
+    const exitCode = yield* Effect.raceFirst(launched.exitCode, stopped);
     const ranMs = (yield* Clock.currentTimeMillis) - startedAt;
     const unrecorded = yield* record({
       id,
@@ -464,7 +569,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       budgetBytes,
       peakBytes: null,
       exitCode,
-      outcome: "finished",
+      outcome: cancelled ? "cancelled" : "finished",
     });
     yield* emit({
       type: "finished",
@@ -474,7 +579,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       ranMs,
       budgetBytes,
       peakBytes: undefined,
-      cancelled: false,
+      cancelled,
       unrecorded,
     });
   });
@@ -523,11 +628,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           }),
         ),
       ).pipe(Effect.tap(() => Effect.sync(() => localCancels.set(id, localCancel)))),
-      // Interrupted before it finished: the caller went away, which cancels the run.
+      // Interrupted before it finished: the caller went away, which cancels the run, unless it
+      // is detached and already going, which leaves it to finish for `adopt`.
       () =>
         Effect.gen(function* () {
           localCancels.delete(id);
-          if (phase === "done") return;
+          if (phase === "done" || (phase === "running" && input.detached !== undefined)) return;
           const now = yield* Clock.currentTimeMillis;
           yield* use((state) => state.transaction(() => state.delete(id)));
           yield* record({
@@ -591,10 +697,44 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       yield* Deferred.await(localCancel).pipe(Effect.timeoutOption(POLL_INTERVAL));
     }
 
+    const refused =
+      input.mayStart === undefined
+        ? undefined
+        : yield* input.mayStart.pipe(
+            Effect.timeoutOption(MAY_START_LIMIT),
+            Effect.map((answer) => (answer._tag === "Some" ? answer.value : MAY_START_TIMEOUT)),
+          );
+    // A cancel that came while the recheck ran still stops the run before it starts.
+    const cancelledMeanwhile =
+      (yield* Deferred.isDone(localCancel)) ||
+      (yield* use((state) => state.cancelled(id))) !== false;
+    if (refused !== undefined || cancelledMeanwhile) {
+      phase = "done";
+      yield* use((state) => state.transaction(() => state.delete(id)));
+      const unrecorded = yield* record({
+        id,
+        holder: input.holder,
+        command: [input.command, ...input.args],
+        job,
+        askedAt,
+        waitedMs: startedAt - askedAt,
+        ranMs: null,
+        budgetBytes,
+        peakBytes: null,
+        exitCode: null,
+        outcome: "cancelled",
+      });
+      yield* emit({ type: "cancelled", id, waitedMs: startedAt - askedAt, refused, unrecorded });
+      return;
+    }
+
+    const launched = yield* host.launch({ unit: unitOf(id), ...input, files: input.detached });
+    // Only a run that started is left going: one whose launch failed is cancelled and removed.
     phase = "running";
-    const launched = yield* host.launch({ unit: unitOf(id), ...input });
     // Registered after the launch, so it stops the whole scope before the spawner's own release.
-    yield* Effect.addFinalizer(() => (phase === "done" ? Effect.void : launched.stop));
+    yield* Effect.addFinalizer(() =>
+      phase === "done" || input.detached !== undefined ? Effect.void : launched.stop,
+    );
     yield* use((state) =>
       state.transaction(() =>
         state.setRunProcess(id, launched.process.pid, launched.process.startTime),
@@ -607,7 +747,46 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       waitedMs: startedAt - askedAt,
       measured: true,
     });
+    yield* supervise(
+      {
+        id,
+        holder: input.holder,
+        command: [input.command, ...input.args],
+        job,
+        jobKey,
+        askedAt,
+        startedAt,
+        budgetBytes,
+        localCancel,
+        launched,
+        onDone: () => {
+          phase = "done";
+        },
+      },
+      emit,
+    );
+  });
 
+  /** Follows a started run until its scope is empty, then records it and learns its peak. */
+  const supervise = Effect.fn("HeavyRunQueue.supervise")(function* (
+    run: {
+      readonly id: string;
+      readonly holder: string;
+      readonly command: ReadonlyArray<string> | null;
+      readonly job: string;
+      readonly jobKey: string | null;
+      readonly askedAt: number;
+      readonly startedAt: number;
+      readonly budgetBytes: number;
+      readonly localCancel: Deferred.Deferred<void>;
+      readonly launched: HeavyRunHost.LaunchedRun;
+      readonly onDone: () => void;
+      /** When it ended, if not now: a run that ended before it was adopted. */
+      readonly endedAt?: () => number | undefined;
+    },
+    emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
+  ) {
+    const { id, jobKey, startedAt, localCancel, launched } = run;
     let peak = 0;
     let populated = false;
     let controlGroup: string | undefined;
@@ -634,8 +813,11 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         );
         if (flagged === true || (yield* Deferred.isDone(localCancel))) {
           cancelled = true;
-          yield* launched.stop;
-          return yield* Effect.never;
+          // Again each interval until the run is gone: a stop can fail, or miss a late child.
+          return yield* launched.stop.pipe(
+            Effect.andThen(Effect.sleep(SAMPLE_INTERVAL)),
+            Effect.forever,
+          );
         }
         yield* Deferred.await(localCancel).pipe(Effect.timeoutOption(SAMPLE_INTERVAL));
       }
@@ -652,10 +834,10 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     });
     if (populated) yield* Effect.raceFirst(emptied, watch);
 
-    const endedAt = yield* Clock.currentTimeMillis;
-    const ranMs = endedAt - startedAt;
+    const endedAt = run.endedAt?.() ?? (yield* Clock.currentTimeMillis);
+    const ranMs = Math.max(0, endedAt - startedAt);
     const peakBytes = peak > 0 ? peak : undefined;
-    phase = "done";
+    run.onDone();
     yield* use((state) =>
       state.transaction(() => {
         state.delete(id);
@@ -667,13 +849,13 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     );
     const unrecorded = yield* record({
       id,
-      holder: input.holder,
-      command: [input.command, ...input.args],
-      job,
-      askedAt,
-      waitedMs: startedAt - askedAt,
+      holder: run.holder,
+      command: run.command,
+      job: run.job,
+      askedAt: run.askedAt,
+      waitedMs: startedAt - run.askedAt,
       ranMs,
-      budgetBytes,
+      budgetBytes: run.budgetBytes,
       peakBytes: peakBytes ?? null,
       exitCode,
       outcome: cancelled ? "cancelled" : "finished",
@@ -682,20 +864,131 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       type: "finished",
       id,
       exitCode,
-      waitedMs: startedAt - askedAt,
+      waitedMs: startedAt - run.askedAt,
       ranMs,
-      budgetBytes,
+      budgetBytes: run.budgetBytes,
       peakBytes,
       cancelled,
       unrecorded,
     });
   });
 
+  const adoptRun = Effect.fn("HeavyRunQueue.adopt")(function* (
+    input: Parameters<HeavyRunQueue["Service"]["adopt"]>[0],
+    emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
+  ) {
+    const { id } = input;
+    const row = yield* use((state) => state.run(id));
+    if (row === undefined) return;
+    const now = yield* Clock.currentTimeMillis;
+    if (row.state === "waiting") {
+      // Its owner died while it waited; nobody is left to start it.
+      yield* use((state) => state.transaction(() => state.delete(id)));
+      const unrecorded = yield* record({
+        id,
+        holder: row.holder,
+        command: null,
+        job: row.job,
+        askedAt: row.askedAt,
+        waitedMs: now - row.askedAt,
+        ranMs: null,
+        budgetBytes: row.budget,
+        peakBytes: null,
+        exitCode: null,
+        outcome: "cancelled",
+      });
+      yield* emit({ type: "cancelled", id, waitedMs: now - row.askedAt, unrecorded });
+      return;
+    }
+    yield* use((state) =>
+      state.transaction(() => state.setOwner(id, host.self.pid, host.self.startTime)),
+    );
+    const localCancel = yield* Deferred.make<void>();
+    localCancels.set(id, localCancel);
+    yield* Effect.addFinalizer(() => Effect.sync(() => localCancels.delete(id)));
+    const unit = unitOf(id);
+    const controlGroup =
+      row.controlGroup === null ? host.findScope(unit) : Effect.succeed(row.controlGroup);
+    const runProcess =
+      row.runPid === null ? undefined : { pid: row.runPid, startTime: row.runStart ?? "" };
+    let endedAt: number | undefined;
+    // Gone without an exit code, such as a run its owner admitted but died before starting:
+    // it holds no memory, so it stops counting before its follower is told.
+    const retire = Effect.gen(function* () {
+      const now = yield* Clock.currentTimeMillis;
+      yield* use((state) => state.transaction(() => state.delete(id)));
+      yield* record({
+        id,
+        holder: row.holder,
+        command: null,
+        job: row.job,
+        askedAt: row.askedAt,
+        waitedMs: (row.startedAt ?? now) - row.askedAt,
+        ranMs: null,
+        budgetBytes: row.budget,
+        peakBytes: null,
+        exitCode: null,
+        outcome: "cancelled",
+      });
+    }).pipe(Effect.ignore);
+    // Not this process's child: the run has ended once its scope is empty and its process gone.
+    // A scope systemd can't name in time is not taken for an empty one.
+    const exitCode = Effect.gen(function* () {
+      let seenGoing = false;
+      while (true) {
+        const group = yield* controlGroup;
+        const memory = group === undefined ? {} : yield* host.readMemory(group);
+        const going =
+          memory.populated === true ||
+          (runProcess !== undefined && (yield* host.isAlive(runProcess)));
+        if (!going) {
+          const exit = yield* input.exit.pipe(Effect.tapError(() => retire));
+          // One seen running ended when it was seen to; one already over, when its file says.
+          endedAt = seenGoing ? undefined : exit.endedAt;
+          return exit.code;
+        }
+        seenGoing = true;
+        yield* Effect.sleep(SAMPLE_INTERVAL);
+      }
+    });
+    yield* supervise(
+      {
+        id,
+        holder: row.holder,
+        command: null,
+        job: row.job,
+        jobKey: row.jobKey,
+        askedAt: row.askedAt,
+        startedAt: row.startedAt ?? row.askedAt,
+        budgetBytes: row.budget,
+        localCancel,
+        launched: {
+          process: { pid: row.runPid ?? 0, startTime: row.runStart ?? "" },
+          controlGroup,
+          exitCode,
+          stop: host.stopScope(unit).pipe(Effect.asVoid),
+        },
+        onDone: () => {},
+        endedAt: () => endedAt,
+      },
+      emit,
+    );
+  });
+
+  const adopt: HeavyRunQueue["Service"]["adopt"] = (input) =>
+    Stream.callback<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>(
+      (queue) =>
+        Effect.gen(function* () {
+          if (host.scopes) yield* adoptRun(input, (event) => Queue.offer(queue, event));
+          yield* Queue.end(queue);
+        }),
+    );
+
   const request: HeavyRunQueue["Service"]["request"] = (input) =>
     Stream.callback<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>(
       (queue) =>
         Effect.gen(function* () {
-          const id = (yield* random.uuidV4()).replaceAll("-", "").slice(0, 12);
+          const id = input.id ?? (yield* newRunId);
           const emit = (event: HeavyRunProgress) => Queue.offer(queue, event);
           yield* host.scopes ? runQueued(input, id, emit) : runDirectly(input, id, emit);
           yield* Queue.end(queue);
@@ -727,7 +1020,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
 
   const cancel: HeavyRunQueue["Service"]["cancel"] = Effect.fn("HeavyRunQueue.cancel")(
     function* (id) {
-      if (!host.scopes) return false;
+      if (!host.scopes) {
+        const direct = localCancels.get(id);
+        if (direct === undefined) return false;
+        yield* Deferred.succeed(direct, undefined);
+        return true;
+      }
       const row = yield* use((state) =>
         state.transaction(() => {
           const found = state.run(id);
@@ -776,7 +1074,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     );
   });
 
-  return HeavyRunQueue.of({ request, status, cancel, seed });
+  return HeavyRunQueue.of({ request, status, cancel, seed, adopt, stateDir });
 });
 
 export const layer = (settings: HeavyRunSettings) => Layer.effect(HeavyRunQueue, make(settings));

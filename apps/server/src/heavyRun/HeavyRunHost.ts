@@ -7,11 +7,13 @@ import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
 import type * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -43,6 +45,19 @@ export interface LaunchedRun {
   readonly stop: Effect.Effect<void>;
 }
 
+/** Files a detached run writes, so whoever follows it later can read how it went. */
+export interface RunFiles {
+  readonly output: string;
+  /** Holds the exit code once the command has ended, as a shell reports it. */
+  readonly exit: string;
+}
+
+// Sends the command's output to a file and leaves its exit code in another, written whole.
+// The command runs in a subshell, so an `exec` in it can't replace the wrapper, and the wrapper
+// ignores the stop's SIGTERM, so a stopped run still leaves its exit code (143).
+const DETACHED_WRAPPER =
+  'trap : TERM; ("$@") >"$T3_HEAVY_RUN_OUTPUT" 2>&1 </dev/null; code=$?; printf "%s\\n" "$code" >"$T3_HEAVY_RUN_EXIT.part" && mv -f "$T3_HEAVY_RUN_EXIT.part" "$T3_HEAVY_RUN_EXIT"; exit "$code"';
+
 export class HeavyRunLaunchError extends Schema.TaggedError<HeavyRunLaunchError>()(
   "HeavyRunLaunchError",
   { command: Schema.String, cause: Schema.Defect() },
@@ -67,13 +82,22 @@ export class HeavyRunHost extends Context.Service<
     readonly stopScope: (unit: string) => Effect.Effect<boolean>;
     /** A loaded scope's cgroup, found by its unit name. */
     readonly findScope: (unit: string) => Effect.Effect<string | undefined>;
-    /** Starts the command in its own scope named `unit` when scopes are on, with this process's stdio. */
+    /**
+     * Starts the command in its own scope named `unit` when scopes are on, with this process's
+     * stdio, or with its stdout and stderr handed to `onOutput` and no stdin.
+     */
     readonly launch: (input: {
       readonly unit: string;
       readonly command: string;
       readonly args: ReadonlyArray<string>;
       readonly cwd?: string | undefined;
       readonly env?: Record<string, string> | undefined;
+      readonly onOutput?: ((chunk: Uint8Array) => Effect.Effect<void>) | undefined;
+      /**
+       * Detaches the run from this process instead: its output and exit code go to these files,
+       * and closing the scope leaves it running. Only with scopes, which hold it apart.
+       */
+      readonly files?: RunFiles | undefined;
     }) => Effect.Effect<LaunchedRun, HeavyRunLaunchError, Scope.Scope>;
   }
 >()("t3/heavyRun/HeavyRunHost") {}
@@ -82,6 +106,7 @@ export class HeavyRunHost extends Context.Service<
 // restart leaves runs alone.
 export const HEAVY_RUN_SLICE = "app-t3code-heavy.slice";
 const SCOPE_OPTIONS = ["--collect", "--property=TimeoutStopSec=10s"];
+const OUTPUT_GRACE = "2 seconds";
 
 /**
  * Field 22 of /proc/<pid>/stat, counted after the command name, which may hold spaces.
@@ -107,8 +132,23 @@ const parseCounter = (text: string) => {
   return text.trim().length > 0 && Number.isSafeInteger(value) ? value : undefined;
 };
 
+/** The texts of an error and the errors it wraps, as `cause` and `reason`. */
+const causeTexts = (cause: unknown, depth = 0): ReadonlyArray<string> => {
+  if (cause === null || typeof cause !== "object" || depth > 6) return [String(cause)];
+  const message = Reflect.get(cause, "message");
+  return [
+    String(cause),
+    ...(typeof message === "string" ? [message] : []),
+    ...causeTexts(Reflect.get(cause, "cause"), depth + 1),
+    ...causeTexts(Reflect.get(cause, "reason"), depth + 1),
+  ];
+};
+
+/** The spawner reports a signal death only as text, deep in the error it wraps. */
 const signalExitCode = (cause: unknown) => {
-  const signal = /receipt of signal: '(\w+)'/.exec(String(cause))?.[1];
+  const signal = causeTexts(cause)
+    .map((text) => /receipt of signal: '(\w+)'/.exec(text)?.[1])
+    .find((found) => found !== undefined);
   const number =
     signal === undefined
       ? undefined
@@ -265,12 +305,18 @@ const make = Effect.gen(function* () {
         path.isAbsolute(resolved) || !resolved.includes(path.sep)
           ? resolved
           : path.join(cwd, resolved);
+      const files = systemd === undefined ? undefined : input.files;
+      const command = files === undefined ? executable : "sh";
+      const args =
+        files === undefined
+          ? input.args
+          : ["-c", DETACHED_WRAPPER, "t3-heavy-run", executable, ...input.args];
       const launchCommand =
         systemd === undefined
-          ? { command: executable, args: input.args }
+          ? { command, args }
           : agentScopeCommand({
-              command: executable,
-              args: input.args,
+              command,
+              args,
               scope: {
                 systemdRun: systemd.systemdRun,
                 runtimeDir: systemd.runtimeDir,
@@ -279,22 +325,42 @@ const make = Effect.gen(function* () {
                 options: systemd.options,
               },
             });
+      const onOutput = files === undefined ? input.onOutput : undefined;
+      const quiet = files !== undefined || onOutput !== undefined;
       const handle = yield* spawner
         .spawn(
           ChildProcess.make(launchCommand.command, launchCommand.args, {
             cwd,
-            env: input.env,
+            env: {
+              ...input.env,
+              ...(files === undefined
+                ? {}
+                : { T3_HEAVY_RUN_OUTPUT: files.output, T3_HEAVY_RUN_EXIT: files.exit }),
+            },
             extendEnv: true,
-            stdin: "inherit",
-            stdout: "inherit",
-            stderr: "inherit",
-            // The run stays in the caller's process group, so Ctrl-C reaches it as if run directly.
-            detached: false,
+            stdin: quiet ? "ignore" : "inherit",
+            stdout: files !== undefined ? "ignore" : onOutput === undefined ? "inherit" : "pipe",
+            stderr: files !== undefined ? "ignore" : onOutput === undefined ? "inherit" : "pipe",
+            // The run stays in the caller's process group, so Ctrl-C reaches it as if run
+            // directly; a detached one leads its own, as nothing of this process should stop it.
+            detached: files !== undefined,
           }),
         )
         .pipe(
           Effect.mapError((cause) => new HeavyRunLaunchError({ command: input.command, cause })),
         );
+      // No longer this scope's to stop: the queue stops it by its scope when cancelled.
+      if (files !== undefined) {
+        yield* handle.unref.pipe(
+          Effect.asVoid,
+          Effect.mapError((cause) => new HeavyRunLaunchError({ command: input.command, cause })),
+        );
+      }
+      // Read for as long as anything in the run holds the pipes open; an unread pipe would stall it.
+      const drained =
+        onOutput === undefined
+          ? undefined
+          : yield* handle.all.pipe(Stream.runForEach(onOutput), Effect.ignore, Effect.forkScoped);
       const pid = Number(handle.pid);
       const ref: ProcessRef = { pid, startTime: (yield* readStartTime(pid)) ?? "" };
       const controlGroup =
@@ -321,6 +387,12 @@ const make = Effect.gen(function* () {
             ? Effect.fail(new HeavyRunLaunchError({ command: input.command, cause }))
             : Effect.succeed(code);
         }),
+        // The last output lands just after the exit; a child that keeps the pipes open can't hold it up.
+        Effect.tap(() =>
+          drained === undefined
+            ? Effect.void
+            : Fiber.await(drained).pipe(Effect.timeoutOption(OUTPUT_GRACE)),
+        ),
       );
       const stop =
         systemd === undefined

@@ -1,0 +1,807 @@
+import { CommandId, type HeavyRunToolResult, MessageId, ThreadId } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
+import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import * as FiberSet from "effect/FiberSet";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Ref from "effect/Ref";
+import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import { ServerConfig } from "../config.ts";
+import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
+import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
+import { threadWorkspaceRoot } from "../project/threadWorkspaceRoot.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
+import * as HeavyRunHost from "./HeavyRunHost.ts";
+import * as HeavyRunQueue from "./HeavyRunQueue.ts";
+
+/** A request T3 refuses, each with what the agent can do instead. */
+export class AgentHeavyRunError extends Schema.TaggedError<AgentHeavyRunError>()(
+  "AgentHeavyRunError",
+  {
+    reason: Schema.Literals([
+      "noQueue",
+      "threadGone",
+      "modeUnread",
+      "planMode",
+      "belowFullAccess",
+      "noWorkspace",
+      "badMemory",
+      "badCwd",
+      "notOwnRun",
+    ]),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "noQueue":
+        return "This T3 server has no heavy-run queue (its state folder could not be opened), so heavy_run is unavailable. Run the command in your shell.";
+      case "threadGone":
+        return "This thread is archived or deleted, so it runs no heavy commands.";
+      case "modeUnread":
+        return "heavy_run needs this thread's mode, which T3 could not read. Try again.";
+      case "planMode":
+        return "heavy_run runs a command, and Plan mode is read-only. Ask the user to leave Plan mode first.";
+      case "belowFullAccess":
+        return "heavy_run runs commands without asking the user, so it needs Full access. Run the command in your shell instead.";
+      case "noWorkspace":
+        return "This thread has no workspace folder to run the command in.";
+      case "badMemory":
+        return "`mem` takes a size such as `13G` or `500M`.";
+      case "badCwd":
+        return "`cwd` must be a folder inside the thread's workspace.";
+      case "notOwnRun":
+        return "This thread has no waiting or running heavy run with that id.";
+    }
+  }
+}
+
+export class AgentHeavyRunFailedError extends Schema.TaggedError<AgentHeavyRunFailedError>()(
+  "AgentHeavyRunFailedError",
+  { cause: Schema.Defect() },
+) {
+  override get message(): string {
+    return "The heavy run could not start or be tracked. Check the command, or run it in your shell.";
+  }
+}
+
+export interface AgentHeavyRunInput {
+  readonly threadId: ThreadId;
+  readonly command: string;
+  readonly cwd?: string | undefined;
+  readonly mem?: string | undefined;
+  readonly label?: string | undefined;
+}
+
+/** Heavy commands an agent runs through the machine's queue, reported back to its thread. */
+export class AgentHeavyRuns extends Context.Service<
+  AgentHeavyRuns,
+  {
+    /**
+     * The run's result when it ends within the call's budget; otherwise where it stands, and
+     * the result is sent to the thread when the run ends, even after a server restart.
+     */
+    readonly run: (
+      input: AgentHeavyRunInput,
+    ) => Effect.Effect<HeavyRunToolResult, AgentHeavyRunError | AgentHeavyRunFailedError>;
+    /** Asks for one of the thread's own runs to stop; how it ended is reported as usual. */
+    readonly cancel: (input: {
+      readonly threadId: ThreadId;
+      readonly id: string;
+    }) => Effect.Effect<HeavyRunToolResult, AgentHeavyRunError | AgentHeavyRunFailedError>;
+  }
+>()("t3/heavyRun/AgentHeavyRuns") {}
+
+// Returns before common MCP client timeouts, as delegate_task's waits do.
+const CALL_BUDGET = Duration.seconds(30);
+const THREAD_CHECK = Duration.seconds(30);
+const KEPT_OUTPUT_BYTES = 64 * 1024;
+const TAIL_LINES = 40;
+const TAIL_CHARS = 4000;
+const LABEL_CHARS = 60;
+const DELIVERY_RETRIES = 8;
+/**
+ * Failures that confirm T3 holds the command id as rejected, so a retry needs a fresh one. A
+ * dispatch error is not among them: it can follow a commit, or a failed read of an accepted
+ * receipt, so it is retried with the same ids, and a rejection behind it then shows as one of these.
+ */
+const SPENT_ID = new Set([
+  "OrchestratorCommandRejectedError",
+  "OrchestratorCommandPreviouslyRejectedError",
+  "OrchestratorCommandIdConflictError",
+]);
+const NEXT =
+  "T3 sends this run's result to this thread when it ends. Carry on with other work meanwhile.";
+const CANCEL_REQUESTED =
+  "Cancel requested. T3 sends this run's result to this thread once it has stopped.";
+const THREAD_GONE = "Its thread was archived or deleted.";
+const RESTART_DROPPED = "T3 restarted while it waited. Run it again if it is still needed.";
+const RESTART_LOST =
+  "T3 restarted, and the run left no exit code: it was stopped, or never started. Run it again if it is still needed.";
+
+/**
+ * Who hears how a run ended, changed in one step so it is told exactly once: `call` while an
+ * MCP call waits for it, `detached` once its result goes to the thread, `done` once told.
+ */
+type Phase = "call" | "detached" | "done";
+
+type Ended =
+  | { readonly _tag: "result"; readonly result: HeavyRunToolResult }
+  | { readonly _tag: "failed"; readonly cause: unknown };
+
+/**
+ * Kept beside a run's output, so the home that started it can report it after a restart. A
+ * file, not a queue column: every T3 build on the machine opens queue.sqlite.
+ */
+const Journal = Schema.Struct({
+  id: Schema.String,
+  /** The state folder of the T3 home that started it. */
+  home: Schema.String,
+  threadId: Schema.String,
+  shownAs: Schema.String,
+  /** What the thread is told, kept once the run has ended until the thread has it. */
+  report: Schema.optionalKey(Schema.String),
+  /** Sends whose command id T3 rejected, so the next send takes a fresh one. */
+  attempt: Schema.optionalKey(Schema.Int),
+  /** When it was asked for and when it started, for its times should its queue row be gone. */
+  askedAt: Schema.optionalKey(Schema.Number),
+  startedAt: Schema.optionalKey(Schema.Number),
+});
+type Journal = typeof Journal.Type;
+const decodeJournal = Schema.decodeUnknownEffect(Schema.fromJsonString(Journal));
+const encodeJournal = Schema.encodeEffect(Schema.fromJsonString(Journal));
+
+/**
+ * The words of a command line that needs no shell: plain words and simple quotes. Anything a
+ * shell would expand, redirect, chain or split into commands (a newline) returns undefined and
+ * runs through a shell instead.
+ */
+function commandWords(line: string): ReadonlyArray<string> | undefined {
+  const words: Array<string> = [];
+  let word: string | undefined;
+  for (let index = 0; index < line.length; index++) {
+    const char = line[index]!;
+    if (char === " " || char === "\t") {
+      if (word !== undefined) words.push(word);
+      word = undefined;
+    } else if (char === "'" || char === '"') {
+      const end = line.indexOf(char, index + 1);
+      const quoted = end === -1 ? undefined : line.slice(index + 1, end);
+      if (quoted === undefined || (char === '"' && /[$`\\!]/.test(quoted))) return undefined;
+      word = (word ?? "") + quoted;
+      index = end;
+    } else if (/[\s|&;<>()$`\\*?[\]{}~#!]/.test(char)) {
+      return undefined;
+    } else {
+      word = (word ?? "") + char;
+    }
+  }
+  if (word !== undefined) words.push(word);
+  // `NAME=value command` sets the command's environment, which only a shell does.
+  return words.length === 0 || words[0]!.includes("=") ? undefined : words;
+}
+
+const compact = (text: string, length: number) => {
+  const flat = text.replaceAll(/\s+/g, " ").trim();
+  return flat.length <= length ? flat : `${flat.slice(0, length - 1)}…`;
+};
+
+/** The end of what the run printed, as the agent would see it at the bottom of a terminal. */
+const outputTail = (bytes: Uint8Array) => {
+  const text = new TextDecoder()
+    .decode(bytes)
+    .replaceAll(/\u001b\[[0-9;?]*[A-Za-z]/g, "")
+    // A progress line redrawn with \r keeps only its last state.
+    .replaceAll(/[^\n]*\r(?!\n)/g, "");
+  const tail = text.trimEnd().split("\n").slice(-TAIL_LINES).join("\n");
+  return tail.length <= TAIL_CHARS ? tail : `…${tail.slice(-TAIL_CHARS)}`;
+};
+
+const toResult = (
+  event: HeavyRunQueue.HeavyRunProgress,
+  nowMs: number,
+  output: string,
+): HeavyRunToolResult => {
+  switch (event.type) {
+    case "waiting":
+      return {
+        id: event.id,
+        status: "waiting",
+        waiting: HeavyRunQueue.describeWaiting(event, nowMs, { brief: true }),
+        next: NEXT,
+      };
+    case "started":
+      return { id: event.id, status: "running", next: NEXT };
+    case "cancelled":
+      return {
+        id: event.id,
+        status: "cancelled",
+        waited: HeavyRunQueue.preciseDuration(event.waitedMs),
+        ...(event.refused === undefined ? {} : { reason: event.refused }),
+      };
+    case "finished": {
+      const { peak, ...times } = HeavyRunQueue.describeFinished(event);
+      return {
+        id: event.id,
+        status: event.cancelled ? "cancelled" : "finished",
+        exitCode: event.exitCode,
+        ...times,
+        peak: peak ?? "unknown",
+        output,
+      };
+    }
+  }
+};
+
+const completionText = (label: string, ended: Ended) => {
+  if (ended._tag === "failed") {
+    return `heavy_run (${label}) failed before it could finish: T3 could not start or track it.`;
+  }
+  const { result } = ended;
+  const why = result.reason === undefined ? "" : `: ${result.reason}`;
+  if (result.status === "cancelled" && result.exitCode === undefined) {
+    return result.waited === undefined
+      ? `heavy_run ${result.id} (${label}) ended without a result${why}`
+      : `heavy_run ${result.id} (${label}) was cancelled before it started, after waiting ${result.waited}${why}`;
+  }
+  const facts = [
+    ...(result.waited === undefined ? [] : [`waited ${result.waited}`]),
+    ...(result.ran === undefined ? [] : [`ran ${result.ran}`]),
+    ...(result.peak === undefined ? [] : [`peak ${result.peak}`]),
+  ];
+  const ending =
+    result.status === "cancelled"
+      ? `was cancelled (exit code ${result.exitCode})`
+      : `finished with exit code ${result.exitCode}`;
+  const output =
+    result.output === undefined || result.output.length === 0
+      ? "\n\nIt printed nothing."
+      : `\n\nEnd of its output:\n\`\`\`\n${result.output}\n\`\`\``;
+  return `heavy_run ${result.id} (${label}) ${ending}${facts.length === 0 ? "" : `: ${facts.join(", ")}`}${why}.${output}`;
+};
+
+const answer = (end: Ended) =>
+  end._tag === "failed"
+    ? Effect.fail(new AgentHeavyRunFailedError({ cause: end.cause }))
+    : Effect.succeed(end.result);
+
+const make = Effect.gen(function* () {
+  const queue = yield* Effect.serviceOption(HeavyRunQueue.HeavyRunQueue);
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const projects = yield* ProjectService.ProjectService;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const { stateDir: home } = yield* ServerConfig;
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const random = yield* SecureRandom.SecureRandom;
+  const windows = yield* HostProcess.isWindows;
+  // Runs outlive the call that started them. Closing the server leaves started runs going, for
+  // the next server of this home to adopt.
+  const runs = yield* FiberSet.make<void, never>();
+  /** Runs this server follows, by id: whose they are, and where they stand. */
+  const followed = new Map<string, { readonly threadId: ThreadId; status: string }>();
+
+  const outputDir = Option.map(queue, (found) => path.join(found.stateDir, "output"));
+  const filesOf = (dir: string, id: string) => ({
+    journal: path.join(dir, `${id}.json`),
+    files: { output: path.join(dir, `${id}.log`), exit: path.join(dir, `${id}.exit`) },
+  });
+
+  /**
+   * The command runs as the server's user with no approval prompt, so it follows the rule for
+   * the project's own commands: a live thread in Full access, never in Plan mode.
+   */
+  const access = Effect.fn("AgentHeavyRuns.access")(function* (threadId: ThreadId) {
+    const shell = yield* threads
+      .getThreadShell(threadId)
+      .pipe(Effect.mapError(() => new AgentHeavyRunError({ reason: "modeUnread" })));
+    if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) {
+      return yield* new AgentHeavyRunError({ reason: "threadGone" });
+    }
+    if (shell.interactionMode === "plan") {
+      return yield* new AgentHeavyRunError({ reason: "planMode" });
+    }
+    const maxRuntimeMode = settings.managedPolicy?.limits?.maxRuntimeMode;
+    if (
+      TaskFolders.projectCommandsForAgent(shell.linkOrigin, shell, maxRuntimeMode) !== "permitted"
+    ) {
+      return yield* new AgentHeavyRunError({ reason: "belowFullAccess" });
+    }
+  });
+
+  /** Ends once the thread is archived or deleted; a read that fails is tried again later. */
+  const threadGone = Effect.fn("AgentHeavyRuns.threadGone")(function* (threadId: ThreadId) {
+    while (true) {
+      yield* Effect.sleep(THREAD_CHECK);
+      const shell = yield* threads.getThreadShell(threadId).pipe(Effect.option);
+      if (Option.isNone(shell)) continue;
+      const found = shell.value;
+      if (found === null || found.deletedAt !== null || found.archivedAt !== null) return;
+    }
+  });
+
+  const resolveCwd = Effect.fn("AgentHeavyRuns.resolveCwd")(function* (
+    threadId: ThreadId,
+    cwd: string | undefined,
+  ) {
+    const root = yield* threadWorkspaceRoot(threadId).pipe(
+      Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+      Effect.provideService(ProjectService.ProjectService, projects),
+    );
+    if (root === undefined) return yield* new AgentHeavyRunError({ reason: "noWorkspace" });
+    if (cwd === undefined) return root;
+    const candidate = path.resolve(root, cwd);
+    const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
+    const real = yield* fileSystem
+      .realPath(candidate)
+      .pipe(Effect.mapError(() => new AgentHeavyRunError({ reason: "badCwd" })));
+    const info = yield* fileSystem
+      .stat(real)
+      .pipe(Effect.mapError(() => new AgentHeavyRunError({ reason: "badCwd" })));
+    if (info.type !== "Directory" || !isWithinRoot(path, real, realRoot)) {
+      return yield* new AgentHeavyRunError({ reason: "badCwd" });
+    }
+    return candidate;
+  });
+
+  /** The last bytes of a run's output file, without reading a large log whole. */
+  const fileTail = (file: string) =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const handle = yield* fileSystem.open(file);
+        const { size } = yield* handle.stat;
+        const from = size > BigInt(KEPT_OUTPUT_BYTES) ? size - BigInt(KEPT_OUTPUT_BYTES) : 0n;
+        yield* handle.seek(from, "start");
+        const bytes = yield* handle.readAlloc(KEPT_OUTPUT_BYTES);
+        return outputTail(Option.getOrElse(bytes, () => new Uint8Array()));
+      }),
+    ).pipe(Effect.orElseSucceed(() => ""));
+
+  /** The journal goes last, so a run whose other files remain is still found at the next start. */
+  const forget = (dir: string, id: string) => {
+    const { journal, files } = filesOf(dir, id);
+    const remove = (file: string) =>
+      fileSystem
+        .exists(file)
+        .pipe(Effect.flatMap((there) => (there ? fileSystem.remove(file) : Effect.void)));
+    return Effect.forEach(
+      [files.output, files.exit, `${files.exit}.part`, `${journal}.part`],
+      remove,
+    ).pipe(Effect.andThen(remove(journal)), Effect.ignore);
+  };
+
+  /** Written whole, so a start that reads it mid-write never sees half of it. */
+  const writeJournal = (dir: string, journal: Journal) => {
+    const file = filesOf(dir, journal.id).journal;
+    return encodeJournal(journal).pipe(
+      Effect.flatMap((text) => fileSystem.writeFileString(`${file}.part`, text)),
+      Effect.andThen(fileSystem.rename(`${file}.part`, file)),
+    );
+  };
+
+  // A send before the orchestrator has recovered its threads is rejected, and the rejection
+  // sticks to its command id. Startup is absent where nothing starts, as in tests.
+  const startup = yield* Effect.serviceOption(ServerRuntimeStartup.ServerRuntimeStartup);
+  const commandsReady = Option.match(startup, {
+    onNone: () => Effect.void,
+    onSome: (found) => found.awaitCommandReady.pipe(Effect.ignore),
+  });
+
+  /**
+   * Tells the thread how its run ended, then forgets the run. Until a send lands the journal
+   * keeps the report, so a later start of this home tells it instead. Each attempt keeps its
+   * ids: a send that landed before a failure replays instead of repeating.
+   */
+  const report = Effect.fn("AgentHeavyRuns.report")(function* (
+    dir: string,
+    journal: Journal,
+    options: { readonly kept: boolean },
+  ) {
+    let current = journal;
+    let kept = options.kept;
+    const send = Effect.gen(function* () {
+      // Nothing is sent that a later start couldn't send again.
+      if (!kept) {
+        yield* writeJournal(dir, current);
+        kept = true;
+      }
+      const threadId = ThreadId.make(current.threadId);
+      const shell = yield* threads.getThreadShell(threadId);
+      if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) return;
+      const key =
+        current.attempt === undefined || current.attempt === 0
+          ? current.id
+          : `${current.id}:${current.attempt}`;
+      yield* threads
+        .sendToThread({
+          projectId: shell.projectId,
+          commandId: CommandId.make(`heavy-run:${key}`),
+          threadId,
+          messageId: MessageId.make(`heavy-run-message:${key}`),
+          text: current.report ?? "",
+          attachments: [],
+          // Steers a running turn and starts an idle one, as a delegated task's result does.
+          mode: "auto",
+          createdBy: "system",
+          creationSource: "server",
+        })
+        .pipe(
+          Effect.tapError((error) => {
+            if (!SPENT_ID.has(error._tag)) return Effect.void;
+            // The fresh id is used only once it is kept: a start after a failed write reuses
+            // the rejected one, is told so again, and tries once more.
+            const next = { ...current, attempt: (current.attempt ?? 0) + 1 };
+            return writeJournal(dir, next).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  current = next;
+                }),
+              ),
+            );
+          }),
+        );
+    });
+    yield* commandsReady;
+    const sent = yield* send.pipe(
+      Effect.retry({ times: DELIVERY_RETRIES, schedule: Schedule.exponential("1 second") }),
+      Effect.tapError((error) =>
+        Effect.logWarning(
+          "heavy_run could not report a run to its thread; the next start of this home tries again",
+          error,
+        ),
+      ),
+      Effect.option,
+    );
+    if (Option.isSome(sent)) yield* forget(dir, journal.id);
+  });
+
+  /**
+   * Follows a run's progress to its end, then tells whoever is waiting: the call while `phase`
+   * is `call`, else the thread. Shared by fresh runs and runs adopted after a restart.
+   */
+  const follow = Effect.fn("AgentHeavyRuns.follow")(function* (run: {
+    readonly queue: HeavyRunQueue.HeavyRunQueue["Service"];
+    readonly id: string;
+    readonly threadId: ThreadId;
+    readonly shownAs: string;
+    readonly dir: string;
+    /** What a later start of this home knows of the run. */
+    readonly journal: Journal;
+    readonly progress: Stream.Stream<
+      HeavyRunQueue.HeavyRunProgress,
+      HeavyRunQueue.HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError
+    >;
+    readonly phase: Ref.Ref<Phase>;
+    readonly ended: Deferred.Deferred<Ended>;
+    readonly onProgress: (result: HeavyRunToolResult) => void;
+    /** Output a run without scopes hands this process instead of writing a file. */
+    readonly chunks?: () => ReadonlyArray<Uint8Array>;
+    /** How it ended when the queue no longer knew the run, such as after a restart. */
+    readonly unknown: Effect.Effect<Ended>;
+    /** Why the queue cancelled it, when the queue gives no reason of its own. */
+    readonly cancelReason?: string;
+  }) {
+    const entry = { threadId: run.threadId, status: "waiting" };
+    followed.set(run.id, entry);
+    let journal = run.journal;
+    let ending: HeavyRunToolResult | undefined;
+    let gone = false;
+    const outputNow = Effect.gen(function* () {
+      const chunks = run.chunks?.() ?? [];
+      if (chunks.length > 0) return outputTail(Buffer.concat(chunks));
+      return yield* fileTail(filesOf(run.dir, run.id).files.output);
+    });
+    // Per progress event, inside the run's span.
+    const onEvent = Effect.fnUntraced(function* (event: HeavyRunQueue.HeavyRunProgress) {
+      const output = event.type === "finished" ? yield* outputNow : "";
+      const result = toResult(event, yield* Clock.currentTimeMillis, output);
+      if (event.type === "finished" || event.type === "cancelled") {
+        const reason = gone
+          ? THREAD_GONE
+          : (result.reason ?? (event.type === "cancelled" ? run.cancelReason : undefined));
+        ending = reason === undefined ? result : { ...result, reason };
+        return;
+      }
+      entry.status = result.status;
+      run.onProgress(result);
+      if (event.type === "started" && journal.startedAt === undefined) {
+        journal = { ...journal, startedAt: yield* Clock.currentTimeMillis };
+        // Only for the times a later start may need; the run doesn't wait on it.
+        yield* writeJournal(run.dir, journal).pipe(Effect.ignore);
+      }
+    });
+    // A run whose thread is gone stops counting against the machine.
+    const watcher = threadGone(run.threadId).pipe(
+      Effect.andThen(() => {
+        gone = true;
+        return run.queue.cancel(run.id).pipe(Effect.ignore);
+      }),
+    );
+    const end = yield* Effect.scoped(
+      Effect.gen(function* () {
+        yield* Effect.forkScoped(watcher);
+        return yield* run.progress.pipe(Stream.runForEach(onEvent));
+      }),
+    ).pipe(
+      Effect.matchCauseEffect({
+        onSuccess: () =>
+          ending === undefined
+            ? run.unknown
+            : Effect.succeed<Ended>({ _tag: "result", result: ending }),
+        onFailure: (cause) =>
+          Effect.logWarning("heavy_run failed", cause).pipe(
+            Effect.as<Ended>({ _tag: "failed", cause }),
+          ),
+      }),
+    );
+    followed.delete(run.id);
+    const before = yield* Ref.getAndSet(run.phase, "done");
+    if (before !== "detached") {
+      // Forgotten before the call has its answer: a server stopping right after could
+      // otherwise find the run's journal and tell the thread again.
+      yield* forget(run.dir, run.id);
+      return yield* Deferred.succeed(run.ended, end);
+    }
+    yield* Deferred.succeed(run.ended, end);
+    yield* report(
+      run.dir,
+      { ...journal, report: completionText(run.shownAs, end) },
+      { kept: false },
+    );
+  });
+
+  /** The exit code the wrapper left, and when: the file is written as the command ends. */
+  const exitOf = Effect.fn("AgentHeavyRuns.exitOf")(function* (file: string) {
+    const text = (yield* fileSystem.readFileString(file)).trim();
+    const code = Number(text);
+    if (text.length === 0 || !Number.isInteger(code)) {
+      return yield* Effect.fail(`no exit code in ${file}`);
+    }
+    const info = yield* fileSystem.stat(file);
+    return { code, endedAt: Option.getOrUndefined(info.mtime)?.getTime() };
+  });
+
+  const run: AgentHeavyRuns["Service"]["run"] = Effect.fn("AgentHeavyRuns.run")(function* (input) {
+    if (Option.isNone(queue) || Option.isNone(outputDir)) {
+      return yield* new AgentHeavyRunError({ reason: "noQueue" });
+    }
+    yield* access(input.threadId);
+    const budgetBytes =
+      input.mem === undefined ? undefined : HeavyRunQueue.parseMemorySize(input.mem);
+    if (input.mem !== undefined && budgetBytes === undefined) {
+      return yield* new AgentHeavyRunError({ reason: "badMemory" });
+    }
+    const cwd = yield* resolveCwd(input.threadId, input.cwd);
+    const words = commandWords(input.command);
+    const [command, ...args] =
+      words ??
+      (windows ? ["cmd.exe", "/d", "/s", "/c", input.command] : ["sh", "-c", input.command]);
+    // A shell line has no script to name it by, so others see the line itself.
+    const label =
+      input.label === undefined
+        ? words === undefined
+          ? compact(input.command, LABEL_CHARS)
+          : undefined
+        : compact(input.label, LABEL_CHARS);
+    const shownAs = label ?? compact(input.command, LABEL_CHARS);
+
+    const id = (yield* random.uuidV4()).replaceAll("-", "").slice(0, 12);
+    const dir = outputDir.value;
+    const { files } = filesOf(dir, id);
+    const journal: Journal = {
+      id,
+      home,
+      threadId: input.threadId,
+      shownAs,
+      askedAt: yield* Clock.currentTimeMillis,
+    };
+    yield* fileSystem.makeDirectory(dir, { recursive: true }).pipe(
+      Effect.andThen(writeJournal(dir, journal)),
+      Effect.mapError((cause) => new AgentHeavyRunFailedError({ cause })),
+    );
+
+    let kept: Array<Uint8Array> = [];
+    let keptBytes = 0;
+    const onOutput = (chunk: Uint8Array) =>
+      Effect.sync(() => {
+        kept.push(chunk);
+        keptBytes += chunk.byteLength;
+        while (keptBytes - (kept[0]?.byteLength ?? 0) >= KEPT_OUTPUT_BYTES) {
+          keptBytes -= kept.shift()!.byteLength;
+        }
+      });
+
+    // Known before the queue answers, so the call can always hand back where the run stands.
+    let progress: HeavyRunToolResult = { id, status: "waiting", next: NEXT };
+    const ended = yield* Deferred.make<Ended>();
+    const phase = yield* Ref.make<Phase>("call");
+
+    const mayStart = access(input.threadId).pipe(
+      Effect.as(undefined),
+      Effect.catchTags({ AgentHeavyRunError: (refusal) => Effect.succeed(refusal.message) }),
+    );
+    const background = follow({
+      queue: queue.value,
+      id,
+      threadId: input.threadId,
+      shownAs,
+      dir,
+      journal,
+      progress: queue.value.request({
+        id,
+        holder: input.threadId,
+        command: command!,
+        args,
+        cwd,
+        budgetBytes,
+        label,
+        onOutput,
+        mayStart,
+        detached: files,
+      }),
+      phase,
+      ended,
+      onProgress: (result) => {
+        progress = result;
+      },
+      chunks: () => {
+        const chunks = kept;
+        kept = [];
+        return chunks;
+      },
+      unknown: Effect.succeed({
+        _tag: "failed",
+        cause: "The queue ended the run without a result.",
+      }),
+    });
+    const fiber = yield* FiberSet.run(runs)(background);
+
+    // A caller that goes away while its run waits takes the run with it; a running one carries on.
+    const callerLeft = Effect.gen(function* () {
+      if (progress.status === "running") {
+        yield* Ref.update(phase, (now) => (now === "call" ? "detached" : now));
+        return;
+      }
+      if ((yield* Ref.getAndSet(phase, "done")) !== "call") return;
+      yield* Fiber.interrupt(fiber);
+      yield* forget(dir, id);
+    });
+
+    const answered = yield* Deferred.await(ended).pipe(
+      Effect.timeoutOption(CALL_BUDGET),
+      Effect.onInterrupt(() => callerLeft),
+    );
+    if (Option.isNone(answered)) {
+      const handedOff = yield* Ref.modify(phase, (now): readonly [boolean, Phase] =>
+        now === "call" ? [true, "detached"] : [false, now],
+      );
+      // From here `follow` reports the end to the thread, so this call reports only progress.
+      if (handedOff) return progress;
+    }
+    return yield* answer(yield* Deferred.await(ended));
+  });
+
+  const cancel: AgentHeavyRuns["Service"]["cancel"] = Effect.fn("AgentHeavyRuns.cancel")(
+    function* ({ threadId, id }) {
+      if (Option.isNone(queue)) return yield* new AgentHeavyRunError({ reason: "noQueue" });
+      yield* access(threadId);
+      const failed = (cause: unknown) => new AgentHeavyRunFailedError({ cause });
+      // Runs without scopes are known only here; the thread's shell runs, only to the queue.
+      const local = followed.get(id);
+      let state: string | undefined;
+      if (local !== undefined) {
+        state = local.threadId === threadId ? local.status : undefined;
+      } else {
+        const status = yield* queue.value.status.pipe(Effect.mapError(failed));
+        state = [...status.running, ...status.waiting].find(
+          (candidate) => candidate.id === id && candidate.holder === threadId,
+        )?.state;
+      }
+      if (state === undefined) return yield* new AgentHeavyRunError({ reason: "notOwnRun" });
+      yield* queue.value.cancel(id).pipe(Effect.mapError(failed));
+      // Only acknowledged: how the run ended still goes to its call or its thread, once.
+      return {
+        id,
+        status: state === "running" ? "running" : "waiting",
+        next: CANCEL_REQUESTED,
+      } satisfies HeavyRunToolResult;
+    },
+  );
+
+  /** This home's runs from before a restart: finish each and tell its thread how it went. */
+  const adoptAll = Effect.gen(function* () {
+    if (Option.isNone(queue) || Option.isNone(outputDir)) return;
+    const dir = outputDir.value;
+    const names = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
+    for (const name of names.filter((file) => file.endsWith(".json"))) {
+      const journal = yield* fileSystem
+        .readFileString(path.join(dir, name))
+        .pipe(Effect.flatMap(decodeJournal), Effect.option);
+      if (Option.isNone(journal) || journal.value.home !== home) continue;
+      const found: Journal = journal.value;
+      // Ended and accounted for; only the thread has yet to hear.
+      if (found.report !== undefined) {
+        yield* FiberSet.run(runs)(report(dir, found, { kept: true }));
+        continue;
+      }
+      const { files } = filesOf(dir, found.id);
+      // Without a row the run ended, or never started, while no server of this home was up.
+      const { askedAt, startedAt } = found;
+      // Its times from its journal and its exit file, as its queue row is gone.
+      const timesOf = (endedAt: number | undefined) => ({
+        ...(askedAt === undefined || startedAt === undefined
+          ? {}
+          : { waited: HeavyRunQueue.preciseDuration(Math.max(0, startedAt - askedAt)) }),
+        ...(startedAt === undefined || endedAt === undefined
+          ? {}
+          : { ran: HeavyRunQueue.preciseDuration(Math.max(0, endedAt - startedAt)) }),
+      });
+      const unknown = exitOf(files.exit).pipe(
+        Effect.flatMap(({ code, endedAt }) =>
+          fileTail(files.output).pipe(
+            Effect.map((output): Ended => ({
+              _tag: "result",
+              result: {
+                id: found.id,
+                status: "finished",
+                exitCode: code,
+                ...timesOf(endedAt),
+                peak: "unknown",
+                output,
+              },
+            })),
+          ),
+        ),
+        Effect.orElseSucceed((): Ended => ({
+          _tag: "result",
+          result: { id: found.id, status: "cancelled", reason: RESTART_LOST },
+        })),
+      );
+      yield* FiberSet.run(runs)(
+        follow({
+          queue: queue.value,
+          id: found.id,
+          threadId: ThreadId.make(found.threadId),
+          shownAs: found.shownAs,
+          dir,
+          journal: found,
+          // A run that left no exit code is reported from what is left of it, as `unknown`.
+          progress: queue.value
+            .adopt({
+              id: found.id,
+              exit: exitOf(files.exit).pipe(
+                Effect.mapError(
+                  (cause) =>
+                    new HeavyRunHost.HeavyRunLaunchError({ command: found.shownAs, cause }),
+                ),
+              ),
+            })
+            .pipe(Stream.catchTags({ HeavyRunLaunchError: () => Stream.empty })),
+          cancelReason: RESTART_DROPPED,
+          phase: yield* Ref.make<Phase>("detached"),
+          ended: yield* Deferred.make<Ended>(),
+          onProgress: () => {},
+          unknown,
+        }),
+      );
+    }
+  });
+  yield* adoptAll;
+
+  return AgentHeavyRuns.of({ run, cancel });
+});
+
+export const layer = Layer.effect(AgentHeavyRuns, make);
