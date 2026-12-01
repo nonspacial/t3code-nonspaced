@@ -195,6 +195,9 @@ export class HeavyRunQueue extends Context.Service<
     }) => Stream.Stream<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>;
     /** The machine's queue folder, shared by every home. */
     readonly stateDir: string;
+    /** This process, as a run's owner is named. */
+    readonly self: HeavyRunHost.ProcessRef;
+    readonly isAlive: (process: HeavyRunHost.ProcessRef) => Effect.Effect<boolean>;
   }
 >()("t3/heavyRun/HeavyRunQueue") {}
 
@@ -1225,7 +1228,16 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     );
   });
 
-  return HeavyRunQueue.of({ request, status, cancel, seed, adopt, stateDir });
+  return HeavyRunQueue.of({
+    request,
+    status,
+    cancel,
+    seed,
+    adopt,
+    stateDir,
+    self: host.self,
+    isAlive: host.isAlive,
+  });
 });
 
 export const layer = (settings: HeavyRunSettings) => Layer.effect(HeavyRunQueue, make(settings));

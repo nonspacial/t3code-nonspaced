@@ -40,6 +40,8 @@ const userScopes =
 
 const threadId = ThreadId.make("thread-heavy-run-restart");
 
+const systemPath = process.env.PATH ?? "";
+
 // Under the live heavy-run slice, whose own settings tests never change.
 const TEST_SLICE = "app-t3code-heavy-test.slice";
 const hostOn = (slice: string, env: NodeJS.ProcessEnv = {}) =>
@@ -398,7 +400,7 @@ it.live.skipIf(!userScopes)(
         `#!/bin/sh\necho "$*" >> '${calls}'\nexec '${real}' "$@"\n`,
         { mode: 0o755 },
       );
-      const env = { PATH: `${bin}:${process.env.PATH ?? ""}` };
+      const env = { PATH: `${bin}:${systemPath}` };
       // Each start: the second finds the limits in place and leaves them.
       for (let start = 0; start < 2; start++) {
         yield* Effect.scoped(

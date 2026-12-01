@@ -1,10 +1,4 @@
-import {
-  CommandId,
-  type HeavyRunToolResult,
-  MessageId,
-  type RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, type HeavyRunToolResult, MessageId, RunId, ThreadId } from "@t3tools/contracts";
 import { AgentScope, prependPath } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
@@ -22,6 +16,7 @@ import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import { ServerConfig } from "../config.ts";
@@ -137,6 +132,8 @@ const CANCEL_REQUESTED =
 const THREAD_GONE = "Its thread was archived or deleted.";
 const TURN_STOPPED = "The turn that started it was stopped.";
 const CALLER_LEFT = "The call that asked for it went away.";
+/** A journal a server has taken to adopt: `<id>.json.claim-<pid>-<start time>`. */
+const CLAIM = /^(.+\.json)\.claim-(\d+)-(.+)$/;
 const RESTART_DROPPED = "T3 restarted while it waited. Run it again if it is still needed.";
 const RESTART_LOST =
   "T3 restarted, and the run left no exit code: it was stopped, or never started. Run it again if it is still needed.";
@@ -172,6 +169,12 @@ const Journal = Schema.Struct({
   /** Its job and budget, to record it should another home sweep its row before it is adopted. */
   job: Schema.optionalKey(Schema.String),
   budgetBytes: Schema.optionalKey(Schema.Number),
+  /** The server following it: another server of the home leaves it alone while that one lives. */
+  owner: Schema.optionalKey(Schema.Struct({ pid: Schema.Number, startTime: Schema.String })),
+  /** The turn that asked for it: a later start doesn't tell a turn the user stopped. */
+  turn: Schema.optionalKey(Schema.String),
+  /** The most it was seen to hold, for an owner after a restart to resume from. */
+  peakBytes: Schema.optionalKey(Schema.Number),
 });
 type Journal = typeof Journal.Type;
 const decodeJournal = Schema.decodeUnknownEffect(Schema.fromJsonString(Journal));
@@ -412,6 +415,26 @@ const make = Effect.gen(function* () {
     );
   };
 
+  /** A run's journal, changed one write at a time by whatever learns something of the run. */
+  const keeperOf = Effect.fnUntraced(function* (dir: string, initial: Journal) {
+    const lock = yield* Semaphore.make(1);
+    let current = initial;
+    return {
+      get: () => current,
+      // Only for what a later start may need; the run doesn't wait on a write that fails.
+      update: (patch: Partial<Journal>) =>
+        lock
+          .withPermits(1)(
+            Effect.suspend(() => {
+              current = { ...current, ...patch };
+              return writeJournal(dir, current);
+            }),
+          )
+          .pipe(Effect.ignore),
+    };
+  });
+  type Keeper = Effect.Success<ReturnType<typeof keeperOf>>;
+
   // A send before the orchestrator has recovered its threads is rejected, and the rejection
   // sticks to its command id. Startup is absent where nothing starts, as in tests.
   const startup = yield* Effect.serviceOption(ServerRuntimeStartup.ServerRuntimeStartup);
@@ -428,8 +451,20 @@ const make = Effect.gen(function* () {
   const report = Effect.fn("AgentHeavyRuns.report")(function* (
     dir: string,
     journal: Journal,
-    options: { readonly kept: boolean },
+    options: {
+      readonly kept: boolean;
+      /** Found at a start, after a restart: its turn may have been stopped since. */
+      readonly recovered?: boolean;
+    },
   ) {
+    // Telling a turn the user stopped would start it again: the run is already recorded.
+    if (
+      options.recovered === true &&
+      journal.turn !== undefined &&
+      (yield* turnStopped(ThreadId.make(journal.threadId), RunId.make(journal.turn)))
+    ) {
+      return yield* forget(dir, journal.id);
+    }
     let current = journal;
     let kept = options.kept;
     const send = Effect.gen(function* () {
@@ -499,7 +534,9 @@ const make = Effect.gen(function* () {
     readonly shownAs: string;
     readonly dir: string;
     /** What a later start of this home knows of the run. */
-    readonly journal: Journal;
+    readonly journal: Keeper;
+    /** Found at a start, after a restart. */
+    readonly recovered?: boolean;
     readonly progress: Stream.Stream<
       HeavyRunQueue.HeavyRunProgress,
       HeavyRunQueue.HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError
@@ -518,7 +555,7 @@ const make = Effect.gen(function* () {
   }) {
     const entry = { threadId: run.threadId, status: "waiting" };
     followed.set(run.id, entry);
-    let journal = run.journal;
+    const journal = run.journal;
     let ending: HeavyRunToolResult | undefined;
     let gone = false;
     // Dropped as its turn was stopped: telling the thread would start the turn the user stopped.
@@ -542,15 +579,12 @@ const make = Effect.gen(function* () {
       }
       entry.status = result.status;
       run.onProgress(result);
-      const started = event.type === "started" && journal.startedAt === undefined;
-      if (started || event.budgetBytes !== journal.budgetBytes) {
-        journal = {
-          ...journal,
+      const started = event.type === "started" && journal.get().startedAt === undefined;
+      if (started || event.budgetBytes !== journal.get().budgetBytes) {
+        yield* journal.update({
           budgetBytes: event.budgetBytes,
           ...(started ? { startedAt: yield* Clock.currentTimeMillis } : {}),
-        };
-        // Only for what a later start may need; the run doesn't wait on it.
-        yield* writeJournal(run.dir, journal).pipe(Effect.ignore);
+        });
       }
     });
     // A run whose thread is gone stops counting against the machine; one whose turn was
@@ -602,8 +636,8 @@ const make = Effect.gen(function* () {
     yield* Deferred.succeed(run.ended, end);
     yield* report(
       run.dir,
-      { ...journal, report: completionText(run.shownAs, end) },
-      { kept: false },
+      { ...journal.get(), report: completionText(run.shownAs, end) },
+      { kept: false, recovered: run.recovered === true },
     );
   });
 
@@ -657,6 +691,8 @@ const make = Effect.gen(function* () {
       shownAs,
       askedAt: yield* Clock.currentTimeMillis,
       job: HeavyRunQueue.jobNameOf({ label, command: command!, args }),
+      owner: queue.value.self,
+      ...(turn === null ? {} : { turn }),
     };
     yield* fileSystem
       .makeDirectory(dir, { recursive: true, mode: HeavyRunQueue.OWNER_ONLY_FOLDER })
@@ -664,6 +700,7 @@ const make = Effect.gen(function* () {
         Effect.andThen(writeJournal(dir, journal)),
         Effect.mapError((cause) => new AgentHeavyRunFailedError({ cause })),
       );
+    const keeper = yield* keeperOf(dir, journal);
 
     let kept: Array<Uint8Array> = [];
     let keptBytes = 0;
@@ -696,11 +733,7 @@ const make = Effect.gen(function* () {
               now === "done" ? [CALLER_LEFT, now] : [undefined, now === "call" ? "starting" : now],
             ),
         ),
-        Effect.tap((refused) =>
-          refused !== undefined
-            ? Effect.void
-            : writeJournal(dir, { ...journal, ...admitted }).pipe(Effect.ignore),
-        ),
+        Effect.tap((refused) => (refused !== undefined ? Effect.void : keeper.update(admitted))),
       );
     const background = follow({
       queue: queue.value,
@@ -708,7 +741,7 @@ const make = Effect.gen(function* () {
       threadId: input.threadId,
       shownAs,
       dir,
-      journal,
+      journal: keeper,
       turn: turn ?? undefined,
       progress: queue.value.request({
         id,
@@ -722,6 +755,7 @@ const make = Effect.gen(function* () {
         onOutput,
         mayStart,
         detached: files,
+        onPeak: (bytes) => keeper.update({ peakBytes: bytes }),
       }),
       phase,
       ended,
@@ -798,19 +832,50 @@ const make = Effect.gen(function* () {
   const adoptAll = Effect.gen(function* () {
     if (Option.isNone(queue) || Option.isNone(outputDir)) return;
     const dir = outputDir.value;
+    const { self, isAlive } = queue.value;
+    // An earlier server of this process has closed; another process's lives while it runs.
+    const liveOther = (owner: HeavyRunHost.ProcessRef) =>
+      owner.pid === self.pid && owner.startTime === self.startTime
+        ? Effect.succeed(false)
+        : isAlive(owner);
     yield* fileSystem.chmod(dir, HeavyRunQueue.OWNER_ONLY_FOLDER).pipe(Effect.ignore);
+    const listed = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
+    // A claim whose server died before it rewrote the journal goes back for anyone to take.
+    for (const name of listed) {
+      const stale = CLAIM.exec(name);
+      if (stale === null) continue;
+      const claimant = { pid: Number(stale[2]), startTime: stale[3]! };
+      if (yield* liveOther(claimant)) continue;
+      const journalFile = path.join(dir, stale[1]!);
+      yield* (yield* fileSystem.exists(journalFile).pipe(Effect.orElseSucceed(() => true)))
+        ? fileSystem.remove(path.join(dir, name)).pipe(Effect.ignore)
+        : fileSystem.rename(path.join(dir, name), journalFile).pipe(Effect.ignore);
+    }
     const names = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
     for (const name of names.filter((file) => file.endsWith(".json"))) {
-      const journal = yield* fileSystem
-        .readFileString(path.join(dir, name))
+      const file = path.join(dir, name);
+      const read = yield* fileSystem
+        .readFileString(file)
         .pipe(Effect.flatMap(decodeJournal), Effect.option);
-      if (Option.isNone(journal) || journal.value.home !== home) continue;
-      const found: Journal = journal.value;
+      if (Option.isNone(read) || read.value.home !== home) continue;
+      // A live server of this home, such as a second one on the same folder, keeps its runs.
+      if (read.value.owner !== undefined && (yield* liveOther(read.value.owner))) continue;
+      // Taken in one step, so two servers starting at once never both adopt it: the rename
+      // only one of them can make.
+      const claimed = `${file}.claim-${self.pid}-${self.startTime}`;
+      if (Option.isNone(yield* fileSystem.rename(file, claimed).pipe(Effect.option))) continue;
+      const found: Journal = { ...read.value, owner: self };
+      const kept = yield* writeJournal(dir, found).pipe(Effect.option);
+      // A journal that can't be rewritten goes back as it was; this server still follows it.
+      yield* (
+        Option.isSome(kept) ? fileSystem.remove(claimed) : fileSystem.rename(claimed, file)
+      ).pipe(Effect.ignore);
       // Ended and accounted for; only the thread has yet to hear.
       if (found.report !== undefined) {
-        yield* FiberSet.run(runs)(report(dir, found, { kept: true }));
+        yield* FiberSet.run(runs)(report(dir, found, { kept: true, recovered: true }));
         continue;
       }
+      const keeper = yield* keeperOf(dir, found);
       const { files } = filesOf(dir, found.id);
       // Without a row the run ended, or never started, while no server of this home was up.
       const { askedAt, startedAt } = found;
@@ -851,11 +916,14 @@ const make = Effect.gen(function* () {
           threadId: ThreadId.make(found.threadId),
           shownAs: found.shownAs,
           dir,
-          journal: found,
+          journal: keeper,
+          recovered: true,
           // A run that left no exit code is reported from what is left of it, as `unknown`.
           progress: queue.value
             .adopt({
               id: found.id,
+              peakBytes: found.peakBytes,
+              onPeak: (bytes) => keeper.update({ peakBytes: bytes }),
               facts:
                 askedAt === undefined || found.job === undefined || found.budgetBytes === undefined
                   ? undefined

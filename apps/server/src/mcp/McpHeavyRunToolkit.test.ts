@@ -127,12 +127,17 @@ const layerFor = (input: {
   readonly answer?: (send: Sent) => Effect.Effect<void, SendFailure> | undefined;
   /** Held until the server is ready for commands. */
   readonly ready?: Deferred.Deferred<void>;
+  /** This server's process, and the processes still alive besides it. */
+  readonly self?: { readonly pid: number; readonly startTime: string };
+  readonly alive?: ReadonlySet<number>;
 }) =>
   McpHttpServer.layerHeavyRunToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provide(
       Layer.mock(HeavyRunQueue.HeavyRunQueue)({
         stateDir: queueDir(input.root),
+        self: input.self ?? { pid: 1, startTime: "server" },
+        isAlive: (process) => Effect.succeed(input.alive?.has(process.pid) ?? false),
         request: (request) =>
           Stream.callback<HeavyRunQueue.HeavyRunProgress>((queue) =>
             Effect.sync(() => input.requests?.push(request)).pipe(
