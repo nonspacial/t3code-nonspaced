@@ -1115,6 +1115,50 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect("keeps a borrowed budget through a new holder's first failed run", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const bake = (holder: string) => ({
+          holder,
+          command: "blender",
+          args: ["-b", "--python", "/work/bake.py"],
+        });
+        const run = (holder: string, peak: number, exitCode: number) =>
+          Effect.gen(function* () {
+            const started = yield* start(queue, bake(holder));
+            const event = yield* started.next;
+            machine.run("blender").memory = { peak };
+            yield* machine.exit("blender", exitCode);
+            yield* started.next;
+            return event.type === "started" ? event.budgetBytes : undefined;
+          });
+        yield* run("A", 48 * GiB, 0);
+        expect(yield* run("B", 128 * 1024 ** 2, 1)).toBe(Math.round(52.8 * GiB));
+        // And when its end is recovered after a restart.
+        yield* queue
+          .adopt({
+            id: "crashC",
+            exit: Effect.succeed({ code: 1 }),
+            facts: {
+              holder: "C",
+              job: "bake.py",
+              askedAt: 0,
+              startedAt: 0,
+              budgetBytes: Math.round(52.8 * GiB),
+              jobKey: jobKeyOf("C", "/work/bake.py"),
+            },
+            peakBytes: 128 * 1024 ** 2,
+          })
+          .pipe(Stream.runDrain);
+        for (const holder of ["B", "C"]) {
+          expect(yield* run(holder, 48 * GiB, 0)).toBe(Math.round(52.8 * GiB));
+        }
+      }),
+    ),
+  );
+
   it.effect("learns a swept failed run only when it held more than the job has learned", () =>
     withState((stateDir) =>
       Effect.gen(function* () {

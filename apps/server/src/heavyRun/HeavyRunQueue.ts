@@ -415,11 +415,12 @@ export function describeWaiting(
 const unitOf = (id: string) => `t3-heavy-run-${id}.scope`;
 
 /**
- * A failed run counts only when it held more than the job has learned, as one that ran out of
- * memory does: quick crashes must not push a real peak out of the recent ones.
+ * A failed run counts only when it held more than the peak its budget rested on, borrowed or
+ * imported included, as one that ran out of memory does: quick crashes must not push a real
+ * peak out of the recent ones, nor stand in for a borrowed one.
  */
 const learnRun = (state: HeavyRunState, jobKey: string, job: LearnedJob, exitCode: number) => {
-  if (exitCode !== 0 && job.peak <= (state.learned(jobKey)?.peak ?? 0)) return;
+  if (exitCode !== 0 && job.peak <= (state.basisPeak(jobKey) ?? 0)) return;
   state.learn(jobKey, job);
 };
 

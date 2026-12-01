@@ -300,6 +300,20 @@ export class HeavyRunState {
     return row?.peak ?? undefined;
   }
 
+  /**
+   * The peak a job's budget rests on: its own, else the largest another holder measured for its
+   * script, else a stopgap peak for its path or its file name.
+   */
+  basisPeak(jobKey: string): number | undefined {
+    const own = this.learned(jobKey)?.peak;
+    if (own !== undefined) return own;
+    const script = jobKey.slice(jobKey.lastIndexOf(JOB_KEY_SEPARATOR) + JOB_KEY_SEPARATOR.length);
+    const name = script.split(/[\\/]/).pop() ?? script;
+    return (
+      this.largestPeakOf(script) ?? this.largestSeedPeakOf(script) ?? this.largestSeedPeakOf(name)
+    );
+  }
+
   learn(jobKey: string, job: LearnedJob): void {
     this.db
       .prepare("INSERT INTO peaks (jobKey, peak, durationMs) VALUES (?, ?, ?)")
