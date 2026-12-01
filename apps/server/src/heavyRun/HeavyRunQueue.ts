@@ -395,17 +395,16 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         (opened) => Effect.sync(() => opened.close()),
       )
     : undefined;
-  // A folder an older T3 made is tightened where it can be: one this user doesn't own is left be.
-  if (host.scopes) {
-    yield* Effect.forEach(
-      [
-        [stateDir, OWNER_ONLY_FOLDER],
-        [queueFile, OWNER_ONLY_FILE],
-        [logFile, OWNER_ONLY_FILE],
-      ] as const,
-      ([file, mode]) => fileSystem.chmod(file, mode).pipe(Effect.ignore),
-    );
-  }
+  // A folder an older T3 made is tightened where it can be, with or without scopes: one this
+  // user doesn't own, or a sandbox can't reach, is left be.
+  yield* Effect.forEach(
+    [
+      [stateDir, OWNER_ONLY_FOLDER],
+      [queueFile, OWNER_ONLY_FILE],
+      [logFile, OWNER_ONLY_FILE],
+    ] as const,
+    ([file, mode]) => fileSystem.chmod(file, mode).pipe(Effect.ignore),
+  );
   const workingDirectory = yield* HostProcess.WorkingDirectory;
   const startsWithShebang = (file: string) =>
     fileSystem.stat(file).pipe(

@@ -1154,6 +1154,17 @@ describe("HeavyRunQueue", () => {
           yield* runOnce(direct, directDir);
           expect(yield* modeOf(directDir)).toBe(0o700);
           expect(yield* modeOf(path.join(directDir, "runs.jsonl"))).toBe(0o600);
+
+          // And an older T3's folder, where it runs directly.
+          const directOlder = path.join(stateDir, "direct-older");
+          yield* fs.makeDirectory(directOlder);
+          yield* fs.writeFileString(path.join(directOlder, "runs.jsonl"), "", { mode: 0o644 });
+          yield* fs.chmod(directOlder, 0o755);
+          const again = new FakeMachine();
+          again.scopes = false;
+          yield* runOnce(again, directOlder);
+          expect(yield* modeOf(directOlder)).toBe(0o700);
+          expect(yield* modeOf(path.join(directOlder, "runs.jsonl"))).toBe(0o600);
         }),
       ),
   );
