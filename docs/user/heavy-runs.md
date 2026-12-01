@@ -22,7 +22,7 @@ The queue works on Linux with systemd, where T3 Code can measure each run's memo
 
 There's one queue per OS user, shared across that user's T3 apps and shells, so runs started by the background service, the desktop app and any shell all wait for each other. A run you start with `t3 heavy-run` from your own terminal keeps going if T3 Code restarts.
 
-Together, heavy runs are held to the same memory limits as agents, so one that grows far past its budget is slowed, then stopped, before the computer runs out of memory.
+Together, heavy runs can't take more than about all but 4 GB of the computer's memory, and if memory runs out, a heavy run is among the first programs the system stops.
 
 ## Why a run waits
 
