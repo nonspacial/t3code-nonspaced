@@ -927,6 +927,126 @@ describe("heavy runs after a restart", () => {
     }),
   );
 
+  it.effect("leaves a live server's runs to it, and only one of two starting servers adopts", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      const journal = (id: string, owner: { readonly pid: number; readonly startTime: string }) =>
+        NodeFS.writeFileSync(
+          NodePath.join(dir, `${id}.json`),
+          JSON.stringify({ id, home, threadId, shownAs: `job ${id}`, owner }),
+        );
+      // Another server on the same home still runs this one; this one's server died.
+      journal("live", { pid: 7, startTime: "a" });
+      journal("orphan", { pid: 8, startTime: "b" });
+      const adopted: Array<string> = [];
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) => {
+        adopted.push(id);
+        return Stream.never;
+      };
+      // Two servers of the home start at once.
+      const server = (pid: number) =>
+        Layer.build(
+          layerFor({
+            root,
+            sends: [],
+            adopt,
+            self: { pid, startTime: "s" },
+            alive: new Set([1, 2, 7]),
+          }),
+        );
+      yield* Effect.all([server(1), server(2)], { concurrency: "unbounded" });
+      expect(adopted).toEqual(["orphan"]);
+      const owner = (id: string) =>
+        JSON.parse(NodeFS.readFileSync(NodePath.join(dir, `${id}.json`), "utf8")).owner;
+      expect(owner("live")).toEqual({ pid: 7, startTime: "a" });
+      expect([1, 2]).toContain(owner("orphan").pid);
+      expect(NodeFS.readdirSync(dir).toSorted()).toEqual(["live.json", "orphan.json"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the most a run held in its journal, and hands it to the run's adopter", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const watch = yield* watching;
+      const kept = yield* Deferred.make<void>();
+      const script: Script = (request, emit) =>
+        Effect.gen(function* () {
+          yield* emit(started(request.id!));
+          yield* request.onPeak!(12 * GiB);
+          yield* Deferred.succeed(kept, undefined);
+          return yield* Effect.never;
+        });
+      const passed: Array<number | undefined> = [];
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = (input) => {
+        passed.push(input.peakBytes);
+        return Stream.never;
+      };
+      // The first server sees the run hold 12 GB, then stops while it runs.
+      yield* Effect.gen(function* () {
+        yield* call({ command: "make render" }).pipe(Effect.forkChild);
+        yield* untilRequested(watch);
+        yield* Deferred.await(kept);
+      }).pipe(
+        Effect.provide(
+          layerFor({ root, script, requests, sends: [], watch, self: { pid: 1, startTime: "x" } }),
+        ),
+      );
+      const id = requests[0]!.id!;
+      expect(
+        JSON.parse(NodeFS.readFileSync(NodePath.join(outputDir(root), `${id}.json`), "utf8")),
+      ).toMatchObject({ peakBytes: 12 * GiB });
+      // The next server of the home resumes from it.
+      yield* Layer.build(
+        layerFor({ root, sends: [], adopt, self: { pid: 2, startTime: "y" } }),
+      ).pipe(Effect.scoped);
+      expect(passed).toEqual([12 * GiB]);
+    }),
+  );
+
+  it.effect.each([
+    { name: "is dropped once the turn that asked was stopped", stopped: true },
+    { name: "still reaches a turn that ended normally", stopped: false },
+  ])("a report found at a start $name", ({ stopped }) =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const home = yield* homeStateDir(root);
+      const dir = outputDir(root);
+      NodeFS.mkdirSync(dir, { recursive: true });
+      const journal = (id: string, extra: object) =>
+        NodeFS.writeFileSync(
+          NodePath.join(dir, `${id}.json`),
+          JSON.stringify({ id, home, threadId, shownAs: `job ${id}`, turn: "run-1", ...extra }),
+        );
+      // One ended and was kept to tell; one waited when T3 stopped, and is dropped at adoption.
+      journal("told", { report: "heavy_run told (job told) finished with exit code 0." });
+      journal("waited", { askedAt: 1_000 });
+      const adopt: HeavyRunQueue.HeavyRunQueue["Service"]["adopt"] = ({ id }) =>
+        Stream.make({ type: "cancelled", id, waitedMs: 1_000 });
+      const sends: Array<Sent> = [];
+      const watch = yield* watching;
+      yield* Effect.gen(function* () {
+        const forgotten = new Set<string>();
+        while (forgotten.size < 2) {
+          forgotten.add(
+            yield* until(watch, (seen) =>
+              seen.kind === "file" && seen.op === "remove" && seen.path.endsWith(".json")
+                ? NodePath.basename(seen.path)
+                : undefined,
+            ),
+          );
+        }
+      }).pipe(Effect.provide(layerFor({ root, sends, adopt, watch, thread: { stopped } })));
+      expect(sends.map((send) => String(send.commandId)).toSorted()).toEqual(
+        stopped ? [] : ["heavy-run:told", "heavy-run:waited"],
+      );
+      expect(NodeFS.readdirSync(dir)).toEqual([]);
+    }),
+  );
+
   // An ambiguous failure may follow an accepted send, so only a confirmed rejection moves on.
   it.effect.each([
     { name: "an ambiguous failure, with the same ids", confirmed: false },
