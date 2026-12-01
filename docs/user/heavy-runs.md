@@ -64,5 +64,6 @@ While a run waits, it says why and who holds the memory: each running run's hold
 - Pressing Ctrl+C on `t3 heavy-run` or `blender -b` stops it as it would the command itself. A run still waiting leaves the queue.
 - An agent cancels its thread's run by its id with `heavy_run`. That asks the run to stop; how it ended arrives in the thread as usual.
 - Stopping an agent's turn cancels the `heavy_run` runs it started that are still waiting, and the thread isn't told, so the stopped agent doesn't start again. A run that has started keeps going.
+- Archiving or deleting a thread stops its `heavy_run` runs, the running ones included.
 
 `t3 heavy-run` exits with code 130 when its run is cancelled while waiting.
