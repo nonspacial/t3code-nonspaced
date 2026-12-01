@@ -189,7 +189,7 @@ export const heavyRunCommand = Command.make("heavy-run", {
                   return;
                 case "started":
                   started = true;
-                  if (!event.measured && !fellBack) {
+                  if (!event.measured && !fellBack && event.inside !== true) {
                     yield* Console.error(
                       "heavy-run: not queued, running directly: this shell can't start systemd user scopes (a sandbox, or not Linux)",
                     );

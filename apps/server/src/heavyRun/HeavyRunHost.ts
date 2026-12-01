@@ -76,6 +76,8 @@ export class HeavyRunHost extends Context.Service<
   {
     /** False without systemd user scopes: runs can't be measured, so the queue lets them straight through. */
     readonly scopes: boolean;
+    /** This process runs inside a heavy run, whose budget already covers what it starts. */
+    readonly insideHeavyRun: boolean;
     readonly totalMemory: number;
     readonly availableMemory: Effect.Effect<number>;
     readonly self: ProcessRef;
@@ -103,13 +105,15 @@ export class HeavyRunHost extends Context.Service<
        * and closing the scope leaves it running. Only with scopes, which hold it apart.
        */
       readonly files?: RunFiles | undefined;
+      /** In this process's own scope, as for a run inside another heavy run, counted there. */
+      readonly inPlace?: boolean | undefined;
     }) => Effect.Effect<LaunchedRun, HeavyRunLaunchError, Scope.Scope>;
   }
 >()("t3/heavyRun/HeavyRunHost") {}
 
 // Under app-t3code.slice beside the agents, outside any server's own slice, so a server
 // restart leaves runs alone.
-export const HEAVY_RUN_SLICE = "app-t3code-heavy.slice";
+const HEAVY_RUN_SLICE = "app-t3code-heavy.slice";
 // Tests name a slice of their own, under this one so the shim still knows a heavy run.
 const SLICE_OVERRIDE = "T3CODE_HEAVY_RUN_SLICE";
 const SCOPE_OPTIONS = ["--collect", "--property=TimeoutStopSec=10s"];
@@ -391,24 +395,25 @@ const make = Effect.gen(function* () {
         path.isAbsolute(resolved) || !resolved.includes(path.sep)
           ? resolved
           : `${cwd}${path.sep}${resolved}`;
-      const files = systemd === undefined ? undefined : input.files;
+      const scope = input.inPlace === true ? undefined : systemd;
+      const files = scope === undefined ? undefined : input.files;
       const command = files === undefined ? executable : "sh";
       const args =
         files === undefined
           ? input.args
           : ["-c", DETACHED_WRAPPER, "t3-heavy-run", executable, ...input.args];
       const launchCommand =
-        systemd === undefined
+        scope === undefined
           ? yield* directCommand(command, args, env)
           : agentScopeCommand({
               command,
               args,
               scope: {
-                systemdRun: systemd.systemdRun,
-                runtimeDir: systemd.runtimeDir,
+                systemdRun: scope.systemdRun,
+                runtimeDir: scope.runtimeDir,
                 slice,
                 unit: input.unit,
-                options: systemd.options,
+                options: scope.options,
               },
             });
       const onOutput = files === undefined ? input.onOutput : undefined;
@@ -451,7 +456,7 @@ const make = Effect.gen(function* () {
       const pid = Number(handle.pid);
       const ref: ProcessRef = { pid, startTime: (yield* readStartTime(pid)) ?? "" };
       const controlGroup =
-        systemd === undefined
+        scope === undefined
           ? Effect.undefined
           : fileSystem.readFileString(`/proc/${pid}/cgroup`).pipe(
               Effect.map((text) => {
@@ -482,15 +487,20 @@ const make = Effect.gen(function* () {
         ),
       );
       const stop =
-        systemd === undefined
+        scope === undefined
           ? handle.kill({ forceKillAfter: "10 seconds" }).pipe(Effect.ignore)
           : stopScope(input.unit).pipe(Effect.asVoid);
       return { process: ref, controlGroup, exitCode, stop } satisfies LaunchedRun;
     },
   );
 
+  // The check the blender shim made itself, here for the CLI and the tool alike.
+  const ownGroup = linux
+    ? yield* fileSystem.readFileString("/proc/self/cgroup").pipe(Effect.orElseSucceed(() => ""))
+    : "";
   return HeavyRunHost.of({
     scopes: systemd !== undefined,
+    insideHeavyRun: ownGroup.includes(`/${HEAVY_RUN_SLICE}/`),
     totalMemory: NodeOS.totalmem(),
     availableMemory,
     self: {

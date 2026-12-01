@@ -210,7 +210,7 @@ describe("blender shim", () => {
         expect(version.stdout).toMatch(/^Blender \d+\.\d+/);
         expect(records()).toHaveLength(1);
 
-        // Inside a heavy run the shim runs Blender directly; that run already counts.
+        // Inside a heavy run, a background Blender runs at once in that run, which already counts.
         const nested = runOnPath(
           bin,
           process.execPath,

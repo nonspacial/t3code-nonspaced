@@ -287,3 +287,29 @@ it.live.skipIf(!userScopes)(
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
+
+it.live.skipIf(!userScopes)(
+  "runs a heavy run's own t3 heavy-run inside it, never waiting on its reservation",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-heavy-run-cli-" });
+      // Both unmeasured: each asks for half of RAM, so the inner one would never fit beside
+      // the outer one's reservation.
+      const run = yield* cli(stateDir, [
+        "--",
+        process.execPath,
+        NodeURL.fileURLToPath(new URL("../bin.ts", import.meta.url)),
+        "heavy-run",
+        "--",
+        "sh",
+        "-c",
+        "echo inner ran",
+      ]);
+      const ran = yield* run.seen("stdout", "inner ran\n");
+      // A real CLI inside a real scope: a hang shows as this deadline passing.
+      const code = yield* run.child.exitCode.pipe(Effect.timeout("90 seconds"));
+      yield* Deferred.await(ran);
+      expect(Number(code)).toBe(0);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

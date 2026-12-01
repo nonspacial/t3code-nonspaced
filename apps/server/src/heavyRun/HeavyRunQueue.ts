@@ -103,6 +103,8 @@ export type HeavyRunProgress =
       readonly waitedMs: number;
       /** False where the queue is off and the command runs directly. */
       readonly measured: boolean;
+      /** Run directly inside another heavy run, whose budget covers it. */
+      readonly inside?: boolean | undefined;
     }
   | {
       readonly type: "finished";
@@ -631,14 +633,17 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     id: string,
     emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
   ) {
+    // Inside another heavy run: it stays in that run's scope, counted and recorded there, and
+    // never waits behind that run's own reservation.
+    const inside = host.insideHeavyRun;
     const budgetBytes = input.budgetBytes ?? unmeasured;
     const startedAt = yield* Clock.currentTimeMillis;
-    const launched = yield* host.launch({ unit: unitOf(id), ...input });
+    const launched = yield* host.launch({ unit: unitOf(id), ...input, inPlace: inside });
     // Without scopes no other process can see the run, so only this one can cancel it.
     const localCancel = yield* Deferred.make<void>();
     localCancels.set(id, localCancel);
     yield* Effect.addFinalizer(() => Effect.sync(() => localCancels.delete(id)));
-    yield* emit({ type: "started", id, budgetBytes, waitedMs: 0, measured: false });
+    yield* emit({ type: "started", id, budgetBytes, waitedMs: 0, measured: false, inside });
     let cancelled = false;
     const stopped = Deferred.await(localCancel).pipe(
       Effect.andThen(() => {
@@ -648,18 +653,20 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     );
     const exitCode = yield* Effect.raceFirst(launched.exitCode, stopped);
     const ranMs = (yield* Clock.currentTimeMillis) - startedAt;
-    const unrecorded = yield* record({
-      id,
-      holder: input.holder,
-      job: jobNameOf(input),
-      askedAt: startedAt,
-      waitedMs: 0,
-      ranMs,
-      budgetBytes,
-      peakBytes: null,
-      exitCode,
-      outcome: cancelled ? "cancelled" : "finished",
-    });
+    const unrecorded = inside
+      ? undefined
+      : yield* record({
+          id,
+          holder: input.holder,
+          job: jobNameOf(input),
+          askedAt: startedAt,
+          waitedMs: 0,
+          ranMs,
+          budgetBytes,
+          peakBytes: null,
+          exitCode,
+          outcome: cancelled ? "cancelled" : "finished",
+        });
     yield* emit({
       type: "finished",
       id,
@@ -1189,7 +1196,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         Effect.gen(function* () {
           const id = input.id ?? (yield* newRunId);
           const emit = (event: HeavyRunProgress) => Queue.offer(queue, event);
-          yield* host.scopes ? runQueued(input, id, emit) : runDirectly(input, id, emit);
+          yield* host.scopes && !host.insideHeavyRun
+            ? runQueued(input, id, emit)
+            : runDirectly(input, id, emit);
           yield* Queue.end(queue);
         }),
     );

@@ -39,6 +39,10 @@ class FakeMachine {
   hangLaunch = false;
   /** Launches that fail, as when the run's folder is gone. */
   failLaunch = false;
+  /** The queue's own process runs inside a heavy run. */
+  insideHeavyRun = false;
+  /** Launches asked to stay in the caller's own scope. */
+  readonly inPlace: Array<string> = [];
   /** Held open just after a launch has started its run, until the test opens it. */
   launchGate: Deferred.Deferred<void> | undefined;
   /** Told when a launch reaches the gate, with the fiber that launches. */
@@ -54,6 +58,7 @@ class FakeMachine {
     const machine = this;
     return HeavyRunHost.HeavyRunHost.of({
       scopes: this.scopes,
+      insideHeavyRun: this.insideHeavyRun,
       totalMemory: 125 * GiB,
       availableMemory: Effect.sync(() => {
         this.onAvailableRead();
@@ -91,6 +96,7 @@ class FakeMachine {
               cause: "ENOENT",
             });
           }
+          if (input.inPlace === true) machine.inPlace.push(input.command);
           const run: FakeRun = {
             pid: machine.nextPid++,
             unit: input.unit,
@@ -217,6 +223,34 @@ describe("HeavyRunQueue", () => {
         machine.available = 90 * GiB;
         yield* TestClock.adjust("2 seconds");
         expect(yield* c.next).toMatchObject({ type: "started", budgetBytes: 10 * GiB });
+      }),
+    ),
+  );
+
+  it.effect("runs a command from inside a heavy run at once, in that run's scope, unrecorded", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const outer = yield* start(
+          yield* makeQueue(machine, stateDir, 1001),
+          job("A", "job-outer", 90 * GiB),
+        );
+        yield* outer.next;
+        // The CLI the outer run starts, unmeasured, which would never fit beside it.
+        machine.insideHeavyRun = true;
+        const queue = yield* makeQueue(machine, stateDir, 2002);
+        const inner = yield* start(queue, job("A", "job-inner"));
+        expect(yield* inner.next).toMatchObject({ type: "started", measured: false, inside: true });
+        expect(machine.inPlace).toEqual(["job-inner"]);
+        expect((yield* queue.status).running.map((run) => run.job)).toEqual(["job-outer"]);
+        yield* machine.exit("job-inner", 0);
+        expect(yield* inner.next).toMatchObject({ type: "finished", exitCode: 0 });
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const log = yield* fs
+          .readFileString(path.join(stateDir, "runs.jsonl"))
+          .pipe(Effect.orElseSucceed(() => ""));
+        expect(log).not.toContain("job-inner");
       }),
     ),
   );
