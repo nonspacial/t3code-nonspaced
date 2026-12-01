@@ -1,4 +1,5 @@
 import { CommandId, type HeavyRunToolResult, MessageId, ThreadId } from "@t3tools/contracts";
+import { AgentScope, prependPath } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -280,6 +281,8 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const random = yield* SecureRandom.SecureRandom;
   const windows = yield* HostProcess.isWindows;
+  const hostEnvironment = yield* HostProcess.Environment;
+  const agentScope = yield* AgentScope;
   // Runs outlive the call that started them. Closing the server leaves started runs going, for
   // the next server of this home to adopt.
   const runs = yield* FiberSet.make<void, never>();
@@ -584,6 +587,10 @@ const make = Effect.gen(function* () {
       return yield* new AgentHeavyRunError({ reason: "badMemory" });
     }
     const cwd = yield* resolveCwd(input.threadId, input.cwd);
+    // T3's commands come first, as in the agent's shell, so `blender` is the Blender T3 uses.
+    const agentBin = yield* agentScope.agentBin;
+    const env =
+      agentBin === undefined ? undefined : { PATH: prependPath(agentBin, hostEnvironment.PATH) };
     const words = commandWords(input.command);
     const [command, ...args] =
       words ??
@@ -649,6 +656,7 @@ const make = Effect.gen(function* () {
         command: command!,
         args,
         cwd,
+        env,
         budgetBytes,
         label,
         onOutput,

@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import { ThreadId } from "@t3tools/contracts";
+import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -45,8 +46,15 @@ const folders = Effect.acquireRelease(
   (root) => Effect.sync(() => NodeFS.rmSync(root, { recursive: true, force: true })),
 );
 
-/** One T3 server of one home: the real queue and host, the thread and its messages faked. */
-const server = (root: string, sends: Array<ThreadManagementTypes.ThreadManagementSendInput>) =>
+/**
+ * One T3 server of one home: the real queue and host, the thread and its messages faked.
+ * `agentBin` is T3's folder of commands for agents, such as its `blender` shim.
+ */
+const server = (
+  root: string,
+  sends: Array<ThreadManagementTypes.ThreadManagementSendInput>,
+  agentBin?: string,
+) =>
   AgentHeavyRuns.layer.pipe(
     Layer.provideMerge(
       HeavyRunQueue.layer({
@@ -70,6 +78,10 @@ const server = (root: string, sends: Array<ThreadManagementTypes.ThreadManagemen
         Layer.mock(ServerSettings.ServerSettingsService)({ managedPolicy: undefined }),
         ServerConfig.layerTest(root, NodePath.join(root, "home")),
         SecureRandom.layerWebCrypto,
+        Layer.succeed(AgentScope, {
+          ...AgentScope.defaultValue(),
+          agentBin: Effect.succeed(agentBin),
+        }),
       ),
     ),
     Layer.provideMerge(NodeServices.layer),
@@ -335,4 +347,22 @@ it.live.skipIf(!userScopes)(
         }),
       ]);
     }).pipe(Effect.scoped),
+);
+
+it.live.skipIf(!userScopes)("a tool run finds T3's commands first, as the agent's shell does", () =>
+  Effect.gen(function* () {
+    const root = yield* folders;
+    const agentBin = NodePath.join(root, "agent-bin");
+    NodeFS.mkdirSync(agentBin);
+    NodeFS.writeFileSync(NodePath.join(agentBin, "blender"), '#!/bin/sh\necho "T3 blender $*"\n', {
+      mode: 0o755,
+    });
+    const context = yield* Layer.build(server(root, [], agentBin));
+    const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
+    for (const command of ["blender -b scene.blend", "blender -b scene.blend && true"]) {
+      const ended = yield* runs.run({ threadId, command });
+      expect(ended).toMatchObject({ status: "finished", exitCode: 0 });
+      expect(ended.output).toBe("T3 blender -b scene.blend");
+    }
+  }).pipe(Effect.scoped),
 );
