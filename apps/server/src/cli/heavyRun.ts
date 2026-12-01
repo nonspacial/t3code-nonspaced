@@ -11,6 +11,7 @@ import { Argument, Command, Flag } from "effect/cli";
 
 import * as HeavyRunHost from "../heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
+import { jobKeyOf } from "../heavyRun/heavyRunState.ts";
 import { readStopgapPeaks } from "../heavyRun/stopgapPeaks.ts";
 
 class HeavyRunUsageError extends Schema.TaggedError<HeavyRunUsageError>()("HeavyRunUsageError", {
@@ -48,8 +49,7 @@ function parseMemorySize(text: string): number | undefined {
   return bytes > 0 ? bytes : undefined;
 }
 
-const GiB = 1024 ** 3;
-const gigabytes = (bytes: number) => `${(bytes / GiB).toFixed(1)} GB`;
+const gigabytes = (bytes: number) => `${HeavyRunQueue.gigabytes(bytes)} GB`;
 const duration = HeavyRunQueue.preciseDuration;
 
 const printStatus = Effect.gen(function* () {
@@ -90,8 +90,8 @@ const importStopgap = Effect.fn("heavyRun.importStopgap")(function* (dir: string
     if (fresh) seeded += 1;
     yield* Console.log(
       fresh
-        ? `Imported: ${job.holder} :: ${job.script} (peak ${gigabytes(job.peakBytes)})`
-        : `Kept: ${job.holder} :: ${job.script} already has a budget`,
+        ? `Imported: ${jobKeyOf(job.holder, job.script)} (peak ${gigabytes(job.peakBytes)})`
+        : `Kept: ${jobKeyOf(job.holder, job.script)} already has a budget`,
     );
   }
   for (const skip of skipped) yield* Console.log(`Skipped: ${skip.key}: ${skip.reason}`);

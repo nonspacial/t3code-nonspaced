@@ -197,7 +197,7 @@ describe("HeavyRunQueue", () => {
   );
 
   it.effect(
-    "learns a budget only for a script file, per holder, from its largest recent peak, failed runs included",
+    "learns a budget only for a script file from its largest recent peak, failed runs included, borrowing another holder's until the holder has its own",
     () =>
       withState((stateDir) =>
         Effect.gen(function* () {
@@ -231,7 +231,9 @@ describe("HeavyRunQueue", () => {
           expect(yield* run(blender("T", ["--python", "/elsewhere/rig_fix.py"]), 1 * GiB)).toBe(
             64 * GiB,
           );
-          expect(yield* run(rigFix("U"), 1 * GiB)).toBe(64 * GiB);
+          // U borrows T's recent 1 GiB peak, then its own smaller one replaces it.
+          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(1.1 * GiB));
+          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(0.55 * GiB));
 
           // Inline code, a bare .blend, or a bare executable has no file to learn from.
           for (const request of [

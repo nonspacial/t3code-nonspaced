@@ -9,13 +9,14 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as HeavyRunHost from "./HeavyRunHost.ts";
-import { HeavyRunState, type RunRow } from "./heavyRunState.ts";
+import { HeavyRunState, jobKeyOf, type RunRow } from "./heavyRunState.ts";
 
 export class HeavyRunStateError extends Schema.TaggedError<HeavyRunStateError>()(
   "HeavyRunStateError",
@@ -165,9 +166,11 @@ export function executableScriptOf(command: string): string | undefined {
   return /^blender/i.test(name) || INTERPRETER.test(name) ? undefined : name;
 }
 
-const jobKeyOf = (holder: string, script: string) => `${holder} :: ${script}`;
+const jobNameOf = (input: HeavyRunRequest) =>
+  baseName(scriptOf(input.command, input.args) ?? input.command);
 
-const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
+/** `12.3`: gigabytes to a tenth, without the unit. */
+export const gigabytes = (bytes: number) => (bytes / GiB).toFixed(1);
 const minutes = (ms: number) => Math.max(0, Math.round(ms / 60_000));
 
 /** `12.3 s` under a minute, else `4.2 min`. */
@@ -267,25 +270,19 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const startsWithShebang = (file: string) =>
     fileSystem.open(file).pipe(
       Effect.flatMap((handle) => handle.readAlloc(2)),
-      Effect.map(
-        (head) => head._tag === "Some" && head.value[0] === 0x23 && head.value[1] === 0x21,
-      ),
+      Effect.map((head) => Option.isSome(head) && head.value[0] === 0x23 && head.value[1] === 0x21),
       Effect.scoped,
+      // A program that can't be read can't be told to be a script: it runs unmeasured.
       Effect.orElseSucceed(() => false),
     );
-  const jobOf = Effect.fnUntraced(function* (input: HeavyRunRequest) {
+  /** The script a run's budget is learned for, as its job key names it; null for none. */
+  const learnedScriptOf = Effect.fnUntraced(function* (input: HeavyRunRequest) {
     const cwd = input.cwd ?? workingDirectory;
     const script = scriptOf(input.command, input.args);
-    if (script !== undefined) {
-      return { job: baseName(script), jobKey: jobKeyOf(input.holder, path.resolve(cwd, script)) };
-    }
+    if (script !== undefined) return path.resolve(cwd, script);
     const named = executableScriptOf(input.command);
-    const isScript =
-      named !== undefined && (yield* startsWithShebang(path.resolve(cwd, input.command)));
-    return {
-      job: baseName(input.command),
-      jobKey: isScript ? jobKeyOf(input.holder, named) : null,
-    };
+    if (named === undefined) return null;
+    return (yield* startsWithShebang(path.resolve(cwd, input.command))) ? named : null;
   });
   const use = <A>(body: (state: HeavyRunState) => A) =>
     state === undefined
@@ -455,7 +452,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       id,
       holder: input.holder,
       command: [input.command, ...input.args],
-      job: (yield* jobOf(input)).job,
+      job: jobNameOf(input),
       askedAt: startedAt,
       waitedMs: 0,
       ranMs,
@@ -482,12 +479,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     id: string,
     emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
   ) {
-    const { job, jobKey } = yield* jobOf(input);
+    const job = jobNameOf(input);
+    const script = yield* learnedScriptOf(input);
+    const jobKey = script === null ? null : jobKeyOf(input.holder, script);
     const askedAt = yield* Clock.currentTimeMillis;
     const budgetOf = (state: HeavyRunState) => {
       if (input.budgetBytes !== undefined) return input.budgetBytes;
-      const learned = jobKey === null ? undefined : state.learned(jobKey);
-      return learned === undefined ? unmeasured : Math.round(learned.peak * LEARNED_MARGIN);
+      // A holder new to a job borrows the largest peak any other holder measured for it.
+      const peak =
+        script === null
+          ? undefined
+          : (state.learned(jobKeyOf(input.holder, script))?.peak ?? state.largestPeakOf(script));
+      return peak === undefined ? unmeasured : Math.round(peak * LEARNED_MARGIN);
     };
     let budgetBytes = yield* use(budgetOf);
     const localCancel = yield* Deferred.make<void>();
@@ -757,16 +760,16 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     },
   );
 
-  const seed: HeavyRunQueue["Service"]["seed"] = (job) => {
+  const seed: HeavyRunQueue["Service"]["seed"] = Effect.fn("HeavyRunQueue.seed")(function* (job) {
     const jobKey = jobKeyOf(job.holder, job.script);
-    return use((state) =>
+    return yield* use((state) =>
       state.transaction(() => {
         if (state.learned(jobKey) !== undefined) return false;
         state.learn(jobKey, { peak: job.peakBytes, durationMs: job.durationMs });
         return true;
       }),
-    ).pipe(Effect.withSpan("HeavyRunQueue.seed"));
-  };
+    );
+  });
 
   return HeavyRunQueue.of({ request, status, cancel, seed });
 });

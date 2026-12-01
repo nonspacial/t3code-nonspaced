@@ -25,20 +25,21 @@ There's one queue per computer, so runs started by the background service, the d
 Each run has a memory budget:
 
 1. The size given with `--mem` or the tool, if any.
-2. Otherwise, the most the same job used in its last three runs, plus 10%.
-3. Otherwise, half of the computer's memory, until the job has run once.
+2. Otherwise, about 10% more than the most this holder's recent runs of the job used.
+3. Otherwise, if this holder hasn't run the job before, about 10% more than the most anyone's recent runs of it used.
+4. Otherwise, about half of the computer's memory, until the job has run once.
 
-T3 Code remembers a job's use per holder and script:
+T3 Code remembers how much a job used, by holder and script, for:
 
 - the script Blender runs with `--python`
 - a script file given straight to an interpreter, such as `python3 bake.py` or `bash chain.sh`
 - a script run by its path, such as `./chain.sh`, which is known by its file name wherever it runs from
 
-Other commands, such as a program run by name, `blender -b scene.blend` on its own, or inline code, are budgeted at half of memory every time, so give them `--mem`.
+Other commands, such as a program run by name, `blender -b scene.blend` on its own, or inline code, are budgeted at about half of memory every time, so give them `--mem`.
 
-A run starts when, after its budget and what the runs already going might still grow into, free memory stays above a floor. The floor keeps T3 Code, hosted Blenders and your desktop responsive. It's 16% of the computer's memory, and at least 8 GB. A run also starts when nothing else is running, even if it's larger than the free memory.
+A run starts when, after its budget and what the runs already going might still grow into, free memory stays above a floor. The floor keeps T3 Code, hosted Blenders and your desktop responsive. It's about a sixth of the computer's memory (around 20 GB on a 128 GB computer), and at least 8 GB. A run also starts when nothing else is running, even if it's larger than the free memory.
 
-A run that has waited more than 20 minutes goes first: newer runs wait behind it even if they would fit, so a large run isn't held up by a stream of small ones.
+A run that has waited more than about 20 minutes goes first: newer runs wait behind it even if they would fit, so a large run isn't held up by a stream of small ones.
 
 A run keeps its place until all of its processes have ended, including ones its command left running in the background.
 
