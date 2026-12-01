@@ -40,7 +40,13 @@ const cli = Effect.fn("heavyRun.test.cli")(function* (
   ];
   const child = yield* spawner.spawn(
     ChildProcess.make(command!, [...wrapperArgs, "heavy-run", ...args], {
-      env: { T3CODE_HEAVY_RUN_DIR: stateDir, T3CODE_THREAD_ID: "", ...env },
+      env: {
+        T3CODE_HEAVY_RUN_DIR: stateDir,
+        // Under the live heavy-run slice, whose own settings tests never change.
+        T3CODE_HEAVY_RUN_SLICE: "app-t3code-heavy-test.slice",
+        T3CODE_THREAD_ID: "",
+        ...env,
+      },
       extendEnv: true,
     }),
   );

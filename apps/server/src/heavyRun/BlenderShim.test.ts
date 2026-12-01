@@ -171,7 +171,12 @@ describe("blender shim", () => {
           NodePath.join(bin, "blender"),
           renderBlenderShim({ blender: REAL_BLENDER, t3 }),
         );
-        const env = { T3CODE_HEAVY_RUN_DIR: queueDir, T3CODE_THREAD_ID: "thread-blender-shim" };
+        const env = {
+          T3CODE_HEAVY_RUN_DIR: queueDir,
+          T3CODE_THREAD_ID: "thread-blender-shim",
+          // Under the live heavy-run slice, whose own settings tests never change.
+          T3CODE_HEAVY_RUN_SLICE: "app-t3code-heavy-test.slice",
+        };
         const records = () =>
           NodeFS.readFileSync(NodePath.join(queueDir, "runs.jsonl"), "utf8")
             .trim()

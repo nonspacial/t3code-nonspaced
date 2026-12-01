@@ -41,7 +41,7 @@ const GiB = 1024 ** 3;
  * least half and three quarters of RAM go to agents) so the server and sshd keep
  * working. Without swap, MemoryHigh stalls every agent and never reaches the kill.
  */
-function agentSliceMemoryLimits(totalBytes: number, hasSwap: boolean) {
+export function agentSliceMemoryLimits(totalBytes: number, hasSwap: boolean) {
   return {
     high: hasSwap ? Math.max(totalBytes - 6 * GiB, Math.floor(totalBytes / 2)) : "infinity",
     max: Math.max(totalBytes - 4 * GiB, Math.floor(totalBytes * 0.75)),

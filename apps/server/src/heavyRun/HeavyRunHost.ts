@@ -17,6 +17,8 @@ import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { agentSliceMemoryLimits } from "../process/agentScope.ts";
+
 /** A process, told apart from a later one that reuses its pid. */
 export interface ProcessRef {
   readonly pid: number;
@@ -108,6 +110,8 @@ export class HeavyRunHost extends Context.Service<
 // Under app-t3code.slice beside the agents, outside any server's own slice, so a server
 // restart leaves runs alone.
 export const HEAVY_RUN_SLICE = "app-t3code-heavy.slice";
+// Tests name a slice of their own, under this one so the shim still knows a heavy run.
+const SLICE_OVERRIDE = "T3CODE_HEAVY_RUN_SLICE";
 const SCOPE_OPTIONS = ["--collect", "--property=TimeoutStopSec=10s"];
 const OUTPUT_GRACE = "2 seconds";
 
@@ -169,6 +173,7 @@ const make = Effect.gen(function* () {
   const platform = yield* HostProcess.Platform;
   const hostEnvironment = yield* HostProcess.Environment;
   const linux = platform === "linux";
+  const slice = hostEnvironment[SLICE_OVERRIDE]?.trim() || HEAVY_RUN_SLICE;
 
   const readStartTime = (pid: number) =>
     linux
@@ -220,7 +225,7 @@ const make = Effect.gen(function* () {
         "--user",
         "--scope",
         "--quiet",
-        `--slice=${HEAVY_RUN_SLICE}`,
+        `--slice=${slice}`,
         ...options,
         "--",
         "true",
@@ -235,6 +240,27 @@ const make = Effect.gen(function* () {
     return undefined;
   });
   const systemd = yield* findSystemd;
+
+  // Heavy runs sit outside the agents' slice, and so outside its limits: one that runs away
+  // is held to the same limits on its own, before it can push the machine out of memory.
+  if (systemd !== undefined) {
+    const hasSwap = yield* fileSystem.readFileString("/proc/meminfo").pipe(
+      Effect.map((text) => /^SwapTotal:\s*0 kB$/m.exec(text) === null),
+      Effect.orElseSucceed(() => true),
+    );
+    const limits = agentSliceMemoryLimits(NodeOS.totalmem(), hasSwap);
+    const set = yield* exitCodeOf(systemd.systemctl, [
+      "--user",
+      "set-property",
+      "--runtime",
+      slice,
+      `MemoryHigh=${limits.high}`,
+      `MemoryMax=${limits.max}`,
+    ]);
+    if (set !== 0) {
+      yield* Effect.logWarning("Could not set memory limits on the heavy-run slice", { slice });
+    }
+  }
 
   const availableMemory = linux
     ? fileSystem.readFileString("/proc/meminfo").pipe(
@@ -337,7 +363,7 @@ const make = Effect.gen(function* () {
               scope: {
                 systemdRun: systemd.systemdRun,
                 runtimeDir: systemd.runtimeDir,
-                slice: HEAVY_RUN_SLICE,
+                slice,
                 unit: input.unit,
                 options: systemd.options,
               },

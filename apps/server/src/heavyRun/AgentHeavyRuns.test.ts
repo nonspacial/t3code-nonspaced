@@ -22,6 +22,7 @@ import type * as ThreadManagementTypes from "../orchestration-v2/ThreadManagemen
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { agentSliceMemoryLimits } from "../process/agentScope.ts";
 import * as AgentHeavyRuns from "./AgentHeavyRuns.ts";
 import * as HeavyRunHost from "./HeavyRunHost.ts";
 import * as HeavyRunQueue from "./HeavyRunQueue.ts";
@@ -38,6 +39,15 @@ const userScopes =
   ]).status === 0;
 
 const threadId = ThreadId.make("thread-heavy-run-restart");
+
+// Under the live heavy-run slice, whose own settings tests never change.
+const TEST_SLICE = "app-t3code-heavy-test.slice";
+const hostOn = (slice: string) =>
+  HeavyRunHost.layer.pipe(
+    Layer.provide(
+      Layer.succeed(HostProcess.Environment, { ...process.env, T3CODE_HEAVY_RUN_SLICE: slice }),
+    ),
+  );
 
 const folders = Effect.acquireRelease(
   Effect.sync(() =>
@@ -61,7 +71,7 @@ const server = (
         stateDir: NodePath.join(root, "queue"),
         floorBytes: 0,
         unmeasuredBytes: 1024 ** 2,
-      }).pipe(Layer.provide(HeavyRunHost.layer), Layer.provide(SecureRandom.layerWebCrypto)),
+      }).pipe(Layer.provide(hostOn(TEST_SLICE)), Layer.provide(SecureRandom.layerWebCrypto)),
     ),
     Layer.provide(
       Layer.mergeAll(
@@ -175,7 +185,7 @@ it.live.skipIf(!userScopes)(
       const root = yield* folders;
       const context = yield* Layer.build(
         HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
-          Layer.provide(HeavyRunHost.layer),
+          Layer.provide(hostOn(TEST_SLICE)),
           Layer.provide(SecureRandom.layerWebCrypto),
           Layer.provideMerge(NodeServices.layer),
         ),
@@ -203,7 +213,7 @@ it.live.skipIf(!userScopes)(
       const root = yield* folders;
       const context = yield* Layer.build(
         HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
-          Layer.provide(HeavyRunHost.layer),
+          Layer.provide(hostOn(TEST_SLICE)),
           Layer.provide(SecureRandom.layerWebCrypto),
           Layer.provideMerge(NodeServices.layer),
         ),
@@ -319,7 +329,7 @@ it.live.skipIf(!userScopes)(
       // Another home reads the queue: the run is over, so its row goes.
       const other = yield* Layer.build(
         HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
-          Layer.provide(HeavyRunHost.layer),
+          Layer.provide(hostOn(TEST_SLICE)),
           Layer.provide(SecureRandom.layerWebCrypto),
           Layer.provideMerge(NodeServices.layer),
         ),
@@ -365,4 +375,25 @@ it.live.skipIf(!userScopes)("a tool run finds T3's commands first, as the agent'
       expect(ended.output).toBe("T3 blender -b scene.blend");
     }
   }).pipe(Effect.scoped),
+);
+
+it.live.skipIf(!userScopes)(
+  "holds heavy runs to the agents' memory limits, on a slice of their own",
+  () =>
+    Effect.gen(function* () {
+      const slice = "app-t3code-heavy-limits.slice";
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => NodeChildProcess.spawnSync("systemctl", ["--user", "revert", slice])),
+      );
+      yield* Layer.build(hostOn(slice).pipe(Layer.provideMerge(NodeServices.layer)));
+      const shown = NodeChildProcess.spawnSync(
+        "systemctl",
+        ["--user", "show", slice, "--property=MemoryHigh,MemoryMax"],
+        { encoding: "utf8" },
+      ).stdout;
+      const hasSwap = !/^SwapTotal:\s*0 kB$/m.test(NodeFS.readFileSync("/proc/meminfo", "utf8"));
+      const limits = agentSliceMemoryLimits(NodeOS.totalmem(), hasSwap);
+      expect(shown).toContain(`MemoryHigh=${limits.high}`);
+      expect(shown).toContain(`MemoryMax=${limits.max}`);
+    }).pipe(Effect.scoped),
 );
