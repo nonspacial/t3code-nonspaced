@@ -66,6 +66,7 @@ const server = (
   agentBin?: string,
   /** Told of each journal this server removes, once it is gone. */
   forgotten?: Queue.Queue<string>,
+  host: ReturnType<typeof hostOn> = hostOn(TEST_SLICE),
 ) =>
   AgentHeavyRuns.layer.pipe(
     Layer.provideMerge(
@@ -73,7 +74,7 @@ const server = (
         stateDir: NodePath.join(root, "queue"),
         floorBytes: 0,
         unmeasuredBytes: 1024 ** 2,
-      }).pipe(Layer.provide(hostOn(TEST_SLICE)), Layer.provide(SecureRandom.layerWebCrypto)),
+      }).pipe(Layer.provide(host), Layer.provide(SecureRandom.layerWebCrypto)),
     ),
     Layer.provide(
       Layer.mergeAll(
@@ -162,6 +163,59 @@ it.live.skipIf(!userScopes)(
       expect(sends[0]!.text).toContain("survived");
       expect(NodeFS.readdirSync(NodePath.join(root, "queue", "output"))).toEqual([]);
     }),
+);
+
+/** A server of another process on a machine it finds without scopes, such as a sandboxed one. */
+const scopelessHost = Layer.effect(
+  HeavyRunHost.HeavyRunHost,
+  Effect.gen(function* () {
+    const host = yield* HeavyRunHost.HeavyRunHost;
+    return HeavyRunHost.HeavyRunHost.of({
+      ...host,
+      scopes: false,
+      self: { pid: 1, startTime: "scope-less" },
+    });
+  }),
+).pipe(Layer.provide(hostOn(TEST_SLICE)));
+
+it.live.skipIf(!userScopes)(
+  "a server without scopes never takes or removes a run its live server holds",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* folders;
+      const sends: Array<ThreadManagementTypes.ThreadManagementSendInput> = [];
+      const runs = Context.get(
+        yield* Layer.build(server(root, sends)),
+        AgentHeavyRuns.AgentHeavyRuns,
+      );
+      const go = NodePath.join(root, "go");
+      const call = yield* runs
+        .run({
+          threadId,
+          command: `sh -c 'echo started; while [ ! -e ${go} ]; do sleep 0.1; done; echo done'`,
+        })
+        .pipe(Effect.forkChild);
+      const output = NodePath.join(root, "queue", "output");
+      const log = () =>
+        NodeFS.existsSync(output)
+          ? NodeFS.readdirSync(output).find((name) => name.endsWith(".log"))
+          : undefined;
+      yield* eventually(
+        () =>
+          log() !== undefined &&
+          NodeFS.readFileSync(NodePath.join(output, log()!), "utf8").includes("started"),
+        20,
+      );
+      const id = log()!.replace(/\.log$/, "");
+      // Another server of the home starts without scopes while the run goes on.
+      yield* Layer.build(server(root, sends, undefined, undefined, scopelessHost));
+      expect(NodeFS.readdirSync(output).toSorted()).toEqual([`${id}.json`, `${id}.log`]);
+      NodeFS.writeFileSync(go, "");
+      const ended = yield* within(30, Fiber.join(call));
+      expect(ended).toMatchObject({ id, status: "finished", exitCode: 0 });
+      expect(ended.output).toContain("done");
+      expect(sends).toEqual([]);
+    }).pipe(Effect.scoped),
 );
 
 /** The last record in a queue's run log. */

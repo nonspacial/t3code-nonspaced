@@ -471,12 +471,19 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       )
     : undefined;
   const claimsFile = path.join(stateDir, "claims.sqlite");
-  const claims = host.scopes
-    ? yield* Effect.acquireRelease(
-        Effect.try({ try: () => HeavyRunClaims.open(claimsFile), catch: stateError }),
-        (opened) => Effect.sync(() => opened.close()),
-      )
-    : undefined;
+  const openClaims = Effect.try({ try: () => HeavyRunClaims.open(claimsFile), catch: stateError });
+  // Journals are every server's of the home, scopes or not, so who reports a run is decided
+  // here for all of them. Without scopes, a claims file that can't be opened claims nothing.
+  const claims: HeavyRunClaims | undefined = yield* Effect.acquireRelease(
+    host.scopes
+      ? openClaims
+      : fileSystem.makeDirectory(stateDir, { recursive: true, mode: OWNER_ONLY_FOLDER }).pipe(
+          Effect.ignore,
+          Effect.andThen(openClaims),
+          Effect.orElseSucceed(() => undefined),
+        ),
+    (opened) => Effect.sync(() => opened?.close()),
+  );
   // A folder an older T3 made is tightened where it can be, with or without scopes: one this
   // user doesn't own, or a sandbox can't reach, is left be.
   yield* Effect.forEach(
@@ -1400,8 +1407,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         );
 
   const claim: HeavyRunQueue["Service"]["claim"] = Effect.fn("HeavyRunQueue.claim")(function* (id) {
-    // Without scopes no run outlives its server, so there is nothing to share.
-    if (state === undefined || claims === undefined) return true;
+    if (claims === undefined) return false;
     // The claims file decides, row or not, so a claim taken before a run's row exists, or kept
     // after it is gone, still holds. A row's owner is moved too, for whoever stops the run.
     const owner = yield* Effect.try({
@@ -1411,7 +1417,11 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     if (Option.isNone(owner)) return false;
     if (owner.value !== undefined && isSelf(owner.value)) return true;
     if (yield* heldByOther(owner.value)) return false;
-    const row = yield* use((opened) => opened.run(id)).pipe(Effect.option);
+    // Without scopes this process has no queue rows to read: the claim alone decides.
+    const row =
+      state === undefined
+        ? Option.some(undefined)
+        : yield* use((opened) => opened.run(id)).pipe(Effect.option);
     if (Option.isNone(row)) return false;
     const rowOwner =
       row.value === undefined
