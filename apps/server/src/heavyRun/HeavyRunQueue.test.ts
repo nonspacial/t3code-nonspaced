@@ -1701,8 +1701,9 @@ describe("scriptOf", () => {
     expect(HeavyRunQueue.scriptOf("blender", ["-b", "--python", "rig.py", "--", "x"])).toBe(
       "rig.py",
     );
+    // A `--python` after `--` is the script's own argument: this is a render of x.blend.
     expect(HeavyRunQueue.scriptOf("blender", ["-b", "x.blend", "--", "--python", "x.py"])).toBe(
-      undefined,
+      "x.blend",
     );
   });
 });
