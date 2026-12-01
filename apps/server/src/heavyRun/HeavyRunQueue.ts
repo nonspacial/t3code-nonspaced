@@ -790,6 +790,10 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
   ) {
     const { id, jobKey, startedAt, localCancel, launched } = run;
+    // What the run itself held: memory.peak also counts file cache the kernel reclaims, so a
+    // job that writes 1 GB of files would otherwise learn a 1 GB budget.
+    let unreclaimablePeak = 0;
+    // Only for a run no sample caught holding anything, such as one that ended within a second.
     let peak = 0;
     let populated = false;
     let controlGroup: string | undefined;
@@ -803,6 +807,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       }
       if (controlGroup === undefined) return;
       const memory = yield* host.readMemory(controlGroup);
+      unreclaimablePeak = Math.max(unreclaimablePeak, memory.unreclaimable ?? 0);
       peak = Math.max(peak, memory.peak ?? 0, memory.current ?? 0);
       populated = memory.populated === true;
     }).pipe(Effect.ignore);
@@ -839,7 +844,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
 
     const endedAt = run.endedAt?.() ?? (yield* Clock.currentTimeMillis);
     const ranMs = Math.max(0, endedAt - startedAt);
-    const peakBytes = peak > 0 ? peak : undefined;
+    const measured = unreclaimablePeak > 0 ? unreclaimablePeak : peak;
+    const peakBytes = measured > 0 ? measured : undefined;
     run.onDone();
     yield* use((state) =>
       state.transaction(() => {

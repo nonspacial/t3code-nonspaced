@@ -512,6 +512,27 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect("learns the most a run held that the kernel can't reclaim, not its file cache", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const write = { holder: "T", command: "python3", args: ["/work/write.py"] };
+        const first = yield* start(queue, write);
+        yield* first.next;
+        // It wrote 10 GB of files while holding at most 1 GB itself.
+        machine.run("python3").memory = { current: 10 * GiB, peak: 10 * GiB, unreclaimable: GiB };
+        yield* TestClock.adjust("1 second");
+        machine.run("python3").memory = { current: 9 * GiB, peak: 10 * GiB, unreclaimable: 0 };
+        yield* machine.exit("python3", 0);
+        expect(yield* first.next).toMatchObject({ type: "finished", peakBytes: GiB });
+
+        const second = yield* start(queue, write);
+        expect(yield* second.next).toMatchObject({ budgetBytes: Math.round(1.1 * GiB) });
+      }),
+    ),
+  );
+
   it.effect("admits a waiting run on the budget its job learned while it waited", () =>
     withState((stateDir) =>
       Effect.gen(function* () {

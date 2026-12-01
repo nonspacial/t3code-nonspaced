@@ -183,3 +183,34 @@ it.live.skipIf(!userScopes)(
       expect(lastRecord(root)).toMatchObject({ outcome: "cancelled", exitCode: 143 });
     }).pipe(Effect.scoped),
 );
+
+it.live.skipIf(!userScopes)(
+  "a run that writes files measures what it held, not the file cache it left",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* folders;
+      const context = yield* Layer.build(
+        HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
+          Layer.provide(HeavyRunHost.layer),
+          Layer.provide(SecureRandom.layerWebCrypto),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      );
+      const queue = Context.get(context, HeavyRunQueue.HeavyRunQueue);
+      const written = NodePath.join(root, "written");
+      // It stays a moment after writing, so the queue samples it while it runs.
+      const ended = yield* queue
+        .request({
+          holder: "cache test",
+          command: "sh",
+          args: ["-c", `dd if=/dev/zero of='${written}' bs=1M count=256 status=none; sleep 2`],
+          onOutput: () => Effect.void,
+        })
+        .pipe(Stream.runLast);
+      const finished = ended._tag === "Some" ? ended.value : undefined;
+      expect(finished).toMatchObject({ type: "finished", exitCode: 0 });
+      const peak = finished?.type === "finished" ? finished.peakBytes : undefined;
+      expect(peak).toBeGreaterThan(0);
+      expect(peak).toBeLessThan(64 * 1024 ** 2);
+    }).pipe(Effect.scoped),
+);
