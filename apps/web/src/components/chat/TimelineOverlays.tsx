@@ -1,5 +1,6 @@
 import { T } from "gt-react";
 import { ChevronDownIcon, PaperclipIcon } from "lucide-react";
+import type { ReactNode } from "react";
 
 import { Button } from "../ui/button";
 
@@ -21,36 +22,56 @@ export function WorkspaceFileDropOverlay() {
 }
 
 /**
- * Sits `bottom` pixels up, clear of the composer and its attached banners. The summary names
- * what waits at the end of the timeline, which is out of view while it shows.
+ * The controls over the end of the timeline, `bottom` pixels up, clear of the composer and its
+ * attached banners.
  */
-export function ScrollToEndButton(props: {
+export function TimelineEndControls(props: {
   readonly bottom: number;
-  readonly summary: string | null;
-  readonly onScrollToEnd: () => void;
+  readonly children: ReactNode;
 }) {
   return (
     <div
       className="chat-scroll-to-bottom pointer-events-none absolute z-30 flex justify-center py-1.5"
       style={{ bottom: props.bottom }}
     >
-      <Button
-        data-scroll-to-end="true"
-        onPointerDown={(event) => event.preventDefault()}
-        onClick={props.onScrollToEnd}
-        className="pointer-events-auto"
-        size="xs"
-        variant="glass"
+      <div
+        data-timeline-end-controls="true"
+        className="pointer-events-auto flex min-w-0 max-w-full items-center gap-2"
       >
-        <ChevronDownIcon className="size-3.5" />
+        {props.children}
+      </div>
+    </div>
+  );
+}
+
+/** The summary names what waits at the end of the timeline, which is out of view while it shows. */
+export function ScrollToEndControl(props: {
+  readonly summary: string | null;
+  readonly onScrollToEnd: () => void;
+}) {
+  return (
+    // Gives way before the controls beside it, down to its label: the summary truncates first.
+    <Button
+      onPointerDown={(event) => event.preventDefault()}
+      onClick={props.onScrollToEnd}
+      className="shrink-[1000]"
+      size="xs"
+      variant="glass"
+    >
+      <ChevronDownIcon className="size-3.5" />
+      {props.summary === null ? (
         <T>Scroll to end</T>
-        {props.summary === null ? null : (
-          <span className="text-muted-foreground">
+      ) : (
+        <span className="grid grid-cols-[auto_minmax(0,max-content)] gap-1.5">
+          <span>
+            <T>Scroll to end</T>
+          </span>
+          <span className="truncate text-muted-foreground">
             <span aria-hidden>· </span>
             {props.summary}
           </span>
-        )}
-      </Button>
-    </div>
+        </span>
+      )}
+    </Button>
   );
 }

@@ -150,9 +150,11 @@ import {
 import { editPendingThreadMessage } from "../../state/edit-pending-thread-message";
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
-import { chatHostedBlenderThread } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  chatHostedBlenderThread,
+  watchableHostedBlender,
+} from "@t3tools/client-runtime/state/hosted-blender";
 import { useHostedBlenderState } from "../../state/hostedBlender";
-import { watchableHostedBlender } from "../blender/watchableHostedBlender";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
 import { useThreadServerBrowserTabCount } from "../../state/preview";
 import type { QueuedThreadMessage } from "../../state/thread-outbox-model";

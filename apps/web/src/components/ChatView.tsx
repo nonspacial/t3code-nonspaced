@@ -10,7 +10,11 @@ import { workspaceAreaProps } from "../lib/workspaceFocus";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import { queuedRunEditBlockedReason } from "@t3tools/client-runtime/queued-run-edit";
-import { ScrollToEndButton, WorkspaceFileDropOverlay } from "./chat/TimelineOverlays";
+import {
+  ScrollToEndControl,
+  TimelineEndControls,
+  WorkspaceFileDropOverlay,
+} from "./chat/TimelineOverlays";
 import { usePasteToFocusComposer } from "./chat/usePasteToFocusComposer";
 import { useFocusComposerOnThreadOpen } from "./chat/useFocusComposerOnThreadOpen";
 import { configuredHostedAppUrl } from "../hostedPairing";
@@ -216,7 +220,11 @@ import {
 } from "../previewMiniPlayerStore";
 import { decideFloatingBlender } from "./blender/floatingBlender";
 import { agentWorkingInBlender, workingInBlenderBannerItem } from "./blender/workingInBlender";
-import { chatHostedBlenderThread } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  chatHostedBlenderThread,
+  watchableHostedBlender,
+} from "@t3tools/client-runtime/state/hosted-blender";
+import { HostedBlenderPill } from "./blender/HostedBlenderPill";
 import { useHostedBlenderState } from "../state/hostedBlender";
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
@@ -452,6 +460,7 @@ const EMPTY_TURN_ITEMS: ThreadStructure["turnItems"] = [];
 const EMPTY_RUNS: ThreadStructure["runs"] = [];
 const EMPTY_AUTO_UPDATE_ENVIRONMENTS: ReadonlyArray<EnvironmentPresentation> = [];
 const EMPTY_COMPOSER_BANNER_ITEMS: ReadonlyArray<ComposerBannerStackItem> = [];
+const TIMELINE_END_CONTROLS_OFFSET = 4;
 
 const EMPTY_PENDING_FILE_SURFACE_IDS: ReadonlySet<string> = new Set();
 
@@ -804,6 +813,8 @@ export default function ChatView(props: ChatViewProps) {
   const [composerOverlayElement, setComposerOverlayElement] = useState<HTMLDivElement | null>(null);
   const [composerTimelineInset, setComposerTimelineInset] = useState(0);
   const composerTimelineInsetRef = useRef(0);
+  const [endControlsInset, setEndControlsInset] = useState(0);
+  const endControlsInsetRef = useRef(0);
   const [composerReservedHeight, setComposerReservedHeight] = useState(0);
   const composerReservedHeightRef = useRef(0);
   const composerExpandedHeightRef = useRef(0);
@@ -2191,24 +2202,40 @@ export default function ChatView(props: ChatViewProps) {
       )
     : linkedThreadPullRequestKey;
   const activeRunningTurnId = activeRuntime?.activeRunId ?? null;
-  // The thread's hosted Blender is only watched while a turn runs or its pane floats.
-  const floatingBlenderThreadRef = chatHostedBlenderThread(
+  // The thread's hosted Blender: for the add menu wherever Hosted Blender is on, for the pill
+  // outside an embedded chat, and to float over chat only where the right panel isn't a sheet.
+  const hostedBlenderThreadRef = chatHostedBlenderThread(
     serverConfig,
-    isServerThread && !embedded && !shouldUsePlanSidebarSheet ? activeThreadRef : null,
+    isServerThread ? activeThreadRef : null,
   );
+  const chatBlenderThreadRef = embedded ? null : hostedBlenderThreadRef;
+  const floatingBlenderThreadRef = shouldUsePlanSidebarSheet ? null : chatBlenderThreadRef;
   const floatingSource = activePreviewMiniPlayer?.source ?? null;
-  const floatingBlenderState = useHostedBlenderState(
-    floatingBlenderThreadRef && (activeRunningTurnId !== null || floatingSource?.kind === "blender")
-      ? floatingBlenderThreadRef
+  // The thread's hosted Blender is only watched while a turn runs or its pane floats.
+  const watchedBlenderState = useHostedBlenderState(
+    chatBlenderThreadRef && (activeRunningTurnId !== null || floatingSource?.kind === "blender")
+      ? chatBlenderThreadRef
       : null,
   );
   const blenderPanelShown = renderedRightPanelSurface?.kind === "blender";
+  // As on mobile, only while a turn runs; hidden once the pane shows, docked or floating.
+  const watchableBlender =
+    chatBlenderThreadRef &&
+    activeRunningTurnId !== null &&
+    !blenderPanelShown &&
+    shownPreviewMiniPlayer?.source.kind !== "blender"
+      ? watchableHostedBlender(watchedBlenderState)
+      : null;
+  const blenderPill =
+    chatBlenderThreadRef && watchableBlender
+      ? { threadRef: chatBlenderThreadRef, fileName: watchableBlender.fileName }
+      : null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Floats the Blender pane over chat while the shown thread's agent works, and closes it when its Blender stops.
   useEffect(() => {
     if (!floatingBlenderThreadRef) return;
     const action = decideFloatingBlender(scopedThreadKey(floatingBlenderThreadRef), {
       runningTurnId: activeRunningTurnId,
-      state: floatingBlenderState,
+      state: watchedBlenderState,
       autoShowFloatingPreview: clientSettingsHydrated
         ? getClientSettings().browserAutoShowFloatingPreview
         : null,
@@ -2221,7 +2248,7 @@ export default function ChatView(props: ChatViewProps) {
   }, [
     floatingBlenderThreadRef,
     activeRunningTurnId,
-    floatingBlenderState,
+    watchedBlenderState,
     floatingSource,
     blenderPanelShown,
     clientSettingsHydrated,
@@ -2491,10 +2518,6 @@ export default function ChatView(props: ChatViewProps) {
   const publishComposerOverlayHeight = (height: number) => {
     const nextHeight = Math.ceil(height);
     if (nextHeight <= 0) return;
-    if (composerTimelineInsetRef.current !== nextHeight) {
-      composerTimelineInsetRef.current = nextHeight;
-      setComposerTimelineInset(nextHeight);
-    }
     // Reserve the expanded composer height for the terminal drawer and empty placeholder.
     // Keep it while the mobile strip collapses, but allow growth from approvals or tasks.
     // A hero overlay fills the pane, so reserve only its stack.
@@ -2515,14 +2538,15 @@ export default function ChatView(props: ChatViewProps) {
     const mainSurface = composerOverlayElement?.querySelector<HTMLElement>(
       '[data-chat-composer-main-surface="true"]',
     );
-    const button =
-      composerOverlayElement?.parentElement?.querySelector<HTMLElement>("[data-scroll-to-end]");
+    const controls = composerOverlayElement?.parentElement?.querySelector<HTMLElement>(
+      "[data-timeline-end-controls]",
+    );
     const clearance =
-      composerOverlayElement && mainSurface && button
+      composerOverlayElement && mainSurface && controls
         ? resolveScrollToEndClearance({
             overlayHeight: nextHeight,
             mainSurfaceTop: mainSurface.getBoundingClientRect().top,
-            button: button.getBoundingClientRect(),
+            button: controls.getBoundingClientRect(),
             attachments: Array.from(
               composerOverlayElement.querySelectorAll<HTMLElement>(
                 '[data-composer-banner-surface="attached"]',
@@ -2532,6 +2556,23 @@ export default function ChatView(props: ChatViewProps) {
           })
         : nextHeight;
     setScrollToEndClearance(clearance);
+    // The Blender pill shows at the timeline's end, so the timeline ends above its row. Scroll
+    // to end shows only away from the end, so it covers nothing that needs room.
+    const controlsRow = blenderPill ? controls?.parentElement : null;
+    const nextEndControlsInset = controlsRow
+      ? clearance +
+        TIMELINE_END_CONTROLS_OFFSET +
+        Math.ceil(controlsRow.getBoundingClientRect().height)
+      : 0;
+    if (endControlsInsetRef.current !== nextEndControlsInset) {
+      endControlsInsetRef.current = nextEndControlsInset;
+      setEndControlsInset(nextEndControlsInset);
+    }
+    const timelineInset = Math.max(nextHeight, nextEndControlsInset);
+    if (composerTimelineInsetRef.current !== timelineInset) {
+      composerTimelineInsetRef.current = timelineInset;
+      setComposerTimelineInset(timelineInset);
+    }
   };
   const publishComposerOverlayHeightStable = useStableCallback(publishComposerOverlayHeight);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- measures the composer overlay element before paint for a new thread or composer mount
@@ -2562,8 +2603,12 @@ export default function ChatView(props: ChatViewProps) {
     const stack = isDraftHeroState
       ? composerOverlayElement.querySelector<HTMLElement>('[data-chat-composer-stack="true"]')
       : null;
+    // The clearance and the pill's inset are measured against the controls row while it shows.
+    const controls = composerOverlayElement.parentElement?.querySelector<HTMLElement>(
+      "[data-timeline-end-controls]",
+    );
     return observeResize(
-      stack ? [composerOverlayElement, stack] : composerOverlayElement,
+      [composerOverlayElement, ...(stack ? [stack] : []), ...(controls ? [controls] : [])],
       updateHeight,
     );
   }, [
@@ -2572,6 +2617,8 @@ export default function ChatView(props: ChatViewProps) {
     publishComposerOverlayHeightStable,
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- The scroll-to-bottom button changes the overlay's height without resizing the observed node first.
     showScrollToBottom,
+    // The controls row mounts and unmounts with the Blender pill, as with the scroll button.
+    blenderPill !== null,
   ]);
   const openPanelPullRequestUrl = useOpenPanelPullRequestUrl(activeThreadRef);
   const activeThreadReferenceCopyTarget =
@@ -3007,6 +3054,7 @@ export default function ChatView(props: ChatViewProps) {
     : EMPTY_PROVIDER_SKILLS;
   const threadFindEnabled = isServerThread && serverConfig?.threadFind === true;
   const isThreadFindActive = useThreadFindOpen(activeThreadRef, threadFindEnabled);
+  const scrollToEndShown = showScrollToBottom && !isThreadFindActive;
   const openThreadFindStable = useStableCallback((threadRef: ScopedThreadRef) => {
     if (threadFindEnabled && scopedThreadKey(threadRef) === activeThreadKey) {
       openThreadFind(activeThreadKey);
@@ -3716,6 +3764,7 @@ export default function ChatView(props: ChatViewProps) {
             preview={canvasPreview}
             detailsCardTopInset={isThreadFindActive ? THREAD_FIND_BAR_RESERVED_HEIGHT : 0}
             composerOverlayElement={isDraftHeroState ? null : composerOverlayElement}
+            endControlsInset={isDraftHeroState ? 0 : endControlsInset}
             data-chat-workspace-drop-target="true"
             onDragEnter={workspaceFileDropHandlers.onDragEnter}
             onDragOver={workspaceFileDropHandlers.onDragOver}
@@ -3856,13 +3905,17 @@ export default function ChatView(props: ChatViewProps) {
                 />
               </WorkspaceMutationIdContext>
 
-              {showScrollToBottom && !isThreadFindActive && (
-                <ScrollToEndButton
-                  bottom={scrollToEndClearance + 4}
-                  summary={scrollToEndSummary}
-                  onScrollToEnd={() => scrollToEnd(true)}
-                />
-              )}
+              {scrollToEndShown || blenderPill ? (
+                <TimelineEndControls bottom={scrollToEndClearance + TIMELINE_END_CONTROLS_OFFSET}>
+                  {blenderPill ? <HostedBlenderPill {...blenderPill} /> : null}
+                  {scrollToEndShown ? (
+                    <ScrollToEndControl
+                      summary={scrollToEndSummary}
+                      onScrollToEnd={() => scrollToEnd(true)}
+                    />
+                  ) : null}
+                </TimelineEndControls>
+              ) : null}
             </div>
 
             <div
@@ -4385,10 +4438,7 @@ export default function ChatView(props: ChatViewProps) {
           onAddPullRequests={addPullRequestsSurfaceStable}
           onAddDevice={addDeviceSurfaceStable}
           onAddSideChat={sideChatsOffered ? openSideChatStable : undefined}
-          blenderThreadRef={chatHostedBlenderThread(
-            serverConfig,
-            isServerThread ? activeThreadRef : null,
-          )}
+          blenderThreadRef={hostedBlenderThreadRef}
           browserAvailable={canOperatePreview && browserAvailable}
           terminalAvailable={activeProject !== null && canOperateTerminal}
           diffAvailable={diffAvailable}
