@@ -76,6 +76,11 @@ export interface HeavyRunRequest {
    * where scopes are on; without them the run is this process's child.
    */
   readonly detached?: HeavyRunHost.RunFiles | undefined;
+  /**
+   * Told each time the most the run has held rises by a step worth keeping, so whoever adopts
+   * it after a restart resumes from that, not from what it holds by then.
+   */
+  readonly onPeak?: ((bytes: number) => Effect.Effect<void>) | undefined;
 }
 
 export type HeavyRunProgress =
@@ -181,6 +186,12 @@ export class HeavyRunQueue extends Context.Service<
        * a run no longer queued is left unrecorded.
        */
       readonly facts?: AdoptedRunFacts | undefined;
+      /**
+       * The most its earlier owner saw it hold, as `onPeak` gave it. Without it the run's peak
+       * is not learned: what is left to see may be far below what it held.
+       */
+      readonly peakBytes?: number | undefined;
+      readonly onPeak?: ((bytes: number) => Effect.Effect<void>) | undefined;
     }) => Stream.Stream<HeavyRunProgress, HeavyRunStateError | HeavyRunHost.HeavyRunLaunchError>;
     /** The machine's queue folder, shared by every home. */
     readonly stateDir: string;
@@ -194,6 +205,9 @@ const POLL_INTERVAL = "2 seconds";
 // A scope's counters vanish when its last process exits, so the peak is read while it runs.
 const SAMPLE_INTERVAL = "1 second";
 const LEARNED_MARGIN = 1.1;
+// A rise in a run's peak worth passing on: a twentieth of it, or 256 MB, whichever is less.
+const PEAK_STEP = 0.05;
+const PEAK_STEP_BYTES = 256 * 1024 ** 2;
 // A start recheck that hangs would hold the run's reservation, so it fails closed.
 const MAY_START_LIMIT = "30 seconds";
 const MAY_START_TIMEOUT = "T3 could not recheck whether this run may start.";
@@ -828,6 +842,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         onDone: () => {
           phase = "done";
         },
+        learns: true,
+        onPeak: input.onPeak,
       },
       emit,
     );
@@ -848,13 +864,19 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       readonly onDone: () => void;
       /** When it ended, if not now: a run that ended before it was adopted. */
       readonly endedAt?: () => number | undefined;
+      /** The most an earlier owner saw it hold. */
+      readonly peakSoFar?: number | undefined;
+      /** False for a run adopted without its earlier peak: it is recorded, not learned from. */
+      readonly learns: boolean;
+      readonly onPeak?: ((bytes: number) => Effect.Effect<void>) | undefined;
     },
     emit: (event: HeavyRunProgress) => Effect.Effect<unknown>,
   ) {
     const { id, jobKey, startedAt, localCancel, launched } = run;
     // What the run itself held: memory.peak also counts file cache the kernel reclaims, so a
     // job that writes 1 GB of files would otherwise learn a 1 GB budget.
-    let unreclaimablePeak = 0;
+    let unreclaimablePeak = run.peakSoFar ?? 0;
+    let passedOn = unreclaimablePeak;
     // Only for a run no sample caught holding anything, such as one that ended within a second.
     let peak = 0;
     let populated = false;
@@ -872,6 +894,15 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       unreclaimablePeak = Math.max(unreclaimablePeak, memory.unreclaimable ?? 0);
       peak = Math.max(peak, memory.peak ?? 0, memory.current ?? 0);
       populated = memory.populated === true;
+      const rise = unreclaimablePeak - passedOn;
+      if (
+        run.onPeak !== undefined &&
+        rise > 0 &&
+        rise >= Math.min(passedOn * PEAK_STEP, PEAK_STEP_BYTES)
+      ) {
+        passedOn = unreclaimablePeak;
+        yield* run.onPeak(passedOn);
+      }
     }).pipe(Effect.ignore);
 
     let cancelled = false;
@@ -913,7 +944,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       state.transaction(() => {
         state.delete(id);
         // Failed and out-of-memory runs count: their peak is the one that matters.
-        if (jobKey !== null && !cancelled && peakBytes !== undefined) {
+        if (jobKey !== null && !cancelled && peakBytes !== undefined && run.learns) {
           state.learn(jobKey, { peak: peakBytes, durationMs: ranMs });
         }
       }),
@@ -1075,6 +1106,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         },
         onDone: () => {},
         endedAt: () => endedAt,
+        peakSoFar: input.peakBytes,
+        learns: input.peakBytes !== undefined,
+        onPeak: input.onPeak,
       },
       emit,
     );

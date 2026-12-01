@@ -906,6 +906,67 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect.each([
+    { name: "resumes from the peak its first owner kept", kept: true },
+    { name: "learns nothing without the peak its first owner saw", kept: false },
+  ])("adopting a run across a restart $name", ({ kept }) =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const rig = {
+          holder: "T",
+          command: "blender",
+          args: ["-b", "--python", "/work/rig.py"],
+          detached: { output: `${stateDir}/p.log`, exit: `${stateDir}/p.exit` },
+        };
+        const passedOn: Array<number> = [];
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const first = yield* makeQueue(machine, stateDir, 1001);
+            const run = yield* start(first, {
+              ...rig,
+              id: "peak1",
+              onPeak: (bytes) => Effect.sync(() => passedOn.push(bytes)),
+            });
+            yield* run.next;
+            machine.run("blender").memory = { populated: true, unreclaimable: 12 * GiB };
+            yield* TestClock.adjust("1 second");
+          }),
+        );
+        expect(passedOn).toEqual([12 * GiB]);
+        machine.dead.add(1001);
+        // By the time it is adopted, the run holds far less.
+        machine.run("blender").memory = { populated: true, unreclaimable: 1 * GiB };
+
+        const second = yield* makeQueue(machine, stateDir, 1002);
+        const events = yield* Queue.unbounded<HeavyRunQueue.HeavyRunProgress>();
+        yield* second
+          .adopt({
+            id: "peak1",
+            exit: Effect.succeed({ code: 0 }),
+            ...(kept ? { peakBytes: passedOn.at(-1) } : {}),
+          })
+          .pipe(
+            Stream.runForEach((event) => Queue.offer(events, event)),
+            Effect.forkScoped,
+          );
+        yield* TestClock.adjust("1 second");
+        machine.run("blender").memory = { populated: false };
+        machine.dead.add(machine.run("blender").pid);
+        yield* TestClock.adjust("2 seconds");
+        expect(yield* Queue.take(events)).toMatchObject({
+          type: "finished",
+          peakBytes: kept ? 12 * GiB : 1 * GiB,
+        });
+
+        const next = yield* start(second, { ...rig, detached: undefined });
+        expect(yield* next.next).toMatchObject({
+          budgetBytes: kept ? Math.round(12 * GiB * 1.1) : 64 * GiB,
+        });
+      }),
+    ),
+  );
+
   it.effect("records once a detached run another home swept before it was adopted", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
