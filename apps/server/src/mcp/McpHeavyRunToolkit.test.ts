@@ -114,7 +114,9 @@ type Seen =
   | { readonly kind: "requested"; readonly request: HeavyRunQueue.HeavyRunRequest }
   | { readonly kind: "sent"; readonly send: Sent }
   /** A file write, rename (to `path`) or removal, once it has succeeded or failed. */
-  | { readonly kind: "file"; readonly op: FileOp; readonly path: string };
+  | { readonly kind: "file"; readonly op: FileOp; readonly path: string }
+  /** A read of the turn's stop record failed. */
+  | { readonly kind: "unreadable" };
 type Watch = Queue.Queue<Seen>;
 type SendFailure = Effect.Error<
   ReturnType<ThreadManagement.ThreadManagementService["Service"]["sendToThread"]>
@@ -305,7 +307,15 @@ const layerFor = (input: {
               const thread = input.thread;
               if (thread !== undefined && (thread.unreadableRecords ?? 0) > 0) {
                 thread.unreadableRecords! -= 1;
-                return Effect.fail(new Orchestrator.OrchestratorProjectionError({ threadId }));
+                return (
+                  input.watch === undefined
+                    ? Effect.void
+                    : Queue.offer(input.watch, { kind: "unreadable" })
+                ).pipe(
+                  Effect.andThen(
+                    Effect.fail(new Orchestrator.OrchestratorProjectionError({ threadId })),
+                  ),
+                );
               }
               return Effect.succeed({
                 turnItems: thread?.stopped === true ? [{ type: "run_interrupt_request" }] : [],
@@ -873,15 +883,33 @@ describe("heavy_run", () => {
   );
 
   it.effect.each([
-    { name: "stopped, so it never starts", stopped: true },
-    { name: "ended normally, so it starts and reports", stopped: false },
-  ])("asks at admission whether the run's turn was $name", ({ stopped }) =>
+    { name: "stopped, so it never starts", stopped: true, unreadable: 0, told: [] },
+    {
+      name: "ended normally, so it starts and reports",
+      stopped: false,
+      unreadable: 0,
+      told: ["finished with exit code 0"],
+    },
+    {
+      name: "stopped, read only once a failed read is tried again",
+      stopped: true,
+      unreadable: 1,
+      told: [],
+    },
+    {
+      name: "never readable, so it never starts",
+      stopped: false,
+      unreadable: 5,
+      told: ["was cancelled before it started, after waiting 20.0 s"],
+    },
+  ])("asks at admission whether the run's turn was $name", ({ stopped, unreadable, told }) =>
     Effect.gen(function* () {
       const root = yield* workspace;
       const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
       const sends: Array<Sent> = [];
       const freed = yield* Deferred.make<void>();
       const thread: ThreadNow = {};
+      const launches: Array<string> = [];
       const watch = yield* watching;
       const script: Script = (request, emit) =>
         Effect.gen(function* () {
@@ -895,6 +923,7 @@ describe("heavy_run", () => {
           if (refused !== undefined) {
             return yield* emit({ type: "cancelled", id: request.id!, waitedMs: 20_000, refused });
           }
+          launches.push(request.id!);
           yield* emit(started(request.id!), finished(request.id!));
         });
       yield* Effect.gen(function* () {
@@ -904,11 +933,18 @@ describe("heavy_run", () => {
         yield* Fiber.join(pending);
         // Stopped, or over, before the watcher's next look: admission still sees it.
         thread.stopped = stopped;
+        thread.unreadableRecords = unreadable;
         yield* Deferred.succeed(freed, undefined);
+        // Each failed read is tried again a moment later, within the admission deadline.
+        for (let read = 0; read < unreadable; read++) {
+          yield* until(watch, (seen) => (seen.kind === "unreadable" ? true : undefined));
+          yield* TestClock.adjust("4 seconds");
+        }
         yield* untilForgotten(watch, requests[0]!.id!);
         expect(sends.map((send) => send.text.split(":")[0])).toEqual(
-          stopped ? [] : [`heavy_run ${requests[0]!.id} (make check) finished with exit code 0`],
+          told.map((ending) => `heavy_run ${requests[0]!.id} (make check) ${ending}`),
         );
+        expect(launches).toHaveLength(stopped || unreadable > 4 ? 0 : 1);
       }).pipe(Effect.provide(layerFor({ root, script, requests, sends, thread, watch })));
     }),
   );
