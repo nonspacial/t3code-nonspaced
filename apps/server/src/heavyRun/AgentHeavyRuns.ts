@@ -808,7 +808,13 @@ const make = Effect.gen(function* () {
   const cancel: AgentHeavyRuns["Service"]["cancel"] = Effect.fn("AgentHeavyRuns.cancel")(
     function* ({ threadId, id }) {
       if (Option.isNone(queue)) return yield* new AgentHeavyRunError({ reason: "noQueue" });
-      yield* access(threadId);
+      // Stopping takes less than starting: any mode may stop its own thread's run.
+      const shell = yield* threads
+        .getThreadShell(threadId)
+        .pipe(Effect.mapError(() => new AgentHeavyRunError({ reason: "modeUnread" })));
+      if (shell === null || shell.deletedAt !== null) {
+        return yield* new AgentHeavyRunError({ reason: "threadGone" });
+      }
       const failed = (cause: unknown) => new AgentHeavyRunFailedError({ cause });
       // Runs without scopes are known only here; the thread's shell runs, only to the queue.
       const local = followed.get(id);

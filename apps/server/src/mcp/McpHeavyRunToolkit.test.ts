@@ -603,6 +603,36 @@ describe("heavy_run", () => {
       }),
   );
 
+  it.effect("lets a thread in Plan mode, or below Full access, cancel its own run", () =>
+    Effect.gen(function* () {
+      const root = yield* workspace;
+      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
+      const cancels: Array<string> = [];
+      const thread: ThreadNow = {};
+      const watch = yield* watching;
+      const script: Script = (request, emit) =>
+        emit(waiting(request.id!)).pipe(Effect.andThen(Effect.never));
+      const onCancel = (id: string) => Effect.sync(() => cancels.push(id)).pipe(Effect.asVoid);
+      yield* Effect.gen(function* () {
+        const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
+        yield* untilRequested(watch);
+        yield* TestClock.adjust("31 seconds");
+        yield* Fiber.join(pending);
+        const id = requests[0]!.id!;
+        thread.interactionMode = "plan";
+        thread.runtimeMode = "approval-required";
+        const cancelled = yield* call({ cancel: id });
+        expect(cancelled.isError).toBe(false);
+        expect(structured(cancelled)).toMatchObject({ id, status: "waiting" });
+        expect(cancels).toEqual([id]);
+        // Starting still needs Full access, outside Plan mode.
+        expect((yield* call({ command: "make check" })).isError).toBe(true);
+      }).pipe(
+        Effect.provide(layerFor({ root, script, requests, sends: [], thread, onCancel, watch })),
+      );
+    }),
+  );
+
   it.effect("cancels a waiting run when its call is interrupted", () =>
     Effect.gen(function* () {
       const root = yield* workspace;
