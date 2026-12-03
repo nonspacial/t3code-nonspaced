@@ -21,10 +21,10 @@ const ARROW_HEAD_SPREAD = 0.6;
 /** The colours marks can be drawn in. Null is the theme's primary, read when a mark is drawn. */
 export const MARK_COLORS = [
   { id: "theme", value: null, label: msg("Theme color") },
-  { id: "red", value: "#ef4444", label: msg("Red", { $context: "annotation color" }) },
-  { id: "amber", value: "#f59e0b", label: msg("Amber", { $context: "annotation color" }) },
-  { id: "green", value: "#16a34a", label: msg("Green", { $context: "annotation color" }) },
-  { id: "magenta", value: "#d946ef", label: msg("Magenta", { $context: "annotation color" }) },
+  { id: "red", value: "#ef4444", label: msg({ context: "annotation color" })`Red` },
+  { id: "amber", value: "#f59e0b", label: msg({ context: "annotation color" })`Amber` },
+  { id: "green", value: "#16a34a", label: msg({ context: "annotation color" })`Green` },
+  { id: "magenta", value: "#d946ef", label: msg({ context: "annotation color" })`Magenta` },
 ] as const;
 export type MarkColorId = (typeof MARK_COLORS)[number]["id"];
 

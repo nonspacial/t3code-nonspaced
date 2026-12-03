@@ -312,28 +312,28 @@ export function ModelAnnotationEditor(props: {
     { readonly label: string; readonly hint: string; readonly icon: ReactElement }
   > = {
     draw: {
-      label: gt("Draw", { $context: "annotation tool that draws freehand lines" }),
-      hint: gt("Draw freehand. Hold Shift for a straight line."),
+      label: gt({ context: "annotation tool that draws freehand lines" })`Draw`,
+      hint: gt`Draw freehand. Hold Shift for a straight line.`,
       icon: <PencilIcon className="size-3.5" />,
     },
     line: {
-      label: gt("Line", { $context: "annotation tool that draws a straight line" }),
-      hint: gt("Draw a line. Hold Shift to snap to 45°."),
+      label: gt({ context: "annotation tool that draws a straight line" })`Line`,
+      hint: gt`Draw a line. Hold Shift to snap to 45°.`,
       icon: <SlashIcon className="size-3.5" />,
     },
     arrow: {
-      label: gt("Arrow", { $context: "annotation tool that draws an arrow" }),
-      hint: gt("Draw an arrow, pointing where the drag ends. Hold Shift to snap to 45°."),
+      label: gt({ context: "annotation tool that draws an arrow" })`Arrow`,
+      hint: gt`Draw an arrow, pointing where the drag ends. Hold Shift to snap to 45°.`,
       icon: <MoveUpRightIcon className="size-3.5" />,
     },
     region: {
-      label: gt("Mark a region"),
-      hint: gt("Mark a region. Hold Shift for a square."),
+      label: gt`Mark a region`,
+      hint: gt`Mark a region. Hold Shift for a square.`,
       icon: <SquareDashedIcon className="size-3.5" />,
     },
     erase: {
-      label: gt("Erase a mark"),
-      hint: gt("Erase a mark"),
+      label: gt`Erase a mark`,
+      hint: gt`Erase a mark`,
       icon: <EraserIcon className="size-3.5" />,
     },
   };
@@ -350,8 +350,8 @@ export function ModelAnnotationEditor(props: {
         value={comment}
         readOnly={speech?.freezesEditor}
         dir={textDirection(comment)}
-        placeholder={gt("Describe the change…")}
-        aria-label={gt("Annotation comment")}
+        placeholder={gt`Describe the change…`}
+        aria-label={gt`Annotation comment`}
         onChange={(event) => setComment(event.currentTarget.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape" && !event.nativeEvent.isComposing) {
@@ -397,7 +397,7 @@ export function ModelAnnotationEditor(props: {
       <svg
         ref={surfaceRef}
         role="img"
-        aria-label={gt("Frozen 3D view to annotate")}
+        aria-label={gt`Frozen 3D view to annotate`}
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="xMidYMid meet"
         className="absolute inset-0 size-full cursor-crosshair touch-none text-primary select-none"
@@ -426,7 +426,7 @@ export function ModelAnnotationEditor(props: {
       <div className="pointer-events-none absolute inset-x-2 top-2 flex justify-center">
         <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-lg border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-xl">
           <ToggleGroup
-            aria-label={gt("Annotation tool")}
+            aria-label={gt`Annotation tool`}
             size="xs"
             value={[tool]}
             onValueChange={(value) => {
@@ -445,7 +445,7 @@ export function ModelAnnotationEditor(props: {
             ))}
           </ToggleGroup>
           <ToggleGroup
-            aria-label={gt("Mark color")}
+            aria-label={gt`Mark color`}
             variant="default"
             size="xs"
             value={[colorId]}
@@ -473,10 +473,10 @@ export function ModelAnnotationEditor(props: {
             ))}
           </ToggleGroup>
           <WithTooltip
-            tooltip={gt("Fill new regions with their color")}
+            tooltip={gt`Fill new regions with their color`}
             render={
               <StandaloneToggle
-                aria-label={gt("Fill regions")}
+                aria-label={gt`Fill regions`}
                 variant="ghost"
                 size="xs"
                 pressed={filled}
@@ -488,8 +488,8 @@ export function ModelAnnotationEditor(props: {
           </WithTooltip>
           <div className="flex items-center gap-0.5">
             <EditorAction
-              label={gt("Undo")}
-              tooltip={gt("Undo ({keys})", { keys: undoKeys })}
+              label={gt`Undo`}
+              tooltip={gt`Undo (${{ keys: undoKeys }})`}
               ref={undoRef}
               disabled={!canUndo}
               onPress={undo}
@@ -497,15 +497,15 @@ export function ModelAnnotationEditor(props: {
               <Undo2Icon className="size-3.5" />
             </EditorAction>
             <EditorAction
-              label={gt("Redo")}
-              tooltip={gt("Redo ({keys})", { keys: redoKeys })}
+              label={gt`Redo`}
+              tooltip={gt`Redo (${{ keys: redoKeys }})`}
               ref={redoRef}
               disabled={!canRedo}
               onPress={redo}
             >
               <Redo2Icon className="size-3.5" />
             </EditorAction>
-            <EditorAction label={gt("Cancel annotation")} onPress={props.onCancel}>
+            <EditorAction label={gt`Cancel annotation`} onPress={props.onCancel}>
               <XIcon className="size-3.5" />
             </EditorAction>
           </div>

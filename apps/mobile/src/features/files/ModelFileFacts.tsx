@@ -58,30 +58,28 @@ export function BlendFileFacts(props: {
     return query.error !== null ? (
       <View className="flex-1 items-center justify-center bg-sheet px-6">
         <EmptyState
-          title={gt("Blender file unavailable")}
+          title={gt`Blender file unavailable`}
           detail={query.error}
-          actionLabel={gt("Try again")}
+          actionLabel={gt`Try again`}
           onAction={query.refresh}
         />
       </View>
     ) : (
-      <FilePreviewLoading message={gt("Reading Blender file...")} />
+      <FilePreviewLoading message={gt`Reading Blender file...`} />
     );
   }
   const rows: Array<readonly [string, string]> = blendFactRows(preview, messages).map(
     ({ label, values }) => [label, values.join("\n")] as const,
   );
   rows.push([
-    gt("Saved by", { $context: "the app version that saved a file" }),
-    gt("Blender {version}", { version: preview.blenderVersion }),
+    gt({ context: "the app version that saved a file" })`Saved by`,
+    gt`Blender ${{ version: preview.blenderVersion }}`,
   ]);
   return (
     <FactsScroll>
       {preview.thumbnail ? (
         <Image
-          accessibilityLabel={gt("Saved thumbnail of {name}", {
-            name: props.name,
-          })}
+          accessibilityLabel={gt`Saved thumbnail of ${{ name: props.name }}`}
           source={{ uri: preview.thumbnail.dataUrl }}
           className="aspect-square w-full max-w-xs rounded-2xl bg-card"
           resizeMode="contain"
@@ -89,15 +87,13 @@ export function BlendFileFacts(props: {
       ) : (
         <View className="aspect-square w-full max-w-xs items-center justify-center rounded-2xl bg-card px-6">
           <Text className="text-center text-sm text-foreground-muted">
-            {gt("No thumbnail saved in this file")}
+            {gt`No thumbnail saved in this file`}
           </Text>
         </View>
       )}
       {preview.thumbnail ? (
         <Text className="max-w-md text-center text-xs text-foreground-muted">
-          {gt(
-            "Blender saves this picture with the file, so it can be out of date when a script saved the file.",
-          )}
+          {gt`Blender saves this picture with the file, so it can be out of date when a script saved the file.`}
         </Text>
       ) : null}
       <FactRows rows={rows} />
@@ -116,19 +112,19 @@ export function ModelFileNotice(props: {
     <FactsScroll>
       <FactRows
         rows={[
-          [gt("Name"), props.name],
+          [gt`Name`, props.name],
           ...(props.byteLength === null
             ? []
             : [
                 [
-                  gt("Size", { $context: "file size" }),
+                  gt({ context: "file size" })`Size`,
                   formatAttachmentSize(props.byteLength, messages),
                 ] as const,
               ]),
         ]}
       />
       <Text className="max-w-md text-center text-sm text-foreground-muted">
-        {gt("Open this file in T3 Code on desktop or the web to view it in 3D.")}
+        {gt`Open this file in T3 Code on desktop or the web to view it in 3D.`}
       </Text>
     </FactsScroll>
   );

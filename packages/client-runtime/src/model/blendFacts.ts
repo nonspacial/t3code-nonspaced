@@ -1,6 +1,6 @@
 import type { BlendPreview } from "@t3tools/contracts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 import { formatAttachmentSize } from "../state/attachments.ts";
 
@@ -15,17 +15,17 @@ export interface BlendFactRow {
 /** The scene facts web and mobile list for a `.blend`. */
 export function blendFactRows(
   preview: BlendPreview,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ReadonlyArray<BlendFactRow> {
   const row = (label: string, ...values: string[]) => ({ label, values });
   const size = row(
-    resolve(msg("Size", { $context: "file size" })),
+    resolve(msg({ context: "file size" })`Size`),
     formatAttachmentSize(preview.byteLength, resolve),
   );
   if (preview.partial === true) {
     return [
       row(
-        resolve(msg("Contents", { $context: "what a Blender file holds" })),
+        resolve(msg({ context: "what a Blender file holds" })`Contents`),
         // A compressed file can stop being read before its size is known, and a small one with
         // many blocks can pass a read limit: neither is known to be large.
         preview.large === true && preview.sizeUnknown !== true
@@ -37,19 +37,17 @@ export function blendFactRows(
   }
   const rows: BlendFactRow[] = [];
   if (preview.scene) {
-    rows.push(row(resolve(msg("Scene", { $context: "a Blender scene" })), preview.scene.name));
+    rows.push(row(resolve(msg({ context: "a Blender scene" })`Scene`), preview.scene.name));
     rows.push(
       row(
-        resolve(msg("Frames", { $context: "an animation's frame range" })),
-        resolve(
-          msg("{start}–{end}", { start: preview.scene.frameStart, end: preview.scene.frameEnd }),
-        ),
+        resolve(msg({ context: "an animation's frame range" })`Frames`),
+        resolve(msg`${{ start: preview.scene.frameStart }}–${{ end: preview.scene.frameEnd }}`),
       ),
     );
   }
   if (preview.scenes > 1) rows.push(row(resolve(msg("Scenes")), preview.scenes.toLocaleString()));
   rows.push(
-    row(resolve(msg("Objects", { $context: "Blender objects" })), preview.objects.toLocaleString()),
+    row(resolve(msg({ context: "Blender objects" })`Objects`), preview.objects.toLocaleString()),
   );
   rows.push(row(resolve(msg("Meshes")), preview.meshes.toLocaleString()));
   rows.push(row(resolve(msg("Materials")), preview.materials.toLocaleString()));

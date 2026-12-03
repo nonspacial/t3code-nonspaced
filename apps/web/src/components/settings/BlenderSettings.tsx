@@ -42,7 +42,7 @@ export function BlenderSettingsPanel() {
       : null;
   return (
     <SettingsPageContainer>
-      <SettingsSection id="blender" title={gt("Blender")}>
+      <SettingsSection id="blender" title={gt`Blender`}>
         {setupEnvironmentId === null ? null : (
           <HostedBlenderSetupSettings environmentId={setupEnvironmentId} />
         )}
@@ -62,7 +62,7 @@ function RunningBlenders(props: { readonly environmentId: EnvironmentId | null }
   return (
     <FoldedSettingsSection
       id="running-blenders"
-      title={gt("Running Blenders ({count})", { count: blenders.length })}
+      title={gt`Running Blenders (${{ count: blenders.length }})`}
     >
       {environmentId === null || blenders.length === 0 ? (
         <SettingsRow
@@ -136,7 +136,7 @@ function HeldWorkingCopies(props: { readonly environmentId: EnvironmentId | null
   return (
     <FoldedSettingsSection
       id="held-working-copies"
-      title={gt("Held working copies ({count})", { count: held.length })}
+      title={gt`Held working copies (${{ count: held.length }})`}
     >
       {environmentId === null || held.length === 0 ? (
         <SettingsRow
@@ -183,13 +183,13 @@ function HeldWorkingCopyRow(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Couldn't delete the held working copy"),
+          title: gt`Couldn't delete the held working copy`,
           description: formatEnvironmentQueryError(result.cause, m),
         }),
       );
     }
   };
-  const threadTitle = copy.threadTitle === "" ? gt("Unknown thread") : copy.threadTitle;
+  const threadTitle = copy.threadTitle === "" ? gt`Unknown thread` : copy.threadTitle;
   return (
     <SettingsRow
       title={

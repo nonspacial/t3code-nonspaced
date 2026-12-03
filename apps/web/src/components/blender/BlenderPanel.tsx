@@ -448,7 +448,7 @@ function ReopenCard(props: {
   const select = useKeptCopySelection((selection) => selection.select);
   const { copies } = props.state;
   const copy = copies.find((kept) => kept.key === selected) ?? copies[0];
-  const untitled = gt("Untitled scene");
+  const untitled = gt`Untitled scene`;
   const name = keptName(copy, untitled);
   const crashed = copy.kind === "crashed";
   // T3 opens only workspace files, so only there can it check where a restore would save.
@@ -458,7 +458,7 @@ function ReopenCard(props: {
   const missing = copy.missing === true;
   const { copyToClipboard, isCopied } = useCopyToClipboard<void>({
     onError: () =>
-      toastManager.add(stackedThreadToast({ type: "error", title: gt("Couldn't copy the path") })),
+      toastManager.add(stackedThreadToast({ type: "error", title: gt`Couldn't copy the path` })),
   });
   const run = async (action: "restore" | "fresh" | "dismiss", shown?: number) => {
     setPending(true);
@@ -481,7 +481,7 @@ function ReopenCard(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: crashed ? gt("Couldn't restart Blender") : gt("Couldn't reopen Blender"),
+          title: crashed ? gt`Couldn't restart Blender` : gt`Couldn't reopen Blender`,
           description:
             stillSavingText(result.cause, name, m) ?? formatEnvironmentQueryError(result.cause, m),
         }),
@@ -506,7 +506,7 @@ function ReopenCard(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Couldn't open the master"),
+          title: gt`Couldn't open the master`,
           description:
             stillSavingText(result.cause, masterName ?? name, m) ??
             formatEnvironmentQueryError(result.cause, m),
@@ -725,8 +725,8 @@ function ReopenCard(props: {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {crashed
-                ? gt("Discard the autosave of {name}?", { name })
-                : gt("Discard the unsaved changes to {name}?", { name })}
+                ? gt`Discard the autosave of ${{ name }}?`
+                : gt`Discard the unsaved changes to ${{ name }}?`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               <T>The file as last saved is kept. This can't be undone.</T>
@@ -812,7 +812,7 @@ function CheckSetupAgain(props: { readonly environmentId: EnvironmentId }) {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Couldn't check hosted Blender's setup"),
+          title: gt`Couldn't check hosted Blender's setup`,
           description: formatEnvironmentQueryError(result.cause, m),
         }),
       );
@@ -850,10 +850,10 @@ function MissingRequirements(props: {
   const names: Record<Exclude<HostedBlenderRequirement, "enabled" | "check">, string> = {
     blender: "Blender",
     labwc: "labwc",
-    helper: gt("T3 Code's hidden display helper"),
+    helper: gt`T3 Code's hidden display helper`,
     gstreamer: "GStreamer",
-    encoder: gt("an H.264 encoder"),
-    glupload: gt("GStreamer's OpenGL plugin"),
+    encoder: gt`an H.264 encoder`,
+    glupload: gt`GStreamer's OpenGL plugin`,
   };
   const missing = props.missing.filter(
     (requirement): requirement is keyof typeof names =>
@@ -933,7 +933,7 @@ function RunningBlender(
       )}
       {props.state.reloadBlocked === undefined ? null : (
         <ReloadBlockedNotice
-          name={blendFileName(quitFileOf(props.state), gt("Untitled scene"))}
+          name={blendFileName(quitFileOf(props.state), gt`Untitled scene`)}
           blocker={props.state.reloadBlocked}
         />
       )}
@@ -1054,7 +1054,7 @@ function BlenderToolbar(props: {
     ScrollingSetting,
   );
   // The file Blender has open, which File > Open can have changed since it started.
-  const name = blendFileName(quitFileOf(props.state), gt("Untitled scene"));
+  const name = blendFileName(quitFileOf(props.state), gt`Untitled scene`);
   const { canOperate, controller } = props.control;
   const quit = props.quit;
   return (
@@ -1082,7 +1082,7 @@ function BlenderToolbar(props: {
                 variant="ghost"
                 size="icon-xs"
                 type="button"
-                aria-label={gt("Screenshot & annotate")}
+                aria-label={gt`Screenshot & annotate`}
                 disabled={props.onAnnotate === null}
                 // Pressing it must not move focus off the stream, which would give control back.
                 onMouseDown={(event) => event.preventDefault()}
@@ -1092,17 +1092,17 @@ function BlenderToolbar(props: {
           >
             <CameraIcon />
           </TooltipTrigger>
-          <TooltipPopup side="bottom">{gt("Screenshot & annotate")}</TooltipPopup>
+          <TooltipPopup side="bottom">{gt`Screenshot & annotate`}</TooltipPopup>
         </Tooltip>
         {!canOperate ? null : controller !== "you" ? (
           <ToolbarAction
-            label={controller === "another-viewer" ? gt("Take over") : gt("Take control")}
+            label={controller === "another-viewer" ? gt`Take over` : gt`Take control`}
             icon={<HandIcon />}
             onClick={() => props.streamRef.current?.takeControl(controller === "another-viewer")}
           />
         ) : canUseFullscreen() ? (
           <ToolbarAction
-            label={gt("Fullscreen")}
+            label={gt`Fullscreen`}
             icon={<MaximizeIcon />}
             // Pressing it must not move focus off the stream, which would give control back.
             onMouseDown={(event) => event.preventDefault()}
@@ -1117,7 +1117,7 @@ function BlenderToolbar(props: {
                   variant="ghost"
                   size="icon-xs"
                   type="button"
-                  aria-label={gt("Blender menu")}
+                  aria-label={gt`Blender menu`}
                 />
               }
             >
@@ -1317,7 +1317,7 @@ function BlenderStream(props: {
   const changeControl = useEffectEvent((next: HostedBlenderControl) => {
     if (controllerRef.current === "you" && next.controller === "another-viewer") {
       toastManager.add(
-        stackedThreadToast({ type: "info", title: gt("Another device took control of Blender") }),
+        stackedThreadToast({ type: "info", title: gt`Another device took control of Blender` }),
       );
     }
     const granted = controllerRef.current !== "you" && next.controller === "you";
@@ -1492,7 +1492,7 @@ function BlenderStream(props: {
       <div
         ref={containerRef}
         tabIndex={canOperate ? 0 : undefined}
-        aria-label={gt("Blender viewport")}
+        aria-label={gt`Blender viewport`}
         data-in-control={inControl ? "" : undefined}
         className={cn(
           "relative flex items-center justify-center overflow-hidden bg-black",
@@ -1648,7 +1648,7 @@ function BlenderStatusStrip(props: {
       ) : null}
       {stats.server?.memoryBytes != null ? (
         <span className={`shrink-0 font-mono${parts.length > 0 ? "" : " ml-auto"}`}>
-          {gt("Blender memory {size}", { size: formatBytes(stats.server.memoryBytes) })}
+          {gt`Blender memory ${{ size: formatBytes(stats.server.memoryBytes) }}`}
         </span>
       ) : null}
     </div>

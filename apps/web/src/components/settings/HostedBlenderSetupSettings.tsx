@@ -76,9 +76,7 @@ export function HostedBlenderSetupSettings(props: { readonly environmentId: Envi
         {...setting("hosted-blender")}
         serverScoped
         settingKeys={["hostedBlenderEnabled"]}
-        description={gt(
-          "Let T3 Code run its own Blender on this server, on a hidden display, so you can watch and steer it in the Blender pane. Linux only. Your desktop Blender is never touched.",
-        )}
+        description={gt`Let T3 Code run its own Blender on this server, on a hidden display, so you can watch and steer it in the Blender pane. Linux only. Your desktop Blender is never touched.`}
         control={
           <ScopedSwitch
             settingKeys={["hostedBlenderEnabled"]}
@@ -88,7 +86,7 @@ export function HostedBlenderSetupSettings(props: { readonly environmentId: Envi
             onCheckedChange={(checked) =>
               updateSettings({ hostedBlenderEnabled: Boolean(checked) })
             }
-            aria-label={gt("Hosted Blender")}
+            aria-label={gt`Hosted Blender`}
           />
         }
       />
@@ -100,12 +98,8 @@ export function HostedBlenderSetupSettings(props: { readonly environmentId: Envi
           settingKeys={["hostedBlenderAllowAgents"]}
           description={
             ready && mcpFound
-              ? gt(
-                  "Agents in Claude and Codex threads may start this server's hosted Blenders, from their next session. Other providers are not supported yet.",
-                )
-              : gt(
-                  "Finish setup first, including the official Blender MCP server. Agents use it to work in hosted Blenders.",
-                )
+              ? gt`Agents in Claude and Codex threads may start this server's hosted Blenders, from their next session. Other providers are not supported yet.`
+              : gt`Finish setup first, including the official Blender MCP server. Agents use it to work in hosted Blenders.`
           }
           control={
             <ScopedSwitch
@@ -116,7 +110,7 @@ export function HostedBlenderSetupSettings(props: { readonly environmentId: Envi
               onCheckedChange={(checked) =>
                 updateSettings({ hostedBlenderAllowAgents: Boolean(checked) })
               }
-              aria-label={gt("Allow agents to start hosted Blenders")}
+              aria-label={gt`Allow agents to start hosted Blenders`}
             />
           }
         />
@@ -128,9 +122,7 @@ export function HostedBlenderSetupSettings(props: { readonly environmentId: Envi
           // The pane's command writes it, so operating hosted Blender is what it takes.
           writeScope={AuthOrchestrationOperateScope}
           settingKeys={["hostedBlenderTimeline"]}
-          description={gt(
-            "Show Blender's Timeline under the 3D view in the Blender pane, for every hosted Blender on this server.",
-          )}
+          description={gt`Show Blender's Timeline under the 3D view in the Blender pane, for every hosted Blender on this server.`}
           control={
             <ScopedSwitch
               settingKeys={["hostedBlenderTimeline"]}
@@ -142,7 +134,7 @@ export function HostedBlenderSetupSettings(props: { readonly environmentId: Envi
                   input: { shown: Boolean(checked) },
                 })
               }
-              aria-label={gt("Timeline in the Blender pane")}
+              aria-label={gt`Timeline in the Blender pane`}
             />
           }
         />
@@ -239,14 +231,14 @@ function CheckRow(props: {
   const gt = useGT();
   const { check } = props;
   const names: Record<HostedBlenderSetupItem, string> = {
-    helper: gt("Hidden display helper"),
+    helper: gt`Hidden display helper`,
     blender: "Blender",
     labwc: "labwc",
     gstreamer: "GStreamer",
-    encoder: gt("H.264 encoder"),
-    glupload: gt("GStreamer OpenGL upload (NVIDIA)"),
-    gpu: gt("GPU"),
-    blenderMcp: gt("Blender MCP server"),
+    encoder: gt`H.264 encoder`,
+    glupload: gt`GStreamer OpenGL upload (NVIDIA)`,
+    gpu: gt`GPU`,
+    blenderMcp: gt`Blender MCP server`,
   };
   return (
     <SettingsRow
@@ -426,7 +418,7 @@ function CheckAgainRow(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Couldn't check hosted Blender's setup"),
+          title: gt`Couldn't check hosted Blender's setup`,
           description: formatEnvironmentQueryError(result.cause, m),
         }),
       );
@@ -484,7 +476,7 @@ function InstallRow(props: {
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: gt("Couldn't start the setup thread"),
+        title: gt`Couldn't start the setup thread`,
         description: formatEnvironmentQueryError(result.cause, m),
       }),
     );
@@ -537,7 +529,7 @@ function InstallRow(props: {
       {showCommands ? (
         <div className="mt-3 flex flex-col gap-2">
           <pre
-            aria-label={gt("Install commands")}
+            aria-label={gt`Install commands`}
             className="max-h-64 overflow-auto rounded-md bg-muted p-3 font-mono text-xs whitespace-pre-wrap break-all"
           >
             {commands}
@@ -567,13 +559,11 @@ function BlenderMcpPathRow() {
       {...setting("blender-mcp-path")}
       serverScoped
       settingKeys={["blenderMcpPath"]}
-      description={gt(
-        "The official Blender Lab MCP server, such as ~/.local/bin/blender-mcp. Leave empty to find it on PATH or in ~/.local/bin. Check again after changing it.",
-      )}
+      description={gt`The official Blender Lab MCP server, such as ~/.local/bin/blender-mcp. Leave empty to find it on PATH or in ~/.local/bin. Check again after changing it.`}
       resetAction={
         mixed || settings.blenderMcpPath !== "" ? (
           <SettingResetButton
-            ariaLabel={gt("Reset Blender MCP path to default")}
+            ariaLabel={gt`Reset Blender MCP path to default`}
             onClick={() => updateSettings({ blenderMcpPath: "" })}
           />
         ) : null
@@ -581,10 +571,10 @@ function BlenderMcpPathRow() {
       control={
         <Input
           key={`${mixed}:${settings.blenderMcpPath}`}
-          aria-label={gt("Blender MCP path")}
+          aria-label={gt`Blender MCP path`}
           autoCapitalize="none"
           spellCheck={false}
-          placeholder={mixed ? gt("Mixed") : gt("Find automatically")}
+          placeholder={mixed ? gt`Mixed` : gt`Find automatically`}
           defaultValue={mixed ? "" : settings.blenderMcpPath}
           onFocus={(event) => {
             draft.current = event.target.value;

@@ -88,7 +88,7 @@ export function OpenInHostedBlender(props: {
         toastManager.add(
           stackedThreadToast({
             type: "error",
-            title: gt("Couldn't open the master"),
+            title: gt`Couldn't open the master`,
             description:
               stillSavingText(result.cause, fileName(props.relativePath), m) ??
               formatEnvironmentQueryError(result.cause, m),
@@ -131,8 +131,8 @@ export function OpenInHostedBlender(props: {
       toastManager.add(
         stackedThreadToast({
           type: "warning",
-          title: gt("Your desktop Blender still has unsaved changes to {name}", { name }),
-          description: gt("Whichever Blender saves second overwrites the other's work."),
+          title: gt`Your desktop Blender still has unsaved changes to ${{ name }}`,
+          description: gt`Whichever Blender saves second overwrites the other's work.`,
         }),
       );
     }
@@ -163,9 +163,7 @@ export function OpenInHostedBlender(props: {
       stackedThreadToast({
         type: "error",
         title:
-          desktop === "move"
-            ? gt("Couldn't move into T3 Code")
-            : gt("Couldn't open in hosted Blender"),
+          desktop === "move" ? gt`Couldn't move into T3 Code` : gt`Couldn't open in hosted Blender`,
         description:
           stillSavingText(result.cause, name, m) ?? formatEnvironmentQueryError(result.cause, m),
       }),
@@ -179,7 +177,7 @@ export function OpenInHostedBlender(props: {
   return (
     <>
       <PreviewAction
-        label={gt("Open in hosted Blender")}
+        label={gt`Open in hosted Blender`}
         disabled={pending}
         onPress={() => void openFile()}
       >
@@ -195,8 +193,8 @@ export function OpenInHostedBlender(props: {
           <AlertDialogHeader>
             <AlertDialogTitle>
               {onDesktop?.dirty === true
-                ? gt("Your desktop Blender has unsaved changes to {name}", { name })
-                : gt("Your desktop Blender has {name} open", { name })}
+                ? gt`Your desktop Blender has unsaved changes to ${{ name }}`
+                : gt`Your desktop Blender has ${{ name }} open`}
             </AlertDialogTitle>
             <AlertDialogDescription>
               {onDesktop?.dirty === true ? (
@@ -212,12 +210,8 @@ export function OpenInHostedBlender(props: {
                 </T>
               )}{" "}
               {onDesktop?.dirty === true
-                ? gt(
-                    "Opening the saved file here leaves those changes unsaved in your desktop Blender, and whichever Blender saves second overwrites the other's work.",
-                  )
-                : gt(
-                    "Opening it here as well puts two Blenders on one file, and whichever saves second overwrites the other's work.",
-                  )}
+                ? gt`Opening the saved file here leaves those changes unsaved in your desktop Blender, and whichever Blender saves second overwrites the other's work.`
+                : gt`Opening it here as well puts two Blenders on one file, and whichever saves second overwrites the other's work.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

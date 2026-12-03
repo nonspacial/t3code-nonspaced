@@ -32,18 +32,16 @@ export function ThreeDPreviewSettingsSection() {
   const scopeKey = targets.map((target) => target.environmentId).join(",");
 
   return (
-    <SettingsSection id="3d-previews" title={gt("3D previews")}>
+    <SettingsSection id="3d-previews" title={gt`3D previews`}>
       <SettingsRow
         {...setting("blender-path")}
-        description={gt(
-          "The Blender that turns .blend files into 3D previews, such as /usr/bin/blender or C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe. Leave empty to find it on PATH or where Blender installs.",
-        )}
+        description={gt`The Blender that turns .blend files into 3D previews, such as /usr/bin/blender or C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe. Leave empty to find it on PATH or where Blender installs.`}
         serverScoped
         settingKeys={["blenderPath"]}
         resetAction={
           mixed || settings.blenderPath !== "" ? (
             <SettingResetButton
-              ariaLabel={gt("Reset Blender path to default")}
+              ariaLabel={gt`Reset Blender path to default`}
               onClick={() => updateSettings({ blenderPath: "" })}
             />
           ) : null
@@ -51,10 +49,10 @@ export function ThreeDPreviewSettingsSection() {
         control={
           <Input
             key={`${scopeKey}:${mixed}:${settings.blenderPath}`}
-            aria-label={gt("Blender path")}
+            aria-label={gt`Blender path`}
             autoCapitalize="none"
             spellCheck={false}
-            placeholder={mixed ? gt("Mixed") : gt("Find automatically")}
+            placeholder={mixed ? gt`Mixed` : gt`Find automatically`}
             defaultValue={mixed ? "" : settings.blenderPath}
             onFocus={(event) => {
               draft.current = event.target.value;

@@ -72,17 +72,14 @@ export function useOpenInHostedBlender(
       return Dialog.alert(
         m(msg("Moved into T3 Code")),
         m(
-          msg(
-            "{name} is open in this thread's master Blender. The Blender pane in T3 Code on web or desktop shows it.",
-            { name },
-          ),
+          msg`${{ name }} is open in this thread's master Blender. The Blender pane in T3 Code on web or desktop shows it.`,
         ),
       );
     }
     if (result._tag === "Success" && desktop === "openHere" && desktopDirty) {
       showBlender();
       return Dialog.alert(
-        m(msg("Your desktop Blender still has unsaved changes to {name}", { name })),
+        m(msg`Your desktop Blender still has unsaved changes to ${{ name }}`),
         m(msg("Whichever Blender saves second overwrites the other's work.")),
       );
     }
@@ -115,20 +112,14 @@ export function useOpenInHostedBlender(
   const askAboutDesktop = (dirty: boolean) =>
     Dialog.alert(
       dirty
-        ? m(msg("Your desktop Blender has unsaved changes to {name}", { name }))
-        : m(msg("Your desktop Blender has {name} open", { name })),
+        ? m(msg`Your desktop Blender has unsaved changes to ${{ name }}`)
+        : m(msg`Your desktop Blender has ${{ name }} open`),
       dirty
         ? m(
-            msg(
-              "Move into T3 Code saves {name} in your desktop Blender, with its unsaved changes, quits that Blender and opens the file here. Its undo history is lost. Opening the saved file here leaves those changes unsaved there, and whichever Blender saves second overwrites the other's work.",
-              { name },
-            ),
+            msg`Move into T3 Code saves ${{ name }} in your desktop Blender, with its unsaved changes, quits that Blender and opens the file here. Its undo history is lost. Opening the saved file here leaves those changes unsaved there, and whichever Blender saves second overwrites the other's work.`,
           )
         : m(
-            msg(
-              "Move into T3 Code saves {name} in your desktop Blender, quits that Blender and opens the file here. Its undo history is lost. Opening it here as well puts two Blenders on one file, and whichever saves second overwrites the other's work.",
-              { name },
-            ),
+            msg`Move into T3 Code saves ${{ name }} in your desktop Blender, quits that Blender and opens the file here. Its undo history is lost. Opening it here as well puts two Blenders on one file, and whichever saves second overwrites the other's work.`,
           ),
       [
         { text: m(msg("Cancel")), style: "cancel" },
@@ -140,7 +131,7 @@ export function useOpenInHostedBlender(
       ],
     );
   return {
-    title: gt("Open in hosted Blender"),
+    title: gt`Open in hosted Blender`,
     disabled: pending,
     onPress: () => void openFile(),
   };
