@@ -78,7 +78,7 @@ export function BlenderRoleSwitch(props: {
   const gt = useGT();
   return (
     <ToggleGroup
-      aria-label={gt("Which Blender to show")}
+      aria-label={gt`Which Blender to show`}
       className="shrink-0"
       value={[props.role]}
       onValueChange={(next) => {
@@ -158,7 +158,7 @@ export function ReloadedNotice(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Couldn't restore the changes"),
+          title: gt`Couldn't restore the changes`,
           description: formatEnvironmentQueryError(result.cause, m),
         }),
       );
@@ -183,9 +183,7 @@ export function ReloadedNotice(props: {
       <AlertDialog open={confirming} onOpenChange={setConfirming}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {gt("Replace the unsaved changes to {name}?", { name })}
-            </AlertDialogTitle>
+            <AlertDialogTitle>{gt`Replace the unsaved changes to ${{ name }}?`}</AlertDialogTitle>
             <AlertDialogDescription>
               <T>
                 Blender has changes since it reloaded the file. Restoring puts the kept changes back
@@ -276,8 +274,7 @@ export function MasterCard(props: {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title:
-            action === "open" ? gt("Couldn't open the master") : gt("Couldn't move into T3 Code"),
+          title: action === "open" ? gt`Couldn't open the master` : gt`Couldn't move into T3 Code`,
           description:
             stillSavingText(result.cause, name, m) ?? formatEnvironmentQueryError(result.cause, m),
         }),

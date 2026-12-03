@@ -20,8 +20,8 @@ export function useAttachModelAnnotation() {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: gt("Could not capture the 3D view"),
-          description: gt("The annotation was kept without the screenshot."),
+          title: gt`Could not capture the 3D view`,
+          description: gt`The annotation was kept without the screenshot.`,
         }),
       );
       return;

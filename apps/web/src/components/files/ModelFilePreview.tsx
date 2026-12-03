@@ -13,7 +13,7 @@ import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments"
 import type { AssetResource, EnvironmentId, ProjectId } from "@t3tools/contracts";
 import type { ModelPreviewFormat } from "@t3tools/shared/filePreview";
 import type { ModelView as ModelCameraView } from "@t3tools/shared/modelView";
-import { msg, T, useGT, useLocale, useMessages } from "gt-react";
+import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react";
 import { CameraIcon, FocusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -400,22 +400,16 @@ export function ModelFilePreview(props: {
       }
     >
       {shown.phase === "loading"
-        ? gt("Loading 3D model…")
+        ? gt`Loading 3D model…`
         : shown.phase === "confirm"
-          ? gt("Large model")
+          ? gt`Large model`
           : shown.phase === "failed"
-            ? gt("Preview failed")
+            ? gt`Preview failed`
             : missing.length === 0
-              ? gt("{format} · rendered in the browser", { format: FORMAT_LABELS[format] })
+              ? gt`${{ format: FORMAT_LABELS[format] }} · rendered in the browser`
               : texturesOnly
-                ? gt(
-                    "{count, plural, one {{count} texture not found} other {{count} textures not found}}",
-                    { count: missing.length },
-                  )
-                : gt(
-                    "{count, plural, one {{count} file not found} other {{count} files not found}}",
-                    { count: missing.length },
-                  )}
+                ? gt`${plural({ count: missing.length }, { one: part`${{ count: missing.length }} texture not found`, other: part`${{ count: missing.length }} textures not found` })}`
+                : gt`${plural({ count: missing.length }, { one: part`${{ count: missing.length }} file not found`, other: part`${{ count: missing.length }} files not found` })}`}
     </PreviewStatusChip>
   );
 
@@ -424,7 +418,7 @@ export function ModelFilePreview(props: {
       <div
         ref={hostRef}
         role="img"
-        aria-label={gt("3D view of {name}", { name: props.name })}
+        aria-label={gt`3D view of ${{ name: props.name }}`}
         className={cn(
           "absolute inset-0 cursor-grab touch-none active:cursor-grabbing",
           shown.phase !== "ready" && "invisible",
@@ -436,10 +430,7 @@ export function ModelFilePreview(props: {
           <FileSurfaceFailure
             message={
               shown.code === "companion-missing" && missing.length > 0
-                ? gt("{files} could not be found next to {model}.", {
-                    files: missingList,
-                    model: props.name,
-                  })
+                ? gt`${{ files: missingList }} could not be found next to ${{ model: props.name }}.`
                 : messages(FAILURE_MESSAGES[shown.code])
             }
             {...(shown.code === "webgl-unavailable" ? {} : { onRetry: refresh })}
@@ -451,15 +442,8 @@ export function ModelFilePreview(props: {
           <div className="flex max-w-sm flex-col items-center gap-3 rounded-lg border bg-popover px-5 py-4 text-center text-xs leading-relaxed text-popover-foreground shadow-lg">
             <p>
               {confirm.bytes === null
-                ? gt(
-                    "This model is over {size}. Loading it can slow this window down for a while.",
-                    {
-                      size: formatAttachmentSize(MODEL_CONFIRM_BYTES, messages),
-                    },
-                  )
-                : gt("This model is {size}. Loading it can slow this window down for a while.", {
-                    size: formatAttachmentSize(confirm.bytes, messages),
-                  })}
+                ? gt`This model is over ${{ size: formatAttachmentSize(MODEL_CONFIRM_BYTES, messages) }}. Loading it can slow this window down for a while.`
+                : gt`This model is ${{ size: formatAttachmentSize(confirm.bytes, messages) }}. Loading it can slow this window down for a while.`}
             </p>
             <div className="flex gap-2">
               {replacing === "confirm" ? (
@@ -478,20 +462,20 @@ export function ModelFilePreview(props: {
         {props.pendingChip !== undefined ? (
           props.pendingChip
         ) : replacing === "confirm" ? (
-          <PreviewStatusChip tone="warning">{gt("Large model")}</PreviewStatusChip>
+          <PreviewStatusChip tone="warning">{gt`Large model`}</PreviewStatusChip>
         ) : replacing === "declined" ? (
           <button
             type="button"
             className="flex min-w-0 rounded-full"
             onClick={() => setDeclined(null)}
           >
-            <PreviewStatusChip tone="info">{gt("A newer version is available")}</PreviewStatusChip>
+            <PreviewStatusChip tone="info">{gt`A newer version is available`}</PreviewStatusChip>
           </button>
         ) : replacing === "failed" ? (
-          <PreviewStatusChip tone="error">{gt("Couldn't load the new version")}</PreviewStatusChip>
+          <PreviewStatusChip tone="error">{gt`Couldn't load the new version`}</PreviewStatusChip>
         ) : replacing === "loading" ? (
           (props.updatingChip ?? (
-            <PreviewStatusChip tone="info">{gt("Loading 3D model…")}</PreviewStatusChip>
+            <PreviewStatusChip tone="info">{gt`Loading 3D model…`}</PreviewStatusChip>
           ))
         ) : ready && missing.length === 0 && props.readyChip !== undefined ? (
           props.readyChip
@@ -504,7 +488,7 @@ export function ModelFilePreview(props: {
               {statusChip}
             </PopoverTrigger>
             <PopoverPopup side="bottom" align="start" padding="compact" tooltipStyle>
-              {gt("{files} not found next to {model}", { files: missingList, model: props.name })}
+              {gt`${{ files: missingList }} not found next to ${{ model: props.name }}`}
             </PopoverPopup>
           </Popover>
         ) : (
@@ -514,16 +498,16 @@ export function ModelFilePreview(props: {
       <div className="absolute end-2 top-2 flex gap-1">
         {props.actions}
         {ready && props.annotation ? (
-          <PreviewAction label={gt("Screenshot & annotate")} onPress={startAnnotation}>
+          <PreviewAction label={gt`Screenshot & annotate`} onPress={startAnnotation}>
             <CameraIcon />
           </PreviewAction>
         ) : null}
         {ready ? (
-          <PreviewAction label={gt("Reset view")} onPress={() => viewerRef.current?.resetView()}>
+          <PreviewAction label={gt`Reset view`} onPress={() => viewerRef.current?.resetView()}>
             <FocusIcon />
           </PreviewAction>
         ) : null}
-        <PreviewAction label={props.refreshLabel ?? gt("Reload model")} onPress={refresh}>
+        <PreviewAction label={props.refreshLabel ?? gt`Reload model`} onPress={refresh}>
           <RefreshIcon />
         </PreviewAction>
       </div>
@@ -562,18 +546,18 @@ function modelFactRows(
   const [x, y, z] = facts.size;
   const [width, height, depth] = [length(x), length(y), length(z)];
   const rows: Array<readonly [string, string]> = [];
-  if (facts.triangles > 0) rows.push([gt("Triangles"), facts.triangles.toLocaleString()]);
+  if (facts.triangles > 0) rows.push([gt`Triangles`, facts.triangles.toLocaleString()]);
   if (facts.points > 0)
     rows.push([
-      gt("Points", { $context: "vertices in a point cloud" }),
+      gt({ context: "vertices in a point cloud" })`Points`,
       facts.points.toLocaleString(),
     ]);
-  if (facts.meshes > 0) rows.push([gt("Meshes"), facts.meshes.toLocaleString()]);
+  if (facts.meshes > 0) rows.push([gt`Meshes`, facts.meshes.toLocaleString()]);
   rows.push([
-    gt("Size", { $context: "bounding box of a 3D model" }),
+    gt({ context: "bounding box of a 3D model" })`Size`,
     unit === undefined
-      ? gt("{width} × {height} × {depth}", { width, height, depth })
-      : gt("{width} × {height} × {depth} {unit}", { width, height, depth, unit }),
+      ? gt`${{ width }} × ${{ height }} × ${{ depth }}`
+      : gt`${{ width }} × ${{ height }} × ${{ depth }} ${{ unit }}`,
   ]);
   return rows;
 }

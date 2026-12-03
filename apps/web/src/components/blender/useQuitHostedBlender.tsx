@@ -80,20 +80,16 @@ export function useQuitHostedBlender(
   const [discarding, setDiscarding] = useState(false);
   // Chosen while a Save and quit waited in a busy Blender, which the discard then ended.
   const discarded = useRef(false);
-  const name = blendFileName(quitFileOf(asked ?? live), gt("Untitled scene"));
+  const name = blendFileName(quitFileOf(asked ?? live), gt`Untitled scene`);
   const report = (cause: Cause.Cause<unknown>) =>
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: gt("Couldn't quit Blender"),
+        title: gt`Couldn't quit Blender`,
         description: isDiscardUnconfirmed(cause)
-          ? gt(
-              "Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.",
-            )
+          ? gt`Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.`
           : isQuitUnanswered(cause)
-            ? gt(
-                "Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.",
-              )
+            ? gt`Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.`
             : formatEnvironmentQueryError(cause, m),
       }),
     );
@@ -161,13 +157,9 @@ export function useQuitHostedBlender(
       <AlertDialog open={confirming} onOpenChange={changeOpen}>
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {gt("Save changes to {name} before quitting?", { name })}
-            </AlertDialogTitle>
+            <AlertDialogTitle>{gt`Save changes to ${{ name }} before quitting?`}</AlertDialogTitle>
             <AlertDialogDescription>
-              {asked?.changed === true ? (
-                <>{gt("Blender has {name} open now.", { name })} </>
-              ) : null}
+              {asked?.changed === true ? <>{gt`Blender has ${{ name }} open now.`} </> : null}
               {shownHeld === null ? (
                 <T>Changes Blender hasn't saved are lost if you quit without saving.</T>
               ) : shownHeld.edits === "catalogs" ? (
@@ -175,12 +167,7 @@ export function useQuitHostedBlender(
                   Blender has unsaved asset catalog edits, which quitting without saving discards.
                 </T>
               ) : shownHeld.images.length > 0 ? (
-                gt(
-                  "Blender couldn't save {images}, so quitting without saving discards their edits.",
-                  {
-                    images: shownHeld.images.join(", "),
-                  },
-                )
+                gt`Blender couldn't save ${{ images: shownHeld.images.join(", ") }}, so quitting without saving discards their edits.`
               ) : (
                 <T>Blender has unsaved image edits, which quitting without saving discards.</T>
               )}

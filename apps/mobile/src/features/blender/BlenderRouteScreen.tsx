@@ -25,7 +25,7 @@ import {
 } from "@t3tools/contracts";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
-import { msg, useGT, useMessages } from "gt-react-native";
+import { msg, part, plural, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, type RefObject, useEffect, useReducer, useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -163,27 +163,22 @@ function BlenderScreen(props: {
       heldBy ?? (blender.quitHeld === undefined ? null : { edits: blender.quitHeld, images: [] });
     if (!blender.dirty && held === null) return void quitBlender(false);
     Dialog.alert(
-      gt("Save changes to {name} before quitting?", {
-        name: blendFileName(quitFileOf(blender), gt("Untitled scene")),
-      }),
+      gt`Save changes to ${{ name: blendFileName(quitFileOf(blender), gt`Untitled scene`) }} before quitting?`,
       held === null
-        ? gt("Changes Blender hasn't saved are lost if you quit without saving.")
+        ? gt`Changes Blender hasn't saved are lost if you quit without saving.`
         : held.edits === "catalogs"
-          ? gt("Blender has unsaved asset catalog edits, which quitting without saving discards.")
+          ? gt`Blender has unsaved asset catalog edits, which quitting without saving discards.`
           : held.images.length > 0
-            ? gt(
-                "Blender couldn't save {images}, so quitting without saving discards their edits.",
-                { images: held.images.join(", ") },
-              )
-            : gt("Blender has unsaved image edits, which quitting without saving discards."),
+            ? gt`Blender couldn't save ${{ images: held.images.join(", ") }}, so quitting without saving discards their edits.`
+            : gt`Blender has unsaved image edits, which quitting without saving discards.`,
       [
-        { text: gt("Cancel"), style: "cancel" },
+        { text: gt`Cancel`, style: "cancel" },
         {
-          text: gt("Quit without saving"),
+          text: gt`Quit without saving`,
           style: "destructive",
           onPress: () => void quitBlender(false, true),
         },
-        { text: gt("Save and quit"), onPress: () => void quitBlender(true) },
+        { text: gt`Save and quit`, onPress: () => void quitBlender(true) },
       ],
     );
   };
@@ -191,10 +186,10 @@ function BlenderScreen(props: {
     <View className="flex-1" style={{ backgroundColor: background }}>
       <View className="px-3" style={{ paddingTop: Math.max(insets.top, 12) }}>
         <GlassSurface className="flex-row items-center gap-1 p-1">
-          <SheetCloseButton accessibilityLabel={gt("Close Blender")} onClose={props.onClose} />
+          <SheetCloseButton accessibilityLabel={gt`Close Blender`} onClose={props.onClose} />
           <AppText numberOfLines={1} className="flex-1 px-1 font-t3-medium text-base">
             {blender?.status === "running" || blender?.status === "starting"
-              ? blendFileName(quitFileOf(blender), gt("Untitled scene"))
+              ? blendFileName(quitFileOf(blender), gt`Untitled scene`)
               : // oxlint-disable-next-line t3code/no-untranslated-copy -- a product name
                 "Blender"}
           </AppText>
@@ -203,20 +198,20 @@ function BlenderScreen(props: {
               <ControlPill
                 variant="pill"
                 label="Z"
-                accessibilityLabel={gt("Shading pie")}
+                accessibilityLabel={gt`Shading pie`}
                 onPress={() => streamRef.current?.command({ type: "shadingPie" })}
               />
               <ControlPill
                 variant="pill"
-                label={gt("Done", { $context: "stops controlling hosted Blender" })}
-                accessibilityLabel={gt("Give back control")}
+                label={gt({ context: "stops controlling hosted Blender" })`Done`}
+                accessibilityLabel={gt`Give back control`}
                 onPress={() => streamRef.current?.command({ type: "releaseControl" })}
               />
             </>
           ) : canOperate ? (
             <ControlPill
               variant="pill"
-              label={controller === "another-viewer" ? gt("Take over") : gt("Take control")}
+              label={controller === "another-viewer" ? gt`Take over` : gt`Take control`}
               onPress={() =>
                 streamRef.current?.command({
                   type: "takeControl",
@@ -230,18 +225,18 @@ function BlenderScreen(props: {
               actions={[
                 {
                   id: "quit",
-                  title: gt("Quit Blender"),
+                  title: gt`Quit Blender`,
                   image: "power",
                   attributes: quitting ? { disabled: true } : { destructive: true },
                 },
               ]}
               isAnchoredToRight
-              title={gt("Blender options")}
+              title={gt`Blender options`}
               onPressAction={({ nativeEvent }) => {
                 if (nativeEvent.event === "quit" && !quitting) askToQuit();
               }}
             >
-              <ControlPill icon="ellipsis" accessibilityLabel={gt("Blender options")} />
+              <ControlPill icon="ellipsis" accessibilityLabel={gt`Blender options`} />
             </Menu>
           ) : null}
         </GlassSurface>
@@ -264,7 +259,7 @@ function BlenderScreen(props: {
                 {state.error}
               </AppText>
               <View className="items-center">
-                <Button label={gt("Retry")} tone="secondary" onPress={state.refresh} />
+                <Button label={gt`Retry`} tone="secondary" onPress={state.refresh} />
               </View>
             </>
           ) : (
@@ -312,7 +307,7 @@ function ReloadNotices(props: {
   const [dismissed, setDismissed] = useAtom(
     dismissedReloadFamily(`${props.environmentId}:${props.threadId}`),
   );
-  const name = blendFileName(quitFileOf(props.state), gt("Untitled scene"));
+  const name = blendFileName(quitFileOf(props.state), gt`Untitled scene`);
   const kept = props.state.reloadKept;
   const blocked = props.state.reloadBlocked;
   const held = props.state.quitHeld;
@@ -331,13 +326,11 @@ function ReloadNotices(props: {
     // Unsaved work since the reload is replaced only once the person agrees; it becomes the copy.
     if (!replaceUnsaved && isRestoreReplacingUnsaved(result.cause)) {
       Dialog.alert(
-        gt("Replace the unsaved changes to {name}?", { name }),
-        gt(
-          "Blender has changes since it reloaded the file. Restoring puts the kept changes back and keeps these as the recovery copy instead, so you can restore them again.",
-        ),
+        gt`Replace the unsaved changes to ${{ name }}?`,
+        gt`Blender has changes since it reloaded the file. Restoring puts the kept changes back and keeps these as the recovery copy instead, so you can restore them again.`,
         [
-          { text: gt("Cancel"), style: "cancel" },
-          { text: gt("Restore changes"), onPress: () => void restore(key, true) },
+          { text: gt`Cancel`, style: "cancel" },
+          { text: gt`Restore changes`, onPress: () => void restore(key, true) },
         ],
       );
       return;
@@ -348,39 +341,20 @@ function ReloadNotices(props: {
     blocked === undefined
       ? null
       : blocked === "agentWork"
-        ? gt(
-            "{name} changed on disk. Blender loads it once the agent's work running in it has finished.",
-            { name },
-          )
+        ? gt`${{ name }} changed on disk. Blender loads it once the agent's work running in it has finished.`
         : blocked === "images"
-          ? gt(
-              "{name} changed on disk. Blender loads it once its unsaved image edits are saved or discarded, since a recovery copy can't keep them.",
-              { name },
-            )
+          ? gt`${{ name }} changed on disk. Blender loads it once its unsaved image edits are saved or discarded, since a recovery copy can't keep them.`
           : blocked === "catalogs"
-            ? gt(
-                "{name} changed on disk. Blender loads it once its unsaved asset catalog edits are saved or discarded, since a recovery copy can't keep them.",
-                { name },
-              )
+            ? gt`${{ name }} changed on disk. Blender loads it once its unsaved asset catalog edits are saved or discarded, since a recovery copy can't keep them.`
             : blocked === "copyFailed"
-              ? gt(
-                  "{name} changed on disk, but Blender couldn't keep its unsaved changes first, so it hasn't loaded the new version.",
-                  { name },
-                )
-              : gt(
-                  "{name} changed on disk, but Blender couldn't load the new version. It tries again when the file changes.",
-                  { name },
-                );
+              ? gt`${{ name }} changed on disk, but Blender couldn't keep its unsaved changes first, so it hasn't loaded the new version.`
+              : gt`${{ name }} changed on disk, but Blender couldn't load the new version. It tries again when the file changes.`;
   const heldText =
     held === undefined
       ? null
       : held === "images"
-        ? gt(
-            "Blender stayed open: quitting would lose its unsaved image edits, which a recovery copy can't keep. Save or pack them in Blender (Image › Save All Images, or Image › Pack), or quit without saving.",
-          )
-        : gt(
-            "Blender stayed open: quitting would lose its unsaved asset catalog edits, which a recovery copy can't keep. Save them in Blender's asset browser, or quit without saving.",
-          );
+        ? gt`Blender stayed open: quitting would lose its unsaved image edits, which a recovery copy can't keep. Save or pack them in Blender (Image › Save All Images, or Image › Pack), or quit without saving.`
+        : gt`Blender stayed open: quitting would lose its unsaved asset catalog edits, which a recovery copy can't keep. Save them in Blender's asset browser, or quit without saving.`;
   const showKept = kept !== undefined && kept.at !== dismissed;
   if (blockedText === null && heldText === null && !showKept) return null;
   return (
@@ -390,17 +364,14 @@ function ReloadNotices(props: {
       {kept !== undefined && showKept ? (
         <>
           <Notice
-            message={gt(
-              "{name} changed on disk, so Blender reloaded it. Its unsaved changes are kept as a recovery copy.",
-              { name },
-            )}
+            message={gt`${{ name }} changed on disk, so Blender reloaded it. Its unsaved changes are kept as a recovery copy.`}
             onDismiss={() => setDismissed(kept.at)}
-            dismissLabel={gt("Dismiss")}
+            dismissLabel={gt`Dismiss`}
           />
           {canRestore ? (
             <View className="items-start">
               <Button
-                label={gt("Restore changes")}
+                label={gt`Restore changes`}
                 tone="secondary"
                 disabled={pending}
                 onPress={() => void restore(kept.key, false)}
@@ -445,49 +416,46 @@ function HeldCopiesNotice(props: {
   const threads =
     props.behind.threadTitles.length > 0
       ? props.behind.threadTitles.join(", ")
-      : gt("Unknown thread");
+      : gt`Unknown thread`;
   const count = props.behind.copies.length;
   const master = fileName(props.behind.master);
   const confirmDelete = () =>
     Dialog.confirm({
-      title: gt(
-        "{count, plural, =1 {Delete the working copy from {threads}?} other {Delete {count} working copies from {threads}?}}",
-        { count, threads },
-      ),
-      message: gt(
-        "{count, plural, =1 {{master} has changed since T3 Code held this copy, but T3 Code can't tell whether that thread's work reached it. Deleting the copy can't be undone.} other {{master} has changed since T3 Code held these copies, but T3 Code can't tell whether those threads' work reached it. Deleting them can't be undone.}}",
-        { count, master },
-      ),
-      confirmText: gt("Delete", { $context: "deletes held working copies" }),
+      title: gt`${plural({ count }, { "=1": part`Delete the working copy from ${{ threads }}?`, other: part`Delete ${{ count }} working copies from ${{ threads }}?` })}`,
+      message: gt`${plural({ count }, { "=1": part`${{ master }} has changed since T3 Code held this copy, but T3 Code can't tell whether that thread's work reached it. Deleting the copy can't be undone.`, other: part`${{ master }} has changed since T3 Code held these copies, but T3 Code can't tell whether those threads' work reached it. Deleting them can't be undone.` })}`,
+      confirmText: gt({ context: "deletes held working copies" })`Delete`,
       destructive: true,
       onConfirm: () => void answer(false),
     });
   return (
     <View className="gap-2 px-3 pt-2">
       <Notice
-        message={gt(
-          "{count, plural, =1 {{master} has changed since T3 Code held the working copy of it from {threads} ({size}). T3 Code can't tell whether that thread's work reached the master. Delete it, or keep it until {date}.} other {{master} has changed since T3 Code held {count} working copies of it from {threads} ({size}). T3 Code can't tell whether those threads' work reached the master. Delete them, or keep them until {date}.}}",
+        message={gt`${plural(
+          { count },
           {
-            count,
-            master,
-            threads,
-            size: formatAttachmentSize(props.behind.bytes, messages),
-            date: new Date(props.behind.expiresAt).toLocaleDateString(undefined, {
-              dateStyle: "medium",
-            }),
+            "=1": part`${{ master }} has changed since T3 Code held the working copy of it from ${{ threads }} (${{ size: formatAttachmentSize(props.behind.bytes, messages) }}). T3 Code can't tell whether that thread's work reached the master. Delete it, or keep it until ${{
+              date: new Date(props.behind.expiresAt).toLocaleDateString(undefined, {
+                dateStyle: "medium",
+              }),
+            }}.`,
+            other: part`${{ master }} has changed since T3 Code held ${{ count }} working copies of it from ${{ threads }} (${{ size: formatAttachmentSize(props.behind.bytes, messages) }}). T3 Code can't tell whether those threads' work reached the master. Delete them, or keep them until ${{
+              date: new Date(props.behind.expiresAt).toLocaleDateString(undefined, {
+                dateStyle: "medium",
+              }),
+            }}.`,
           },
-        )}
+        )}`}
       />
       {canAnswer ? (
         <View className="flex-row gap-2">
           <Button
-            label={gt("Delete", { $context: "deletes held working copies" })}
+            label={gt({ context: "deletes held working copies" })`Delete`}
             tone="secondary"
             disabled={pending}
             onPress={confirmDelete}
           />
           <Button
-            label={gt("Keep", { $context: "keeps held working copies" })}
+            label={gt({ context: "keeps held working copies" })`Keep`}
             tone="secondary"
             disabled={pending}
             onPress={() => void answer(true)}
@@ -522,32 +490,26 @@ function BlenderStateCard(props: {
     switch (props.state.status) {
       case "unavailable":
         return [
-          gt("Not available on this host"),
-          gt(
-            "Hosted Blender needs a Linux server. You can still open 3D files in the file preview.",
-          ),
+          gt`Not available on this host`,
+          gt`Hosted Blender needs a Linux server. You can still open 3D files in the file preview.`,
         ];
       case "notSetUp":
-        return [gt("Hosted Blender isn't set up"), notSetUpDetail(props.state.missing, messages)];
+        return [gt`Hosted Blender isn't set up`, notSetUpDetail(props.state.missing, messages)];
       case "stopped":
         return [
-          gt("No hosted Blender running"),
-          gt("Open a .blend file in the file preview and choose Open in hosted Blender."),
+          gt`No hosted Blender running`,
+          gt`Open a .blend file in the file preview and choose Open in hosted Blender.`,
         ];
       case "failed":
         return [
-          gt("Blender didn't start"),
-          gt(
-            "Blender couldn't open the file on the hidden display. Check that Blender opens it, then open it in hosted Blender again.",
-          ),
+          gt`Blender didn't start`,
+          gt`Blender couldn't open the file on the hidden display. Check that Blender opens it, then open it in hosted Blender again.`,
         ];
       case "starting":
       case "running":
         return [
-          gt("Starting Blender…"),
-          gt("Opening {name} on the hidden display.", {
-            name: fileName(props.state.relativePath),
-          }),
+          gt`Starting Blender…`,
+          gt`Opening ${{ name: fileName(props.state.relativePath) }} on the hidden display.`,
         ];
     }
   })();
@@ -581,7 +543,7 @@ function KeptCopyCard(props: {
   const [selected, setSelected] = useState<string | null>(null);
   const copy = props.copies.find((kept) => kept.key === selected) ?? props.copies[0];
   const others = props.copies.filter((kept) => kept !== copy);
-  const untitled = gt("Untitled scene");
+  const untitled = gt`Untitled scene`;
   const name = keptName(copy, untitled);
   const crashed = copy.kind === "crashed";
   const { recovery } = copy;
@@ -615,10 +577,10 @@ function KeptCopyCard(props: {
   const discard = () =>
     Dialog.confirm({
       title: crashed
-        ? gt("Discard the autosave of {name}?", { name })
-        : gt("Discard the unsaved changes to {name}?", { name }),
-      message: gt("The file as last saved is kept. This can't be undone."),
-      confirmText: gt("Discard"),
+        ? gt`Discard the autosave of ${{ name }}?`
+        : gt`Discard the unsaved changes to ${{ name }}?`,
+      message: gt`The file as last saved is kept. This can't be undone.`,
+      confirmText: gt`Discard`,
       destructive: true,
       onConfirm: () => void run("dismiss"),
     });
@@ -626,52 +588,29 @@ function KeptCopyCard(props: {
   const detail =
     copy.file.kind === "outside"
       ? recovery
-        ? gt(
-            "{name} is outside this project, so T3 Code can't reopen it. Its unsaved changes are kept at {path}.",
-            { name, path },
-          )
-        : gt("{name} is outside this project, so T3 Code can't reopen it.", { name })
+        ? gt`${{ name }} is outside this project, so T3 Code can't reopen it. Its unsaved changes are kept at ${{ path }}.`
+        : gt`${{ name }} is outside this project, so T3 Code can't reopen it.`
       : copy.file.kind === "untitled"
         ? recovery
-          ? gt("T3 Code kept the unsaved changes to an untitled scene at {path}.", { path })
-          : gt("Blender had an untitled scene open, which T3 Code can't reopen.")
+          ? gt`T3 Code kept the unsaved changes to an untitled scene at ${{ path }}.`
+          : gt`Blender had an untitled scene open, which T3 Code can't reopen.`
         : missing
           ? recovery
-            ? gt(
-                "{name} is no longer in this project, so T3 Code can't reopen it. Its unsaved changes are kept at {path}.",
-                { name, path },
-              )
-            : gt("{name} is no longer in this project, so T3 Code can't reopen it.", { name })
+            ? gt`${{ name }} is no longer in this project, so T3 Code can't reopen it. Its unsaved changes are kept at ${{ path }}.`
+            : gt`${{ name }} is no longer in this project, so T3 Code can't reopen it.`
           : copy.restoreFailed === true
-            ? gt(
-                "Blender couldn't restore the copy of {name}. The copy is kept: try again, open the file as last saved, or discard the copy.",
-                { name },
-              )
+            ? gt`Blender couldn't restore the copy of ${{ name }}. The copy is kept: try again, open the file as last saved, or discard the copy.`
             : crashed
               ? recovery
-                ? gt(
-                    "{name} stopped unexpectedly. Restart opens the file as last saved, or restore its newest autosave.",
-                    { name },
-                  )
-                : gt("{name} stopped unexpectedly. Restart opens the file as last saved.", { name })
+                ? gt`${{ name }} stopped unexpectedly. Restart opens the file as last saved, or restore its newest autosave.`
+                : gt`${{ name }} stopped unexpectedly. Restart opens the file as last saved.`
               : reloaded
-                ? gt(
-                    "T3 Code kept these unsaved changes to {name} when Blender reloaded the file after it changed on disk. The file on disk is newer than them.",
-                    { name },
-                  )
+                ? gt`T3 Code kept these unsaved changes to ${{ name }} when Blender reloaded the file after it changed on disk. The file on disk is newer than them.`
                 : recovery
-                  ? gt(
-                      "T3 Code closed {name} when this thread settled or T3 Code stopped, and kept its unsaved changes. Reopen restores them.",
-                      { name },
-                    )
+                  ? gt`T3 Code closed ${{ name }} when this thread settled or T3 Code stopped, and kept its unsaved changes. Reopen restores them.`
                   : copy.held === true
-                    ? gt(
-                        "T3 Code moved {name} out of this project when the thread finished, and holds it for up to 30 days. Reopen puts it back and opens it.",
-                        { name },
-                      )
-                    : gt("T3 Code closed {name} when this thread settled or T3 Code stopped.", {
-                        name,
-                      });
+                    ? gt`T3 Code moved ${{ name }} out of this project when the thread finished, and holds it for up to 30 days. Reopen puts it back and opens it.`
+                    : gt`T3 Code closed ${{ name }} when this thread settled or T3 Code stopped.`;
   const actions: ReadonlyArray<{ readonly label: string; readonly onPress: () => void }> =
     !reopenable
       ? []
@@ -679,40 +618,40 @@ function KeptCopyCard(props: {
         ? recovery
           ? [
               {
-                label: crashed ? gt("Restore autosave") : gt("Reopen"),
+                label: crashed ? gt`Restore autosave` : gt`Reopen`,
                 onPress: () => void run("restore"),
               },
             ]
           : []
         : reloaded
           ? [
-              { label: gt("Open as last saved"), onPress: () => void run("fresh") },
-              { label: gt("Restore changes"), onPress: () => void run("restore") },
+              { label: gt`Open as last saved`, onPress: () => void run("fresh") },
+              { label: gt`Restore changes`, onPress: () => void run("restore") },
             ]
           : crashed
             ? [
-                { label: gt("Restart"), onPress: () => void run("fresh") },
+                { label: gt`Restart`, onPress: () => void run("fresh") },
                 ...(recovery
-                  ? [{ label: gt("Restore autosave"), onPress: () => void run("restore") }]
+                  ? [{ label: gt`Restore autosave`, onPress: () => void run("restore") }]
                   : []),
               ]
             : [
-                { label: gt("Reopen"), onPress: () => void run("restore") },
+                { label: gt`Reopen`, onPress: () => void run("restore") },
                 ...(recovery
-                  ? [{ label: gt("Open as last saved"), onPress: () => void run("fresh") }]
+                  ? [{ label: gt`Open as last saved`, onPress: () => void run("fresh") }]
                   : []),
               ];
   return (
     <StateMessage>
       <AppText className="text-center font-t3-medium text-base">
-        {crashed ? gt("Blender crashed") : gt("Blender was closed")}
+        {crashed ? gt`Blender crashed` : gt`Blender was closed`}
       </AppText>
       <AppText selectable className="text-center text-sm text-foreground-muted">
         {detail}
       </AppText>
       {others.length === 0 ? null : (
         <View className="flex-row flex-wrap items-center justify-center gap-x-1">
-          <AppText className="text-sm text-foreground-muted">{gt("Also kept:")}</AppText>
+          <AppText className="text-sm text-foreground-muted">{gt`Also kept:`}</AppText>
           {others.map((other) => (
             <Button
               key={other.key}
@@ -739,7 +678,7 @@ function KeptCopyCard(props: {
           {/* A held copy is deleted from Settings › Blender, never dismissed here. */}
           {copy.held === true && !recovery ? null : (
             <Button
-              label={recovery ? gt("Discard") : gt("Dismiss")}
+              label={recovery ? gt`Discard` : gt`Dismiss`}
               tone="text"
               disabled={pending}
               onPress={recovery ? discard : () => void run("dismiss")}
@@ -809,12 +748,12 @@ function BlenderStream({
   useEffect(() => () => onControl(VIEW_ONLY), [onControl]);
   const statusText =
     control.controller === "you"
-      ? gt("You're in control")
+      ? gt`You're in control`
       : control.controller === "another-viewer"
-        ? gt("Another device is in control")
+        ? gt`Another device is in control`
         : control.canOperate
-          ? gt("Watching. Tap to take control.")
-          : gt("Watching", { $context: "hosted Blender pane status, viewing without control" });
+          ? gt`Watching. Tap to take control.`
+          : gt({ context: "hosted Blender pane status, viewing without control" })`Watching`;
   const stats = [
     frameSize ? `${frameSize.width}×${frameSize.height}` : null,
     rate ? `${rate.framesPerSecond} fps` : null,
@@ -826,11 +765,11 @@ function BlenderStream({
     status === "live"
       ? null
       : status === "full"
-        ? gt("Too many people are watching this Blender. Try again later.")
+        ? gt`Too many people are watching this Blender. Try again later.`
         : status === "unsupported"
-          ? gt("This device can't play the Blender stream.")
+          ? gt`This device can't play the Blender stream.`
           : status === "error"
-            ? gt("Blender viewer stopped unexpectedly.")
+            ? gt`Blender viewer stopped unexpectedly.`
             : status === "stopped"
               ? ""
               : null;
@@ -859,7 +798,7 @@ function BlenderStream({
                 <AppText selectable className="text-center text-sm text-white/80">
                   {error}
                 </AppText>
-                <Button label={gt("Retry")} tone="secondary" onPress={refresh} />
+                <Button label={gt`Retry`} tone="secondary" onPress={refresh} />
               </>
             ) : overlay === null ? (
               <AppActivityIndicator color="#ffffff" />
@@ -868,7 +807,7 @@ function BlenderStream({
                 <AppText className="text-center text-sm text-white/80">{overlay}</AppText>
                 {status === "error" || status === "full" ? (
                   <Button
-                    label={gt("Reconnect")}
+                    label={gt`Reconnect`}
                     tone="secondary"
                     onPress={() => restart("reconnect")}
                   />
@@ -881,9 +820,9 @@ function BlenderStream({
       {takenOver ? (
         <View className="px-3">
           <Notice
-            message={gt("Another device took control of Blender")}
+            message={gt`Another device took control of Blender`}
             onDismiss={() => setTakenOver(false)}
-            dismissLabel={gt("Dismiss")}
+            dismissLabel={gt`Dismiss`}
           />
         </View>
       ) : null}
@@ -896,7 +835,7 @@ function BlenderStream({
         </AppText>
         {props.agentActing ? (
           <AppText className="font-t3-medium text-xs text-primary">
-            {gt("Agent editing", { $context: "hosted Blender pane status badge" })}
+            {gt({ context: "hosted Blender pane status badge" })`Agent editing`}
           </AppText>
         ) : null}
         {stats ? (

@@ -35,8 +35,6 @@ export function notSetUpDetail(
     .map((requirement) => names[requirement])
     .join(", ");
   return resolve(
-    msg("This server is missing: {list}. Install them on the server, then open this again.", {
-      list,
-    }),
+    msg`This server is missing: ${{ list }}. Install them on the server, then open this again.`,
   );
 }

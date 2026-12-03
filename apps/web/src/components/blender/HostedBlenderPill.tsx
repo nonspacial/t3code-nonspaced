@@ -16,7 +16,7 @@ export function HostedBlenderPill(props: {
       size="xs"
       variant="glass"
       className="shrink"
-      aria-label={gt("Watch {name} in Blender", { name: props.fileName })}
+      aria-label={gt`Watch ${{ name: props.fileName }} in Blender`}
       onClick={() => openBlenderPane(props.threadRef, "working")}
     >
       <BoxIcon aria-hidden="true" />

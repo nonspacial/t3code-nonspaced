@@ -68,7 +68,7 @@ vi.mock(import("~/state/projects"), async (original) => {
     },
   };
 });
-vi.mock(import("~/state/revisionedQuery"), async (original) => ({
+vi.mock(import("@t3tools/client-runtime/state/revisionedQuery"), async (original) => ({
   ...(await original()),
   revisionedQuery: ((atom: unknown) => atom) as never,
 }));

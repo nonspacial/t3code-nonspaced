@@ -78,7 +78,7 @@ function BlenderStreamPage({
     access: props.access,
     threadId: props.threadId,
     colors: props.colors,
-    labels: { viewport: gt("Blender viewport") },
+    labels: { viewport: gt`Blender viewport` },
   } satisfies BlenderStreamConfiguration);
   const bootstrapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearBootstrapTimer = () => {
@@ -107,7 +107,7 @@ function BlenderStreamPage({
     html: deviceStreamDocument(
       configuration,
       script,
-      gt("Blender viewer stopped unexpectedly."),
+      gt`Blender viewer stopped unexpectedly.`,
       "T3BlenderStream",
     ),
     // WebCodecs needs a secure context, which Android's WebView gives only an https page.

@@ -16,12 +16,15 @@ vi.mock("@effect/atom-react", () => ({ useAtomValue: () => true }));
 vi.mock("@react-navigation/native", () => ({
   useNavigation: () => ({ navigate: harness.navigate }),
 }));
-vi.mock("gt-react-native", () => ({
-  msg: (text: string, values?: Record<string, string>) =>
-    text.replace(/\{(\w+)\}/g, (_, key: string) => values?.[key] ?? key),
-  useGT: () => (text: string) => text,
+vi.mock("gt-react-native", async (importOriginal) => {
+  const gt = await importOriginal<typeof import("gt-react-native")>();
+  // The testing entry renders the English source with no provider and no React.
+  const sourceGT = await gt.getGT();
+  return { ...gt, useGT: () => sourceGT, useMessages: () => gt.mFallback };
+});
+vi.mock("../../i18n/messages", async () => ({
+  m: (await import("gt-react-native")).mFallback,
 }));
-vi.mock("../../i18n/messages", () => ({ m: (text: string) => text }));
 vi.mock("../../components/ui/Dialog", () => ({
   alert: (title: string, message?: string, buttons?: ReadonlyArray<Button>) =>
     harness.alerts.push({ title, ...(message === undefined ? {} : { message }), buttons }),

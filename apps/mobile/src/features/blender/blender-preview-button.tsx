@@ -15,10 +15,8 @@ export function BlenderPreviewButton(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt("Watch Blender")}
-      accessibilityHint={gt("Watch and control {name} in this thread's hosted Blender", {
-        name: props.fileName,
-      })}
+      accessibilityLabel={gt`Watch Blender`}
+      accessibilityHint={gt`Watch and control ${{ name: props.fileName }} in this thread's hosted Blender`}
       onPress={props.onPress}
       className={
         compact

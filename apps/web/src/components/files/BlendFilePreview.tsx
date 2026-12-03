@@ -29,7 +29,7 @@ import { useNowSecond } from "~/hooks/useNowSecond";
 import { formatBytes } from "~/lib/formatBytes";
 import { projectEnvironment } from "~/state/projects";
 import { useEnvironmentQuery } from "~/state/query";
-import { revisionedQuery } from "~/state/revisionedQuery";
+import { revisionedQuery } from "@t3tools/client-runtime/state/revisionedQuery";
 import { serverEnvironment } from "~/state/server";
 import { usePreparedConnection } from "~/state/session";
 
@@ -178,7 +178,7 @@ export function BlendFilePreview(props: {
 
   const facts = preview ? <BlendFacts preview={preview} /> : null;
   const reload = (
-    <PreviewAction label={gt("Reload file")} onPress={refresh}>
+    <PreviewAction label={gt`Reload file`} onPress={refresh}>
       <RefreshIcon />
     </PreviewAction>
   );
@@ -249,7 +249,7 @@ export function BlendFilePreview(props: {
           companions={null}
           blenderSource
           onRefresh={refresh}
-          refreshLabel={gt("Reload file")}
+          refreshLabel={gt`Reload file`}
           actions={props.actions}
           view={props.view ?? null}
           annotation={props.annotation ?? null}
@@ -272,7 +272,7 @@ export function BlendFilePreview(props: {
           {preview.thumbnail ? (
             <img
               src={preview.thumbnail.dataUrl}
-              alt={gt("Saved thumbnail of {name}", { name })}
+              alt={gt`Saved thumbnail of ${{ name }}`}
               width={preview.thumbnail.width}
               height={preview.thumbnail.height}
               className="size-full max-h-128 max-w-128 object-contain"
@@ -290,7 +290,7 @@ export function BlendFilePreview(props: {
             message={
               isBlendPreviewError(cause)
                 ? filePreviewReadErrorMessage(cause, messages)
-                : (thrownErrorMessage(cause, messages) ?? gt("The file could not be read."))
+                : (thrownErrorMessage(cause, messages) ?? gt`The file could not be read.`)
             }
             onRetry={refreshFacts}
           />
@@ -348,7 +348,7 @@ function ConvertedChip(props: { readonly ready: ReadyStatus }) {
   if (!props.ready.cached) return <FreshlyConvertedChip ready={props.ready} />;
   return (
     <PreviewStatusChip tone="success">
-      {gt("Converted with Blender {version} · cached", { version: props.ready.blenderVersion })}
+      {gt`Converted with Blender ${{ version: props.ready.blenderVersion }} · cached`}
     </PreviewStatusChip>
   );
 }
@@ -359,8 +359,8 @@ function FreshlyConvertedChip(props: { readonly ready: ReadyStatus }) {
   return (
     <PreviewStatusChip tone="success">
       {seconds < 60
-        ? gt("Converted {seconds} s ago", { seconds })
-        : gt("Converted with Blender {version}", { version: props.ready.blenderVersion })}
+        ? gt`Converted ${{ seconds }} s ago`
+        : gt`Converted with Blender ${{ version: props.ready.blenderVersion }}`}
     </PreviewStatusChip>
   );
 }
@@ -370,10 +370,7 @@ function ConvertingChip(props: { readonly version: string; readonly startedAt: n
   const seconds = secondsSince(useNowSecond(), props.startedAt);
   return (
     <PreviewStatusChip tone="info">
-      {gt("Converting with Blender {version}… {seconds} s", {
-        version: props.version,
-        seconds,
-      })}
+      {gt`Converting with Blender ${{ version: props.version }}… ${{ seconds }} s`}
     </PreviewStatusChip>
   );
 }
@@ -382,7 +379,7 @@ function ChangedChip(props: { readonly file: string }) {
   const gt = useGT();
   return (
     <PreviewStatusChip tone="info">
-      {gt("{file} changed · updating…", { file: props.file })}
+      {gt`${{ file: props.file }} changed · updating…`}
     </PreviewStatusChip>
   );
 }
@@ -411,12 +408,12 @@ function ConversionChip(props: {
   );
   if (props.error !== null) {
     return withNote(
-      <PreviewStatusChip tone="error">{gt("Conversion failed")}</PreviewStatusChip>,
+      <PreviewStatusChip tone="error">{gt`Conversion failed`}</PreviewStatusChip>,
       props.error,
     );
   }
   if (props.cancelled) {
-    return <PreviewStatusChip tone="warning">{gt("Conversion cancelled")}</PreviewStatusChip>;
+    return <PreviewStatusChip tone="warning">{gt`Conversion cancelled`}</PreviewStatusChip>;
   }
   if ((status?.status === "waiting" || status?.status === "converting") && status.changed) {
     return <ChangedChip file={status.changed} />;
@@ -425,34 +422,29 @@ function ConversionChip(props: {
     case "waiting":
       return (
         <PreviewStatusChip tone="info">
-          {gt("Waiting: {ahead} ahead", { ahead: status.ahead })}
+          {gt`Waiting: ${{ ahead: status.ahead }} ahead`}
         </PreviewStatusChip>
       );
     case "converting":
       return <ConvertingChip version={status.blenderVersion} startedAt={status.startedAt} />;
     case "slow":
       return withNote(
-        <PreviewStatusChip tone="warning">{gt("Too slow to preview")}</PreviewStatusChip>,
-        gt("Converting took over a minute, so it was stopped. Keep trying converts with no limit."),
+        <PreviewStatusChip tone="warning">{gt`Too slow to preview`}</PreviewStatusChip>,
+        gt`Converting took over a minute, so it was stopped. Keep trying converts with no limit.`,
       );
     case "failed":
-      return <PreviewStatusChip tone="error">{gt("Conversion failed")}</PreviewStatusChip>;
+      return <PreviewStatusChip tone="error">{gt`Conversion failed`}</PreviewStatusChip>;
     case "unavailable":
       if (status.reason === "noBlender") {
         return withNote(
-          <PreviewStatusChip tone="warning">{gt("No Blender on this server")}</PreviewStatusChip>,
-          gt(
-            "Install Blender from blender.org on the machine running T3 Code, or set its path in Settings under General, to see this file in 3D.",
-          ),
+          <PreviewStatusChip tone="warning">{gt`No Blender on this server`}</PreviewStatusChip>,
+          gt`Install Blender from blender.org on the machine running T3 Code, or set its path in Settings under General, to see this file in 3D.`,
         );
       }
       if (status.reason === "newerBlender") {
         return (
           <PreviewStatusChip tone="warning">
-            {gt("Saved by Blender {file} · server has {server}", {
-              file: preview.blenderVersion,
-              server: status.blenderVersion ?? "",
-            })}
+            {gt`Saved by Blender ${{ file: preview.blenderVersion }} · server has ${{ server: status.blenderVersion ?? "" }}`}
           </PreviewStatusChip>
         );
       }
@@ -461,12 +453,10 @@ function ConversionChip(props: {
   return withNote(
     <PreviewStatusChip tone="info">
       {preview.thumbnail
-        ? gt("Saved thumbnail · Blender {version}", { version: preview.blenderVersion })
-        : gt("Saved by Blender {version}", { version: preview.blenderVersion })}
+        ? gt`Saved thumbnail · Blender ${{ version: preview.blenderVersion }}`
+        : gt`Saved by Blender ${{ version: preview.blenderVersion }}`}
     </PreviewStatusChip>,
-    gt(
-      "Blender saves this picture with the file, so it can be out of date when a script saved the file.",
-    ),
+    gt`Blender saves this picture with the file, so it can be out of date when a script saved the file.`,
   );
 }
 
@@ -514,11 +504,11 @@ function ConversionAction(props: {
         <Dialog open={logOpen} onOpenChange={setLogOpen}>
           <DialogPopup className="sm:max-w-2xl">
             <DialogHeader>
-              <DialogTitle>{gt("Blender's log")}</DialogTitle>
+              <DialogTitle>{gt`Blender's log`}</DialogTitle>
             </DialogHeader>
             <DialogPanel>
               <pre className="max-h-96 overflow-auto rounded-md bg-muted p-3 font-mono text-2xs whitespace-pre-wrap break-all">
-                {log || gt("Blender wrote nothing to its log.")}
+                {log || gt`Blender wrote nothing to its log.`}
               </pre>
             </DialogPanel>
           </DialogPopup>

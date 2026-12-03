@@ -125,7 +125,7 @@ export function useBlenderAnnotation(input: {
           toastManager.add(
             stackedThreadToast({
               type: "info",
-              title: gt("The scene changed since the picture, so the marks won't name objects."),
+              title: gt`The scene changed since the picture, so the marks won't name objects.`,
             }),
           );
         }
