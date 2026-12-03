@@ -35,7 +35,7 @@ import {
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { CameraIcon, HandIcon, MaximizeIcon, MoreVertical } from "lucide-react";
+import { BotIcon, CameraIcon, HandIcon, MaximizeIcon, MoreVertical } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   type MouseEvent as ReactMouseEvent,
@@ -976,7 +976,6 @@ function RunningBlender(
       )}
       <BlenderStatusStrip
         feed={statsFeed}
-        agentActing={props.state.agentActing === true}
         control={control}
         environmentId={props.threadRef.environmentId}
       />
@@ -1064,6 +1063,13 @@ function BlenderToolbar(props: {
     <div className="@container/blender-toolbar shrink-0 border-b border-border">
       <div className="flex h-9 items-center gap-2 px-3 @max-[30rem]/blender-toolbar:h-auto @max-[30rem]/blender-toolbar:flex-wrap @max-[30rem]/blender-toolbar:gap-x-1.5 @max-[30rem]/blender-toolbar:gap-y-0.5 @max-[30rem]/blender-toolbar:px-2 @max-[30rem]/blender-toolbar:py-1.5">
         {props.switcher}
+        {/* Up here, where the eye goes, not in the status strip below the stream. */}
+        {props.state.agentActing === true ? (
+          <Badge variant="default" size="lg">
+            <BotIcon />
+            <T context="hosted Blender pane status badge">Agent editing</T>
+          </Badge>
+        ) : null}
         <Tooltip>
           <TooltipTrigger
             render={
@@ -1595,7 +1601,6 @@ function StreamStatus(props: { readonly status: Exclude<HostedBlenderStreamStatu
 
 function BlenderStatusStrip(props: {
   readonly feed: StatsFeed;
-  readonly agentActing: boolean;
   readonly control: HostedBlenderControl;
   readonly environmentId: EnvironmentId;
 }) {
@@ -1623,11 +1628,6 @@ function BlenderStatusStrip(props: {
           <T context="hosted Blender pane status, viewing without control">Watching</T>
         )}
       </span>
-      {props.agentActing ? (
-        <Badge variant="info" size="sm">
-          <T context="hosted Blender pane status badge">Agent editing</T>
-        </Badge>
-      ) : null}
       {stats.server?.target === "output" ? (
         <span className="min-w-0 truncate text-warning-foreground">
           <T>Showing the whole display</T>

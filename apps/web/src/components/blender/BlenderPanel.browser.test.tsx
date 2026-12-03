@@ -963,6 +963,10 @@ it("switches between the working copy and the master, each with its own stream a
   await screen.getByRole("button", { name: "Master" }).click();
   await expect.element(screen.getByText("hero.blend", { exact: true })).toBeInTheDocument();
   await expect.element(screen.getByText("Agent editing")).toBeInTheDocument();
+  // In the top toolbar beside the switch, where the eye goes, not the strip under the stream.
+  expect(
+    screen.getByText("Agent editing").element().closest(".\\@container\\/blender-toolbar"),
+  ).not.toBeNull();
   expect(stream.targets.at(-1)).toMatchObject({ threadId: "thread-1", master: true });
   await screen.getByRole("button", { name: "Working copy" }).click();
   await expect.element(screen.getByText("hero.wip-1a2b3c4d.blend")).toBeInTheDocument();

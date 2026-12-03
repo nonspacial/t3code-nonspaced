@@ -30,6 +30,7 @@ import { type ReactNode, type RefObject, useEffect, useReducer, useRef, useState
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { StatusPill } from "../../components/StatusPill";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
@@ -193,6 +194,13 @@ function BlenderScreen(props: {
               : // oxlint-disable-next-line t3code/no-untranslated-copy -- a product name
                 "Blender"}
           </AppText>
+          {running?.agentActing === true ? (
+            <StatusPill
+              label={gt({ context: "hosted Blender pane status badge" })`Agent editing`}
+              pillClassName="bg-primary"
+              textClassName="text-primary-foreground"
+            />
+          ) : null}
           {controller === "you" ? (
             <>
               <ControlPill
@@ -276,7 +284,6 @@ function BlenderScreen(props: {
           bottomInset={insets.bottom}
           streamRef={streamRef}
           onControl={setControl}
-          agentActing={running?.agentActing === true}
         />
       ) : running ? (
         <View className="flex-1" />
@@ -701,7 +708,6 @@ function BlenderStream({
   readonly bottomInset: number;
   readonly streamRef: RefObject<BlenderStreamRef | null>;
   readonly onControl: (control: HostedBlenderControl) => void;
-  readonly agentActing: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -833,11 +839,6 @@ function BlenderStream({
         <AppText numberOfLines={1} className="flex-1 text-xs text-foreground-muted">
           {statusText}
         </AppText>
-        {props.agentActing ? (
-          <AppText className="font-t3-medium text-xs text-primary">
-            {gt({ context: "hosted Blender pane status badge" })`Agent editing`}
-          </AppText>
-        ) : null}
         {stats ? (
           <AppText className="font-mono text-xs text-foreground-muted">{stats}</AppText>
         ) : null}
