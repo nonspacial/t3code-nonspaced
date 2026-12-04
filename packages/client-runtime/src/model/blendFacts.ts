@@ -16,11 +16,12 @@ export interface BlendFactRow {
 export function blendFactRows(
   preview: BlendPreview,
   resolve: M = mFallback,
+  locale?: string,
 ): ReadonlyArray<BlendFactRow> {
   const row = (label: string, ...values: string[]) => ({ label, values });
   const size = row(
     resolve(msg({ context: "file size" })`Size`),
-    formatAttachmentSize(preview.byteLength, resolve),
+    formatAttachmentSize(preview.byteLength, resolve, locale),
   );
   if (preview.partial === true) {
     return [

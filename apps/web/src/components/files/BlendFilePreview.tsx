@@ -12,6 +12,7 @@ import {
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
 import { T, useGT, useMessages, Var } from "gt-react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { BoxIcon } from "lucide-react";
 import { lazy, type ReactNode, Suspense, useState } from "react";
 
@@ -313,10 +314,11 @@ export function BlendFilePreview(props: {
 
 function BlendFacts(props: { readonly preview: BlendPreview }) {
   const messages = useMessages();
+  const locale = useFormattingLocale();
   return (
     <PreviewFacts
       title={<T>Scene details</T>}
-      rows={blendFactRows(props.preview, messages).map(
+      rows={blendFactRows(props.preview, messages, locale).map(
         ({ label, values, paths }) =>
           [
             label,

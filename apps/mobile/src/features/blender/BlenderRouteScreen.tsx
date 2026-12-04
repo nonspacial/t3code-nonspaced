@@ -42,6 +42,7 @@ import { Notice } from "../../components/ui/Notice";
 import { SheetCloseButton } from "../../components/ui/SheetHeader";
 import { useAppForeground } from "../../lib/appState";
 import { uuidv4 } from "../../lib/uuid";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { m } from "../../i18n/messages";
 import {
   hostedBlenderEnvironment,
@@ -402,6 +403,7 @@ function HeldCopiesNotice(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   const canAnswer = useAtomValue(
     hostedBlenderEnvironment.deleteHeld.permissionAtom(props.environmentId),
   );
@@ -441,12 +443,12 @@ function HeldCopiesNotice(props: {
         message={gt`${plural(
           { count },
           {
-            "=1": part`${{ master }} has changed since T3 Code held the working copy of it from ${{ threads }} (${{ size: formatAttachmentSize(props.behind.bytes, messages) }}). T3 Code can't tell whether that thread's work reached the master. Delete it, or keep it until ${{
+            "=1": part`${{ master }} has changed since T3 Code held the working copy of it from ${{ threads }} (${{ size: formatAttachmentSize(props.behind.bytes, messages, locale) }}). T3 Code can't tell whether that thread's work reached the master. Delete it, or keep it until ${{
               date: new Date(props.behind.expiresAt).toLocaleDateString(undefined, {
                 dateStyle: "medium",
               }),
             }}.`,
-            other: part`${{ master }} has changed since T3 Code held ${{ count }} working copies of it from ${{ threads }} (${{ size: formatAttachmentSize(props.behind.bytes, messages) }}). T3 Code can't tell whether those threads' work reached the master. Delete them, or keep them until ${{
+            other: part`${{ master }} has changed since T3 Code held ${{ count }} working copies of it from ${{ threads }} (${{ size: formatAttachmentSize(props.behind.bytes, messages, locale) }}). T3 Code can't tell whether those threads' work reached the master. Delete them, or keep them until ${{
               date: new Date(props.behind.expiresAt).toLocaleDateString(undefined, {
                 dateStyle: "medium",
               }),
@@ -714,6 +716,7 @@ function BlenderStream({
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   const [{ viewer, status }, dispatch] = useReducer(blenderViewerReducer, null, () =>
     initialBlenderViewer(uuidv4()),
   );
@@ -766,7 +769,7 @@ function BlenderStream({
   const stats = [
     frameSize ? `${frameSize.width}×${frameSize.height}` : null,
     rate ? `${rate.framesPerSecond} fps` : null,
-    memoryBytes !== null ? formatAttachmentSize(memoryBytes, messages) : null,
+    memoryBytes !== null ? formatAttachmentSize(memoryBytes, messages, locale) : null,
   ]
     .filter((part) => part !== null)
     .join(" · ");

@@ -4,6 +4,7 @@ import type { BlendPreview } from "@t3tools/contracts";
 import { useGT, useMessages } from "gt-react-native";
 import type { ReactNode } from "react";
 import { Image, ScrollView, View } from "react-native";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 
 import { AppText as Text } from "../../components/ui/AppText";
 import { EmptyState } from "../../components/ui/EmptyState";
@@ -52,6 +53,7 @@ export function BlendFileFacts(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   const { query } = props;
   const preview = query.data;
   if (preview === null) {
@@ -68,7 +70,7 @@ export function BlendFileFacts(props: {
       <FilePreviewLoading message={gt`Reading Blender file...`} />
     );
   }
-  const rows: Array<readonly [string, string]> = blendFactRows(preview, messages).map(
+  const rows: Array<readonly [string, string]> = blendFactRows(preview, messages, locale).map(
     ({ label, values }) => [label, values.join("\n")] as const,
   );
   rows.push([
@@ -108,6 +110,7 @@ export function ModelFileNotice(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const locale = useFormattingLocale();
   return (
     <FactsScroll>
       <FactRows
@@ -118,7 +121,7 @@ export function ModelFileNotice(props: {
             : [
                 [
                   gt({ context: "file size" })`Size`,
-                  formatAttachmentSize(props.byteLength, messages),
+                  formatAttachmentSize(props.byteLength, messages, locale),
                 ] as const,
               ]),
         ]}
