@@ -969,6 +969,7 @@ function RunningBlender(
           handleRef={streamRef}
           canvasRef={annotation.canvasRef}
           paused={annotation.editor !== null}
+          blocked={props.state.agentActing === true}
           overlay={annotation.editor}
         />
       ) : (
@@ -1063,13 +1064,6 @@ function BlenderToolbar(props: {
     <div className="@container/blender-toolbar shrink-0 border-b border-border">
       <div className="flex h-9 items-center gap-2 px-3 @max-[30rem]/blender-toolbar:h-auto @max-[30rem]/blender-toolbar:flex-wrap @max-[30rem]/blender-toolbar:gap-x-1.5 @max-[30rem]/blender-toolbar:gap-y-0.5 @max-[30rem]/blender-toolbar:px-2 @max-[30rem]/blender-toolbar:py-1.5">
         {props.switcher}
-        {/* Up here, where the eye goes, not in the status strip below the stream. */}
-        {props.state.agentActing === true ? (
-          <Badge variant="default" size="lg">
-            <BotIcon />
-            <T context="hosted Blender pane status badge">Agent editing</T>
-          </Badge>
-        ) : null}
         <Tooltip>
           <TooltipTrigger
             render={
@@ -1080,6 +1074,13 @@ function BlenderToolbar(props: {
           </TooltipTrigger>
           <TooltipPopup side="bottom">{name}</TooltipPopup>
         </Tooltip>
+        {/* Up here, where the eye goes, and after the name so nothing shifts when it comes and goes. */}
+        {props.state.agentActing === true ? (
+          <Badge variant="default" size="lg">
+            <BotIcon />
+            <T context="hosted Blender pane status badge">Agent editing</T>
+          </Badge>
+        ) : null}
         <span className="hidden flex-1 @max-[30rem]/blender-toolbar:block" />
         <Tooltip>
           <TooltipTrigger
@@ -1289,6 +1290,8 @@ function BlenderStream(props: {
   readonly paused?: boolean;
   /** Covers the stream, inside the same focus boundary: focus there hasn't left Blender. */
   readonly overlay?: ReactNode;
+  /** An agent is acting in this Blender: the viewer's input waits until it lets go. */
+  readonly blocked?: boolean;
 }) {
   const gt = useGT();
   const access = useHostedBlenderStreamAccess(props.environmentId);
@@ -1297,6 +1300,7 @@ function BlenderStream(props: {
   const ownCanvasRef = useRef<HTMLCanvasElement>(null);
   const canvasRef = props.canvasRef ?? ownCanvasRef;
   const paused = props.paused === true;
+  const blocked = props.blocked === true;
   const clientRef = useRef<HostedBlenderStreamClient | null>(null);
   const inputRef = useRef<BlenderInput | null>(null);
   const capturedRef = useRef(false);
@@ -1452,7 +1456,8 @@ function BlenderStream(props: {
     const container = containerRef.current;
     const canvas = canvasRef.current;
     const client = clientRef.current;
-    if (!inControl || paused || container === null || canvas === null || client === null) return;
+    if (!inControl || paused || blocked || container === null || canvas === null || client === null)
+      return;
     const input = attachBlenderInput({
       surface: container,
       canvas,
@@ -1476,7 +1481,7 @@ function BlenderStream(props: {
       inputRef.current = null;
       input.dispose();
     };
-  }, [inControl, paused, canvasRef]);
+  }, [inControl, paused, blocked, canvasRef]);
 
   return (
     <div
@@ -1563,7 +1568,47 @@ function BlenderStream(props: {
         />
         {status === "live" ? null : <StreamStatus status={status} />}
       </div>
+      {blocked && !floating && !paused ? <AgentBlockedLayer /> : null}
       {props.overlay}
+    </div>
+  );
+}
+
+/**
+ * Over the stream while an agent acts: the viewer's clicks, scrolls and right clicks stop here, and
+ * the first one says why. Mounted only while the agent acts, so each time starts quiet.
+ */
+function AgentBlockedLayer() {
+  const [attempted, setAttempted] = useState(false);
+  const attempt = (event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    setAttempted(true);
+  };
+  // React's wheel listener is passive, so it can't keep the page from scrolling.
+  const blockWheel = (node: HTMLDivElement | null) => {
+    if (node === null) return;
+    const onWheel = (event: WheelEvent) => attempt(event);
+    node.addEventListener("wheel", onWheel, { passive: false });
+    return () => node.removeEventListener("wheel", onWheel);
+  };
+  return (
+    <div
+      ref={blockWheel}
+      data-testid="agent-blocked"
+      className="absolute inset-0 z-10 flex items-center justify-center p-4"
+      onPointerDown={attempt}
+      onMouseDown={attempt}
+      onAuxClick={attempt}
+      onContextMenu={attempt}
+    >
+      {attempted ? (
+        <p
+          role="status"
+          className="rounded-lg bg-black/75 px-5 py-3 text-center font-bold text-lg tracking-wide text-white uppercase"
+        >
+          <T>Agent working: interaction blocked</T>
+        </p>
+      ) : null}
     </div>
   );
 }

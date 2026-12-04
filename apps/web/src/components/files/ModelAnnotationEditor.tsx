@@ -32,7 +32,7 @@ import { Textarea } from "~/components/ui/textarea";
 import { Toggle as StandaloneToggle } from "~/components/ui/toggle";
 import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
-import { isMacPlatform } from "~/lib/utils";
+import { cn, isMacPlatform } from "~/lib/utils";
 import {
   SpeechTextField,
   TextFieldSpeechControls,
@@ -43,9 +43,11 @@ import { textDirection } from "~/textDirection";
 import {
   type DrawTool,
   type MarkColorId,
+  type MarkWidthId,
   type MarkDrag,
   type MarkDrawing,
   MARK_COLORS,
+  MARK_WIDTHS,
   dragDrawing,
   isTooSmall,
   markPaint,
@@ -62,7 +64,8 @@ export interface ModelAnnotationResult {
 }
 
 type Tool = DrawTool | "erase";
-const TOOLS: ReadonlyArray<Tool> = ["draw", "line", "arrow", "region", "erase"];
+// Arrow first: pointing at something is what an annotation for an agent is most often for.
+const TOOLS: ReadonlyArray<Tool> = ["arrow", "draw", "line", "region", "erase"];
 interface Mark {
   readonly id: string;
   readonly drawing: MarkDrawing;
@@ -144,8 +147,9 @@ export function ModelAnnotationEditor(props: {
   const surfaceRef = useRef<SVGSVGElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [imageUrl] = useState(() => props.image.toDataURL("image/png"));
-  const [tool, setTool] = useState<Tool>("draw");
+  const [tool, setTool] = useState<Tool>("arrow");
   const [colorId, setColorId] = useState<MarkColorId>("theme");
+  const [widthId, setWidthId] = useState<MarkWidthId>("medium");
   const [filled, setFilled] = useState(true);
   const [history, setHistory] = useState<MarkHistory>({ lists: [[]], at: 0 });
   const marks = history.lists[history.at] ?? [];
@@ -228,7 +232,14 @@ export function ModelAnnotationEditor(props: {
     } catch {
       // The pointer may already be gone; the drag still works while it stays on the surface.
     }
-    setDraft({ tool, points: [point], straight: event.shiftKey, color: markColor(), filled });
+    setDraft({
+      tool,
+      points: [point],
+      straight: event.shiftKey,
+      color: markColor(),
+      width: MARK_WIDTHS.find((option) => option.id === widthId)?.value ?? MARK_WIDTHS[1].value,
+      filled,
+    });
   };
 
   const onPointerMove = (event: ReactPointerEvent<SVGSVGElement>) => {
@@ -423,27 +434,16 @@ export function ModelAnnotationEditor(props: {
           ))}
         </svg>
       </svg>
-      <div className="pointer-events-none absolute inset-x-2 top-2 flex justify-center">
-        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-lg border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-xl">
-          <ToggleGroup
-            aria-label={gt`Annotation tool`}
-            size="xs"
-            value={[tool]}
-            onValueChange={(value) => {
-              const next = TOOLS.find((candidate) => candidate === value[0]);
-              if (next) setTool(next);
-            }}
-          >
-            {TOOLS.map((value) => (
-              <WithTooltip
-                key={value}
-                tooltip={toolLabels[value].hint}
-                render={<Toggle aria-label={toolLabels[value].label} value={value} />}
-              >
-                {toolLabels[value].icon}
-              </WithTooltip>
-            ))}
-          </ToggleGroup>
+      <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-col items-center gap-1">
+        {/* The chosen tool's options sit above the tools, as in KDE's Spectacle. The row keeps its
+            place when a tool has none, so the tools never move. */}
+        <div
+          className={cn(
+            "pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-lg border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-xl",
+            tool === "erase" && "invisible",
+          )}
+          aria-hidden={tool === "erase" ? true : undefined}
+        >
           <ToggleGroup
             aria-label={gt`Mark color`}
             variant="default"
@@ -472,20 +472,66 @@ export function ModelAnnotationEditor(props: {
               </WithTooltip>
             ))}
           </ToggleGroup>
-          <WithTooltip
-            tooltip={gt`Fill new regions with their color`}
-            render={
-              <StandaloneToggle
-                aria-label={gt`Fill regions`}
-                variant="ghost"
-                size="xs"
-                pressed={filled}
-                onPressedChange={setFilled}
-              />
-            }
+          {tool === "region" ? (
+            <WithTooltip
+              tooltip={gt`Fill new regions with their color`}
+              render={
+                <StandaloneToggle
+                  aria-label={gt`Fill regions`}
+                  variant="ghost"
+                  size="xs"
+                  pressed={filled}
+                  onPressedChange={setFilled}
+                />
+              }
+            >
+              <PaintBucketIcon className="size-3.5" />
+            </WithTooltip>
+          ) : null}
+          <ToggleGroup
+            aria-label={gt`Line thickness`}
+            size="xs"
+            value={[widthId]}
+            onValueChange={(value) => {
+              const next = MARK_WIDTHS.find((option) => option.id === value[0]);
+              if (next) setWidthId(next.id);
+            }}
           >
-            <PaintBucketIcon className="size-3.5" />
-          </WithTooltip>
+            {MARK_WIDTHS.map((option) => (
+              <WithTooltip
+                key={option.id}
+                tooltip={m(option.label)}
+                render={<Toggle aria-label={m(option.label)} value={option.id} />}
+              >
+                <span
+                  aria-hidden
+                  className="w-4 rounded-full bg-current"
+                  style={{ height: Math.max(1, option.value / 2) }}
+                />
+              </WithTooltip>
+            ))}
+          </ToggleGroup>
+        </div>
+        <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1 rounded-lg border bg-popover/95 p-1 text-popover-foreground shadow-lg backdrop-blur-xl">
+          <ToggleGroup
+            aria-label={gt`Annotation tool`}
+            size="xs"
+            value={[tool]}
+            onValueChange={(value) => {
+              const next = TOOLS.find((candidate) => candidate === value[0]);
+              if (next) setTool(next);
+            }}
+          >
+            {TOOLS.map((value) => (
+              <WithTooltip
+                key={value}
+                tooltip={toolLabels[value].hint}
+                render={<Toggle aria-label={toolLabels[value].label} value={value} />}
+              >
+                {toolLabels[value].icon}
+              </WithTooltip>
+            ))}
+          </ToggleGroup>
           <div className="flex items-center gap-0.5">
             <EditorAction
               label={gt`Undo`}

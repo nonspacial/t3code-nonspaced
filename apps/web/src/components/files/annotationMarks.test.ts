@@ -5,6 +5,7 @@ import {
   arrowHead,
   dragDrawing,
   isTooSmall,
+  markPaint,
   markTargets,
   snapToAngle,
   squareCorner,
@@ -14,7 +15,7 @@ import { markSamples } from "./modelAnnotation";
 
 const size = { width: 400, height: 300 };
 const drag = (tool: MarkDrag["tool"], points: MarkDrag["points"], straight: boolean) =>
-  dragDrawing({ tool, points, straight, color: "#ef4444", filled: true }, size);
+  dragDrawing({ tool, points, straight, color: "#ef4444", width: 4, filled: true }, size);
 
 describe("snapToAngle", () => {
   const from = { x: 100, y: 100 };
@@ -99,8 +100,14 @@ describe("markTargets", () => {
     const tail = { x: 20, y: 150 };
     const tip = { x: 380, y: 150 };
     const { regions, strokes } = markTargets([
-      { id: "stroke_1", drawing: { kind: "line", points: [tail, tip], color: "#ef4444" } },
-      { id: "stroke_2", drawing: { kind: "arrow", points: [tail, tip], color: "#d946ef" } },
+      {
+        id: "stroke_1",
+        drawing: { kind: "line", points: [tail, tip], color: "#ef4444", width: 4 },
+      },
+      {
+        id: "stroke_2",
+        drawing: { kind: "arrow", points: [tail, tip], color: "#d946ef", width: 4 },
+      },
     ]);
     expect(regions).toEqual([]);
     expect(strokes.map((stroke) => stroke.color)).toEqual(["#ef4444", "#d946ef"]);
@@ -128,6 +135,7 @@ describe("markTargets", () => {
             { x: 104, y: 100 },
           ],
           color: "#d946ef",
+          width: 4,
         },
       },
     ]).strokes[0]!;
@@ -147,12 +155,13 @@ describe("touchesMark", () => {
         { x: 200, y: 0 },
       ],
       color: "#ef4444",
+      width: 4,
     };
     expect(touchesMark(line, { x: 100, y: 5 }), "a line anywhere along it").toBe(true);
     expect(touchesMark(line, { x: 100, y: 20 }), "beside a line").toBe(false);
 
     const rect = { x: 100, y: 100, width: 100, height: 100 };
-    const outlined = { kind: "region" as const, rect, color: "#ef4444", filled: false };
+    const outlined = { kind: "region" as const, rect, color: "#ef4444", width: 4, filled: false };
     expect(touchesMark(outlined, { x: 150, y: 150 }), "inside an outlined region").toBe(false);
     expect(touchesMark(outlined, { x: 103, y: 150 }), "an outlined region's outline").toBe(true);
     expect(touchesMark({ ...outlined, filled: true }, { x: 150, y: 150 }), "a filled region").toBe(
@@ -166,9 +175,33 @@ describe("touchesMark", () => {
         { x: 200, y: 100 },
       ],
       color: "#ef4444",
+      width: 4,
     };
     const { left } = arrowHead(arrow.points[0]!, arrow.points[1]!);
     expect(touchesMark(arrow, left), "an arrowhead's corner").toBe(true);
     expect(touchesMark(arrow, { x: 186, y: 100 - 9.5 }), "an arrowhead's side").toBe(true);
+  });
+});
+
+describe("mark thickness", () => {
+  it("paints, reaches and sends a thick arrow at its own width, its head scaled with it", () => {
+    const points = [
+      { x: 20, y: 150 },
+      { x: 380, y: 150 },
+    ];
+    const thin = { kind: "arrow" as const, points, color: "#ef4444", width: 2 };
+    const thick = { ...thin, width: 8 };
+    expect(markPaint(thick)[0]!.line).toBe(8);
+    const headSpan = (mark: typeof thin) => {
+      const { left, right } = arrowHead(points[0]!, points[1]!, mark.width);
+      return Math.abs(left.y - right.y);
+    };
+    expect(headSpan(thick)).toBeGreaterThan(headSpan(thin));
+    const sent = markTargets([{ id: "stroke_1", drawing: thick }]).strokes[0]!;
+    expect(sent.width, "the agent is told how thick it is").toBe(8);
+    // Beside a thin line the eraser misses; the same distance from a thick one touches it.
+    const beside = { x: 200, y: 150 + 10 };
+    expect(touchesMark({ ...thin, kind: "line" }, beside)).toBe(false);
+    expect(touchesMark({ ...thick, kind: "line" }, beside)).toBe(true);
   });
 });
