@@ -14,6 +14,7 @@ import type { AssetResource, EnvironmentId, ProjectId } from "@t3tools/contracts
 import type { ModelPreviewFormat } from "@t3tools/shared/filePreview";
 import type { ModelView as ModelCameraView } from "@t3tools/shared/modelView";
 import { msg, part, plural, T, useGT, useLocale, useMessages } from "gt-react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { CameraIcon, FocusIcon } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
@@ -169,6 +170,7 @@ export function ModelFilePreview(props: {
   const gt = useGT();
   const messages = useMessages();
   const locale = useLocale();
+  const formattingLocale = useFormattingLocale();
   const hostRef = useRef<HTMLDivElement>(null);
   const viewerRef = useRef<ModelViewer | null>(null);
   const [allowLarge, setAllowLarge] = useState(false);
@@ -442,8 +444,8 @@ export function ModelFilePreview(props: {
           <div className="flex max-w-sm flex-col items-center gap-3 rounded-lg border bg-popover px-5 py-4 text-center text-xs leading-relaxed text-popover-foreground shadow-lg">
             <p>
               {confirm.bytes === null
-                ? gt`This model is over ${{ size: formatAttachmentSize(MODEL_CONFIRM_BYTES, messages) }}. Loading it can slow this window down for a while.`
-                : gt`This model is ${{ size: formatAttachmentSize(confirm.bytes, messages) }}. Loading it can slow this window down for a while.`}
+                ? gt`This model is over ${{ size: formatAttachmentSize(MODEL_CONFIRM_BYTES, messages, formattingLocale) }}. Loading it can slow this window down for a while.`
+                : gt`This model is ${{ size: formatAttachmentSize(confirm.bytes, messages, formattingLocale) }}. Loading it can slow this window down for a while.`}
             </p>
             <div className="flex gap-2">
               {replacing === "confirm" ? (
