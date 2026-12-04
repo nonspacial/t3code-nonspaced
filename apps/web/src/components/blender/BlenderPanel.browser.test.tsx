@@ -227,6 +227,35 @@ it("takes control on a click, and gives control back on a click outside", async 
   expect(stream.sent).toEqual([{ type: "releaseControl" }]);
 });
 
+it("while an agent acts, the viewer's clicks reach nothing and say why, and the badge follows the name", async () => {
+  using _app = startup();
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.blend",
+    dirty: false,
+    agentActing: true,
+  };
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>,
+  );
+  await control({ canOperate: true, controller: "unclaimed" });
+  const badge = screen.getByText("Agent editing").element();
+  // After the file's name, so the name doesn't move when the badge comes and goes.
+  expect(
+    screen.getByText("hero.blend", { exact: true }).element().compareDocumentPosition(badge) &
+      Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(screen.container.textContent).not.toContain("Agent working: interaction blocked");
+
+  await screen.getByTestId("agent-blocked").click();
+  expect(stream.sent, "a blocked click takes no control").toEqual([]);
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Agent working: interaction blocked");
+});
+
 /** What each mouse event left the browser to do, read on the window after every handler ran. */
 const watchDefaults = () => {
   const log: string[] = [];

@@ -27,7 +27,7 @@ import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg, part, plural, useGT, useMessages } from "gt-react-native";
 import { type ReactNode, type RefObject, useEffect, useReducer, useRef, useState } from "react";
-import { View } from "react-native";
+import { Pressable, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { StatusPill } from "../../components/StatusPill";
@@ -284,6 +284,7 @@ function BlenderScreen(props: {
           bottomInset={insets.bottom}
           streamRef={streamRef}
           onControl={setControl}
+          agentActing={running.agentActing === true}
         />
       ) : running ? (
         <View className="flex-1" />
@@ -708,6 +709,8 @@ function BlenderStream({
   readonly bottomInset: number;
   readonly streamRef: RefObject<BlenderStreamRef | null>;
   readonly onControl: (control: HostedBlenderControl) => void;
+  /** An agent is acting in this Blender: touches wait until it lets go. */
+  readonly agentActing: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -822,6 +825,7 @@ function BlenderStream({
             )}
           </View>
         ) : null}
+        {status === "live" && props.agentActing ? <AgentBlockedLayer /> : null}
       </View>
       {takenOver ? (
         <View className="px-3">
@@ -844,5 +848,24 @@ function BlenderStream({
         ) : null}
       </View>
     </View>
+  );
+}
+
+/** Over the stream while an agent acts: touches stop here, and the first one says why. */
+function AgentBlockedLayer() {
+  const gt = useGT();
+  const [attempted, setAttempted] = useState(false);
+  return (
+    <Pressable
+      className="absolute inset-0 items-center justify-center p-4"
+      accessibilityLabel={gt`Agent working: interaction blocked`}
+      onPressIn={() => setAttempted(true)}
+    >
+      {attempted ? (
+        <AppText className="rounded-lg bg-black/75 px-5 py-3 text-center font-t3-bold text-lg tracking-wide text-white uppercase">
+          {gt`Agent working: interaction blocked`}
+        </AppText>
+      ) : null}
+    </Pressable>
   );
 }

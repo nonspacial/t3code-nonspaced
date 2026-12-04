@@ -7651,6 +7651,7 @@
   "987f14c12622936d": "Zamknij bez zapisywania",
   "e8c7d1ce2b0af442": "Zapisz i zamknij",
   "6622f61e4d1e8269": "Zamknij panel Blendera",
+  "65ae389036e6cdc7": "Agent edytuje",
   "518ac3ff2aa6ef15": "Menu kołowe cieniowania",
   "3c4fc9997c212075": "Gotowe",
   "62e7167b9f1aeba1": "Oddaj kontrolę",
@@ -7901,7 +7902,7 @@
   "ee19406cbe61df11": "Podgląd Blendera nieoczekiwanie się zatrzymał.",
   "79be67c8885af022": "Połącz ponownie",
   "921084857192ecc5": "Inne urządzenie przejęło kontrolę nad Blenderem",
-  "65ae389036e6cdc7": "Agent edytuje",
+  "446c6729a8da3853": "Agent pracuje: interakcja zablokowana",
   "b43f18ef86381949": "Rzutnia Blendera",
   "4349cfedecf10352": "Oglądaj Blendera",
   "217ef77d94f58e64": [
