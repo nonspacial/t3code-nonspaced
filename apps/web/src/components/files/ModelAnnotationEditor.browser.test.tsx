@@ -129,10 +129,10 @@ it("draws marks in the picked colour and fill, and Shift straightens a drag even
   await expect
     .element(screen.getByRole("button", { name: "Theme color" }))
     .toHaveAttribute("aria-pressed", "true");
+  await pickTool(screen, "Mark a region");
   await expect
     .element(screen.getByRole("button", { name: "Fill regions" }))
     .toHaveAttribute("aria-pressed", "true");
-  await pickTool(screen, "Mark a region");
   drag(surface, [
     [20, 200],
     [120, 290],
@@ -306,4 +306,37 @@ it("leaves an IME's Escape to the composition, in the comment and on the surface
   expect(onCancel).not.toHaveBeenCalled();
   escape(comment, false);
   expect(onCancel).toHaveBeenCalledTimes(1);
+});
+
+it("starts on the arrow, the first tool, with the tool's options above the tools", async () => {
+  const { element, container, onSubmit } = setup();
+  await using screen = await render(element, { container });
+  const tools = screen.getByRole("group", { name: "Annotation tool" }).element();
+  const first = tools.querySelector("button");
+  expect(first?.getAttribute("aria-label")).toBe("Arrow");
+  expect(first?.getAttribute("aria-pressed")).toBe("true");
+
+  const options = screen.getByRole("group", { name: "Line thickness" }).element();
+  expect(
+    options.getBoundingClientRect().bottom,
+    "the options sit above the tools",
+  ).toBeLessThanOrEqual(tools.getBoundingClientRect().top);
+  // Fill is a region's option only.
+  expect(screen.getByRole("button", { name: "Fill regions" }).query()).toBeNull();
+
+  const toolsTop = tools.getBoundingClientRect().top;
+  await pickTool(screen, "Erase a mark");
+  await vi.waitFor(() => expect(getComputedStyle(options).visibility).toBe("hidden"));
+  expect(tools.getBoundingClientRect().top, "the tools stay put without options").toBe(toolsTop);
+  await pickTool(screen, "Mark a region");
+  await expect.element(screen.getByRole("button", { name: "Fill regions" })).toBeVisible();
+
+  await pickTool(screen, "Arrow");
+  await userEvent.click(screen.getByRole("button", { name: "Thick", exact: true }));
+  drag(surfaceOf(screen), [
+    [40, 60],
+    [200, 60],
+  ]);
+  const result = await submit(screen, onSubmit);
+  expect(result.strokes.map((stroke) => stroke.width)).toEqual([8]);
 });

@@ -12,7 +12,6 @@ type Point = PreviewAnnotationPoint;
 type Size = { readonly width: number; readonly height: number };
 
 const STROKE_WIDTH = 4;
-const REGION_STROKE_WIDTH = 2;
 const REGION_FILL_OPACITY = 0.1;
 /** An arrow's head is this many stroke widths long, and at most half the arrow. */
 const ARROW_HEAD_LENGTH = 4.5;
@@ -28,6 +27,18 @@ export const MARK_COLORS = [
 ] as const;
 export type MarkColorId = (typeof MARK_COLORS)[number]["id"];
 
+/** How thick a mark's line is. A region's outline is half as thick, as it always was. */
+export const MARK_WIDTHS = [
+  { id: "thin", value: 2, label: msg({ context: "annotation line thickness" })`Thin` },
+  {
+    id: "medium",
+    value: STROKE_WIDTH,
+    label: msg({ context: "annotation line thickness" })`Medium`,
+  },
+  { id: "thick", value: 8, label: msg({ context: "annotation line thickness" })`Thick` },
+] as const;
+export type MarkWidthId = (typeof MARK_WIDTHS)[number]["id"];
+
 export type StrokeShape = "pen" | "line" | "arrow";
 
 /** A mark as drawn: what the editor shows, the screenshot replays and the agent is sent. */
@@ -36,6 +47,7 @@ export type MarkDrawing =
       readonly kind: "region";
       readonly rect: PreviewAnnotationRect;
       readonly color: string;
+      readonly width: number;
       readonly filled: boolean;
     }
   | {
@@ -43,6 +55,7 @@ export type MarkDrawing =
       /** In drawing order: a line or an arrow runs from its first point to its last. */
       readonly points: ReadonlyArray<Point>;
       readonly color: string;
+      readonly width: number;
     };
 
 /** One shape to paint, as SVG path data so the editor and the screenshot draw the same thing. */
@@ -141,17 +154,17 @@ export function markPaint(mark: MarkDrawing): ReadonlyArray<MarkPaint> {
       {
         path: `M ${x} ${y} H ${x + width} V ${y + height} H ${x} Z`,
         color: mark.color,
-        line: REGION_STROKE_WIDTH,
+        line: regionLine(mark.width),
         fill: mark.filled ? REGION_FILL_OPACITY : 0,
       },
     ];
   }
   const tail = mark.points[0];
   const tip = mark.points.at(-1);
-  const stroke = (path: string) => ({ path, color: mark.color, line: STROKE_WIDTH, fill: 0 });
+  const stroke = (path: string) => ({ path, color: mark.color, line: mark.width, fill: 0 });
   if (mark.kind === "pen" || !tail || !tip) return [stroke(strokePath(mark.points))];
   if (mark.kind === "line") return [stroke(`M ${tail.x} ${tail.y} L ${tip.x} ${tip.y}`)];
-  const { base, left, right } = arrowHead(tail, tip);
+  const { base, left, right } = arrowHead(tail, tip, mark.width);
   return [
     stroke(`M ${tail.x} ${tail.y} L ${base.x} ${base.y}`),
     {
@@ -163,10 +176,12 @@ export function markPaint(mark: MarkDrawing): ReadonlyArray<MarkPaint> {
   ];
 }
 
-function strokeBounds(points: ReadonlyArray<Point>): PreviewAnnotationRect {
+const regionLine = (width: number) => Math.max(1, width / 2);
+
+function strokeBounds(points: ReadonlyArray<Point>, width: number): PreviewAnnotationRect {
   const xs = points.map((point) => point.x);
   const ys = points.map((point) => point.y);
-  const padding = STROKE_WIDTH + 3;
+  const padding = width + 3;
   const left = Math.min(...xs) - padding;
   const top = Math.min(...ys) - padding;
   return {
@@ -182,7 +197,7 @@ function drawnPoints(drawing: Exclude<MarkDrawing, { kind: "region" }>): Readonl
   const tail = drawing.points[0];
   const tip = drawing.points.at(-1);
   if (drawing.kind !== "arrow" || !tail || !tip) return drawing.points;
-  const { left, right } = arrowHead(tail, tip);
+  const { left, right } = arrowHead(tail, tip, drawing.width);
   return [...drawing.points, left, right];
 }
 
@@ -203,9 +218,9 @@ export function markTargets(
     strokes.push({
       id,
       color: drawing.color,
-      width: STROKE_WIDTH,
+      width: drawing.width,
       points: drawing.kind === "arrow" ? drawing.points.toReversed() : drawing.points,
-      bounds: strokeBounds(drawnPoints(drawing)),
+      bounds: strokeBounds(drawnPoints(drawing), drawing.width),
     });
   }
   return { regions, strokes };
@@ -249,7 +264,7 @@ function insideTriangle(point: Point, a: Point, b: Point, c: Point): boolean {
  * one by its outline, a stroke along its line, and an arrow's head anywhere on it.
  */
 export function touchesMark(mark: MarkDrawing, point: Point): boolean {
-  const reach = STROKE_WIDTH + 4;
+  const reach = (mark.kind === "region" ? regionLine(mark.width) : mark.width) + 4;
   if (mark.kind === "region") {
     const { x, y, width, height } = mark.rect;
     const inside = point.x >= x && point.x <= x + width && point.y >= y && point.y <= y + height;
@@ -267,7 +282,7 @@ export function touchesMark(mark: MarkDrawing, point: Point): boolean {
   const tail = mark.points[0];
   const tip = mark.points.at(-1);
   if (mark.kind !== "arrow" || !tail || !tip) return false;
-  const { left, right } = arrowHead(tail, tip);
+  const { left, right } = arrowHead(tail, tip, mark.width);
   return insideTriangle(point, tip, left, right) || nearPath(point, [tip, left, right, tip], reach);
 }
 
@@ -279,6 +294,7 @@ export interface MarkDrag {
   readonly points: ReadonlyArray<Point>;
   readonly straight: boolean;
   readonly color: string;
+  readonly width: number;
   readonly filled: boolean;
 }
 
@@ -286,8 +302,8 @@ const MIN_MARK_SIZE = 3;
 
 /** What a drag draws, with Shift's straightening applied. */
 export function dragDrawing(drag: MarkDrag, size: Size): MarkDrawing {
-  const { tool, points, straight, color } = drag;
-  if (tool === "draw") return { kind: "pen", points: penPoints(points, straight), color };
+  const { tool, points, straight, color, width } = drag;
+  if (tool === "draw") return { kind: "pen", points: penPoints(points, straight), color, width };
   const start = points[0] ?? { x: 0, y: 0 };
   const end = points.at(-1) ?? start;
   if (tool === "region") {
@@ -301,10 +317,16 @@ export function dragDrawing(drag: MarkDrag, size: Size): MarkDrawing {
         height: Math.abs(corner.y - start.y),
       },
       color,
+      width,
       filled: drag.filled,
     };
   }
-  return { kind: tool, points: [start, straight ? snapToAngle(start, end, size) : end], color };
+  return {
+    kind: tool,
+    points: [start, straight ? snapToAngle(start, end, size) : end],
+    color,
+    width,
+  };
 }
 
 /** A click that barely moved draws no region, line or arrow. A pen's dot still counts. */
