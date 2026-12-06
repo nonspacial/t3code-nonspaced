@@ -92,6 +92,9 @@ pub enum Command {
     CaptureFrame {
         path: PathBuf,
     },
+    /// Asks the program's main window to close, as a click on its ✕ does, so the program can ask
+    /// to save. Nothing answers it: the next `windows` and `exited` events tell what happened.
+    Close,
     /// T3 is stopping while Blender writes its quit copy: capture stops, and the helper lets
     /// Blender finish and exit on its own, ignoring a later quit and T3 going away.
     Detach,
@@ -163,6 +166,11 @@ pub enum Event {
         app_id: String,
     },
     WindowClosed,
+    /// The program's windows, oldest first, sent whenever one appears, closes or changes. `main`
+    /// is the one a `close` goes to.
+    Windows {
+        windows: Vec<ListedWindow>,
+    },
     /// The cursor disappeared from the display: Blender captured the mouse.
     CursorLeave,
     /// The cursor is back, at `x`,`y` in display pixels (where Blender warped it, if it did).
@@ -187,6 +195,18 @@ pub enum Event {
     Error {
         message: String,
     },
+}
+
+/// One of the program's windows. `id` is the helper's own, new each time a window maps; `parent`
+/// is the id of the window that owns it (a dialog's main window).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListedWindow {
+    pub id: u32,
+    pub title: String,
+    pub app_id: String,
+    pub parent: Option<u32>,
+    pub main: bool,
 }
 
 pub fn write_packet(out: &mut impl Write, kind: u8, payload: &[&[u8]]) -> io::Result<()> {
@@ -340,6 +360,7 @@ mod tests {
                 },
             ),
             (r#"{"type":"quit"}"#, Command::Quit),
+            (r#"{"type":"close"}"#, Command::Close),
             (
                 r#"{"type":"captureFrame","path":"/state/frame.png"}"#,
                 Command::CaptureFrame {
@@ -416,6 +437,31 @@ mod tests {
             })
             .unwrap(),
             serde_json::json!({"type": "windowCaptured", "title": "td", "appId": "steam_proton"})
+        );
+        assert_eq!(
+            serde_json::to_value(Event::Windows {
+                windows: vec![
+                    ListedWindow {
+                        id: 1,
+                        title: "* box - FreeCAD 26.3.0".into(),
+                        app_id: "org.freecad.FreeCAD".into(),
+                        parent: None,
+                        main: true,
+                    },
+                    ListedWindow {
+                        id: 4,
+                        title: "Unsaved Document".into(),
+                        app_id: "org.freecad.FreeCAD".into(),
+                        parent: Some(1),
+                        main: false,
+                    },
+                ]
+            })
+            .unwrap(),
+            serde_json::json!({"type": "windows", "windows": [
+                {"id": 1, "title": "* box - FreeCAD 26.3.0", "appId": "org.freecad.FreeCAD", "parent": null, "main": true},
+                {"id": 4, "title": "Unsaved Document", "appId": "org.freecad.FreeCAD", "parent": 1, "main": false},
+            ]})
         );
         assert_eq!(
             serde_json::to_value(Event::Exited {

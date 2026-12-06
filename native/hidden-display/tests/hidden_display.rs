@@ -91,6 +91,17 @@ impl Helper {
     }
 
     fn start_with_rule(capture: &str, encoder: &str, gpu: bool, rule: &[&str]) -> Helper {
+        Helper::start_client(capture, encoder, gpu, rule, &[])
+    }
+
+    /// `client_args` follow the test client's title and log path.
+    fn start_client(
+        capture: &str,
+        encoder: &str,
+        gpu: bool,
+        rule: &[&str],
+        client_args: &[&str],
+    ) -> Helper {
         let state = tempfile::tempdir().unwrap();
         // Deeper than a Unix socket path may be, as T3's real state directories can be.
         let state_dir = state.path().join("a-state-directory-nested-deep".repeat(4));
@@ -116,6 +127,7 @@ impl Helper {
             ])
             .arg(test_client())
             .args([TITLE, log_path.to_str().unwrap()])
+            .args(client_args)
             .env("T3CODE_THREAD_ID", "must-not-leak")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
@@ -1246,4 +1258,105 @@ fn reports_an_xwayland_that_does_not_start() {
     assert_eq!(events[ready.unwrap()]["x11Display"], Value::Null);
     let env = env_file(&env_path);
     assert!(env.contains_key("WAYLAND_DISPLAY") && !env.contains_key("DISPLAY"));
+}
+
+/// The windows event naming a window titled `title`, once one does.
+fn windows_with(helper: &mut Helper, title: &str) -> Vec<Value> {
+    let packet = helper.wait(&format!("a window titled {title}"), |packet| {
+        matches!(packet, Packet::Event(event) if event["type"] == "windows"
+            && event["windows"].as_array().unwrap().iter().any(|window| window["title"] == title))
+    });
+    let Packet::Event(event) = packet else {
+        unreachable!()
+    };
+    event["windows"].as_array().unwrap().clone()
+}
+
+fn main_of(windows: &[Value]) -> &Value {
+    let main: Vec<_> = windows
+        .iter()
+        .filter(|window| window["main"] == true)
+        .collect();
+    assert_eq!(main.len(), 1, "one main window: {windows:?}");
+    main[0]
+}
+
+/// A close asks the window the rule captured, as its ✕ would, and the program exits on its own.
+#[test]
+fn a_close_asks_the_main_window_and_the_program_exits() {
+    if skip_without_labwc_and_x264() {
+        return;
+    }
+    let mut helper = Helper::start_with_rule(
+        "auto",
+        "x264enc",
+        false,
+        &["--app-id", "t3-test-client", "--fullscreen", "after-appear"],
+    );
+    helper.event("windowCaptured");
+    let windows = windows_with(&mut helper, TITLE);
+    let main = main_of(&windows);
+    assert_eq!(main["title"], TITLE);
+    assert_eq!(main["appId"], "t3-test-client");
+    assert_eq!(main["parent"], Value::Null);
+    helper.mark();
+    helper.send(json!({"type": "close"}));
+    let exited = helper.event("exited");
+    assert_eq!(exited["code"], 0, "{exited}");
+    assert_eq!(exited["signal"], Value::Null);
+}
+
+/// A program that asks to save shows its prompt as a new window owned by the main one, and stays
+/// running; a second close, still sent to the main window and never the prompt, ends it.
+#[test]
+fn a_prompt_after_a_close_is_listed_under_the_main_window() {
+    if skip_without_labwc_and_x264() {
+        return;
+    }
+    let mut helper = Helper::start_client(
+        "auto",
+        "x264enc",
+        false,
+        &["--app-id", "t3-test-client", "--fullscreen", "after-appear"],
+        &["prompt"],
+    );
+    helper.event("windowCaptured");
+    let before = windows_with(&mut helper, TITLE);
+    let main_id = main_of(&before)["id"].clone();
+    helper.mark();
+    helper.send(json!({"type": "close"}));
+    helper.client_logs("asked to save");
+    let windows = windows_with(&mut helper, "Save changes?");
+    let prompt = windows
+        .iter()
+        .find(|window| window["title"] == "Save changes?")
+        .unwrap();
+    assert_eq!(prompt["parent"], main_id, "{windows:?}");
+    assert_eq!(prompt["main"], false);
+    assert_eq!(
+        main_of(&windows)["id"],
+        main_id,
+        "the main window stays the main one"
+    );
+    assert!(
+        helper.child.try_wait().unwrap().is_none(),
+        "it waits for an answer"
+    );
+    helper.mark();
+    helper.send(json!({"type": "close"}));
+    assert_eq!(helper.event("exited")["code"], 0);
+}
+
+/// Without a rule every window is listed too, and the oldest without a parent is the main one.
+#[test]
+fn lists_windows_without_a_rule() {
+    if skip_without_labwc_and_x264() {
+        return;
+    }
+    let mut helper = Helper::start_with_rule("auto", "x264enc", false, &[]);
+    helper.event("ready");
+    let windows = windows_with(&mut helper, TITLE);
+    assert_eq!(main_of(&windows)["title"], "main", "{windows:?}");
+    helper.send(json!({"type": "quit"}));
+    assert!(helper.child.wait().unwrap().success());
 }

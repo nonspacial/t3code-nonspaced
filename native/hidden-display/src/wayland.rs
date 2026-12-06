@@ -47,8 +47,10 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
     zwlr_virtual_pointer_manager_v1 as pointer_manager, zwlr_virtual_pointer_v1 as virtual_pointer,
 };
 
-use crate::control::{Axis, AxisSource, CaptureBackend, CaptureTarget, Command, Event};
-use crate::display::{WindowFacts, WindowRule};
+use crate::control::{
+    Axis, AxisSource, CaptureBackend, CaptureTarget, Command, Event, ListedWindow,
+};
+use crate::display::{WindowFacts, WindowRule, main_window};
 use crate::encoder::{Encoder, Frame, SETTLE_DELAY, SETTLE_FRAMES, Settle};
 use crate::gbm;
 use crate::keyboard::Keyboard;
@@ -275,6 +277,10 @@ pub struct State {
     rule: Option<WindowRule>,
     /// The program's first window has been listed.
     first_seen: bool,
+    /// The id the next listed window gets.
+    next_window_id: u32,
+    /// The window list T3 last heard.
+    reported: Vec<ListedWindow>,
     target: Option<Target>,
     ext_capture: Option<ExtCapture>,
     screencopy: Option<Screencopy>,
@@ -364,11 +370,11 @@ impl State {
             );
         }
         // Bound before the program starts, so the first window it lists is the program's first:
-        // Blender's main window.
-        let toplevels_wanted = options.rule.is_some()
-            && globals
-                .bind::<wlr_toplevel_manager::ZwlrForeignToplevelManagerV1, _, _>(qh, 1..=3, ())
-                .is_ok();
+        // Blender's main window. Every program's windows are listed, rule or not, so T3 can ask
+        // one to close and tell what happened.
+        let toplevels_wanted = globals
+            .bind::<wlr_toplevel_manager::ZwlrForeignToplevelManagerV1, _, _>(qh, 1..=3, ())
+            .is_ok();
 
         let cursor = ext.as_ref().map(|ext| {
             let source = ext.output_sources.create_source(&output, qh, ());
@@ -403,6 +409,8 @@ impl State {
             managed: Vec::new(),
             rule: if toplevels_wanted { options.rule } else { None },
             first_seen: false,
+            next_window_id: 1,
+            reported: Vec::new(),
             target: None,
             ext_capture: None,
             screencopy: None,
@@ -570,6 +578,7 @@ impl State {
                 self.snapshots_waiting.push_back(path);
                 self.next_snapshot(qh);
             }
+            Command::Close => self.close_main(),
             Command::Quit | Command::Detach => {}
         }
     }
@@ -986,6 +995,55 @@ impl State {
         self.target = Some(Target::Viewport(viewport.handle.clone()));
     }
 
+    /// The window a close goes to; see `main_window`.
+    fn main_id(&self) -> Option<u32> {
+        let captured = match &self.target {
+            Some(Target::Viewport(handle)) => self
+                .managed
+                .iter()
+                .find(|managed| &managed.handle == handle)
+                .map(|managed| managed.id),
+            _ => None,
+        };
+        main_window(
+            self.managed
+                .iter()
+                .map(|managed| (managed.id, managed.facts())),
+            self.rule.as_ref(),
+            captured,
+        )
+    }
+
+    fn close_main(&mut self) {
+        let main = self.main_id();
+        match self.managed.iter().find(|managed| Some(managed.id) == main) {
+            Some(managed) => managed.handle.close(),
+            None => self.events.push(Event::Error {
+                message: "the program has no main window to close".into(),
+            }),
+        }
+    }
+
+    /// Tells T3 the window list once it differs from what T3 last heard.
+    fn report_windows(&mut self) {
+        let main = self.main_id();
+        let windows: Vec<ListedWindow> = self
+            .managed
+            .iter()
+            .map(|managed| ListedWindow {
+                id: managed.id,
+                title: managed.title.clone(),
+                app_id: managed.app_id.clone(),
+                parent: managed.parent,
+                main: Some(managed.id) == main,
+            })
+            .collect();
+        if windows != self.reported {
+            self.reported = windows.clone();
+            self.events.push(Event::Windows { windows });
+        }
+    }
+
     fn viewport_closed(&mut self) {
         self.target = None;
         self.events.push(Event::WindowClosed);
@@ -1321,8 +1379,10 @@ struct ManagedToplevel {
     handle: wlr_toplevel::ZwlrForeignToplevelHandleV1,
     title: String,
     app_id: String,
-    /// A dialog or other window owned by another (X11: `WM_TRANSIENT_FOR`).
-    parent: bool,
+    /// The helper's id for this window, new each time one maps.
+    id: u32,
+    /// The window that owns this one, a dialog's (X11: `WM_TRANSIENT_FOR`), by its id.
+    parent: Option<u32>,
     fullscreen: bool,
     minimized: bool,
     /// The program's first window.
@@ -1335,7 +1395,7 @@ impl ManagedToplevel {
             title: &self.title,
             app_id: &self.app_id,
             first: self.first,
-            parent: self.parent,
+            parent: self.parent.is_some(),
         }
     }
 }
@@ -1405,11 +1465,14 @@ impl Dispatch<wlr_toplevel_manager::ZwlrForeignToplevelManagerV1, ()> for State 
         if let wlr_toplevel_manager::Event::Toplevel { toplevel } = event {
             let first = !state.first_seen;
             state.first_seen = true;
+            let id = state.next_window_id;
+            state.next_window_id += 1;
             state.managed.push(ManagedToplevel {
                 handle: toplevel,
                 title: String::new(),
                 app_id: String::new(),
-                parent: false,
+                id,
+                parent: None,
                 fullscreen: false,
                 minimized: false,
                 first,
@@ -1439,7 +1502,14 @@ impl Dispatch<wlr_toplevel::ZwlrForeignToplevelHandleV1, ()> for State {
             wlr_toplevel::Event::Title { title } => state.managed[index].title = title,
             wlr_toplevel::Event::AppId { app_id } => state.managed[index].app_id = app_id,
             wlr_toplevel::Event::Parent { parent } => {
-                state.managed[index].parent = parent.is_some()
+                // labwc names a parent only once it is listed itself.
+                state.managed[index].parent = parent.and_then(|parent| {
+                    state
+                        .managed
+                        .iter()
+                        .find(|managed| managed.handle == parent)
+                        .map(|managed| managed.id)
+                })
             }
             wlr_toplevel::Event::State { state: states } => {
                 let has = |wanted: wlr_toplevel::State| {
@@ -1460,7 +1530,7 @@ impl Dispatch<wlr_toplevel::ZwlrForeignToplevelHandleV1, ()> for State {
             wlr_toplevel::Event::Done => {
                 let managed = &state.managed[index];
                 let Some(rule) = state.rule.as_ref() else {
-                    return;
+                    return state.report_windows();
                 };
                 // Blender's main window stays minimized however it is brought back.
                 if rule.hide_first_window && managed.first && !managed.minimized {
@@ -1475,6 +1545,7 @@ impl Dispatch<wlr_toplevel::ZwlrForeignToplevelHandleV1, ()> for State {
                 }
                 state.match_toplevel();
                 state.sync_capture(qh);
+                state.report_windows();
             }
             wlr_toplevel::Event::Closed => {
                 let closed = state.managed.remove(index).handle;
@@ -1483,6 +1554,7 @@ impl Dispatch<wlr_toplevel::ZwlrForeignToplevelHandleV1, ()> for State {
                 }
                 closed.destroy();
                 state.sync_capture(qh);
+                state.report_windows();
             }
             _ => {}
         }
