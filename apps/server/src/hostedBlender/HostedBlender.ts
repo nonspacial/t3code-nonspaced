@@ -116,7 +116,7 @@ import { forwardLoopbackPort } from "./portForward.ts";
 import { type ControlConnection, requestSave, type SaveReply } from "./ControlSave.ts";
 import { type AgentListenerState, awaitAgentListener } from "./agentListenerWait.ts";
 import { HeldInput, isRelease } from "./HeldInput.ts";
-import { comboKeys, inputSteps, sendsKeys } from "./programInput.ts";
+import { AgentPresses, comboKeys, inputSteps, sendsKeys } from "./programInput.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import {
@@ -5696,7 +5696,13 @@ const make = Effect.gen(function* () {
     };
     instance.closing = closing;
     yield* syncOutcome(instance);
-    // One answer window for the helper's word and the program's, within the caller's deadline.
+    // In turn with input, so a close never lands inside an agent's keys or a drag; the wait for
+    // that turn counts against the caller's deadline, never the program's answer window.
+    const dispatched = yield* within(
+      instance.inputLock.withPermits(1)(instance.helper({ type: "close", id: closing.id })),
+      given,
+    );
+    // One answer window for the helper's word and the program's, from the close going out.
     const now = yield* Clock.currentTimeMillis;
     const deadline = {
       until: Math.min(now + Duration.toMillis(hooklessTimings.answer), given.until),
@@ -5704,10 +5710,7 @@ const make = Effect.gen(function* () {
     };
     const answered = yield* within(
       Effect.gen(function* () {
-        // In turn with input, so a close never lands inside an agent's keys or a drag.
-        yield* instance.inputLock.withPermits(1)(
-          instance.helper({ type: "close", id: closing.id }),
-        );
+        if (Option.isNone(dispatched)) return yield* Effect.never;
         const main = yield* Effect.raceFirst(
           Deferred.await(closing.ack).pipe(Effect.asSome),
           Deferred.await(instance.ended).pipe(Effect.as(Option.none<number | null>())),
@@ -6723,30 +6726,15 @@ const make = Effect.gen(function* () {
             });
           }
           // What the agent holds down, let go of however the call ends, before anyone else acts.
-          const held = new Map<string, HelperCommand>();
-          const send = (command: HelperCommand) =>
-            Effect.andThen(
-              Effect.sync(() => {
-                if (command.type !== "key" && command.type !== "pointerButton") return;
-                const id =
-                  command.type === "key" ? `key:${command.code}` : `button:${command.button}`;
-                if (command.pressed) held.set(id, { ...command, pressed: false });
-                else held.delete(id);
-              }),
-              instance.helper(command),
-            );
+          const presses = new AgentPresses();
           const sent = Effect.forEach(
             planned.steps,
             (step) =>
               step._tag === "pause"
                 ? Effect.sleep(Duration.millis(step.millis))
-                : send(step.command),
+                : presses.send(step.command, instance.helper),
             { discard: true },
-          ).pipe(
-            Effect.ensuring(
-              Effect.suspend(() => Effect.forEach([...held.values()], send, { discard: true })),
-            ),
-          );
+          ).pipe(Effect.ensuring(presses.releaseAll(instance.helper)));
           return yield* withAgentLock(
             instance,
             Effect.gen(function* () {
@@ -7183,7 +7171,12 @@ const make = Effect.gen(function* () {
             return yield* new HostedBlenderError({ reason: "masterUnsaved" });
           }
         }
-        const known = threadMasters.get(threadId) ?? {
+        // The thread's master is that file in one program; asked for in another, it is refused.
+        const kept = threadMasters.get(threadId);
+        if (kept !== undefined && kept.profile.id !== file.profile.id) {
+          return yield* new HostedBlenderError({ reason: "masterInOtherProgram" });
+        }
+        const known = kept ?? {
           blendPath: file.blendPath,
           relativePath: file.relativePath,
           desktop: null,
@@ -7230,6 +7223,10 @@ const make = Effect.gen(function* () {
       // The thread's Master side now shows that card.
       yield* publishNow();
       return yield* new HostedBlenderError({ reason: "recoveryPending" });
+    }
+    // One file is never open in two programs: another program's master is never joined.
+    if (existing !== undefined && existing.profile.id !== file.profile.id) {
+      return yield* new HostedBlenderError({ reason: "masterInOtherProgram" });
     }
     // A quit it may still carry out: nobody is handed this master until that is settled.
     if (existing !== undefined && cancellingQuit(existing)) {
