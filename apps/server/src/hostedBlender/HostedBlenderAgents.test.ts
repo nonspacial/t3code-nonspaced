@@ -2,6 +2,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  type HostedProgramProfile,
   ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
@@ -24,8 +25,28 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { AgentProfiles } from "./profileRoute.ts";
 
 const threadId = ThreadId.make("thread-hosted-blender-agents");
+
+/** A program with no hook whose profile registers a stdio MCP. */
+const FAKECAD_WITH_MCP: HostedProgramProfile = {
+  schemaVersion: 1,
+  id: "fakecad",
+  name: "FakeCAD",
+  origin: "shipped",
+  find: ["fakecad"],
+  launch: { command: ["fakecad", "{file}"], display: "wayland", audio: false, sessionBus: "user" },
+  window: { titleMatch: " - FakeCAD", fullscreen: "afterAppear", hideFirstWindow: false },
+  project: { kind: "file", extensions: [".fcad"], defaultOpen: "direct" },
+  recovery: { files: [], note: "FakeCAD keeps no autosave." },
+  mcp: {
+    command: ["fakecad-mcp", "--port", "{port}"],
+    readOnlyTools: ["inspect"],
+    portStaysOpenWarning: true,
+  },
+};
 const claude = ProviderDriverKind.make("claudeAgent");
 const codex = ProviderDriverKind.make("codex");
 
@@ -75,9 +96,11 @@ const layerFor = (input: {
   readonly checked?: Deferred.Deferred<void>;
   /** What the loopback probe answers, in turn, instead of real free ports. */
   readonly probes?: Array<number>;
+  readonly profiles?: ReadonlyArray<HostedProgramProfile>;
 }) =>
   HostedBlenderAgents.layerFollowSetup.pipe(
     Layer.provideMerge(HostedBlenderAgents.layer),
+    Layer.provideMerge(Layer.succeed(AgentProfiles, input.profiles ?? [BLENDER_PROFILE])),
     Layer.provideMerge(
       Layer.mergeAll(
         changingSettings({
@@ -159,13 +182,48 @@ describe("HostedBlenderAgents.sessionLaunch", () => {
       });
       assert.notEqual(other?.masterPort, forClaude.masterPort);
 
-      for (const driver of ["pi", "cursor", "opencode", "acp"]) {
-        assert.isUndefined(
+      for (const driver of ["pi", "cursor", "opencode", "acp", "kiro", "muse"]) {
+        assert.deepEqual(
           yield* agents.sessionLaunch({ threadId, driver: ProviderDriverKind.make(driver) }),
-          `${driver} gets nothing yet`,
+          forClaude,
+          `${driver} gets it too`,
         );
       }
     }).pipe(Effect.provide(layerFor({}))),
+  );
+
+  it.effect(
+    "registers another profile's MCP and the program tools as its own Allow agents says",
+    () =>
+      Effect.gen(function* () {
+        const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        assert.deepEqual(yield* agents.programMcps, [], "agents not allowed for any but Blender");
+        assert.isFalse(yield* agents.anyProgramAllowsAgents);
+        yield* settings.updateSettings({
+          hostedPrograms: { programs: { fakecad: { allowAgents: true } } },
+        });
+        assert.isTrue(yield* agents.anyProgramAllowsAgents, "FakeCAD alone gives the tools");
+        assert.deepEqual(yield* agents.programMcps, [
+          { profile: "fakecad", readOnlyTools: ["inspect"] },
+        ]);
+        assert.isUndefined(
+          yield* agents.sessionLaunch({ threadId, driver: claude }),
+          "Blender's own switch stays off",
+        );
+      }).pipe(
+        Effect.provide(
+          layerFor({
+            allowAgents: false,
+            profiles: [
+              BLENDER_PROFILE,
+              FAKECAD_WITH_MCP,
+              // An agent's profile nobody confirmed registers nothing, whatever its switch.
+              { ...FAKECAD_WITH_MCP, id: "unconfirmed", origin: "agent" },
+            ],
+          }),
+        ),
+      ),
   );
 
   it.effect.each([

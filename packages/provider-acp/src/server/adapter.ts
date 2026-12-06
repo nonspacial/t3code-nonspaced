@@ -1271,13 +1271,14 @@ export function acpMcpContext(
   const bridgeToolExposure = exposure === "deferred-proxy" ? exposure : undefined;
   // Both lists carry them: an agent that takes T3's server over ACP or HTTP
   // gets only that list, so the user's servers would otherwise be lost.
-  const userServers = acpUserMcpServers(session.tools?.servers ?? [], resolveCommand);
-  // The MCP gateway serves servers T3 signed in to at `<endpoint>/up/<name>`, with the session's
-  // own bearer. Agents without HTTP MCP drop those, so they reach them through the stdio bridge.
-  const gatewayPrefix = `${session.endpoint}/up/`;
-  const sourceServers = session.tools?.servers ?? [];
+  const sourceServers = McpProviderSession.sessionMcpServers(session);
+  const userServers = acpUserMcpServers(sourceServers, resolveCommand);
+  // T3 serves the gateway's servers (`<endpoint>/up/<name>`) and the hosted programs' registered
+  // MCPs (`<endpoint>/<profile>-hosted`) with the session's own bearer. Agents without HTTP MCP
+  // drop those, so they reach them through the stdio bridge.
   const isRouted = (server: ResolvedMcpServer) =>
-    server.transport.type === "http" && server.transport.url.startsWith(gatewayPrefix);
+    server.transport.type === "http" &&
+    McpProviderSession.isT3ServedMcpUrl(session, server.transport.url);
   const bridgedUserServers: ReadonlyArray<EffectAcpSchema.McpServer> = [
     ...acpUserMcpServers(
       sourceServers.filter((server) => !isRouted(server)),

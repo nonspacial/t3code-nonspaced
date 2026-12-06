@@ -5182,6 +5182,8 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
     const ended: Array<string> = [];
     const agentsLayer = (given: typeof launch | undefined) =>
       Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+        programMcps: Effect.succeed([]),
+        anyProgramAllowsAgents: Effect.succeed(false),
         sessionLaunch: ({ driver }) =>
           Effect.sync(() => {
             asked.push(driver);
@@ -5198,6 +5200,10 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
       hostedBlenderAgentsLayer: agentsLayer(launch),
     });
     assert.deepEqual(withBlender?.hostedBlender, launch);
+    assert.deepEqual(
+      withBlender?.programMcps?.map((registration) => registration.profile),
+      ["blender"],
+    );
     // One name is granted; checks still accept the name it had before hosted programs.
     assert.deepEqual(
       [...(withBlender?.capabilities ?? [])].filter((name) => name.startsWith("hosted-")),
@@ -5216,6 +5222,27 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
     assert.isFalse(without?.capabilities?.has("hosted-blender"));
     assert.isFalse(without?.capabilities?.has("hosted-programs"));
   }),
+);
+
+it.effect(
+  "ProviderSessionManagerV2 gives the program tools and registered MCPs to a session whose only allowed program isn't Blender",
+  () =>
+    Effect.gen(function* () {
+      const registered = [{ profile: "fakecad", readOnlyTools: ["inspect"] }];
+      const session = yield* runBrowserAccessScenario({
+        enableAgentBrowserAccess: true,
+        projectOverride: true,
+        hostedBlenderAgentsLayer: Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+          sessionLaunch: () => Effect.succeed(undefined),
+          programMcps: Effect.succeed(registered),
+          anyProgramAllowsAgents: Effect.succeed(true),
+          sessionEnded: () => Effect.void,
+        }),
+      });
+      assert.isUndefined(session?.hostedBlender);
+      assert.isTrue(session?.capabilities?.has("hosted-programs"));
+      assert.deepEqual(session?.programMcps, registered);
+    }),
 );
 
 it.effect("ProviderSessionManagerV2 withholds device tools while device support is off", () =>
@@ -5334,6 +5361,8 @@ it.effect(
       let readCredential: Effect.Effect<string | undefined> = Effect.succeed("unread");
       let launches = 0;
       const agentsLayer = Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+        programMcps: Effect.succeed([]),
+        anyProgramAllowsAgents: Effect.succeed(false),
         // Each session start offers a different launch, so the credential is replaced.
         sessionLaunch: () =>
           Effect.sync(() => {
@@ -5424,6 +5453,8 @@ it.effect(
         tmpDir: "/tmp/t3hb-mcp",
       };
       const agentsLayer = Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+        programMcps: Effect.succeed([]),
+        anyProgramAllowsAgents: Effect.succeed(false),
         sessionLaunch: () => Effect.succeed(launch),
         sessionEnded: (threadId) =>
           Effect.sync(() => {

@@ -57,11 +57,13 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
+import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
   type HostedBlenderMcpLaunch,
   type McpProviderSessionTools,
+  type ProgramMcpRegistration,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpGateway from "../mcp/McpGateway.ts";
@@ -479,6 +481,16 @@ function providerThreadLoadKey(input: {
   });
 }
 
+const BLENDER_PROGRAM_MCP: ProgramMcpRegistration = {
+  profile: BLENDER_PROFILE.id,
+  readOnlyTools: BLENDER_PROFILE.mcp.readOnlyTools,
+};
+
+const sameProgramMcps = (
+  a: ReadonlyArray<ProgramMcpRegistration>,
+  b: ReadonlyArray<ProgramMcpRegistration>,
+) => JSON.stringify(a) === JSON.stringify(b);
+
 const sameHostedBlenderLaunch = (
   a: HostedBlenderMcpLaunch | undefined,
   b: HostedBlenderMcpLaunch | undefined,
@@ -799,7 +811,21 @@ export const layerWithOptions = (
                       ),
                       Effect.orElseSucceed(() => undefined),
                     );
-                if (hostedBlender !== undefined) capabilities.add("hosted-programs");
+                const otherProgramMcps = Option.isNone(hostedBlenderAgents)
+                  ? []
+                  : yield* hostedBlenderAgents.value.programMcps;
+                const programMcps: ReadonlyArray<ProgramMcpRegistration> = [
+                  ...(hostedBlender === undefined ? [] : [BLENDER_PROGRAM_MCP]),
+                  ...otherProgramMcps,
+                ];
+                // The program_* tools follow any profile's "Allow agents", not Blender's setup.
+                if (
+                  hostedBlender !== undefined ||
+                  (Option.isSome(hostedBlenderAgents) &&
+                    (yield* hostedBlenderAgents.value.anyProgramAllowsAgents))
+                ) {
+                  capabilities.add("hosted-programs");
+                }
                 const subagent = yield* projectionStore.getThread(threadId).pipe(
                   Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
                   Effect.orElseSucceed(() => false),
@@ -826,8 +852,9 @@ export const layerWithOptions = (
                     resolved.capabilities.has("preview") === browserToolsAvailable &&
                     resolved.capabilities.has("device") === deviceToolsAvailable &&
                     resolved.capabilities.has("hosted-programs") ===
-                      (hostedBlender !== undefined) &&
+                      capabilities.has("hosted-programs") &&
                     sameHostedBlenderLaunch(existing.hostedBlender, hostedBlender) &&
+                    sameProgramMcps(existing.programMcps ?? [], programMcps) &&
                     // A failed capability read cannot tell that the live credential is wrong.
                     (Option.isNone(backgroundWait) ||
                       resolved.capabilities.has("background-wait") === backgroundWait.value) &&
@@ -888,6 +915,7 @@ export const layerWithOptions = (
                 yield* mcpSessions.set({
                   ...credential.config,
                   ...(hostedBlender === undefined ? {} : { hostedBlender }),
+                  ...(programMcps.length === 0 ? {} : { programMcps }),
                   ...gatewaySignInRequiredFor(threadId),
                   tools: yield* routeThroughGateway(
                     threadId,

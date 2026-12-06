@@ -5,7 +5,10 @@ import {
   type ProviderDriverKind,
   type ThreadId,
 } from "@t3tools/contracts";
-import type { HostedBlenderMcpLaunch } from "@t3tools/provider-core/server/mcpSession";
+import type {
+  HostedBlenderMcpLaunch,
+  ProgramMcpRegistration,
+} from "@t3tools/provider-core/server/mcpSession";
 import { type BlenderMcpBuild, type BlenderMcpCapture, sameBuild } from "./blenderMcpStdio.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as NetService from "@t3tools/shared/Net";
@@ -26,6 +29,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
+import { AgentProfiles } from "./profileRoute.ts";
 import { stateRootOf } from "./stateDirs.ts";
 
 export class HostedBlenderPortError extends Schema.TaggedError<HostedBlenderPortError>()(
@@ -72,25 +76,30 @@ export type HostedBlenderRouteEnded =
 // A session starting while setup's check runs (the first after a restart) waits this long for it.
 const CHECK_WAIT = Duration.seconds(15);
 
-/** The providers T3 adds the hosted Blender MCP to, the same two that get agentcast upstream. */
-const SUPPORTED_DRIVERS: ReadonlySet<string> = new Set(["claudeAgent", "codex"]);
-
 /**
- * What agents get from hosted Blenders: the per-thread official Blender MCP that a Claude or Codex
- * session starts with, and whether a hosted Blender that starts now listens for it.
+ * What agents get from hosted programs: the per-thread official Blender MCP and every other
+ * profile's registered MCP that a session starts with, and whether a hosted Blender that starts
+ * now listens for it.
  */
 export class HostedBlenderAgents extends Context.Service<
   HostedBlenderAgents,
   {
     /**
-     * At session start: the official MCP for a Claude or Codex thread, while Hosted Blender and
-     * "Allow agents" are on and setup found Blender Lab's package. Assigns the thread's ports,
+     * At session start, on every provider: the official MCP for the thread, while Hosted Blender
+     * and "Allow agents" are on and setup found Blender Lab's package. Assigns the thread's ports,
      * which stay its own for the server's life.
      */
     readonly sessionLaunch: (input: {
       readonly threadId: ThreadId;
       readonly driver: ProviderDriverKind;
     }) => Effect.Effect<HostedBlenderMcpLaunch | undefined>;
+    /**
+     * At session start: the registered MCPs of every profile but Blender's (whose MCP comes with
+     * `sessionLaunch`) that agents may use, shipped or confirmed.
+     */
+    readonly programMcps: Effect.Effect<ReadonlyArray<ProgramMcpRegistration>>;
+    /** Some profile's "Allow agents" is on, so the session gets T3's `program_*` tools. */
+    readonly anyProgramAllowsAgents: Effect.Effect<boolean>;
     /**
      * For the thread's hosted Blender starting now: a private port, its own, that the official
      * add-on listens on for the thread's agents, or null to keep it off. It listens only while the
@@ -151,6 +160,7 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const profiles = yield* AgentProfiles;
 
   const ports = new Map<ThreadId, number>();
   // Every port handed out, so two threads or roles never share one.
@@ -175,6 +185,28 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
+  const programMcps = Effect.filter(
+    profiles.filter(
+      (profile) =>
+        profile.id !== BLENDER_PROFILE_ID &&
+        profile.mcp !== undefined &&
+        (profile.origin === "shipped" || profile.confirmed !== undefined),
+    ),
+    (profile) => programAllowsAgents(profile.id),
+  ).pipe(
+    Effect.map((allowed) =>
+      allowed.map((profile) => ({
+        profile: profile.id,
+        readOnlyTools: profile.mcp?.readOnlyTools ?? [],
+      })),
+    ),
+  );
+
+  const anyProgramAllowsAgents = Effect.gen(function* () {
+    for (const profile of profiles) if (yield* programAllowsAgents(profile.id)) return true;
+    return false;
+  });
+
   const freshPort = net.reserveLoopbackPort().pipe(
     Effect.repeat({ until: (port) => !assignedPorts.has(port), times: 20 }),
     Effect.filterOrFail(
@@ -198,8 +230,8 @@ const make = Effect.gen(function* () {
   const sessionLaunch: HostedBlenderAgents["Service"]["sessionLaunch"] = Effect.fn(
     "HostedBlenderAgents.sessionLaunch",
   )(
-    function* ({ threadId, driver }) {
-      if (!SUPPORTED_DRIVERS.has(driver) || !(yield* agentsAllowed)) return undefined;
+    function* ({ threadId }) {
+      if (!(yield* agentsAllowed)) return undefined;
       // Passive: a session start never runs the setup check, but waits a moment for one under
       // way, or a session started just after a restart would go without Blender for its life.
       if (readiness?.status !== "ok" && (yield* SubscriptionRef.get(checking))) {
@@ -306,6 +338,8 @@ const make = Effect.gen(function* () {
         : null;
     }),
     sessionLaunch,
+    programMcps,
+    anyProgramAllowsAgents,
     listenerPort,
     masterListenerPort,
     revocations: Stream.fromPubSub(revoked),

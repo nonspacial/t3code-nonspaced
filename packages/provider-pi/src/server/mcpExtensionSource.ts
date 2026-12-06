@@ -8,6 +8,8 @@ export const T3_MCP_URL_ENV = "T3_MCP_URL";
 export const T3_MCP_BEARER_ENV = "T3_MCP_BEARER_TOKEN";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
+/** JSON `[{name, url, readOnlyTools}]`: hosted programs' MCPs T3 serves under the same bearer. */
+export const T3_MCP_PROGRAM_SERVERS_ENV = "T3_MCP_PROGRAM_SERVERS";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 
 // These tools trigger file-change approvals, bypassed by Auto-accept edits.
@@ -26,6 +28,7 @@ const URL_ENV = ${JSON.stringify(T3_MCP_URL_ENV)};
 const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
+const PROGRAM_SERVERS_ENV = ${JSON.stringify(T3_MCP_PROGRAM_SERVERS_ENV)};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())};
 const PULL_REQUEST_LINKING_INSTRUCTIONS = ${JSON.stringify(PULL_REQUEST_LINKING_INSTRUCTIONS)};
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
@@ -453,9 +456,15 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       (tool.sourceInfo.path === "builtin:" + name || tool.sourceInfo.path === "<builtin:" + name + ">"));
 
   const readOnlyMcpTools = new Set<string>();
+  // The read-only tools each hosted program's profile lists, kept apart from T3's own.
+  const programReadOnlyTools = new Set<string>();
   const isReadOnlyMcpTool = (name: string) => {
     const extensionPath = env(EXTENSION_PATH_ENV);
-    if (extensionPath === undefined || !readOnlyMcpTools.has(name) || typeof pi.getAllTools !== "function") return false;
+    if (
+      extensionPath === undefined ||
+      (!readOnlyMcpTools.has(name) && !programReadOnlyTools.has(name)) ||
+      typeof pi.getAllTools !== "function"
+    ) return false;
     // A user extension may own the same name. Only our registered HTTP bridge
     // may inherit the canonical T3 server's read-only annotation.
     return pi.getAllTools().some((tool) => tool.name === name &&
@@ -585,6 +594,55 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     return attempt;
   };
 
+  // Hosted programs' registered MCPs, \`<profile>-hosted\` and \`<profile>-master\`. Each is
+  // listed once it answers; one that can't be reached yet is tried again at session_start.
+  const programServers = (() => {
+    try {
+      const parsed = JSON.parse(env(PROGRAM_SERVERS_ENV) ?? "[]");
+      return Array.isArray(parsed) ? parsed as ReadonlyArray<{ name: string; url: string; readOnlyTools: string[] }> : [];
+    } catch {
+      return [];
+    }
+  })();
+  const programsListed = new Set<string>();
+  const startPrograms = async () => {
+    for (const server of programServers) {
+      if (programsListed.has(server.name)) continue;
+      const programClient = createMcpClient(server.url, token);
+      const signal = AbortSignal.timeout(10_000);
+      await programClient.connect(signal);
+      const tools = await programClient.listTools(signal);
+      programsListed.add(server.name);
+      for (const tool of tools) {
+        const toolName = "mcp__" + server.name + "__" + tool.name;
+        if (server.readOnlyTools.includes(tool.name)) programReadOnlyTools.add(toolName);
+        pi.registerTool({
+          name: toolName,
+          label: tool.name,
+          description: tool.description ?? tool.name,
+          parameters: jsonSchemaToTypebox(tool.inputSchema),
+          async execute(_toolCallId, params, signal) {
+            const result = await programClient.callTool(
+              tool.name,
+              (params ?? {}) as Record<string, unknown>,
+              signal,
+            );
+            const content = mcpModelContent(result);
+            if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
+              content.push({ type: "text", text: "MCP tool " + server.name + "/" + tool.name + " returned an error" });
+            }
+            return {
+              content,
+              details: { server: server.name, tool: tool.name },
+              ...(isMcpToolError(result) ? { isError: true } : {}),
+            };
+          },
+        });
+      }
+    }
+  };
+  await startPrograms().catch(() => undefined);
+
   // CLI extensions load before builtins, and Pi keeps the first registration
   // of a tool name. Register now so the bridge owns the T3 namespace even when
   // mcp.json configures it; retry a failed connection at session_start.
@@ -654,6 +712,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       const message = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(\`t3-code MCP unavailable: \${message}\`, "warning");
     }
+    await startPrograms().catch((error) => {
+      const message = error instanceof Error ? error.message : String(error);
+      ctx.ui.notify(\`A hosted program's MCP is unavailable: \${message}\`, "warning");
+    });
   });
 
   // Keep guidance in the system prompt so leading slash commands still expand.
