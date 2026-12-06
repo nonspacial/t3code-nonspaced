@@ -579,11 +579,14 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "restoreUnavailable",
       "copyNotCurrent",
       "copyChanged",
+      "inputUnsupported",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
     /** With `restoreUnavailable`: where the kept copy is on the server. */
     copyPath: Schema.optionalKey(Schema.String),
+    /** With `inputUnsupported`: the key or character T3 can't send. */
+    key: Schema.optionalKey(Schema.String),
   },
 ) {
   override get message(): string {
@@ -691,6 +694,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "This thread's working copy changed since you chose to copy it back. Check its copies menu and try again.";
       case "copyChanged":
         return "The working copy was saved while it was being copied back, so the master was left as it was. Try again.";
+      case "inputUnsupported":
+        return `T3 can't send ${this.key === undefined ? "that input" : JSON.stringify(this.key)} to a hosted program: it types printable ASCII, newlines and tabs, and keys by name such as Enter, Escape, Ctrl+S or F5.`;
       case "restoreUnavailable":
         return this.copyPath === undefined
           ? "This program can't restore kept changes in T3 Code. Reopen the file as saved."

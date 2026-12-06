@@ -9,10 +9,12 @@ import {
   EnvironmentId,
   type HeavyRunQueueStatus,
   type HostedBlenderMasterState,
+  type HostedBlenderOpenFileInput,
   type HostedBlenderOpenInput,
   type HostedBlenderQuitInput,
   type HostedBlenderKeptCopy,
   type HostedBlenderThreadState,
+  type HostedProgramProfile,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -29,6 +31,8 @@ import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as HostedBlender from "../hostedBlender/HostedBlender.ts";
 import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
+import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
+import { AgentProfiles } from "../hostedBlender/profileRoute.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
@@ -734,4 +738,307 @@ describe("hosted Blender MCP tools", () => {
       }).pipe(Effect.scoped);
     },
   );
+});
+
+/** FakeCAD, a program with no hook or MCP, which only `program_*` tools reach. */
+const FAKECAD: HostedProgramProfile = {
+  schemaVersion: 1,
+  id: "fakecad",
+  name: "FakeCAD",
+  origin: "user",
+  find: ["fakecad"],
+  launch: { command: ["fakecad", "{file}"], display: "wayland", audio: false, sessionBus: "user" },
+  window: { titleMatch: " - FakeCAD", fullscreen: "afterAppear", hideFirstWindow: false },
+  project: { kind: "file", extensions: [".fcad"], defaultOpen: "direct" },
+  recovery: { files: [], note: "FakeCAD keeps no autosave." },
+  quit: { saveShortcut: "Ctrl+S" },
+};
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+const programLayerFor = (input: {
+  readonly state: HostedBlenderThreadState;
+  readonly programs?: ReadonlyArray<HostedBlender.RunningProgram>;
+  /** Profiles whose "Allow agents" is on; every profile by default. */
+  readonly allowed?: ReadonlyArray<string>;
+  readonly plan?: boolean;
+  readonly opens?: Array<readonly [HostedBlenderOpenFileInput, unknown]>;
+  readonly inputs?: Array<HostedBlender.ProgramTarget & { readonly actions: unknown }>;
+  readonly quits?: Array<HostedBlenderQuitInput>;
+  /** What the thread's programs are after a quit. */
+  readonly afterQuit?: ReadonlyArray<HostedBlender.RunningProgram>;
+}) => {
+  let programs = input.programs ?? [];
+  return McpHttpServer.layerHostedProgramToolkit.pipe(
+    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Layer.mock(HostedBlender.HostedBlender)({
+          threadState: () => Stream.succeed(input.state),
+          keptCopies: () => Effect.succeed([]),
+          heldWorkingCopies: () => Effect.succeed([]),
+          masterState: () => Stream.succeed({ status: "none" }),
+          agentListener: () =>
+            Effect.succeed({
+              state: "ready",
+              ended: null,
+              openFile: undefined,
+              mcpVersion: "1.0.3",
+            }),
+          programs: () => Effect.sync(() => programs),
+          open: (open, options) =>
+            Effect.sync(() => {
+              input.opens?.push([open, options?.profile?.id]);
+            }),
+          screenshot: () => Effect.succeed({ png: PNG, width: 640, height: 360 }),
+          input: (target) =>
+            Effect.sync(() => {
+              input.inputs?.push(target);
+              return { png: PNG, width: 640, height: 360 };
+            }),
+          quit: (quit) =>
+            Effect.sync(() => {
+              input.quits?.push(quit);
+              programs = input.afterQuit ?? [];
+            }),
+        }),
+        Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+          agentsAllowed: Effect.succeed(true),
+          programAllowsAgents: (profile) =>
+            Effect.succeed(input.allowed === undefined || input.allowed.includes(profile)),
+          revocations: Stream.never,
+        }),
+        Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
+          unavailable: () => Effect.succeed(null),
+        }),
+        Layer.mock(ThreadManagement.ThreadManagementService)({
+          getThreadShell: (id) =>
+            Effect.succeed({
+              ...McpToolAccessTestkit.liveThreadShell(
+                id,
+                input.plan === true ? { interactionMode: "plan" } : {},
+              ),
+              worktreePath: workspace,
+            }),
+        }),
+        Layer.mock(ProjectService.ProjectService)({}),
+      ),
+    ),
+    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(Layer.succeed(AgentProfiles, [BLENDER_PROFILE, FAKECAD])),
+  );
+};
+
+const fakecadRunning: HostedBlender.RunningProgram = {
+  role: "working",
+  profile: FAKECAD,
+  status: "running",
+  file: `${workspace}/drawing.fcad`,
+  folder: workspace,
+  unsaved: "unknown",
+  waitingAtPrompt: false,
+  instanceId: "instance-1",
+  port: null,
+};
+const fakecadState: HostedBlenderThreadState = {
+  status: "running",
+  relativePath: "drawing.fcad",
+  dirty: false,
+};
+const programsCaller = threadCaller(["hosted-programs"]);
+
+describe("program_* tools", () => {
+  it.effect("are shown only to threads given hosted programs, never to outside clients", () =>
+    Effect.gen(function* () {
+      const server = yield* McpServer.McpServer;
+      const visibleTo = (scope: McpInvocationContext.McpInvocationScope) =>
+        Effect.sync(() =>
+          server.tools
+            .filter(({ annotations }) => {
+              const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
+              return enabledWhen?.({ protocolVersion: "", capabilities: {} }) ?? true;
+            })
+            .map(({ tool }) => tool.name),
+        ).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
+      expect((yield* visibleTo(programsCaller)).toSorted()).toEqual([
+        "program_input",
+        "program_master_open",
+        "program_open",
+        "program_quit",
+        "program_screenshot",
+        "program_status",
+      ]);
+      expect(yield* visibleTo(threadCaller(["orchestration"]))).toEqual([]);
+      expect(yield* visibleTo(outsideClient)).toEqual([]);
+    }).pipe(Effect.provide(programLayerFor({ state: fakecadState }))),
+  );
+
+  it.effect("answer a screenshot as an image of the program's display", () =>
+    Effect.gen(function* () {
+      const result = yield* call("program_screenshot", { profile: "fakecad" }, programsCaller);
+      expect(result.isError).toBe(false);
+      expect(result.structuredContent).toEqual({
+        profile: "fakecad",
+        screenshot: { mimeType: "image/png", width: 640, height: 360 },
+      });
+      expect(result.content.at(-1)).toMatchObject({ type: "image", mimeType: "image/png" });
+    }).pipe(Effect.provide(programLayerFor({ state: fakecadState, programs: [fakecadRunning] }))),
+  );
+
+  it.effect("refuse a profile this host lacks, or one whose agents the user switched off", () =>
+    Effect.gen(function* () {
+      const unknown = yield* call(
+        "program_screenshot",
+        { profile: "touchdesigner" },
+        programsCaller,
+      );
+      expect(unknown.isError).toBe(true);
+      expect(JSON.stringify(unknown.content)).toContain(
+        'no hosted program profile \\"touchdesigner\\"',
+      );
+      const off = yield* call("program_screenshot", { profile: "fakecad" }, programsCaller);
+      expect(off.isError).toBe(true);
+      expect(JSON.stringify(off.content)).toContain("Allow agents");
+    }).pipe(Effect.provide(programLayerFor({ state: fakecadState, allowed: ["blender"] }))),
+  );
+
+  it.effect(
+    "send input in screenshot pixels and answer a new screenshot, never in Plan mode",
+    () => {
+      const inputs: Array<HostedBlender.ProgramTarget & { readonly actions: unknown }> = [];
+      const actions = [
+        { type: "click", x: 12, y: 30 },
+        { type: "key", keys: "Ctrl+S" },
+      ];
+      return Effect.gen(function* () {
+        const sent = yield* call(
+          "program_input",
+          { profile: "fakecad", actions },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, inputs })));
+        expect(sent.isError).toBe(false);
+        expect(sent.content.at(-1)).toMatchObject({ type: "image" });
+        expect(inputs).toEqual([{ threadId, profile: "fakecad", actions }]);
+        const planned = yield* call(
+          "program_input",
+          { profile: "fakecad", actions },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, inputs, plan: true })));
+        expect(planned.isError).toBe(true);
+        expect(JSON.stringify(planned.content)).toContain("Plan mode");
+        expect(inputs).toHaveLength(1);
+      });
+    },
+  );
+
+  it.effect("open a program in its profile's default way, or a working copy when asked", () => {
+    const opens: Array<readonly [HostedBlenderOpenFileInput, unknown]> = [];
+    return Effect.gen(function* () {
+      const direct = yield* call(
+        "program_open",
+        { profile: "fakecad", path: "drawing.fcad" },
+        programsCaller,
+      );
+      expect(direct.structuredContent).toEqual({
+        profile: "fakecad",
+        opened: "direct",
+        file: `${workspace}/drawing.fcad`,
+        status: "running",
+      });
+      yield* call(
+        "program_open",
+        { profile: "fakecad", path: `${workspace}/drawing.fcad`, workingCopy: true },
+        programsCaller,
+      );
+      const empty = yield* call("program_open", { profile: "fakecad" }, programsCaller);
+      expect(empty.structuredContent).toMatchObject({ opened: "empty" });
+      expect(opens).toEqual([
+        [{ threadId, relativePath: "drawing.fcad", workingCopy: false }, "fakecad"],
+        [{ threadId, relativePath: "drawing.fcad", workingCopy: true }, "fakecad"],
+        [{ threadId, workingCopy: false }, "fakecad"],
+      ]);
+    }).pipe(Effect.provide(programLayerFor({ state: fakecadState, opens })));
+  });
+
+  it.effect("say what each program is, and what T3 can't tell, in status", () =>
+    Effect.gen(function* () {
+      const result = yield* call("program_status", {}, programsCaller);
+      expect(result.structuredContent).toEqual({
+        programs: [
+          {
+            profile: "fakecad",
+            role: "working",
+            status: "running",
+            file: `${workspace}/drawing.fcad`,
+            folder: workspace,
+            unsaved: "unknown",
+            hook: [],
+            instanceId: "instance-1",
+            agentAccess: true,
+          },
+        ],
+      });
+    }).pipe(Effect.provide(programLayerFor({ state: fakecadState, programs: [fakecadRunning] }))),
+  );
+
+  it.effect("report Blender's hook, MCP server and port beside its agent access", () =>
+    Effect.gen(function* () {
+      const result = yield* call("program_status", {}, programsCaller);
+      expect(result.structuredContent).toEqual({
+        programs: [
+          {
+            profile: "blender",
+            role: "working",
+            status: "running",
+            file: `${workspace}/models/hero.wip-41cbc0de.blend`,
+            folder: `${workspace}/models`,
+            unsaved: "yes",
+            hook: ["state", "save", "quit", "reload", "restore", "agentAccess"],
+            mcpServer: "blender-hosted",
+            port: 41234,
+            instanceId: "instance-2",
+            agentAccess: true,
+          },
+        ],
+      });
+    }).pipe(
+      Effect.provide(
+        programLayerFor({
+          state: running,
+          programs: [
+            {
+              role: "working",
+              profile: BLENDER_PROFILE,
+              status: "running",
+              file: `${workspace}/models/hero.wip-41cbc0de.blend`,
+              folder: `${workspace}/models`,
+              unsaved: "yes",
+              waitingAtPrompt: false,
+              instanceId: "instance-2",
+              port: 41234,
+            },
+          ],
+        }),
+      ),
+    ),
+  );
+
+  it.effect("quit, and say when the program waits at its own save prompt", () => {
+    const quits: Array<HostedBlenderQuitInput> = [];
+    return Effect.gen(function* () {
+      const result = yield* call("program_quit", { profile: "fakecad" }, programsCaller);
+      expect(result.structuredContent).toEqual({ waitingAtPrompt: true });
+      expect(quits).toEqual([{ threadId, save: false }]);
+      const none = yield* call("program_quit", { profile: "blender", save: true }, programsCaller);
+      expect(none.isError).toBe(false);
+    }).pipe(
+      Effect.provide(
+        programLayerFor({
+          state: fakecadState,
+          programs: [fakecadRunning],
+          afterQuit: [{ ...fakecadRunning, waitingAtPrompt: true }],
+          quits,
+        }),
+      ),
+    );
+  });
 });

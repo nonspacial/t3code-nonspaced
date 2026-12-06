@@ -8603,13 +8603,18 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
  * writes the file); the person answers its prompt by writing `discard` or `cancel` to `answer`.
  */
 const FAKECAD_HELPER = String.raw`
-import json, os, struct, sys, threading, time
+import base64, json, os, struct, sys, threading, time
 args = sys.argv[1:]
 own, program = args[:args.index("--")], args[args.index("--") + 1:]
 behaviour = json.loads(os.environ["STANDIN_PROGRAM"])
 folder = os.path.dirname(os.environ["STANDIN_COMMANDS"])
 with open(os.path.join(folder, "launches.log"), "a") as log:
-    log.write(json.dumps({"helper": own, "program": program}) + "\n")
+    log.write(json.dumps({"helper": own, "program": program,
+                          "instanceId": os.environ.get("T3_PROGRAM_INSTANCE_ID"),
+                          "profile": os.environ.get("T3_PROGRAM_PROFILE")}) + "\n")
+# A 1x1 PNG, written for every captured frame; the size reported is the display's.
+FRAME = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
+frames = [0]
 lock = threading.Lock()
 def event(value):
     data = json.dumps(value).encode()
@@ -8715,6 +8720,20 @@ for line in sys.stdin:
         exited(0, None, "quit")
     if kind == "key" and command["code"] == 29:
         ctrl[0] = command["pressed"]
+    if kind == "captureFrame":
+        if behaviour.get("capture") == "fails":
+            event({"type": "frameCaptureFailed", "path": command["path"],
+                   "message": "nothing to show"})
+            continue
+        frames[0] += 1
+        with open(command["path"], "wb") as out:
+            out.write(FRAME)
+        with open(os.path.join(folder, "frames.log"), "a") as log:
+            log.write(command["path"] + "\n")
+        width, height = behaviour.get("frame", [1280, 720])
+        event({"type": "frameCaptured", "path": command["path"], "width": width,
+               "height": height})
+        continue
     if kind == "key" and command["code"] == 31 and command["pressed"] and ctrl[0]:
         if behaviour.get("save") == "marker":
             state["dirty"] = False
@@ -8825,6 +8844,9 @@ const fakecad = Effect.fn(function* (
     readonly markAfter?: number;
     /** How it takes the helper's stop: dies by the signal. */
     readonly stop?: "signal";
+    /** How it answers `captureFrame`: the frame size it reports, or a failure. */
+    readonly frame?: readonly [number, number];
+    readonly capture?: "fails";
   },
   profile: HostedProgramProfile = FAKECAD,
   host: Pick<Host, "readiness" | "fileSystem" | "launchRecordGate" | "threadSettled"> & {
@@ -8876,7 +8898,14 @@ const fakecad = Effect.fn(function* (
       ? NodeFS.readFileSync(commandLog, "utf8")
           .split("\n")
           .filter((line) => line.length > 0)
-          .map((line) => JSON.parse(line) as { readonly type: string; readonly code?: number })
+          .map(
+            (line) =>
+              JSON.parse(line) as {
+                readonly type: string;
+                readonly code?: number;
+                readonly [key: string]: unknown;
+              },
+          )
       : [];
   const ended = NodePath.join(dir, "ended");
   return {
@@ -8929,6 +8958,8 @@ const fakecad = Effect.fn(function* (
             JSON.parse(line) as {
               readonly helper: ReadonlyArray<string>;
               readonly program: ReadonlyArray<string>;
+              readonly instanceId: string | null;
+              readonly profile: string | null;
             },
         ),
   };
@@ -10827,5 +10858,237 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         });
         expect(NodeFS.readFileSync(note, "utf8")).toBe("xhello\n");
       }).pipe(Effect.scoped),
+  );
+});
+
+describe("An agent's screenshots and input", () => {
+  const target = { threadId, profile: "fakecad" } as const;
+  // What reaches the program as input, without the capture and pacing commands.
+  const INPUT = new Set(["pointerPosition", "pointerButton", "pointerAxis", "key", "keymap"]);
+  const frameFiles = (dir: string) => {
+    const log = NodePath.join(dir, "frames.log");
+    return NodeFS.existsSync(log) ? NodeFS.readFileSync(log, "utf8").trim().split("\n") : [];
+  };
+
+  it.live(
+    "captures a new frame of the display on every screenshot, and leaves no file behind",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, openRunning } = yield* fakecad("agent-screenshot", {
+          frame: [1280, 720],
+        });
+        yield* openRunning;
+        const first = yield* service.screenshot(target);
+        const second = yield* service.screenshot(target);
+        expect(first).toMatchObject({ width: 1280, height: 720 });
+        expect(Array.from(first.png.subarray(0, 4))).toEqual([0x89, 0x50, 0x4e, 0x47]);
+        expect(second).toMatchObject({ width: 1280, height: 720 });
+        // Two captures, each to its own file, both gone once read.
+        const files = frameFiles(dir);
+        expect(files).toHaveLength(2);
+        expect(new Set(files).size).toBe(2);
+        for (const file of files) expect(NodeFS.existsSync(file)).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("refuses a profile the thread isn't running, and a capture the helper can't make", () =>
+    Effect.gen(function* () {
+      const { service, openRunning } = yield* fakecad("agent-screenshot-refused", {
+        capture: "fails",
+      });
+      yield* openRunning;
+      const other = yield* service.screenshot({ threadId, profile: "blender" }).pipe(Effect.flip);
+      expect(other.reason).toBe("notRunning");
+      const failed = yield* service.screenshot(target).pipe(Effect.flip);
+      expect(failed.reason).toBe("noScreenshot");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "clicks, drags, scrolls, types and presses combos in the screenshot's pixels, then captures",
+    () =>
+      Effect.gen(function* () {
+        // The display is 1280x720; the agent's screenshot reports half that.
+        const { service, openRunning, commands } = yield* fakecad("agent-input", {
+          frame: [640, 360],
+        });
+        yield* openRunning;
+        yield* service.screenshot(target);
+        const frame = yield* service.input({
+          ...target,
+          actions: [
+            { type: "doubleClick", x: 10, y: 20 },
+            { type: "drag", from: { x: 0, y: 0 }, to: { x: 8, y: 4 }, button: "right" },
+            { type: "scroll", x: 5, y: 5, dy: 2 },
+            { type: "type", text: "Hi!" },
+            { type: "key", keys: "Ctrl+Shift+Z" },
+          ],
+        });
+        expect(frame).toMatchObject({ width: 640, height: 360 });
+        const sent = commands().filter((command) => INPUT.has(command.type));
+        // Points doubled into display pixels.
+        expect(sent.slice(0, 5)).toEqual([
+          { type: "pointerPosition", x: 20, y: 40 },
+          { type: "pointerButton", button: 272, pressed: true },
+          { type: "pointerButton", button: 272, pressed: false },
+          { type: "pointerButton", button: 272, pressed: true },
+          { type: "pointerButton", button: 272, pressed: false },
+        ]);
+        const drag = sent.slice(5, 16);
+        expect(drag[0]).toEqual({ type: "pointerPosition", x: 0, y: 0 });
+        expect(drag[1]).toEqual({ type: "pointerButton", button: 273, pressed: true });
+        expect(drag[9]).toEqual({ type: "pointerPosition", x: 16, y: 8 });
+        expect(drag[10]).toEqual({ type: "pointerButton", button: 273, pressed: false });
+        expect(sent.slice(16, 18)).toEqual([
+          { type: "pointerPosition", x: 10, y: 10 },
+          { type: "pointerAxis", axis: "vertical", source: "wheel", value: 30, discrete: 2 },
+        ]);
+        const keys = sent
+          .slice(18)
+          .map((command) => `${command.pressed === true ? "+" : "-"}${command.code}`);
+        // Shift+H, i, Shift+1, then Ctrl+Shift+Z held in order and let go in reverse.
+        expect(keys).toEqual([
+          "+42",
+          "+35",
+          "-35",
+          "-42",
+          "+23",
+          "-23",
+          "+42",
+          "+2",
+          "-2",
+          "-42",
+          "+29",
+          "+42",
+          "+44",
+          "-44",
+          "-42",
+          "-29",
+        ]);
+        // The frame it answers is captured after everything it sent.
+        expect(commands().at(-1)?.type).toBe("captureFrame");
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("sends nothing when a character can't be typed", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, commands } = yield* fakecad("agent-input-refused", {});
+      yield* openRunning;
+      const error = yield* service
+        .input({
+          ...target,
+          actions: [
+            { type: "click", x: 1, y: 1 },
+            { type: "type", text: "né" },
+          ],
+        })
+        .pipe(Effect.flip);
+      expect(error).toMatchObject({ reason: "inputUnsupported", key: "é" });
+      expect(commands().filter((command) => INPUT.has(command.type))).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "locks viewers out while its input runs, letting go of what they held, then hands back",
+    () =>
+      Effect.gen(function* () {
+        const { service, openRunning, awaitState, commands } = yield* fakecad(
+          "agent-input-lock",
+          {},
+        );
+        yield* openRunning;
+        const operator = yield* attach(service, true);
+        const other = yield* attach(service, true);
+        expect(yield* controller(operator)).toBe("unclaimed");
+        expect(yield* controller(other)).toBe("unclaimed");
+        yield* operator.input({ type: "takeControl", takeOver: false });
+        expect(yield* controller(operator)).toBe("you");
+        expect(yield* controller(other)).toBe("another-viewer");
+        yield* operator.input({ type: "key", code: 30, pressed: true });
+        const running = yield* service
+          .input({ ...target, actions: [{ type: "click", x: 3, y: 4 }] })
+          .pipe(Effect.forkScoped);
+        yield* awaitState((state) => state.status === "running" && state.agentActing === true);
+        // Nothing a viewer sends reaches the program meanwhile, and nobody can take over.
+        yield* operator.input({ type: "key", code: 31, pressed: true });
+        yield* other.input({ type: "takeControl", takeOver: true });
+        expect(yield* controller(other)).toBe("another-viewer");
+        yield* Fiber.join(running);
+        yield* awaitState((state) => state.status === "running" && state.agentActing !== true);
+        const sent = commands()
+          .filter((command) => INPUT.has(command.type))
+          .map(({ type, code, pressed, button }) => ({ type, code, pressed, button }));
+        expect(sent).toEqual([
+          { type: "key", code: 30, pressed: true, button: undefined },
+          // Let go as the agent's call started, before its click.
+          { type: "key", code: 30, pressed: false, button: undefined },
+          { type: "pointerPosition", code: undefined, pressed: undefined, button: undefined },
+          { type: "pointerButton", code: undefined, pressed: true, button: 272 },
+          { type: "pointerButton", code: undefined, pressed: false, button: 272 },
+        ]);
+        // Handed back: control can move again.
+        yield* other.input({ type: "takeControl", takeOver: true });
+        expect(yield* controller(other)).toBe("you");
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("types on a US layout whatever layout a viewer set, and puts theirs back", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, commands } = yield* fakecad("agent-input-layout", {});
+      yield* openRunning;
+      const viewer = yield* attach(service, true);
+      expect(yield* controller(viewer)).toBe("unclaimed");
+      yield* viewer.input({ type: "takeControl", takeOver: false });
+      expect(yield* controller(viewer)).toBe("you");
+      yield* viewer.input({ type: "keymap", layout: "de", variant: "nodeadkeys" });
+      yield* service.input({ ...target, actions: [{ type: "type", text: "y" }] });
+      const keymaps = commands().filter((command) => command.type === "keymap");
+      expect(keymaps).toEqual([
+        { type: "keymap", layout: "de", variant: "nodeadkeys" },
+        { type: "keymap", layout: "us", variant: "" },
+        { type: "keymap", layout: "de", variant: "nodeadkeys" },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("What an agent's status says of a program", () => {
+  it.live("names its profile, file, folder, unsaved state, prompt and instance id", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, launches, answer } = yield* fakecad(
+        "agent-status",
+        { dirty: true, close: "prompts" },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const [program] = yield* service.programs(threadId);
+      const real = NodeFS.realpathSync(dir);
+      expect(program).toMatchObject({
+        role: "working",
+        status: "running",
+        file: NodePath.join(real, "drawing.fcad"),
+        folder: real,
+        unsaved: "yes",
+        waitingAtPrompt: false,
+        port: null,
+      });
+      expect(program?.profile.id).toBe("fakecad");
+      // The program was given the same id.
+      expect(launches()[0]).toMatchObject({ instanceId: program?.instanceId, profile: "fakecad" });
+      yield* service.closeOnSettle({ threadId });
+      yield* awaitState(waiting);
+      expect((yield* service.programs(threadId))[0]?.waitingAtPrompt).toBe(true);
+      answer("discard");
+      yield* awaitState((state) => state.status === "closed");
+      expect(yield* service.programs(threadId)).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("says unknown when nothing tells T3 whether the file is saved", () =>
+    Effect.gen(function* () {
+      const { service, openRunning } = yield* fakecad("agent-status-unknown", {}, UNMARKED);
+      yield* openRunning;
+      expect((yield* service.programs(threadId))[0]?.unsaved).toBe("unknown");
+    }).pipe(Effect.scoped),
   );
 });

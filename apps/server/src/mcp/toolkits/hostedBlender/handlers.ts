@@ -1,8 +1,14 @@
 import {
+  BLENDER_PROFILE_ID,
   type HostedBlenderError,
+  type HostedBlenderRole,
   HostedBlenderToolError,
   type HostedBlenderKeptCopy,
   type HostedBlenderToolStatusResult,
+  type HostedProgramProfile,
+  type HostedProgramToolOpenResult,
+  type HostedProgramToolStatusResult,
+  hostedProgramMcpServers,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
@@ -26,7 +32,9 @@ import { threadWorkspaceRoot } from "../../../project/threadWorkspaceRoot.ts";
 import { isWithinRoot } from "../../../workspace/KnownWorkspaces.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { HostedBlenderToolkit } from "./tools.ts";
+import { AgentProfiles } from "../../../hostedBlender/profileRoute.ts";
+import { hasBlenderHook } from "../../../hostedBlender/programProfile.ts";
+import { HostedBlenderToolkit, HostedProgramImageToolkit, HostedProgramToolkit } from "./tools.ts";
 
 // The session's capability is fixed when it starts; the switch is read on every call.
 const requireHostedBlender = Effect.gen(function* () {
@@ -66,7 +74,12 @@ const underConfiguredRoot = Effect.fnUntraced(function* (file: string, root: str
 });
 
 // Plan mode is read-only: it may look at Blender, never start or quit it.
-const refuseInPlanMode = Effect.fnUntraced(function* (threadId: ThreadId, tool: string) {
+const refuseInPlanMode = Effect.fnUntraced(function* (
+  threadId: ThreadId,
+  tool: string,
+  what = "this thread's hosted Blender",
+  stillWorks = "blender_status still works",
+) {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   // A mode that can't be read counts as Plan: refusing is the safe answer.
   const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
@@ -77,7 +90,7 @@ const refuseInPlanMode = Effect.fnUntraced(function* (threadId: ThreadId, tool: 
   }
   if (shell.interactionMode === "plan") {
     return yield* new HostedBlenderToolError({
-      reason: `${tool} changes this thread's hosted Blender, and Plan mode is read-only. blender_status still works; ask the user to leave Plan mode first.`,
+      reason: `${tool} changes ${what}, and Plan mode is read-only. ${stillWorks}; ask the user to leave Plan mode first.`,
     });
   }
 });
@@ -297,3 +310,357 @@ const quitRefusal = (error: HostedBlenderError) => {
 };
 
 export const layer = McpToolAccess.toLayer(HostedBlenderToolkit, handlers);
+
+/**
+ * The thread calling, and the profile it named, while the session holds hosted programs and the
+ * person allows agents for that program. Read on every call: the switch may change any time.
+ */
+const requireProgram = Effect.fnUntraced(function* (profileId: string) {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("hosted-programs").pipe(
+    Effect.mapError(
+      () =>
+        new HostedBlenderToolError({
+          reason:
+            'Hosted programs are not available to this agent. T3 adds them to Claude and Codex threads while hosted programs and a program\'s "Allow agents" are on in Settings › Hosted programs. It applies when the agent session next starts.',
+        }),
+    ),
+  );
+  const profiles = yield* AgentProfiles;
+  const profile = profiles.find((candidate) => candidate.id === profileId);
+  if (profile === undefined) {
+    return yield* new HostedBlenderToolError({
+      reason: `This host has no hosted program profile "${profileId}". It has: ${profiles.map((known) => `"${known.id}"`).join(", ")}. Ask the user to add a profile for the program in Settings › Hosted programs.`,
+    });
+  }
+  const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+  if (!(yield* agents.programAllowsAgents(profile.id))) {
+    return yield* new HostedBlenderToolError({
+      reason: `The user switched off "Allow agents" for ${profile.name} in Settings › Hosted programs.`,
+    });
+  }
+  return { threadId: scope.thread.threadId, profile };
+});
+
+const refuseProgramInPlanMode = (threadId: ThreadId, tool: string, profile: HostedProgramProfile) =>
+  refuseInPlanMode(
+    threadId,
+    tool,
+    `this thread's ${profile.name}`,
+    "program_status and program_screenshot still work",
+  );
+
+/** A program the thread runs under another profile, or none, refused in the agent's words. */
+const notRunning = (profile: HostedProgramProfile) =>
+  new HostedBlenderToolError({
+    reason: `No ${profile.name} is open in this thread. Call program_open with profile "${profile.id}" first, or program_status to see what is.`,
+  });
+
+const programError = (profile: HostedProgramProfile, tool: string) => (error: HostedBlenderError) =>
+  new HostedBlenderToolError({
+    reason:
+      error.reason === "notRunning"
+        ? notRunning(profile).reason
+        : error.reason === "noScreenshot"
+          ? `T3 couldn't capture ${profile.name}'s display: its window may not be up yet, or it has none. Call program_status, then try ${tool} again in a moment.`
+          : error.reason === "saveNotConfirmed"
+            ? `T3 sent ${profile.name}'s save shortcut but could not confirm the save: its title still says unsaved, or the file didn't change. ${profile.name} stays open. Take a program_screenshot to see why (a Save As dialog, an error), or ask the user.`
+            : error.reason === "saveUnsupported"
+              ? `${profile.name} has no hook or save shortcut T3 can save it with. Save it yourself (its MCP, or program_input), or ask the user, then call program_quit without save.`
+              : error.reason === "quitUnanswered"
+                ? `${profile.name} didn't answer in time, most likely because it is busy. It stays open. Call program_quit again once it has finished.`
+                : error.message,
+  });
+
+const screenshotResult = (profile: HostedProgramProfile, frame: HostedBlender.ProgramFrame) => ({
+  profile: profile.id,
+  screenshot: {
+    mimeType: "image/png" as const,
+    data: Buffer.from(frame.png).toString("base64"),
+    width: frame.width,
+    height: frame.height,
+  },
+});
+
+/** `program_open` for a profile other than Blender's, whose agent copy has its own tool. */
+const openProgram = Effect.fnUntraced(function* (input: {
+  readonly threadId: ThreadId;
+  readonly profile: HostedProgramProfile;
+  readonly path: string | undefined;
+  readonly workingCopy: boolean | undefined;
+}) {
+  const hostedBlender = yield* HostedBlender.HostedBlender;
+  const path = yield* Path.Path;
+  const root = yield* threadWorkspaceRoot(input.threadId);
+  const { profile } = input;
+  if (input.path !== undefined && root === undefined) {
+    return yield* new HostedBlenderToolError({
+      reason: "This thread has no workspace to open files from.",
+    });
+  }
+  const relativePath =
+    input.path === undefined || root === undefined
+      ? undefined
+      : path.relative(root, path.resolve(root, input.path));
+  // Only a file project is ever copied; an agent's open follows the profile unless told.
+  const workingCopy =
+    profile.project.kind === "file" &&
+    relativePath !== undefined &&
+    (input.workingCopy ?? profile.project.defaultOpen === "workingCopy");
+  yield* hostedBlender
+    .open(
+      {
+        threadId: input.threadId,
+        ...(relativePath === undefined ? {} : { relativePath }),
+        workingCopy,
+      },
+      { profile },
+    )
+    .pipe(Effect.mapError(programError(profile, "program_open")));
+  const state = Option.getOrUndefined(
+    yield* Stream.runHead(hostedBlender.threadState(input.threadId)),
+  );
+  const opened =
+    state?.status === "starting" || state?.status === "running" ? state.relativePath : undefined;
+  const inWorkspace = (relative: string) =>
+    root === undefined ? relative : path.join(root, relative);
+  return {
+    profile: profile.id,
+    opened: relativePath === undefined ? "empty" : workingCopy ? "workingCopy" : "direct",
+    ...(opened === undefined || opened === "" ? {} : { file: inWorkspace(opened) }),
+    ...(workingCopy && relativePath !== undefined ? { master: inWorkspace(relativePath) } : {}),
+    status: state?.status === "running" ? "running" : "starting",
+  } satisfies HostedProgramToolOpenResult;
+});
+
+const programHandlers = {
+  program_open: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { threadId, profile } = yield* requireProgram(input.profile);
+      yield* refuseProgramInPlanMode(threadId, "program_open", profile);
+      if (profile.id !== BLENDER_PROFILE_ID) {
+        return yield* openProgram({
+          threadId,
+          profile,
+          path: input.path,
+          workingCopy: input.workingCopy,
+        });
+      }
+      // Blender's agent works in a working copy its MCP reaches, as `blender_start` opens it.
+      if (input.path === undefined || input.workingCopy === false) {
+        return yield* new HostedBlenderToolError({
+          reason:
+            "An agent's Blender opens a working copy of a .blend: pass the master as `path`, without `workingCopy: false`. To change the master itself, copy proven changes back with program_master_open.",
+        });
+      }
+      const started = yield* startAgentWorkingCopy({ threadId, path: input.path });
+      return {
+        profile: profile.id,
+        opened: "workingCopy",
+        file: started.workingCopy,
+        master: started.master,
+        created: started.created,
+        ...(started.restoredUnsavedChanges === undefined
+          ? {}
+          : { restoredUnsavedChanges: started.restoredUnsavedChanges }),
+        ...(started.masterChangedSinceHeld === undefined
+          ? {}
+          : { masterChangedSinceHeld: started.masterChangedSinceHeld }),
+        status: started.status,
+        mcpServer: started.mcpServer,
+      } satisfies HostedProgramToolOpenResult;
+    }),
+  ),
+  program_master_open: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { threadId, profile } = yield* requireProgram(input.profile);
+      yield* refuseProgramInPlanMode(threadId, "program_master_open", profile);
+      if (profile.id === BLENDER_PROFILE_ID) {
+        const opened = yield* openAgentMaster({
+          threadId,
+          path: input.path,
+          agentSession: yield* callerSession,
+        });
+        return { profile: profile.id, ...opened };
+      }
+      const hostedBlender = yield* HostedBlender.HostedBlender;
+      const path = yield* Path.Path;
+      const root = yield* threadWorkspaceRoot(threadId);
+      if (root === undefined) {
+        return yield* new HostedBlenderToolError({
+          reason: "This thread has no workspace to open files from.",
+        });
+      }
+      const relativePath = path.relative(root, path.resolve(root, input.path));
+      const opened = yield* hostedBlender
+        .openMaster({ threadId, relativePath }, { profile })
+        .pipe(Effect.mapError(programError(profile, "program_master_open")));
+      const state = Option.getOrUndefined(
+        yield* Stream.runHead(hostedBlender.masterState(threadId)),
+      );
+      return {
+        profile: profile.id,
+        master: path.join(root, relativePath),
+        status:
+          opened._tag === "desktop"
+            ? "desktop"
+            : state?.status === "running"
+              ? "running"
+              : "starting",
+      } as const;
+    }),
+  ),
+  program_status: McpToolAccess.readsAsCaller(() =>
+    Effect.gen(function* () {
+      const { threadId } = yield* McpInvocationContext.requireThreadMcpCapability(
+        "hosted-programs",
+      ).pipe(
+        Effect.map((scope) => scope.thread),
+        Effect.mapError(
+          () =>
+            new HostedBlenderToolError({
+              reason: "Hosted programs are not available to this agent.",
+            }),
+        ),
+      );
+      const hostedBlender = yield* HostedBlender.HostedBlender;
+      const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+      const proxy = yield* HostedBlenderMcpProxy.HostedBlenderMcpProxy;
+      const unavailable = yield* proxy.unavailable({
+        threadId,
+        providerSessionId: yield* callerSession,
+      });
+      // Kept, held and failed copies, and Blender's agent access, as blender_status reads them.
+      const entries = yield* blenderStatuses(threadId, unavailable);
+      const live = (role: HostedBlenderRole) =>
+        entries.find(
+          (entry) =>
+            entry.role === role && (entry.status === "starting" || entry.status === "running"),
+        );
+      const root = yield* threadWorkspaceRoot(threadId);
+      const running = yield* Effect.forEach(yield* hostedBlender.programs(threadId), (program) =>
+        Effect.gen(function* () {
+          const blender = hasBlenderHook(program.profile);
+          const base = live(program.role);
+          const servers = hostedProgramMcpServers(program.profile.id);
+          const allowed = yield* agents.programAllowsAgents(program.profile.id);
+          const file =
+            blender && base !== undefined
+              ? "file" in base
+                ? base.file
+                : undefined
+              : program.file === null
+                ? undefined
+                : yield* underConfiguredRoot(program.file, root);
+          const folder =
+            program.folder === null ? undefined : yield* underConfiguredRoot(program.folder, root);
+          // Blender's access is its MCP listener's; any other program's is T3's own tools.
+          const access =
+            blender && base !== undefined
+              ? {
+                  ...("agentAccess" in base && base.agentAccess !== undefined
+                    ? { agentAccess: base.agentAccess }
+                    : {}),
+                  ...("agentAccessEnded" in base && base.agentAccessEnded !== undefined
+                    ? { agentAccessEnded: base.agentAccessEnded }
+                    : {}),
+                  ...("agentAccessRefused" in base && base.agentAccessRefused !== undefined
+                    ? { agentAccessRefused: base.agentAccessRefused }
+                    : {}),
+                  ...("agentAccessHelp" in base && base.agentAccessHelp !== undefined
+                    ? { agentAccessHelp: base.agentAccessHelp }
+                    : {}),
+                }
+              : allowed
+                ? { agentAccess: true }
+                : {
+                    agentAccess: false,
+                    agentAccessHelp: `The user switched off "Allow agents" for ${program.profile.name} in Settings › Hosted programs.`,
+                  };
+          return {
+            profile: program.profile.id,
+            role: program.role,
+            status: program.status,
+            ...(file === undefined ? {} : { file }),
+            ...(folder === undefined ? {} : { folder }),
+            unsaved: program.unsaved,
+            ...(program.waitingAtPrompt ? { waitingAtPrompt: true } : {}),
+            hook: program.profile.hook?.supports ?? [],
+            // Only Blender's MCP is registered for agents so far.
+            ...(blender
+              ? { mcpServer: program.role === "master" ? servers.master : servers.hosted }
+              : {}),
+            ...(program.port === null ? {} : { port: program.port }),
+            instanceId: program.instanceId,
+            ...access,
+          };
+        }),
+      );
+      const runningRoles = new Set(running.map((program) => program.role));
+      const kept = entries.filter(
+        (entry) =>
+          !(
+            runningRoles.has(entry.role) &&
+            (entry.status === "starting" || entry.status === "running")
+          ),
+      );
+      const heavyRuns = yield* machineHeavyRuns(threadId);
+      return {
+        programs: [...running, ...kept],
+        ...(heavyRuns.length === 0 ? {} : { heavyRuns }),
+      } satisfies HostedProgramToolStatusResult;
+    }),
+  ),
+  program_quit: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { threadId, profile } = yield* requireProgram(input.profile);
+      yield* refuseProgramInPlanMode(threadId, "program_quit", profile);
+      const hostedBlender = yield* HostedBlender.HostedBlender;
+      const save = input.save === true;
+      if (profile.id === BLENDER_PROFILE_ID) {
+        yield* hostedBlender
+          .quit({ threadId, save })
+          .pipe(
+            Effect.mapError((error) => new HostedBlenderToolError({ reason: quitRefusal(error) })),
+          );
+        return {};
+      }
+      const running = (yield* hostedBlender.programs(threadId)).find(
+        (program) => program.role === "working" && program.profile.id === profile.id,
+      );
+      if (running === undefined) return yield* notRunning(profile);
+      yield* hostedBlender
+        .quit({ threadId, save })
+        .pipe(Effect.mapError(programError(profile, "program_quit")));
+      const after = (yield* hostedBlender.programs(threadId)).find(
+        (program) => program.instanceId === running.instanceId,
+      );
+      return after?.waitingAtPrompt === true ? { waitingAtPrompt: true } : {};
+    }),
+  ),
+} satisfies McpToolAccess.Handlers<typeof HostedProgramToolkit.tools>;
+
+export const layerPrograms = McpToolAccess.toLayer(HostedProgramToolkit, programHandlers);
+
+export const layerProgramImages = McpToolAccess.toLayer(HostedProgramImageToolkit, {
+  program_screenshot: McpToolAccess.readsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { threadId, profile } = yield* requireProgram(input.profile);
+      const hostedBlender = yield* HostedBlender.HostedBlender;
+      const frame = yield* hostedBlender
+        .screenshot({ threadId, profile: profile.id, role: input.role })
+        .pipe(Effect.mapError(programError(profile, "program_screenshot")));
+      return screenshotResult(profile, frame);
+    }),
+  ),
+  program_input: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const { threadId, profile } = yield* requireProgram(input.profile);
+      yield* refuseProgramInPlanMode(threadId, "program_input", profile);
+      const hostedBlender = yield* HostedBlender.HostedBlender;
+      const frame = yield* hostedBlender
+        .input({ threadId, profile: profile.id, role: input.role, actions: input.actions })
+        .pipe(Effect.mapError(programError(profile, "program_input")));
+      return screenshotResult(profile, frame);
+    }),
+  ),
+});

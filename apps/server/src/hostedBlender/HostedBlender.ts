@@ -32,6 +32,8 @@ import {
   HostedBlenderViewCapture,
   HostedBlenderViewProjection,
   type HostedProgramCopyBackInput,
+  type HostedProgramInputAction,
+  type HostedProgramProfileId,
   type HostedProgramCopyBackResult,
   type HostedProgramCopyTarget,
   type HostedProgramProfile,
@@ -91,6 +93,7 @@ import { forwardLoopbackPort } from "./portForward.ts";
 import { type ControlConnection, requestSave, type SaveReply } from "./ControlSave.ts";
 import { type AgentListenerState, awaitAgentListener } from "./agentListenerWait.ts";
 import { HeldInput, isRelease } from "./HeldInput.ts";
+import { inputSteps, sendsKeys } from "./programInput.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import {
@@ -386,6 +389,12 @@ const encodeQuitRequest = Schema.encodeSync(
     Schema.Struct({ type: Schema.Literals(["quitIfClean", "cancelQuit"]), id: Schema.Int }),
   ),
 );
+/** How long the helper gets to write a frame of the display. */
+const FRAME_TIMEOUT = Duration.seconds(10);
+/** Larger than a 4K frame's PNG; anything larger is not read. */
+const MAX_FRAME_BYTES = 64 * 1024 * 1024;
+/** How long a program gets to draw what the agent's input did before its screenshot. */
+const INPUT_SETTLE = Duration.millis(300);
 // Blender loads the file and the official add-on before its listener can come up.
 const AGENT_LISTENER_TIMEOUT = Duration.sum(START_TIMEOUT, Duration.seconds(15));
 
@@ -568,6 +577,36 @@ export interface HostedBlenderViewer {
   readonly input: (message: HostedBlenderViewerMessage) => Effect.Effect<void>;
 }
 
+/** A frame of a program's display, captured as it is now. */
+export interface ProgramFrame {
+  readonly png: Uint8Array;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** What an agent's status says of a program running for its thread, beside what the pane shows. */
+export interface RunningProgram {
+  readonly role: HostedBlenderRole;
+  readonly profile: HostedProgramProfile;
+  readonly status: "starting" | "running";
+  /** The file it has open now, by its real path; null for an empty start or an untitled one. */
+  readonly file: string | null;
+  /** The project's folder, or the open file's. */
+  readonly folder: string | null;
+  readonly unsaved: "yes" | "no" | "unknown";
+  readonly waitingAtPrompt: boolean;
+  readonly instanceId: string;
+  /** Where its MCP listens, once T3 gave it a port. */
+  readonly port: number | null;
+}
+
+/** Which of the thread's programs an agent call means: its profile, and the working one by default. */
+export interface ProgramTarget {
+  readonly threadId: ThreadId;
+  readonly profile: HostedProgramProfileId;
+  readonly role?: HostedBlenderRole | undefined;
+}
+
 export type HostedBlenderAttachResult =
   | { readonly _tag: "attached"; readonly viewer: HostedBlenderViewer }
   | { readonly _tag: "stopped" }
@@ -743,6 +782,21 @@ export class HostedBlender extends Context.Service<
      */
     readonly moveIntoT3: (input: HostedBlenderOpenInput) => Effect.Effect<void, HostedBlenderError>;
     readonly masterState: (threadId: ThreadId) => Stream.Stream<HostedBlenderMasterState>;
+    /**
+     * A new frame of the program's whole display, captured now whether or not anyone watches;
+     * `input` takes points in its pixels.
+     */
+    readonly screenshot: (target: ProgramTarget) => Effect.Effect<ProgramFrame, HostedBlenderError>;
+    /**
+     * Drives the program as a person would, then answers a new frame. Viewers are locked out
+     * while it runs, as while the agent acts through the program's MCP. Nothing is sent when any
+     * key or character can't be (`inputUnsupported`).
+     */
+    readonly input: (
+      target: ProgramTarget & { readonly actions: ReadonlyArray<HostedProgramInputAction> },
+    ) => Effect.Effect<ProgramFrame, HostedBlenderError>;
+    /** The programs running for the thread, working one first, as an agent's status shows them. */
+    readonly programs: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<RunningProgram>>;
     /** Casts each mark into the scene through a captured view. */
     readonly findHits: (
       input: HostedBlenderFindHitsInput,
@@ -1043,6 +1097,19 @@ interface Instance {
   mcpVersion: string | null;
   /** The agent is acting through Blender Lab, as the add-on reports it; for the pane's badge. */
   agentActing: boolean;
+  /** This run's id, also in the program's `T3_PROGRAM_INSTANCE_ID`. */
+  readonly instanceId: string;
+  /** `program_input` calls driving it now, which lock viewers out as `agentActing` does. */
+  agentCalls: number;
+  /** Single-frame captures the helper hasn't answered yet, by the file each is written to. */
+  readonly frames: Map<
+    string,
+    Deferred.Deferred<{ readonly width: number; readonly height: number }, string>
+  >;
+  /** The size of the agent's latest screenshot, whose pixels `program_input` takes. */
+  lastShot: { readonly width: number; readonly height: number } | null;
+  /** The keyboard layout a viewer last set, which typing for the agent switches away from. */
+  keymap: { readonly layout: string; readonly variant: string } | null;
   /**
    * Which viewer controls the mouse and keyboard. There is no agent side: the agent works
    * through its own MCP connection, so a viewer in control never pauses it.
@@ -1064,6 +1131,9 @@ const isHostedBlenderError = Schema.is(HostedBlenderError);
 
 /** A program with no hook to tell T3 its state: it learns from the windows and the exit. */
 const hookless = (instance: Instance) => instance.profile.hook === undefined;
+
+/** An agent is driving it, through its MCP or T3's own input: viewers keep their hands off. */
+const agentLocked = (instance: Instance) => instance.agentActing || instance.agentCalls > 0;
 
 const mainWindowOf = (windows: ReadonlyArray<HelperWindow>) =>
   windows.find((window) => window.main);
@@ -1520,7 +1590,7 @@ const make = Effect.gen(function* () {
         relativePath: known.relativePath,
         dirty: instance.dirty,
         ...unsavedOf(instance),
-        ...(instance.agentActing ? { agentActing: true } : {}),
+        ...(agentLocked(instance) ? { agentActing: true } : {}),
         ...openFileOf(instance),
         ...reloadKeptOf(instance),
         ...(instance.desktopUnchecked ? { desktopUnchecked: true } : {}),
@@ -1592,7 +1662,7 @@ const make = Effect.gen(function* () {
                 relativePath,
                 dirty: instance.dirty,
                 ...unsavedOf(instance),
-                ...(instance.agentActing ? { agentActing: true } : {}),
+                ...(agentLocked(instance) ? { agentActing: true } : {}),
                 ...(instance.workingOnOriginal ? { workingOnOriginal: true } : {}),
                 ...openFileOf(instance),
                 ...reloadKeptOf(instance),
@@ -2440,8 +2510,15 @@ const make = Effect.gen(function* () {
   const sendInput = (instance: Instance, command: HelperCommand) =>
     runPromise(
       Effect.suspend(() =>
-        (!instance.agentActing || isRelease(command)) && instance.held.shouldSend(command)
-          ? instance.helper(command)
+        (!agentLocked(instance) || isRelease(command)) && instance.held.shouldSend(command)
+          ? Effect.andThen(
+              Effect.sync(() => {
+                if (command.type === "keymap") {
+                  instance.keymap = { layout: command.layout, variant: command.variant };
+                }
+              }),
+              instance.helper(command),
+            )
           : Effect.void,
       ),
     );
@@ -2508,7 +2585,7 @@ const make = Effect.gen(function* () {
       case "takeControl": {
         if (!viewer.canOperate || owner === viewer.id) return;
         // While the agent's call runs nobody takes control: this viewer keeps what it was told.
-        if (instance.agentActing) {
+        if (agentLocked(instance)) {
           return yield* Queue.offer(viewer.queue, {
             _tag: "message",
             message: controlMessage(instance, viewer),
@@ -2689,6 +2766,15 @@ const make = Effect.gen(function* () {
       case "windows":
         yield* SubscriptionRef.set(instance.windows, event.windows);
         return yield* noteWindows(instance, event.windows);
+      case "frameCaptured":
+      case "frameCaptureFailed": {
+        const waiting = instance.frames.get(event.path);
+        if (waiting === undefined) return;
+        instance.frames.delete(event.path);
+        return yield* event.type === "frameCaptured"
+          ? Deferred.succeed(waiting, { width: event.width, height: event.height })
+          : Deferred.fail(waiting, event.message);
+      }
     }
   });
 
@@ -3991,6 +4077,7 @@ const make = Effect.gen(function* () {
         : programHelperArguments(instance.profile, {
             stateDir,
             program: tools.program,
+            instanceId: instance.instanceId,
             ...(instance.profile.project.kind === "folder"
               ? { folder: instance.blendPath }
               : instance.blendPath === ""
@@ -4002,7 +4089,13 @@ const make = Effect.gen(function* () {
         spawner.spawn(
           ChildProcess.make(tools.helper, args, {
             cwd: stateDir,
-            env: { ...helperEnvironment(environment), XDG_RUNTIME_DIR: controlDir },
+            env: {
+              ...helperEnvironment(environment),
+              XDG_RUNTIME_DIR: controlDir,
+              // Passed on to the program, so an MCP the agent wires can find this run.
+              T3_PROGRAM_PROFILE: instance.profile.id,
+              T3_PROGRAM_INSTANCE_ID: instance.instanceId,
+            },
             stdin: { stream: "pipe", endOnDone: false },
             stdout: "pipe",
             stderr: "pipe",
@@ -4466,6 +4559,11 @@ const make = Effect.gen(function* () {
       workspaceRoot: input.workspaceRoot,
       mcpVersion: null,
       agentActing: false,
+      instanceId: NodeCrypto.randomUUID(),
+      agentCalls: 0,
+      frames: new Map(),
+      lastShot: null,
+      keymap: null,
       session: new SessionControl(null),
       held: new HeldInput(),
       cursorCaptured: false,
@@ -5689,7 +5787,7 @@ const make = Effect.gen(function* () {
       const owed = instance.quit;
       if (owed === null || owed.phase !== "owed" || closingByT3(instance)) return Effect.void;
       owed.phase = "gaveUp";
-      if (paneShown(instance) || instance.agentActing) return Effect.void;
+      if (paneShown(instance) || agentLocked(instance)) return Effect.void;
       const by = owed.by === "switchOff" ? "switchOff" : "settle";
       return closeStillWanted(instance, by).pipe(
         Effect.flatMap((wanted) => (wanted ? closeInstance(instance, by) : Effect.void)),
@@ -6119,6 +6217,166 @@ const make = Effect.gen(function* () {
       Effect.mapError(() => new HostedBlenderError({ reason: "noReply" })),
     );
   });
+
+  /** The thread's program the agent named: its role's, and only while it runs that profile. */
+  const programFor = (target: ProgramTarget) => {
+    const instance = instanceFor(target.threadId, target.role);
+    return instance === undefined || instance.profile.id !== target.profile ? undefined : instance;
+  };
+
+  let frameCaptures = 0;
+  /**
+   * Has the helper write the display as it is now into the private control folder and reads it.
+   * The file goes once read, or once the helper is done with it if T3 stopped waiting.
+   */
+  const captureFrame = Effect.fnUntraced(function* (instance: Instance) {
+    const dir = instance.controlDir;
+    // Only a helper that has said it is ready can capture.
+    if (dir === null || instance.stats === null) {
+      return yield* new HostedBlenderError({ reason: "notRunning" });
+    }
+    const file = path.join(dir, `frame-${++frameCaptures}.png`);
+    const noScreenshot = new HostedBlenderError({ reason: "noScreenshot" });
+    const written = yield* Deferred.make<
+      { readonly width: number; readonly height: number },
+      string
+    >();
+    instance.frames.set(file, written);
+    return yield* Effect.gen(function* () {
+      yield* instance.helper({ type: "captureFrame", path: file });
+      const size = yield* Deferred.await(written).pipe(
+        Effect.mapError(() => noScreenshot),
+        Effect.raceFirst(
+          Deferred.await(instance.ended).pipe(Effect.andThen(Effect.fail(noScreenshot))),
+        ),
+        Effect.timeoutOption(FRAME_TIMEOUT),
+      );
+      if (Option.isNone(size)) return yield* noScreenshot;
+      // Only the helper writes in that folder; a link or anything odd there is refused.
+      const info = yield* fileSystem.lstat(file).pipe(Effect.mapError(() => noScreenshot));
+      if (info.type !== "File" || Number(info.size) > MAX_FRAME_BYTES) return yield* noScreenshot;
+      const png = yield* fileSystem.readFile(file).pipe(Effect.mapError(() => noScreenshot));
+      if (!PNG_SIGNATURE.every((byte, index) => png[index] === byte)) return yield* noScreenshot;
+      instance.lastShot = size.value;
+      return { png, ...size.value };
+    }).pipe(
+      Effect.ensuring(
+        Effect.suspend(() => {
+          instance.frames.delete(file);
+          return fileSystem.remove(file, { force: true }).pipe(Effect.ignore);
+        }),
+      ),
+    );
+  });
+
+  const screenshot: HostedBlender["Service"]["screenshot"] = Effect.fn("HostedBlender.screenshot")(
+    function* (target) {
+      yield* Effect.annotateCurrentSpan({ threadId: target.threadId, profile: target.profile });
+      const instance = programFor(target);
+      if (instance === undefined) return yield* new HostedBlenderError({ reason: "notRunning" });
+      return yield* captureFrame(instance);
+    },
+  );
+
+  const input: HostedBlender["Service"]["input"] = Effect.fn("HostedBlender.input")(
+    function* (target) {
+      yield* Effect.annotateCurrentSpan({ threadId: target.threadId, profile: target.profile });
+      const instance = programFor(target);
+      if (instance === undefined || instance.stats === null) {
+        return yield* new HostedBlenderError({ reason: "notRunning" });
+      }
+      // Points are in the agent's latest screenshot, which the display may have outgrown since.
+      const shot = instance.lastShot;
+      const output = instance.output;
+      const planned = inputSteps(
+        target.actions,
+        shot === null || output === null
+          ? { x: 1, y: 1 }
+          : { x: output.width / shot.width, y: output.height / shot.height },
+      );
+      if ("unsupported" in planned) {
+        return yield* new HostedBlenderError({
+          reason: "inputUnsupported",
+          key: planned.unsupported,
+        });
+      }
+      // Keys are sent as a US keyboard types them; a viewer's other layout comes back after.
+      const layout = instance.keymap;
+      const relayout = sendsKeys(target.actions) && layout !== null && layout.layout !== "us";
+      instance.agentCalls += 1;
+      return yield* Effect.gen(function* () {
+        if (instance.agentCalls === 1) {
+          // What a viewer holds lets go first; later input and takeovers are refused.
+          if (instance.session.controller !== null) {
+            yield* settle(instance.session.system(() => releaseHeld(instance)));
+          }
+          yield* publishNow();
+        }
+        if (relayout) yield* instance.helper({ type: "keymap", layout: "us", variant: "" });
+        for (const step of planned.steps) {
+          yield* step._tag === "pause"
+            ? Effect.sleep(Duration.millis(step.millis))
+            : instance.helper(step.command);
+        }
+        // Long enough for the program to draw what the input did.
+        yield* Effect.sleep(INPUT_SETTLE);
+        return yield* captureFrame(instance);
+      }).pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            instance.agentCalls -= 1;
+            return Effect.andThen(
+              relayout && layout !== null
+                ? instance.helper({ type: "keymap", ...layout })
+                : Effect.void,
+              instance.agentCalls === 0 ? publishNow() : Effect.void,
+            );
+          }),
+        ),
+      );
+    },
+  );
+
+  const programs: HostedBlender["Service"]["programs"] = (threadId) =>
+    Effect.sync(() =>
+      (["working", "master"] as const).flatMap((role): Array<RunningProgram> => {
+        const instance = instanceFor(threadId, role);
+        if (instance === undefined) return [];
+        const open = instance.openFile;
+        // A hook names the open file once it has said; before that, and without one, the launch's.
+        const file =
+          open === undefined ? (instance.blendPath === "" ? null : instance.blendPath) : open;
+        const folderProject = instance.profile.project.kind === "folder";
+        const unsaved = hookless(instance)
+          ? instance.clean === "unknown"
+            ? "unknown"
+            : instance.clean
+              ? "no"
+              : "yes"
+          : !instance.stateReported
+            ? "unknown"
+            : instance.dirty
+              ? "yes"
+              : "no";
+        return [
+          {
+            role,
+            profile: instance.profile,
+            status: cancellingQuit(instance) ? "starting" : instance.status,
+            file: folderProject ? null : file,
+            folder: folderProject
+              ? instance.blendPath || null
+              : file === null || file === ""
+                ? null
+                : path.dirname(file),
+            unsaved,
+            waitingAtPrompt: waitingAtPrompt(instance),
+            instanceId: instance.instanceId,
+            port: instance.mcpPort,
+          },
+        ];
+      }),
+    );
 
   const captureView: HostedBlender["Service"]["captureView"] = Effect.fn(
     "HostedBlender.captureView",
@@ -7516,6 +7774,9 @@ const make = Effect.gen(function* () {
     attachViewer,
     runningBlenders,
     captureView,
+    screenshot,
+    input,
+    programs,
     findHits,
     setView,
     setTimeline,

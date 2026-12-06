@@ -22,6 +22,7 @@ import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "eff
 import {
   AuthSessionId,
   DeviceToolError,
+  HostedBlenderToolError,
   OrchestratorMcpFailure,
   PreviewAutomationError,
   ProviderInteractionMode,
@@ -43,6 +44,7 @@ import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
@@ -121,7 +123,15 @@ import {
 import * as HeavyRunHandlers from "./toolkits/heavyRun/handlers.ts";
 import { HeavyRunToolkit } from "./toolkits/heavyRun/tools.ts";
 import * as HostedBlenderHandlers from "./toolkits/hostedBlender/handlers.ts";
-import { HostedBlenderToolkit } from "./toolkits/hostedBlender/tools.ts";
+import {
+  HostedBlenderToolkit,
+  HostedProgramImageToolkit,
+  HostedProgramToolkit,
+  ProgramInputTool,
+  ProgramScreenshotTool,
+} from "./toolkits/hostedBlender/tools.ts";
+import * as HostedBlender from "../hostedBlender/HostedBlender.ts";
+import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
 import {
   DeviceScreenshotTool,
   DeviceScreenshotToolkit,
@@ -1034,6 +1044,43 @@ const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreensh
 
 const isOrchestratorMcpFailure = Schema.is(OrchestratorMcpFailure);
 const isDeviceToolError = Schema.is(DeviceToolError);
+const isHostedBlenderToolError = Schema.is(HostedBlenderToolError);
+
+/** `program_screenshot` and `program_input`, which answer with the program's display as an image. */
+const registerProgramImageTools = Effect.fn("McpHttpServer.registerProgramImageTools")(
+  function* () {
+    const hostedBlender = yield* HostedBlender.HostedBlender;
+    const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const projects = yield* ProjectService.ProjectService;
+    const fileSystem = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const built = yield* decodeAsAdvertised(HostedProgramImageToolkit);
+    for (const tool of [ProgramScreenshotTool, ProgramInputTool]) {
+      yield* registerImageTool(
+        tool,
+        (payload) =>
+          built
+            .handle(tool.name, payload as never)
+            .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+        (effect) =>
+          effect.pipe(
+            Effect.provideService(HostedBlender.HostedBlender, hostedBlender),
+            Effect.provideService(HostedBlenderAgents.HostedBlenderAgents, agents),
+            Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+            Effect.provideService(ProjectService.ProjectService, projects),
+            Effect.provideService(FileSystem.FileSystem, fileSystem),
+            Effect.provideService(Path.Path, path),
+          ),
+        tool.name === "program_input" ? "input" : "screenshot",
+        (error) =>
+          isHostedBlenderToolError(error) || isOrchestratorMcpFailure(error)
+            ? error.message
+            : (parameterValidationMessage(error) ?? `${tool.name} failed.`),
+      );
+    }
+  },
+);
 
 const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(function* () {
   const htmlRender = yield* HtmlRender.HtmlRender;
@@ -1624,6 +1671,11 @@ export const layerHostedBlenderToolkit = toolkitRegistration(
   HostedBlenderHandlers.layer,
 );
 
+export const layerHostedProgramToolkit = Layer.mergeAll(
+  toolkitRegistration(HostedProgramToolkit, HostedBlenderHandlers.layerPrograms),
+  imageToolRegistration(registerProgramImageTools(), HostedBlenderHandlers.layerProgramImages),
+);
+
 export const layerHeavyRunToolkit = toolkitRegistration(
   HeavyRunToolkit,
   HeavyRunHandlers.layer,
@@ -1675,6 +1727,7 @@ export const layerTools = Layer.mergeAll(
   layerIssuesToolkit,
   layerDeviceToolkit,
   layerHostedBlenderToolkit,
+  layerHostedProgramToolkit,
   layerHeavyRunToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
