@@ -17,7 +17,7 @@ export const HostedProgramToolOpenInput = Schema.Struct({
   path: Schema.optionalKey(
     TrimmedNonEmptyString.annotate({
       description:
-        "The file or folder to open, absolute or relative to the thread's workspace. Omit to start the program empty.",
+        "The file or folder to open, absolute or relative to the thread's workspace. Required unless the program opens no file.",
     }),
   ),
   workingCopy: Schema.optionalKey(
@@ -93,7 +93,7 @@ export type HostedProgramToolQuitResult = typeof HostedProgramToolQuitResult.Typ
 export const HostedProgramToolStatusResult = Schema.Struct({
   programs: Schema.Array(
     Schema.Struct({
-      profile: Schema.optionalKey(HostedProgramProfileId),
+      profile: HostedProgramProfileId,
       role: HostedBlenderRole,
       /** `waiting`: an open waiting in the heavy-run queue for memory. */
       status: Schema.Literals([
