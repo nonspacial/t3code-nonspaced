@@ -1539,7 +1539,7 @@ const SALVAGE_ROWS: ReadonlyArray<{
       Effect.gen(function* () {
         yield* firstState(service);
         expect(recoveryOf(hostedDir)).toBeNull();
-        expect(recoveryOf(hostedDir, "workspace:drawing.fcad")).toMatchObject({
+        expect(recoveryOf(hostedDir, "fakecad|workspace:drawing.fcad")).toMatchObject({
           record: { profile: "fakecad", recovery: true, reloaded: true },
           contents: "its own work",
         });
@@ -1582,11 +1582,11 @@ const SALVAGE_ROWS: ReadonlyArray<{
     check: (service, _dir, hostedDir) =>
       Effect.gen(function* () {
         yield* firstState(service);
-        expect(recoveryOf(hostedDir, "workspace:drawing.fcad")).toMatchObject({
+        expect(recoveryOf(hostedDir, "fakecad|workspace:drawing.fcad")).toMatchObject({
           record: { profile: "fakecad" },
           contents: "displaced, as asked",
         });
-        expect(recoveryOf(hostedDir, "workspace:other.fcad")).toBeNull();
+        expect(recoveryOf(hostedDir, "fakecad|workspace:other.fcad")).toBeNull();
       }),
   },
   {
