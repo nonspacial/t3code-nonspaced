@@ -3619,16 +3619,9 @@ const make = Effect.gen(function* () {
             // it: the title says again. As T3 closes it, the hook's last word stands.
             const stateLost =
               !closing && instance.stateReported && !hasBlenderExtension(instance.profile);
-            if (stateLost) instance.stateReported = false;
             return setAgentListener(instance, "off").pipe(
               Effect.andThen(wasActing ? publishNow() : Effect.void),
-              Effect.andThen(
-                stateLost
-                  ? SubscriptionRef.get(instance.windows).pipe(
-                      Effect.flatMap((windows) => noteWindows(instance, windows)),
-                    )
-                  : Effect.void,
-              ),
+              Effect.andThen(stateLost ? forgetHookState(instance) : Effect.void),
             );
           }),
         ),
@@ -4917,6 +4910,7 @@ const make = Effect.gen(function* () {
       if (Option.isSome(outcome) && outcome.value === "ended") return;
       if (request.heard._tag === "refused") {
         request.phase = "gaveUp";
+        stopWaiting(instance, request.id);
         yield* stayOpen(instance);
         return yield* new HostedBlenderError({ reason: "openFileChanged" });
       }
@@ -4931,6 +4925,8 @@ const make = Effect.gen(function* () {
         : request.heard._tag === "accepted";
       if (discard && !confirmed) {
         request.phase = "gaveUp";
+        // From now, before anything waits: a late acceptance must not make it a discard.
+        stopWaiting(instance, request.id);
         // Another hook never said which file it would discard: it is never stopped for one.
         if (!askedBefore || !hasBlenderExtension(instance.profile)) {
           yield* stayOpen(instance);
@@ -5247,6 +5243,7 @@ const make = Effect.gen(function* () {
       (request.by === "settle" || request.by === "switchOff")
         ? "owed"
         : "gaveUp";
+    stopWaiting(instance, request.id);
     if (instance.stateDir !== null) {
       yield* fileSystem
         .remove(path.join(instance.stateDir, "outcome"), { force: true })
@@ -5259,28 +5256,32 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * Another hook gone while its program runs on no longer has the word: unsaved is the title's
+   * or unknown, and nothing it said holds a close. Published whatever the title then says.
+   */
+  const forgetHookState = (instance: Instance) =>
+    Effect.suspend(() => {
+      instance.stateReported = false;
+      instance.heldEdits = null;
+      return SubscriptionRef.get(instance.windows);
+    }).pipe(
+      Effect.map((windows) => {
+        instance.clean = titleSays(instance.profile, windows);
+        instance.dirty = instance.clean === false;
+      }),
+      Effect.andThen(publishNow()),
+    );
+
+  /**
    * A quit left Blender open: what it held back while closing catches up. Another hook that went
    * away meanwhile no longer has the word on unsaved; its last report stood only for the exit.
    */
   const stayOpen = (instance: Instance) =>
-    Effect.suspend(() => {
-      if (
-        hasBlenderExtension(instance.profile) ||
-        instance.control !== null ||
-        !instance.stateReported
-      ) {
-        return Effect.void;
-      }
-      instance.stateReported = false;
-      // Nor what it said holds a close.
-      instance.heldEdits = null;
-      return SubscriptionRef.get(instance.windows).pipe(
-        Effect.map((windows) => {
-          instance.clean = titleSays(instance.profile, windows);
-          instance.dirty = instance.clean === false;
-        }),
-      );
-    }).pipe(
+    Effect.suspend(() =>
+      hasBlenderExtension(instance.profile) || instance.control !== null || !instance.stateReported
+        ? Effect.void
+        : forgetHookState(instance),
+    ).pipe(
       Effect.andThen(applyCapture(instance)),
       Effect.andThen(checkWaitingDisk(instance)),
       Effect.andThen(publishNow()),
@@ -5556,6 +5557,8 @@ const make = Effect.gen(function* () {
       pending = started;
       instance.pendingSave = started;
       const clear = Effect.suspend(() => {
+        // The wait is over, before anything else: a late save must not count as this one.
+        stopWaiting(instance, request.id);
         if (instance.pendingSave !== started) return Effect.void;
         instance.pendingSave = null;
         request.phase = "gaveUp";

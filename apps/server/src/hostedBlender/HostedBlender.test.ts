@@ -8781,11 +8781,15 @@ def plugin(hook):
             # Answers once T3 has stopped waiting, then quits.
             def late_quit(asked, kind):
                 if kind == "saveAndQuit":
+                    # Where the test reads T3's facts, whole before anything tells it to look.
+                    with open(os.path.join(folder, "state-dir.partial"), "w") as out:
+                        out.write(state_dir)
+                    os.replace(os.path.join(folder, "state-dir.partial"),
+                               os.path.join(folder, "state-dir"))
                     open(opened, "a").write("saved\n")
                     send({"type": "saved", "id": asked, "filepath": opened, "dirty": False})
                     # A word T3 can be seen to read, and a moment to look before it quits.
                     send(marker)
-                    open(os.path.join(folder, "state-dir"), "w").write(state_dir)
                     time.sleep(1.0)
                 else:
                     send({"type": "quitAccepted", "id": asked})
@@ -10379,6 +10383,22 @@ describe("A program whose hook only restores", () => {
 });
 
 describe("A program whose hook says nothing yet", () => {
+  it.live("forgets what its hook said holds a close once the hook goes away", () =>
+    Effect.gen(function* () {
+      const { openRunning, awaitState } = yield* fakecad(
+        "hook-drops-held",
+        { hook: { drop: true, held: true } },
+        HOOKED,
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && "quitHeld" in state);
+      const fallen = yield* awaitState(
+        (state) => state.status === "running" && state.unsavedUnknown === true,
+      );
+      expect(fallen).not.toHaveProperty("quitHeld");
+    }).pipe(Effect.scoped),
+  );
+
   it.live("is unknown, never clean, until its hook's first state", () =>
     Effect.gen(function* () {
       const { openRunning } = yield* fakecad("hook-no-state", { hook: { state: "never" } }, HOOKED);
