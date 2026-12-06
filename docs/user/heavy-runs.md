@@ -56,7 +56,7 @@ While a run waits, it says why and who holds the memory: each running run's hold
 ## See the queue
 
 - `t3 heavy-run --status` shows free memory, the floor, and each running and waiting run with its id.
-- Agents call `blender_status`, which lists every heavy run in the queue. Their own thread's runs show as "this thread".
+- Agents call `program_status`, which lists every heavy run in the queue. Their own thread's runs show as "this thread".
 
 ## Cancel a run
 

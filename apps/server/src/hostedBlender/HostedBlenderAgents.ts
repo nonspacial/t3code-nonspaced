@@ -1,6 +1,7 @@
 import {
   BLENDER_PROFILE_ID,
   hostedProgramAllowsAgents,
+  type HostedProgramProfileId,
   type ProviderDriverKind,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -131,6 +132,8 @@ export class HostedBlenderAgents extends Context.Service<
     readonly routeEnds: Effect.Effect<Stream.Stream<HostedBlenderRouteEnded>, never, Scope.Scope>;
     /** "Allow agents to start hosted Blenders", read now. */
     readonly agentsAllowed: Effect.Effect<boolean>;
+    /** The profile's own "Allow agents", read now; hosted programs must be on as well. */
+    readonly programAllowsAgents: (profile: HostedProgramProfileId) => Effect.Effect<boolean>;
     /**
      * Keeps setup's readiness for `sessionLaunch`. Setup sits above provider sessions (its install
      * agent starts a thread), so it is followed here rather than depended on.
@@ -165,6 +168,12 @@ const make = Effect.gen(function* () {
     Effect.map((value) => hostedProgramAllowsAgents(value, BLENDER_PROFILE_ID)),
     Effect.orElseSucceed(() => false),
   );
+
+  const programAllowsAgents = (profile: HostedProgramProfileId) =>
+    settings.getSettings.pipe(
+      Effect.map((value) => hostedProgramAllowsAgents(value, profile)),
+      Effect.orElseSucceed(() => false),
+    );
 
   const freshPort = net.reserveLoopbackPort().pipe(
     Effect.repeat({ until: (port) => !assignedPorts.has(port), times: 20 }),
@@ -320,6 +329,7 @@ const make = Effect.gen(function* () {
     }),
     routeEnds: PubSub.subscribe(routeEnded).pipe(Effect.map(Stream.fromSubscription)),
     agentsAllowed,
+    programAllowsAgents,
     followSetup,
   });
 });

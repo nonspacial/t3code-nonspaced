@@ -1,4 +1,9 @@
-import { BLENDER_PROFILE_ID, HostedProgramUnknownProfileError } from "@t3tools/contracts";
+import {
+  BLENDER_PROFILE_ID,
+  type HostedProgramProfile,
+  HostedProgramUnknownProfileError,
+} from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
@@ -21,6 +26,25 @@ export const shippedProfiles = (readiness: HostedBlenderReadiness | null) => [
         : null,
     ),
   },
+];
+
+const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [BLENDER_PROFILE];
+
+/** The profiles agents may open by id: the shipped ones until people and agents can add more. */
+export const AgentProfiles = Context.Reference<ReadonlyArray<HostedProgramProfile>>(
+  "t3/hostedBlender/profileRoute/AgentProfiles",
+  { defaultValue: () => SHIPPED_PROFILES },
+);
+
+/**
+ * What an agent given hosted programs reads: the generic section, then each shipped profile's
+ * own text, each a section of its own (Codex caps each entry's size).
+ */
+export const hostedProgramInstructions = (generic: string): ReadonlyArray<string> => [
+  generic,
+  ...SHIPPED_PROFILES.flatMap((profile) =>
+    profile.agent === undefined ? [] : [profile.agent.instructions],
+  ),
 ];
 
 /** Blender's is the one profile this build hosts: a request for any other names none here. */

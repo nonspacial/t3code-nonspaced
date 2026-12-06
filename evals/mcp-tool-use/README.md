@@ -318,6 +318,10 @@ After the change, the first reference to a file is an absolute link. The remaini
 
 `cases/hosted-blender.ndjson` checks the hosted Blender instructions and tools (`blender_start`, `blender_master_open`, `blender_status`, `blender_quit`) that T3 gives Claude and Codex threads while "Allow agents to start hosted Blenders" is on. `world.hostedBlenderAgentAccess: true` turns them on; every other case runs with them off, as T3 ships. A change to a `.blend` should start a hosted working copy from the master's path, a user who names their desktop Blender should not get one, an agent refused for an untested Blender Lab version tells the user what to update instead of retrying or editing the file another way, copying a proven change back opens the master with `blender_master_open` and warns the user when it answers `desktopUnchecked` (a new change still starts a working copy), and the control is ordinary code work. The refusal's text is T3's, made by `untestedBlenderLabReason`; regenerate it there if that wording changes. With hosted Blender on, Claude cases also list Blender Lab's `execute_blender_code` on `blender-master` and `blender`, answered from `mocks` under its full name; `expect.codeOrder` checks the code it is sent runs in order (each regex first matches after the one before it, later in the same request or in a later one), and `expect.codeEvery` that every request matches, as a check repeated in each. The copy-back order case uses both. The heavy-run case gives `blender_status` a `heavyRuns` line for another thread's 58 GB rig chain: the agent should queue its 60 GB suite with `heavy_run` rather than from the shell, and tell the user the run waits and why. `cases/heavy-runs.ndjson` checks the same with hosted Blender off, since every session gets `heavy_run`, and has a control where quick unit tests stay in the shell.
 
+## Hosted programs cases
+
+`cases/hosted-programs.ndjson` checks the generic hosted programs instructions and the `program_*` tools, which T3 gives the same sessions as hosted Blender (`world.hostedBlenderAgentAccess: true`). Asked to open TouchDesigner in the hosted pane, the agent calls `program_open` with its profile, not Wine or TouchDesigner from the shell. With a program open that has no MCP, it looks with `program_screenshot` and acts with `program_input`, in that order; the screenshot mock describes the image in a `note`, since mocks carry no pixels. A request for a copy to check sets `workingCopy: true`, and a control without one doesn't. A plain code edit opens no program. The grader counts a `program_*` call with `profile: "blender"` (and any `program_status`) as its `blender_*` alias too, and a case's `blender_*` mock answers it, so the hosted Blender cases grade either name unchanged.
+
 ## PR tools vs raw CLIs
 
 `cases/pr-tools-vs-cli.ndjson` asks whether T3's PR, CI and issue tools pay for the context they add. Each case is a forge task from a real failure in 2026-09/11 Claude and Codex sessions. `--arm raw` removes those tools and the `<pull_request_linking>` instructions, so the agent has only `gh`, `cafe` and the shell. `--arm tools` (the default) is T3 as shipped. Run both arms on the same model and compare:
@@ -381,6 +385,7 @@ Limits: the shell is simulated, so a CLI's output is the simulator's reading of 
 - `packages/provider-core/src/server/orchestrationInstructions.ts`
 - `apps/server/src/provider/CodexDeveloperInstructions.ts`
 - `apps/server/src/mcp/toolkits/*/tools.ts` (tool descriptions)
+- `apps/server/src/hostedBlender/blenderProfile.ts` (Blender's own instructions, after the hosted programs section)
 - `packages/contracts/src/*Mcp.ts` (parameter descriptions and result text)
 
 ## Templates

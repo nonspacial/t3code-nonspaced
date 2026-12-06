@@ -66,7 +66,11 @@ export const openAgentMaster = Effect.fn("HostedBlender.openAgentMaster")(functi
   // The hosted Blender checks the workspace, the extension and links out of it.
   const relativePath = path.relative(root, requested);
   const opened = yield* hostedBlender
-    .openMaster({ threadId: input.threadId, relativePath }, { agentSession: input.agentSession })
+    .openMaster(
+      { threadId: input.threadId, relativePath },
+      // Blender's, whatever program the thread's master was known by.
+      { agentSession: input.agentSession, profile: BLENDER_PROFILE },
+    )
     .pipe(
       Effect.mapError(
         (error) =>

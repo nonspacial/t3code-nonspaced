@@ -73,6 +73,10 @@ describe("HelperPacketReader", () => {
           },
         },
         { _tag: "video", key: true, data: key.semu },
+        {
+          _tag: "event",
+          event: { type: "frameCaptured", path: "/state/frame.png", width: 1280, height: 720 },
+        },
         { _tag: "event", event: { type: "cursorLeave" } },
         { _tag: "video", key: false, data: delta.semu },
         { _tag: "event", event: { type: "cursorEnter" } },
