@@ -183,7 +183,7 @@ export function ProgramRail(props: {
                 />
               </MenuRadioItem>
             </MenuRadioGroup>
-            {props.onCopyBack === undefined ? null : (
+            {props.onCopyBack === undefined || menuProgram.copies.copyBackTo === null ? null : (
               <>
                 <MenuSeparator />
                 <MenuItem
@@ -192,7 +192,7 @@ export function ProgramRail(props: {
                     props.onCopyBack?.(menuProgram.id);
                   }}
                 >
-                  {gt`Copy back to ${{ master: baseName(menuProgram.copies.master) }}`}
+                  {gt`Copy back to ${{ master: baseName(menuProgram.copies.copyBackTo) }}`}
                 </MenuItem>
               </>
             )}

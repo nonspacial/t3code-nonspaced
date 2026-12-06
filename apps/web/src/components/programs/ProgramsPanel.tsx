@@ -65,7 +65,7 @@ export function ProgramsPanel(props: {
     hostedBlenderEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
   );
   const copyBack = useCopyBack(props.threadRef);
-  const masterPath = master !== null && master.status !== "none" ? master.relativePath : null;
+  const target = working !== null && "copyTarget" in working ? working.copyTarget : undefined;
   return (
     <div className="flex h-full min-h-0">
       {copyBack.dialog}
@@ -74,8 +74,8 @@ export function ProgramsPanel(props: {
         activeId={activeId}
         onSwitch={setChosen}
         onShowCopy={(_id, next) => useBlenderRoleStore.getState().setRole(props.threadRef, next)}
-        {...(serves && canCopyBack && masterPath !== null
-          ? { onCopyBack: () => void copyBack.copyBack(masterPath) }
+        {...(serves && canCopyBack && target !== undefined
+          ? { onCopyBack: () => void copyBack.copyBack(target) }
           : {})}
         foot={
           <OpenProgramMenu

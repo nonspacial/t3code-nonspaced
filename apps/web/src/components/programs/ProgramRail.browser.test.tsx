@@ -22,6 +22,7 @@ const blender: RailProgram = {
     workingStatus: "running",
     master: "models/hero.blend",
     masterStatus: "failed",
+    copyBackTo: "models/hero.blend",
   },
 };
 const krita: RailProgram = {

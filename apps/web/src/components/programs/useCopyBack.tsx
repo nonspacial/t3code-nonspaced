@@ -1,6 +1,7 @@
 import {
   BLENDER_PROFILE_ID,
   type HostedProgramCopyBackResult,
+  type HostedProgramCopyTarget,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages } from "gt-react";
@@ -26,9 +27,9 @@ import { fileName } from "../blender/useQuitHostedBlender";
 type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChanged" }>;
 
 /**
- * Copying the thread's working copy back over its master, whole. Once the master has changed
- * since the copy was made, the person is asked first, and agreeing replaces only the version
- * they were asked about.
+ * Copying the thread's copy-back target, as the server names it, back over its master, whole.
+ * Once the master has changed since the copy was made, the person is asked first, and agreeing
+ * replaces only the version they were asked about, for that same copy.
  */
 export function useCopyBack(threadRef: ScopedThreadRef) {
   const gt = useGT();
@@ -37,14 +38,16 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
   const [asked, setAsked] = useState<Asked | null>(null);
   const [pending, setPending] = useState(false);
 
-  const attempt = async (master: string, answer: Asked | null) => {
+  const attempt = async (target: HostedProgramCopyTarget, answer: Asked | null) => {
+    const master = target.master;
     setPending(true);
     const result = await run({
       environmentId: threadRef.environmentId,
       input: {
         threadId: threadRef.threadId,
         profile: BLENDER_PROFILE_ID,
-        ...(answer === null ? {} : { masterRevision: answer.masterRevision, copy: answer.copy }),
+        copy: target.copy,
+        ...(answer === null ? {} : { masterRevision: answer.masterRevision }),
       },
     });
     setPending(false);
@@ -94,7 +97,9 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
             variant="destructive"
             size="sm"
             disabled={pending || asked === null}
-            onClick={() => asked !== null && void attempt(asked.master, asked)}
+            onClick={() =>
+              asked !== null && void attempt({ copy: asked.copy, master: asked.master }, asked)
+            }
           >
             {gt`Replace ${{ name }}`}
           </Button>
@@ -102,5 +107,5 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
       </AlertDialogPopup>
     </AlertDialog>
   );
-  return { copyBack: (master: string) => attempt(master, null), dialog };
+  return { copyBack: (target: HostedProgramCopyTarget) => attempt(target, null), dialog };
 }

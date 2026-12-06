@@ -276,11 +276,24 @@ export const HostedBlenderHeldInput = Schema.Struct({
 });
 export type HostedBlenderHeldInput = typeof HostedBlenderHeldInput.Type;
 
-const heldBehind = { heldBehind: Schema.optionalKey(HostedBlenderHeldBehind) };
+/**
+ * The working copy the thread opened last, which copy-back takes: its id, which the request
+ * names, and its master relative to the workspace, which the menu names.
+ */
+export const HostedProgramCopyTarget = Schema.Struct({
+  copy: Schema.String,
+  master: TrimmedNonEmptyString,
+});
+export type HostedProgramCopyTarget = typeof HostedProgramCopyTarget.Type;
+
+const heldBehind = {
+  heldBehind: Schema.optionalKey(HostedBlenderHeldBehind),
+  copyTarget: Schema.optionalKey(HostedProgramCopyTarget),
+};
 
 /**
  * A thread's hosted Blender. `unavailable` is a host that can never run one (not Linux);
- * `notSetUp` is a Linux host missing `missing`. `heldBehind`, in any state: see its type.
+ * `notSetUp` is a Linux host missing `missing`. `heldBehind` and `copyTarget`, in any state: see their types.
  */
 export const HostedBlenderThreadState = Schema.Union([
   Schema.Struct({
@@ -564,6 +577,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "copyUnsavedUnknown",
       "masterOpen",
       "restoreUnavailable",
+      "copyNotCurrent",
+      "copyChanged",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -672,6 +687,10 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "The working copy has unsaved changes. Save it first, then copy it back.";
       case "copyUnsavedUnknown":
         return "T3 Code can't tell whether the working copy has unsaved changes. Save it in its pane, or quit it, then copy it back.";
+      case "copyNotCurrent":
+        return "This thread's working copy changed since you chose to copy it back. Check its copies menu and try again.";
+      case "copyChanged":
+        return "The working copy was saved while it was being copied back, so the master was left as it was. Try again.";
       case "restoreUnavailable":
         return this.copyPath === undefined
           ? "This program can't restore kept changes in T3 Code. Reopen the file as saved."

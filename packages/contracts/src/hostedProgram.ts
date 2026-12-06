@@ -319,14 +319,14 @@ export const HostedProgramListing = Schema.Struct({
 export type HostedProgramListing = typeof HostedProgramListing.Type;
 
 /**
- * Copies the thread's working copy whole over its master. `masterRevision` and `copy` are the
- * master's version the person agreed to replace and the copy they agreed for, as a
- * `masterChanged` answer named them: an answer about another copy or version asks again.
+ * Copies the thread's working copy `copy`, as its state's `copyTarget` names it, whole over its
+ * master; refused once it is no longer the thread's target. `masterRevision` is the master's
+ * version the person agreed to replace, as a `masterChanged` answer named it.
  */
 export const HostedProgramCopyBackInput = Schema.Struct({
   threadId: ThreadId,
+  copy: Schema.String,
   masterRevision: Schema.optionalKey(Schema.String),
-  copy: Schema.optionalKey(Schema.String),
 });
 export type HostedProgramCopyBackInput = typeof HostedProgramCopyBackInput.Type;
 

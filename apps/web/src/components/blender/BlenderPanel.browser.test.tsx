@@ -1971,16 +1971,18 @@ it("hands the keyboard to the annotation editor while in control, and control ba
   expect(stream.sent, "focus left the editor").toContainEqual({ type: "releaseControl" });
 });
 
-it("copies the working copy back from the copies menu, asking first once its master changed", async () => {
+it("copies the thread's copy-back target from the copies menu, asking first once its master changed", async () => {
   using _app = startup();
+  // The target the server names, whatever the Master side shows meanwhile.
   stream.state = {
     status: "running",
     relativePath: "models/hero.wip-1a2b3c4d.blend",
     dirty: false,
+    copyTarget: { copy: "copy-1", master: "models/hero.blend" },
   };
   stream.master = {
     status: "notOpen",
-    relativePath: "models/hero.blend",
+    relativePath: "models/other.blend",
     desktop: null,
     desktopDirty: false,
   };
@@ -2013,12 +2015,36 @@ it("copies the working copy back from the copies menu, asking first once its mas
       .filter((command) => command.label.endsWith(":copy-back"))
       .map((command) => (command.value as { readonly input: unknown }).input),
   ).toEqual([
-    { threadId: threadRef.threadId, profile: "blender" },
+    { threadId: threadRef.threadId, profile: "blender", copy: "copy-1" },
     {
       threadId: threadRef.threadId,
       profile: "blender",
-      masterRevision: "r2",
       copy: "copy-1",
+      masterRevision: "r2",
     },
   ]);
+});
+
+it("offers no copy-back while the server names no target for the thread", async () => {
+  using _app = startup();
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.wip-1a2b3c4d.blend",
+    dirty: false,
+  };
+  stream.master = {
+    status: "notOpen",
+    relativePath: "models/hero.blend",
+    desktop: null,
+    desktopDirty: false,
+  };
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { Atom } = await import("effect/reactivity");
+  using _copyBack = vi
+    .spyOn(hostedBlenderEnvironment.copyBack, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "Blender", exact: true }).click();
+  await expect.element(page.getByRole("menuitemradio", { name: /^Master/ })).toBeVisible();
+  expect(page.getByRole("menuitem", { name: /^Copy back/ }).elements()).toHaveLength(0);
 });
