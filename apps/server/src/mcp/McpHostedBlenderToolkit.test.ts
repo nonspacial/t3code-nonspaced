@@ -91,6 +91,8 @@ const runningBlender = (
   waitingAtPrompt: false,
   instanceId: `instance-${role}`,
   port: null,
+  memoryBytes: null,
+  gpuMemoryBytes: null,
 });
 
 /** The fixture's running Blenders, as the service lists them. */
@@ -984,6 +986,8 @@ describe("program_* tools", () => {
               waitingAtPrompt: false,
               instanceId: "instance-1",
               port: 41234,
+              memoryBytes: null,
+              gpuMemoryBytes: null,
             },
           ],
         }),

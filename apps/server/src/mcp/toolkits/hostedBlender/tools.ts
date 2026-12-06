@@ -41,6 +41,9 @@ const dependencies = [
   Path.Path,
 ];
 
+// Opening or quitting waits for memory, or cancels that wait, through the program tools' service.
+const openingDependencies = [...dependencies, ProgramAgents.ProgramAgents];
+
 const HostedBlenderToolFailure = Schema.Union([HostedBlenderToolError, OrchestratorMcpFailure]);
 
 const BlenderStartTool = Tool.make("blender_start", {
@@ -49,7 +52,7 @@ const BlenderStartTool = Tool.make("blender_start", {
   parameters: HostedBlenderToolStartInput,
   success: HostedBlenderToolStartResult,
   failure: HostedBlenderToolFailure,
-  dependencies,
+  dependencies: openingDependencies,
 })
   .annotate(Tool.Title, "Start hosted Blender")
   .annotate(Tool.Readonly, false)
@@ -94,7 +97,7 @@ const BlenderQuitTool = Tool.make("blender_quit", {
   parameters: HostedBlenderToolQuitInput,
   success: Schema.Record(Schema.String, Schema.Never),
   failure: HostedBlenderToolFailure,
-  dependencies,
+  dependencies: openingDependencies,
 })
   .annotate(Tool.Title, "Quit hosted Blender")
   .annotate(Tool.Readonly, false)

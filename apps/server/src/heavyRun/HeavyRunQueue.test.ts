@@ -1714,6 +1714,7 @@ describe("describeWaiting", () => {
       spareBytes: 4 * GiB,
       floorBytes: 20 * GiB,
       holders,
+      programs: [],
       ahead: undefined,
     };
     const brief = HeavyRunQueue.describeWaiting(event, now, { brief: true });

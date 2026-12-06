@@ -390,6 +390,7 @@ const make = Effect.gen(function* () {
       readonly opened: Deferred.Deferred<unknown, HostedBlenderToolError>;
     }
   >();
+  let opens = 0;
   const waitKey = (threadId: ThreadId, profile: string, role: HostedBlenderRole) =>
     `${threadId}\u0000${profile}\u0000${role}`;
   const base = yield* Effect.context<
@@ -463,7 +464,8 @@ const make = Effect.gen(function* () {
       (program) => program.role === call.role && program.profile.id === call.profile.id,
     );
     if (running) return { _tag: "opened" as const, value: yield* open };
-    const id = globalThis.crypto.randomUUID();
+    // Unique in the machine's queue: this server's process, and its count of opens.
+    const id = `open-${process.pid}-${++opens}`;
     const opened = yield* Deferred.make<A, HostedBlenderToolError>();
     const firstWait = yield* Deferred.make<string>();
     const waiting = Effect.scoped(

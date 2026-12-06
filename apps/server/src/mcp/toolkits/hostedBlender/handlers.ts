@@ -4,6 +4,8 @@ import {
   type HostedBlenderToolStatusResult,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 
 import { openAgentMaster } from "../../../hostedBlender/agentMaster.ts";
 import { startAgentWorkingCopy } from "../../../hostedBlender/agentWorkingCopy.ts";
@@ -18,6 +20,8 @@ import {
   quitRefusal,
   refuseInPlanMode,
 } from "../../../hostedBlender/ProgramAgents.ts";
+import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
+import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { HostedBlenderToolkit, HostedProgramImageToolkit, HostedProgramToolkit } from "./tools.ts";
@@ -57,9 +61,17 @@ const handlers = {
       const threadId = yield* requireHostedBlender;
       yield* refuseInPlanMode(threadId, "blender_start");
       const programs = yield* ProgramAgents;
+      // The open may run later, once admitted, outside this call.
+      const context = yield* Effect.context<
+        | HostedBlender.HostedBlender
+        | ThreadManagementService.ThreadManagementService
+        | ProjectService.ProjectService
+        | FileSystem.FileSystem
+        | Path.Path
+      >();
       const room = yield* programs.whenRoom(
         { threadId, profile: BLENDER_PROFILE, role: "working", file: input.path },
-        startAgentWorkingCopy({ threadId, path: input.path }),
+        startAgentWorkingCopy({ threadId, path: input.path }).pipe(Effect.provideContext(context)),
       );
       if (room._tag === "opened") return room.value;
       // Its place in the queue is kept: Blender opens once there is room.

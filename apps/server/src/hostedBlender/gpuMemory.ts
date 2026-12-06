@@ -51,7 +51,7 @@ export class GpuMemory extends Context.Service<
       options?: { readonly cardUse?: boolean },
     ) => Effect.Effect<GpuReading>;
   }
->()("t3/hostedBlender/GpuMemory") {}
+>()("t3/hostedBlender/gpuMemory") {}
 
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
@@ -374,7 +374,7 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
     // Only discrete cards T3 reads count; an integrated one's use is system memory.
     const counted = new Map(
       described
-        .filter(({ gpu }) => gpu.source !== undefined && !gpu.integrated)
+        .filter(({ gpu }) => "source" in gpu && !gpu.integrated)
         .map(({ card }) => [card.pdev, card] as const),
     );
     const own = counted.size === 0 ? undefined : yield* drmUse(pids, counted);
