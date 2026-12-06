@@ -8672,6 +8672,26 @@ def answers():
             state["retitled"] = True
             windows()
             continue
+        if given in ("save-in-program", "edit-and-drop"):
+            # Its plugin, which T3 may not have reached yet.
+            while "send" not in state:
+                time.sleep(0.05)
+        if given == "save-in-program":
+            # Ctrl+S in the pane: its hook says the file is saved.
+            open(opened, "a").write("saved\n")
+            state["dirty"] = False
+            windows()
+            state["send"]({"type": "saved", "filepath": opened, "dirty": False, "quit": False})
+            state["send"]({"type": "state", "filepath": opened, "dirty": False})
+            continue
+        if given == "edit-and-drop":
+            # An edit its title shows and its hook never reports, autosaved, then the hook goes.
+            state["dirty"] = True
+            windows()
+            tmp = os.path.join(own[own.index("--state-dir") + 1], "tmp")
+            open(os.path.join(tmp, "drawing_1_autosave.fcad"), "w").write("autosaved edit")
+            state["connection"].shutdown(socket.SHUT_RDWR)
+            continue
         state["prompt"] = False
         windows()
 threading.Thread(target=answers, daemon=True).start()
@@ -8682,6 +8702,8 @@ def plugin(hook):
     connection, _ = server.accept()
     def send(value):
         connection.sendall((json.dumps(value) + "\n").encode())
+    state["connection"] = connection
+    state["send"] = send
     state_dir = own[own.index("--state-dir") + 1]
     tmp = os.path.join(state_dir, "tmp")
     os.makedirs(tmp, exist_ok=True)
@@ -8962,6 +8984,15 @@ const HOOK_RELOADS: HostedProgramProfile = {
   ...UNMARKED,
   hook: { plugin: { arguments: ["--t3-hook"] }, supports: ["state", "reload", "restore"] },
 };
+/** Its plugin speaks state and save, its title marks unsaved, and it autosaves. */
+const HOOK_MARKED: HostedProgramProfile = {
+  ...FAKECAD,
+  recovery: {
+    files: [{ name: "{stem}_#_autosave.fcad", sinceOpen: true }],
+    note: "FakeCAD autosaves.",
+  },
+  hook: { plugin: { arguments: ["--t3-hook"] }, supports: ["state", "save"] },
+};
 /** Its plugin restores and never reloads. */
 const HOOK_RESTORES: HostedProgramProfile = {
   ...UNMARKED,
@@ -9157,7 +9188,9 @@ const fakecad = Effect.fn(function* (
         | "crash"
         | "retitle"
         | "dismiss-then-exit"
-        | "cancel-then-quit",
+        | "cancel-then-quit"
+        | "save-in-program"
+        | "edit-and-drop",
     ) => NodeFS.writeFileSync(NodePath.join(dir, "answer"), given),
     launches: () =>
       NodeFS.readFileSync(NodePath.join(dir, "launches.log"), "utf8")
@@ -10383,6 +10416,32 @@ describe("A program whose hook only restores", () => {
 });
 
 describe("A program whose hook says nothing yet", () => {
+  it.live("keeps the autosave of edits its title showed after a save, once its hook is gone", () =>
+    Effect.gen(function* () {
+      const { openRunning, awaitState, answer } = yield* fakecad(
+        "hook-saved-then-edited",
+        { dirty: true, hook: {} },
+        HOOK_MARKED,
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      answer("save-in-program");
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      // The hook goes as the title shows a new edit: the save no longer has the last word.
+      answer("edit-and-drop");
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      answer("crash");
+      const ended = yield* awaitState(
+        (state) => state.status !== "running" && state.status !== "starting",
+      );
+      expect(card(ended)).toEqual({
+        status: "crashed",
+        relativePath: "drawing.fcad",
+        recovery: true,
+      });
+    }).pipe(Effect.scoped),
+  );
+
   it.live("forgets what its hook said holds a close once the hook goes away", () =>
     Effect.gen(function* () {
       const { openRunning, awaitState } = yield* fakecad(

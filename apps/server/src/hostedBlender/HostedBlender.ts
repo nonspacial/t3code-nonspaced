@@ -5268,6 +5268,8 @@ const make = Effect.gen(function* () {
       Effect.map((windows) => {
         instance.clean = titleSays(instance.profile, windows);
         instance.dirty = instance.clean === false;
+        // As in `noteWindows`: edited since a confirmed save, which no longer has the last word.
+        if (instance.clean === false) instance.saved = false;
       }),
       Effect.andThen(publishNow()),
     );
