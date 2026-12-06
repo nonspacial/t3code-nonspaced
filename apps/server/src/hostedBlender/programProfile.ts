@@ -19,7 +19,7 @@ export const fillPlaceholders = (
   values: Readonly<Record<string, string | number | undefined>>,
 ) =>
   text.replace(/\{([A-Za-z]+)\}/g, (placeholder, name: string) => {
-    const value = values[name];
+    const value = Object.hasOwn(values, name) ? values[name] : undefined;
     return value === undefined ? placeholder : String(value);
   });
 
@@ -75,15 +75,20 @@ export const workingCopySuffixOf = (profile: HostedProgramProfile, tag: string) 
 /** Blender keeps at most 32 save versions, the most a backup's `#` stands for. */
 const SAVE_VERSIONS = 32;
 
+/** A user or agent profile's pattern may name `..` or a path; backups only sit beside the copy. */
+const isBesideCopy = (name: string) => name !== "." && name !== ".." && !/[\\/]/.test(name);
+
 /** Every backup a save may leave beside the copy named `copyName`, numbered ones first to last. */
 export const backupNamesOf = (profile: HostedProgramProfile, copyName: string) =>
-  (profile.project.backups ?? []).flatMap((pattern) => {
-    // Split first, so a `#` in the copy's own name is never numbered.
-    const pieces = pattern.split("#").map((piece) => fillPlaceholders(piece, { name: copyName }));
-    return pieces.length === 1
-      ? pieces
-      : Array.from({ length: SAVE_VERSIONS }, (_, index) => pieces.join(String(index + 1)));
-  });
+  (profile.project.backups ?? [])
+    .flatMap((pattern) => {
+      // Split first, so a `#` in the copy's own name is never numbered.
+      const pieces = pattern.split("#").map((piece) => fillPlaceholders(piece, { name: copyName }));
+      return pieces.length === 1
+        ? pieces
+        : Array.from({ length: SAVE_VERSIONS }, (_, index) => pieces.join(String(index + 1)));
+    })
+    .filter(isBesideCopy);
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -94,7 +99,9 @@ export const namePattern = (pattern: string, fills: Readonly<Record<string, stri
       .split(/(\{[a-z]+\}|#)/)
       .map((part) => {
         if (part === "#") return "\\d+";
-        const value = /^\{[a-z]+\}$/.test(part) ? fills[part.slice(1, -1)] : undefined;
+        const name = part.slice(1, -1);
+        const value =
+          /^\{[a-z]+\}$/.test(part) && Object.hasOwn(fills, name) ? fills[name] : undefined;
         return escapeRegExp(value ?? part);
       })
       .join("")}$`,
