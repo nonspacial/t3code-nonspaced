@@ -11,6 +11,17 @@ const SEMU_MAGIC = 0x53454d55;
 const SEMU_FLAG_KEY = 1;
 const MAX_PACKET_BYTES = 64 * 1024 * 1024;
 
+/** One of the program's windows; `parent` is the id of the window that owns it (a dialog's). */
+const HelperWindow = Schema.Struct({
+  id: Schema.Number,
+  title: Schema.String,
+  appId: Schema.String,
+  parent: Schema.NullOr(Schema.Number),
+  /** The window a `close` goes to. */
+  main: Schema.Boolean,
+});
+export type HelperWindow = typeof HelperWindow.Type;
+
 const HelperEvent = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("ready"),
@@ -22,6 +33,8 @@ const HelperEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("frameSize"), width: Schema.Number, height: Schema.Number }),
   Schema.Struct({ type: Schema.Literal("windowCaptured"), title: Schema.String }),
   Schema.Struct({ type: Schema.Literal("windowClosed") }),
+  /** Every window the program has, oldest first, after any change. */
+  Schema.Struct({ type: Schema.Literal("windows"), windows: Schema.Array(HelperWindow) }),
   /** The hidden display's output changed size. */
   Schema.Struct({ type: Schema.Literal("resized"), width: Schema.Number, height: Schema.Number }),
   /** Blender captured the mouse; its cursor left the display. */
@@ -122,6 +135,8 @@ export type HelperCommand =
   | { readonly type: "key"; readonly code: number; readonly pressed: boolean }
   | { readonly type: "keymap"; readonly layout: string; readonly variant: string }
   | { readonly type: "quit" }
+  /** Asks the program's main window to close, as its ✕ does; the window list and exit answer. */
+  | { readonly type: "close" }
   /** T3 is stopping while Blender writes its quit copy: the helper lets Blender finish. */
   | { readonly type: "detach" };
 

@@ -13,21 +13,25 @@ export interface BlenderExit {
 }
 
 /**
- * `ending` is T3 quitting it for its thread or a shutdown, which keeps a recovery copy;
- * `quitting` is any quit T3 asked for. Anything else that ends a running Blender, short of
- * Blender exiting cleanly from its own File menu, is a crash.
+ * `ending` is T3 quitting it, which keeps a recovery copy; `quitting` is any quit T3 asked for.
+ * Any other end short of a clean exit is a crash. Without a hook the exit decides even after a
+ * close (`exitDecides`), and a program T3 stopped for having no window left is a crash.
  */
 export const endingOf = (run: {
   readonly wasRunning: boolean;
   readonly ending: boolean;
   readonly quitting: boolean;
   readonly blenderExit: BlenderExit | null;
+  readonly exitDecides?: boolean;
+  readonly windowless?: boolean;
 }): Ending => {
-  if (run.ending) return "closed";
+  if (run.windowless === true) return "crashed";
+  const exit = run.blenderExit;
+  const crashExit = exit !== null && (exit.signal !== null || exit.code !== 0);
+  if (run.ending) return run.exitDecides === true && crashExit ? "crashed" : "closed";
   if (run.quitting) return "stopped";
   if (!run.wasRunning) return "failed";
-  const exit = run.blenderExit;
-  return exit !== null && exit.signal === null && exit.code === 0 ? "stopped" : "crashed";
+  return exit !== null && !crashExit ? "stopped" : "crashed";
 };
 
 /** The file a recovery copy is of. A thread keeps at most one copy per file. */

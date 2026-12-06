@@ -94,9 +94,15 @@ import {
   HelperPacketError,
   helperCommandForInput,
   HelperPacketReader,
+  type HelperWindow,
   isHelperPacketError,
 } from "./HelperProtocol.ts";
-import { isProjectFile, recoveryStemOf } from "./programProfile.ts";
+import {
+  isProjectFile,
+  programHelperArguments,
+  recoveryStemOf,
+  shortcutKeys,
+} from "./programProfile.ts";
 import {
   type BlenderExit,
   cleanupOf,
@@ -175,6 +181,27 @@ export const HoldGate = Context.Reference<(copyPath: string) => Effect.Effect<vo
   "t3/hostedBlender/HoldGate",
   { defaultValue: () => () => Effect.void },
 );
+/**
+ * A program without a hook answers a close only through its windows and its exit: `answer` is how
+ * long T3 reads them before saying what it saw, `windowless` how long one may run with no window
+ * before T3 stops it as a crash, `saveConfirm` how long a save shortcut has to show its save.
+ */
+export interface HooklessTimings {
+  readonly answer: Duration.Input;
+  readonly windowless: Duration.Input;
+  readonly saveConfirm: Duration.Input;
+}
+export const HooklessTimings = Context.Reference<HooklessTimings>(
+  "t3/hostedBlender/HooklessTimings",
+  {
+    defaultValue: () => ({
+      answer: Duration.seconds(3),
+      windowless: Duration.seconds(60),
+      saveConfirm: Duration.seconds(10),
+    }),
+  },
+);
+const SAVE_CHECK_INTERVAL = Duration.millis(200);
 // A desktop Blender that doesn't answer by then counts as one T3 couldn't ask.
 const DESKTOP_PROBE_DEADLINE = Duration.seconds(8);
 // A start that shows no viewport window by then has failed (a broken file, no encoder).
@@ -539,7 +566,11 @@ export class HostedBlender extends Context.Service<
      */
     readonly open: (
       input: HostedBlenderOpenFileInput,
-      options?: { readonly agentWorkingCopy?: boolean },
+      options?: {
+        readonly agentWorkingCopy?: boolean;
+        /** The program to open it in; Blender's profile by default. */
+        readonly profile?: HostedProgramProfile;
+      },
     ) => Effect.Effect<void, HostedBlenderError>;
     /**
      * The thread's agent listener, or null with no hosted Blender. `wait` waits for a starting
@@ -695,12 +726,15 @@ interface ViewerEntry {
 type UnkeepableEdits = "images" | "catalogs";
 
 /**
- * What Blender has said of a quit: nothing yet; that it is quitting (`accepted`), or saving the
- * named file (`saving`, `saved`); or why it stays open: edits outside the .blend `held` it,
- * it was `refused`, read past its deadline (`expired`), or `cancelled` once T3 gave up.
+ * What Blender said of a quit (`accepted`, `saving`, `saved`), or why it stays open (`held`,
+ * `refused`, `expired`, `cancelled`). A program without a hook answers only through its windows:
+ * its own prompt opened (`prompt`), nothing changed (`noAnswer`), or none left (`finishing`).
  */
 type QuitHeard =
-  | { readonly _tag: "nothing" | "accepted" | "expired" | "cancelled" }
+  | {
+      readonly _tag: "nothing" | "accepted" | "expired" | "cancelled" | "noAnswer" | "finishing";
+    }
+  | { readonly _tag: "prompt"; readonly window: number; readonly title: string }
   | { readonly _tag: "saving" | "saved"; readonly filepath: string | null }
   | {
       readonly _tag: "held";
@@ -790,6 +824,15 @@ interface Instance {
   readonly blendPath: string;
   /** The program this instance runs, which says how it launches and what it leaves to recover. */
   readonly profile: HostedProgramProfile;
+  /** The program's windows, as the helper last listed them. */
+  readonly windows: SubscriptionRef.SubscriptionRef<ReadonlyArray<HelperWindow>>;
+  /**
+   * A close left it open at its own prompt: `window` is the prompt, or null when nothing visible
+   * changed. Shown in the pane until the person answers it.
+   */
+  waiting: { readonly window: number | null } | null;
+  /** T3 stopped it for running with no window left, which counts as a crash. */
+  windowless: boolean;
   readonly ended: Deferred.Deferred<void>;
   readonly viewers: ViewerEntry[];
   status: "starting" | "running";
@@ -933,6 +976,12 @@ interface Instance {
 
 const isHostedBlenderError = Schema.is(HostedBlenderError);
 
+/** A program with no hook to tell T3 its state: it learns from the windows and the exit. */
+const hookless = (instance: Instance) => instance.profile.hook === undefined;
+
+const mainWindowOf = (windows: ReadonlyArray<HelperWindow>) =>
+  windows.find((window) => window.main);
+
 const masterKey = (blendPath: string) => `master:${blendPath}`;
 /**
  * A master Blender is one session its threads share, so its copy has one owner of its own,
@@ -983,6 +1032,7 @@ const make = Effect.gen(function* () {
   const heldWords = yield* HeldWords;
   const holdGate = yield* HoldGate;
   const releasedFinishTimeout = yield* ReleasedFinishTimeout;
+  const hooklessTimings = yield* HooklessTimings;
   // Runs live here, so on shutdown they are ended with recovery copies before it closes.
   const runScope = yield* Scope.fork(serviceScope);
   let screenshots = 0;
@@ -1275,6 +1325,12 @@ const make = Effect.gen(function* () {
     };
   };
 
+  /** What a program without a hook can't say of its file, and its prompt waiting for the person. */
+  const unsavedOf = (instance: Instance) => ({
+    ...(hookless(instance) && instance.clean === "unknown" ? { unsavedUnknown: true } : {}),
+    ...(instance.waiting === null ? {} : { waitingAtPrompt: { program: instance.profile.name } }),
+  });
+
   const publishRunning = () =>
     Effect.suspend(() =>
       SubscriptionRef.set(
@@ -1393,6 +1449,7 @@ const make = Effect.gen(function* () {
                 status: instance.status,
                 relativePath: instance.relativePath,
                 dirty: instance.dirty,
+                ...unsavedOf(instance),
                 ...(instance.agentActing ? { agentActing: true } : {}),
                 ...openFileOf(instance),
                 ...reloadKeptOf(instance),
@@ -2275,6 +2332,14 @@ const make = Effect.gen(function* () {
         return yield* releaseControl(instance, viewer);
       default: {
         if (owner !== viewer.id) return;
+        // Answering a prompt T3 couldn't see means acting in the pane.
+        if (
+          instance.waiting?.window === null &&
+          (message.type === "button" || message.type === "key")
+        ) {
+          instance.waiting = null;
+          yield* publishNow();
+        }
         const command = helperCommandForInput(message);
         return yield* settle(instance.session.human(viewer.id, () => sendInput(instance, command)));
       }
@@ -2403,7 +2468,40 @@ const make = Effect.gen(function* () {
         instance.captureLive = false;
         if (instance.shownViewport?.shown === false) instance.shownViewport.captured = false;
         return;
+      case "windows":
+        yield* SubscriptionRef.set(instance.windows, event.windows);
+        return yield* noteWindows(instance, event.windows);
     }
+  });
+
+  /**
+   * What a program without a hook shows of itself in its windows: unsaved while its main window's
+   * title has the profile's marker, and a prompt answered once its window has gone.
+   */
+  const noteWindows = Effect.fnUntraced(function* (
+    instance: Instance,
+    windows: ReadonlyArray<HelperWindow>,
+  ) {
+    if (!hookless(instance)) return;
+    let changed = false;
+    const marker = instance.profile.window.unsavedTitleMarker;
+    const main = mainWindowOf(windows);
+    if (marker !== undefined && main !== undefined) {
+      const dirty = main.title.includes(marker);
+      if (instance.dirty !== dirty || instance.clean !== !dirty) {
+        instance.dirty = dirty;
+        instance.clean = !dirty;
+        // Edited since a confirmed save, which no longer has the last word.
+        if (dirty) instance.saved = false;
+        changed = true;
+      }
+    }
+    const prompt = instance.waiting?.window;
+    if (prompt != null && !windows.some((window) => window.id === prompt)) {
+      instance.waiting = null;
+      changed = true;
+    }
+    if (changed) yield* publishNow();
   });
 
   /**
@@ -3493,6 +3591,8 @@ const make = Effect.gen(function* () {
                 ending: intent.ending,
                 quitting: intent.quitting,
                 blenderExit: instance.blenderExit,
+                exitDecides: hookless(instance),
+                windowless: instance.windowless,
               }),
             }),
           );
@@ -3508,9 +3608,11 @@ const make = Effect.gen(function* () {
         path.join(stateDir, "launch.json"),
         encodeLaunchRecord(launchRecord),
       );
+      // Blender's hook: T3's control add-on and the settings copy it starts with.
+      const hooked = !hookless(instance);
       const addonPath = path.join(stateDir, "t3_control.py");
-      yield* fileSystem.writeFileString(addonPath, CONTROL_ADDON_SOURCE);
-      const userResources = yield* ensureUserResources;
+      if (hooked) yield* fileSystem.writeFileString(addonPath, CONTROL_ADDON_SOURCE);
+      const userResources = hooked ? yield* ensureUserResources : "";
       // Unix socket paths are capped near 108 bytes, so the control socket and the helper's
       // Wayland runtime live in a short private dir.
       const controlDir = yield* fileSystem.makeTempDirectoryScoped({
@@ -3521,15 +3623,16 @@ const make = Effect.gen(function* () {
       const controlSocket = path.join(controlDir, "control.sock");
       instance.controlDir = controlDir;
       // A master is shared, so its listener gets a private port its agents' ports relay to.
-      const agentPort = Option.isNone(agents)
-        ? null
-        : instance.role === "master"
-          ? (yield* agents.value.agentsAllowed)
-            ? yield* agents.value.reservePrivatePort
-            : null
-          : instance.agentWorkingCopy
-            ? yield* agents.value.listenerPort(instance.threadId)
-            : null;
+      const agentPort =
+        !hooked || Option.isNone(agents)
+          ? null
+          : instance.role === "master"
+            ? (yield* agents.value.agentsAllowed)
+              ? yield* agents.value.reservePrivatePort
+              : null
+            : instance.agentWorkingCopy
+              ? yield* agents.value.listenerPort(instance.threadId)
+              : null;
       if (agentPort === null) yield* setAgentListener(instance, "off");
       const mcpSnapshot =
         agentPort === null
@@ -3542,7 +3645,7 @@ const make = Effect.gen(function* () {
               ),
             );
       instance.agentListenerGranted = agentPort !== null;
-      const mcpPort = agentPort ?? (yield* net.reserveLoopbackPort());
+      const mcpPort = agentPort ?? (hooked ? yield* net.reserveLoopbackPort() : 0);
       instance.mcpPort = agentPort;
       const shell = yield* ThreadManagementService.ThreadManagementService.pipe(
         Effect.flatMap((threads) => threads.getThreadShell(instance.threadId)),
@@ -3556,44 +3659,48 @@ const make = Effect.gen(function* () {
       // Read before Blender reads it, so a change made meanwhile still counts as one.
       const revision = yield* readFileRevision(instance.blendPath);
 
+      const args = hooked
+        ? helperArguments(
+            {
+              stateDir,
+              userResources,
+              blender: tools.blender,
+              addonPath,
+              blendPath: instance.blendPath,
+              controlSocket,
+              mcpPort,
+              recover: instance.recover,
+              revision,
+              mcpListen: agentPort !== null,
+              timeline: (instance.sentTimeline = yield* timelineShown),
+              ...(mcpSnapshot === null ? {} : { mcpSnapshot }),
+              // Plan mode is read-only, whatever the runtime mode. A master serves threads of
+              // any mode, so its embedded scripts never run.
+              autoRun:
+                instance.role === "working" &&
+                shell?.runtimeMode === "full-access" &&
+                shell.interactionMode !== "plan",
+              ...INITIAL_SIZE,
+            },
+            instance.profile,
+          )
+        : programHelperArguments(instance.profile, {
+            stateDir,
+            program: tools.blender,
+            file: instance.blendPath,
+            ...INITIAL_SIZE,
+          });
       const handle = yield* Effect.acquireRelease(
         spawner.spawn(
-          ChildProcess.make(
-            tools.helper,
-            helperArguments(
-              {
-                stateDir,
-                userResources,
-                blender: tools.blender,
-                addonPath,
-                blendPath: instance.blendPath,
-                controlSocket,
-                mcpPort,
-                recover: instance.recover,
-                revision,
-                mcpListen: agentPort !== null,
-                timeline: (instance.sentTimeline = yield* timelineShown),
-                ...(mcpSnapshot === null ? {} : { mcpSnapshot }),
-                // Plan mode is read-only, whatever the runtime mode. A master serves threads of
-                // any mode, so its embedded scripts never run.
-                autoRun:
-                  instance.role === "working" &&
-                  shell?.runtimeMode === "full-access" &&
-                  shell.interactionMode !== "plan",
-                ...INITIAL_SIZE,
-              },
-              instance.profile,
-            ),
-            {
-              cwd: stateDir,
-              env: { ...helperEnvironment(environment), XDG_RUNTIME_DIR: controlDir },
-              stdin: { stream: "pipe", endOnDone: false },
-              stdout: "pipe",
-              stderr: "pipe",
-              killSignal: "SIGTERM",
-              forceKillAfter: Duration.seconds(10),
-            },
-          ),
+          ChildProcess.make(tools.helper, args, {
+            cwd: stateDir,
+            env: { ...helperEnvironment(environment), XDG_RUNTIME_DIR: controlDir },
+            stdin: { stream: "pipe", endOnDone: false },
+            stdout: "pipe",
+            stderr: "pipe",
+            killSignal: "SIGTERM",
+            forceKillAfter: Duration.seconds(10),
+          }),
         ),
         // Asked to quit, the helper stops Blender and labwc and removes its runtime itself;
         // killing its process group would take its labwc watchdog down first. Out of time on
@@ -3668,7 +3775,28 @@ const make = Effect.gen(function* () {
         ),
         Effect.forkScoped,
       );
-      yield* connectControl(instance, controlSocket).pipe(Effect.ignore, Effect.forkScoped);
+      if (hooked) {
+        yield* connectControl(instance, controlSocket).pipe(Effect.ignore, Effect.forkScoped);
+      }
+      // A program without a hook that runs on with no window left (a Wine program that
+      // swallowed its crash, or one hidden to a tray) is stopped, once it has had a window.
+      const windowless = yield* Deferred.make<void>();
+      if (!hooked) {
+        let seen = false;
+        yield* SubscriptionRef.changes(instance.windows).pipe(
+          Stream.map((windows) => {
+            seen ||= windows.length > 0;
+            return seen && windows.length === 0;
+          }),
+          Stream.changes,
+          Stream.switchMap((none) =>
+            none ? Stream.fromEffect(Effect.sleep(hooklessTimings.windowless)) : Stream.empty,
+          ),
+          Stream.runHead,
+          Effect.andThen(Deferred.succeed(windowless, undefined)),
+          Effect.forkScoped,
+        );
+      }
       // The open file's folder is watched, never the file read: its revision is a stat away.
       yield* Stream.fromEffect(Deferred.await(instance.controlReady)).pipe(
         Stream.flatMap(() => SubscriptionRef.changes(instance.watched)),
@@ -3687,7 +3815,17 @@ const make = Effect.gen(function* () {
       );
       const exitCode = yield* Effect.raceFirst(
         handle.exitCode,
-        Deferred.await(gaveUp).pipe(Effect.as("gave up" as const)),
+        Effect.raceFirst(
+          Deferred.await(gaveUp).pipe(Effect.as("gave up" as const)),
+          Deferred.await(windowless).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                instance.windowless = true;
+                return "no window left" as const;
+              }),
+            ),
+          ),
+        ),
       );
       // A discard counts once Blender has taken it for the named file; an exit before is a crash.
       instance.exitQuits = [...instance.quits.values()].map((quit) => ({
@@ -3757,15 +3895,38 @@ const make = Effect.gen(function* () {
     return tools;
   });
 
+  /** The first of a profile's `find` entries that is a file, by path or on PATH. */
+  const findProgram = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
+    const dirs = (environment.PATH ?? "").split(":").filter((dir) => dir.length > 0);
+    for (const entry of profile.find) {
+      const candidates = path.isAbsolute(entry)
+        ? [entry]
+        : dirs.map((dir) => path.join(dir, entry));
+      for (const candidate of candidates) {
+        const found = yield* fileSystem.stat(candidate).pipe(
+          Effect.map((info) => info.type === "File"),
+          Effect.orElseSucceed(() => false),
+        );
+        if (found) return candidate;
+      }
+    }
+    return yield* new HostedBlenderError({ reason: "notSetUp" });
+  });
+
   // Runs inside open's or openMaster's span.
   const checkedBlend = Effect.fnUntraced(function* (
     threadId: ThreadId,
     relativePath: string,
     profile: HostedProgramProfile,
   ) {
-    const tools = yield* launchTools();
+    const ready = yield* launchTools();
     if (!isProjectFile(profile, relativePath))
       return yield* new HostedBlenderError({ reason: "notBlendFile" });
+    // Blender is what setup found; any other program is what its profile finds.
+    const tools =
+      profile.hook?.extension === "blender"
+        ? ready
+        : { ...ready, blender: yield* findProgram(profile) };
     const root = yield* threadRoot(threadId);
     if (root === undefined) return yield* new HostedBlenderError({ reason: "threadNotFound" });
     // No cause on these: the error reaches the browser, and the reason says what was wrong.
@@ -3868,6 +4029,9 @@ const make = Effect.gen(function* () {
       relativePath: input.relativePath,
       blendPath: input.blendPath,
       profile: input.profile,
+      windows: yield* SubscriptionRef.make<ReadonlyArray<HelperWindow>>([]),
+      waiting: null,
+      windowless: false,
       ended: yield* Deferred.make<void>(),
       viewers: [],
       status: "starting",
@@ -3898,7 +4062,8 @@ const make = Effect.gen(function* () {
       recover: input.recover,
       saved: false,
       endFile: { file: launchFile, path: input.blendPath, since: 0 },
-      clean: false,
+      // Nothing has said yet, and without a hook only a title marker can.
+      clean: input.profile.hook === undefined ? "unknown" : false,
       loadedAt: undefined,
       exitQuits: null,
       stopNow: false,
@@ -3977,13 +4142,18 @@ const make = Effect.gen(function* () {
       threadId,
       relativePath,
       Effect.gen(function* () {
-        const file = yield* checkedBlend(threadId, relativePath, BLENDER_PROFILE);
+        const profile = options?.profile ?? BLENDER_PROFILE;
+        const file = yield* checkedBlend(threadId, relativePath, profile);
         if (
           releasedHolds(threadId, fileKeyOf({ kind: "workspace", relativePath: file.relativePath }))
         ) {
           return yield* new HostedBlenderError({ reason: "stillSaving" });
         }
-        if (options?.agentWorkingCopy !== true && choice === undefined) {
+        if (
+          profile.hook?.extension === "blender" &&
+          options?.agentWorkingCopy !== true &&
+          choice === undefined
+        ) {
           yield* refuseOnDesktop(threadId, file.blendPath);
         }
         yield* claimLock.withPermits(1)(
@@ -4501,6 +4671,17 @@ const make = Effect.gen(function* () {
         .writeFileString(path.join(instance.stateDir, "outcome"), "closing")
         .pipe(Effect.ignore);
     }
+    if (hookless(instance)) {
+      const answer = yield* askClose(instance, request);
+      if (answer === "ended") return;
+      // A close is sent once and never on T3's clock: the person answers the program's own
+      // prompt in the pane. One closing out of sight ends on its own, or once it has no window.
+      if (holds) {
+        if (answer !== "finishing") request.phase = "gaveUp";
+        return answer === "noAnswer" ? ("noReply" as const) : undefined;
+      }
+      return yield* awaitEnded(instance, deadline, request);
+    }
     // A Blender still starting has until the deadline to connect, so its session is kept.
     // One still loading by then is left to load, as a busy one is.
     if (!(yield* sendQuit(instance, request, deadline))) {
@@ -4539,6 +4720,91 @@ const make = Effect.gen(function* () {
       return yield* keepOpen(instance, request, heard.edits);
     }
     return yield* awaitEnded(instance, deadline, request, holds);
+  });
+
+  /**
+   * Asks a program without a hook to close, as a click on its ✕ does, and reads what it did from
+   * its windows and its exit: it ended, opened its own prompt over its main window, lost its
+   * windows while still running, or showed nothing within the answer window.
+   */
+  const askClose = Effect.fnUntraced(function* (instance: Instance, request: QuitRequest) {
+    const listed = yield* SubscriptionRef.get(instance.windows);
+    const shown = instance.waiting?.window;
+    const up = shown == null ? undefined : listed.find((window) => window.id === shown);
+    // Its prompt from an earlier close is still up, which another close would only cancel.
+    if (up !== undefined) {
+      yield* hear(instance, request.id, { _tag: "prompt", window: up.id, title: up.title });
+      return "prompt" as const;
+    }
+    const main = mainWindowOf(listed)?.id;
+    const before = new Set(listed.map((window) => window.id));
+    yield* instance.helper({ type: "close" });
+    const prompt = SubscriptionRef.changes(instance.windows).pipe(
+      Stream.map((windows) =>
+        windows.find(
+          (window) => main !== undefined && window.parent === main && !before.has(window.id),
+        ),
+      ),
+      Stream.filter((window): window is HelperWindow => window !== undefined),
+      Stream.runHead,
+    );
+    const answered = yield* Effect.raceFirst(
+      Deferred.await(instance.ended).pipe(Effect.as(Option.none<HelperWindow>())),
+      prompt,
+    ).pipe(Effect.timeoutOption(hooklessTimings.answer));
+    if (Option.isSome(answered) && Option.isNone(answered.value)) return "ended" as const;
+    if (Option.isSome(answered) && Option.isSome(answered.value)) {
+      const window = answered.value.value;
+      yield* hear(instance, request.id, { _tag: "prompt", window: window.id, title: window.title });
+      instance.waiting = { window: window.id };
+      yield* publishNow();
+      return "prompt" as const;
+    }
+    if ((yield* SubscriptionRef.get(instance.windows)).length === 0) {
+      yield* hear(instance, request.id, { _tag: "finishing" });
+      return "finishing" as const;
+    }
+    // A prompt drawn inside the main window, a busy program, or a close it ignores: the pane
+    // shows which.
+    yield* hear(instance, request.id, { _tag: "noAnswer" });
+    instance.waiting = { window: null };
+    yield* publishNow();
+    return "noAnswer" as const;
+  });
+
+  /**
+   * Saves through the profile's save shortcut, sent as keys, and confirms it by the title marker
+   * clearing or the file changing on disk. False when neither showed in time.
+   */
+  const saveWithShortcut = Effect.fn("HostedBlender.saveWithShortcut")(function* (
+    instance: Instance,
+  ) {
+    const shortcut = instance.profile.quit?.saveShortcut;
+    const keys = shortcut === undefined ? null : shortcutKeys(shortcut);
+    if (keys === null) return yield* new HostedBlenderError({ reason: "saveUnsupported" });
+    const marker = instance.profile.window.unsavedTitleMarker;
+    const titleSaysClean = Effect.map(SubscriptionRef.get(instance.windows), (windows) => {
+      const main = mainWindowOf(windows);
+      return marker !== undefined && main !== undefined && !main.title.includes(marker);
+    });
+    // Clean by its title: there is nothing to save.
+    if (yield* titleSaysClean) return true;
+    const revision = yield* readFileRevision(instance.blendPath);
+    for (const code of keys) yield* instance.helper({ type: "key", code, pressed: true });
+    for (const code of keys.toReversed()) {
+      yield* instance.helper({ type: "key", code, pressed: false });
+    }
+    const saved = Effect.gen(function* () {
+      if (yield* titleSaysClean) return true;
+      return (yield* readFileRevision(instance.blendPath)) !== revision;
+    });
+    const confirmed = yield* saved.pipe(
+      Effect.repeat({ schedule: Schedule.spaced(SAVE_CHECK_INTERVAL), until: (done) => done }),
+      Effect.timeoutOption(hooklessTimings.saveConfirm),
+    );
+    if (Option.isNone(confirmed)) return false;
+    instance.saved = true;
+    return true;
   });
 
   /**
@@ -4765,6 +5031,19 @@ const make = Effect.gen(function* () {
     const saveFailed = new HostedBlenderError({ reason: "saveFailed" });
     // A person's quit owes no retry of a close that got no answer.
     if (instance.quit?.phase === "owed") instance.quit.phase = "gaveUp";
+    // Without a hook every quit is a close, after a save through the shortcut if asked: the
+    // program's own prompt decides what a discard loses.
+    if (hookless(instance)) {
+      if (instance.status === "starting") return yield* quitWithoutSaving(instance);
+      if (save && !(yield* saveWithShortcut(instance))) {
+        return yield* new HostedBlenderError({ reason: "saveNotConfirmed" });
+      }
+      const answer = yield* end(instance, yield* deadlineIn(QUIT_TIMEOUT, false), "person", true);
+      if (answer === "noReply" || answer === "expired") {
+        return yield* new HostedBlenderError({ reason: "quitUnanswered" });
+      }
+      return;
+    }
     let filepath: string | undefined;
     if (openFile !== undefined) {
       const open = openFileOf(instance).openFile;

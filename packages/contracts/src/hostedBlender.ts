@@ -153,6 +153,16 @@ export const HostedBlenderRunningState = Schema.Struct({
   relativePath: TrimmedNonEmptyString,
   /** The file has changes Blender hasn't saved. */
   dirty: Schema.Boolean,
+  /**
+   * Nothing tells T3 whether the file has unsaved changes: a program with no hook and no title
+   * marker. `dirty` is then false, which never means saved.
+   */
+  unsavedUnknown: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The program was asked to close and stays open at its own prompt (or gave no visible answer),
+   * shown as "<program> is waiting for you to save or discard".
+   */
+  waitingAtPrompt: Schema.optionalKey(Schema.Struct({ program: TrimmedNonEmptyString })),
   /** The agent is acting in this Blender through Blender Lab's MCP, as T3's add-on reports. */
   agentActing: Schema.optionalKey(Schema.Boolean),
   /**
@@ -530,6 +540,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "heldCopyInTheWay",
       "heldCopyNotDeleted",
       "heldCopyNotKept",
+      "saveUnsupported",
+      "saveNotConfirmed",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -618,6 +630,10 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "T3 Code couldn't delete the held working copy, so it is still held. Try again.";
       case "heldCopyNotKept":
         return "T3 Code couldn't save your answer to keep the held working copy, so it may ask again. Try again.";
+      case "saveUnsupported":
+        return "T3 Code has no way to save this program's file. Save it in the program's pane.";
+      case "saveNotConfirmed":
+        return "T3 Code sent the program's save shortcut but couldn't confirm the file was saved, so the program stays open. Check it in the pane.";
       case "heldCopyInTheWay":
         return "T3 Code is holding this thread's working copy, but another file now has its name in the project, so T3 Code didn't put the copy back. Move that file aside, then try again.";
     }
