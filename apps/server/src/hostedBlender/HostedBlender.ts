@@ -1542,6 +1542,7 @@ const make = Effect.gen(function* () {
         input.threadId,
         key,
         {
+          profile: BLENDER_PROFILE.id,
           threadId: input.threadId,
           file,
           kind: input.kind,

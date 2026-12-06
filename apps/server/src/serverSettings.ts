@@ -624,10 +624,11 @@ const LEGACY_HOSTED_BLENDER_KEYS = [
  * Builds before hosted programs kept Blender's settings at the top level; they move under
  * `hostedPrograms`, where a key already there wins.
  */
+const hasLegacyHostedBlenderKeys = (file: unknown): file is Record<string, unknown> =>
+  Predicate.isObject(file) && LEGACY_HOSTED_BLENDER_KEYS.some((key) => key in file);
+
 function readLegacyHostedBlenderKeys(file: unknown): unknown {
-  if (!Predicate.isObject(file) || !LEGACY_HOSTED_BLENDER_KEYS.some((key) => key in file)) {
-    return file;
-  }
+  if (!hasLegacyHostedBlenderKeys(file)) return file;
   const rest: Record<string, unknown> = { ...file };
   const legacy: Record<string, unknown> = {};
   for (const key of LEGACY_HOSTED_BLENDER_KEYS) {
@@ -696,10 +697,7 @@ function decodeSettingsFile(
   return {
     settings: withLegacyHostedBlenderKeys(settings),
     legacy: Exit.isSuccess(legacy) ? legacy.value : undefined,
-    hostedBlenderKeys:
-      Exit.isSuccess(parsed) &&
-      Predicate.isObject(parsed.value) &&
-      LEGACY_HOSTED_BLENDER_KEYS.some((key) => key in parsed.value),
+    hostedBlenderKeys: Exit.isSuccess(parsed) && hasLegacyHostedBlenderKeys(parsed.value),
     failure,
   };
 }
