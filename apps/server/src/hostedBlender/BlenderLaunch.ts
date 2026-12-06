@@ -49,10 +49,10 @@ export const helperArguments = (
     launch.stateDir,
     "--user-resources",
     launch.userResources,
-    // The helper keeps the first window hidden only for a profile with a title rule.
     ...(profile.window.titleMatch === undefined
       ? []
       : ["--window-title", profile.window.titleMatch]),
+    ...(profile.window.hideFirstWindow ? ["--hide-first-window"] : []),
     "--width",
     String(launch.width),
     "--height",
