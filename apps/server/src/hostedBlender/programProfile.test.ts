@@ -130,6 +130,30 @@ describe("profile rules", () => {
     );
   });
 
+  it("never names a backup outside the copy's own folder", () => {
+    const escaping: HostedProgramProfile = {
+      ...HOOKLESS,
+      project: { ...HOOKLESS.project, backups: ["../{name}.bak", "sub/{name}", "..", "{name}~"] },
+    };
+    expect(backupNamesOf(escaping, "f.skt")).toEqual(["f.skt~"]);
+  });
+
+  it("fills only the placeholders a launch gives, never inherited names", () => {
+    const tricky: HostedProgramProfile = {
+      ...HOOKLESS,
+      launch: {
+        ...HOOKLESS.launch,
+        command: ["sketcher", "{constructor}", "{toString}", "{file}"],
+      },
+    };
+    expect(programCommand(tricky, "/bin/sketcher", { file: "a.skt" })).toEqual([
+      "/bin/sketcher",
+      "{constructor}",
+      "{toString}",
+      "a.skt",
+    ]);
+  });
+
   it("keeps the program's own crash file as the recovery copy", () => {
     const files = [
       { name: "Crash.floor.skt", mtimeMs: 10 },
