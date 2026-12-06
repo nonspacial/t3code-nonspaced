@@ -8647,11 +8647,18 @@ const fakecad = Effect.fn(function* (
     ended: () => (NodeFS.existsSync(ended) ? NodeFS.readFileSync(ended, "utf8") : null),
     /** What each launch folder says of how its run is ending, for the next start to read. */
     outcomes: () => {
-      const launches = NodePath.join(dir, "userdata", "hosted-blender", "launches");
-      return (NodeFS.existsSync(launches) ? NodeFS.readdirSync(launches) : []).flatMap((launch) => {
-        const outcome = NodePath.join(launches, launch, "outcome");
-        return NodeFS.existsSync(outcome) ? [NodeFS.readFileSync(outcome, "utf8")] : [];
-      });
+      const programs = NodePath.join(dir, "userdata", "hosted-programs");
+      return (NodeFS.existsSync(programs) ? NodeFS.readdirSync(programs) : []).flatMap(
+        (program) => {
+          const launches = NodePath.join(programs, program, "launches");
+          return (NodeFS.existsSync(launches) ? NodeFS.readdirSync(launches) : []).flatMap(
+            (launch) => {
+              const outcome = NodePath.join(launches, launch, "outcome");
+              return NodeFS.existsSync(outcome) ? [NodeFS.readFileSync(outcome, "utf8")] : [];
+            },
+          );
+        },
+      );
     },
     answer: (
       given:
