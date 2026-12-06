@@ -23623,13 +23623,6 @@
       "v": "v"
     }
   ],
-  "eecebd6b6b07fe11": [
-    "Se añade mientras un agente puede conectarse (en una copia de trabajo, mientras la sesión de su hilo tiene el MCP; en un máster, mientras se permiten agentes): ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "13aa07a77fbac451": [
     "Se añade cuando T3 Code pudo copiar el complemento Blender MCP para este inicio:",
     " ",
@@ -23639,15 +23632,69 @@
     }
   ],
   "9188b3d42439de7d": "Blender escribe quit.blend al salir y guarda automáticamente cada pocos minutos. T3 Code conserva la más reciente como copia de recuperación del hilo.",
-  "0cd5abecee679d33": [
+  "e261d3970645d936": "Se añaden a tu propio entorno, sin las variables de T3 Code ni otras BLENDER_.",
+  "9985a9b42aabd924": "Desactivado. T3 Code no le pasa tus sockets de PipeWire ni PulseAudio, así que no obtiene por ellos ni tu sonido ni tu micrófono. Un perfil con el audio activado obtiene ambos.",
+  "100dfc0e86b4ff20": [
+    "Se añade a una copia de trabajo que abrió un agente, mientras la sesión de su hilo tiene el MCP y se permiten agentes, y a un máster mientras se permiten agentes: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Los programas alojados están desactivados, así que las sesiones no tienen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
     "Sin comprobar aún: las sesiones ejecutan el ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "que encuentre la configuración cuando haya comprobado."
+    " que encuentre la configuración cuando haya comprobado."
   ],
-  "e261d3970645d936": "Se añaden a tu propio entorno, sin las variables de T3 Code ni otras BLENDER_.",
-  "9985a9b42aabd924": "Desactivado. T3 Code no le pasa tus sockets de PipeWire ni PulseAudio, así que no obtiene por ellos ni tu sonido ni tu micrófono. Un perfil con el audio activado obtiene ambos."
+  "f5a5f1328962673a": [
+    "Este servidor no puede alojar programas, así que las sesiones no tienen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "3dedefbfc574dec5": [
+    "Comprobado: las sesiones no tienen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " porque no está instalado."
+  ],
+  "eeb0ebbeead57002": [
+    "Comprobado: las sesiones no tienen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " porque el que se encontró no es el de Blender Lab."
+  ],
+  "cd69385fbba864a9": [
+    "Comprobado: las sesiones no tienen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " porque no respondió cuando T3 Code lo inició."
+  ],
+  "70b96ee56add441a": [
+    "Comprobado: las sesiones no tendrán ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " hasta que se complete el resto de la configuración."
+  ]
 }

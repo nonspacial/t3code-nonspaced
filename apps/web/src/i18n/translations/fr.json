@@ -23740,13 +23740,6 @@
       "v": "v"
     }
   ],
-  "eecebd6b6b07fe11": [
-    "Ajouté tant qu'un agent peut se connecter (pour une copie de travail, tant que la session de son fil détient le MCP ; pour un original, tant que les agents sont autorisés) : ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "13aa07a77fbac451": [
     "Ajouté quand T3 Code a pu copier le module Blender MCP pour ce lancement :",
     " ",
@@ -23756,15 +23749,69 @@
     }
   ],
   "9188b3d42439de7d": "Blender écrit quit.blend en quittant et enregistre automatiquement toutes les quelques minutes. T3 Code garde la plus récente comme copie de récupération du fil.",
-  "0cd5abecee679d33": [
+  "e261d3970645d936": "Ajoutées à votre propre environnement, sans les variables de T3 Code ni d'autres BLENDER_.",
+  "9985a9b42aabd924": "Désactivé. T3 Code ne lui transmet pas vos sockets PipeWire ou PulseAudio, il n'obtient donc par eux ni votre son ni votre micro. Un profil avec l'audio activé obtient les deux.",
+  "100dfc0e86b4ff20": [
+    "Ajouté à une copie de travail ouverte par un agent, tant que la session de son fil détient le MCP et que les agents sont autorisés, et à un original tant que les agents sont autorisés : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Les programmes hébergés sont désactivés, les sessions n'ont donc pas de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
     "Pas encore vérifié : les sessions exécutent le ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "que la configuration trouve une fois sa vérification faite."
+    " que la configuration trouve une fois sa vérification faite."
   ],
-  "e261d3970645d936": "Ajoutées à votre propre environnement, sans les variables de T3 Code ni d'autres BLENDER_.",
-  "9985a9b42aabd924": "Désactivé. T3 Code ne lui transmet pas vos sockets PipeWire ou PulseAudio, il n'obtient donc par eux ni votre son ni votre micro. Un profil avec l'audio activé obtient les deux."
+  "f5a5f1328962673a": [
+    "Ce serveur ne peut pas héberger de programmes, les sessions n'ont donc pas de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "3dedefbfc574dec5": [
+    "Vérifié : les sessions n'ont pas de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", car il n'est pas installé."
+  ],
+  "eeb0ebbeead57002": [
+    "Vérifié : les sessions n'ont pas de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", car celui trouvé n'est pas celui de Blender Lab."
+  ],
+  "cd69385fbba864a9": [
+    "Vérifié : les sessions n'ont pas de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", car il n'a pas répondu quand T3 Code l'a lancé."
+  ],
+  "70b96ee56add441a": [
+    "Vérifié : les sessions n'auront pas de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " tant que le reste de la configuration n'est pas fait."
+  ]
 }

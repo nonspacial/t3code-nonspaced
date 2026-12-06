@@ -23691,13 +23691,6 @@
       "v": "v"
     }
   ],
-  "eecebd6b6b07fe11": [
-    "Hinzugefügt, solange sich ein Agent verbinden darf (bei einer Arbeitskopie, solange die Sitzung ihres Threads das MCP hält; bei einem Master, solange Agenten erlaubt sind): ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "13aa07a77fbac451": [
     "Hinzugefügt, wenn T3 Code das Blender-MCP-Add-on für diesen Start kopieren konnte:",
     " ",
@@ -23707,15 +23700,69 @@
     }
   ],
   "9188b3d42439de7d": "Blender schreibt beim Beenden quit.blend und speichert alle paar Minuten automatisch. T3 Code behält die neueste Datei als Wiederherstellungskopie des Threads.",
-  "0cd5abecee679d33": [
+  "e261d3970645d936": "Zu deiner eigenen Umgebung hinzugefügt, ohne die Variablen von T3 Code und ohne andere BLENDER_-Variablen.",
+  "9985a9b42aabd924": "Aus. T3 Code gibt deine PipeWire- und PulseAudio-Sockets nicht an das Programm weiter, also bekommt es darüber weder deinen Ton noch dein Mikrofon. Ein Profil mit eingeschaltetem Audio bekommt beides.",
+  "100dfc0e86b4ff20": [
+    "Hinzugefügt bei einer Arbeitskopie, die ein Agent geöffnet hat, solange die Sitzung ihres Threads das MCP hält und Agenten erlaubt sind, und bei einem Master, solange Agenten erlaubt sind: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Gehostete Programme sind ausgeschaltet, also bekommen Sitzungen kein ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
     "Noch nicht geprüft: Sitzungen führen das ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "aus, das die Einrichtung findet, sobald sie geprüft hat."
+    " aus, das die Einrichtung findet, sobald sie geprüft hat."
   ],
-  "e261d3970645d936": "Zu deiner eigenen Umgebung hinzugefügt, ohne die Variablen von T3 Code und ohne andere BLENDER_-Variablen.",
-  "9985a9b42aabd924": "Aus. T3 Code gibt deine PipeWire- und PulseAudio-Sockets nicht an das Programm weiter, also bekommt es darüber weder deinen Ton noch dein Mikrofon. Ein Profil mit eingeschaltetem Audio bekommt beides."
+  "f5a5f1328962673a": [
+    "Dieser Server kann keine Programme hosten, also bekommen Sitzungen kein ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "3dedefbfc574dec5": [
+    "Geprüft: Sitzungen bekommen kein ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", weil es nicht installiert ist."
+  ],
+  "eeb0ebbeead57002": [
+    "Geprüft: Sitzungen bekommen kein ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", weil das gefundene nicht das von Blender Lab ist."
+  ],
+  "cd69385fbba864a9": [
+    "Geprüft: Sitzungen bekommen kein ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", weil es nicht antwortete, als T3 Code es startete."
+  ],
+  "70b96ee56add441a": [
+    "Geprüft: Sitzungen bekommen kein ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", bis der Rest der Einrichtung erledigt ist."
+  ]
 }

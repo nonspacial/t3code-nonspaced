@@ -15,7 +15,34 @@ import {
   hostedBlenderLane,
   hostedBlenderStreamPath,
   servesHostedProgramsNow,
+  setupResultKey,
 } from "./hostedBlender.ts";
+
+describe("setupResultKey", () => {
+  const checked = (checkedAt: number) => ({
+    result: {
+      status: "checked" as const,
+      ready: true,
+      checks: [{ item: "blenderMcp" as const, status: "ok" as const, found: "/bin/blender-mcp" }],
+      distro: "Arch Linux",
+      packageManager: "pacman" as const,
+      capture: "wlr-screencopy" as const,
+      commands: [],
+      checkedAt,
+    },
+    checking: false,
+    installThreadId: null,
+  });
+
+  it("changes when a check finishes, so the profiles' MCP is read again, and not while one runs", () => {
+    const before = setupResultKey(checked(1));
+    expect(setupResultKey({ ...checked(1), checking: true })).toBe(before);
+    expect(setupResultKey(checked(2))).not.toBe(before);
+    expect(setupResultKey({ result: null, checking: false, installThreadId: null })).not.toBe(
+      before,
+    );
+  });
+});
 
 describe("chatHostedBlenderThread", () => {
   it("P2: watches no thread's Blender until the environment has Hosted Blender on", () => {

@@ -25337,13 +25337,6 @@
       "v": "v"
     }
   ],
-  "eecebd6b6b07fe11": [
-    "Dodawane, gdy agent może się połączyć (dla kopii roboczej, gdy sesja jej wątku ma MCP; dla mastera, gdy agenci są dozwoleni): ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "13aa07a77fbac451": [
     "Dodawane, gdy T3 Code mógł skopiować dodatek Blender MCP dla tego uruchomienia:",
     " ",
@@ -25353,15 +25346,69 @@
     }
   ],
   "9188b3d42439de7d": "Blender zapisuje quit.blend przy zamykaniu i co kilka minut zapisuje automatycznie. T3 Code zachowuje najnowszy plik jako kopię odzyskiwania wątku.",
-  "0cd5abecee679d33": [
+  "e261d3970645d936": "Dodawane do twojego własnego środowiska, bez zmiennych T3 Code i innych zmiennych BLENDER_.",
+  "9985a9b42aabd924": "Wyłączone. T3 Code nie przekazuje mu twoich gniazd PipeWire ani PulseAudio, więc nie dostaje przez nie ani dźwięku, ani mikrofonu. Profil z włączonym dźwiękiem dostaje oba.",
+  "100dfc0e86b4ff20": [
+    "Dodawane do kopii roboczej otwartej przez agenta, gdy sesja jej wątku ma MCP i agenci są dozwoleni, oraz do mastera, gdy agenci są dozwoleni: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Hostowane programy są wyłączone, więc sesje nie dostają ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
     "Jeszcze nie sprawdzono: sesje uruchamiają ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "znaleziony przez konfigurację po jej sprawdzeniu."
+    " znaleziony przez konfigurację po jej sprawdzeniu."
   ],
-  "e261d3970645d936": "Dodawane do twojego własnego środowiska, bez zmiennych T3 Code i innych zmiennych BLENDER_.",
-  "9985a9b42aabd924": "Wyłączone. T3 Code nie przekazuje mu twoich gniazd PipeWire ani PulseAudio, więc nie dostaje przez nie ani dźwięku, ani mikrofonu. Profil z włączonym dźwiękiem dostaje oba."
+  "f5a5f1328962673a": [
+    "Ten serwer nie może hostować programów, więc sesje nie dostają ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "3dedefbfc574dec5": [
+    "Sprawdzono: sesje nie dostają ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", bo nie jest zainstalowany."
+  ],
+  "eeb0ebbeead57002": [
+    "Sprawdzono: sesje nie dostają ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", bo znaleziony nie pochodzi od Blender Lab."
+  ],
+  "cd69385fbba864a9": [
+    "Sprawdzono: sesje nie dostają ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", bo nie odpowiedział, gdy T3 Code go uruchomił."
+  ],
+  "70b96ee56add441a": [
+    "Sprawdzono: sesje nie dostaną ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", dopóki reszta konfiguracji nie zostanie ukończona."
+  ]
 }

@@ -23332,13 +23332,6 @@
       "v": "v"
     }
   ],
-  "eecebd6b6b07fe11": [
-    "Added while an agent may connect (for a working copy, while its thread's session holds the MCP; for a master, while agents are allowed): ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "13aa07a77fbac451": [
     "Added when T3 Code could copy the Blender MCP add-on for this launch:",
     " ",
@@ -23348,15 +23341,69 @@
     }
   ],
   "9188b3d42439de7d": "Blender writes quit.blend as it quits and autosaves every few minutes. T3 Code keeps the newest as the thread's recovery copy.",
-  "0cd5abecee679d33": [
+  "e261d3970645d936": "Added to your own environment, without T3 Code's own variables or any other BLENDER_ ones.",
+  "9985a9b42aabd924": "Off. T3 Code doesn't pass your PipeWire or PulseAudio sockets to it, so it gets neither your sound nor your microphone through them. A profile with audio on gets both.",
+  "100dfc0e86b4ff20": [
+    "Added to a working copy an agent opened, while its thread's session holds the MCP and agents are allowed, and to a master while agents are allowed: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Hosted programs are off, so sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
     "Not checked yet: sessions run the ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "setup finds once it has checked."
+    " setup finds once it has checked."
   ],
-  "e261d3970645d936": "Added to your own environment, without T3 Code's own variables or any other BLENDER_ ones.",
-  "9985a9b42aabd924": "Off. T3 Code doesn't pass your PipeWire or PulseAudio sockets to it, so it gets neither your sound nor your microphone through them. A profile with audio on gets both."
+  "f5a5f1328962673a": [
+    "This server can't host programs, so sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "3dedefbfc574dec5": [
+    "Checked: sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", because it isn't installed."
+  ],
+  "eeb0ebbeead57002": [
+    "Checked: sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", because the one found isn't Blender Lab's."
+  ],
+  "cd69385fbba864a9": [
+    "Checked: sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", because it didn't answer when T3 Code started it."
+  ],
+  "70b96ee56add441a": [
+    "Checked: sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " until the rest of setup is done."
+  ]
 }

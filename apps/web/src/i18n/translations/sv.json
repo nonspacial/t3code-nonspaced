@@ -23478,13 +23478,6 @@
       "v": "v"
     }
   ],
-  "eecebd6b6b07fe11": [
-    "Läggs till medan en agent får ansluta (för en arbetskopia, medan dess tråds session har MCP:n; för en master, medan agenter är tillåtna): ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "13aa07a77fbac451": [
     "Läggs till när T3 Code kunde kopiera Blender MCP-tillägget för den här starten:",
     " ",
@@ -23494,15 +23487,69 @@
     }
   ],
   "9188b3d42439de7d": "Blender skriver quit.blend när det avslutas och sparar automatiskt med några minuters mellanrum. T3 Code behåller den senaste som trådens återställningskopia.",
-  "0cd5abecee679d33": [
+  "e261d3970645d936": "Läggs till i din egen miljö, utan T3 Codes egna variabler eller andra BLENDER_-variabler.",
+  "9985a9b42aabd924": "Av. T3 Code skickar inte vidare dina PipeWire- eller PulseAudio-socketar, så programmet får varken ditt ljud eller din mikrofon genom dem. En profil med ljudet på får båda.",
+  "100dfc0e86b4ff20": [
+    "Läggs till i en arbetskopia som en agent öppnade, medan dess tråds session har MCP:n och agenter är tillåtna, och i en master medan agenter är tillåtna: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Hostade program är avstängda, så sessioner får ingen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
     "Inte kontrollerat än: sessioner kör den ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "som konfigurationen hittar när den har kontrollerat."
+    " som konfigurationen hittar när den har kontrollerat."
   ],
-  "e261d3970645d936": "Läggs till i din egen miljö, utan T3 Codes egna variabler eller andra BLENDER_-variabler.",
-  "9985a9b42aabd924": "Av. T3 Code skickar inte vidare dina PipeWire- eller PulseAudio-socketar, så programmet får varken ditt ljud eller din mikrofon genom dem. En profil med ljudet på får båda."
+  "f5a5f1328962673a": [
+    "Den här servern kan inte hosta program, så sessioner får ingen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "3dedefbfc574dec5": [
+    "Kontrollerat: sessioner får ingen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " eftersom den inte är installerad."
+  ],
+  "eeb0ebbeead57002": [
+    "Kontrollerat: sessioner får ingen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " eftersom den som hittades inte är Blender Labs."
+  ],
+  "cd69385fbba864a9": [
+    "Kontrollerat: sessioner får ingen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " eftersom den inte svarade när T3 Code startade den."
+  ],
+  "70b96ee56add441a": [
+    "Kontrollerat: sessioner får ingen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " förrän resten av konfigurationen är klar."
+  ]
 }

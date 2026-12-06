@@ -2,7 +2,9 @@ import {
   BLENDER_PROFILE_ID,
   HOSTED_BLENDER_STREAM_PATH,
   HostedBlenderError,
+  type EnvironmentId,
   type HostedBlenderKeptFile,
+  type HostedBlenderSetupState,
   type HostedBlenderSubscribeInput,
   type HostedBlenderThreadState,
   HostedProgramUnknownProfileError,
@@ -15,7 +17,7 @@ import { hostedProgramsFromLegacy } from "@t3tools/shared/serverSettings";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import type { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -280,12 +282,34 @@ const blenderRequest = <A, E, R, A2, E2, R2>(
     serves ? current().pipe(Effect.catchIf(isUnknownProfile, Effect.die)) : older(),
   );
 
+/**
+ * What changes when a setup check finishes, never while one only runs: the profiles' MCP is
+ * resolved by the check, so its listing is read again on each new key.
+ */
+export const setupResultKey = (state: HostedBlenderSetupState | null) =>
+  state?.result == null ? "none" : JSON.stringify(state.result);
+
 /** Blender's atoms: inputs as before hosted programs, sent as the server it reaches takes them. */
 export function createHostedBlenderEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   const scheduler = createAtomCommandScheduler();
   const concurrency = { mode: "serial" as const, key: hostedBlenderLane };
+  const setupState = createEnvironmentSubscriptionAtomFamily(runtime, {
+    label: "environment-data:hosted-blender:setup-state",
+    subscribe: (input: NoInput) =>
+      blenderStream(
+        () => subscribe(WS_METHODS.hostedProgramSubscribeSetup, asBlender(input)),
+        () => subscribe(WS_METHODS.hostedBlenderSubscribeSetup, input),
+      ),
+  });
+  const setupResultSignal = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      setupResultKey(
+        AsyncResult.getOrElse(get(setupState({ environmentId, input: {} })), () => null),
+      ),
+    ),
+  );
   return {
     threadState: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:thread-state",
@@ -443,14 +467,7 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
           () => requestGuarded(WS_METHODS.hostedBlenderSetTimeline, input),
         ),
     }),
-    setupState: createEnvironmentSubscriptionAtomFamily(runtime, {
-      label: "environment-data:hosted-blender:setup-state",
-      subscribe: (input: NoInput) =>
-        blenderStream(
-          () => subscribe(WS_METHODS.hostedProgramSubscribeSetup, asBlender(input)),
-          () => subscribe(WS_METHODS.hostedBlenderSubscribeSetup, input),
-        ),
-    }),
+    setupState,
     checkSetup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:check-setup",
       tag: WS_METHODS.hostedBlenderCheckSetup,
@@ -464,6 +481,7 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
     profiles: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:hosted-program:profiles",
       tag: WS_METHODS.hostedProgramListProfiles,
+      refreshTrigger: ({ environmentId }) => setupResultSignal(environmentId),
     }),
     installWithAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:install-with-agent",

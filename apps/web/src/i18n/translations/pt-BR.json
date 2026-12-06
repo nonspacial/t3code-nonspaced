@@ -23639,13 +23639,6 @@
       "v": "v"
     }
   ],
-  "eecebd6b6b07fe11": [
-    "Adicionado enquanto um agente pode se conectar (numa cópia de trabalho, enquanto a sessão da thread dela tem o MCP; num master, enquanto agentes são permitidos): ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "13aa07a77fbac451": [
     "Adicionado quando o T3 Code conseguiu copiar o complemento Blender MCP para esta execução:",
     " ",
@@ -23655,15 +23648,69 @@
     }
   ],
   "9188b3d42439de7d": "O Blender grava quit.blend ao sair e salva automaticamente a cada poucos minutos. O T3 Code guarda o mais recente como cópia de recuperação da thread.",
-  "0cd5abecee679d33": [
+  "e261d3970645d936": "Adicionadas ao seu próprio ambiente, sem as variáveis do T3 Code nem outras BLENDER_.",
+  "9985a9b42aabd924": "Desativado. O T3 Code não repassa seus sockets do PipeWire ou PulseAudio, então por eles não chegam nem seu som nem seu microfone. Um perfil com áudio ativado recebe os dois.",
+  "100dfc0e86b4ff20": [
+    "Adicionado a uma cópia de trabalho aberta por um agente, enquanto a sessão da thread dela tem o MCP e agentes são permitidos, e a um master enquanto agentes são permitidos: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Os programas hospedados estão desativados, então as sessões não recebem o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
     "Ainda não verificado: as sessões executam o ",
     {
       "i": 1,
       "v": "v"
     },
-    " ",
-    "que a configuração encontrar depois de verificar."
+    " que a configuração encontrar depois de verificar."
   ],
-  "e261d3970645d936": "Adicionadas ao seu próprio ambiente, sem as variáveis do T3 Code nem outras BLENDER_.",
-  "9985a9b42aabd924": "Desativado. O T3 Code não repassa seus sockets do PipeWire ou PulseAudio, então por eles não chegam nem seu som nem seu microfone. Um perfil com áudio ativado recebe os dois."
+  "f5a5f1328962673a": [
+    "Este servidor não pode hospedar programas, então as sessões não recebem o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "3dedefbfc574dec5": [
+    "Verificado: as sessões não recebem o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " porque ele não está instalado."
+  ],
+  "eeb0ebbeead57002": [
+    "Verificado: as sessões não recebem o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " porque o encontrado não é o do Blender Lab."
+  ],
+  "cd69385fbba864a9": [
+    "Verificado: as sessões não recebem o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " porque ele não respondeu quando o T3 Code o iniciou."
+  ],
+  "70b96ee56add441a": [
+    "Verificado: as sessões não recebem o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " até o restante da configuração ser concluído."
+  ]
 }

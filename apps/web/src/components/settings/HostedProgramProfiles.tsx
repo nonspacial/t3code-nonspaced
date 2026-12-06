@@ -169,7 +169,12 @@ export function HostedProgramProfiles(props: {
         {/* Settings is itself a dialog: its drawer goes on the dialogs' layer, above it. */}
         <SheetPopup side="right" layer="dialog" className="max-w-lg">
           {shown === null ? null : (
-            <ProfileDetails listing={shown} installed={installedCheck(shown.profile, setup)} />
+            <ProfileDetails
+              listing={shown}
+              installed={installedCheck(shown.profile, setup)}
+              hostingOn={hostingOn}
+              setup={setup}
+            />
           )}
         </SheetPopup>
       </Sheet>
@@ -379,8 +384,8 @@ function ConditionText(props: {
     case "agentListening":
       return (
         <T>
-          Added while an agent may connect (for a working copy, while its thread's session holds the
-          MCP; for a master, while agents are allowed): <Var>{props.args}</Var>
+          Added to a working copy an agent opened, while its thread's session holds the MCP and
+          agents are allowed, and to a master while agents are allowed: <Var>{props.args}</Var>
         </T>
       );
     case "mcpSnapshot":
@@ -463,6 +468,71 @@ function LaunchNotes(props: {
   );
 }
 
+/** Why sessions run no MCP yet: hosting off, no check yet, or what the last check found. */
+function McpUnresolved(props: {
+  readonly name: string;
+  readonly hostingOn: boolean;
+  readonly setup: HostedBlenderSetupState | null;
+}) {
+  const { name } = props;
+  const result = props.setup?.result ?? null;
+  if (!props.hostingOn) {
+    return (
+      <T>
+        Hosted programs are off, so sessions get no <Var>{name}</Var>.
+      </T>
+    );
+  }
+  if (result === null) {
+    return (
+      <T>
+        Not checked yet: sessions run the <Var>{name}</Var> setup finds once it has checked.
+      </T>
+    );
+  }
+  if (result.status !== "checked") {
+    return (
+      <T>
+        This server can't host programs, so sessions get no <Var>{name}</Var>.
+      </T>
+    );
+  }
+  switch (result.checks.find((check) => check.item === "blenderMcp")?.status) {
+    case "missing":
+      return (
+        <T>
+          Checked: sessions get no <Var>{name}</Var>, because it isn't installed.
+        </T>
+      );
+    case "unrecognized":
+      return (
+        <T>
+          Checked: sessions get no <Var>{name}</Var>, because the one found isn't Blender Lab's.
+        </T>
+      );
+    case "failed":
+      return (
+        <T>
+          Checked: sessions get no <Var>{name}</Var>, because it didn't answer when T3 Code started
+          it.
+        </T>
+      );
+  }
+  if (!result.ready) {
+    return (
+      <T>
+        Checked: sessions get no <Var>{name}</Var> until the rest of setup is done.
+      </T>
+    );
+  }
+  // A check just found it; the listing is read again with it.
+  return (
+    <T>
+      Not checked yet: sessions run the <Var>{name}</Var> setup finds once it has checked.
+    </T>
+  );
+}
+
 /** A shipped profile's recovery note in the person's language; others' as their author wrote it. */
 function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
   if (props.profile.origin === "shipped") {
@@ -483,6 +553,8 @@ function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
 function ProfileDetails(props: {
   readonly listing: HostedProgramListing;
   readonly installed: HostedBlenderSetupCheck | null;
+  readonly hostingOn: boolean;
+  readonly setup: HostedBlenderSetupState | null;
 }) {
   const { profile, launch, mcp } = props.listing;
   const { installed } = props;
@@ -555,10 +627,11 @@ function ProfileDetails(props: {
             <>
               {mcp.resolved ? null : (
                 <p className="mb-1 text-xs">
-                  <T>
-                    Not checked yet: sessions run the <Var>{profile.mcp?.command[0] ?? "MCP"}</Var>{" "}
-                    setup finds once it has checked.
-                  </T>
+                  <McpUnresolved
+                    name={profile.mcp?.command[0] ?? "MCP"}
+                    hostingOn={props.hostingOn}
+                    setup={props.setup}
+                  />
                 </p>
               )}
               <LaunchCommand preview={mcp} />

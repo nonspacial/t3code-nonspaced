@@ -299,6 +299,7 @@ describe("Settings › Hosted programs", () => {
 
   it("says when a session's MCP isn't resolved yet", async () => {
     hostingBlender();
+    state.setup = { result: null, checking: false, installThreadId: null };
     state.profiles = [
       {
         ...LISTING,
@@ -321,6 +322,55 @@ describe("Settings › Hosted programs", () => {
     await expect
       .element(drawerFact("‹mcp-program› the MCP server T3 Code's setup check finds"))
       .toBeInTheDocument();
+  });
+
+  it("says why sessions get no MCP: hosting off, or a check that found it unusable", async () => {
+    const unresolved: HostedProgramListing = {
+      ...LISTING,
+      mcp: {
+        command: [{ parts: [{ value: "mcpProgram" }] }],
+        env: [{ name: "BLENDER_PATH", parts: [{ value: "program" }] }],
+        resolved: false,
+      },
+    };
+    const withMcpCheck = (status: "missing" | "unrecognized" | "failed") => {
+      const result = state.setup!.result!;
+      if (result.status !== "checked") throw new Error("fixture");
+      state.setup = {
+        ...state.setup!,
+        result: {
+          ...result,
+          ready: false,
+          checks: [...result.checks, { item: "blenderMcp", status }],
+        },
+      };
+    };
+    const shows = async (text: string) => {
+      await using _screen = await render(<HostedProgramsSettingsPanel />);
+      await page.getByRole("button", { name: "Blender" }).click();
+      await expect.element(drawerFact(text)).toBeInTheDocument();
+    };
+
+    hostingBlender({
+      hostedPrograms: {
+        enabled: false,
+        programs: { blender: { allowAgents: false, mcpPath: "" } },
+        extensions: { blender: { timeline: true } },
+      },
+    });
+    state.profiles = [unresolved];
+    await shows("Hosted programs are off, so sessions get no blender-mcp.");
+
+    for (const [status, reason] of [
+      ["missing", "it isn't installed"],
+      ["unrecognized", "the one found isn't Blender Lab's"],
+      ["failed", "it didn't answer when T3 Code started it"],
+    ] as const) {
+      hostingBlender();
+      state.profiles = [unresolved];
+      withMcpCheck(status);
+      await shows(`Checked: sessions get no blender-mcp, because ${reason}.`);
+    }
   });
 
   it("shows a shipped profile's copy in the person's language, and an agent's profile's as written", async () => {
@@ -409,6 +459,13 @@ describe("Settings › Hosted programs", () => {
       .element(
         drawerFact(
           "Added except for a thread's own working copy in Full access outside Plan mode: --disable-autoexec",
+        ),
+      )
+      .toBeInTheDocument();
+    await expect
+      .element(
+        drawerFact(
+          "Added to a working copy an agent opened, while its thread's session holds the MCP and agents are allowed, and to a master while agents are allowed: --t3-mcp-listen",
         ),
       )
       .toBeInTheDocument();
