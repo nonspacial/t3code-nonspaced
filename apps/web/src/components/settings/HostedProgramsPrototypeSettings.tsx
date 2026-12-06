@@ -14,7 +14,7 @@ import {
   BotIcon,
   Trash2Icon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { cn } from "~/lib/utils";
 import {
@@ -546,6 +546,15 @@ function SettingsC() {
   const running = useHostedProgramsPrototype((state) => state.running);
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const drawer = profiles.find((profile) => profile.id === drawerId) ?? null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- PROTOTYPE: Settings is itself a z-50 dialog, so the sheet's layer (46) must rise above it while open
+  useEffect(() => {
+    if (drawer === null) return;
+    const root = document.documentElement;
+    root.style.setProperty("--z-sheet", "60");
+    return () => {
+      root.style.removeProperty("--z-sheet");
+    };
+  }, [drawer]);
   return (
     <section className="space-y-2.5">
       <div className="flex items-center justify-between px-3 sm:px-4">
