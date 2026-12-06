@@ -1,5 +1,5 @@
 import { it as effectIt } from "@effect/vitest";
-import type { ServerConfig } from "@t3tools/contracts";
+import type { HostedBlenderThreadState, ServerConfig } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -194,7 +194,10 @@ describe("threadPrograms", () => {
     const copyTarget = { copy: "copy-1", master: "cube.blend" };
     const freecad = { ...running("part.FCStd", "freecad"), copyTarget } as const;
     expect(blenderStateOf(freecad)).toEqual({ status: "stopped", copyTarget });
-    const blender = { ...running("cube.blend"), others: [running("part.FCStd", "freecad")] };
+    const blender: HostedBlenderThreadState = {
+      ...running("cube.blend"),
+      others: [running("part.FCStd", "freecad")],
+    };
     expect(blenderStateOf(blender)).toBe(blender);
     expect(blenderStateOf(null)).toBeNull();
   });
