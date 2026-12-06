@@ -18,7 +18,7 @@ import {
 } from "@tanstack/react-router";
 import { Atom } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { AppRouteModal } from "../AppRouteModal";
@@ -261,6 +261,11 @@ describe("Settings › Hosted programs", () => {
       .toBeInTheDocument();
     await expect.element(drawer().getByText("Not measured yet")).toBeInTheDocument();
     await expect.element(drawer().getByText("Not tested yet")).toBeInTheDocument();
+
+    // Escape closes the drawer, not Settings under it.
+    await userEvent.keyboard("{Escape}");
+    await expect.element(drawer()).not.toBeInTheDocument();
+    await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     void screen;
   });
 });
