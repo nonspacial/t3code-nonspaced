@@ -32,6 +32,7 @@ import { BlenderPanel } from "../blender/BlenderPanel";
 import { useBlenderRoleStore } from "../blender/blenderRole";
 import { ProfileIcon } from "./ProfileIcon";
 import { ProgramRail } from "./ProgramRail";
+import { useCopyBack } from "./useCopyBack";
 import { blenderRailProgram, CREATE_WITH_AGENT_COMING } from "./railProgram";
 
 /**
@@ -58,13 +59,24 @@ export function ProgramsPanel(props: {
   const activeId = programs.some((program) => program.id === chosen)
     ? chosen
     : (programs[0]?.id ?? null);
+  // Only a host with hosted programs copies back, and only for those who may change files there.
+  const serves = servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId));
+  const canCopyBack = useAtomValue(
+    hostedBlenderEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
+  );
+  const copyBack = useCopyBack(props.threadRef);
+  const masterPath = master !== null && master.status !== "none" ? master.relativePath : null;
   return (
     <div className="flex h-full min-h-0">
+      {copyBack.dialog}
       <ProgramRail
         programs={programs}
         activeId={activeId}
         onSwitch={setChosen}
         onShowCopy={(_id, next) => useBlenderRoleStore.getState().setRole(props.threadRef, next)}
+        {...(serves && canCopyBack && masterPath !== null
+          ? { onCopyBack: () => void copyBack.copyBack(masterPath) }
+          : {})}
         foot={
           <OpenProgramMenu
             threadRef={props.threadRef}

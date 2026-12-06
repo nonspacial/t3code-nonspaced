@@ -319,12 +319,14 @@ export const HostedProgramListing = Schema.Struct({
 export type HostedProgramListing = typeof HostedProgramListing.Type;
 
 /**
- * Copies the thread's working copy whole over its master. `masterRevision` is the master's version
- * the person agreed to replace, as a `masterChanged` answer named it.
+ * Copies the thread's working copy whole over its master. `masterRevision` and `copy` are the
+ * master's version the person agreed to replace and the copy they agreed for, as a
+ * `masterChanged` answer named them: an answer about another copy or version asks again.
  */
 export const HostedProgramCopyBackInput = Schema.Struct({
   threadId: ThreadId,
   masterRevision: Schema.optionalKey(Schema.String),
+  copy: Schema.optionalKey(Schema.String),
 });
 export type HostedProgramCopyBackInput = typeof HostedProgramCopyBackInput.Type;
 
@@ -334,6 +336,13 @@ export type HostedProgramCopyBackInput = typeof HostedProgramCopyBackInput.Type;
  */
 export const HostedProgramCopyBackResult = Schema.Union([
   Schema.Struct({ status: Schema.Literal("copied") }),
-  Schema.Struct({ status: Schema.Literal("masterChanged"), masterRevision: Schema.String }),
+  Schema.Struct({
+    status: Schema.Literal("masterChanged"),
+    masterRevision: Schema.String,
+    /** Names the copy this question is about, for the answer to name again. */
+    copy: Schema.String,
+    /** The master, relative to the thread's workspace, for the question to name. */
+    master: Schema.String,
+  }),
 ]);
 export type HostedProgramCopyBackResult = typeof HostedProgramCopyBackResult.Type;

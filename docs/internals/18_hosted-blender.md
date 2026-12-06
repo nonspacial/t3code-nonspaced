@@ -46,15 +46,19 @@ session, and a master's only through relays, one per agent thread and session, o
 current session and closed when that session's access ends. With no agent thread, nothing listens
 for a master's agents.
 
-A profile that opens files directly by default (FreeCAD, TouchDesigner) has a second exception:
-every thread opening the same file directly joins the program the first opened, which publishes
-its state to each and counts once. A thread's quit, settle or delete only takes that thread out;
-the thread that started it passes it on, launch record and agent access included, so a crash
-after keeps its copy for a thread that still exists. The last to leave closes it as a settle
-does, at its own prompt even when deleted: the file is the project's own, not a thread's. Blender
-keeps one thread per file and shares only through its master. A working copy is never shared, and
-a folder project (never copied) or an empty start is opened as it is. Every open without
-`workingCopy` follows the profile's default, the person's included: Blender's makes a copy.
+A file opened as it is (not as a working copy) is the second exception, whatever the profile's
+default: every thread opening it so joins the program the first opened, which publishes its state
+to each and counts once. A thread's quit, settle or delete only takes that thread out; the thread
+that started it passes it on, launch record and agent access included, so a crash after keeps its
+copy for a thread that still exists. The launch record is written whole from the instance by one
+writer, so a start's pid never brings back an owner that left. The last to leave closes it as a
+settle does, at its own prompt even when deleted: the file is the project's own, not a thread's.
+A working copy, or the agent's own launch, is never shared, and a folder project (never copied)
+or an empty start is opened as it is. Every open without `workingCopy` follows the profile's
+default, the person's included: Blender's makes a copy. A file named as the thread's copy, or
+recorded as one, opens as it is only once it is put back if held and found to be a file of its
+own, never a link to its master. Opening a recorded copy makes its master the thread's, in place
+of one chosen before, so the Master side and copy-back always name the copy's own master.
 
 ## A finished thread's working copy is held, never left
 
@@ -107,14 +111,20 @@ root and master are there: a drive not mounted looks like a removed worktree, an
 point like an emptied folder, so those records wait for the drive or the 30 days. A held file
 can't be opened, chosen as a master or started by an agent. Agents can't delete held copies.
 
-Whole-file copy-back replaces the master with the copy as saved, staged beside it and renamed
-over it, one master at a time in the queue master opens wait in, with the last check and the rename
-under the claim lock no open passes. It goes ahead only while the master is still the revision the
-copy was made from (or
-last copied back over); otherwise, or when the record has none, it answers `masterChanged` with
-the revision there now and replaces only that one once the person agrees, so a change they made
-meanwhile is never overwritten unseen. A hosted program with the master open refuses it, since its
-next save would undo it. Blender's object-by-object copy-back stays the agent's, through its hook.
+Whole-file copy-back takes the working copy the thread opened last, running or not, and replaces
+its master with it as saved: staged beside the master and renamed over it, one master at a time in
+the queue master opens wait in, with the last checks and the rename under the claim lock no open
+passes. The program with the copy open must have said it is saved, before staging and again before
+the rename; nothing said yet counts as unknown. It goes ahead only while the master is still the
+revision the copy was made from (or last copied back over); otherwise, or when the record has none,
+it answers `masterChanged` naming the master, the copy and the revision there now, and replaces
+only that revision of that copy's master once the person agrees, so a change they made meanwhile
+is never overwritten unseen. The revision it records afterwards is the installed file's only if
+that is still the file it staged; a save landing straight after leaves none, so the next copy-back
+asks. A hosted program with the master open refuses it, since its next save would undo it.
+Blender's object-by-object copy-back stays the agent's, through its hook. Without a hook a
+program can't restore kept changes: Reopen with restore answers `restoreUnavailable` with where the
+kept copy is, rather than opening the file as saved.
 
 ## A quit is one record
 

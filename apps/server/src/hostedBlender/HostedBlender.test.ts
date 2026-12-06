@@ -111,6 +111,8 @@ interface Host {
   readonly fileSystem?: (base: FileSystem.FileSystem) => FileSystem.FileSystem;
   /** How long a program without a hook gets to answer a close, and the rest; shortened. */
   readonly hooklessTimings?: HostedBlender.HooklessTimings;
+  /** Holds a launch before it writes the helper's pid into its launch record. */
+  readonly launchRecordGate?: () => Effect.Effect<void>;
 }
 
 const systemError = (method: string, path: string, code: string) =>
@@ -265,6 +267,9 @@ const layerFor = (host: Host) =>
         host.hooklessTimings === undefined
           ? Layer.empty
           : Layer.succeed(HostedBlender.HooklessTimings, host.hooklessTimings),
+        host.launchRecordGate === undefined
+          ? Layer.empty
+          : Layer.succeed(HostedBlender.LaunchRecordGate, host.launchRecordGate),
         // Where setup found the helper, which a program other than Blender needs on its own.
         Layer.succeed(
           HiddenDisplayBinary.HiddenDisplayBinary,
@@ -1997,6 +2002,24 @@ describe("B19: a finished thread's working copy is held", () => {
       start: serviceFor(layer),
     };
   });
+
+  it.live("a held copy reopened after a restart brings its master back to the thread", () =>
+    Effect.gen(function* () {
+      const { record, heldWhen, start } = yield* heldHost("held-master-again");
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const service = yield* start;
+          yield* record(service);
+          yield* service.closeOnSettle({ threadId });
+          yield* heldWhen(service, (list) => list.length === 1 && list[0]!.leftInProject !== true);
+        }),
+      );
+      const service = yield* start;
+      expect(yield* firstMaster(service, threadId)).toEqual({ status: "none" });
+      yield* service.reopen({ threadId, key: `workspace:${COPY}`, restore: false });
+      expect(yield* firstMaster(service, threadId)).toMatchObject({ relativePath: "cube.blend" });
+    }).pipe(Effect.scoped),
+  );
 
   it.live("settling or archiving moves the copy out of the project, and its backups go", () => {
     let archived = false;
@@ -3952,10 +3975,19 @@ describe("HostedBlender.open", () => {
       yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
       yield* awaitStatus("starting");
 
-      const elsewhere = yield* service
-        .open({ threadId: otherThreadId, relativePath: "cube.blend", workingCopy: false })
-        .pipe(Effect.flip);
-      expect(elsewhere.reason).toBe("openInAnotherThread");
+      // Opened as it is in another thread too, the file stays in this one Blender, which the
+      // other thread joins; its quit only takes it out.
+      yield* service.open({
+        threadId: otherThreadId,
+        relativePath: "cube.blend",
+        workingCopy: false,
+      });
+      const shared = yield* service.runningBlenders.pipe(
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(shared).toHaveLength(1);
+      yield* service.quit({ threadId: otherThreadId, save: false });
 
       // Blender can't be asked to save yet, so it keeps running instead of losing changes.
       const unsaved = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
@@ -8795,7 +8827,7 @@ const fakecad = Effect.fn(function* (
     readonly stop?: "signal";
   },
   profile: HostedProgramProfile = FAKECAD,
-  host: Pick<Host, "readiness" | "fileSystem"> & {
+  host: Pick<Host, "readiness" | "fileSystem" | "launchRecordGate" | "threadSettled"> & {
     readonly timings?: Partial<HostedBlender.HooklessTimings>;
   } = {},
 ) {
@@ -8828,6 +8860,8 @@ const fakecad = Effect.fn(function* (
     },
     ...(host.readiness === undefined ? {} : { readiness: host.readiness }),
     ...(host.fileSystem === undefined ? {} : { fileSystem: host.fileSystem }),
+    ...(host.launchRecordGate === undefined ? {} : { launchRecordGate: host.launchRecordGate }),
+    ...(host.threadSettled === undefined ? {} : { threadSettled: host.threadSettled }),
   });
   const service = yield* serviceFor(layer);
   const states = yield* Queue.unbounded<HostedBlenderThreadState>();
@@ -9774,15 +9808,23 @@ describe("Open modes and working copies for any program", () => {
         expect(read(master)).toBe("theirs\n");
         // Changed again after asking: the answer was about another version, so it asks again.
         NodeFS.writeFileSync(master, "theirs, later\n");
-        const again = yield* service.copyBack({ threadId, masterRevision: asked.masterRevision });
+        const again = yield* service.copyBack({
+          threadId,
+          masterRevision: asked.masterRevision,
+          copy: asked.copy,
+        });
         assert(again.status === "masterChanged");
         expect(read(master)).toBe("theirs, later\n");
         // Answered for the version there now, it copies.
-        expect(yield* service.copyBack({ threadId, masterRevision: again.masterRevision })).toEqual(
-          {
-            status: "copied",
-          },
-        );
+        expect(
+          yield* service.copyBack({
+            threadId,
+            masterRevision: again.masterRevision,
+            copy: again.copy,
+          }),
+        ).toEqual({
+          status: "copied",
+        });
         expect(read(master)).toBe("mine again\n");
         // From then on the master is the copy's again: no question.
         NodeFS.writeFileSync(copy, "third\n");
@@ -9991,6 +10033,221 @@ describe("Open modes and working copies for any program", () => {
       answer("discard");
       yield* awaitState((state) => state.status !== "running");
       expect(ended()).toBe("answered");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a copy-named link to the master never opens as the copy", () =>
+    Effect.gen(function* () {
+      for (const link of ["symlink", "hard link"] as const) {
+        const { dir, service } = yield* fakecad(`copy-link-${link}`, {}, FAKECAD_COPIES);
+        const master = NodePath.join(dir, "drawing.fcad");
+        const named = NodePath.join(dir, copyName);
+        if (link === "symlink") NodeFS.symlinkSync(master, named);
+        else NodeFS.linkSync(master, named);
+        const refused = yield* service
+          .open({ threadId, relativePath: copyName }, { profile: FAKECAD_COPIES })
+          .pipe(Effect.flip);
+        expect({ link, reason: refused.reason }).toEqual({ link, reason: "copyNotSeparate" });
+        expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
+      }
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("master open and copy-back follow the working copy the thread opened last", () =>
+    Effect.gen(function* () {
+      // An active thread: quitting its program leaves its copy in the project.
+      const { dir, service, awaitState } = yield* fakecad(
+        "copy-back-bound",
+        { close: "exits" },
+        FAKECAD,
+        { threadSettled: () => false },
+      );
+      NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+      // The thread chose drawing.fcad as its master, then quit that master program.
+      yield* service.openMaster({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* service.masterState(threadId).pipe(
+        Stream.filter((state) => state.status === "running"),
+        Stream.runHead,
+      );
+      yield* service.quit({ threadId, role: "master", save: false });
+      yield* service.masterState(threadId).pipe(
+        Stream.filter((state) => state.status !== "running" && state.status !== "starting"),
+        Stream.runHead,
+      );
+      // It opens a working copy of other.fcad: that is the master now, on the Master side too.
+      yield* service.open(
+        { threadId, relativePath: "other.fcad", workingCopy: true },
+        { profile: FAKECAD },
+      );
+      yield* awaitState(knownClean);
+      expect(yield* firstMaster(service, threadId)).toMatchObject({ relativePath: "other.fcad" });
+      const otherCopy = workingCopyName("other.fcad", threadId, FAKECAD);
+      NodeFS.writeFileSync(NodePath.join(dir, otherCopy), "edited\n");
+      // Its master changed meanwhile: the question names it and this copy.
+      NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "changed\n");
+      const asked = yield* service.copyBack({ threadId });
+      assert(asked.status === "masterChanged");
+      expect(asked.master).toBe("other.fcad");
+      // An answer about another copy is no answer.
+      const elsewhere = yield* service.copyBack({
+        threadId,
+        masterRevision: asked.masterRevision,
+        copy: "another copy",
+      });
+      expect(elsewhere.status).toBe("masterChanged");
+      // Quit, the thread's copy is still the one copy-back takes.
+      yield* service.quit({ threadId, save: false });
+      yield* awaitState((state) => state.status !== "running");
+      expect(
+        yield* service.copyBack({
+          threadId,
+          masterRevision: asked.masterRevision,
+          copy: asked.copy,
+        }),
+      ).toEqual({ status: "copied" });
+      expect(NodeFS.readFileSync(NodePath.join(dir, "other.fcad"), "utf8")).toBe("edited\n");
+      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe("drawing\n");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("direct opens share whatever the profile's default", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, launches } = yield* fakecad("shared-direct", {}, FAKECAD_COPIES);
+      const awaitOther = yield* statesOf(service, otherThreadId);
+      for (const id of [threadId, otherThreadId]) {
+        yield* service.open(
+          { threadId: id, relativePath: "drawing.fcad", workingCopy: false },
+          { profile: FAKECAD_COPIES },
+        );
+      }
+      yield* awaitState(isRunning);
+      expect(yield* awaitOther(isRunning)).toMatchObject({ relativePath: "drawing.fcad" });
+      expect(launches()).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("copy-back waits for a hooked program's first word on its file", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitStatus } = yield* standIn("copy-back-early", "late-control");
+      yield* service.open({ threadId, relativePath: "cube.blend" });
+      yield* awaitStatus("starting");
+      const refused = yield* service.copyBack({ threadId }).pipe(Effect.flip);
+      expect(refused.reason).toBe("copyUnsavedUnknown");
+      expect(NodeFS.readFileSync(NodePath.join(dir, "cube.blend"), "utf8")).toBe("");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a save landing as copy-back finishes is never taken for the copy's", () =>
+    Effect.gen(function* () {
+      let master = "";
+      const { dir, service, awaitState } = yield* fakecad("copy-back-late-save", {}, FAKECAD, {
+        fileSystem: (base) => ({
+          ...base,
+          rename: (from, to) =>
+            base.rename(from, to).pipe(
+              Effect.tap(() =>
+                Effect.sync(() => {
+                  if (to === master && from.includes(".t3-copy-back-")) {
+                    NodeFS.appendFileSync(master, "saved elsewhere\n");
+                  }
+                }),
+              ),
+            ),
+        }),
+      });
+      master = NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad");
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: FAKECAD },
+      );
+      yield* awaitState(knownClean);
+      NodeFS.writeFileSync(NodePath.join(dir, copyName), "mine\n");
+      expect(yield* service.copyBack({ threadId })).toEqual({ status: "copied" });
+      // What landed after T3's rename isn't the copy's: the next copy-back asks first.
+      expect((yield* service.copyBack({ threadId })).status).toBe("masterChanged");
+      expect(NodeFS.readFileSync(master, "utf8")).toBe("mine\nsaved elsewhere\n");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a program passed on while it starts keeps its new owner in its launch record", () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const atGate = yield* Deferred.make<void>();
+      const { dir, service, awaitState } = yield* fakecad("shared-starting", {}, FAKECAD, {
+        launchRecordGate: () =>
+          Deferred.succeed(atGate, undefined).pipe(Effect.andThen(Deferred.await(gate))),
+      });
+      const awaitOther = yield* statesOf(service, otherThreadId);
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* Deferred.await(atGate);
+      yield* service.open(
+        { threadId: otherThreadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD },
+      );
+      yield* service.closeOnSettle({ threadId });
+      yield* awaitState((state) => state.status === "stopped");
+      yield* Deferred.succeed(gate, undefined);
+      yield* awaitOther(isRunning);
+      expect(launchRecords(dir)).toMatchObject([{ threadId: otherThreadId }]);
+      expect(launchRecords(dir)[0]).toHaveProperty("helperPid");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a held copy opened by its own name goes back and opens", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState } = yield* fakecad(
+        "held-by-name",
+        { close: "exits" },
+        FAKECAD_COPIES,
+      );
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD_COPIES });
+      yield* awaitState(knownClean);
+      yield* service.closeOnSettle({ threadId });
+      yield* service.heldCopies.pipe(
+        Stream.filter((list) => list.length > 0),
+        Stream.runHead,
+      );
+      expect(NodeFS.existsSync(NodePath.join(dir, copyName))).toBe(false);
+      yield* service.open({ threadId, relativePath: copyName }, { profile: FAKECAD_COPIES });
+      expect(yield* awaitState(isRunning)).toMatchObject({ relativePath: copyName });
+      expect(yield* firstMaster(service, threadId)).toMatchObject({ relativePath: "drawing.fcad" });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a program with no hook can't restore kept changes, and says where they are", () =>
+    Effect.gen(function* () {
+      const { dir, layer } = yield* fakecad("restore-hookless", {});
+      const key = "workspace:drawing.fcad";
+      const copy = NodePath.join(
+        dir,
+        "userdata",
+        "hosted-programs",
+        "blender",
+        "recovery",
+        Buffer.from(threadId).toString("base64url"),
+        NodeCrypto.createHash("sha256").update(key).digest("hex"),
+      );
+      NodeFS.mkdirSync(copy, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(copy, "session.blend"), "unsaved work\n");
+      NodeFS.writeFileSync(
+        NodePath.join(copy, "record.json"),
+        JSON.stringify({
+          profile: "fakecad",
+          threadId,
+          file: { kind: "workspace", relativePath: "drawing.fcad" },
+          kind: "crashed",
+          recovery: true,
+          keptAt: 1,
+        }),
+      );
+      const service = yield* serviceFor(layer);
+      const refused = yield* service
+        .reopen({ threadId, key, restore: true }, { profile: FAKECAD })
+        .pipe(Effect.flip);
+      expect(refused).toMatchObject({
+        reason: "restoreUnavailable",
+        copyPath: NodePath.join(copy, "session.blend"),
+      });
     }).pipe(Effect.scoped),
   );
 });

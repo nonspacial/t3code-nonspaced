@@ -116,21 +116,13 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
       if (Option.isNone(yield* fileSystem.lstat(requested).pipe(Effect.option))) {
         return yield* new HostedBlenderToolError({ reason: `${input.path} was not found.` });
       }
-      const stem = path.basename(requested).slice(0, -copySuffix.length);
-      const siblings = yield* fileSystem
-        .readDirectory(path.dirname(requested))
-        .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
       yield* WorkingCopies.assertSeparateCopy(
         requested,
-        siblings
-          .filter(
-            (entry) =>
-              entry.startsWith(stem) &&
-              BLENDER_PROFILE.project.extensions.some(
-                (extension) => entry.slice(stem.length).toLowerCase() === extension.toLowerCase(),
-              ),
-          )
-          .map((entry) => path.join(path.dirname(requested), entry)),
+        yield* WorkingCopies.namedCopyMasters(
+          requested,
+          BLENDER_PROFILE,
+          threadTag(input.threadId),
+        ),
       ).pipe(Effect.mapError((failure) => toolError(requested, input.path)(failure.reason)));
     }
     // A symlink inside the workspace must not reach a master outside it.

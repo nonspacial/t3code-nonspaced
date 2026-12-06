@@ -23608,5 +23608,15 @@
   "22efd30d8d0c7f3e": "Kommer med fler program",
   "79a6d392fcd082b7": ["Öppna ", ["program"], " direkt…"],
   "9da136cbb0d3062b": "Öppnar själva filen, inte en arbetskopia",
-  "d6375d3122590f06": ["Öppna ", ["program"], " som arbetskopia…"]
+  "d6375d3122590f06": ["Öppna ", ["program"], " som arbetskopia…"],
+  "f3efd55d5f2aa383": ["Kopiera tillbaka till ", ["master"]],
+  "e3bbf8cfc388e3fb": ["Kunde inte kopiera tillbaka till ", ["master"]],
+  "f8e39902f216fd4d": ["Kopierade tillbaka till ", ["master"]],
+  "fe5447fbfcc0e4aa": [["name"], " har ändrats sedan den här arbetskopian gjordes"],
+  "7f94c94667de2eb1": [
+    "Att kopiera tillbaka ersätter ",
+    ["name"],
+    " med arbetskopian, och det som ändrats i den sedan dess går förlorat."
+  ],
+  "fbf914272f5242ba": ["Ersätt ", ["name"]]
 }

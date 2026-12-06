@@ -13,7 +13,7 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { backupNamesOf, workingCopyNameOf } from "./programProfile.ts";
+import { backupNamesOf, workingCopyNameOf, workingCopySuffixOf } from "./programProfile.ts";
 
 /** Nothing is held longer than this from when it was held, whatever the person answered. */
 export const HELD_COPY_LIMIT = Duration.days(30);
@@ -416,6 +416,35 @@ export const assertSeparateCopy = Effect.fnUntraced(function* (
     }
   }
   if (compared === 0) return yield* notSeparate();
+});
+
+/**
+ * The files a file named as the thread's working copy may be a copy of: beside it, its stem with
+ * any of the profile's extensions. None for a name that isn't a copy's.
+ */
+export const namedCopyMasters = Effect.fnUntraced(function* (
+  copy: string,
+  profile: HostedProgramProfile,
+  tag: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const suffix = workingCopySuffixOf(profile, tag);
+  const name = path.basename(copy);
+  if (!name.endsWith(suffix)) return [];
+  const stem = name.slice(0, -suffix.length);
+  const siblings = yield* fileSystem
+    .readDirectory(path.dirname(copy))
+    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  return siblings
+    .filter(
+      (entry) =>
+        entry.startsWith(stem) &&
+        profile.project.extensions.some(
+          (extension) => entry.slice(stem.length).toLowerCase() === extension.toLowerCase(),
+        ),
+    )
+    .map((entry) => path.join(path.dirname(copy), entry));
 });
 
 /**

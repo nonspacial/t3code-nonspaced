@@ -563,9 +563,12 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "copyUnsaved",
       "copyUnsavedUnknown",
       "masterOpen",
+      "restoreUnavailable",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** With `restoreUnavailable`: where the kept copy is on the server. */
+    copyPath: Schema.optionalKey(Schema.String),
   },
 ) {
   override get message(): string {
@@ -669,6 +672,10 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "The working copy has unsaved changes. Save it first, then copy it back.";
       case "copyUnsavedUnknown":
         return "T3 Code can't tell whether the working copy has unsaved changes. Save it in its pane, or quit it, then copy it back.";
+      case "restoreUnavailable":
+        return this.copyPath === undefined
+          ? "This program can't restore kept changes in T3 Code. Reopen the file as saved."
+          : `This program can't restore kept changes in T3 Code. The kept copy is at ${this.copyPath}: open it in the program yourself, or reopen the file as saved.`;
       case "masterOpen":
         return "The master is open in a hosted program, whose next save would undo the copy-back. Save and quit it first.";
       case "heldCopyInTheWay":
