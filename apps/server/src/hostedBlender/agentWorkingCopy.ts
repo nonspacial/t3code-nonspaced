@@ -16,16 +16,16 @@ import * as HostedBlender from "./HostedBlender.ts";
 import { untestedBlenderLabReason } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { isProjectFile, workingCopySuffixOf } from "./programProfile.ts";
-import { readFileRevision } from "../assets/MediaFile.ts";
 import * as WorkingCopies from "./workingCopies.ts";
 import { HELD_FOLDER, threadTag, workingCopyName } from "./workingCopies.ts";
 
 /** The shared copy helpers' failures, in the words `blender_start` has always used. */
 const toolError =
-  (workingCopy: string, requested: string) => (failure: WorkingCopies.WorkingCopyFailure) =>
+  (workingCopy: string, requested: string) =>
+  (reason: WorkingCopies.WorkingCopyFailure["reason"]) =>
     new HostedBlenderToolError({
       reason:
-        failure.reason === "notSeparate"
+        reason === "notSeparate"
           ? `${workingCopy} exists but is not a separate copy of ${requested}. Ask the user to move it aside.`
           : `T3 could not copy ${requested} to ${workingCopy}.`,
     });
@@ -131,7 +131,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
               ),
           )
           .map((entry) => path.join(path.dirname(requested), entry)),
-      ).pipe(Effect.mapError(toolError(requested, input.path)));
+      ).pipe(Effect.mapError((failure) => toolError(requested, input.path)(failure.reason)));
     }
     // A symlink inside the workspace must not reach a master outside it.
     const master = yield* fileSystem
@@ -164,23 +164,26 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
     const name = workingCopyName(path.basename(master), input.threadId, BLENDER_PROFILE);
     const workingCopy = isCopy ? master : path.join(path.dirname(master), name);
     if (!isCopy) heldBack = yield* putBack(workingCopy);
-    // Read before the copy, so a change to the master meanwhile still counts at copy-back.
-    const copiedFrom = isCopy ? null : yield* readFileRevision(master);
+    // Made and recorded by the hosted program service, as any open's working copy is.
     const created = isCopy
       ? false
-      : yield* WorkingCopies.createWorkingCopy(master, workingCopy).pipe(
-          Effect.mapError(toolError(workingCopy, input.path)),
-        );
-    // Only a copy T3 made is ever held or deleted; one already there may be the person's.
-    if (created) {
-      yield* hostedBlender.recordWorkingCopy({
-        threadId: input.threadId,
-        master,
-        path: workingCopy,
-        relativePath: path.relative(realRoot, workingCopy),
-        copiedFrom,
-      });
-    }
+      : yield* hostedBlender
+          .makeWorkingCopy({
+            threadId: input.threadId,
+            master,
+            path: workingCopy,
+            relativePath: path.relative(realRoot, workingCopy),
+            profile: BLENDER_PROFILE,
+          })
+          .pipe(
+            Effect.mapError((error) =>
+              error.reason === "copyNotSeparate"
+                ? toolError(workingCopy, input.path)("notSeparate")
+                : error.reason === "copyFailed"
+                  ? toolError(workingCopy, input.path)("couldNotCopy")
+                  : new HostedBlenderToolError({ reason: error.message }),
+            ),
+          );
     // Paths under the workspace as configured, as the client matches file links against it.
     const relativePath = path.relative(realRoot, workingCopy);
     const result = {

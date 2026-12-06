@@ -129,7 +129,7 @@ export const encodeWorkingCopyRecord = Schema.encodeSync(WorkingCopyRecordJson);
 export const notOwnCopy = Effect.fnUntraced(function* (
   record: WorkingCopyRecord,
   /** The record's profile, which names its copies; unknown (null), no copy is provably T3's. */
-  profile: HostedProgramProfile | null = BLENDER_PROFILE,
+  profile: HostedProgramProfile | null,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -448,22 +448,20 @@ export const createWorkingCopy = Effect.fnUntraced(function* (master: string, wo
 });
 
 /**
- * Puts the working copy's saved file in place of its master, whole: staged and synced beside the
- * master, then renamed over it, so a crash leaves the master as it was or as the copy, never half.
+ * Stages the working copy's saved file beside its master, written out to the disk, for the
+ * caller to rename over the master once it has checked again: a crash leaves the master as it
+ * was or as the copy, never half. Gone with the scope unless renamed.
  */
-export const copyOverMaster = Effect.fnUntraced(function* (copy: string, master: string) {
+export const stageBesideMaster = Effect.fnUntraced(function* (copy: string, master: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  return yield* Effect.scoped(
-    Effect.gen(function* () {
-      const staging = yield* fileSystem.makeTempDirectoryScoped({
-        directory: path.dirname(master),
-        prefix: ".t3-copy-back-",
-      });
-      const partial = path.join(staging, "master");
-      yield* fileSystem.copyFile(copy, partial);
-      yield* syncFile(fileSystem, partial);
-      yield* fileSystem.rename(partial, master);
-    }),
-  ).pipe(Effect.mapError(() => new WorkingCopyFailure({ reason: "couldNotCopy" })));
+  const staging = yield* fileSystem
+    .makeTempDirectoryScoped({ directory: path.dirname(master), prefix: ".t3-copy-back-" })
+    .pipe(Effect.mapError(() => new WorkingCopyFailure({ reason: "couldNotCopy" })));
+  const partial = path.join(staging, "master");
+  yield* fileSystem.copyFile(copy, partial).pipe(
+    Effect.andThen(syncFile(fileSystem, partial)),
+    Effect.mapError(() => new WorkingCopyFailure({ reason: "couldNotCopy" })),
+  );
+  return partial;
 });

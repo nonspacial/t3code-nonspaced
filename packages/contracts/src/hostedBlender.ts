@@ -560,6 +560,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "copyFailed",
       "noWorkingCopy",
       "copyUnsaved",
+      "copyUnsavedUnknown",
       "masterOpen",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
@@ -665,6 +666,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "This thread has no working copy T3 Code made to copy back.";
       case "copyUnsaved":
         return "The working copy has unsaved changes. Save it first, then copy it back.";
+      case "copyUnsavedUnknown":
+        return "T3 Code can't tell whether the working copy has unsaved changes. Save it in its pane, or quit it, then copy it back.";
       case "masterOpen":
         return "The master is open in a hosted program, whose next save would undo the copy-back. Save and quit it first.";
       case "heldCopyInTheWay":

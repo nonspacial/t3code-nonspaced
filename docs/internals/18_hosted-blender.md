@@ -48,11 +48,13 @@ for a master's agents.
 
 A profile that opens files directly by default (FreeCAD, TouchDesigner) has a second exception:
 every thread opening the same file directly joins the program the first opened, which publishes
-its state to each, counts once, and passes to another sharer when the thread that started it
-leaves; the last to leave closes it as a settle does. Blender, which opens working copies by
-default, keeps one thread per file and shares only through its master. A working copy is never
-shared, and a folder project (never copied) or an empty start is opened as it is. Without
-`workingCopy`, the person's open opens the file named and an agent's follows the profile's default.
+its state to each and counts once. A thread's quit, settle or delete only takes that thread out;
+the thread that started it passes it on, launch record and agent access included, so a crash
+after keeps its copy for a thread that still exists. The last to leave closes it as a settle
+does, at its own prompt even when deleted: the file is the project's own, not a thread's. Blender
+keeps one thread per file and shares only through its master. A working copy is never shared, and
+a folder project (never copied) or an empty start is opened as it is. Every open without
+`workingCopy` follows the profile's default, the person's included: Blender's makes a copy.
 
 ## A finished thread's working copy is held, never left
 
@@ -106,7 +108,9 @@ point like an emptied folder, so those records wait for the drive or the 30 days
 can't be opened, chosen as a master or started by an agent. Agents can't delete held copies.
 
 Whole-file copy-back replaces the master with the copy as saved, staged beside it and renamed
-over it. It goes ahead only while the master is still the revision the copy was made from (or
+over it, one master at a time in the queue master opens wait in, with the last check and the rename
+under the claim lock no open passes. It goes ahead only while the master is still the revision the
+copy was made from (or
 last copied back over); otherwise, or when the record has none, it answers `masterChanged` with
 the revision there now and replaces only that one once the person agrees, so a change they made
 meanwhile is never overwritten unseen. A hosted program with the master open refuses it, since its

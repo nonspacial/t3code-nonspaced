@@ -45,6 +45,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { startAgentWorkingCopy } from "./agentWorkingCopy.ts";
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { WorkingCopyRecord, workingCopyName } from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
@@ -289,6 +290,46 @@ const serviceFor = (layer: ReturnType<typeof layerFor>) =>
   Layer.build(layer).pipe(
     Effect.map((context) => Context.get(context, HostedBlender.HostedBlender)),
   );
+
+/** The copies each service has made for `madeCopy`, by path. */
+const madeCopies = new WeakMap<object, Set<string>>();
+
+/**
+ * Records the file a test put at a working copy's place as T3's copy: the service makes its copy
+ * from the master, then the test's own file (by inode, as a link or a symlink) takes its place,
+ * as the program's saves or the person would. Asked again, it only waits on the copy's lock.
+ */
+const madeCopy = (
+  service: HostedBlender.HostedBlender["Service"],
+  input: {
+    readonly threadId: ThreadId;
+    readonly master: string;
+    readonly path: string;
+    readonly relativePath: string;
+  },
+) =>
+  Effect.gen(function* () {
+    const made = madeCopies.get(service) ?? new Set<string>();
+    madeCopies.set(service, made);
+    if (made.has(input.path)) {
+      yield* service.makeWorkingCopy({ ...input, profile: BLENDER_PROFILE });
+      return;
+    }
+    made.add(input.path);
+    const aside = `${input.path}.test-aside`;
+    const placed = NodeFS.existsSync(input.path) || isSymlink(input.path);
+    if (placed) NodeFS.renameSync(input.path, aside);
+    yield* service.makeWorkingCopy({ ...input, profile: BLENDER_PROFILE });
+    if (placed) NodeFS.renameSync(aside, input.path);
+  }).pipe(Effect.orDie);
+
+const isSymlink = (file: string) => {
+  try {
+    return NodeFS.lstatSync(file).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
 
 const tempDir = (prefix: string) =>
   Effect.acquireRelease(
@@ -746,7 +787,7 @@ const standIn = Effect.fn(function* (
     );
   /** Opened, running, and with the control connection up, so a save really reaches it. */
   const openReady = service
-    .open({ threadId, relativePath: "cube.blend" })
+    .open({ threadId, relativePath: "cube.blend", workingCopy: false })
     .pipe(Effect.andThen(awaitDirty(true)));
   /** How many screenshots the add-on was asked to render. */
   const viewRequests = () =>
@@ -1026,7 +1067,7 @@ const runCell = Effect.fn(function* (cell: Cell) {
     // Open as last saved: the waiting copy isn't restored.
     yield* service.reopen({ threadId, key: CUBE, restore: false });
   } else {
-    yield* service.open({ threadId, relativePath: "cube.blend" });
+    yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
   }
   if (cell.restore === "failed") {
     // A copy waiting shows its card first; this run's end is the card after it starts.
@@ -1148,7 +1189,7 @@ describe("One recovery copy per file", () => {
             if (cellIs(cell, { ...fresh, dirty: false, end: "same" })) {
               // A clean look keeps nothing, and the file opens normally after.
               expect((yield* firstState(service)).status, label).toBe("stopped");
-              yield* service.open({ threadId, relativePath: "cube.blend" });
+              yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
             }
             if (cellIs(cell, { ...fresh, end: "same" })) {
               // Discarded, the copy leaves nothing to reopen.
@@ -1494,7 +1535,7 @@ describe("Salvaging what a stopped server left", () => {
       });
       expect(recoveryOf(hostedDir)?.contents).toBe("left behind");
       const refused = yield* service
-        .open({ threadId, relativePath: "cube.blend" })
+        .open({ threadId, relativePath: "cube.blend", workingCopy: false })
         .pipe(Effect.flip);
       expect(refused.reason).toBe("recoveryPending");
       expect(NodeFS.existsSync(launchDir)).toBe(false);
@@ -1543,7 +1584,9 @@ describe("Salvaging what a stopped server left", () => {
       leftover(groupDir, { helperPid: leader.pid! });
       const beside = yield* idleService(groupDir);
       expect(running(), "ready while the stubborn leftover still runs").toBe(true);
-      const waited = yield* beside.open({ threadId, relativePath: "cube.blend" }).pipe(Effect.flip);
+      const waited = yield* beside
+        .open({ threadId, relativePath: "cube.blend", workingCopy: false })
+        .pipe(Effect.flip);
       expect(waited.reason, "an open waits for the salvage").toBe("recoveryPending");
       expect(running(), "collected only once the whole group is gone").toBe(false);
       expect(recoveryOf(group.hostedDir)?.contents).toBe("left behind");
@@ -1586,7 +1629,7 @@ describe("Salvaging what a stopped server left", () => {
         // Its file is its own until it exits: an open of it, from any thread, says so at once.
         for (const id of [threadId, otherThreadId]) {
           const refused = yield* service
-            .open({ threadId: id, relativePath: "cube.blend" })
+            .open({ threadId: id, relativePath: "cube.blend", workingCopy: false })
             .pipe(Effect.flip);
           expect(refused.reason).toBe("stillSaving");
         }
@@ -1600,7 +1643,7 @@ describe("Salvaging what a stopped server left", () => {
           Stream.runHead,
         );
         const opening = yield* service
-          .open({ threadId, relativePath: "cube.blend" })
+          .open({ threadId, relativePath: "cube.blend", workingCopy: false })
           .pipe(Effect.flip, Effect.forkChild);
         expect((yield* Fiber.join(opening)).reason).toBe("recoveryPending");
         expect(recoveryOf(hostedDir)?.contents).toBe("left behind");
@@ -1768,7 +1811,7 @@ describe("An upgrade from hosted Blender", () => {
         // hold over it after a downgrade.
         const newCopy = workingCopyName("cube.blend", threadId);
         NodeFS.writeFileSync(at(newCopy), "new copy");
-        yield* service.recordWorkingCopy({
+        yield* madeCopy(service, {
           threadId,
           master: at("cube.blend"),
           path: at(newCopy),
@@ -1894,7 +1937,7 @@ describe("B19: a finished thread's working copy is held", () => {
       master = "cube.blend",
       thread: ThreadId = threadId,
     ) =>
-      service.recordWorkingCopy({
+      madeCopy(service, {
         threadId: thread,
         master: at(master),
         path: at(name),
@@ -1966,6 +2009,7 @@ describe("B19: a finished thread's working copy is held", () => {
         .open({
           threadId: otherThreadId,
           relativePath: `.t3/held-working-copies/${held!.id}/copy.blend`,
+          workingCopy: false,
         })
         .pipe(Effect.flip);
       expect(refused.reason).toBe("notInWorkspace");
@@ -2404,6 +2448,8 @@ describe("B19: a finished thread's working copy is held", () => {
         const held = yield* withService((service) =>
           Effect.gen(function* () {
             yield* record(service);
+            // The copy's own making copied the master; from here nothing may be copied.
+            copied.length = 0;
             yield* service.closeOnSettle({ threadId });
             const [first] = yield* heldWhen(service, isHeld);
 
@@ -2724,7 +2770,7 @@ describe("Endings and recovery", () => {
           { STANDIN_LINGER: "1" },
         );
         folder.path = dir;
-        yield* service.open({ threadId, relativePath: "cube.blend" });
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         yield* awaitStatus("running");
         yield* service.quit({ threadId, save: false });
         expect(yield* firstState(service)).toEqual({
@@ -2819,13 +2865,13 @@ describe("Endings and recovery", () => {
       expect(recoveryOf(hostedDir)?.contents).toMatch(/^quit copy /);
       // Opening the same file would end in a newer copy of it, so its card comes first.
       const refused = yield* service
-        .open({ threadId, relativePath: "cube.blend" })
+        .open({ threadId, relativePath: "cube.blend", workingCopy: false })
         .pipe(Effect.flip);
       expect(refused.reason).toBe("recoveryPending");
       // Another file keeps a copy of its own, so it opens, and its end leaves cube's alone.
       NodeFS.writeFileSync(NodePath.join(dir, "other.blend"), "");
       const cube = recoveryOf(hostedDir)?.contents;
-      yield* service.open({ threadId, relativePath: "other.blend" });
+      yield* service.open({ threadId, relativePath: "other.blend", workingCopy: false });
       yield* awaitDirty(true);
       yield* service.closeOnSettle({ threadId });
       expect(yield* awaitStatus("closed")).toMatchObject({ relativePath: "other.blend" });
@@ -2862,7 +2908,7 @@ describe("Endings and recovery", () => {
       yield* awaitStatus("stopped");
       expect(recoveryOf(hostedDir)).toBeNull();
       // The person's Quit without saving discards restored changes, and the copy they came from.
-      yield* service.open({ threadId, relativePath: "other.blend" });
+      yield* service.open({ threadId, relativePath: "other.blend", workingCopy: false });
       yield* awaitDirty(true);
       yield* service.closeOnSettle({ threadId });
       yield* awaitStatus("closed");
@@ -2887,7 +2933,7 @@ describe("Endings and recovery", () => {
         );
         const next = (until: (state: HostedBlenderThreadState) => boolean) =>
           Queue.take(states).pipe(Effect.repeat({ until }));
-        yield* first.open({ threadId, relativePath: "cube.blend" });
+        yield* first.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         yield* next((state) => state.status === "running" && state.dirty);
         yield* first.closeOnSettle({ threadId });
         yield* next((state) => state.status === "closed");
@@ -3023,7 +3069,7 @@ describe("Endings and recovery", () => {
         const copy = workingCopyName("cube.blend", threadId);
         const otherCopy = workingCopyName("other.blend", threadId);
         const recordCopy = (name: string, master: string) =>
-          service.recordWorkingCopy({
+          madeCopy(service, {
             threadId,
             master: at(master),
             path: at(name),
@@ -3043,7 +3089,7 @@ describe("Endings and recovery", () => {
         NodeFS.writeFileSync(at(otherCopy), "other copy");
         NodeFS.writeFileSync(at(`${otherCopy}1`), "backup");
         yield* recordCopy(otherCopy, "other.blend");
-        yield* service.open({ threadId, relativePath: "cube.blend" });
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         // Running with unsaved changes, which its end keeps as cube.blend's copy at first.
         yield* service.threadState(threadId).pipe(
           Stream.filter((state) => state.status === "running" && state.dirty),
@@ -3105,7 +3151,7 @@ describe("Endings and recovery", () => {
           Stream.runForEach((state) => Queue.offer(states, state)),
           Effect.forkScoped,
         );
-        yield* first.open({ threadId, relativePath: "cube.blend" });
+        yield* first.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         yield* Queue.take(states).pipe(
           Effect.repeat({ until: (state) => state.status === "running" && state.dirty }),
         );
@@ -3167,7 +3213,7 @@ describe("Endings and recovery", () => {
           Stream.runForEach((state) => Queue.offer(states, state)),
           Effect.forkScoped,
         );
-        yield* first.open({ threadId, relativePath: "cube.blend" });
+        yield* first.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         yield* Queue.take(states).pipe(
           Effect.repeat({ until: (state) => state.status === "running" && state.dirty }),
         );
@@ -3547,7 +3593,7 @@ describe("B13: a file changed on disk", () => {
       const host = yield* standIn("disk-grant", "reloads", undefined, { agentPort: 41237 });
       const disk = diskOf(host.dir);
       yield* host.service.open(
-        { threadId, relativePath: "cube.blend" },
+        { threadId, relativePath: "cube.blend", workingCopy: false },
         { agentWorkingCopy: true },
       );
       expect((yield* host.service.agentListener(threadId))?.state).toBe("ready");
@@ -3611,7 +3657,7 @@ describe("The stream", () => {
         // sent before there is a helper to resize doesn't count as applied.
         yield* Effect.scoped(
           Effect.gen(function* () {
-            yield* service.open({ threadId, relativePath: "cube.blend" });
+            yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
             const early = yield* attach(service, true);
             yield* early.resize(1046, 1336);
             yield* awaitDirty(true);
@@ -3692,7 +3738,7 @@ describe("The stream", () => {
 it.effect("gives up on a start that never shows Blender by asking the helper to quit", () =>
   Effect.gen(function* () {
     const { service, awaitStatus, marker, runtime } = yield* standIn("timeout", "never-shows");
-    yield* service.open({ threadId, relativePath: "cube.blend" });
+    yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
     const attached = yield* service.attachViewer(threadId, { canOperate: false });
     assert.strictEqual(attached._tag, "attached");
     if (attached._tag !== "attached") return;
@@ -3711,7 +3757,7 @@ it.effect("gives up on a start that never shows Blender by asking the helper to 
     yield* awaitStatus("stopped");
     // A helper that exits at once, as one does when Blender can't open the file, fails too.
     const exits = yield* idleService(yield* tempDir("failed"));
-    yield* exits.open({ threadId, relativePath: "cube.blend" });
+    yield* exits.open({ threadId, relativePath: "cube.blend", workingCopy: false });
     yield* exits.threadState(threadId).pipe(
       Stream.filter((state) => state.status === "failed"),
       Stream.runHead,
@@ -3733,10 +3779,12 @@ describe("HostedBlender availability", () => {
           layerFor({ readiness, env: {}, workspaceRoot: dir, baseDir: dir }),
         );
         assert.deepStrictEqual(yield* firstState(service), readiness);
-        const opened = yield* service.open({ threadId, relativePath: "a.blend" }).pipe(
-          Effect.flip,
-          Effect.map((error) => error.reason),
-        );
+        const opened = yield* service
+          .open({ threadId, relativePath: "a.blend", workingCopy: false })
+          .pipe(
+            Effect.flip,
+            Effect.map((error) => error.reason),
+          );
         expect(opened).toBe(readiness.status);
       }
     }).pipe(Effect.scoped),
@@ -3765,7 +3813,7 @@ describe("HostedBlender.open", () => {
         }),
       );
       const reason = (relativePath: string, thread = threadId) =>
-        service.open({ threadId: thread, relativePath }).pipe(
+        service.open({ threadId: thread, relativePath, workingCopy: false }).pipe(
           Effect.flip,
           Effect.map((error) => error.reason),
         );
@@ -3777,7 +3825,7 @@ describe("HostedBlender.open", () => {
       assert.deepStrictEqual(yield* firstState(service), { status: "stopped" });
       // A name that merely starts with dots is still inside the workspace.
       NodeFS.writeFileSync(NodePath.join(workspace, "..draft.blend"), "");
-      yield* service.open({ threadId, relativePath: "..draft.blend" });
+      yield* service.open({ threadId, relativePath: "..draft.blend", workingCopy: false });
     }).pipe(Effect.scoped),
   );
 
@@ -3809,11 +3857,11 @@ describe("HostedBlender.open", () => {
       const awaitStatus = (status: HostedBlenderThreadState["status"]) =>
         Queue.take(states).pipe(Effect.repeat({ until: (state) => state.status === status }));
       yield* awaitStatus("stopped");
-      yield* service.open({ threadId, relativePath: "cube.blend" });
+      yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
       yield* awaitStatus("starting");
 
       const elsewhere = yield* service
-        .open({ threadId: otherThreadId, relativePath: "cube.blend" })
+        .open({ threadId: otherThreadId, relativePath: "cube.blend", workingCopy: false })
         .pipe(Effect.flip);
       expect(elsewhere.reason).toBe("openInAnotherThread");
 
@@ -3831,10 +3879,10 @@ describe("HostedBlender.open", () => {
       // A file counts as open where Blender has it open now, as well as where it started.
       const switched = yield* standIn("switched-open", "switches");
       NodeFS.writeFileSync(NodePath.join(switched.dir, "other.blend"), "");
-      yield* switched.service.open({ threadId, relativePath: "cube.blend" });
+      yield* switched.service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
       yield* switched.awaitDirty(true);
       const switchedTo = yield* switched.service
-        .open({ threadId: otherThreadId, relativePath: "other.blend" })
+        .open({ threadId: otherThreadId, relativePath: "other.blend", workingCopy: false })
         .pipe(Effect.flip);
       expect(switchedTo.reason, "a file Blender switched to").toBe("openInAnotherThread");
     }).pipe(Effect.scoped),
@@ -4183,7 +4231,7 @@ print("T3-RESULT", json.dumps({
         Queue.take(states).pipe(Effect.repeat({ until: (state) => state.status === status }));
 
       yield* awaitStatus("stopped");
-      yield* service.open({ threadId, relativePath: "models/cube.blend" });
+      yield* service.open({ threadId, relativePath: "models/cube.blend", workingCopy: false });
       const running = yield* awaitStatus("running");
       const userResources = NodePath.join(
         dir,
@@ -4211,10 +4259,10 @@ print("T3-RESULT", json.dumps({
         openFile: { kind: "workspace", relativePath: "models/cube.blend" },
       });
       // Opening the same file again is a no-op; another file waits for this one to quit.
-      yield* service.open({ threadId, relativePath: "models/cube.blend" });
+      yield* service.open({ threadId, relativePath: "models/cube.blend", workingCopy: false });
       NodeFS.copyFileSync(blendPath, NodePath.join(workspace, "models", "other.blend"));
       const otherFile = yield* service
-        .open({ threadId, relativePath: "models/other.blend" })
+        .open({ threadId, relativePath: "models/other.blend", workingCopy: false })
         .pipe(Effect.flip);
       expect(otherFile.reason).toBe("otherFileOpen");
 
@@ -4654,7 +4702,7 @@ describe.skipIf(!canHostBlender)("B13: a real hosted Blender whose file changes 
       Effect.gen(function* () {
         const host = yield* realHost("real-reload");
         const { service, dir } = host;
-        yield* service.open({ threadId, relativePath: "cube.blend" });
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         yield* service.threadState(threadId).pipe(
           Stream.filter((state) => state.status === "running"),
           Stream.runHead,
@@ -4966,7 +5014,7 @@ scene.frame_set(1)`;
     );
     const service = Context.get(context, HostedBlender.HostedBlender);
     const settings = Context.get(context, ServerSettings.ServerSettingsService);
-    yield* service.open({ threadId, relativePath: "cube.blend" });
+    yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
     const command = (text: string) => NodeFS.writeFileSync(NodePath.join(dir, "command"), text);
     /** The layout once `ready` holds for it: Blender reports it each tick. */
     const layoutWhen = (ready: (layout: Layout) => boolean, ticks = 150) =>
@@ -5416,7 +5464,7 @@ scene.frame_set(1)`;
 
         // A launch while it is off starts without the strip (of the other file: the reload
         // kept cube.blend's unsaved work as its copy).
-        yield* service.open({ threadId, relativePath: "other.blend" });
+        yield* service.open({ threadId, relativePath: "other.blend", workingCopy: false });
         const launchedOff = yield* layoutWhen(
           (layout) => alone(layout) && layout.pid !== reopened.pid,
         );
@@ -5932,7 +5980,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
         const cube = { kind: "workspace", relativePath: "cube.blend" } as const;
         const other = { kind: "workspace", relativePath: "other.blend" } as const;
 
-        yield* service.open({ threadId, relativePath: "cube.blend" });
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         command("edit T3Edit");
         expect(
           yield* awaitState((state) => state.status === "running" && state.dirty),
@@ -6019,7 +6067,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
         };
         // Settling an edited cube.blend keeps its copy, which Reopen restores as unsaved work.
         const restoredCopy = Effect.fnUntraced(function* () {
-          yield* service.open({ threadId, relativePath: "cube.blend" });
+          yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
           yield* awaitState(running(false));
           command("edit T3Edit");
           yield* awaitState(running(true));
@@ -6135,14 +6183,14 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
 
         // other.blend, saved from a hosted Blender of an earlier build, keeps T3's viewport
         // window in its UI, unmarked.
-        yield* service.open({ threadId, relativePath: "other.blend" });
+        yield* service.open({ threadId, relativePath: "other.blend", workingCopy: false });
         yield* awaitState((state) => state.status === "running");
         NodeFS.writeFileSync(NodePath.join(dir, "unmark"), "");
         yield* fileAppears(dir, NodePath.join(dir, "unmarked"));
         yield* service.quit({ threadId, save: true });
         yield* awaitState((state) => state.status === "stopped");
 
-        yield* service.open({ threadId, relativePath: "cube.blend" });
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         yield* awaitState((state) => state.status === "running");
         expect(yield* settledSize()).toBe("1046x1336");
         const opened = Effect.sync(() =>
@@ -6232,7 +6280,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
         const awaitState = (matches: (state: HostedBlenderThreadState) => boolean) =>
           Queue.take(states).pipe(Effect.repeat({ until: matches }), Effect.map(card));
 
-        yield* service.open({ threadId, relativePath: "cube.blend" });
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         yield* awaitState((state) => state.status === "running" && state.dirty);
         expect(NodeFS.existsSync(NodePath.join(dir, "edited"))).toBe(true);
 
@@ -6254,7 +6302,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
         expect(objectsIn(blendPath)).toContain("T3Edit");
 
         // A crash leaves it stopped, with Restart opening the file as saved.
-        yield* service.open({ threadId, relativePath: "cube.blend" });
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         yield* awaitState((state) => state.status === "running");
         // The pid Blender itself wrote, in a folder only this test uses.
         process.kill(
@@ -6353,7 +6401,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
         yield* Effect.gen(function* () {
           const first = yield* serviceFor(layer);
           const awaitState = yield* watch(first);
-          yield* first.open({ threadId, relativePath: "cube.blend" });
+          yield* first.open({ threadId, relativePath: "cube.blend", workingCopy: false });
           yield* awaitState((state) => state.status === "running" && state.dirty);
         }).pipe(Effect.scoped);
         // T3 is gone while Blender, by the pid it wrote itself, still writes.
@@ -6378,7 +6426,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
         // Settling waits for the same slow quit, so its copy keeps the edit.
         yield* service.dismiss({ threadId, key: CUBE });
         NodeFS.rmSync(NodePath.join(dir, "edited"), { force: true });
-        yield* service.open({ threadId, relativePath: "cube.blend" });
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         yield* awaitState((state) => state.status === "running" && state.dirty);
         yield* service.closeOnSettle({ threadId });
         expect(yield* awaitState((state) => state.status === "closed")).toEqual({
@@ -6578,7 +6626,10 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
 
   /** The agent's own Blender on the working copy, its Blender Lab listener up. */
   const agentBlender = Effect.fn(function* (service: HostedBlender.HostedBlender["Service"]) {
-    yield* service.open({ threadId, relativePath: "cube.blend" }, { agentWorkingCopy: true });
+    yield* service.open(
+      { threadId, relativePath: "cube.blend", workingCopy: false },
+      { agentWorkingCopy: true },
+    );
     yield* service.threadState(threadId).pipe(
       Stream.filter((state) => state.status === "running"),
       Stream.runHead,
@@ -6812,7 +6863,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
       const hostedDir = NodePath.join(dir, "userdata", "hosted-programs", "blender");
       yield* Effect.gen(function* () {
         const service = yield* serviceFor(layerFor(host));
-        yield* service.open({ threadId, relativePath: "cube.blend" });
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         yield* service.threadState(threadId).pipe(
           Stream.filter((state) => state.status === "running" && state.dirty),
           Stream.runHead,
@@ -7009,7 +7060,7 @@ describe("Agent access at launch", () => {
       }),
     );
     yield* service.open(
-      { threadId, relativePath: "cube.blend" },
+      { threadId, relativePath: "cube.blend", workingCopy: false },
       { agentWorkingCopy: options.agentWorkingCopy === true },
     );
     yield* service.threadState(threadId).pipe(
@@ -7631,7 +7682,7 @@ describe("Master Blenders", () => {
     Effect.gen(function* () {
       const { service, dir } = yield* masterHost();
       NodeFS.linkSync(NodePath.join(dir, "cube.blend"), NodePath.join(dir, "linked.blend"));
-      yield* service.open({ threadId, relativePath: "cube.blend" });
+      yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
       const refused = yield* service
         .openMaster({ threadId: otherThreadId, relativePath: "cube.blend" })
         .pipe(Effect.flip);
@@ -7649,7 +7700,7 @@ describe("Master Blenders", () => {
 
       yield* service.openMaster({ threadId, relativePath: "cube.blend" });
       const working = yield* service
-        .open({ threadId: otherThreadId, relativePath: "cube.blend" })
+        .open({ threadId: otherThreadId, relativePath: "cube.blend", workingCopy: false })
         .pipe(Effect.flip);
       expect(working.reason).toBe("openInAnotherThread");
       yield* service.quit({ threadId, save: false, role: "master" });
@@ -8234,25 +8285,30 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
         );
         const cube = NodePath.join(dir, "cube.blend");
         const unsaved = yield* service
-          .open({ threadId, relativePath: "cube.blend" })
+          .open({ threadId, relativePath: "cube.blend", workingCopy: false })
           .pipe(Effect.flip);
         expect(unsaved.reason).toBe("desktopUnsaved");
         expect(launched(), "no second Blender on the file before the person chooses").toBe(false);
         // Opened under another name for the same file, it is still the desktop Blender's.
         const aliased = yield* service
-          .open({ threadId, relativePath: "alias.blend" })
+          .open({ threadId, relativePath: "alias.blend", workingCopy: false })
           .pipe(Effect.flip);
         expect(aliased.reason).toBe("desktopUnsaved");
         desktop.set({ _tag: "open", filepath: cube, dirty: false });
         const saved = yield* service
-          .open({ threadId, relativePath: "cube.blend" })
+          .open({ threadId, relativePath: "cube.blend", workingCopy: false })
           .pipe(Effect.flip);
         expect(saved.reason).toBe("desktopOpen");
         expect(launched()).toBe(false);
 
         // Move into T3: the desktop Blender saves and quits, and the file opens as the master.
         desktop.set({ _tag: "open", filepath: cube, dirty: true });
-        yield* service.open({ threadId, relativePath: "cube.blend", desktop: "move" });
+        yield* service.open({
+          threadId,
+          relativePath: "cube.blend",
+          desktop: "move",
+          workingCopy: false,
+        });
         expect(desktop.saved).toEqual([cube]);
         yield* service.masterState(threadId).pipe(
           Stream.filter((state) => state.status === "running"),
@@ -8263,7 +8319,12 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
 
         // Opened here anyway: the saved file opens beside the desktop Blender's.
         desktop.set({ _tag: "open", filepath: cube, dirty: true });
-        yield* service.open({ threadId, relativePath: "cube.blend", desktop: "openHere" });
+        yield* service.open({
+          threadId,
+          relativePath: "cube.blend",
+          desktop: "openHere",
+          workingCopy: false,
+        });
         expect(desktop.saved, "nothing more asked of the desktop Blender").toHaveLength(1);
         expect((yield* firstState(service)).status).not.toBe("stopped");
       }).pipe(Effect.scoped),
@@ -8282,7 +8343,7 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
         ] as const) {
           desktop.set(probe);
           const refused = yield* service
-            .open({ threadId, relativePath: "cube.blend", desktop: "move" })
+            .open({ threadId, relativePath: "cube.blend", desktop: "move", workingCopy: false })
             .pipe(Effect.flip);
           expect({ probe: probe._tag, reason: refused.reason }).toEqual({
             probe: probe._tag,
@@ -8313,7 +8374,7 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
 
         // The desktop Blender closed the file before Move was pressed: the old master stays.
         const gone = yield* service
-          .open({ threadId, relativePath: "cube.blend", desktop: "move" })
+          .open({ threadId, relativePath: "cube.blend", desktop: "move", workingCopy: false })
           .pipe(Effect.flip);
         expect(gone.reason).toBe("desktopOtherFile");
         expect(yield* firstMaster(service, threadId)).toMatchObject({
@@ -8327,13 +8388,13 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
         desktop.set({ _tag: "open", filepath: NodePath.join(host.dir, "cube.blend"), dirty: true });
         for (const id of [otherThreadId, threadId]) {
           const hosted = yield* service
-            .open({ threadId: id, relativePath: "cube.blend", desktop: "move" })
+            .open({ threadId: id, relativePath: "cube.blend", desktop: "move", workingCopy: false })
             .pipe(Effect.flip);
           expect({ id, reason: hosted.reason }).toEqual({ id, reason: "openInAnotherThread" });
         }
         // Under a hard link to it, the file is still the one that master Blender has.
         const aliased = yield* service
-          .open({ threadId, relativePath: "alias.blend", desktop: "move" })
+          .open({ threadId, relativePath: "alias.blend", desktop: "move", workingCopy: false })
           .pipe(Effect.flip);
         expect(aliased.reason).toBe("openInAnotherThread");
         expect(desktop.saved, "nothing saved or quit").toEqual([]);
@@ -8345,7 +8406,12 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
         // Named another way in the preview, the file moves as the master it is stored as.
         yield* service.quit({ threadId: otherThreadId, save: false, role: "master" });
         yield* service.quit({ threadId, save: false, role: "master" });
-        yield* service.open({ threadId, relativePath: "./cube.blend", desktop: "move" });
+        yield* service.open({
+          threadId,
+          relativePath: "./cube.blend",
+          desktop: "move",
+          workingCopy: false,
+        });
         expect(desktop.saved).toHaveLength(1);
         yield* running(threadId, "cube.blend");
         yield* service.quit({ threadId, save: false, role: "master" });
@@ -8360,7 +8426,7 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
         { _tag: "open", filepath: "/elsewhere/other.blend", dirty: true },
       ] as const) {
         const { service } = yield* desktopHost(() => fakeDesktop(probe));
-        yield* service.open({ threadId, relativePath: "cube.blend" });
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
         const { status } = yield* firstState(service);
         expect({ probe: probe._tag, status }).toEqual({ probe: probe._tag, status: "starting" });
       }
@@ -9376,6 +9442,26 @@ const FAKECAD_EMPTY: HostedProgramProfile = {
 };
 
 const isRunning = (state: HostedBlenderThreadState) => state.status === "running";
+/** Running, and its title has said it is saved. */
+const knownClean = (state: HostedBlenderThreadState) =>
+  state.status === "running" && !state.dirty && state.unsavedUnknown === undefined;
+
+const firstStateOf = (service: HostedBlender.HostedBlender["Service"], id: ThreadId) =>
+  service.threadState(id).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+/** What every launch folder says it is for, as the next start's salvage reads it. */
+const launchRecords = (dir: string) => {
+  const programs = NodePath.join(dir, "userdata", "hosted-programs");
+  return NodeFS.readdirSync(programs).flatMap((program) => {
+    const launches = NodePath.join(programs, program, "launches");
+    return (NodeFS.existsSync(launches) ? NodeFS.readdirSync(launches) : []).flatMap((launch) => {
+      const record = NodePath.join(launches, launch, "launch.json");
+      return NodeFS.existsSync(record)
+        ? [JSON.parse(NodeFS.readFileSync(record, "utf8")) as { readonly threadId: string }]
+        : [];
+    });
+  });
+};
 
 /** A thread's states as they come, for a second thread beside the fixture's own. */
 const statesOf = Effect.fn(function* (
@@ -9394,12 +9480,12 @@ const statesOf = Effect.fn(function* (
 describe("Open modes and working copies for any program", () => {
   const copyName = workingCopyName("drawing.fcad", threadId, FAKECAD);
 
-  it.live("an agent's open follows the profile's default; the person's opens the file", () =>
+  it.live("every open follows the profile's default unless it says otherwise", () =>
     Effect.gen(function* () {
       const copies = yield* fakecad("mode-default-copy", {}, FAKECAD_COPIES);
       yield* copies.service.open(
         { threadId, relativePath: "drawing.fcad" },
-        { profile: FAKECAD_COPIES, agent: true },
+        { profile: FAKECAD_COPIES },
       );
       expect(yield* copies.awaitState(isRunning)).toMatchObject({ relativePath: copyName });
       expect(NodeFS.readFileSync(NodePath.join(copies.dir, copyName), "utf8")).toBe("drawing\n");
@@ -9413,18 +9499,21 @@ describe("Open modes and working copies for any program", () => {
       });
 
       const direct = yield* fakecad("mode-default-direct", {});
-      yield* direct.service.open(
-        { threadId, relativePath: "drawing.fcad" },
-        { profile: FAKECAD, agent: true },
-      );
+      yield* direct.service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
       expect(yield* direct.awaitState(isRunning)).toMatchObject({ relativePath: "drawing.fcad" });
       expect(NodeFS.existsSync(NodePath.join(direct.dir, copyName))).toBe(false);
 
-      // The person's own open of a file opens that file, as the pane always has.
+      // The person's open follows the default too; `workingCopy: false` opens the file itself.
       const person = yield* fakecad("mode-default-person", {}, FAKECAD_COPIES);
       yield* person.openRunning;
-      expect(yield* firstState(person.service)).toMatchObject({ relativePath: "drawing.fcad" });
-      expect(NodeFS.existsSync(NodePath.join(person.dir, copyName))).toBe(false);
+      expect(yield* firstState(person.service)).toMatchObject({ relativePath: copyName });
+      const own = yield* fakecad("mode-default-own", {}, FAKECAD_COPIES);
+      yield* own.service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: false },
+        { profile: FAKECAD_COPIES },
+      );
+      expect(yield* own.awaitState(isRunning)).toMatchObject({ relativePath: "drawing.fcad" });
+      expect(NodeFS.existsSync(NodePath.join(own.dir, copyName))).toBe(false);
     }).pipe(Effect.scoped),
   );
 
@@ -9531,7 +9620,7 @@ describe("Open modes and working copies for any program", () => {
           { threadId, relativePath: "drawing.fcad", workingCopy: true },
           { profile: FAKECAD },
         );
-        yield* awaitState(isRunning);
+        yield* awaitState(knownClean);
         const master = NodePath.join(dir, "drawing.fcad");
         const copy = NodePath.join(dir, copyName);
         const read = (file: string) => NodeFS.readFileSync(file, "utf8");
@@ -9629,6 +9718,140 @@ describe("Open modes and working copies for any program", () => {
       yield* service.reopen({ threadId, key: shown.copies[0].key, restore: false });
       expect(yield* awaitState(isRunning)).toMatchObject({ relativePath: copyName });
       expect(NodeFS.readFileSync(NodePath.join(dir, copyName), "utf8")).toBe("drawing\n");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("Blender's plain open makes a working copy, with its master known", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitStatus } = yield* standIn("person-copy", "");
+      yield* service.open({ threadId, relativePath: "cube.blend" });
+      const blenderCopy = workingCopyName("cube.blend", threadId);
+      expect(yield* awaitStatus("starting")).toMatchObject({ relativePath: blenderCopy });
+      expect(NodeFS.existsSync(NodePath.join(dir, blenderCopy))).toBe(true);
+      expect(yield* firstMaster(service, threadId)).toMatchObject({ relativePath: "cube.blend" });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("two working copies of one master copy back one at a time: the second is asked", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState } = yield* fakecad("copy-back-race", {});
+      const awaitOther = yield* statesOf(service, otherThreadId);
+      for (const id of [threadId, otherThreadId]) {
+        yield* service.open(
+          { threadId: id, relativePath: "drawing.fcad", workingCopy: true },
+          { profile: FAKECAD },
+        );
+      }
+      yield* awaitState(knownClean);
+      yield* awaitOther(knownClean);
+      NodeFS.writeFileSync(NodePath.join(dir, copyName), "first\n");
+      NodeFS.writeFileSync(
+        NodePath.join(dir, workingCopyName("drawing.fcad", otherThreadId, FAKECAD)),
+        "second\n",
+      );
+      const answers = yield* Effect.all(
+        [service.copyBack({ threadId }), service.copyBack({ threadId: otherThreadId })],
+        { concurrency: "unbounded" },
+      );
+      expect(answers.map((answer) => answer.status).toSorted()).toEqual([
+        "copied",
+        "masterChanged",
+      ]);
+      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe(
+        answers[0].status === "copied" ? "first\n" : "second\n",
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("copy-back waits while T3 can't tell whether the copy is saved", () =>
+    Effect.gen(function* () {
+      const { service, awaitState } = yield* fakecad("copy-back-unknown", {}, UNMARKED);
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: UNMARKED },
+      );
+      yield* awaitState(isRunning);
+      const refused = yield* service.copyBack({ threadId }).pipe(Effect.flip);
+      expect(refused.reason).toBe("copyUnsavedUnknown");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a shared program's quit by one thread leaves it to the others", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, closes, ended } = yield* fakecad("shared-quit", {
+        close: "exits",
+      });
+      const awaitOther = yield* statesOf(service, otherThreadId);
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* awaitState(isRunning);
+      yield* service.open(
+        { threadId: otherThreadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD },
+      );
+      yield* awaitOther(isRunning);
+      // Quit without saving, then Discard: each only takes that thread out.
+      yield* service.quit({ threadId: otherThreadId, save: false });
+      yield* awaitOther((state) => state.status === "stopped");
+      yield* service.open(
+        { threadId: otherThreadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD },
+      );
+      yield* awaitOther(isRunning);
+      yield* service.quit({ threadId, save: false, discard: true });
+      yield* awaitState((state) => state.status === "stopped");
+      expect(closes()).toBe(0);
+      expect(yield* firstStateOf(service, otherThreadId)).toMatchObject({ status: "running" });
+      // The last thread's quit closes it.
+      yield* service.quit({ threadId: otherThreadId, save: false });
+      yield* awaitOther((state) => state.status === "stopped");
+      expect(ended()).toBe("closed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a shared program passes with its records, and a crash after keeps them there", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, answer } = yield* fakecad("shared-handoff", {
+        close: "exits",
+      });
+      const awaitOther = yield* statesOf(service, otherThreadId);
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* awaitState(isRunning);
+      yield* service.open(
+        { threadId: otherThreadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD },
+      );
+      yield* awaitOther(isRunning);
+      // The thread that opened it is deleted: the program is the other's from now on.
+      yield* service.forgetThread({ threadId });
+      yield* awaitState((state) => state.status === "stopped");
+      expect(launchRecords(dir)).toMatchObject([{ threadId: otherThreadId }]);
+      answer("crash");
+      expect(card(yield* awaitOther((state) => state.status === "crashed"))).toEqual({
+        status: "crashed",
+        relativePath: "drawing.fcad",
+        recovery: false,
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("deleting the last thread of a shared program closes it as a settle does", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, ended, answer } = yield* fakecad("shared-deleted", {
+        close: "prompts",
+        dirty: true,
+        // Past the quit deadline a delete of a thread's own copy has, on the program's clock.
+        markAfter: 23,
+      });
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* awaitState(isRunning);
+      yield* service.forgetThread({ threadId });
+      // Its own prompt asks the person about the real file, and nothing stops it meanwhile.
+      yield* awaitState(waiting);
+      yield* fileAppears(dir, NodePath.join(dir, "marked"));
+      expect(ended()).toBeNull();
+      answer("discard");
+      yield* awaitState((state) => state.status !== "running");
+      expect(ended()).toBe("answered");
     }).pipe(Effect.scoped),
   );
 });

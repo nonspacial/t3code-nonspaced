@@ -2682,7 +2682,6 @@ const WsHostedProgramInstallWithAgentRpc = Rpc.make(WS_METHODS.hostedProgramInst
   ]),
 });
 
-/** Every profile this host can run, for Settings to show exactly what each one runs. */
 /** Whole-file copy-back from the thread's working copy; no `hostedBlender.*` name had one. */
 const WsHostedProgramCopyBackRpc = Rpc.make(WS_METHODS.hostedProgramCopyBack, {
   payload: withProfile(HostedProgramCopyBackInput),
@@ -2694,6 +2693,7 @@ const WsHostedProgramCopyBackRpc = Rpc.make(WS_METHODS.hostedProgramCopyBack, {
   ]),
 });
 
+/** Every profile this host can run, for Settings to show exactly what each one runs. */
 const WsHostedProgramListProfilesRpc = Rpc.make(WS_METHODS.hostedProgramListProfiles, {
   payload: Schema.Struct({}),
   success: Schema.Array(HostedProgramListing),
