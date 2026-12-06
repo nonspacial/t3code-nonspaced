@@ -453,7 +453,9 @@ const make = Effect.gen(function* () {
     captureProgramMcp: Effect.fn("HostedBlenderAgents.captureProgramMcp")((profile) =>
       takeCapture(profile, true),
     ),
-    programMcpTmpDir: (profile) => programMcpTmpDir(profile).pipe(Effect.orDie),
+    programMcpTmpDir: Effect.fn("HostedBlenderAgents.programMcpTmpDir")((profile) =>
+      programMcpTmpDir(profile).pipe(Effect.orDie),
+    ),
     programMcpSession: Effect.fn("HostedBlenderAgents.programMcpSession")(
       function* (threadId, profile) {
         const session = yield* mcpSessions.read(threadId);

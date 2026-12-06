@@ -65,6 +65,7 @@ const serve = (
       heldCopies: Stream.empty,
       deleteHeld: () => Effect.void,
       keepHeld: () => Effect.void,
+      programGrant: () => Effect.succeed({ _tag: "none" }),
     });
     const auth = Layer.merge(
       Layer.mock(EnvironmentAuth.EnvironmentAuth, {
