@@ -757,6 +757,15 @@ it("a mini-player floating another program follows that program, not Blender", a
   // FakeCAD quits while Blender runs: its mini-player closes rather than going black.
   await set(blender);
   await vi.waitFor(() => expect(floating()).toBeUndefined());
+  // Blender floated by name, as Watch in mini-player names it, beside FakeCAD: it stays while
+  // Blender runs.
+  await set({ ...blender, others: [fakecad] });
+  await act(() =>
+    usePreviewMiniPlayerStore.getState().open(threadRef, { kind: "blender", program: "blender" }),
+  );
+  await set({ ...blender, dirty: true, others: [fakecad] });
+  await act(() => {});
+  expect(floating()).toEqual({ kind: "blender", program: "blender" });
 });
 
 it("offers no hosted Blender pill where Hosted Blender is off", async () => {

@@ -27,6 +27,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  BLENDER_PROFILE_ID,
   type HostedProgramProfileId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type AssetCreateUrlInput,
@@ -174,7 +175,8 @@ export function shouldRenderPreviewMiniPlayer(
     // A second program floats beside the one the pane shows.
     return (
       renderedRightPanelSurface?.kind !== "programs" ||
-      (source.program !== undefined && source.program !== programsPaneShows)
+      // A pane with no choice yet shows Blender.
+      (source.program !== undefined && source.program !== (programsPaneShows ?? BLENDER_PROFILE_ID))
     );
   }
   if (source.kind === "browser") {

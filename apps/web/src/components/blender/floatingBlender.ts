@@ -1,5 +1,5 @@
 import { programOfThread } from "@t3tools/client-runtime/state/hosted-blender";
-import type { HostedBlenderThreadState } from "@t3tools/contracts";
+import { BLENDER_PROFILE_ID, type HostedBlenderThreadState } from "@t3tools/contracts";
 
 import type { PreviewMiniPlayerSource } from "../../previewMiniPlayerStore";
 
@@ -23,7 +23,10 @@ const isUp = (state: { readonly status: string } | null) =>
 const floatedState = (
   state: HostedBlenderThreadState,
   floating: Extract<PreviewMiniPlayerSource, { kind: "blender" }>,
-) => (floating.program === undefined ? state : programOfThread(state, floating.program));
+) =>
+  floating.program === undefined || floating.program === BLENDER_PROFILE_ID
+    ? state
+    : programOfThread(state, floating.program);
 
 /**
  * While an agent works in a thread with a hosted Blender, the Blender pane floats over chat,

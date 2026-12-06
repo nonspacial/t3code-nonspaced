@@ -165,6 +165,10 @@ vi.mock(import("~/state/hostedBlender"), async (original) => {
         ...actual.hostedBlenderEnvironment.deleteHeld,
         permissionAtom: () => Atom.make(true),
       },
+      quit: {
+        ...actual.hostedBlenderEnvironment.quit,
+        permissionAtom: () => Atom.make(true),
+      },
     } as never,
   };
 });
@@ -240,6 +244,41 @@ describe("Settings › Hosted programs", () => {
     expect(router.state.location.pathname).toBe("/settings/hosted-programs");
     expect(router.state.location.search).toEqual({ machine: "environment-1" });
     expect(router.state.location.hash).toBe("held-working-copies");
+  });
+
+  it("quits another program's master by its own profile and the master's key", async () => {
+    hostingBlender();
+    const master = "master:/home/user/acme/app/drawings/part.fcad";
+    state.running = [
+      {
+        threadId: ThreadId.make("thread-a"),
+        status: "running",
+        relativePath: "drawings/part.fcad",
+        memoryBytes: null,
+        dirty: false,
+        master,
+        program: { id: "fakecad", name: "FakeCAD" },
+      },
+    ];
+    await using screen = await render(<HostedProgramsSettingsPanel />);
+    await screen.getByRole("button", { name: /Running programs/ }).click();
+    await expect.element(screen.getByText("FakeCAD · drawings/part.fcad")).toBeVisible();
+    await screen.getByRole("button", { name: "Quit", exact: true }).click();
+    await vi.waitFor(() =>
+      expect(state.commands.filter((command) => command.label.endsWith(":quit"))).toEqual([
+        expect.objectContaining({
+          value: expect.objectContaining({
+            input: {
+              threadId: "thread-a",
+              save: false,
+              profile: "fakecad",
+              role: "master",
+              master,
+            },
+          }),
+        }),
+      ]),
+    );
   });
 
   it("lists Blender from the server's profile, with what is known of it and nothing invented", async () => {

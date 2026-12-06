@@ -88,6 +88,7 @@ import {
 import { SessionControl } from "../preview/SessionControl.ts";
 import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { AgentProfiles } from "./profileRoute.ts";
 import { heldRecordsRootOf, legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import {
@@ -505,11 +506,15 @@ export class HostedBlender extends Context.Service<
       threadId: ThreadId,
       options?: { readonly wait?: boolean; readonly role?: HostedBlenderRole },
     ) => Effect.Effect<AgentListenerReport | null>;
-    /** What an agent session may reach of the thread's Blender in `role` now, or why not. */
+    /**
+     * What an agent session may reach of the thread's program in `role` now, or why not:
+     * `profile`'s, else Blender, else the first started.
+     */
     readonly agentGrant: (input: {
       readonly threadId: ThreadId;
       readonly role: HostedBlenderRole;
       readonly session: string;
+      readonly profile?: HostedProgramProfileId;
     }) => Effect.Effect<AgentGrant>;
     /**
      * `profile`: only that program, refused (`notRunning`) when the role runs another; without
@@ -1142,6 +1147,15 @@ const waitingAtPrompt = (instance: Instance) =>
   (instance.closing?.shown === "prompt" || instance.closing?.shown === "noAnswer");
 
 const masterKey = (blendPath: string) => `master:${blendPath}`;
+
+/**
+ * A program a leftover launch names that this server can't name now (a profile since removed):
+ * its card comes back as its own, with no file of its own that T3 knows to keep.
+ */
+const unnamedProgram = (id: string): HostedProgramProfile => {
+  const { hook: _hook, mcp: _mcp, agent: _agent, ...base } = BLENDER_PROFILE;
+  return { ...base, id, name: id, origin: "user", recovery: { files: [], note: "" } };
+};
 /** One working program of each profile per thread. */
 const workingKey = (threadId: string, profileId: string) => `working:${threadId}:${profileId}`;
 /**
@@ -1252,8 +1266,14 @@ const make = Effect.gen(function* () {
     new Map(),
   );
   // The profiles opens have named, by id: a record names its program by id alone.
+  // Agents' profiles are known from the start, so a restart salvages their launches by their
+  // own rules before anything opens them again.
   const knownProfiles = new Map<string, HostedProgramProfile>([
     [BLENDER_PROFILE.id, BLENDER_PROFILE],
+    ...(yield* AgentProfiles).map((profile): [string, HostedProgramProfile] => [
+      profile.id,
+      profile,
+    ]),
   ]);
   const profileNamed = (id: string) => knownProfiles.get(id) ?? null;
   /** Each thread's master file, by its checked real path, and what T3 last saw of it. */
@@ -2132,11 +2152,14 @@ const make = Effect.gen(function* () {
                 .realPath(path.join(workspaceRoot, relativePath))
                 .pipe(Effect.orElseSucceed(() => path.join(workspaceRoot, relativePath)))
             : undefined;
+        // Its own program's rules keep its copy: a launch from before names none, and is Blender's.
+        const named = launch.value.profile;
+        const profile =
+          named === undefined ? BLENDER_PROFILE : (profileNamed(named) ?? unnamedProgram(named));
         yield* applyCleanup(
           {
             threadId,
-            // Launch records carry no program yet: every one is Blender's.
-            profile: BLENDER_PROFILE,
+            profile,
             endFile: facts.endFile,
             tmpDir: path.join(launchDir, "tmp"),
             retires: facts.retires === undefined ? "any" : facts.retires,
@@ -6678,10 +6701,9 @@ const make = Effect.gen(function* () {
   });
 
   /** The thread's program the agent named: its role's, and only while it runs that profile. */
-  const programFor = (target: ProgramTarget) => {
-    const instance = instanceFor(target.threadId, target.role);
-    return instance === undefined || instance.profile.id !== target.profile ? undefined : instance;
-  };
+  /** The target's own program: its profile's, beside whatever else the thread runs. */
+  const programFor = (target: ProgramTarget) =>
+    instanceFor(target.threadId, target.role, target.profile);
 
   let frameCaptures = 0;
   /**
@@ -7103,8 +7125,8 @@ const make = Effect.gen(function* () {
   });
 
   const agentGrant: HostedBlender["Service"]["agentGrant"] = Effect.fn("HostedBlender.agentGrant")(
-    function* ({ threadId, role, session }) {
-      const instance = instanceFor(threadId, role);
+    function* ({ threadId, role, session, profile }) {
+      const instance = instanceFor(threadId, role, profile);
       const live =
         instance !== undefined &&
         instance.agentListener === "ready" &&

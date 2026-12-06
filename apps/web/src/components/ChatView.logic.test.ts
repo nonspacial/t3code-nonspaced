@@ -872,5 +872,9 @@ describe("shouldRenderPreviewMiniPlayer for the hosted Blender", () => {
     const fakecad = { kind: "blender", program: "fakecad" } as const;
     expect(shouldRenderPreviewMiniPlayer(fakecad, programs, "blender")).toBe(true);
     expect(shouldRenderPreviewMiniPlayer(fakecad, programs, "fakecad")).toBe(false);
+    // Blender by name, while the pane shows Blender by default: one view of it is enough.
+    const blender = { kind: "blender", program: "blender" } as const;
+    expect(shouldRenderPreviewMiniPlayer(blender, programs)).toBe(false);
+    expect(shouldRenderPreviewMiniPlayer(blender, programs, "fakecad")).toBe(true);
   });
 });

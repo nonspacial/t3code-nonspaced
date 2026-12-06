@@ -110,16 +110,15 @@ function RunningBlenderRow(props: {
   const thread = useThreadShell(threadRef);
   const canQuit = useAtomValue(hostedBlenderEnvironment.quit.permissionAtom(props.environmentId));
   // A master is quit by its own key: it may be kept open with no thread left. Another program is
-  // quit by its profile.
+  // quit by its profile, master or not.
   const { program } = props.blender;
+  const byProgram = program === undefined ? {} : { program };
   const quit = useQuitHostedBlender(
     threadRef,
     props.blender,
     props.blender.master !== undefined
-      ? { role: "master", master: props.blender.master }
-      : program === undefined
-        ? {}
-        : { program },
+      ? { role: "master", master: props.blender.master, ...byProgram }
+      : byProgram,
   );
   const details = [
     program?.name ?? BLENDER_NAME,

@@ -1809,6 +1809,79 @@ describe("Salvaging what a stopped server left", () => {
       yield* row.check(yield* idleService(dir), dir, hostedDir);
     }).pipe(Effect.scoped),
   );
+
+  it.effect(
+    "another program's crashed launch comes back as its own card, kept by its own rules",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* tempDir("salvage-other");
+        const real = NodeFS.realpathSync(dir);
+        // Blender's launch, closing as the server stopped.
+        const { hostedDir } = leftover(dir, { facts: CHANGED });
+        // FakeCAD's, which crashed with the server: no outcome.
+        const launchDir = NodePath.join(hostedDir, "launches", "fakecad");
+        NodeFS.mkdirSync(NodePath.join(launchDir, "tmp"), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
+        NodeFS.writeFileSync(
+          NodePath.join(launchDir, "launch.json"),
+          JSON.stringify({
+            threadId,
+            relativePath: "drawing.fcad",
+            role: "working",
+            workspaceRoot: real,
+            profile: "fakecad",
+          }),
+        );
+        NodeFS.writeFileSync(
+          NodePath.join(launchDir, "run.json"),
+          JSON.stringify({
+            restore: "none",
+            endFile: {
+              file: { kind: "workspace", relativePath: "drawing.fcad" },
+              path: NodePath.join(real, "drawing.fcad"),
+              since: 0,
+            },
+            saved: false,
+            clean: false,
+          }),
+        );
+        // Its own autosave, and a file only Blender's rules would take.
+        NodeFS.writeFileSync(
+          NodePath.join(launchDir, "tmp", "drawing_1_autosave.fcad"),
+          "autosaved work",
+        );
+        NodeFS.writeFileSync(NodePath.join(launchDir, "tmp", "quit.blend"), "not FakeCAD's");
+        const autosaving: HostedProgramProfile = {
+          ...FAKECAD,
+          recovery: { files: [{ name: "{stem}_#_autosave.fcad" }], note: "FakeCAD autosaves." },
+        };
+        const bin = fakeTools(dir);
+        const service = yield* serviceFor(
+          layerFor({
+            env: { PATH: bin },
+            helper: NodePath.join(bin, "helper"),
+            workspaceRoot: dir,
+            baseDir: dir,
+          }).pipe(Layer.provide(Layer.succeed(AgentProfiles, [BLENDER_PROFILE, autosaving]))),
+        );
+        const state = yield* service
+          .threadState(threadId)
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+        // Blender's card is its own launch's, of cube.blend.
+        expect(card(state)).toMatchObject({ status: "closed", relativePath: "cube.blend" });
+        const [fakecad, ...rest] = othersOf(state);
+        expect(rest).toEqual([]);
+        assert.strictEqual(fakecad?.status, "crashed");
+        if (fakecad?.status !== "crashed") return;
+        expect(fakecad.program.id).toBe("fakecad");
+        expect(fakecad.copies.map((copy) => [copy.file, copy.recovery])).toEqual([
+          [{ kind: "workspace", relativePath: "drawing.fcad" }, true],
+        ]);
+        expect(recoveryOf(hostedDir, "fakecad|workspace:drawing.fcad")?.contents).toBe(
+          "autosaved work",
+        );
+      }).pipe(Effect.scoped),
+  );
 });
 
 /** A working copy's record as builds before hosted programs read it: with no profile. */
@@ -12172,7 +12245,39 @@ const twoPrograms = Effect.fn(function* (
       hookAnswer: Duration.seconds(5),
     },
   });
-  const service = yield* serviceFor(layer);
+  // The agent tools' service beside it, as the MCP server builds it.
+  const built = yield* Layer.build(
+    ProgramAgents.layer.pipe(
+      Layer.provideMerge(layer),
+      Layer.provideMerge(
+        Layer.mergeAll(
+          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+            programAllowsAgents: () => Effect.succeed(true),
+            currentSession: () => Effect.succeed("session-1"),
+          }),
+          Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
+            unavailable: () => Effect.succeed(null),
+          }),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: (id) =>
+              Effect.succeed(
+                id === threadId
+                  ? ({
+                      worktreePath: dir,
+                      projectId: "project",
+                      interactionMode: "default",
+                    } as never)
+                  : null,
+              ),
+          }),
+          Layer.mock(ProjectService.ProjectService)({}),
+          Layer.succeed(AgentProfiles, [BLENDER_PROFILE, FAKECAD]),
+        ),
+      ),
+    ),
+  );
+  const service = Context.get(built, HostedBlender.HostedBlender);
+  const programs = Context.get(built, ProgramAgents.ProgramAgents);
   const states = yield* Queue.unbounded<HostedBlenderThreadState>();
   yield* service.threadState(threadId).pipe(
     Stream.runForEach((state) => Queue.offer(states, state)),
@@ -12198,6 +12303,7 @@ const twoPrograms = Effect.fn(function* (
   return {
     dir,
     service,
+    programs,
     awaitState,
     openBlender: service.open({ threadId, relativePath: "cube.blend", workingCopy: false }),
     openFakecad: (relativePath = "drawing.fcad", profile: HostedProgramProfile = FAKECAD) =>
@@ -12211,6 +12317,8 @@ const twoPrograms = Effect.fn(function* (
     capture,
     /** Every command Blender's helper got, in order. */
     blenderCommands: () => readCommands(blenderCommands),
+    /** Every command FakeCAD's helper got, in order. */
+    fakecadCommands: () => readCommands(NodePath.join(fakecadDir, "commands.log")),
     /** Once `program`'s helper has logged `type` as its last pause or resume. */
     untilCapture: (program: "blender" | "fakecad", type: "pause" | "resume") =>
       fileAppears(program === "blender" ? dir : fakecadDir, "", () => capture(program) === type),
@@ -12427,6 +12535,49 @@ describe("Several programs in one thread", () => {
         Effect.map(Option.getOrThrow),
       );
       expect(rows(blenderOnly)).toEqual([["blender", "cube.blend"]]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("an agent's screenshot and input reach FakeCAD while Blender runs too", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, openBlender, openFakecad, fakecadCommands, blenderCommands } =
+        yield* twoPrograms("several-agent-input");
+      yield* openBlender;
+      yield* openFakecad();
+      yield* awaitState(bothRunning);
+      const target = { threadId, profile: "fakecad" } as const;
+      const frame = yield* service.screenshot(target);
+      expect([frame.width, frame.height]).toEqual([1280, 720]);
+      const before = blenderCommands().length;
+      yield* service.input({ ...target, actions: [{ type: "key", keys: "Ctrl+S" }] });
+      // FakeCAD got the keys; Blender got none.
+      expect(
+        blenderCommands()
+          .slice(before)
+          .filter((command) => command.type === "key"),
+      ).toEqual([]);
+      expect(fakecadCommands().filter((command) => command.type === "key").length).toBeGreaterThan(
+        0,
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("program_open answers with the program it opened, not Blender beside it", () =>
+    Effect.gen(function* () {
+      const { dir, programs, awaitState, openBlender } = yield* twoPrograms("several-agent-open");
+      yield* openBlender;
+      yield* awaitState((state) => state.status === "running");
+      const opened = yield* programs.open({
+        threadId,
+        session: "session-1",
+        profile: "fakecad",
+        path: "drawing.fcad",
+      });
+      expect(opened).toMatchObject({
+        profile: "fakecad",
+        opened: "direct",
+        file: NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad"),
+      });
     }).pipe(Effect.scoped),
   );
 
