@@ -555,7 +555,16 @@ function PaneC() {
               type="button"
               aria-label={profile.name}
               aria-pressed={selected}
-              onClick={() => showPane(profile.id)}
+              aria-expanded={hasMaster ? flyout === profile.id : undefined}
+              onClick={() => {
+                // A program with a master: the first click selects it, a second opens the copies menu.
+                if (hasMaster && selected) {
+                  setFlyout(flyout === profile.id ? null : profile.id);
+                  return;
+                }
+                setFlyout(null);
+                showPane(profile.id);
+              }}
               className={cn(
                 "relative flex size-9 cursor-pointer items-center justify-center rounded-md",
                 selected ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60",
@@ -582,20 +591,10 @@ function PaneC() {
               ) : null}
             </button>
             {hasMaster ? (
-              <button
-                type="button"
-                aria-label={gt("{program}: working copy or master", { program: profile.name })}
-                aria-expanded={flyout === profile.id}
-                onClick={() => setFlyout(flyout === profile.id ? null : profile.id)}
-                className={cn(
-                  "absolute top-1/2 -right-2 flex h-5 w-3 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm border bg-background text-muted-foreground hover:text-foreground",
-                  flyout === profile.id && "text-foreground",
-                )}
-              >
-                <ChevronRightIcon
-                  className={cn("size-3 transition-transform", flyout === profile.id && "rotate-180")}
-                />
-              </button>
+              <ChevronRightIcon
+                aria-hidden
+                className="pointer-events-none absolute top-1/2 -right-1.5 size-3 -translate-y-1/2 text-muted-foreground"
+              />
             ) : null}
             </div>
           );
