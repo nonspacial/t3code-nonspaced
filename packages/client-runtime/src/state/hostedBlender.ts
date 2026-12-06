@@ -1,20 +1,29 @@
 import {
+  BLENDER_PROFILE_ID,
+  HOSTED_BLENDER_STREAM_PATH,
   HostedBlenderError,
   type HostedBlenderKeptFile,
+  type HostedBlenderSubscribeInput,
   type HostedBlenderThreadState,
+  HostedProgramUnknownProfileError,
+  hostedProgramStreamPath,
+  type ServerSettings,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
+import * as Effect from "effect/Effect";
+import * as Stream from "effect/Stream";
 import type { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { currentSession, requestGuarded, subscribe } from "../rpc/client.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
-  createEnvironmentRpcSubscriptionAtomFamily,
+  createEnvironmentSubscriptionAtomFamily,
 } from "./runtime.ts";
 
 // Unwatched Blender state lets go at once, as a conversion's does: a thread opened and left
@@ -22,17 +31,80 @@ import {
 const STATE_IDLE_TTL_MS = 1_000;
 
 /**
+ * Whether a server serves `hostedProgram.*` and the hosted-program stream route. A server from
+ * before hosted programs serves only `hostedBlender.*`, as newer ones still do, so a config not
+ * known yet reads as an older server's.
+ */
+export const servesHostedPrograms = (
+  config:
+    | {
+        readonly environment?: {
+          readonly capabilities: { readonly hostedPrograms?: boolean | undefined };
+        };
+      }
+    | null
+    | undefined,
+) => config?.environment?.capabilities.hostedPrograms === true;
+
+/** Whether the server has hosted Blender on, under the key that server keeps. */
+const hostedBlenderOn = (
+  config: Parameters<typeof servesHostedPrograms>[0] & {
+    readonly settings: {
+      /** Absent from configs made by hand; decoded ones always have both. */
+      readonly hostedPrograms?: { readonly enabled: boolean };
+      readonly hostedBlenderEnabled?: boolean;
+    };
+  },
+) =>
+  servesHostedPrograms(config)
+    ? config.settings.hostedPrograms?.enabled === true
+    : config.settings.hostedBlenderEnabled === true;
+
+/** Whether hosted Blenders show the Timeline strip; shown until the server says otherwise. */
+export const blenderTimelineShown = (
+  config:
+    | (Parameters<typeof servesHostedPrograms>[0] & {
+        readonly settings: Pick<ServerSettings, "hostedPrograms" | "hostedBlenderTimeline">;
+      })
+    | null
+    | undefined,
+) =>
+  config === null || config === undefined
+    ? true
+    : servesHostedPrograms(config)
+      ? config.settings.hostedPrograms.extensions.blender.timeline
+      : config.settings.hostedBlenderTimeline;
+
+/** Where the server streams hosted Blenders. */
+export const hostedBlenderStreamPath = (config: Parameters<typeof servesHostedPrograms>[0]) =>
+  servesHostedPrograms(config)
+    ? hostedProgramStreamPath(BLENDER_PROFILE_ID)
+    : HOSTED_BLENDER_STREAM_PATH;
+
+/** Whether the connected server serves `hostedProgram.*`; the older names until it is known. */
+export const servesHostedProgramsNow = currentSession().pipe(
+  Effect.flatMap((session) => session.initialConfig),
+  Effect.map(servesHostedPrograms),
+  Effect.orElseSucceed(() => false),
+);
+
+/**
  * The thread a chat view watches for a hosted Blender: none where the environment hasn't
- * switched Hosted Blender on, or before its settings are known, so nobody who never uses
+ * switched hosted Blender on, or before its settings are known, so nobody who never uses
  * Blender pays for a stream per thread opened.
  */
 export const chatHostedBlenderThread = <T>(
-  serverConfig:
-    | { readonly settings: { readonly hostedBlenderEnabled: boolean } }
-    | null
-    | undefined,
+  serverConfig: Parameters<typeof hostedBlenderOn>[0] | null | undefined,
   thread: T | null,
-): T | null => (serverConfig?.settings.hostedBlenderEnabled === true ? thread : null);
+): T | null =>
+  serverConfig !== null && serverConfig !== undefined && hostedBlenderOn(serverConfig)
+    ? thread
+    : null;
+
+/** Whether the environment's server has hosted Blender on. */
+export const environmentHostedBlenderOn = (
+  serverConfig: Parameters<typeof hostedBlenderOn>[0] | null | undefined,
+) => serverConfig !== null && serverConfig !== undefined && hostedBlenderOn(serverConfig);
 
 /** The thread's hosted Blender, when there is one to watch; watching needs only read access. */
 export function watchableHostedBlender(
@@ -127,103 +199,226 @@ export const hostedBlenderLane = ({
 }) =>
   JSON.stringify([environmentId, input.threadId, ...(input.discard === true ? ["discard"] : [])]);
 
+/** Blender's profile on an input of the `hostedBlender.*` shape, as `hostedProgram.*` takes it. */
+const asBlender = <Input extends object>(input: Input) => ({
+  ...input,
+  profile: BLENDER_PROFILE_ID,
+});
+
+type NoInput = Readonly<Record<never, never>>;
+const isUnknownProfile = Schema.is(HostedProgramUnknownProfileError);
+
+/** The hosted-program stream on a server that serves it, the older one otherwise. */
+const blenderStream = <A, E, R, A2, E2, R2>(
+  current: () => Stream.Stream<A, E, R>,
+  older: () => Stream.Stream<A2, E2, R2>,
+) =>
+  Stream.unwrap(
+    Effect.map(servesHostedProgramsNow, (serves): Stream.Stream<A | A2, E | E2, R | R2> =>
+      serves ? current() : older(),
+    ),
+  );
+
+/**
+ * The hosted-program request on a server that serves it, the older one otherwise. Only Blender's
+ * profile is ever named, so no server answers it as unknown.
+ */
+const blenderRequest = <A, E, R, A2, E2, R2>(
+  current: () => Effect.Effect<A, E | HostedProgramUnknownProfileError, R>,
+  older: () => Effect.Effect<A2, E2, R2>,
+) =>
+  Effect.flatMap(servesHostedProgramsNow, (serves): Effect.Effect<A | A2, E | E2, R | R2> =>
+    serves ? current().pipe(Effect.catchIf(isUnknownProfile, Effect.die)) : older(),
+  );
+
+/** Blender's atoms: inputs as before hosted programs, sent as the server it reaches takes them. */
 export function createHostedBlenderEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   const scheduler = createAtomCommandScheduler();
   const concurrency = { mode: "serial" as const, key: hostedBlenderLane };
   return {
-    threadState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    threadState: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:thread-state",
       idleTtlMs: STATE_IDLE_TTL_MS,
-      tag: WS_METHODS.hostedBlenderSubscribeThread,
+      subscribe: (input: HostedBlenderSubscribeInput) =>
+        blenderStream(
+          () => subscribe(WS_METHODS.hostedProgramSubscribeThread, asBlender(input)),
+          () => subscribe(WS_METHODS.hostedBlenderSubscribeThread, input),
+        ),
     }),
     open: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:open",
       tag: WS_METHODS.hostedBlenderOpen,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramOpen, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderOpen, input),
+        ),
       scheduler,
       concurrency,
     }),
     quit: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:quit",
       tag: WS_METHODS.hostedBlenderQuit,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramQuit, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderQuit, input),
+        ),
       scheduler,
       concurrency,
     }),
     reopen: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:reopen",
       tag: WS_METHODS.hostedBlenderReopen,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramReopen, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderReopen, input),
+        ),
       scheduler,
       concurrency,
     }),
     dismiss: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:dismiss",
       tag: WS_METHODS.hostedBlenderDismiss,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramDismiss, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderDismiss, input),
+        ),
       scheduler,
       concurrency,
     }),
-    runningBlenders: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    runningBlenders: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:running",
       idleTtlMs: STATE_IDLE_TTL_MS,
-      tag: WS_METHODS.hostedBlenderSubscribeRunning,
+      subscribe: (input: NoInput) =>
+        blenderStream(
+          () => subscribe(WS_METHODS.hostedProgramSubscribeRunning, asBlender(input)),
+          () => subscribe(WS_METHODS.hostedBlenderSubscribeRunning, input),
+        ),
     }),
-    heldCopies: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    heldCopies: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:held",
       idleTtlMs: STATE_IDLE_TTL_MS,
-      tag: WS_METHODS.hostedBlenderSubscribeHeld,
+      subscribe: (input: NoInput) =>
+        blenderStream(
+          () => subscribe(WS_METHODS.hostedProgramSubscribeHeld, asBlender(input)),
+          () => subscribe(WS_METHODS.hostedBlenderSubscribeHeld, input),
+        ),
     }),
     deleteHeld: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:delete-held",
       tag: WS_METHODS.hostedBlenderDeleteHeld,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramDeleteHeld, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderDeleteHeld, input),
+        ),
     }),
     keepHeld: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:keep-held",
       tag: WS_METHODS.hostedBlenderKeepHeld,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramKeepHeld, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderKeepHeld, input),
+        ),
     }),
-    masterState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    masterState: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:master-state",
       idleTtlMs: STATE_IDLE_TTL_MS,
-      tag: WS_METHODS.hostedBlenderSubscribeMaster,
+      subscribe: (input: HostedBlenderSubscribeInput) =>
+        blenderStream(
+          () => subscribe(WS_METHODS.hostedProgramSubscribeMaster, asBlender(input)),
+          () => subscribe(WS_METHODS.hostedBlenderSubscribeMaster, input),
+        ),
     }),
     openMaster: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:open-master",
       tag: WS_METHODS.hostedBlenderOpenMaster,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramOpenMaster, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderOpenMaster, input),
+        ),
       scheduler,
       concurrency,
     }),
     moveIntoT3: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:move-into-t3",
       tag: WS_METHODS.hostedBlenderMoveIntoT3,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramMoveIntoT3, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderMoveIntoT3, input),
+        ),
       scheduler,
       concurrency,
     }),
     captureView: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:capture-view",
       tag: WS_METHODS.hostedBlenderCaptureView,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramCaptureView, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderCaptureView, input),
+        ),
     }),
     findHits: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:find-hits",
       tag: WS_METHODS.hostedBlenderFindHits,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramFindHits, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderFindHits, input),
+        ),
     }),
     setView: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:set-view",
       tag: WS_METHODS.hostedBlenderSetView,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramSetView, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderSetView, input),
+        ),
     }),
     setTimeline: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:set-timeline",
       tag: WS_METHODS.hostedBlenderSetTimeline,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramSetTimeline, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderSetTimeline, input),
+        ),
     }),
-    setupState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    setupState: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:setup-state",
-      tag: WS_METHODS.hostedBlenderSubscribeSetup,
+      subscribe: (input: NoInput) =>
+        blenderStream(
+          () => subscribe(WS_METHODS.hostedProgramSubscribeSetup, asBlender(input)),
+          () => subscribe(WS_METHODS.hostedBlenderSubscribeSetup, input),
+        ),
     }),
     checkSetup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:check-setup",
       tag: WS_METHODS.hostedBlenderCheckSetup,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramCheckSetup, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderCheckSetup, input),
+        ),
     }),
     installWithAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:install-with-agent",
       tag: WS_METHODS.hostedBlenderInstallWithAgent,
+      execute: (input) =>
+        blenderRequest(
+          () => requestGuarded(WS_METHODS.hostedProgramInstallWithAgent, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedBlenderInstallWithAgent, input),
+        ),
     }),
   };
 }

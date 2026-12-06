@@ -30,6 +30,7 @@ import type {
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   blendFileName,
+  blenderTimelineShown,
   quitFileOf,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
@@ -1038,9 +1039,9 @@ function BlenderToolbar(props: {
     hostedBlenderEnvironment.setTimeline.permissionAtom(props.threadRef.environmentId),
   );
   // A server setting, not this device's: the strip is part of the window every viewer sees.
-  const timeline =
-    useAtomValue(environmentServerConfigsAtom).get(props.threadRef.environmentId)?.settings
-      .hostedBlenderTimeline ?? true;
+  const timeline = blenderTimelineShown(
+    useAtomValue(environmentServerConfigsAtom).get(props.threadRef.environmentId),
+  );
   const setTimeline = useAtomCommand(hostedBlenderEnvironment.setTimeline);
   const m = useMessages();
   const [keyboardLayout, setKeyboardLayout] = useLocalStorage<KeyboardLayoutSetting, string>(

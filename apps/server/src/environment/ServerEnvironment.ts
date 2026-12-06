@@ -250,6 +250,7 @@ export const make = Effect.gen(function* () {
       worktreesDirectory: true,
       blendConversion: true,
       hostedBlenderSetup: true,
+      hostedPrograms: true,
       ...(hostPlatform === "darwin" ? { fastWorktreeCheckout: true } : {}),
       threadAutoSettlementScope: true,
       threadRestartContinuation: true,

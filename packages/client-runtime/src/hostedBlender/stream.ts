@@ -172,7 +172,7 @@ export function avcFrameSize(
 const webCodecsAvailable = () => "VideoDecoder" in globalThis && "EncodedVideoChunk" in globalThis;
 
 /**
- * Watches a thread's hosted Blender: SEMU-framed H.264 from `/api/hosted-blender-stream`,
+ * Watches a thread's hosted Blender: SEMU-framed H.264 from `/api/hosted-program-stream/blender`,
  * decoded with WebCodecs onto `sink`, acking each frame once the decoder can take more.
  */
 export function createHostedBlenderStreamClient(

@@ -226,6 +226,7 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
+import { forProfile, streamForProfile } from "./hostedBlender/profileRoute.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -3826,6 +3827,44 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderSubscribeSetup]: (_input) => hostedBlenderSetup.state,
         [WS_METHODS.hostedBlenderCheckSetup]: (_input) => hostedBlenderSetup.check,
         [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) => hostedBlenderSetup.installWithAgent,
+        [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
+          forProfile(profile, hostedBlender.open(input)),
+        [WS_METHODS.hostedProgramQuit]: ({ profile, ...input }) =>
+          forProfile(profile, hostedBlender.quit(input)),
+        [WS_METHODS.hostedProgramSubscribeThread]: (input) =>
+          streamForProfile(input.profile, hostedBlender.threadState(input.threadId)),
+        [WS_METHODS.hostedProgramReopen]: ({ profile, ...input }) =>
+          forProfile(profile, hostedBlender.reopen(input)),
+        [WS_METHODS.hostedProgramDismiss]: ({ profile, ...input }) =>
+          forProfile(profile, hostedBlender.dismiss(input)),
+        [WS_METHODS.hostedProgramSubscribeRunning]: (input) =>
+          streamForProfile(input.profile, hostedBlender.runningBlenders),
+        [WS_METHODS.hostedProgramSubscribeHeld]: (input) =>
+          streamForProfile(input.profile, hostedBlender.heldCopies),
+        [WS_METHODS.hostedProgramDeleteHeld]: (input) =>
+          forProfile(input.profile, hostedBlender.deleteHeld(input.copies)),
+        [WS_METHODS.hostedProgramKeepHeld]: (input) =>
+          forProfile(input.profile, hostedBlender.keepHeld(input.copies)),
+        [WS_METHODS.hostedProgramCaptureView]: (input) =>
+          forProfile(input.profile, hostedBlender.captureView(input.threadId, input.role)),
+        [WS_METHODS.hostedProgramFindHits]: ({ profile, ...input }) =>
+          forProfile(profile, hostedBlender.findHits(input)),
+        [WS_METHODS.hostedProgramSetView]: ({ profile, ...input }) =>
+          forProfile(profile, hostedBlender.setView(input)),
+        [WS_METHODS.hostedProgramSetTimeline]: (input) =>
+          forProfile(input.profile, hostedBlender.setTimeline(input.shown)),
+        [WS_METHODS.hostedProgramSubscribeMaster]: (input) =>
+          streamForProfile(input.profile, hostedBlender.masterState(input.threadId)),
+        [WS_METHODS.hostedProgramOpenMaster]: (input) =>
+          forProfile(input.profile, hostedBlender.reopenMaster(input.threadId)),
+        [WS_METHODS.hostedProgramMoveIntoT3]: ({ profile, ...input }) =>
+          forProfile(profile, hostedBlender.moveIntoT3(input)),
+        [WS_METHODS.hostedProgramSubscribeSetup]: (input) =>
+          streamForProfile(input.profile, hostedBlenderSetup.state),
+        [WS_METHODS.hostedProgramCheckSetup]: (input) =>
+          forProfile(input.profile, hostedBlenderSetup.check),
+        [WS_METHODS.hostedProgramInstallWithAgent]: (input) =>
+          forProfile(input.profile, hostedBlenderSetup.installWithAgent),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
           Stream.callback<DiscoveredLocalServerList>((queue) =>
