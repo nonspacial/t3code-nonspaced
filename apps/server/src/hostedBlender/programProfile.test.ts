@@ -1,0 +1,115 @@
+import { HostedProgramProfile } from "@t3tools/contracts";
+import { describe, expect, it } from "@effect/vitest";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import {
+  isBackupOf,
+  isProjectFile,
+  programCommand,
+  workingCopyNameOf,
+  workingCopySuffixOf,
+} from "./programProfile.ts";
+import {
+  cleanupOf,
+  decodeRunFacts,
+  encodeRunFacts,
+  type RunFacts,
+  snapshotOf,
+} from "./Recovery.ts";
+
+/** A program with no hook: what every baseline rule is checked against besides Blender. */
+const HOOKLESS: HostedProgramProfile = {
+  schemaVersion: 1,
+  id: "sketcher",
+  name: "Sketcher",
+  origin: "user",
+  find: ["sketcher"],
+  launch: {
+    command: ["sketcher", "--port={port}", "{file}"],
+    display: "x11",
+    audio: true,
+    sessionBus: "private",
+  },
+  window: { fullscreen: "afterAppear", hideFirstWindow: false, unsavedTitleMarker: "*" },
+  project: {
+    kind: "file",
+    extensions: [".skt"],
+    defaultOpen: "direct",
+    workingCopyName: "{stem}-copy-{tag}.skt",
+    backups: ["{name}.bak"],
+  },
+  recovery: {
+    files: [{ name: "Crash.{stem}.skt" }],
+    note: "Sketcher leaves a crash file when it dies.",
+  },
+};
+
+const encodeProfile = Schema.encodeSync(HostedProgramProfile);
+const decodeProfile = Schema.decodeUnknownSync(HostedProgramProfile);
+
+describe("Blender's profile", () => {
+  it("is a valid profile, the same after a round trip through its schema", () => {
+    const encoded = encodeProfile(BLENDER_PROFILE);
+    expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(BLENDER_PROFILE);
+  });
+});
+
+describe("profile rules", () => {
+  it("fills a launch command per element, with the program it found first", () => {
+    expect(
+      programCommand(HOOKLESS, "/opt/sketcher/bin/sketcher", { file: "/w/a b.skt", port: 4100 }),
+    ).toEqual(["/opt/sketcher/bin/sketcher", "--port=4100", "/w/a b.skt"]);
+  });
+
+  it("opens only the profile's own files, whatever their case", () => {
+    expect(isProjectFile(HOOKLESS, "plans/Floor.SKT")).toBe(true);
+    expect(isProjectFile(HOOKLESS, "plans/floor.blend")).toBe(false);
+    expect(isProjectFile(BLENDER_PROFILE, "plans/floor.skt")).toBe(false);
+  });
+
+  it("names a working copy and its backups by the profile's patterns", () => {
+    expect(workingCopyNameOf(HOOKLESS, "Floor.SKT", "3c4d5e6f")).toBe("Floor-copy-3c4d5e6f.skt");
+    expect(workingCopySuffixOf(HOOKLESS, "3c4d5e6f")).toBe("-copy-3c4d5e6f.skt");
+    expect(isBackupOf(HOOKLESS, "f.skt", "f.skt.bak")).toBe(true);
+    expect(isBackupOf(HOOKLESS, "f.skt", "f.skt1")).toBe(false);
+    expect(isBackupOf(BLENDER_PROFILE, "f.blend", "f.blend12")).toBe(true);
+    expect(isBackupOf(BLENDER_PROFILE, "f.blend", "f.blend")).toBe(false);
+    expect(isBackupOf(BLENDER_PROFILE, "f.blend", "g.blend1")).toBe(false);
+  });
+
+  it("keeps the program's own crash file as the recovery copy", () => {
+    const files = [
+      { name: "Crash.floor.skt", mtimeMs: 10 },
+      { name: "quit.blend", mtimeMs: 20 },
+    ];
+    expect(snapshotOf(files, { stem: "floor", since: 0 }, HOOKLESS)).toBe("Crash.floor.skt");
+    expect(snapshotOf(files, { stem: "wall", since: 0 }, HOOKLESS)).toBeUndefined();
+    expect(snapshotOf(files, { stem: null, since: 0 }, HOOKLESS)).toBeUndefined();
+  });
+});
+
+describe("unknown unsaved state", () => {
+  const facts: RunFacts = {
+    restore: "none",
+    endFile: { file: { kind: "workspace", relativePath: "a.skt" }, path: "/w/a.skt", since: 0 },
+    saved: false,
+    clean: "unknown",
+  };
+
+  it("survives the run facts salvage reads back", () => {
+    expect(Option.getOrThrow(decodeRunFacts(encodeRunFacts(facts)))).toEqual(facts);
+    // What every run wrote before unknown existed still reads.
+    expect(Option.getOrThrow(decodeRunFacts(encodeRunFacts({ ...facts, clean: true }))).clean).toBe(
+      true,
+    );
+  });
+
+  it("is never read as clean, and never turns a close into a crash", () => {
+    const run = { restore: facts.restore, saved: facts.saved, clean: facts.clean };
+    expect(cleanupOf({ ...run, ending: "closed" })).toEqual({ action: "keep", kind: "closed" });
+    expect(cleanupOf({ ...run, ending: "stopped" })).toEqual({ action: "leave" });
+    expect(cleanupOf({ ...run, clean: true, ending: "closed" })).toEqual({ action: "leave" });
+  });
+});

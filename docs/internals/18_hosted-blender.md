@@ -4,6 +4,12 @@ A hosted Blender is a Blender the server runs on a hidden display for one thread
 Blender pane and reachable by that thread's agent. Three decisions span the server, the provider
 adapters and the Blender process, and are easy to undo by accident.
 
+The service is on its way to hosting any program: what it knows about Blender as a program (launch
+command, window rule, file names, recovery files, registered MCP, agent text) is the shipped
+Blender profile in [`blenderProfile.ts`](../../apps/server/src/hostedBlender/blenderProfile.ts),
+checked by `HostedProgramProfile` in contracts. Read Blender facts from the profile there rather
+than writing them into the service again.
+
 ## Threads own them
 
 A working Blender belongs to one thread: it quits when that thread settles or is archived, when T3
@@ -143,7 +149,7 @@ salvage keeps whatever copy or autosave it left.
 ## The viewport window is found by its title
 
 The hidden display helper makes fullscreen every window whose title contains "3D Viewport"
-([`BlenderLaunch.ts`](../../apps/server/src/hostedBlender/BlenderLaunch.ts)) and streams the
+(the Blender profile's window rule, [`blenderProfile.ts`](../../apps/server/src/hostedBlender/blenderProfile.ts)) and streams the
 display while the first of them fills it. It streams the display, not that window, so Blender's
 own windows (render view, file browser, Preferences) float centred in front of the viewport and
 take input, as on a desktop: labwc's config gives them a close button, fits them inside the

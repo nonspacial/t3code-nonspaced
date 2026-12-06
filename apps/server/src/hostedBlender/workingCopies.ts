@@ -1,4 +1,4 @@
-import { ThreadId } from "@t3tools/contracts";
+import { type HostedProgramProfile, ThreadId } from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -6,6 +6,9 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { isBackupOf, workingCopyNameOf } from "./programProfile.ts";
 
 /** Nothing is held longer than this from when it was held, whatever the person answered. */
 export const HELD_COPY_LIMIT = Duration.days(30);
@@ -60,9 +63,12 @@ export const threadTag = (threadId: string) =>
     .replace(/[^a-z0-9]/g, "")
     .slice(-8);
 
-/** `<master name>.wip-<thread>.blend`, beside the master so its relative links still resolve. */
-export const workingCopyName = (masterName: string, threadId: string) =>
-  `${masterName.replace(/\.blend$/i, "")}.wip-${threadTag(threadId)}.blend`;
+/** Blender's `<master name>.wip-<thread>.blend`, beside the master so its relative links still resolve. */
+export const workingCopyName = (
+  masterName: string,
+  threadId: string,
+  profile: HostedProgramProfile = BLENDER_PROFILE,
+) => workingCopyNameOf(profile, masterName, threadTag(threadId));
 
 /**
  * A working copy T3 made for a thread, kept in T3's state from when `blender_start` makes it.
@@ -340,12 +346,20 @@ export const copyBack = Effect.fnUntraced(function* (held: string, to: string) {
   );
 });
 
-/** Blender's `.blend1`, `.blend2`… backups of a copy that passed `notOwnCopy`, regular files only. */
-export const removeBackups = Effect.fnUntraced(function* (copy: string) {
+/** The backups a save left beside a copy that passed `notOwnCopy` (Blender's `.blend1`…), regular files only. */
+export const removeBackups = Effect.fnUntraced(function* (
+  copy: string,
+  profile: HostedProgramProfile = BLENDER_PROFILE,
+) {
   const fileSystem = yield* FileSystem.FileSystem;
-  // Blender keeps at most 32 save versions.
-  for (let version = 1; version <= 32; version++) {
-    const backup = `${copy}${version}`;
+  const path = yield* Path.Path;
+  const folder = path.dirname(copy);
+  const entries = yield* fileSystem
+    .readDirectory(folder)
+    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  for (const entry of entries) {
+    if (!isBackupOf(profile, path.basename(copy), entry)) continue;
+    const backup = path.join(folder, entry);
     const info = yield* fileSystem.lstat(backup).pipe(Effect.option);
     if (Option.isSome(info) && info.value.type === "File") {
       yield* fileSystem.remove(backup, { force: true });

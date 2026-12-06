@@ -31,6 +31,7 @@ import {
   TrimmedNonEmptyString,
   HostedBlenderViewCapture,
   HostedBlenderViewProjection,
+  type HostedProgramProfile,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -76,6 +77,7 @@ import {
 } from "./BlenderLaunch.ts";
 import { SessionControl } from "../preview/SessionControl.ts";
 import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
 import { isSameAccountPeer } from "./loopbackPeer.ts";
@@ -94,15 +96,21 @@ import {
   HelperPacketReader,
   isHelperPacketError,
 } from "./HelperProtocol.ts";
+import { isProjectFile, recoveryStemOf } from "./programProfile.ts";
 import {
   type BlenderExit,
   cleanupOf,
+  decodeRunFacts,
+  encodeRunFacts,
+  type EndFile,
   endingOf,
   fileKeyOf,
   type KeptFile,
   keptFileOf,
   type RestoreState,
+  type RunFacts,
   snapshotOf,
+  type Unsaved,
 } from "./Recovery.ts";
 import { BitrateControl } from "./Bitrate.ts";
 import { sendHoldingSlot } from "./ControlSlot.ts";
@@ -434,33 +442,6 @@ const decodeStagedNote = Schema.decodeUnknownOption(
 );
 const encodeLaunchRecord = Schema.encodeSync(LaunchRecord);
 
-const EndFile = Schema.Struct({
-  file: HostedBlenderKeptFile,
-  /** Its absolute path; null for an untitled scene. */
-  path: Schema.NullOr(Schema.String),
-  /** When Blender opened it, epoch ms (0 for the file it launched with). */
-  since: Schema.Number,
-});
-type EndFile = typeof EndFile.Type;
-
-/** What salvage needs to apply the same cleanup a run's own end would. */
-const RunFacts = Schema.fromJsonString(
-  Schema.Struct({
-    restore: Schema.Literals(["none", "pending", "ok", "failed"]),
-    /** The file Blender has open, which its end keeps a copy of. */
-    endFile: EndFile,
-    /** Blender's last word on that file was a confirmed save. */
-    saved: Schema.Boolean,
-    /** The one copy that save retires, by when it was kept; none when it held no copy's work. */
-    retires: Schema.optional(Schema.NullOr(Schema.Number)),
-    /** Blender last reported that file clean. */
-    clean: Schema.Boolean,
-    /** Released at shutdown after taking the person's discard, which `retires` names the copy of. */
-    discarded: Schema.optional(Schema.Boolean),
-  }),
-);
-const decodeRunFacts = Schema.decodeUnknownOption(RunFacts);
-const encodeRunFacts = Schema.encodeSync(RunFacts);
 // Requests about the person's viewport window, each answered by one `reply`.
 const ControlRequest = Schema.Union([
   /** `screenshot` is a file name for the render, in the control socket's private folder. */
@@ -807,6 +788,8 @@ interface Instance {
   readonly relativePath: string;
   /** The checked real path `open` resolved; `run` never resolves it again. */
   readonly blendPath: string;
+  /** The program this instance runs, which says how it launches and what it leaves to recover. */
+  readonly profile: HostedProgramProfile;
   readonly ended: Deferred.Deferred<void>;
   readonly viewers: ViewerEntry[];
   status: "starting" | "running";
@@ -856,8 +839,8 @@ interface Instance {
   saved: boolean;
   /** The file Blender has open, whose copy this run's end keeps. */
   endFile: EndFile;
-  /** Blender last reported `endFile` clean, before it began quitting. */
-  clean: boolean;
+  /** `endFile` was last reported clean, before quitting began; `unknown` never counts as clean. */
+  clean: Unsaved;
   /** The load time Blender last reported. */
   loadedAt: number | undefined;
   /**
@@ -1108,7 +1091,9 @@ const make = Effect.gen(function* () {
   const prepareHeldFolder = (root: string, held: string) =>
     withFiles(WorkingCopies.prepareHeldFolder(root, held));
   const heldFolderInside = (root: string) => withFiles(WorkingCopies.heldFolderInside(root));
-  const removeBackups = (copy: string) => withFiles(WorkingCopies.removeBackups(copy));
+  // Held records carry no program yet: every one is Blender's.
+  const removeBackups = (copy: string) =>
+    withFiles(WorkingCopies.removeBackups(copy, BLENDER_PROFILE));
   const workingCopyId = (threadId: string, copyPath: string) =>
     NodeCrypto.createHash("sha256").update(`${threadId}\n${copyPath}`).digest("hex");
   const workingCopyDir = (id: string) => path.join(workingCopiesDir, id);
@@ -1481,6 +1466,7 @@ const make = Effect.gen(function* () {
    */
   const keepCopy = Effect.fn("HostedBlender.keepCopy")(function* (input: {
     readonly threadId: ThreadId;
+    readonly profile: HostedProgramProfile;
     readonly endFile: EndFile;
     readonly kind: RecoveryRecord["kind"];
     readonly tmpDir: string;
@@ -1490,6 +1476,7 @@ const make = Effect.gen(function* () {
   });
   const keepSnapshot = Effect.fnUntraced(function* (input: {
     readonly threadId: ThreadId;
+    readonly profile: HostedProgramProfile;
     readonly endFile: EndFile;
     readonly kind: RecoveryRecord["kind"];
     readonly tmpDir: string;
@@ -1517,13 +1504,20 @@ const make = Effect.gen(function* () {
     const files = yield* Effect.forEach(names, (name) =>
       mtimeOf(path.join(input.tmpDir, name)).pipe(Effect.map((mtimeMs) => ({ name, mtimeMs }))),
     );
-    const snapshot = snapshotOf(files, {
-      stem:
-        file.kind === "untitled"
-          ? null
-          : path.basename(file.kind === "workspace" ? file.relativePath : file.path, ".blend"),
-      since,
-    });
+    const snapshot = snapshotOf(
+      files,
+      {
+        stem:
+          file.kind === "untitled"
+            ? null
+            : recoveryStemOf(
+                input.profile,
+                path.basename(file.kind === "workspace" ? file.relativePath : file.path),
+              ),
+        since,
+      },
+      input.profile,
+    );
     const existing = records.get(input.threadId)?.get(key);
     if (snapshot === undefined && existing !== undefined) return;
     // An autosave or quit copy never replaces work of the file captured after it, such as work
@@ -1612,6 +1606,7 @@ const make = Effect.gen(function* () {
   const applyCleanup = Effect.fnUntraced(function* (
     run: {
       readonly threadId: ThreadId;
+      readonly profile: HostedProgramProfile;
       readonly endFile: EndFile;
       readonly tmpDir: string;
       /**
@@ -1752,15 +1747,12 @@ const make = Effect.gen(function* () {
             .pipe(Effect.orElseSucceed(() => ""));
         const { threadId, relativePath } = launch.value;
         // Without facts, the file it launched with, and nothing known to be saved.
-        const facts: typeof RunFacts.Type = Option.getOrElse(
-          decodeRunFacts(yield* read("run.json")),
-          () => ({
-            restore: "none" as const,
-            endFile: { file: { kind: "workspace" as const, relativePath }, path: null, since: 0 },
-            saved: false,
-            clean: false,
-          }),
-        );
+        const facts: RunFacts = Option.getOrElse(decodeRunFacts(yield* read("run.json")), () => ({
+          restore: "none" as const,
+          endFile: { file: { kind: "workspace" as const, relativePath }, path: null, since: 0 },
+          saved: false,
+          clean: false,
+        }));
         // T3 was closing it, or it stopped with the server: a crash, for all T3 knows.
         const outcome = yield* read("outcome");
         const discarded = outcome === "released" && facts.discarded === true;
@@ -1788,6 +1780,8 @@ const make = Effect.gen(function* () {
         yield* applyCleanup(
           {
             threadId,
+            // Launch records carry no program yet: every one is Blender's.
+            profile: BLENDER_PROFILE,
             endFile: facts.endFile,
             tmpDir: path.join(launchDir, "tmp"),
             retires: facts.retires === undefined ? "any" : facts.retires,
@@ -3483,6 +3477,7 @@ const make = Effect.gen(function* () {
           yield* applyCleanup(
             {
               threadId: ownerOf(instance),
+              profile: instance.profile,
               endFile: instance.endFile,
               tmpDir: path.join(stateDir, "tmp"),
               retires: intent.discarded ? held : instance.retires,
@@ -3565,27 +3560,30 @@ const make = Effect.gen(function* () {
         spawner.spawn(
           ChildProcess.make(
             tools.helper,
-            helperArguments({
-              stateDir,
-              userResources,
-              blender: tools.blender,
-              addonPath,
-              blendPath: instance.blendPath,
-              controlSocket,
-              mcpPort,
-              recover: instance.recover,
-              revision,
-              mcpListen: agentPort !== null,
-              timeline: (instance.sentTimeline = yield* timelineShown),
-              ...(mcpSnapshot === null ? {} : { mcpSnapshot }),
-              // Plan mode is read-only, whatever the runtime mode. A master serves threads of
-              // any mode, so its embedded scripts never run.
-              autoRun:
-                instance.role === "working" &&
-                shell?.runtimeMode === "full-access" &&
-                shell.interactionMode !== "plan",
-              ...INITIAL_SIZE,
-            }),
+            helperArguments(
+              {
+                stateDir,
+                userResources,
+                blender: tools.blender,
+                addonPath,
+                blendPath: instance.blendPath,
+                controlSocket,
+                mcpPort,
+                recover: instance.recover,
+                revision,
+                mcpListen: agentPort !== null,
+                timeline: (instance.sentTimeline = yield* timelineShown),
+                ...(mcpSnapshot === null ? {} : { mcpSnapshot }),
+                // Plan mode is read-only, whatever the runtime mode. A master serves threads of
+                // any mode, so its embedded scripts never run.
+                autoRun:
+                  instance.role === "working" &&
+                  shell?.runtimeMode === "full-access" &&
+                  shell.interactionMode !== "plan",
+                ...INITIAL_SIZE,
+              },
+              instance.profile,
+            ),
             {
               cwd: stateDir,
               env: { ...helperEnvironment(environment), XDG_RUNTIME_DIR: controlDir },
@@ -3760,9 +3758,13 @@ const make = Effect.gen(function* () {
   });
 
   // Runs inside open's or openMaster's span.
-  const checkedBlend = Effect.fnUntraced(function* (threadId: ThreadId, relativePath: string) {
+  const checkedBlend = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    relativePath: string,
+    profile: HostedProgramProfile,
+  ) {
     const tools = yield* launchTools();
-    if (!relativePath.toLowerCase().endsWith(".blend"))
+    if (!isProjectFile(profile, relativePath))
       return yield* new HostedBlenderError({ reason: "notBlendFile" });
     const root = yield* threadRoot(threadId);
     if (root === undefined) return yield* new HostedBlenderError({ reason: "threadNotFound" });
@@ -3786,7 +3788,13 @@ const make = Effect.gen(function* () {
       .stat(real[1])
       .pipe(Effect.mapError(() => new HostedBlenderError({ reason: "fileNotFound" })));
     if (stat.type !== "File") return yield* new HostedBlenderError({ reason: "fileNotFound" });
-    return { tools, relativePath: resolved.relativePath, blendPath: real[1], root: real[0] };
+    return {
+      tools,
+      profile,
+      relativePath: resolved.relativePath,
+      blendPath: real[1],
+      root: real[0],
+    };
   });
 
   // Runs inside open's or openMaster's span; the instance's own work has HostedBlender.run.
@@ -3831,6 +3839,7 @@ const make = Effect.gen(function* () {
     input: {
       readonly role: HostedBlenderRole;
       readonly threadId: ThreadId;
+      readonly profile: HostedProgramProfile;
       readonly relativePath: string;
       readonly blendPath: string;
       readonly agentWorkingCopy: boolean;
@@ -3858,6 +3867,7 @@ const make = Effect.gen(function* () {
       launchId: `launch-${++launches}`,
       relativePath: input.relativePath,
       blendPath: input.blendPath,
+      profile: input.profile,
       ended: yield* Deferred.make<void>(),
       viewers: [],
       status: "starting",
@@ -3959,7 +3969,7 @@ const make = Effect.gen(function* () {
     // finds it on the desktop, and the Move hands it over from there.
     if (choice === "move") {
       // The master is stored by the path the workspace check gives, which the Move must name.
-      const chosen = (yield* checkedBlend(threadId, relativePath)).relativePath;
+      const chosen = (yield* checkedBlend(threadId, relativePath, BLENDER_PROFILE)).relativePath;
       yield* openMasterFile({ threadId, relativePath: chosen }, { desktopOnly: true }, undefined);
       return yield* moveIntoT3({ threadId, relativePath: chosen });
     }
@@ -3967,7 +3977,7 @@ const make = Effect.gen(function* () {
       threadId,
       relativePath,
       Effect.gen(function* () {
-        const file = yield* checkedBlend(threadId, relativePath);
+        const file = yield* checkedBlend(threadId, relativePath, BLENDER_PROFILE);
         if (
           releasedHolds(threadId, fileKeyOf({ kind: "workspace", relativePath: file.relativePath }))
         ) {
@@ -4046,6 +4056,7 @@ const make = Effect.gen(function* () {
       {
         role: "working",
         threadId,
+        profile: file.profile,
         relativePath: file.relativePath,
         blendPath: file.blendPath,
         agentWorkingCopy,
@@ -4103,7 +4114,7 @@ const make = Effect.gen(function* () {
       threadId,
       file.relativePath,
       Effect.gen(function* () {
-        const checked = yield* checkedBlend(threadId, file.relativePath).pipe(
+        const checked = yield* checkedBlend(threadId, file.relativePath, BLENDER_PROFILE).pipe(
           Effect.tapError((error) => noteMissing(error, threadId, key)),
         );
         failedRestores.delete(copyId(threadId, key));
@@ -5294,7 +5305,7 @@ const make = Effect.gen(function* () {
     recover: string | null | undefined,
   ) {
     yield* afterSalvage;
-    const file = yield* checkedBlend(threadId, relativePath);
+    const file = yield* checkedBlend(threadId, relativePath, BLENDER_PROFILE);
     if (releasedHolds(MASTER_OWNER, fileKeyOf(masterFileOf(file.blendPath)))) {
       return yield* new HostedBlenderError({ reason: "stillSaving" });
     }
@@ -5404,6 +5415,7 @@ const make = Effect.gen(function* () {
             {
               role: "master",
               threadId,
+              profile: file.profile,
               relativePath: file.relativePath,
               blendPath: file.blendPath,
               agentWorkingCopy: false,
@@ -5610,7 +5622,7 @@ const make = Effect.gen(function* () {
     function* ({ threadId, relativePath }) {
       yield* Effect.annotateCurrentSpan({ threadId });
       yield* afterSalvage;
-      const file = yield* checkedBlend(threadId, relativePath);
+      const file = yield* checkedBlend(threadId, relativePath, BLENDER_PROFILE);
       yield* inThreadQueue(threadId)(
         Effect.suspend(() => {
           const previous = threadMasters.get(threadId);
@@ -5742,7 +5754,11 @@ const make = Effect.gen(function* () {
             .toSorted((a) => (a === threadId ? -1 : 0));
           const first = movers[0];
           if (first === undefined) return;
-          const file = yield* checkedBlend(first, threadMasters.get(first)!.relativePath);
+          const file = yield* checkedBlend(
+            first,
+            threadMasters.get(first)!.relativePath,
+            BLENDER_PROFILE,
+          );
           const opened = yield* joinMaster(first, file);
           if (opened._tag === "desktop") {
             return yield* new HostedBlenderError({ reason: "desktopDidNotQuit" });
