@@ -36,23 +36,6 @@ import { AgentProfiles } from "./profileRoute.ts";
 
 const threadId = ThreadId.make("thread-hosted-blender-agents");
 
-/** A program with no hook whose profile registers a stdio MCP. */
-const FAKECAD_WITH_MCP: HostedProgramProfile = {
-  schemaVersion: 1,
-  id: "fakecad",
-  name: "FakeCAD",
-  origin: "shipped",
-  find: ["fakecad"],
-  launch: { command: ["fakecad", "{file}"], display: "wayland", audio: false, sessionBus: "user" },
-  window: { titleMatch: " - FakeCAD", fullscreen: "afterAppear", hideFirstWindow: false },
-  project: { kind: "file", extensions: [".fcad"], defaultOpen: "direct" },
-  recovery: { files: [], note: "FakeCAD keeps no autosave." },
-  mcp: {
-    command: ["fakecad-mcp", "--port", "{port}"],
-    readOnlyTools: ["inspect"],
-    portStaysOpenWarning: true,
-  },
-};
 const claude = ProviderDriverKind.make("claudeAgent");
 const codex = ProviderDriverKind.make("codex");
 

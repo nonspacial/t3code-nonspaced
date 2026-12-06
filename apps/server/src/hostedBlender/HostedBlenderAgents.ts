@@ -132,6 +132,11 @@ export class HostedBlenderAgents extends Context.Service<
     ) => Effect.Effect<ProgramMcpCaptured, string>;
     /** A private `TMPDIR` for the profile's MCP servers. */
     readonly programMcpTmpDir: (profile: HostedProgramProfileId) => Effect.Effect<string>;
+    /** The provider session holding the thread's MCP of another profile, or null. */
+    readonly programMcpSession: (
+      threadId: ThreadId,
+      profile: HostedProgramProfileId,
+    ) => Effect.Effect<string | null>;
     /** Another profile's program ended, so whatever its launch granted ends too. */
     readonly programGrantEnded: (grant: string) => Effect.Effect<void>;
     /**
@@ -449,6 +454,15 @@ const make = Effect.gen(function* () {
       takeCapture(profile, true),
     ),
     programMcpTmpDir: (profile) => programMcpTmpDir(profile).pipe(Effect.orDie),
+    programMcpSession: Effect.fn("HostedBlenderAgents.programMcpSession")(
+      function* (threadId, profile) {
+        const session = yield* mcpSessions.read(threadId);
+        return session?.programMcps?.some((registration) => registration.profile === profile) ===
+          true && (yield* programAllowsAgents(profile))
+          ? session.providerSessionId
+          : null;
+      },
+    ),
     programGrantEnded: Effect.fn("HostedBlenderAgents.programGrantEnded")(function* (grant) {
       yield* PubSub.publish(routeEnded, { grantEnded: grant });
     }),

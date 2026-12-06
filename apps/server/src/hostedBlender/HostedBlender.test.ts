@@ -56,6 +56,7 @@ import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 import * as ProgramAgents from "./ProgramAgents.ts";
+import { blenderStatuses } from "./ProgramAgents.ts";
 import * as HiddenDisplayBinary from "./HiddenDisplayBinary.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import * as LoopbackPeer from "./loopbackPeer.ts";
@@ -9264,13 +9265,21 @@ const fakecad = Effect.fn(function* (
   });
   // The agent tools' service over the same hosted program service, as the MCP server builds it.
   const allowed = new Set<string>([profile.id, BLENDER_PROFILE.id]);
+  // Profiles whose registered MCP the thread's agent session holds.
+  const heldMcps = new Set<string>();
+  // Each read of "Allow agents", by profile, in order.
+  const allowChecks = yield* Queue.unbounded<string>();
   const built = yield* Layer.build(
     ProgramAgents.layer.pipe(
       Layer.provideMerge(layer),
-      Layer.provide(
+      Layer.provideMerge(
         Layer.mergeAll(
           Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-            programAllowsAgents: (id) => Effect.sync(() => allowed.has(id)),
+            programAllowsAgents: (id) =>
+              Queue.offer(allowChecks, id).pipe(Effect.map(() => allowed.has(id))),
+            currentSession: () => Effect.succeed("session-1"),
+            programMcpSession: (_thread, id) =>
+              Effect.sync(() => (heldMcps.has(id) ? "session-1" : null)),
           }),
           Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
             unavailable: () => Effect.succeed(null),
@@ -9317,12 +9326,29 @@ const fakecad = Effect.fn(function* (
           )
       : [];
   const ended = NodePath.join(dir, "ended");
+  const hookLines = () => {
+    const log = NodePath.join(dir, "hook.log");
+    return NodeFS.existsSync(log)
+      ? NodeFS.readFileSync(log, "utf8")
+          .split("\n")
+          .filter((line) => line.length > 0)
+          .map(
+            (line) =>
+              JSON.parse(line) as { readonly type: string; readonly [field: string]: unknown },
+          )
+      : [];
+  };
   return {
     dir,
     layer,
     service,
     programs,
     settings: Context.get(built, ServerSettings.ServerSettingsService),
+    /** The services T3's agent tools run with. */
+    context: built,
+    allowChecks,
+    /** Whether the thread's agent session holds the profile's registered MCP. */
+    holdsMcp: (id: string, held: boolean) => (held ? heldMcps.add(id) : heldMcps.delete(id)),
     /** The person's "Allow agents" for a profile. */
     allowAgents: (id: string, on: boolean) => (on ? allowed.add(id) : allowed.delete(id)),
     awaitState,
@@ -9340,19 +9366,13 @@ const fakecad = Effect.fn(function* (
         string,
         unknown
       >,
-    /** Every line T3 sent the plugin. */
-    hookCommands: () => {
-      const log = NodePath.join(dir, "hook.log");
-      return NodeFS.existsSync(log)
-        ? NodeFS.readFileSync(log, "utf8")
-            .split("\n")
-            .filter((line) => line.length > 0)
-            .map(
-              (line) =>
-                JSON.parse(line) as { readonly type: string; readonly [field: string]: unknown },
-            )
-        : [];
-    },
+    /** Every line T3 sent the plugin, but what it said of the plugin's agent listener. */
+    hookCommands: () => hookLines().filter((line) => !line.type.endsWith("AgentListener")),
+    /** What T3 told the plugin of its own agent listener, in order. */
+    agentListenerCommands: () =>
+      hookLines()
+        .map((line) => line.type)
+        .filter((type) => type.endsWith("AgentListener")),
     /** How the stand-in ended: `closed`, `crashed`, `answered` or `stopped` by T3. */
     ended: () => (NodeFS.existsSync(ended) ? NodeFS.readFileSync(ended, "utf8") : null),
     /** What each launch folder says of how its run is ending, for the next start to read. */
@@ -9428,11 +9448,8 @@ describe("A program without a hook", () => {
     "gives a profile's MCP a port its launch fills, and the thread's agent a grant only while it runs",
     () =>
       Effect.gen(function* () {
-        const { dir, service, programs, openRunning, launches, awaitStatus } = yield* fakecad(
-          "hookless-mcp",
-          { close: "exits" },
-          FAKECAD_WITH_MCP,
-        );
+        const { dir, service, programs, openRunning, launches, awaitStatus, holdsMcp } =
+          yield* fakecad("hookless-mcp", { close: "exits" }, FAKECAD_WITH_MCP);
         yield* openRunning;
         const grant = yield* service.programGrant({
           threadId,
@@ -9468,6 +9485,18 @@ describe("A program without a hook", () => {
           mcpServer: "fakecad-hosted",
           port: grant.port,
         });
+        // Input needs what its MCP needs: the grant, and the session that holds the MCP.
+        const drive = programs
+          .input({ threadId, session: "session-1", profile: "fakecad", actions: [] })
+          .pipe(
+            Effect.flip,
+            Effect.map((error) => error.reason),
+            Effect.orElseSucceed(() => ""),
+          );
+        holdsMcp("fakecad", false);
+        expect(yield* drive).toContain("Your access to this thread's FakeCAD ended");
+        holdsMcp("fakecad", true);
+        expect(yield* drive).not.toContain("Your access to this thread's FakeCAD ended");
 
         yield* service.closeOnSettle({ threadId });
         yield* awaitStatus("stopped");
@@ -10118,16 +10147,13 @@ describe("A program without a hook", () => {
 describe("A program whose hook speaks agentAccess", () => {
   it.live("opens its own listener only while Allow agents is on for its profile", () =>
     Effect.gen(function* () {
-      const { dir, openRunning, hookCommands, settings } = yield* fakecad(
+      const { dir, openRunning, agentListenerCommands, settings } = yield* fakecad(
         "hook-agent-access",
         { hook: {} },
         { ...HOOKED, hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] } },
       );
       yield* openRunning;
-      const access = () =>
-        hookCommands()
-          .map((command) => command.type)
-          .filter((type) => type.endsWith("AgentListener"));
+      const access = agentListenerCommands;
       const told = (expected: ReadonlyArray<string>) =>
         fileAppears(
           dir,
@@ -12397,8 +12423,8 @@ describe("An agent's program tools", () => {
       const target = { threadId, profile: "fakecad" } as const;
       yield* Effect.all(
         [
-          service.input({ ...target, actions: [{ type: "type", text: "ab" }] }),
-          service.input({ ...target, actions: [{ type: "type", text: "cd" }] }),
+          service.input<never>({ ...target, actions: [{ type: "type", text: "ab" }] }),
+          service.input<never>({ ...target, actions: [{ type: "type", text: "cd" }] }),
         ],
         { concurrency: 2 },
       );
@@ -12431,6 +12457,143 @@ describe("An agent's program tools", () => {
         { type: "keymap", layout: "us", variant: "" },
         { type: "keymap", layout: "us", variant: "dvorak" },
       ]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+/** FakeCAD with a registered MCP: its agent drives it only through a live grant. */
+const FAKECAD_MCP: HostedProgramProfile = {
+  ...FAKECAD,
+  mcp: { command: ["fakecad-mcp"], readOnlyTools: [], portStaysOpenWarning: false },
+};
+
+describe("An agent's program tools, round two", () => {
+  const call = { threadId, session: "session-1", profile: "fakecad" } as const;
+  const INPUT = new Set(["pointerPosition", "pointerButton", "pointerAxis", "key", "keymap"]);
+
+  it.live("Blender's own tools see and quit only Blender, never another program", () =>
+    Effect.gen(function* () {
+      const { service, context, openRunning, awaitStatus, answer, ended } = yield* fakecad(
+        "agent-r2-aliases",
+        { dirty: true },
+      );
+      yield* openRunning;
+      const statuses = blenderStatuses(threadId, null).pipe(Effect.provideContext(context));
+      expect(yield* statuses).toEqual([]);
+      const quit = yield* service
+        .quit({ threadId, save: false }, { profile: "blender" })
+        .pipe(Effect.flip);
+      expect(quit.reason).toBe("notRunning");
+      expect(ended()).toBeNull();
+      // What it left is FakeCAD's, which Blender's status doesn't list either.
+      answer("crash");
+      yield* awaitStatus("crashed");
+      expect(yield* statuses).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("never drive a program with a registered MCP without the agent's live grant", () =>
+    Effect.gen(function* () {
+      const { programs, openRunning, commands } = yield* fakecad("agent-r2-grant", {}, FAKECAD_MCP);
+      yield* openRunning;
+      const refused = yield* programs
+        .input({ ...call, actions: [{ type: "click", x: 1, y: 1 }] })
+        .pipe(Effect.flip);
+      expect(refused.reason).toContain("access");
+      expect(commands().filter((command) => INPUT.has(command.type))).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("check again, once its turn comes, that a waiting input call may still act", () =>
+    Effect.gen(function* () {
+      const { programs, openRunning, awaitState, allowChecks, allowAgents, commands } =
+        yield* fakecad("agent-r2-recheck", {});
+      yield* openRunning;
+      const first = yield* programs
+        .input({ ...call, actions: [{ type: "drag", from: { x: 0, y: 0 }, to: { x: 9, y: 9 } }] })
+        .pipe(Effect.forkScoped);
+      yield* awaitState((state) => state.status === "running" && state.agentActing === true);
+      yield* Queue.clear(allowChecks);
+      const second = yield* programs
+        .input({ ...call, actions: [{ type: "type", text: "b" }] })
+        .pipe(Effect.flip, Effect.forkScoped);
+      // The second call has been let through once, and now waits its turn.
+      expect(yield* Queue.take(allowChecks)).toBe("fakecad");
+      allowAgents("fakecad", false);
+      yield* Fiber.join(first);
+      expect((yield* Fiber.join(second)).reason).toContain('"Allow agents" for FakeCAD');
+      expect(commands().some((command) => command.code === 48)).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("save through the shortcut on a US layout, whatever the viewer's", () =>
+    Effect.gen(function* () {
+      const { service, programs, openRunning, awaitState, commands, ended } = yield* fakecad(
+        "agent-r2-dvorak-save",
+        { dirty: true, save: "marker", close: "exits" },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const viewer = yield* attach(service, true);
+      expect(yield* controller(viewer)).toBe("unclaimed");
+      yield* viewer.input({ type: "takeControl", takeOver: false });
+      expect(yield* controller(viewer)).toBe("you");
+      yield* viewer.input({ type: "keymap", layout: "us", variant: "dvorak" });
+      expect(yield* programs.quit({ ...call, save: true })).toEqual({});
+      yield* awaitState((state) => state.status === "stopped");
+      expect(ended()).toBe("closed");
+      const sent = commands()
+        .filter((command) => command.type === "keymap" || command.type === "key")
+        .map((command) =>
+          command.type === "keymap"
+            ? `${command.layout}/${command.variant}`
+            : `${command.pressed === true ? "+" : "-"}${command.code}`,
+        );
+      expect(sent).toEqual(["us/dvorak", "us/", "+29", "+31", "-31", "-29", "us/dvorak"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("let go of what an interrupted call held before the viewer gets control back", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, commands } = yield* fakecad("agent-r2-interrupt", {});
+      yield* openRunning;
+      const viewer = yield* attach(service, true);
+      expect(yield* controller(viewer)).toBe("unclaimed");
+      const dragging = yield* service
+        .input({
+          threadId,
+          profile: "fakecad",
+          actions: [{ type: "drag", from: { x: 0, y: 0 }, to: { x: 99, y: 99 }, button: "right" }],
+        })
+        .pipe(Effect.forkScoped);
+      const pressed = () =>
+        commands().some((command) => command.type === "pointerButton" && command.pressed === true);
+      yield* fileAppears(dir, NodePath.join(dir, "commands.log"), pressed);
+      yield* Fiber.interrupt(dragging);
+      yield* viewer.input({ type: "takeControl", takeOver: false });
+      expect(yield* controller(viewer)).toBe("you");
+      yield* viewer.input({ type: "key", code: 32, pressed: true });
+      yield* fileAppears(dir, NodePath.join(dir, "commands.log"), () =>
+        commands().some((command) => command.code === 32),
+      );
+      const buttons = commands().flatMap((command, index) =>
+        command.type === "pointerButton" ? [{ index, pressed: command.pressed }] : [],
+      );
+      const viewerKey = commands().findIndex((command) => command.code === 32);
+      expect(buttons.map((button) => button.pressed)).toEqual([true, false]);
+      expect(buttons[1]!.index).toBeLessThan(viewerKey);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("refuse a working copy of a folder project instead of opening the original", () =>
+    Effect.gen(function* () {
+      const { dir, programs, launches } = yield* fakecad("agent-r2-folder", {}, FAKECAD_FOLDER);
+      NodeFS.mkdirSync(NodePath.join(dir, "set"));
+      const refused = yield* programs
+        .open({ ...call, path: "set", workingCopy: true })
+        .pipe(Effect.flip);
+      expect(refused.reason).toContain("makes no working copy");
+      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log")) ? launches() : []).toEqual([]);
     }).pipe(Effect.scoped),
   );
 });

@@ -1,4 +1,8 @@
-import { HostedBlenderToolError, type HostedBlenderToolStatusResult } from "@t3tools/contracts";
+import {
+  BLENDER_PROFILE_ID,
+  HostedBlenderToolError,
+  type HostedBlenderToolStatusResult,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { openAgentMaster } from "../../../hostedBlender/agentMaster.ts";
@@ -86,9 +90,14 @@ const handlers = {
       const threadId = yield* requireHostedBlender;
       yield* refuseInPlanMode(threadId, "blender_quit");
       const hostedBlender = yield* HostedBlender.HostedBlender;
+      // Blender's alone: with no Blender in the thread there is nothing to quit, as before.
       yield* hostedBlender
-        .quit({ threadId, save: input.save })
+        .quit({ threadId, save: input.save }, { profile: BLENDER_PROFILE_ID })
         .pipe(
+          Effect.catchIf(
+            (error) => error.reason === "notRunning",
+            () => Effect.void,
+          ),
           Effect.mapError((error) => new HostedBlenderToolError({ reason: quitRefusal(error) })),
         );
       return {};
