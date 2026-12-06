@@ -1015,13 +1015,15 @@ impl State {
     }
 
     fn close_main(&mut self) {
-        let main = self.main_id();
-        match self.managed.iter().find(|managed| Some(managed.id) == main) {
-            Some(managed) => managed.handle.close(),
-            None => self.events.push(Event::Error {
-                message: "the program has no main window to close".into(),
-            }),
+        let main = self
+            .main_id()
+            .and_then(|id| self.managed.iter().find(|managed| managed.id == id));
+        if let Some(managed) = main {
+            managed.handle.close();
         }
+        self.events.push(Event::Closing {
+            window: main.map(|managed| managed.id),
+        });
     }
 
     /// Tells T3 the window list once it differs from what T3 last heard.

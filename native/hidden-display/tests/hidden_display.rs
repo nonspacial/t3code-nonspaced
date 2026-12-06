@@ -1301,6 +1301,7 @@ fn a_close_asks_the_main_window_and_the_program_exits() {
     assert_eq!(main["parent"], Value::Null);
     helper.mark();
     helper.send(json!({"type": "close"}));
+    assert_eq!(helper.event("closing")["window"], main["id"]);
     let exited = helper.event("exited");
     assert_eq!(exited["code"], 0, "{exited}");
     assert_eq!(exited["signal"], Value::Null);
@@ -1526,8 +1527,7 @@ fn a_real_editor_asks_to_save_when_closed() {
     // Another close while the prompt is up still goes to the main window, which ignores it.
     helper.mark();
     helper.send(json!({"type": "close"}));
-    std::thread::sleep(Duration::from_secs(1));
-    while helper.receive(Duration::from_millis(50)).is_some() {}
+    assert_eq!(helper.event("closing")["window"], main["id"]);
     assert!(helper.child.try_wait().unwrap().is_none(), "still running");
     assert!(
         latest_windows(&helper)

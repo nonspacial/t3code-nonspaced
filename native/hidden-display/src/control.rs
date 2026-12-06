@@ -93,7 +93,8 @@ pub enum Command {
         path: PathBuf,
     },
     /// Asks the program's main window to close, as a click on its ✕ does, so the program can ask
-    /// to save. Nothing answers it: the next `windows` and `exited` events tell what happened.
+    /// to save. `closing` names the window asked; the next `windows` and `exited` events tell
+    /// what the program did.
     Close,
     /// T3 is stopping while Blender writes its quit copy: capture stops, and the helper lets
     /// Blender finish and exit on its own, ignoring a later quit and T3 going away.
@@ -170,6 +171,10 @@ pub enum Event {
     /// is the one a `close` goes to.
     Windows {
         windows: Vec<ListedWindow>,
+    },
+    /// Answers a `close`: the window it went to, or none when the program has no main window.
+    Closing {
+        window: Option<u32>,
     },
     /// The cursor disappeared from the display: Blender captured the mouse.
     CursorLeave,
@@ -462,6 +467,14 @@ mod tests {
                 {"id": 1, "title": "* box - FreeCAD 26.3.0", "appId": "org.freecad.FreeCAD", "parent": null, "main": true},
                 {"id": 4, "title": "Unsaved Document", "appId": "org.freecad.FreeCAD", "parent": 1, "main": false},
             ]})
+        );
+        assert_eq!(
+            serde_json::to_value(Event::Closing { window: Some(1) }).unwrap(),
+            serde_json::json!({"type": "closing", "window": 1})
+        );
+        assert_eq!(
+            serde_json::to_value(Event::Closing { window: None }).unwrap(),
+            serde_json::json!({"type": "closing", "window": null})
         );
         assert_eq!(
             serde_json::to_value(Event::Exited {
