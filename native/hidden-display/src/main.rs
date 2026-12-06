@@ -346,7 +346,9 @@ fn run(args: RunArgs) -> ExitCode {
         }
     };
     let x11 = if args.display.wants_x11() {
-        match display::wait_for_x11_display(&paths.runtime, &mut children.labwc_process) {
+        let recorded = display::wait_for_x11_display(&paths.runtime, &mut children.labwc_process)
+            .map(|x11| x11.filter(|x11| display::x11_answers(x11)));
+        match recorded {
             Ok(Some(x11)) => Some(x11),
             Ok(None) if args.display == DisplayMode::X11 => {
                 children.shutdown();

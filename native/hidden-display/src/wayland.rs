@@ -942,8 +942,12 @@ impl State {
         }
     }
 
-    /// Starts or stops capture as `streamable` changes, on either backend.
+    /// Starts or stops capture as `streamable` changes, on either backend. Single frames stop too,
+    /// even while the stream is paused.
     fn sync_capture(&mut self, qh: &QueueHandle<State>) {
+        if !self.streamable() {
+            self.cancel_snapshots(NOTHING_TO_SHOW);
+        }
         let capturing = self.ext_capture.is_some() || self.screencopy.is_some();
         if self.streamable() && !capturing {
             self.restart_capture(qh);

@@ -788,17 +788,25 @@ fn fullscreens_the_window_matched_by_app_id_after_it_appears() {
     assert!(helper.child.wait().unwrap().success());
 }
 
-/// Runs `sh -c SCRIPT` as the program and returns the helper's events once it exits.
-fn run_program(options: &[&str], script: &str, out: &std::path::Path) -> Vec<Value> {
-    run_program_in(options, script, out, &[])
-}
-
+/// Runs `sh -c SCRIPT` as the program, with `env` added, and returns the helper's events once
+/// it exits.
 fn run_program_in(
     options: &[&str],
     script: &str,
     out: &std::path::Path,
     env: &[(&str, &std::path::Path)],
 ) -> Vec<Value> {
+    let (events, status) = run_program_status(options, script, out, env);
+    assert!(status.success(), "{events:?}");
+    events
+}
+
+fn run_program_status(
+    options: &[&str],
+    script: &str,
+    out: &std::path::Path,
+    env: &[(&str, &std::path::Path)],
+) -> (Vec<Value>, std::process::ExitStatus) {
     let state = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_t3-hidden-display"))
         .args([
@@ -827,8 +835,8 @@ fn run_program_in(
             events.push(event);
         }
     }
-    assert!(child.wait().unwrap().success());
-    events
+    let status = child.wait().unwrap();
+    (events, status)
 }
 
 fn env_file(path: &std::path::Path) -> std::collections::HashMap<String, String> {
@@ -845,6 +853,18 @@ fn hands_an_x11_program_xwaylands_display_and_the_users_audio() {
     if skip_without_labwc_and_x264() {
         return;
     }
+    if !which("Xwayland") {
+        eprintln!("skipping: needs Xwayland on this machine");
+        return;
+    }
+    // The user's runtime directory, with a PipeWire and a PulseAudio socket of its own.
+    let user = tempfile::tempdir().unwrap();
+    let pipewire = user.path().join("pipewire-0");
+    let pulse = user.path().join("pulse/native");
+    std::fs::create_dir(user.path().join("pulse")).unwrap();
+    let _sockets =
+        [&pipewire, &pulse].map(|path| std::os::unix::net::UnixListener::bind(path).unwrap());
+    let user_env: &[(&str, &std::path::Path)] = &[("XDG_RUNTIME_DIR", user.path())];
     let out = tempfile::tempdir().unwrap();
     let env_path = out.path().join("env");
     // The program sees XWayland's socket, which wlroots binds before any X client connects.
@@ -852,7 +872,12 @@ fn hands_an_x11_program_xwaylands_display_and_the_users_audio() {
     let script = r#"test -S "/tmp/.X11-unix/X${DISPLAY#:}" || exit 9
         ls "$XDG_RUNTIME_DIR" | grep -q wayland && exit 8
         cat /proc/self/environ > "$0""#;
-    let events = run_program(&["--display", "x11", "--audio"], script, &env_path);
+    let events = run_program_in(
+        &["--display", "x11", "--audio"],
+        script,
+        &env_path,
+        user_env,
+    );
     let ready = events
         .iter()
         .find(|event| event["type"] == "ready")
@@ -870,24 +895,11 @@ fn hands_an_x11_program_xwaylands_display_and_the_users_audio() {
     assert_eq!(env["XDG_SESSION_TYPE"], "x11");
     assert!(!env.contains_key("XAUTHORITY"));
     assert_eq!(env["LABWC_UPDATE_ACTIVATION_ENV"], "0");
-    let user = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
-    use std::os::unix::fs::FileTypeExt;
-    let socket = |path: PathBuf| {
-        std::fs::metadata(&path)
-            .is_ok_and(|metadata| metadata.file_type().is_socket())
-            .then(|| path.to_string_lossy().into_owned())
-    };
-    assert_eq!(
-        env.get("PIPEWIRE_REMOTE").cloned(),
-        socket(user.join("pipewire-0"))
-    );
-    assert_eq!(
-        env.get("PULSE_SERVER").cloned(),
-        socket(user.join("pulse/native")).map(|path| format!("unix:{path}"))
-    );
+    assert_eq!(env["PIPEWIRE_REMOTE"], pipewire.to_str().unwrap());
+    assert_eq!(env["PULSE_SERVER"], format!("unix:{}", pulse.display()));
 
-    // Blender's way: Wayland only, no audio.
-    let events = run_program(&[], r#"cat /proc/self/environ > "$0""#, &env_path);
+    // Blender's way: Wayland only, no audio, though the sockets are there.
+    let events = run_program_in(&[], r#"cat /proc/self/environ > "$0""#, &env_path, user_env);
     let ready = events
         .iter()
         .find(|event| event["type"] == "ready")
@@ -975,8 +987,9 @@ fn capture_filled(helper: &mut Helper, name: &str, out: &std::path::Path) -> (u3
 #[test]
 #[ignore = "plays a quiet tone through the user's PipeWire; needs ffplay and pw-dump"]
 fn x11_program_fills_the_display_follows_a_resize_and_plays_through_pipewire() {
-    if skip_without_labwc_and_x264() || !which("ffplay") || !which("pw-dump") {
-        panic!("needs labwc, x264enc, ffplay and pw-dump");
+    if skip_without_labwc_and_x264() || !which("Xwayland") || !which("ffplay") || !which("pw-dump")
+    {
+        panic!("needs labwc, x264enc, Xwayland, ffplay and pw-dump");
     }
     let out = std::env::var_os("T3_SCENARIO_OUT")
         .map(PathBuf::from)
@@ -1202,4 +1215,35 @@ fn reports_audio_it_cannot_reach() {
     );
     let env = env_file(&out);
     assert!(!env.contains_key("PIPEWIRE_REMOTE") && !env.contains_key("PULSE_SERVER"));
+}
+
+/// labwc records XWayland's `DISPLAY` before XWayland runs; an XWayland that can't start is only
+/// found by connecting.
+#[test]
+fn reports_an_xwayland_that_does_not_start() {
+    if skip_without_labwc_and_x264() {
+        return;
+    }
+    let out = tempfile::tempdir().unwrap();
+    let env_path = out.path().join("env");
+    let broken: &[(&str, &std::path::Path)] =
+        &[("WLR_XWAYLAND", std::path::Path::new("/usr/bin/false"))];
+    let script = r#"cat /proc/self/environ > "$0""#;
+
+    let (events, status) = run_program_status(&["--display", "x11"], script, &env_path, broken);
+    assert!(!status.success());
+    let error = events.last().unwrap();
+    assert_eq!(error["type"], "error", "{events:?}");
+    assert!(error["message"].as_str().unwrap().contains("XWayland"));
+    assert!(!env_path.exists(), "the X11 program never ran");
+    assert!(events.iter().all(|event| event["type"] != "ready"));
+
+    let (events, status) = run_program_status(&["--display", "both"], script, &env_path, broken);
+    assert!(status.success());
+    let warning = events.iter().position(|event| event["type"] == "error");
+    let ready = events.iter().position(|event| event["type"] == "ready");
+    assert!(warning.is_some() && warning < ready, "{events:?}");
+    assert_eq!(events[ready.unwrap()]["x11Display"], Value::Null);
+    let env = env_file(&env_path);
+    assert!(env.contains_key("WAYLAND_DISPLAY") && !env.contains_key("DISPLAY"));
 }

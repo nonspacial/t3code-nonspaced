@@ -158,15 +158,16 @@ impl WindowRule {
         } else {
             !window.parent
         };
+        // Case-insensitive, as labwc's on-appear rule matches, so the two never disagree.
         eligible
             && self
                 .title
                 .as_deref()
-                .is_none_or(|title| window.title.contains(title))
+                .is_none_or(|title| window.title.to_lowercase().contains(&title.to_lowercase()))
             && self
                 .app_id
                 .as_deref()
-                .is_none_or(|app_id| window.app_id == app_id)
+                .is_none_or(|app_id| window.app_id.to_lowercase() == app_id.to_lowercase())
     }
 }
 
@@ -198,12 +199,12 @@ pub fn labwc_config(rule: Option<&WindowRule>) -> String {
             let title = rule
                 .title
                 .as_deref()
-                .map(|title| format!(" title=\"*{}*\"", xml_escape(title)))
+                .map(|title| format!(" title=\"*{}*\"", xml_escape(&glob_literal(title))))
                 .unwrap_or_default();
             let app_id = rule
                 .app_id
                 .as_deref()
-                .map(|app_id| format!(" identifier=\"{}\"", xml_escape(app_id)))
+                .map(|app_id| format!(" identifier=\"{}\"", xml_escape(&glob_literal(app_id))))
                 .unwrap_or_default();
             // labwc's "normal" leaves out what `WindowRule::matches` does: a Wayland window with
             // a parent (or a fixed size, which the helper still fills once it is listed), and an
@@ -247,6 +248,18 @@ pub fn labwc_config(rule: Option<&WindowRule>) -> String {
          <mousebind button=\"Left\" action=\"Click\"><action name=\"Close\"/></mousebind>\n    \
          </context>\n  </mouse>{window_rule}\n</labwc_config>\n"
     )
+}
+
+/// labwc matches rules with fnmatch(3): this pattern matches `text` alone.
+fn glob_literal(text: &str) -> String {
+    let mut pattern = String::with_capacity(text.len());
+    for character in text.chars() {
+        if matches!(character, '\\' | '*' | '?' | '[' | ']') {
+            pattern.push('\\');
+        }
+        pattern.push(character);
+    }
+    pattern
 }
 
 fn xml_escape(text: &str) -> String {
@@ -522,6 +535,38 @@ fn wait_for<T>(
     }
 }
 
+/// How long XWayland may take to answer its first client.
+pub const XWAYLAND_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// labwc's XWayland is lazy: `DISPLAY` is recorded before it runs, and the first client is what
+/// starts it. Whether it started is only known by connecting and completing X11's setup.
+pub fn x11_answers(display: &str) -> bool {
+    x11_socket(display).is_some_and(|socket| x11_handshake(&socket, XWAYLAND_TIMEOUT))
+}
+
+/// The local socket for `:N` or `:N.S`.
+fn x11_socket(display: &str) -> Option<PathBuf> {
+    let number = display.strip_prefix(':')?.split('.').next()?;
+    number.parse::<u32>().ok()?;
+    Some(PathBuf::from(format!("/tmp/.X11-unix/X{number}")))
+}
+
+/// Sends X11's connection setup (little-endian, protocol 11.0, no authorization) and waits up to
+/// `timeout` for the server's answer: true only for "success".
+fn x11_handshake(socket: &Path, timeout: Duration) -> bool {
+    use std::io::{Read, Write};
+    let Ok(mut stream) = std::os::unix::net::UnixStream::connect(socket) else {
+        return false;
+    };
+    let setup = [b'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    let mut status = [0u8; 1];
+    stream.set_read_timeout(Some(timeout)).is_ok()
+        && stream.set_write_timeout(Some(timeout)).is_ok()
+        && stream.write_all(&setup).is_ok()
+        && stream.read_exact(&mut status).is_ok()
+        && status[0] == 1
+}
+
 /// `None` until `autostart` has run; then `Some(None)` if `DISPLAY` was empty.
 fn read_x11_display(runtime: &Path) -> Option<Option<String>> {
     let text = fs::read_to_string(runtime.join(X11_DISPLAY_FILE)).ok()?;
@@ -744,6 +789,46 @@ mod tests {
         assert_eq!(get(&env, "XDG_RUNTIME_DIR"), ["/state/run"]);
     }
 
+    /// An X server at `socket` that reads the setup request and answers with `reply`, or never.
+    fn x_server(socket: &Path, reply: Option<u8>) {
+        let listener = std::os::unix::net::UnixListener::bind(socket).unwrap();
+        std::thread::spawn(move || {
+            use std::io::{Read, Write};
+            let (mut client, _) = listener.accept().unwrap();
+            let mut request = [0u8; 12];
+            client.read_exact(&mut request).unwrap();
+            assert_eq!(request, [b'l', 0, 11, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+            match reply {
+                Some(status) => client.write_all(&[status, 0, 11, 0, 0, 0, 0, 0]).unwrap(),
+                None => std::thread::sleep(Duration::from_secs(2)),
+            }
+        });
+    }
+
+    #[test]
+    fn xwayland_counts_as_started_only_once_it_answers_a_client() {
+        let dir = tempfile::tempdir().unwrap();
+        let wait = Duration::from_millis(300);
+        let answers = dir.path().join("X1");
+        x_server(&answers, Some(1));
+        assert!(x11_handshake(&answers, wait));
+        let refuses = dir.path().join("X2");
+        x_server(&refuses, Some(0));
+        assert!(!x11_handshake(&refuses, wait));
+        let silent = dir.path().join("X3");
+        x_server(&silent, None);
+        let started = Instant::now();
+        assert!(!x11_handshake(&silent, wait));
+        assert!(started.elapsed() < Duration::from_secs(1), "bounded");
+        assert!(!x11_handshake(&dir.path().join("X4"), wait), "no socket");
+        assert_eq!(x11_socket(":4"), Some(PathBuf::from("/tmp/.X11-unix/X4")));
+        assert_eq!(
+            x11_socket(":12.0"),
+            Some(PathBuf::from("/tmp/.X11-unix/X12"))
+        );
+        assert_eq!(x11_socket("host:1"), None);
+    }
+
     #[test]
     fn labwcs_autostart_records_its_x11_display_or_that_xwayland_failed() {
         let state = tempfile::tempdir().unwrap();
@@ -871,6 +956,29 @@ mod tests {
             first,
             parent,
         }
+    }
+
+    #[test]
+    fn labwc_reads_the_rule_as_literal_text_whatever_it_contains() {
+        // labwc matches with fnmatch: `[Draft]` would be a character class, `*` and `?` wildcards.
+        let config = labwc_config(Some(&rule(
+            Some(r"Project [Draft] *?\"),
+            Some("app*"),
+            Fullscreen::OnAppear,
+        )));
+        assert!(
+            config.contains(r#"identifier="app\*" title="*Project \[Draft\] \*\?\\*""#),
+            "{config}"
+        );
+    }
+
+    #[test]
+    fn the_window_rule_ignores_case_as_labwc_does() {
+        let by_title = rule(Some("project [draft]"), None, Fullscreen::OnAppear);
+        assert!(by_title.matches(&facts("Project [Draft] - App", "", false, false)));
+        let by_app = rule(None, Some("Steam_Proton"), Fullscreen::OnAppear);
+        assert!(by_app.matches(&facts("x", "steam_proton", false, false)));
+        assert!(!by_app.matches(&facts("x", "steam_proton2", false, false)));
     }
 
     #[test]
