@@ -69,6 +69,13 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.hostedBlenderCaptureView,
       WS_METHODS.hostedBlenderFindHits,
       WS_METHODS.hostedBlenderSubscribeSetup,
+      WS_METHODS.hostedProgramSubscribeThread,
+      WS_METHODS.hostedProgramSubscribeRunning,
+      WS_METHODS.hostedProgramSubscribeHeld,
+      WS_METHODS.hostedProgramSubscribeMaster,
+      WS_METHODS.hostedProgramCaptureView,
+      WS_METHODS.hostedProgramFindHits,
+      WS_METHODS.hostedProgramSubscribeSetup,
     ]) {
       expect(requiredScopeForRpcMethod(method), method).toBe(AuthOrchestrationReadScope);
     }
@@ -85,6 +92,18 @@ describe("RPC authorization scopes", () => {
       // Both run programs on the host; installing also starts an agent thread.
       WS_METHODS.hostedBlenderCheckSetup,
       WS_METHODS.hostedBlenderInstallWithAgent,
+      WS_METHODS.hostedProgramOpen,
+      WS_METHODS.hostedProgramQuit,
+      WS_METHODS.hostedProgramReopen,
+      WS_METHODS.hostedProgramDismiss,
+      WS_METHODS.hostedProgramDeleteHeld,
+      WS_METHODS.hostedProgramKeepHeld,
+      WS_METHODS.hostedProgramSetView,
+      WS_METHODS.hostedProgramSetTimeline,
+      WS_METHODS.hostedProgramOpenMaster,
+      WS_METHODS.hostedProgramMoveIntoT3,
+      WS_METHODS.hostedProgramCheckSetup,
+      WS_METHODS.hostedProgramInstallWithAgent,
     ]) {
       expect(requiredScopeForRpcMethod(method), method).toBe(AuthOrchestrationOperateScope);
     }
@@ -524,6 +543,20 @@ describe("settings mutation authorization", () => {
           patch: { hostedBlenderTimeline: false },
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+      // Under its hosted-program name, as under its old one; so are the MCP path and the switch.
+      for (const patch of [
+        { hostedPrograms: { extensions: { blender: { timeline: false } } } },
+        { hostedPrograms: { programs: { blender: { mcpPath: "/opt/blender-mcp" } } } },
+        { hostedPrograms: { enabled: true } },
+      ]) {
+        expect(
+          yield* settingsOnly[WS_METHODS.serverUpdateSettings]({ patch }).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+      }
+      yield* settingsOnly[WS_METHODS.serverUpdateSettings]({
+        patch: { hostedPrograms: { programs: { blender: { allowAgents: false } } } },
+      });
+      expect(handled).toBe(2);
       // Operate alone has the pane's command, not a settings write of the same flag.
       const operateOnly = yield* RpcTest.makeClient(group).pipe(
         Effect.provide(
@@ -548,7 +581,7 @@ describe("settings mutation authorization", () => {
         ),
       );
       yield* both[WS_METHODS.serverUpdateSettings]({ patch: { hostedBlenderTimeline: false } });
-      expect(handled).toBe(2);
+      expect(handled).toBe(3);
     }),
   );
 

@@ -53,6 +53,14 @@ const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
 const decodeServerSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings));
 const decodeServerSettingsPatch = Schema.decodeUnknownEffect(ServerSettingsPatch);
 
+/** Blender's settings as builds before hosted programs declared them. */
+const OldBuildBlenderSettings = Schema.Struct({
+  hostedBlenderEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  hostedBlenderAllowAgents: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  hostedBlenderTimeline: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  blenderMcpPath: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+
 const layerServerSettings = (policy?: ManagedPolicyDocument) =>
   ServerSettingsModule.layer.pipe(
     Layer.provide(ServerSecretStore.layer),
@@ -460,6 +468,73 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       assert.equal(next.textGenerationModelSelection.instanceId, "claudeAgent");
       assert.equal(next.textGenerationModelSelection.model, "claude-haiku-5-5");
     }).pipe(Effect.provide(layerServerSettings())),
+  );
+
+  it.effect(
+    "reads Blender's settings from before hosted programs and writes them under the new keys and the old",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({
+            blenderPath: "/opt/blender/blender",
+            hostedBlenderEnabled: true,
+            hostedBlenderAllowAgents: true,
+            hostedBlenderTimeline: false,
+            blenderMcpPath: "/opt/blender-mcp",
+          }),
+        );
+
+        const settings = yield* service.getSettings;
+        assert.deepEqual(settings.hostedPrograms, {
+          enabled: true,
+          programs: { blender: { allowAgents: true, mcpPath: "/opt/blender-mcp" } },
+          extensions: { blender: { timeline: false } },
+        });
+        assert.equal(settings.blenderPath, "/opt/blender/blender");
+        // Clients from before hosted programs still read them by their old names.
+        assert.isTrue(settings.hostedBlenderEnabled);
+        assert.isTrue(settings.hostedBlenderAllowAgents);
+        assert.isFalse(settings.hostedBlenderTimeline);
+        assert.equal(settings.blenderMcpPath, "/opt/blender-mcp");
+
+        // Written under the new keys, and still under the old ones, in step, so a build from
+        // before hosted programs reads the same choices after a downgrade.
+        const oldBuildReads = Schema.decodeUnknownEffect(OldBuildBlenderSettings);
+        const rewritten = JSON.parse(yield* fs.readFileString(config.settingsPath));
+        assert.equal(rewritten.blenderPath, "/opt/blender/blender");
+        assert.deepEqual(rewritten.hostedPrograms, settings.hostedPrograms);
+        assert.deepEqual(yield* oldBuildReads(rewritten), {
+          hostedBlenderEnabled: true,
+          hostedBlenderAllowAgents: true,
+          hostedBlenderTimeline: false,
+          blenderMcpPath: "/opt/blender-mcp",
+        });
+
+        // Those clients' patches land under the new keys; the new keys' own patches win.
+        yield* service.updateSettings({ hostedBlenderTimeline: true, hostedBlenderEnabled: false });
+        yield* service.updateSettings({
+          hostedBlenderAllowAgents: true,
+          hostedPrograms: { programs: { blender: { allowAgents: false } } },
+        });
+        const patched = JSON.parse(yield* fs.readFileString(config.settingsPath));
+        assert.deepEqual(patched.hostedPrograms, {
+          programs: { blender: { mcpPath: "/opt/blender-mcp" } },
+        });
+        assert.deepEqual(yield* oldBuildReads(patched), {
+          hostedBlenderEnabled: false,
+          hostedBlenderAllowAgents: false,
+          hostedBlenderTimeline: true,
+          blenderMcpPath: "/opt/blender-mcp",
+        });
+        const after = yield* service.getSettings;
+        assert.isFalse(after.hostedBlenderEnabled);
+        assert.isFalse(after.hostedBlenderAllowAgents);
+        assert.isTrue(after.hostedBlenderTimeline);
+      }).pipe(Effect.provide(layerServerSettings())),
   );
 
   it.effect("moves customized legacy provider settings into default instances on load", () =>
@@ -1943,6 +2018,118 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const stored = JSON.parse(yield* fs.readFileString(config.settingsPath));
         assert.isTrue(stored.enableAgentDeviceAccess);
       }).pipe(Effect.provide(layerServerSettings(policy))),
+    );
+
+    it.effect(
+      "locks the hosted-program setting a policy names by Blender's old key, where the services read it",
+      () =>
+        Effect.gen(function* () {
+          const cases = [
+            ["hostedBlenderEnabled", false, "hostedPrograms.enabled"],
+            ["hostedBlenderAllowAgents", false, "hostedPrograms.programs.blender.allowAgents"],
+            ["hostedBlenderTimeline", false, "hostedPrograms.extensions.blender.timeline"],
+            ["blenderMcpPath", "/opt/managed-mcp", "hostedPrograms.programs.blender.mcpPath"],
+            ["hostedPrograms.programs.blender.allowAgents", false, "hostedBlenderAllowAgents"],
+          ] as const;
+          const read = (settings: object, path: string) =>
+            path
+              .split(".")
+              .reduce<unknown>(
+                (value, key) =>
+                  value !== null && typeof value === "object"
+                    ? (value as Record<string, unknown>)[key]
+                    : undefined,
+                settings,
+              );
+          for (const [path, value, twin] of cases) {
+            const { settings, lockedSettings } = yield* Effect.gen(function* () {
+              const config = yield* ServerConfig.ServerConfig;
+              const fs = yield* FileSystem.FileSystem;
+              const service = yield* ServerSettingsModule.ServerSettingsService;
+              // An upgraded user's own choices, the opposite of the policy's.
+              yield* fs.writeFileString(
+                config.settingsPath,
+                JSON.stringify({
+                  hostedBlenderEnabled: true,
+                  hostedBlenderAllowAgents: true,
+                  hostedBlenderTimeline: true,
+                  blenderMcpPath: "/opt/my-mcp",
+                }),
+              );
+              return {
+                settings: yield* service.getSettings,
+                lockedSettings: service.managedPolicy?.lockedSettings ?? [],
+              };
+            }).pipe(
+              Effect.provide(
+                layerServerSettings({
+                  schemaVersion: 1,
+                  organization: "Example Corp",
+                  settings: { [path]: { value, locked: true } },
+                }),
+              ),
+            );
+            assert.deepEqual(read(settings, path), value, path);
+            assert.deepEqual(read(settings, twin), value, `${path} as ${twin}`);
+            assert.includeMembers([...lockedSettings], [path, twin], path);
+          }
+        }),
+    );
+
+    it.effect(
+      "keeps Blender's old-key choice under both names when a policy default matches it",
+      () =>
+        Effect.gen(function* () {
+          const config = yield* ServerConfig.ServerConfig;
+          const fs = yield* FileSystem.FileSystem;
+          const service = yield* ServerSettingsModule.ServerSettingsService;
+          yield* fs.writeFileString(
+            config.settingsPath,
+            JSON.stringify({ hostedBlenderAllowAgents: true }),
+          );
+          assert.isTrue((yield* service.getSettings).hostedPrograms.programs.blender?.allowAgents);
+          // Rewritten under the new names, the person's own choice stays, so removing the
+          // policy later doesn't turn it off.
+          const stored = JSON.parse(yield* fs.readFileString(config.settingsPath));
+          assert.isTrue(stored.hostedBlenderAllowAgents);
+          assert.isTrue(stored.hostedPrograms?.programs?.blender?.allowAgents);
+        }).pipe(
+          Effect.provide(
+            layerServerSettings({
+              schemaVersion: 1,
+              organization: "Example Corp",
+              settings: { hostedBlenderAllowAgents: { value: true, locked: false } },
+            }),
+          ),
+        ),
+    );
+
+    it.effect("refuses a locked hosted-program setting written by its old name", () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({ hostedBlenderAllowAgents: true }),
+        );
+        const refused = yield* service
+          .updateSettings({ hostedBlenderAllowAgents: true })
+          .pipe(Effect.flip);
+        assert.equal(refused.operation, "write-managed-setting");
+        assert.equal(refused.managedSetting, "hostedPrograms.programs.blender.allowAgents");
+        // The locked value itself, by either name, goes through.
+        yield* service.updateSettings({ hostedBlenderAllowAgents: false });
+        assert.isFalse((yield* service.getSettings).hostedBlenderAllowAgents);
+      }).pipe(
+        Effect.provide(
+          layerServerSettings({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            settings: { hostedBlenderAllowAgents: { value: false, locked: true } },
+          }),
+        ),
+      ),
     );
 
     it.effect(

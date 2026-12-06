@@ -79,6 +79,7 @@ import {
 import { SessionControl } from "../preview/SessionControl.ts";
 import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { heldRecordsRootOf, legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
 import * as HiddenDisplayBinary from "./HiddenDisplayBinary.ts";
@@ -131,6 +132,7 @@ import {
   encodeWorkingCopyRecord,
   HELD_COPY_LIMIT,
   HELD_FOLDER,
+  StampedProfile,
   workspaceRootOf,
   type WorkingCopyRecord,
 } from "./workingCopies.ts";
@@ -434,6 +436,7 @@ const encodeControlCommand = Schema.encodeSync(
  * the copy it describes, and written with it.
  */
 const RecoveryRecord = Schema.Struct({
+  profile: StampedProfile,
   threadId: ThreadId,
   file: HostedBlenderKeptFile,
   kind: Schema.Literals(["closed", "crashed"]),
@@ -1064,7 +1067,7 @@ const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   // Unreadable settings show the strip, as it is by default.
   const timelineShown = settings.getSettings.pipe(
-    Effect.map((value) => value.hostedBlenderTimeline),
+    Effect.map((value) => value.hostedPrograms.extensions.blender.timeline),
     Effect.orElseSucceed(() => true),
   );
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
@@ -1143,19 +1146,29 @@ const make = Effect.gen(function* () {
   const claimLock = yield* Semaphore.make(1);
   /** Master files claimed while the desktop Blender is asked, before their Blender starts. */
   const reserved = new Set<string>();
-  const rootDir = path.join(config.stateDir, "hosted-blender");
+  const rootDir = stateRootOf(path, config.stateDir, BLENDER_PROFILE.id);
+  const legacyRootDir = legacyStateRootOf(path, config.stateDir, BLENDER_PROFILE.id) ?? rootDir;
+  // Folders, relative to a root, whose copy or record an earlier build left in its root: they
+  // stay there and change there until removed.
+  const legacyFolders = new Set<string>();
+  const placed = (folder: string) =>
+    path.join(legacyFolders.has(folder) ? legacyRootDir : rootDir, folder);
   const launchesDir = path.join(rootDir, "launches");
   // Thread ids are opaque, so each gets a folder name that can't leave `recovery/`.
-  const recoveryDir = (threadId: string) =>
-    path.join(rootDir, "recovery", Buffer.from(threadId).toString("base64url"));
+  const recoveryFolder = (threadId: string) =>
+    path.join("recovery", Buffer.from(threadId).toString("base64url"));
   // A file's key can be a long path, so its folder is named by the key's hash.
-  const copyDir = (threadId: string, key: string) =>
-    path.join(recoveryDir(threadId), NodeCrypto.createHash("sha256").update(key).digest("hex"));
+  const copyFolder = (threadId: string, key: string) =>
+    path.join(recoveryFolder(threadId), NodeCrypto.createHash("sha256").update(key).digest("hex"));
+  const copyDir = (threadId: string, key: string) => placed(copyFolder(threadId, key));
   const sessionPath = (threadId: string, key: string) =>
     path.join(copyDir(threadId, key), "session.blend");
   // The working copies `blender_start` made, by id, until they are deleted. Mirrors the records
   // under `working-copies/`, where a held copy's file sits beside its record.
-  const workingCopiesDir = path.join(rootDir, "working-copies");
+  const workingCopiesDir = path.join(
+    heldRecordsRootOf(path, config.stateDir, BLENDER_PROFILE.id),
+    "working-copies",
+  );
   const workingCopies = new Map<string, WorkingCopyRecord>();
   // Held copies whose master changed on disk since they were held, as last checked.
   const behindMaster = new Set<string>();
@@ -1643,6 +1656,7 @@ const make = Effect.gen(function* () {
         input.threadId,
         key,
         {
+          profile: BLENDER_PROFILE.id,
           threadId: input.threadId,
           file,
           kind: input.kind,
@@ -1657,6 +1671,7 @@ const make = Effect.gen(function* () {
     yield* fileSystem.makeDirectory(copyDir(input.threadId, key), { recursive: true });
     yield* fileSystem.remove(sessionPath(input.threadId, key), { force: true });
     yield* writeRecord({
+      profile: BLENDER_PROFILE.id,
       threadId: input.threadId,
       file,
       kind: input.kind,
@@ -1680,13 +1695,21 @@ const make = Effect.gen(function* () {
         missingOriginals.delete(copyId(threadId, key));
         if (!kept?.delete(key)) return false;
         if (kept.size === 0) records.delete(threadId);
-        yield* fileSystem
-          .remove(copyDir(threadId, key), { recursive: true, force: true })
-          .pipe(
-            Effect.catch((cause) =>
-              Effect.logWarning("couldn't remove a hosted Blender's recovery copy", { cause }),
-            ),
-          );
+        // Both folders' copies of the file go, so one left by another build isn't offered again.
+        yield* Effect.forEach(
+          [...new Set([rootDir, legacyRootDir])],
+          (root) =>
+            fileSystem.remove(path.join(root, copyFolder(threadId, key)), {
+              recursive: true,
+              force: true,
+            }),
+          { discard: true },
+        ).pipe(
+          Effect.tap(() => Effect.sync(() => legacyFolders.delete(copyFolder(threadId, key)))),
+          Effect.catch((cause) =>
+            Effect.logWarning("couldn't remove a hosted Blender's recovery copy", { cause }),
+          ),
+        );
         return true;
       }),
     );
@@ -1907,16 +1930,27 @@ const make = Effect.gen(function* () {
     Effect.catch((cause) => Effect.logWarning("couldn't salvage a hosted Blender", { cause })),
   );
 
+  /** A state folder's entries: today's first, then those an earlier build left. */
+  const stateEntries = (folder: string) =>
+    Effect.forEach([...new Set([rootDir, legacyRootDir])], (root) =>
+      fileSystem.readDirectory(path.join(root, folder)).pipe(
+        Effect.map((entries) =>
+          entries.map((entry) => ({
+            earlier: root !== rootDir,
+            entry,
+            dir: path.join(root, folder, entry),
+          })),
+        ),
+        Effect.orElseSucceed(() => []),
+      ),
+    ).pipe(Effect.map((lists) => lists.flat()));
+
   // The copies earlier runs of this server kept, read before the service takes any request. A
   // folder that can't be read is skipped, never a failed start.
   const readRecords = Effect.gen(function* () {
-    const recoveryRoot = path.join(rootDir, "recovery");
     const readText = (file: string) =>
       fileSystem.readFileString(file).pipe(Effect.orElseSucceed(() => ""));
-    for (const entry of yield* fileSystem
-      .readDirectory(recoveryRoot)
-      .pipe(Effect.orElseSucceed(() => []))) {
-      const threadDir = path.join(recoveryRoot, entry);
+    for (const { earlier, entry, dir: threadDir } of yield* stateEntries("recovery")) {
       yield* Effect.gen(function* () {
         for (const copy of yield* fileSystem
           .readDirectory(threadDir)
@@ -1924,6 +1958,21 @@ const make = Effect.gen(function* () {
           const record = decodeRecoveryRecord(
             yield* readText(path.join(threadDir, copy, "record.json")),
           );
+          // An earlier build's copy stays where it is. Beside one this build kept of the same
+          // file (a downgrade and upgrade between them), one with work to restore is offered
+          // over one without, then the newer; neither is removed.
+          const folder = path.join("recovery", entry, copy);
+          const known = Option.isSome(record)
+            ? records.get(record.value.threadId)?.get(fileKeyOf(record.value.file))
+            : undefined;
+          const legacy =
+            earlier &&
+            Option.isSome(record) &&
+            (known === undefined ||
+              (record.value.recovery === known.recovery
+                ? record.value.keptAt > known.keptAt
+                : record.value.recovery));
+          if (legacy) legacyFolders.add(folder);
           // A record whose copy never arrived is offered only once salvage brings it.
           if (
             Option.isSome(record) &&
@@ -1937,6 +1986,8 @@ const make = Effect.gen(function* () {
             const kept = records.get(record.value.threadId) ?? new Map<string, RecoveryRecord>();
             kept.set(fileKeyOf(record.value.file), record.value);
             records.set(record.value.threadId, kept);
+          } else if (legacy) {
+            legacyFolders.delete(folder);
           }
         }
       }).pipe(
@@ -1997,6 +2048,7 @@ const make = Effect.gen(function* () {
     );
   });
   const liveRecord = (record: WorkingCopyRecord): WorkingCopyRecord => ({
+    profile: record.profile,
     threadId: record.threadId,
     master: record.master,
     path: record.path,
@@ -2216,9 +2268,7 @@ const make = Effect.gen(function* () {
   // The launch folders of Blenders a stopped server didn't finish ending. Stopping them can take
   // seconds, so it runs beside the service; whatever reads or changes copies waits for it.
   const salvageLeftovers = Effect.gen(function* () {
-    const leftovers = (yield* fileSystem
-      .readDirectory(launchesDir)
-      .pipe(Effect.orElseSucceed(() => []))).map((entry) => path.join(launchesDir, entry));
+    const leftovers = (yield* stateEntries("launches")).map((leftover) => leftover.dir);
     // Every leftover's Blender is stopped at once, so several cost one grace period.
     const quiet = yield* Effect.forEach(
       leftovers,
@@ -3131,6 +3181,7 @@ const make = Effect.gen(function* () {
     const file = yield* keptFileFor(input.role, input.workspaceRoot, input.filepath);
     const key = fileKeyOf(file);
     const record: RecoveryRecord = {
+      profile: BLENDER_PROFILE.id,
       threadId: input.owner,
       file,
       kind: "closed",
@@ -3626,7 +3677,13 @@ const make = Effect.gen(function* () {
   /** T3's own copy of the user's newest Blender settings, made on first use. */
   const ensureUserResources = userResourcesLock.withPermits(1)(
     Effect.gen(function* () {
-      const target = path.join(rootDir, "user-resources");
+      const legacy = path.join(legacyRootDir, "user-resources");
+      // The copy an earlier build made keeps the preferences the person set in it since.
+      const target =
+        !(yield* fileSystem.exists(path.join(rootDir, "user-resources"))) &&
+        (yield* fileSystem.exists(legacy))
+          ? legacy
+          : path.join(rootDir, "user-resources");
       if (!(yield* fileSystem.exists(target))) {
         const settings = yield* userBlenderSettings();
         const partial = `${target}.partial`;
@@ -5057,7 +5114,15 @@ const make = Effect.gen(function* () {
       yield* recordLock.withPermits(1)(
         Effect.suspend(() => {
           records.delete(threadId);
-          return fileSystem.remove(recoveryDir(threadId), { recursive: true, force: true });
+          const folder = recoveryFolder(threadId);
+          for (const legacy of legacyFolders) {
+            if (legacy.startsWith(`${folder}${path.sep}`)) legacyFolders.delete(legacy);
+          }
+          return Effect.forEach(
+            [...new Set([rootDir, legacyRootDir])],
+            (root) => fileSystem.remove(path.join(root, folder), { recursive: true, force: true }),
+            { discard: true },
+          );
         }).pipe(
           Effect.catch((cause) =>
             Effect.logWarning("couldn't remove a deleted thread's hosted Blender copies", {
@@ -5134,7 +5199,7 @@ const make = Effect.gen(function* () {
   // The Timeline switch reaches every running Blender at once, without a restart.
   const settingsChanges = yield* settings.subscribeChanges;
   yield* settingsChanges.pipe(
-    Stream.map((value) => value.hostedBlenderTimeline),
+    Stream.map((value) => value.hostedPrograms.extensions.blender.timeline),
     Stream.changes,
     Stream.runForEach(() =>
       Effect.forEach([...instances.values()], sendTimeline, { discard: true }),
@@ -5145,7 +5210,9 @@ const make = Effect.gen(function* () {
   const setTimeline: HostedBlender["Service"]["setTimeline"] = Effect.fn(
     "HostedBlender.setTimeline",
   )(function* (shown) {
-    yield* settings.updateSettings({ hostedBlenderTimeline: shown });
+    yield* settings.updateSettings({
+      hostedPrograms: { extensions: { blender: { timeline: shown } } },
+    });
   });
 
   // Switching Hosted Blender off closes every hosted Blender as a settle does, copies kept.
@@ -6464,7 +6531,14 @@ const make = Effect.gen(function* () {
         Effect.suspend(() =>
           workingCopies.has(id)
             ? Effect.void
-            : writeWorkingCopy({ threadId, master, path: copyPath, relativePath, state: "live" }),
+            : writeWorkingCopy({
+                profile: BLENDER_PROFILE.id,
+                threadId,
+                master,
+                path: copyPath,
+                relativePath,
+                state: "live",
+              }),
         ),
       )
       .pipe(

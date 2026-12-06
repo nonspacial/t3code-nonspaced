@@ -7,10 +7,11 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
   type HostedBlenderSetupState,
-  type ServerSettings as ServerSettingsValue,
+  type ServerSettingsPatch,
   ProjectId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -154,26 +155,26 @@ interface Options {
   /** T3 ships no hidden display helper for this host, as on a musl or riscv64 Linux. */
   readonly helperUnsupported?: boolean;
   /** Settings written while the service runs, as the Settings page's switch does. */
-  readonly settingsChanges?: Queue.Queue<Partial<ServerSettingsValue>>;
+  readonly settingsChanges?: Queue.Queue<ServerSettingsPatch>;
 }
 
 /** Settings whose changes reach `subscribeChanges`, which `layerTest` never streams. */
 const changingSettings = (
-  initial: Partial<ServerSettingsValue>,
-  changes: Queue.Queue<Partial<ServerSettingsValue>>,
+  initial: ServerSettingsPatch,
+  changes: Queue.Queue<ServerSettingsPatch>,
 ) =>
   Layer.effect(
     ServerSettings.ServerSettingsService,
     Effect.gen(function* () {
       const base = yield* ServerSettings.ServerSettingsService;
-      let current = { ...(yield* base.getSettings), ...initial };
+      let current = applyServerSettingsPatch(yield* base.getSettings, initial);
       return {
         ...base,
         getSettings: Effect.sync(() => current),
         subscribeChanges: Effect.succeed(
           Stream.fromQueue(changes).pipe(
             Stream.map((patch) => {
-              current = { ...current, ...patch };
+              current = applyServerSettingsPatch(current, patch);
               return current;
             }),
           ),
@@ -268,7 +269,7 @@ describe("HostedBlenderSetup", () => {
     Effect.gen(function* () {
       const dir = yield* tempDir;
       const host = fakeHost(dir);
-      const settingsChanges = yield* Queue.unbounded<Partial<ServerSettingsValue>>();
+      const settingsChanges = yield* Queue.unbounded<ServerSettingsPatch>();
       const service = yield* serviceFor({ host, home: dir, enabled: false, settingsChanges });
       const next = yield* watch(service);
       expect(host.probeCount()).toBe(0);

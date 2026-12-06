@@ -28,6 +28,7 @@ const serve = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
   attachViewer: HostedBlender.HostedBlender["Service"]["attachViewer"],
   query = "",
+  route = "/api/hosted-blender-stream",
 ) =>
   Effect.gen(function* () {
     const blender = HostedBlender.HostedBlender.of({
@@ -90,7 +91,7 @@ const serve = (
     return yield* Effect.acquireRelease(
       Effect.sync(() => {
         const socket = new WebSocket(
-          `${origin}/api/hosted-blender-stream/ws?threadId=thread-1&wsTicket=ticket${query}`,
+          `${origin}${route}/ws?threadId=thread-1&wsTicket=ticket${query}`,
         );
         socket.binaryType = "arraybuffer";
         return socket;
@@ -159,6 +160,34 @@ it.effect(
         "master",
       );
     }),
+);
+
+it.effect("serves a profile's program on the hosted-program route, and no unknown profile", () =>
+  Effect.gen(function* () {
+    const attached: unknown[] = [];
+    const closedWith = (socket: WebSocket) =>
+      Effect.promise(
+        () =>
+          new Promise<number>((resolve) =>
+            socket.addEventListener("close", (event) => resolve(event.code)),
+          ),
+      );
+    const attach: HostedBlender.HostedBlender["Service"]["attachViewer"] = (threadId, options) =>
+      Effect.sync(() => {
+        attached.push([threadId, options.role]);
+        return { _tag: "stopped" as const };
+      });
+    const route = "/api/hosted-program-stream";
+    const blender = yield* serve([AuthOrchestrationReadScope], attach, "", `${route}/blender`);
+    expect(yield* closedWith(blender)).toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
+    expect(attached).toEqual([["thread-1", "working"]]);
+
+    for (const unknown of [`${route}/krita`, route, `${route}/blender/more`]) {
+      const socket = yield* serve([AuthOrchestrationReadScope], attach, "", unknown);
+      expect(yield* closedWith(socket), unknown).not.toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
+    }
+    expect(attached).toHaveLength(1);
+  }),
 );
 
 it.effect("closes with the stopped code when the thread has no hosted Blender", () =>

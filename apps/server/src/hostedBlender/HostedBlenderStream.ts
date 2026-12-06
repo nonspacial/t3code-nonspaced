@@ -2,10 +2,13 @@ import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequ
 import {
   AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
+  BLENDER_PROFILE_ID,
   HOSTED_BLENDER_STREAM_FULL_CLOSE_CODE,
   HOSTED_BLENDER_STREAM_PATH,
   HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE,
+  HOSTED_PROGRAM_STREAM_PATH,
   HostedBlenderStreamClientMessage,
+  hostedProgramStreamPath,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -26,12 +29,15 @@ const decodeClientMessage = Schema.decodeUnknownOption(
 );
 
 // Request middleware owns tracing, including long-lived WebSocket sessions.
-const makeHandler = Effect.fnUntraced(function* (blender: HostedBlender.HostedBlender["Service"]) {
+const makeHandler = Effect.fnUntraced(function* (
+  blender: HostedBlender.HostedBlender["Service"],
+  socketPath: string,
+) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const url = requestUrl(request);
   if (
     Option.isNone(url) ||
-    url.value.pathname !== `${HOSTED_BLENDER_STREAM_PATH}/ws` ||
+    url.value.pathname !== socketPath ||
     request.headers.upgrade?.toLowerCase() !== "websocket"
   ) {
     return HttpServerResponse.text("Not Found", { status: 404 });
@@ -128,6 +134,17 @@ const makeHandler = Effect.fnUntraced(function* (blender: HostedBlender.HostedBl
 export const routeLayer = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const blender = yield* HostedBlender.HostedBlender;
-    yield* router.add("GET", `${HOSTED_BLENDER_STREAM_PATH}/*`, makeHandler(blender));
+    // Blender's is the one profile hosted here: any other's path is not found.
+    yield* router.add(
+      "GET",
+      `${HOSTED_PROGRAM_STREAM_PATH}/*`,
+      makeHandler(blender, `${hostedProgramStreamPath(BLENDER_PROFILE_ID)}/ws`),
+    );
+    // Apps from before hosted programs watch Blender here.
+    yield* router.add(
+      "GET",
+      `${HOSTED_BLENDER_STREAM_PATH}/*`,
+      makeHandler(blender, `${HOSTED_BLENDER_STREAM_PATH}/ws`),
+    );
   }),
 );

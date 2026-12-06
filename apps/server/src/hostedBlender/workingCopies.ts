@@ -1,4 +1,9 @@
-import { type HostedProgramProfile, ThreadId } from "@t3tools/contracts";
+import {
+  BLENDER_PROFILE_ID,
+  type HostedProgramProfile,
+  HostedProgramProfileId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -70,12 +75,18 @@ export const workingCopyName = (
   profile: HostedProgramProfile = BLENDER_PROFILE,
 ) => workingCopyNameOf(profile, masterName, threadTag(threadId));
 
+/** A record's profile: Blender's for one written before records named theirs. */
+export const StampedProfile = HostedProgramProfileId.pipe(
+  Schema.withDecodingDefaultKey(Effect.succeed(BLENDER_PROFILE_ID)),
+);
+
 /**
  * A working copy T3 made for a thread, kept in T3's state from when `blender_start` makes it.
  * `holding` and `returning` are a move under way: the side that is whole is the one a crash
  * keeps. Held, the copy is at `heldFile`, or `copy.blend` beside this record without one.
  */
 export const WorkingCopyRecord = Schema.Struct({
+  profile: StampedProfile,
   threadId: ThreadId,
   /** The master's real path. */
   master: Schema.String,
