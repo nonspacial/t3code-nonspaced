@@ -3227,6 +3227,20 @@ type ResultRow = Pick<McpToolUseCase, "id" | "kind" | "pattern"> & {
   readonly error?: string;
   readonly usage: Usage;
   readonly shellUsage: Usage;
+  readonly calls?: ReadonlyArray<{ readonly tool: string; readonly input: unknown }>;
+};
+
+/**
+ * Blender calls by name: `program_*` with Blender's profile, and the `blender_*` aliases, which
+ * stay until agents use the former as reliably.
+ */
+const blenderToolNames = (rows: ReadonlyArray<ResultRow>) => {
+  const calls = rows.flatMap((row) => row.calls ?? []);
+  const generic = calls.filter((call) => blenderAlias(call.tool, call.input) !== undefined).length;
+  const aliases = calls.filter((call) => Object.values(BLENDER_ALIASES).includes(call.tool)).length;
+  return generic + aliases === 0
+    ? []
+    : [`- Blender tools by name: program_* ${generic} calls, blender_* ${aliases} calls.`];
 };
 
 /** The share of samples that passed. Samples that errored are left out: NaN if all did. */
@@ -3307,6 +3321,7 @@ export const summarize = (
         ]
       : [identityNote]),
     ...(rows.some((row) => row.role === "native-subagent") ? [nativeNote] : []),
+    ...blenderToolNames(rows),
     "",
     ...table("Cases", (row) => row.id, before !== undefined),
     ...table("By kind", (row) => row.kind),

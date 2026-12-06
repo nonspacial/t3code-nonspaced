@@ -49,6 +49,7 @@ const serve = (
       screenshot: () => Effect.die("unused"),
       input: () => Effect.die("unused"),
       programs: () => Effect.succeed([]),
+      keptPrograms: () => Effect.succeed([]),
       findHits: () => Effect.die("unused"),
       setView: () => Effect.die("unused"),
       setTimeline: () => Effect.die("unused"),

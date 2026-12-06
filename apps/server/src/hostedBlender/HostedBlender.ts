@@ -115,7 +115,7 @@ import { forwardLoopbackPort } from "./portForward.ts";
 import { type ControlConnection, requestSave, type SaveReply } from "./ControlSave.ts";
 import { type AgentListenerState, awaitAgentListener } from "./agentListenerWait.ts";
 import { HeldInput, isRelease } from "./HeldInput.ts";
-import { inputSteps, sendsKeys } from "./programInput.ts";
+import { comboKeys, inputSteps, sendsKeys } from "./programInput.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import {
@@ -132,7 +132,6 @@ import {
   isProjectFile,
   programHelperArguments,
   recoveryStemOf,
-  shortcutKeys,
   workingCopyNameOf,
   workingCopySuffixOf,
 } from "./programProfile.ts";
@@ -439,6 +438,18 @@ export interface RunningProgram {
   readonly port: number | null;
 }
 
+/** A program's failed start, kept copy or held working copy, for an agent's status. */
+export interface KeptProgram {
+  readonly role: HostedBlenderRole;
+  readonly status: "failed" | "closed" | "crashed" | "held";
+  readonly profile: HostedProgramProfileId;
+  /** A kept copy's file. */
+  readonly file?: HostedBlenderKeptFile;
+  /** Where a held working copy goes back to. */
+  readonly path?: string;
+  readonly recovery?: boolean;
+}
+
 /** Which of the thread's programs an agent call means: its profile, and the working one by default. */
 export interface ProgramTarget {
   readonly threadId: ThreadId;
@@ -493,7 +504,14 @@ export class HostedBlender extends Context.Service<
       readonly role: HostedBlenderRole;
       readonly session: string;
     }) => Effect.Effect<AgentGrant>;
-    readonly quit: (input: HostedBlenderQuitInput) => Effect.Effect<void, HostedBlenderError>;
+    /**
+     * `profile`: only that program, refused (`notRunning`) when the role runs another. `agent`: an
+     * agent's quit, which locks viewers out while a save sends keys.
+     */
+    readonly quit: (
+      input: HostedBlenderQuitInput,
+      options?: { readonly profile?: HostedProgramProfileId; readonly agent?: boolean },
+    ) => Effect.Effect<void, HostedBlenderError>;
     /**
      * Reopens a kept copy's file, restoring the copy if asked. `agentWorkingCopy`: the agent's
      * `blender_start` reopens its own working copy, which then listens for it as `open` would.
@@ -636,6 +654,11 @@ export class HostedBlender extends Context.Service<
     ) => Effect.Effect<ProgramFrame, HostedBlenderError>;
     /** The programs running for the thread, working one first, as an agent's status shows them. */
     readonly programs: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<RunningProgram>>;
+    /**
+     * What the thread's programs left while none of that role runs: failed starts, kept and held
+     * copies, each with its profile.
+     */
+    readonly keptPrograms: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<KeptProgram>>;
     /** Casts each mark into the scene through a captured view. */
     readonly findHits: (
       input: HostedBlenderFindHitsInput,
@@ -944,8 +967,10 @@ interface Instance {
   agentActing: boolean;
   /** This run's id, also in the program's `T3_PROGRAM_INSTANCE_ID`. */
   readonly instanceId: string;
-  /** `program_input` calls driving it now, which lock viewers out as `agentActing` does. */
+  /** Agent calls driving it now, which lock viewers out as `agentActing` does. */
   agentCalls: number;
+  /** `program_input` calls take turns. */
+  readonly inputLock: Semaphore.Semaphore;
   /** Single-frame captures the helper hasn't answered yet, by the file each is written to. */
   readonly frames: Map<
     string,
@@ -1166,8 +1191,8 @@ const make = Effect.gen(function* () {
   let shuttingDown = false;
   const states = yield* SubscriptionRef.make<ReadonlyMap<string, PublishedState>>(new Map());
   const running = yield* SubscriptionRef.make<HostedBlenderRunningList>([]);
-  // Threads whose last start failed, until they open a file again.
-  const failedStarts = new Set<string>();
+  // Threads whose last start failed, with the profile that failed, until they open a file again.
+  const failedStarts = new Map<string, HostedProgramProfileId>();
   // What each thread's Blenders left, one record per file (by `fileKeyOf`), until a newer copy
   // of that file, a confirmed save of it, or Discard. Mirrors the records under `recovery/`.
   const records = new Map<string, Map<string, RecoveryRecord>>();
@@ -1209,7 +1234,7 @@ const make = Effect.gen(function* () {
     }
   >();
   // Masters whose last start failed, by real path, until they are opened again.
-  const failedMasters = new Set<string>();
+  const failedMasters = new Map<string, HostedProgramProfileId>();
   const masterStates = yield* SubscriptionRef.make<ReadonlyMap<ThreadId, HostedBlenderMasterState>>(
     new Map(),
   );
@@ -1574,7 +1599,7 @@ const make = Effect.gen(function* () {
       SubscriptionRef.set(
         states,
         new Map<string, PublishedState>([
-          ...Array.from(failedStarts, (threadId): [string, PublishedState] => [
+          ...Array.from(failedStarts.keys(), (threadId): [string, PublishedState] => [
             threadId,
             { status: "failed" },
           ]),
@@ -4301,8 +4326,9 @@ const make = Effect.gen(function* () {
             instances.delete(instance.key);
             yield* settle(instance.session.close());
             if (instance.status === "starting" && !quitAsked(instance)) {
-              if (instance.role === "working") failedStarts.add(instance.threadId);
-              else failedMasters.add(instance.blendPath);
+              if (instance.role === "working") {
+                failedStarts.set(instance.threadId, instance.profile.id);
+              } else failedMasters.set(instance.blendPath, instance.profile.id);
             }
             instance.agentThreads.clear();
             yield* syncForwards(instance);
@@ -4607,6 +4633,7 @@ const make = Effect.gen(function* () {
       agentActing: false,
       instanceId: NodeCrypto.randomUUID(),
       agentCalls: 0,
+      inputLock: yield* Semaphore.make(1),
       frames: new Map(),
       lastShot: null,
       keymap: null,
@@ -5652,7 +5679,7 @@ const make = Effect.gen(function* () {
     instance: Instance,
   ) {
     const shortcut = instance.profile.quit?.saveShortcut;
-    const keys = shortcut === undefined ? null : shortcutKeys(shortcut);
+    const keys = shortcut === undefined ? null : comboKeys(shortcut);
     if (keys === null) return yield* new HostedBlenderError({ reason: "saveUnsupported" });
     const marker = instance.profile.window.unsavedTitleMarker;
     const titleSaysClean = Effect.map(SubscriptionRef.get(instance.windows), (windows) => {
@@ -6015,21 +6042,32 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const quit: HostedBlender["Service"]["quit"] = Effect.fn("HostedBlender.quit")(function* ({
-    threadId,
-    save,
-    discard,
-    openFile,
-    role,
-    master,
-  }) {
-    yield* Effect.annotateCurrentSpan({ threadId, save, role });
+  const quit: HostedBlender["Service"]["quit"] = Effect.fn("HostedBlender.quit")(function* (
+    { threadId, save, discard, openFile, role, master },
+    options,
+  ) {
+    yield* Effect.annotateCurrentSpan({ threadId, save, role, profile: options?.profile });
     // A master by its own key, from the Running Blenders list: it may have no thread left.
     const byKey = master === undefined ? undefined : instances.get(master);
-    const instance = byKey?.role === "master" ? byKey : instanceFor(threadId, role);
+    const found = byKey?.role === "master" ? byKey : instanceFor(threadId, role);
+    const asked = options?.profile;
+    // Another program in that role is not the one asked for.
+    if (found !== undefined && asked !== undefined && found.profile.id !== asked) {
+      return yield* new HostedBlenderError({ reason: "notRunning" });
+    }
+    const instance = found;
     // Nothing running: a stale Quit never touches what an ended Blender kept. Discard does.
     if (instance === undefined) {
       const known = role === "master" ? threadMasters.get(threadId) : undefined;
+      const failed =
+        role === "master"
+          ? known === undefined
+            ? undefined
+            : failedMasters.get(known.blendPath)
+          : failedStarts.get(threadId);
+      if (asked !== undefined && failed !== asked) {
+        return yield* new HostedBlenderError({ reason: "notRunning" });
+      }
       const cleared =
         role === "master"
           ? known !== undefined && failedMasters.delete(known.blendPath)
@@ -6037,35 +6075,39 @@ const make = Effect.gen(function* () {
       if (!cleared) return;
       return yield* publishNow();
     }
-    // A program other threads share stays theirs: this thread's quit takes it out, after
-    // saving if asked.
-    if (
-      instance.role === "working" &&
-      (instance.sharers.size > 0 || instance.threadId !== threadId)
-    ) {
-      if (save) {
-        // Through its hook if it saves, otherwise its shortcut; Blender's is never shared.
-        const saved = hasBlenderExtension(instance.profile)
-          ? "unsupported"
-          : hookSupports(instance.profile, "save")
-            ? yield* saveWithHook(instance)
-            : (yield* saveWithShortcut(instance))
-              ? "saved"
-              : "unconfirmed";
-        if (saved !== "saved") {
-          return yield* new HostedBlenderError({
-            reason:
-              saved === "unsupported"
-                ? "saveUnsupported"
-                : saved === "failed"
-                  ? "saveFailed"
-                  : "saveNotConfirmed",
-          });
+    const quitting = Effect.gen(function* () {
+      // A program other threads share stays theirs: this thread's quit takes it out, after
+      // saving if asked.
+      if (
+        instance.role === "working" &&
+        (instance.sharers.size > 0 || instance.threadId !== threadId)
+      ) {
+        if (save) {
+          // Through its hook if it saves, otherwise its shortcut; Blender's is never shared.
+          const saved = hasBlenderExtension(instance.profile)
+            ? "unsupported"
+            : hookSupports(instance.profile, "save")
+              ? yield* saveWithHook(instance)
+              : (yield* saveWithShortcut(instance))
+                ? "saved"
+                : "unconfirmed";
+          if (saved !== "saved") {
+            return yield* new HostedBlenderError({
+              reason:
+                saved === "unsupported"
+                  ? "saveUnsupported"
+                  : saved === "failed"
+                    ? "saveFailed"
+                    : "saveNotConfirmed",
+            });
+          }
         }
+        if (yield* leaveShared(instance, threadId)) return;
       }
-      if (yield* leaveShared(instance, threadId)) return;
-    }
-    return yield* quitInstance(instance, save, discard === true, openFile);
+      return yield* quitInstance(instance, save, discard === true, openFile);
+    });
+    // An agent's save sends keys; nobody else's may land among them.
+    return yield* options?.agent === true && save ? withAgentLock(instance, quitting) : quitting;
   });
 
   // Runs inside quit's span.
@@ -6447,10 +6489,12 @@ const make = Effect.gen(function* () {
   let frameCaptures = 0;
   /**
    * Has the helper write the display as it is now into the private control folder and reads it.
-   * The file goes once read, or once the helper is done with it if T3 stopped waiting. `refused`:
-   * the helper had nothing to capture, as while a window rule's window is still filling the display.
+   * The file goes once read, or once the helper is done with it if T3 stopped waiting.
    */
-  const captureOnce = Effect.fnUntraced(function* (instance: Instance, dir: string) {
+  const captureOnce = Effect.fn("HostedBlender.captureOnce")(function* (
+    instance: Instance,
+    dir: string,
+  ) {
     const file = path.join(dir, `frame-${++frameCaptures}.png`);
     const noScreenshot = new HostedBlenderError({ reason: "noScreenshot" });
     const written = yield* Deferred.make<
@@ -6461,7 +6505,10 @@ const make = Effect.gen(function* () {
     return yield* Effect.gen(function* () {
       yield* instance.helper({ type: "captureFrame", path: file });
       const size = yield* Deferred.await(written).pipe(
-        Effect.mapError((message) => ({ refused: message }) as const),
+        Effect.tapError((message) =>
+          Effect.logDebug("the hidden display helper couldn't capture a frame", { message }),
+        ),
+        Effect.mapError(() => new HostedBlenderError({ reason: "displayNotReady" })),
         Effect.raceFirst(
           Deferred.await(instance.ended).pipe(Effect.andThen(Effect.fail(noScreenshot))),
         ),
@@ -6488,7 +6535,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const captureFrame = Effect.fnUntraced(function* (instance: Instance) {
+  const captureFrame = Effect.fn("HostedBlender.captureFrame")(function* (instance: Instance) {
     const dir = instance.controlDir;
     // Only a helper that has said it is ready can capture.
     if (dir === null || instance.stats === null) {
@@ -6498,19 +6545,37 @@ const make = Effect.gen(function* () {
     // fullscreen after appearing fills the display; until then the helper has nothing to copy.
     return yield* captureOnce(instance, dir).pipe(
       Effect.retry({
-        while: (error) => "refused" in error,
+        while: (error) => error.reason === "displayNotReady",
         schedule: Schedule.spaced(FRAME_RETRY_SPACING),
         times: FRAME_RETRIES,
       }),
-      Effect.catchIf(
-        (error) => "refused" in error,
-        (error) =>
-          Effect.logWarning("the hidden display helper couldn't capture a frame", {
-            message: error.refused,
-          }).pipe(Effect.andThen(Effect.fail(new HostedBlenderError({ reason: "noScreenshot" })))),
-      ),
     );
   });
+
+  /**
+   * Runs `effect` with viewers locked out, as while the agent acts through the program's MCP:
+   * what a viewer holds lets go first, and their input and takeovers are refused until it ends.
+   */
+  const withAgentLock = <A, E>(instance: Instance, effect: Effect.Effect<A, E>) =>
+    Effect.suspend(() => {
+      instance.agentCalls += 1;
+      return Effect.gen(function* () {
+        if (instance.agentCalls === 1) {
+          if (instance.session.controller !== null) {
+            yield* settle(instance.session.system(() => releaseHeld(instance)));
+          }
+          yield* publishNow();
+        }
+        return yield* effect;
+      }).pipe(
+        Effect.ensuring(
+          Effect.suspend(() => {
+            instance.agentCalls -= 1;
+            return instance.agentCalls === 0 ? publishNow() : Effect.void;
+          }),
+        ),
+      );
+    });
 
   const screenshot: HostedBlender["Service"]["screenshot"] = Effect.fn("HostedBlender.screenshot")(
     function* (target) {
@@ -6528,61 +6593,58 @@ const make = Effect.gen(function* () {
       if (instance === undefined || instance.stats === null) {
         return yield* new HostedBlenderError({ reason: "notRunning" });
       }
-      // Points are in the agent's latest screenshot, which the display may have outgrown since.
-      const shot = instance.lastShot;
-      const output = instance.output;
-      const planned = inputSteps(
-        target.actions,
-        shot === null || output === null
-          ? { x: 1, y: 1 }
-          : { x: output.width / shot.width, y: output.height / shot.height },
-      );
-      if ("unsupported" in planned) {
-        return yield* new HostedBlenderError({
-          reason: "inputUnsupported",
-          key: planned.unsupported,
-        });
-      }
-      // Keys are sent as a US keyboard types them; a viewer's other layout comes back after.
-      const layout = instance.keymap;
-      const relayout = sendsKeys(target.actions) && layout !== null && layout.layout !== "us";
-      instance.agentCalls += 1;
-      return yield* Effect.gen(function* () {
-        if (instance.agentCalls === 1) {
-          // What a viewer holds lets go first; later input and takeovers are refused.
-          if (instance.session.controller !== null) {
-            yield* settle(instance.session.system(() => releaseHeld(instance)));
+      // One call at a time, so one never puts the viewer's layout back while another types.
+      return yield* instance.inputLock.withPermits(1)(
+        Effect.gen(function* () {
+          // Points are in the agent's latest screenshot, which the display may have outgrown.
+          const shot = instance.lastShot;
+          const output = instance.output;
+          const planned = inputSteps(
+            target.actions,
+            shot === null || output === null
+              ? { x: 1, y: 1 }
+              : { x: output.width / shot.width, y: output.height / shot.height },
+          );
+          if ("unsupported" in planned) {
+            return yield* new HostedBlenderError({
+              reason: "inputUnsupported",
+              key: planned.unsupported,
+            });
           }
-          yield* publishNow();
-        }
-        if (relayout) yield* instance.helper({ type: "keymap", layout: "us", variant: "" });
-        for (const step of planned.steps) {
-          yield* step._tag === "pause"
-            ? Effect.sleep(Duration.millis(step.millis))
-            : instance.helper(step.command);
-        }
-        // Long enough for the program to draw what the input did.
-        yield* Effect.sleep(INPUT_SETTLE);
-        return yield* captureFrame(instance);
-      }).pipe(
-        Effect.ensuring(
-          Effect.suspend(() => {
-            instance.agentCalls -= 1;
-            return Effect.andThen(
-              relayout && layout !== null
-                ? instance.helper({ type: "keymap", ...layout })
-                : Effect.void,
-              instance.agentCalls === 0 ? publishNow() : Effect.void,
-            );
-          }),
-        ),
+          // Keys are sent as a plain US keyboard types them; the viewer's layout comes back after.
+          const layout = instance.keymap;
+          const relayout =
+            sendsKeys(target.actions) &&
+            layout !== null &&
+            (layout.layout !== "us" || layout.variant !== "");
+          return yield* withAgentLock(
+            instance,
+            Effect.gen(function* () {
+              if (relayout) yield* instance.helper({ type: "keymap", layout: "us", variant: "" });
+              for (const step of planned.steps) {
+                yield* step._tag === "pause"
+                  ? Effect.sleep(Duration.millis(step.millis))
+                  : instance.helper(step.command);
+              }
+              yield* Effect.sleep(INPUT_SETTLE);
+              return yield* captureFrame(instance);
+            }).pipe(
+              Effect.ensuring(
+                relayout && layout !== null
+                  ? instance.helper({ type: "keymap", ...layout })
+                  : Effect.void,
+              ),
+            ),
+          );
+        }),
       );
     },
   );
 
-  const programs: HostedBlender["Service"]["programs"] = (threadId) =>
-    Effect.sync(() =>
-      (["working", "master"] as const).flatMap((role): Array<RunningProgram> => {
+  const programs: HostedBlender["Service"]["programs"] = Effect.fn("HostedBlender.programs")(
+    function* (threadId) {
+      yield* Effect.annotateCurrentSpan({ threadId });
+      return (["working", "master"] as const).flatMap((role): Array<RunningProgram> => {
         const instance = instanceFor(threadId, role);
         if (instance === undefined) return [];
         const open = instance.openFile;
@@ -6619,8 +6681,61 @@ const make = Effect.gen(function* () {
             port: instance.mcpPort,
           },
         ];
-      }),
-    );
+      });
+    },
+  );
+
+  const keptPrograms: HostedBlender["Service"]["keptPrograms"] = Effect.fn(
+    "HostedBlender.keptPrograms",
+  )(function* (threadId) {
+    yield* Effect.annotateCurrentSpan({ threadId });
+    const failed = failedStarts.get(threadId);
+    const working: Array<KeptProgram> = [
+      ...(failed === undefined
+        ? []
+        : [{ role: "working" as const, status: "failed" as const, profile: failed }]),
+      ...Array.from(records.get(threadId)?.values() ?? [])
+        .toSorted((a, b) => b.keptAt - a.keptAt)
+        .map((record) => ({
+          role: "working" as const,
+          status: record.kind,
+          profile: record.profile,
+          file: record.file,
+          recovery: record.recovery,
+        })),
+      ...[...workingCopies.values()]
+        .filter((record) => record.threadId === threadId && record.state === "held")
+        .map((record) => ({
+          role: "working" as const,
+          status: "held" as const,
+          profile: record.profile,
+          path: record.path,
+        })),
+    ];
+    const known = threadMasters.get(threadId);
+    if (known === undefined || instanceFor(threadId, "master") !== undefined) return working;
+    const failedMaster = failedMasters.get(known.blendPath);
+    if (failedMaster !== undefined) {
+      return [
+        ...working,
+        { role: "master" as const, status: "failed" as const, profile: failedMaster },
+      ];
+    }
+    const copy = masterCopyOf(threadId);
+    if (copy === undefined) return working;
+    return [
+      ...working,
+      {
+        role: "master" as const,
+        status: copy.record.kind,
+        profile: copy.record.profile,
+        file: copy.own
+          ? ({ kind: "workspace", relativePath: known.relativePath } as const)
+          : copy.record.file,
+        recovery: copy.record.recovery,
+      },
+    ];
+  });
 
   const captureView: HostedBlender["Service"]["captureView"] = Effect.fn(
     "HostedBlender.captureView",
@@ -8032,6 +8147,7 @@ const make = Effect.gen(function* () {
     screenshot,
     input,
     programs,
+    keptPrograms,
     findHits,
     setView,
     setTimeline,

@@ -5,8 +5,6 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { comboKeys } from "./programInput.ts";
-
 /** What a launch fills in a profile's argv; a placeholder with no value stays as written. */
 export type Placeholders = {
   readonly file?: string;
@@ -156,12 +154,6 @@ export const programHelperArguments = (
     ...hookArguments(profile, {}),
   ];
 };
-
-/**
- * A profile's save shortcut, such as `Ctrl+S`, as the evdev keys to press in order: modifiers,
- * then the key. Null when it can't be read.
- */
-export const shortcutKeys = comboKeys;
 
 // Marks a value only a launch knows inside an argument, so a preview can name it.
 const MARK = "\u0000";

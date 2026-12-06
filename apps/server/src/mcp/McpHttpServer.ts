@@ -44,7 +44,6 @@ import * as HtmlRender from "../htmlRender/HtmlRender.ts";
 import * as MilestoneEvents from "../milestones/MilestoneEvents.ts";
 import * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
-import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as PullRequestWatchService from "../pullRequest/PullRequestWatchService.ts";
@@ -130,8 +129,7 @@ import {
   ProgramInputTool,
   ProgramScreenshotTool,
 } from "./toolkits/hostedBlender/tools.ts";
-import * as HostedBlender from "../hostedBlender/HostedBlender.ts";
-import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
+import * as ProgramAgents from "../hostedBlender/ProgramAgents.ts";
 import {
   DeviceScreenshotTool,
   DeviceScreenshotToolkit,
@@ -1049,36 +1047,46 @@ const isHostedBlenderToolError = Schema.is(HostedBlenderToolError);
 /** `program_screenshot` and `program_input`, which answer with the program's display as an image. */
 const registerProgramImageTools = Effect.fn("McpHttpServer.registerProgramImageTools")(
   function* () {
-    const hostedBlender = yield* HostedBlender.HostedBlender;
-    const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+    const programs = yield* ProgramAgents.ProgramAgents;
     const threads = yield* ThreadManagementService.ThreadManagementService;
-    const projects = yield* ProjectService.ProjectService;
-    const fileSystem = yield* FileSystem.FileSystem;
-    const path = yield* Path.Path;
     const built = yield* decodeAsAdvertised(HostedProgramImageToolkit);
-    for (const tool of [ProgramScreenshotTool, ProgramInputTool]) {
-      yield* registerImageTool(
-        tool,
-        (payload) =>
-          built
-            .handle(tool.name, payload as never)
-            .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
-        (effect) =>
-          effect.pipe(
-            Effect.provideService(HostedBlender.HostedBlender, hostedBlender),
-            Effect.provideService(HostedBlenderAgents.HostedBlenderAgents, agents),
-            Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
-            Effect.provideService(ProjectService.ProjectService, projects),
-            Effect.provideService(FileSystem.FileSystem, fileSystem),
-            Effect.provideService(Path.Path, path),
-          ),
-        tool.name === "program_input" ? "input" : "screenshot",
-        (error) =>
-          isHostedBlenderToolError(error) || isOrchestratorMcpFailure(error)
-            ? error.message
-            : (parameterValidationMessage(error) ?? `${tool.name} failed.`),
+    const provide = <A, E>(
+      effect: Effect.Effect<
+        A,
+        E,
+        | McpInvocationContext.McpInvocationContext
+        | ProgramAgents.ProgramAgents
+        | ThreadManagementService.ThreadManagementService
+      >,
+    ) =>
+      effect.pipe(
+        Effect.provideService(ProgramAgents.ProgramAgents, programs),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
       );
-    }
+    const failureText = (error: unknown) =>
+      isHostedBlenderToolError(error) || isOrchestratorMcpFailure(error)
+        ? error.message
+        : (parameterValidationMessage(error) ?? "The hosted program tool failed.");
+    yield* registerImageTool(
+      ProgramScreenshotTool,
+      (payload) =>
+        built
+          .handle("program_screenshot", payload)
+          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+      provide,
+      "screenshot",
+      failureText,
+    );
+    yield* registerImageTool(
+      ProgramInputTool,
+      (payload) =>
+        built
+          .handle("program_input", payload)
+          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+      provide,
+      "input",
+      failureText,
+    );
   },
 );
 
@@ -1674,7 +1682,7 @@ export const layerHostedBlenderToolkit = toolkitRegistration(
 export const layerHostedProgramToolkit = Layer.mergeAll(
   toolkitRegistration(HostedProgramToolkit, HostedBlenderHandlers.layerPrograms),
   imageToolRegistration(registerProgramImageTools(), HostedBlenderHandlers.layerProgramImages),
-);
+).pipe(Layer.provide(ProgramAgents.layer));
 
 export const layerHeavyRunToolkit = toolkitRegistration(
   HeavyRunToolkit,

@@ -52,6 +52,9 @@ import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
 import * as HostedBlender from "./HostedBlender.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
+import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
+import { AgentProfiles } from "./profileRoute.ts";
+import * as ProgramAgents from "./ProgramAgents.ts";
 import * as HiddenDisplayBinary from "./HiddenDisplayBinary.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import * as LoopbackPeer from "./loopbackPeer.ts";
@@ -9258,7 +9261,39 @@ const fakecad = Effect.fn(function* (
     ...(host.launchRecordGate === undefined ? {} : { launchRecordGate: host.launchRecordGate }),
     ...(host.threadSettled === undefined ? {} : { threadSettled: host.threadSettled }),
   });
-  const service = yield* serviceFor(layer);
+  // The agent tools' service over the same hosted program service, as the MCP server builds it.
+  const allowed = new Set<string>([profile.id, BLENDER_PROFILE.id]);
+  const built = yield* Layer.build(
+    ProgramAgents.layer.pipe(
+      Layer.provideMerge(layer),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+            programAllowsAgents: (id) => Effect.sync(() => allowed.has(id)),
+          }),
+          Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
+            unavailable: () => Effect.succeed(null),
+          }),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: (id) =>
+              Effect.succeed(
+                id === threadId
+                  ? ({
+                      worktreePath: dir,
+                      projectId: "project",
+                      interactionMode: "default",
+                    } as never)
+                  : null,
+              ),
+          }),
+          Layer.mock(ProjectService.ProjectService)({}),
+          Layer.succeed(AgentProfiles, [BLENDER_PROFILE, profile]),
+        ),
+      ),
+    ),
+  );
+  const service = Context.get(built, HostedBlender.HostedBlender);
+  const programs = Context.get(built, ProgramAgents.ProgramAgents);
   const states = yield* Queue.unbounded<HostedBlenderThreadState>();
   yield* service.threadState(threadId).pipe(
     Stream.runForEach((state) => Queue.offer(states, state)),
@@ -9285,6 +9320,9 @@ const fakecad = Effect.fn(function* (
     dir,
     layer,
     service,
+    programs,
+    /** The person's "Allow agents" for a profile. */
+    allowAgents: (id: string, on: boolean) => (on ? allowed.add(id) : allowed.delete(id)),
     awaitState,
     awaitStatus: (status: HostedBlenderThreadState["status"]) =>
       awaitState((state) => state.status === status).pipe(Effect.map(card)),
@@ -11967,8 +12005,9 @@ describe("An agent's screenshots and input", () => {
       yield* openRunning;
       const other = yield* service.screenshot({ threadId, profile: "blender" }).pipe(Effect.flip);
       expect(other.reason).toBe("notRunning");
+      // Refused until T3 stops trying: the window never filled the display.
       const failed = yield* service.screenshot(target).pipe(Effect.flip);
-      expect(failed.reason).toBe("noScreenshot");
+      expect(failed.reason).toBe("displayNotReady");
     }).pipe(Effect.scoped),
   );
 
@@ -12168,6 +12207,142 @@ describe("What an agent's status says of a program", () => {
       const { service, openRunning } = yield* fakecad("agent-status-unknown", {}, UNMARKED);
       yield* openRunning;
       expect((yield* service.programs(threadId))[0]?.unsaved).toBe("unknown");
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("An agent's program tools", () => {
+  const call = { threadId, session: "session-1", profile: "fakecad" } as const;
+  const keymaps = (
+    commands: () => ReadonlyArray<{ readonly type: string; readonly [key: string]: unknown }>,
+  ) => commands().filter((command) => command.type === "keymap");
+
+  it.live("show a program whose agents are off by name only, and refuse to drive it", () =>
+    Effect.gen(function* () {
+      const { programs, openRunning, allowAgents } = yield* fakecad("agent-tools-off", {});
+      yield* openRunning;
+      const [shown] = (yield* programs.status(call)).programs;
+      expect(shown).toMatchObject({ profile: "fakecad", agentAccess: true });
+      expect(shown).toHaveProperty("instanceId");
+      allowAgents("fakecad", false);
+      expect((yield* programs.status(call)).programs).toEqual([
+        {
+          profile: "fakecad",
+          role: "working",
+          status: "running",
+          agentAccess: false,
+          agentAccessHelp:
+            'The user switched off "Allow agents" for FakeCAD in Settings › Hosted programs.',
+        },
+      ]);
+      const refused = yield* programs.screenshot(call).pipe(Effect.flip);
+      expect(refused.reason).toContain('"Allow agents" for FakeCAD');
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("name the profile of a copy a program left", () =>
+    Effect.gen(function* () {
+      const { dir, programs, openRunning, awaitStatus, answer } = yield* fakecad(
+        "agent-tools-kept",
+        {},
+      );
+      yield* openRunning;
+      answer("crash");
+      yield* awaitStatus("crashed");
+      expect((yield* programs.status(call)).programs).toEqual([
+        {
+          profile: "fakecad",
+          role: "working",
+          status: "crashed",
+          file: NodePath.join(dir, "drawing.fcad"),
+          recovery: false,
+        },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("quit only the program the agent named", () =>
+    Effect.gen(function* () {
+      const { service, programs, openRunning, awaitStatus, ended } = yield* fakecad(
+        "agent-tools-quit",
+        { close: "exits" },
+      );
+      yield* openRunning;
+      const wrong = yield* programs
+        .quit({ ...call, profile: "blender", save: false })
+        .pipe(Effect.flip);
+      expect(wrong.reason).toContain("No Blender is open in this thread");
+      expect(yield* service.programs(threadId)).toHaveLength(1);
+      expect(ended()).toBeNull();
+      expect(yield* programs.quit({ ...call, save: false })).toEqual({});
+      yield* awaitStatus("stopped");
+      expect(ended()).toBe("closed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("lock viewers out while an agent's save and quit sends the save shortcut", () =>
+    Effect.gen(function* () {
+      const { programs, openRunning, awaitState, ended } = yield* fakecad("agent-tools-save", {
+        dirty: true,
+        save: "marker",
+        close: "exits",
+      });
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const quitting = yield* programs.quit({ ...call, save: true }).pipe(Effect.forkScoped);
+      yield* awaitState((state) => state.status === "running" && state.agentActing === true);
+      expect(yield* Fiber.join(quitting)).toEqual({});
+      yield* awaitState((state) => state.status === "stopped");
+      expect(ended()).toBe("closed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("take overlapping input calls in turn, putting the viewer's layout back once", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, commands } = yield* fakecad("agent-tools-turns", {});
+      yield* openRunning;
+      const viewer = yield* attach(service, true);
+      expect(yield* controller(viewer)).toBe("unclaimed");
+      yield* viewer.input({ type: "takeControl", takeOver: false });
+      expect(yield* controller(viewer)).toBe("you");
+      yield* viewer.input({ type: "keymap", layout: "de", variant: "" });
+      const target = { threadId, profile: "fakecad" } as const;
+      yield* Effect.all(
+        [
+          service.input({ ...target, actions: [{ type: "type", text: "ab" }] }),
+          service.input({ ...target, actions: [{ type: "type", text: "cd" }] }),
+        ],
+        { concurrency: 2 },
+      );
+      expect(keymaps(commands).map((command) => command.layout)).toEqual([
+        "de",
+        "us",
+        "de",
+        "us",
+        "de",
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("switch a US Dvorak viewer to plain US for typing too", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, commands } = yield* fakecad("agent-tools-dvorak", {});
+      yield* openRunning;
+      const viewer = yield* attach(service, true);
+      expect(yield* controller(viewer)).toBe("unclaimed");
+      yield* viewer.input({ type: "takeControl", takeOver: false });
+      expect(yield* controller(viewer)).toBe("you");
+      yield* viewer.input({ type: "keymap", layout: "us", variant: "dvorak" });
+      yield* service.input({
+        threadId,
+        profile: "fakecad",
+        actions: [{ type: "type", text: "y" }],
+      });
+      expect(keymaps(commands)).toEqual([
+        { type: "keymap", layout: "us", variant: "dvorak" },
+        { type: "keymap", layout: "us", variant: "" },
+        { type: "keymap", layout: "us", variant: "dvorak" },
+      ]);
     }).pipe(Effect.scoped),
   );
 });

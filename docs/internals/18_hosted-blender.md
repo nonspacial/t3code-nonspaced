@@ -374,17 +374,20 @@ own `blender` entry and their desktop Blender are never touched.
 
 ## Agents drive programs without an MCP through T3
 
-The `program_*` tools ([`handlers.ts`](../../apps/server/src/mcp/toolkits/hostedBlender/handlers.ts))
-take a profile id and reach the hosted program service; `blender_*` stay as Blender's aliases until
-evals show agents use `program_open` as reliably. For a program with no MCP, `program_screenshot`
-asks the helper for a single frame of the whole display (`captureFrame`), never the stream's last
-frame, so it is current with nobody watching and starts no capture. `program_input` takes points in
-the agent's latest screenshot, scaled if the display was resized since. While it runs, viewers are
-locked out exactly as while Blender's add-on reports the agent acting: what a viewer holds is let go
-first, and input is refused as it is sent, not as it is queued. Keys are sent as a US keyboard types
-them, so T3 switches the helper's keymap to `us` for the call and back to the viewer's after. The
-program gets its run's id and profile in `T3_PROGRAM_INSTANCE_ID` and `T3_PROGRAM_PROFILE`, so an
-MCP an agent wires itself can find the right instance.
+The `program_*` tools reach the hosted program service by profile id through
+[`ProgramAgents.ts`](../../apps/server/src/hostedBlender/ProgramAgents.ts); `blender_*` stay as
+Blender's aliases until evals show agents use `program_open` as reliably. Constraints:
+
+- A screenshot is the helper's single frame of the display (`captureFrame`), never the stream's
+  last frame, so it is current with nobody watching. A window made fullscreen after it appears
+  fills the display a moment after T3 counts the program as running, so a refused capture is
+  retried briefly.
+- An agent call that sends input or keys (`program_input`, a `program_quit` that saves) locks
+  viewers out exactly as Blender's add-on reporting the agent at work does: held keys are let go
+  first, and viewer input is refused as it is sent, not as it is queued.
+- Keys are sent as a plain US keyboard types them, so T3 switches the helper's keymap for the
+  call and back after; input calls take turns so one never restores the layout under another.
+- With "Allow agents" off for a profile, status names its programs and nothing an agent could use.
 
 ## The OS-account check, and why versions are pinned
 

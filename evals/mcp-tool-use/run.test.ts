@@ -963,6 +963,34 @@ it("leaves errored samples out of pass rates and lists them in the summary", () 
   assert.include(summary, "input 30");
 });
 
+it("counts which name agents used for Blender's tools", () => {
+  const usage = { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 };
+  const row = (calls: ReadonlyArray<{ readonly tool: string; readonly input: unknown }>) => ({
+    id: "A",
+    kind: "guard" as const,
+    pattern: "blender",
+    role: "top",
+    pass: true,
+    usage,
+    shellUsage: usage,
+    calls,
+  });
+  const summary = summarize(
+    [
+      row([
+        { tool: "program_open", input: { profile: "blender", path: "hero.blend" } },
+        { tool: "program_status", input: {} },
+      ]),
+      row([
+        { tool: "blender_start", input: { path: "hero.blend" } },
+        { tool: "program_open", input: { profile: "freecad", path: "part.FCStd" } },
+      ]),
+    ],
+    { header: "run", shellModel: "claude-haiku-5-5", model: "claude-sonnet-5-5" },
+  );
+  assert.include(summary, "- Blender tools by name: program_* 2 calls, blender_* 1 calls.");
+});
+
 it.effect("fleet case worlds survive decoding and reach the product-backed runner", () =>
   Effect.gen(function* () {
     const base = buildBase(template, { model: "claude-sonnet-5-5", keepUserInstructions: false });

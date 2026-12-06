@@ -9,10 +9,10 @@ import {
   isProjectFile,
   programCommand,
   programHelperArguments,
-  shortcutKeys,
   workingCopyNameOf,
   workingCopySuffixOf,
 } from "./programProfile.ts";
+import { comboKeys } from "./programInput.ts";
 import {
   cleanupOf,
   decodeRunFacts,
@@ -78,12 +78,12 @@ describe("profile rules", () => {
   });
 
   it("reads a save shortcut as the evdev keys to press, modifiers first", () => {
-    expect(shortcutKeys("Ctrl+S")).toEqual([29, 31]);
-    expect(shortcutKeys("ctrl + shift + s")).toEqual([29, 42, 31]);
-    expect(shortcutKeys("Alt+F2")).toEqual([56, 60]);
-    expect(shortcutKeys("Ctrl+1")).toEqual([29, 2]);
+    expect(comboKeys("Ctrl+S")).toEqual([29, 31]);
+    expect(comboKeys("ctrl + shift + s")).toEqual([29, 42, 31]);
+    expect(comboKeys("Alt+F2")).toEqual([56, 60]);
+    expect(comboKeys("Ctrl+1")).toEqual([29, 2]);
     for (const unreadable of ["", "Ctrl+", "Ctrl+Hyper", "S+Ctrl", "Ctrl+S+D"]) {
-      expect(shortcutKeys(unreadable), unreadable).toBeNull();
+      expect(comboKeys(unreadable), unreadable).toBeNull();
     }
   });
 

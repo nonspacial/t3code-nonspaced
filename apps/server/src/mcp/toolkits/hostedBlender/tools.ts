@@ -26,6 +26,7 @@ import { McpSchema, Tool, Toolkit } from "effect/ai";
 import * as HostedBlender from "../../../hostedBlender/HostedBlender.ts";
 import * as HostedBlenderAgents from "../../../hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "../../../hostedBlender/HostedBlenderMcpProxy.ts";
+import * as ProgramAgents from "../../../hostedBlender/ProgramAgents.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
@@ -110,13 +111,19 @@ export const HostedBlenderToolkit = Toolkit.make(
 );
 
 // Hosted programs: one tool set for every profile. The `blender_*` tools above are Blender's.
+const programDependencies = [
+  McpInvocationContext.McpInvocationContext,
+  ProgramAgents.ProgramAgents,
+  ThreadManagementService.ThreadManagementService,
+];
+
 const ProgramOpenTool = Tool.make("program_open", {
   description:
-    "Open a program in this thread's Programs pane, on a hidden display the user watches and can take control of. `profile` names the program (\"blender\" for Blender). `path` is the file or folder, absolute or relative to the thread's workspace; with only a name, find it inside the workspace, never across the disk. Each profile opens files its own way by default (Blender: a working copy beside the file; most others: the file itself). Set `workingCopy: true` when the user asks for a copy. Drive the program through the MCP server this returns; with none, use `program_screenshot` and `program_input`. Call again after a crash.",
+    "Open a program in this thread's Programs pane, on a hidden display the user watches and can take control of. `profile` names the program (\"blender\" for Blender). `path` is the file or folder, absolute or relative to the thread's workspace; with only a name, find it inside the workspace, never across the disk. Each profile opens files its own way by default (Blender: a working copy beside the file; most others: the file itself). Set `workingCopy: true` when the user asks for a copy; Blender always opens a working copy and refuses `workingCopy: false`. Drive the program through the MCP server this returns; with none, use `program_screenshot` and `program_input`. Call again after a crash.",
   parameters: HostedProgramToolOpenInput,
   success: HostedProgramToolOpenResult,
   failure: HostedBlenderToolFailure,
-  dependencies,
+  dependencies: programDependencies,
 })
   .annotate(Tool.Title, "Open hosted program")
   .annotate(Tool.Readonly, false)
@@ -131,7 +138,7 @@ const ProgramMasterOpenTool = Tool.make("program_master_open", {
   parameters: HostedProgramToolMasterOpenInput,
   success: HostedProgramToolMasterOpenResult,
   failure: HostedBlenderToolFailure,
-  dependencies,
+  dependencies: programDependencies,
 })
   .annotate(Tool.Title, "Open master in hosted program")
   .annotate(Tool.Readonly, false)
@@ -145,7 +152,7 @@ const ProgramStatusTool = Tool.make("program_status", {
     "List this thread's hosted programs (working copy or file, and master): profile, file, folder, whether it has unsaved changes (`unknown` when T3 can't tell: never treat that as saved), whether it waits at its own save prompt, what its control hook supports, its MCP server, port and instance id (also in the program's `T3_PROGRAM_INSTANCE_ID`), your access, and recovery copies. `heavyRuns` lists who holds the machine's memory.",
   success: HostedProgramToolStatusResult,
   failure: HostedBlenderToolFailure,
-  dependencies: [...dependencies, HostedBlenderMcpProxy.HostedBlenderMcpProxy],
+  dependencies: programDependencies,
 })
   .annotate(Tool.Title, "Hosted programs status")
   .annotate(Tool.Readonly, true)
@@ -160,7 +167,7 @@ const ProgramQuitTool = Tool.make("program_quit", {
   parameters: HostedProgramToolQuitInput,
   success: HostedProgramToolQuitResult,
   failure: HostedBlenderToolFailure,
-  dependencies,
+  dependencies: programDependencies,
 })
   .annotate(Tool.Title, "Quit hosted program")
   .annotate(Tool.Readonly, false)
@@ -175,7 +182,7 @@ export const ProgramScreenshotTool = Tool.make("program_screenshot", {
   parameters: HostedProgramToolScreenshotInput,
   success: HostedProgramToolScreenshotResult,
   failure: HostedBlenderToolFailure,
-  dependencies,
+  dependencies: programDependencies,
 })
   .annotate(Tool.Title, "Screenshot hosted program")
   .annotate(Tool.Readonly, true)
@@ -190,7 +197,7 @@ export const ProgramInputTool = Tool.make("program_input", {
   parameters: HostedProgramToolInputInput,
   success: HostedProgramToolScreenshotResult,
   failure: HostedBlenderToolFailure,
-  dependencies,
+  dependencies: programDependencies,
 })
   .annotate(Tool.Title, "Send input to hosted program")
   .annotate(Tool.Readonly, false)

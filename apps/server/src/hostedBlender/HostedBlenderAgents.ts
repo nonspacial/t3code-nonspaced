@@ -1,6 +1,7 @@
 import {
   BLENDER_PROFILE_ID,
   hostedProgramAllowsAgents,
+  type HostedProgramProfileId,
   type ProviderDriverKind,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -132,7 +133,7 @@ export class HostedBlenderAgents extends Context.Service<
     /** "Allow agents to start hosted Blenders", read now. */
     readonly agentsAllowed: Effect.Effect<boolean>;
     /** The profile's own "Allow agents", read now; hosted programs must be on as well. */
-    readonly programAllowsAgents: (profile: string) => Effect.Effect<boolean>;
+    readonly programAllowsAgents: (profile: HostedProgramProfileId) => Effect.Effect<boolean>;
     /**
      * Keeps setup's readiness for `sessionLaunch`. Setup sits above provider sessions (its install
      * agent starts a thread), so it is followed here rather than depended on.
@@ -168,7 +169,7 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
 
-  const programAllowsAgents = (profile: string) =>
+  const programAllowsAgents = (profile: HostedProgramProfileId) =>
     settings.getSettings.pipe(
       Effect.map((value) => hostedProgramAllowsAgents(value, profile)),
       Effect.orElseSucceed(() => false),
