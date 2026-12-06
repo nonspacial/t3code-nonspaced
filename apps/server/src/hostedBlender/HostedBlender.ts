@@ -4557,17 +4557,31 @@ const make = Effect.gen(function* () {
     const id = workingCopyId(threadId, file.blendPath);
     const record = workingCopies.get(id);
     if (record === undefined) return undefined;
-    const previous = threadMasters.get(threadId);
-    if (previous !== undefined && previous.blendPath !== record.master) {
-      const running = instances.get(masterKey(previous.blendPath));
-      if (
-        running?.masterThreads.has(threadId) === true &&
-        running.masterThreads.size === 1 &&
-        (running.dirty || running.clean !== true)
-      ) {
-        return yield* new HostedBlenderError({ reason: "masterUnsaved" });
-      }
+    // Refused as the start would be, before the thread's master is touched.
+    const existing = instanceFor(threadId, undefined);
+    if (existing !== undefined && existing.blendPath !== file.blendPath) {
+      return yield* new HostedBlenderError({ reason: "otherFileOpen" });
     }
+    yield* inThreadQueue(threadId)(
+      Effect.gen(function* () {
+        const previous = threadMasters.get(threadId);
+        if (previous === undefined || previous.blendPath === record.master) return;
+        const running = instances.get(masterKey(previous.blendPath));
+        if (
+          running?.masterThreads.has(threadId) === true &&
+          running.masterThreads.size === 1 &&
+          (running.dirty || running.clean !== true)
+        ) {
+          return yield* new HostedBlenderError({ reason: "masterUnsaved" });
+        }
+        // The thread leaves its master first; one that stays (asked to close, it didn't) keeps
+        // the thread on it, and the copy isn't opened.
+        yield* leave(threadId);
+        if (threadMasters.get(threadId)?.blendPath === previous.blendPath) {
+          return yield* new HostedBlenderError({ reason: "masterUnsaved" });
+        }
+      }),
+    );
     return { id, record };
   });
 
@@ -4583,7 +4597,8 @@ const make = Effect.gen(function* () {
   ) {
     const { id, record } = selected;
     const master = path.relative(root, record.master);
-    selectedCopies.set(threadId, id);
+    // Under the claim lock, which copy-back's last check before its rename takes too.
+    yield* claimLock.withPermits(1)(Effect.sync(() => selectedCopies.set(threadId, id)));
     yield* SubscriptionRef.update(copyTargets, (targets) =>
       new Map(targets).set(threadId, { copy: id, master }),
     );
@@ -4591,15 +4606,6 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const previous = threadMasters.get(threadId);
         if (previous?.blendPath === record.master) return;
-        if (previous !== undefined) {
-          yield* leave(threadId);
-          // Saved meanwhile no more: its master Blender stays, and so does the Master side.
-          if (threadMasters.get(threadId)?.blendPath === previous.blendPath) {
-            return yield* Effect.logWarning(
-              "kept a thread's master Blender with unsaved work as it opened another's copy",
-            );
-          }
-        }
         threadMasters.set(threadId, {
           blendPath: record.master,
           relativePath: master,
@@ -4715,6 +4721,23 @@ const make = Effect.gen(function* () {
   };
 
   /** The thread's working Blender on `file`; runs inside open's or reopen's span. */
+  /**
+   * Whether a program has `blendPath` open now, for another thread to join it. A hook says which
+   * file; without one only its main window's title, as the profile's rule names it, can: it must
+   * still name the file, or, while it starts with no title yet, its launch file is the one.
+   */
+  const stillOpen = Effect.fnUntraced(function* (instance: Instance, blendPath: string) {
+    if (!hookless(instance)) {
+      return (
+        (instance.openFile === undefined ? instance.blendPath : instance.openRealPath) === blendPath
+      );
+    }
+    if (instance.blendPath !== blendPath) return false;
+    const main = namedMainWindowOf(instance.profile, yield* SubscriptionRef.get(instance.windows));
+    if (main === undefined) return instance.status === "starting";
+    return main.title.includes(recoveryStemOf(instance.profile, path.basename(blendPath)));
+  });
+
   const startWorking = Effect.fnUntraced(function* (
     threadId: ThreadId,
     file: Effect.Success<ReturnType<typeof checkedBlend>>,
@@ -4756,13 +4779,12 @@ const make = Effect.gen(function* () {
     // start has no file.
     const claim = file.blendPath === "" ? undefined : yield* claimedBy(file.blendPath);
     if (claim === "released") return yield* new HostedBlenderError({ reason: "stillSaving" });
-    // Joined only while the file it has open now is the one asked for.
     if (
       shareable &&
       typeof claim === "object" &&
       claim.shareable &&
       claim.profile.id === file.profile.id &&
-      (claim.openFile === undefined ? claim.blendPath : claim.openRealPath) === file.blendPath
+      (yield* stillOpen(claim, file.blendPath))
     ) {
       claim.sharers.set(threadId, file.relativePath);
       failedStarts.delete(threadId);
@@ -6565,12 +6587,27 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * A master without a hook, closed as a settle closes it when its title says it is saved: it
+   * stays, at its own prompt if it shows one, otherwise.
+   */
+  // Runs inside the master's queue.
+  const closeIfClean = Effect.fnUntraced(function* (instance: Instance) {
+    if (instance.dirty || instance.clean !== true) return "refused" as QuitOutcome;
+    const deadline = yield* deadlineIn(QUIT_TIMEOUT, false);
+    yield* end(instance, deadline, "settle", true);
+    const gone = yield* within(Deferred.await(instance.ended), deadline);
+    return Option.isSome(gone) ? ("quit" as QuitOutcome) : ("uncertain" as QuitOutcome);
+  });
+
+  /**
    * The last thread leaving a master: quits it if clean. It is kept for that thread on unsaved
    * changes, and asked again once T3 can reach it if it couldn't be asked.
    */
   // Runs in the master's queue.
   const decideQuit = Effect.fnUntraced(function* (instance: Instance, threadId: ThreadId) {
-    const outcome = yield* quitIfClean(instance);
+    const outcome = hookless(instance)
+      ? yield* closeIfClean(instance)
+      : yield* quitIfClean(instance);
     instance.retryQuit = outcome === "uncertain";
     if (outcome === "quit" && threadMasters.get(threadId)?.blendPath === instance.blendPath) {
       threadMasters.delete(threadId);
@@ -7161,7 +7198,9 @@ const make = Effect.gen(function* () {
         // Any recorded copy at that name, before its name is followed: one replaced by a link
         // would open its master as if it were the copy.
         const recorded = [...workingCopies.values()].find((copy) => copy.path === copyPath);
-        if (recorded !== undefined) {
+        // One that is gone is the open's to report, as for any file that is gone.
+        const there = Option.isSome(yield* fileSystem.lstat(copyPath).pipe(Effect.option));
+        if (recorded !== undefined && there) {
           const profile = profileNamed(recorded.profile) ?? BLENDER_PROFILE;
           const masters = yield* withFiles(
             WorkingCopies.namedCopyMasters(
@@ -7297,6 +7336,9 @@ const make = Effect.gen(function* () {
               // Checked again as it is replaced: no hosted program claims a file meanwhile.
               const answer = yield* claimLock.withPermits(1)(
                 Effect.gen(function* () {
+                  if (selectedCopies.get(threadId) !== id) {
+                    return yield* new HostedBlenderError({ reason: "copyNotCurrent" });
+                  }
                   yield* refuseUnsavedCopy(record);
                   if (source === null || (yield* readFileRevision(record.path)) !== source) {
                     return yield* new HostedBlenderError({ reason: "copyChanged" });

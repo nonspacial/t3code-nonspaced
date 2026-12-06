@@ -48,8 +48,9 @@ for a master's agents.
 
 A file opened as it is (not as a working copy) in a program without Blender's hook is the second
 exception, whatever the profile's default: every thread opening it so joins the program the first
-opened, while that program still has that file open, and it publishes its state to each and
-counts once. Blender's hook saves, quits and switches files for one thread, so Blender keeps one
+opened, while that program still has that file open (without a hook, while its main window's
+title, as the profile's rule names it, still names the file, or while it starts with no title
+yet), and it publishes its state to each and counts once. Blender's hook saves, quits and switches files for one thread, so Blender keeps one
 thread per file and shares only through its master. A thread's quit, settle or delete only takes that thread out; the thread
 that started it passes it on, launch record and agent access included, so a crash after keeps its
 copy for a thread that still exists. The launch record is written whole from the instance by one
@@ -61,8 +62,11 @@ default, the person's included: Blender's makes a copy. A file named as the thre
 recorded as one, opens as it is only once it is put back if held and found to be a file of its
 own, never a link to its master, checked under its lock before any open follows its name. Opening
 a recorded copy makes it the thread's copy-back target, published in the thread's state as
-`copyTarget` with its master, and its master the thread's, in place of one chosen before; both
-change only once the open is accepted.
+`copyTarget` with its master, and its master the thread's, in place of one chosen before. The
+thread leaves its old master before the copy starts (a master without a hook is closed as a
+settle closes it, when its title says it is saved), and the open is refused if it can't; the
+target changes only once the open is accepted, under the claim lock copy-back's rename takes,
+which checks the target again.
 
 ## A finished thread's working copy is held, never left
 

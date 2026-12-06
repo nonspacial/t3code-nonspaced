@@ -24,6 +24,7 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -10444,6 +10445,152 @@ describe("Open modes and working copies for any program", () => {
         reason: "restoreUnavailable",
         copyPath: NodePath.join(copy, "session.blend"),
       });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a direct open joins only while the program's title still names the file", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, answer, launches } = yield* fakecad("shared-retitled", {});
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* awaitState(knownClean);
+      // It shows something else now, as after File > Open: T3 can't see drawing.fcad there.
+      answer("retitle");
+      yield* awaitState((state) => state.status === "running" && state.unsavedUnknown === true);
+      const refused = yield* service
+        .open({ threadId: otherThreadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("openInAnotherThread");
+      expect(launches()).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("taking another copy closes a clean master without a hook, then switches", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, ended } = yield* fakecad("master-switch-hookless", {
+        close: "exits",
+      });
+      NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+      yield* service.openMaster({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* service.masterState(threadId).pipe(
+        Stream.filter(
+          (state) =>
+            state.status === "running" && !state.dirty && state.unsavedUnknown === undefined,
+        ),
+        Stream.runHead,
+      );
+      yield* service.open(
+        { threadId, relativePath: "other.fcad", workingCopy: true },
+        { profile: FAKECAD },
+      );
+      yield* awaitState(isRunning);
+      expect(yield* firstMaster(service, threadId)).toMatchObject({ relativePath: "other.fcad" });
+      expect(ended()).toBe("closed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("Reopen of a recorded copy that is gone says so, as for any file", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState } = yield* fakecad(
+        "copy-gone-reopen",
+        { close: "exits" },
+        UNMARKED,
+        { threadSettled: () => false },
+      );
+      const copy = workingCopyName("drawing.fcad", threadId, UNMARKED);
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: UNMARKED },
+      );
+      yield* awaitState(isRunning);
+      yield* service.quit({ threadId, save: false });
+      const closed = yield* awaitState((state) => state.status === "closed");
+      assert("copies" in closed);
+      NodeFS.rmSync(NodePath.join(dir, copy));
+      const gone = yield* service
+        .reopen({ threadId, key: closed.copies[0].key, restore: false }, { profile: UNMARKED })
+        .pipe(Effect.flip);
+      expect(gone.reason).toBe("fileNotFound");
+      const shown = yield* awaitState(
+        (state) => "copies" in state && state.copies[0].missing === true,
+      );
+      expect(shown.status).toBe("closed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("copy-back never replaces a master once its thread has taken another copy", () =>
+    Effect.gen(function* () {
+      const staging = yield* Deferred.make<void>();
+      const movedOn = yield* Deferred.make<void>();
+      // The thread's target as copy-back's rename replaces the master, once it does.
+      let targetNow: Effect.Effect<string> = Effect.succeed("none");
+      const atRename: Array<string> = [];
+      const { dir, service, awaitState } = yield* fakecad(
+        "copy-back-target-moved",
+        { close: "exits" },
+        FAKECAD,
+        {
+          threadSettled: () => false,
+          fileSystem: (base) => ({
+            ...base,
+            // Staged, it gives the thread a while to move on to another copy before going on.
+            copyFile: (from, to) =>
+              to.includes(".t3-copy-back-")
+                ? base
+                    .copyFile(from, to)
+                    .pipe(
+                      Effect.andThen(Deferred.succeed(staging, undefined)),
+                      Effect.andThen(
+                        Deferred.await(movedOn).pipe(Effect.timeoutOption(Duration.seconds(3))),
+                      ),
+                      Effect.asVoid,
+                    )
+                : base.copyFile(from, to),
+            rename: (from, to) =>
+              base
+                .rename(from, to)
+                .pipe(
+                  Effect.tap(() =>
+                    from.includes(".t3-copy-back-")
+                      ? targetNow.pipe(
+                          Effect.tap((target) => Effect.sync(() => atRename.push(target))),
+                        )
+                      : Effect.void,
+                  ),
+                ),
+          }),
+        },
+      );
+      targetNow = copyTargetOf(service, threadId);
+      NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: FAKECAD },
+      );
+      yield* awaitState(knownClean);
+      const first = yield* copyTargetOf(service, threadId);
+      yield* service.quit({ threadId, save: false });
+      yield* awaitState((state) => state.status !== "running");
+      NodeFS.writeFileSync(NodePath.join(dir, copyName), "first copy\n");
+      yield* service.threadState(threadId).pipe(
+        Stream.filter((state) => "copyTarget" in state && state.copyTarget?.copy !== first),
+        Stream.runHead,
+        Effect.andThen(Deferred.succeed(movedOn, undefined)),
+        Effect.forkScoped,
+      );
+      const copying = yield* service
+        .copyBack({ threadId, copy: first })
+        .pipe(Effect.exit, Effect.forkScoped);
+      yield* Deferred.await(staging);
+      // The thread takes the copy of other.fcad while the first one's copy-back is staged.
+      const opening = yield* service
+        .open({ threadId, relativePath: "other.fcad", workingCopy: true }, { profile: FAKECAD })
+        .pipe(Effect.forkScoped);
+      const answer = yield* Fiber.join(copying);
+      // Replaced, if at all, only while the first copy was still the thread's target.
+      const replaced = Exit.isSuccess(answer) && answer.value.status === "copied";
+      expect(atRename).toEqual(replaced ? [first] : []);
+      yield* Fiber.join(opening);
+      expect(yield* copyTargetOf(service, threadId)).not.toBe(first);
     }).pipe(Effect.scoped),
   );
 
