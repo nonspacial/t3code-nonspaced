@@ -30,6 +30,30 @@ export const endingOf = (run: {
   return exit !== null && exit.signal === null && exit.code === 0 ? "stopped" : "crashed";
 };
 
+/**
+ * How a program without a hook ended, from what T3 saw: stopped by T3 (its own stop at shutdown
+ * or a deleted thread) ends it closed, the person's stop of one with no window stopped; else
+ * only an exit T3 heard decides. A clean exit while T3's close was in effect is that close.
+ */
+export const hooklessEndingOf = (run: {
+  readonly wasRunning: boolean;
+  readonly stoppedBy: "t3" | "person" | null;
+  /** T3 stopped it for running with no window left. */
+  readonly windowless: boolean;
+  /** A close T3 sent was still in effect: not cancelled at the program's prompt. */
+  readonly closing: boolean;
+  readonly exit: BlenderExit | null;
+}): Ending => {
+  if (run.windowless) return "crashed";
+  if (run.stoppedBy === "t3") return "closed";
+  if (run.stoppedBy === "person") return "stopped";
+  const exit = run.exit;
+  if (exit !== null && exit.signal === null && exit.code === 0) {
+    return run.closing ? "closed" : run.wasRunning ? "stopped" : "failed";
+  }
+  return run.wasRunning || run.closing ? "crashed" : "failed";
+};
+
 /** The file a recovery copy is of. A thread keeps at most one copy per file. */
 export type KeptFile =
   | { readonly kind: "workspace"; readonly relativePath: string }

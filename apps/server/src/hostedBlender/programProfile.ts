@@ -112,6 +112,77 @@ export const namePattern = (pattern: string, fills: Readonly<Record<string, stri
       .join("")}$`,
   );
 
+/** The hidden display helper's command line for a program without a hook. */
+export const programHelperArguments = (
+  profile: HostedProgramProfile,
+  launch: {
+    readonly stateDir: string;
+    /** The executable the profile's `find` located. */
+    readonly program: string;
+    readonly file: string;
+    readonly width: number;
+    readonly height: number;
+  },
+): ReadonlyArray<string> => {
+  const { window } = profile;
+  const matched = window.titleMatch !== undefined || window.appIdMatch !== undefined;
+  return [
+    "--state-dir",
+    launch.stateDir,
+    ...(window.titleMatch === undefined ? [] : ["--window-title", window.titleMatch]),
+    ...(window.appIdMatch === undefined ? [] : ["--app-id", window.appIdMatch]),
+    ...(matched && window.fullscreen === "afterAppear" ? ["--fullscreen", "after-appear"] : []),
+    ...(matched && window.hideFirstWindow ? ["--hide-first-window"] : []),
+    ...(profile.launch.display === "wayland" ? [] : ["--display", profile.launch.display]),
+    ...(profile.launch.audio ? ["--audio"] : []),
+    "--width",
+    String(launch.width),
+    "--height",
+    String(launch.height),
+    "--",
+    ...programCommand(profile, launch.program, { file: launch.file }),
+  ];
+};
+
+const MODIFIER_KEYS: Readonly<Record<string, number>> = {
+  ctrl: 29,
+  control: 29,
+  shift: 42,
+  alt: 56,
+  super: 125,
+  meta: 125,
+};
+// Linux evdev codes by key name, as the helper's virtual keyboard takes them.
+const LETTER_KEYS = "qwertyuiop.asdfghjkl.zxcvbnm";
+const LETTER_ROW_STARTS = [16, 30, 44];
+const keyCodeOf = (name: string): number | undefined => {
+  if (/^[a-z]$/.test(name)) {
+    const rows = LETTER_KEYS.split(".");
+    const row = rows.findIndex((letters) => letters.includes(name));
+    return LETTER_ROW_STARTS[row]! + rows[row]!.indexOf(name);
+  }
+  if (/^[0-9]$/.test(name)) return name === "0" ? 11 : Number(name) + 1;
+  const f = /^f([1-9]|1[0-2])$/.exec(name);
+  if (f === null) return undefined;
+  const number = Number(f[1]);
+  return number <= 10 ? 58 + number : number + 76;
+};
+
+/**
+ * A profile's save shortcut, such as `Ctrl+S`, as the evdev keys to press in order: modifiers,
+ * then one letter, digit or function key. Null when it can't be read.
+ */
+export const shortcutKeys = (shortcut: string): ReadonlyArray<number> | null => {
+  const names = shortcut.split("+").map((name) => name.trim().toLowerCase());
+  const key = keyCodeOf(names.at(-1) ?? "");
+  const modifiers = names.slice(0, -1).flatMap((name) => {
+    const code = MODIFIER_KEYS[name];
+    return code === undefined ? [] : [code];
+  });
+  if (key === undefined || modifiers.length !== names.length - 1) return null;
+  return [...modifiers, key];
+};
+
 // Marks a value only a launch knows inside an argument, so a preview can name it.
 const MARK = "\u0000";
 export const markLaunchValue = (value: HostedProgramLaunchValue) => `${MARK}${value}${MARK}`;

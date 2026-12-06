@@ -936,6 +936,13 @@ function RunningBlender(
           onQuit={() => quit.request(props.state.dirty)}
         />
       )}
+      {props.state.waitingAtPrompt === undefined ? null : (
+        <div className="shrink-0 border-b border-border bg-warning/8 px-3 py-1.5 text-warning-foreground text-xs">
+          <T>
+            <Var>{props.state.waitingAtPrompt.program}</Var> is waiting for you to save or discard.
+          </T>
+        </div>
+      )}
       {props.state.reloadBlocked === undefined ? null : (
         <ReloadBlockedNotice
           name={blendFileName(quitFileOf(props.state), gt`Untitled scene`)}

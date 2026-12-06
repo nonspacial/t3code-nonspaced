@@ -14926,5 +14926,6 @@
     ]
   ],
   "dde09928785b0105": "Hostowany Blender jest wyłączony. Włącz Hostowane programy w Ustawienia › Hostowane programy w T3 Code na webie lub desktopie.",
-  "38455f5aa03c44de": "T3 Code nie sprawdził jeszcze tego serwera. Sprawdź go w Ustawienia › Hostowane programy w T3 Code na webie lub desktopie."
+  "38455f5aa03c44de": "T3 Code nie sprawdził jeszcze tego serwera. Sprawdź go w Ustawienia › Hostowane programy w T3 Code na webie lub desktopie.",
+  "ba85d801732e90c2": [["program"], " czeka, aż zapiszesz lub odrzucisz zmiany."]
 }

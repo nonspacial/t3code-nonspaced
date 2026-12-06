@@ -13573,5 +13573,6 @@
     ]
   ],
   "dde09928785b0105": "Hosted Blender is switched off. Switch on Hosted programs in Settings › Hosted programs in T3 Code on the web or desktop.",
-  "38455f5aa03c44de": "T3 Code hasn't checked this server yet. Check it in Settings › Hosted programs in T3 Code on the web or desktop."
+  "38455f5aa03c44de": "T3 Code hasn't checked this server yet. Check it in Settings › Hosted programs in T3 Code on the web or desktop.",
+  "ba85d801732e90c2": [["program"], " is waiting for you to save or discard."]
 }
