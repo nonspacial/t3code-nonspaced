@@ -87,8 +87,9 @@ class _State:
     cancelled_quits = set()
     # Seen with unsaved asset catalogs, until a save or a browser that can answer says otherwise.
     catalogs_unsaved = False
-    # Save and quit is saving: its own result answers T3, not save_post's.
-    quit_saving = False
+    # A save T3 asked for (Save and quit, or the core save) is saving: its own answer tells T3,
+    # not save_post's.
+    request_saving = False
     # What held the last quit ("images" or "catalogs"), until those edits are saved or dropped.
     quit_held = None
     # Unique to this launch, so another launch's capture never matches one of this.
@@ -491,38 +492,62 @@ def _set_view(command):
     return True
 
 
+def _reply(command, request):
+    try:
+        result = request()
+    except Exception as error:  # noqa: BLE001 - a failed request answers null, never a crash
+        print("T3 control add-on:", command.get("type"), "failed:", error, file=sys.stderr)
+        result = None
+    _send({"type": "reply", "id": command.get("id"), "result": result})
+
+
+# Blender's extension: requests about the 3D view, and words that shape the viewport window.
+EXTENSION_REQUESTS = ("view", "hits", "setView")
+EXTENSION_WORDS = ("timeline", "viewportExpected", "viewportShown", "display")
+
+
 def _handle(command):
+    # T3's core protocol, which any program's hook can speak, and Blender's extension beside it.
+    if command.get("type") in EXTENSION_REQUESTS + EXTENSION_WORDS:
+        _handle_extension(command)
+    else:
+        _handle_core(command)
+
+
+def _handle_extension(command):
     kind = command.get("type")
     requests = {
         "view": lambda: _view(command),
         "hits": lambda: _hits(command),
         "setView": lambda: _set_view(command),
-        "restore": lambda: _restore_copy(command),
     }
     if kind in requests:
-        try:
-            result = requests[kind]()
-        except Exception as error:  # noqa: BLE001 - a failed request answers null, never a crash
-            print("T3 control add-on:", kind, "failed:", error, file=sys.stderr)
-            result = None
-        _send({"type": "reply", "id": command.get("id"), "result": result})
+        _reply(command, requests[kind])
+        return
+    if kind == "timeline":
+        _State.timeline = bool(command.get("shown"))
+    elif kind == "viewportExpected":
+        _State.viewport_expected = command.get("generation", 0)
+    elif kind == "viewportShown":
+        _State.viewport_shown = command.get("generation", 0)
+    else:
+        width, height = command.get("width"), command.get("height")
+        _State.display = (width, height) if width and height else "output"
+    # Applied on the viewport window's own pass, never in the pass that opens it.
+    if not bpy.app.timers.is_registered(_open_viewport_window):
+        bpy.app.timers.register(_open_viewport_window, first_interval=TICK)
+
+
+def _handle_core(command):
+    kind = command.get("type")
+    if kind == "restore":
+        _reply(command, lambda: _restore_copy(command))
         return
     if kind == "stopAgentListener":
         _end_grant()
         return
-    if kind in ("timeline", "viewportExpected", "viewportShown", "display"):
-        if kind == "timeline":
-            _State.timeline = bool(command.get("shown"))
-        elif kind == "viewportExpected":
-            _State.viewport_expected = command.get("generation", 0)
-        elif kind == "viewportShown":
-            _State.viewport_shown = command.get("generation", 0)
-        else:
-            width, height = command.get("width"), command.get("height")
-            _State.display = (width, height) if width and height else "output"
-        # Applied on the viewport window's own pass, never in the pass that opens it.
-        if not bpy.app.timers.is_registered(_open_viewport_window):
-            bpy.app.timers.register(_open_viewport_window, first_interval=TICK)
+    if kind == "save":
+        _save_in_place(command)
         return
     if kind == "diskChanged":
         _check_disk(command)
@@ -610,11 +635,11 @@ def _handle(command):
                 # A newer file can land while the images are written.
                 _answer(command, {"type": "quitFailed", "reason": "changedOnDisk"})
                 return
-            _State.quit_saving = True
+            _State.request_saving = True
             try:
                 saved = _save()
             finally:
-                _State.quit_saving = False
+                _State.request_saving = False
             if not saved:
                 _answer(command, {"type": "quitFailed", "reason": "saveFailed"})
                 return
@@ -632,6 +657,31 @@ def _handle(command):
         window = _main_window()
         with bpy.context.temp_override(window=window):
             bpy.ops.wm.quit_blender()
+
+
+def _save_in_place(command):
+    # The core save: the open file saved where it is, Blender staying open, answered by its id.
+    if not bpy.data.filepath:
+        _answer(command, {"type": "saveFailed", "reason": "openFileChanged"})
+        return
+    if _changed_on_disk():
+        # What Blender read would be written over the newer file; nothing is saved.
+        _answer(command, {"type": "saveFailed", "reason": "changedOnDisk"})
+        return
+    _State.request_saving = True
+    try:
+        saved = _save()
+    finally:
+        _State.request_saving = False
+    if not saved:
+        _answer(command, {"type": "saveFailed", "reason": "saveFailed"})
+        return
+    _answer(command, _loaded({
+        "type": "saved",
+        "filepath": bpy.data.filepath,
+        "dirty": bool(bpy.data.is_dirty),
+        "quit": False,
+    }))
 
 
 def _catalog_state():
@@ -1472,7 +1522,7 @@ def _on_save_post(*args):
     _record_disk(target, _revision(target))
     _State.stale = None
     _State.blocked = None
-    if not _State.quit_saving:
+    if not _State.request_saving:
         # With the load it was saved from: a revert saved at once holds no restored copy's work.
         _send(_loaded({
             "type": "saved",

@@ -8369,12 +8369,12 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
 });
 
 /**
- * The helper running FakeCAD, a program with no hook, whose title has `*` while unsaved.
- * `STANDIN_PROGRAM` says how it answers a close and Ctrl+S (`marker` clears the `*`, `revision`
- * writes the file); the person answers its prompt by writing `discard` or `cancel` to `answer`.
+ * The helper running FakeCAD, whose title has `*` while unsaved. `STANDIN_PROGRAM` says how it
+ * answers a close and Ctrl+S, and with `hook` its plugin speaks `state` and `save` on
+ * `T3_CONTROL_SOCKET`, logging to `hook.log`; the person answers its prompt through `answer`.
  */
 const FAKECAD_HELPER = String.raw`
-import json, os, struct, sys, threading, time
+import json, os, socket, struct, sys, threading, time
 args = sys.argv[1:]
 own, program = args[:args.index("--")], args[args.index("--") + 1:]
 behaviour = json.loads(os.environ["STANDIN_PROGRAM"])
@@ -8454,6 +8454,30 @@ def answers():
         state["prompt"] = False
         windows()
 threading.Thread(target=answers, daemon=True).start()
+def plugin(hook):
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(os.environ["T3_CONTROL_SOCKET"])
+    server.listen(1)
+    connection, _ = server.accept()
+    def send(value):
+        connection.sendall((json.dumps(value) + "\n").encode())
+    send({"type": "hello", "pid": os.getpid()})
+    send({"type": "state", "filepath": opened, "dirty": state["dirty"]})
+    for line in connection.makefile():
+        with open(os.path.join(folder, "hook.log"), "a") as log:
+            log.write(line)
+        command = json.loads(line)
+        if command["type"] != "save":
+            continue
+        if hook.get("save") == "fails":
+            send({"type": "saveFailed", "id": command["id"], "reason": "saveFailed"})
+            continue
+        open(opened, "a").write("saved\n")
+        state["dirty"] = False
+        send({"type": "saved", "id": command["id"], "filepath": opened, "dirty": False})
+        send({"type": "state", "filepath": opened, "dirty": False})
+if behaviour.get("hook") is not None:
+    threading.Thread(target=plugin, args=(behaviour["hook"],), daemon=True).start()
 if behaviour.get("markAfter"):
     # A milestone on its own clock, for a test that must know a time has passed.
     threading.Timer(behaviour["markAfter"],
@@ -8549,6 +8573,14 @@ const UNMARKED: HostedProgramProfile = {
   window: { titleMatch: " - FakeCAD", fullscreen: "afterAppear", hideFirstWindow: false },
 };
 const NO_SHORTCUT: HostedProgramProfile = { ...FAKECAD, quit: {} };
+/**
+ * FakeCAD with a plugin that speaks only `state` and `save` of the core protocol, and no title
+ * marker: only its hook can say it is unsaved.
+ */
+const HOOKED: HostedProgramProfile = {
+  ...UNMARKED,
+  hook: { plugin: { arguments: ["--t3-hook"] }, supports: ["state", "save"] },
+};
 /** FakeCAD with a title marker but no window rule: its main window is only a guess. */
 const UNRULED: HostedProgramProfile = {
   ...FAKECAD,
@@ -8583,6 +8615,8 @@ const fakecad = Effect.fn(function* (
     readonly markAfter?: number;
     /** How it takes the helper's stop: dies by the signal. */
     readonly stop?: "signal";
+    /** Its plugin speaks the core protocol; `fails` answers a save as failed. */
+    readonly hook?: { readonly save?: "fails" };
   },
   profile: HostedProgramProfile = FAKECAD,
   host: Pick<Host, "readiness" | "fileSystem"> & {
@@ -8648,6 +8682,16 @@ const fakecad = Effect.fn(function* (
       .pipe(Effect.andThen(awaitState((state) => state.status === "running"))),
     commands,
     closes: () => commands().filter((command) => command.type === "close").length,
+    /** Every line T3 sent the plugin. */
+    hookCommands: () => {
+      const log = NodePath.join(dir, "hook.log");
+      return NodeFS.existsSync(log)
+        ? NodeFS.readFileSync(log, "utf8")
+            .split("\n")
+            .filter((line) => line.length > 0)
+            .map((line) => JSON.parse(line) as { readonly type: string })
+        : [];
+    },
     /** How the stand-in ended: `closed`, `crashed`, `answered` or `stopped` by T3. */
     ended: () => (NodeFS.existsSync(ended) ? NodeFS.readFileSync(ended, "utf8") : null),
     /** What each launch folder says of how its run is ending, for the next start to read. */
@@ -9348,6 +9392,88 @@ describe("A program without a hook", () => {
         readiness: { status: "notSetUp", missing: ["blender"] },
       });
       yield* openRunning;
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("A program whose hook speaks only state and save", () => {
+  it.live("loads its plugin, hands it the control socket, and reads unsaved from its state", () =>
+    Effect.gen(function* () {
+      const { dir, openRunning, awaitState, launches } = yield* fakecad(
+        "hook-launch",
+        { dirty: true, hook: {} },
+        HOOKED,
+      );
+      yield* openRunning;
+      // No title marker: only the hook can say it is unsaved, and it never reads as unknown.
+      const shown = yield* awaitState((state) => state.status === "running" && state.dirty);
+      expect(shown).not.toHaveProperty("unsavedUnknown");
+      expect(launches()[0]?.program).toEqual([
+        NodePath.join(dir, "bin", "fakecad"),
+        NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad"),
+        "--t3-hook",
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("Save and quit saves through the hook, then closes as ✕ does", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, awaitStatus, commands, hookCommands, ended } =
+        yield* fakecad("hook-save", { close: "exits", dirty: true, hook: {} }, HOOKED);
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      yield* service.quit({ threadId, save: true });
+      expect(yield* awaitStatus("stopped")).toEqual({ status: "stopped" });
+      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe(
+        "drawing\nsaved\n",
+      );
+      // The hook saved, so no shortcut; it can't quit, so the close went to its window.
+      expect(
+        commands()
+          .filter((command) => command.type === "key" || command.type === "close")
+          .map((command) => command.type),
+      ).toEqual(["close"]);
+      // Nothing it doesn't speak: no quit, no window words, no disk notices.
+      expect(hookCommands().map((command) => command.type)).toEqual(["save"]);
+      expect(ended()).toBe("closed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a settle closes it as ✕ does, and its unsaved state leaves it at its prompt", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, awaitStatus, hookCommands, closes, answer } =
+        yield* fakecad("hook-settle", { close: "prompts", dirty: true, hook: {} }, HOOKED);
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      yield* service.closeOnSettle({ threadId });
+      expect(yield* awaitState(waiting)).toMatchObject({
+        dirty: true,
+        waitingAtPrompt: { program: "FakeCAD" },
+      });
+      answer("discard");
+      expect(yield* awaitStatus("closed")).toEqual({
+        status: "closed",
+        relativePath: "drawing.fcad",
+        recovery: false,
+      });
+      expect(closes()).toBe(1);
+      expect(hookCommands()).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a save the hook says failed is reported, and nothing closes", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, closes, ended } = yield* fakecad(
+        "hook-save-fails",
+        { dirty: true, hook: { save: "fails" } },
+        HOOKED,
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("saveFailed");
+      expect(closes()).toBe(0);
+      expect(ended()).toBeNull();
     }).pipe(Effect.scoped),
   );
 });

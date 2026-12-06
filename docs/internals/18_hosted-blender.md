@@ -159,10 +159,28 @@ writing, fails at once saying Blender is still saving, rather than waiting or st
 Blender on the file. One still running after two hours is stuck: it is stopped then, and its
 salvage keeps whatever copy or autosave it left.
 
+## A control hook speaks a core protocol; T3 falls back for the rest
+
+A profile's hook is a plugin inside the program that listens on a private Unix socket T3 names
+in `T3_CONTROL_SOCKET` and speaks JSON lines ([`controlHook.ts`](../../apps/server/src/hostedBlender/controlHook.ts)).
+Blender's add-on is the first and keeps its `--t3-control` argument, so nothing about how Blender
+launches changed. The core messages are what the baseline can't learn alone: `state` (the open
+file, unsaved, what holds a close), `save` and `quit` with request ids (quit's kinds are close,
+save and quit, discard and quit if clean, with a deadline), `reload` (T3's revision of the file on
+disk; the plugin compares it with its own and stages unsaved work before it loads), `restore`
+and `agentAccess`. A hook lists the ones it speaks in `hook.supports`, and T3 never sends it
+another: whatever it doesn't speak runs as for a program without a hook, so a hook with only
+`state` and `save` is saved through its hook and closed by its window's close request. Every quit
+path asks `supports` for `quit`, never whether a hook exists, since a hook that can't quit still
+ends the way a close request does. Blender's viewport handshake, Timeline, view links and hits,
+agent grant and guard, and Move into T3 are its extension (`hook.extension`), which only shipped
+profiles have; nothing reaches another program's hook for them.
+
 ## A program without a hook is closed as its ✕ closes it
 
-A program whose profile names no hook can't be told to quit, save or discard. T3 asks its main
-window to close through the helper's `close`, the request labwc's ✕ makes, so the program's own
+A program whose profile names no hook, or whose hook can't quit it, can't be told to quit or
+discard (nor saved, without `save`). T3 asks its main window to close through the helper's
+`close`, the request labwc's ✕ makes, so the program's own
 save prompt appears in the pane and the person answers it there. The close only ever goes to the
 main window: one sent to a prompt would answer it. Nothing replies but the helper saying which
 window it asked, so the quit record hears the rest from the window list and the exit. labwc

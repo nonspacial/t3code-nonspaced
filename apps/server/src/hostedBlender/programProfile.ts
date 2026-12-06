@@ -112,7 +112,10 @@ export const namePattern = (pattern: string, fills: Readonly<Record<string, stri
       .join("")}$`,
   );
 
-/** The hidden display helper's command line for a program without a hook. */
+/**
+ * The hidden display helper's command line for a program without Blender's extension: the
+ * profile's command, then the arguments that load its hook's plugin, if it has one.
+ */
 export const programHelperArguments = (
   profile: HostedProgramProfile,
   launch: {
@@ -141,6 +144,7 @@ export const programHelperArguments = (
     String(launch.height),
     "--",
     ...programCommand(profile, launch.program, { file: launch.file }),
+    ...hookArguments(profile, {}),
   ];
 };
 
