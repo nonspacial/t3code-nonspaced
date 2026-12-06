@@ -8685,9 +8685,11 @@ def plugin(hook):
     state_dir = own[own.index("--state-dir") + 1]
     tmp = os.path.join(state_dir, "tmp")
     os.makedirs(tmp, exist_ok=True)
-    # The launch's record as T3 wrote it, for a test to read.
-    open(os.path.join(folder, "launch-record.json"), "w").write(
+    # The launch's record as T3 wrote it, for a test to read once whole.
+    open(os.path.join(folder, "launch-record.partial"), "w").write(
         open(os.path.join(state_dir, "launch.json")).read())
+    os.replace(os.path.join(folder, "launch-record.partial"),
+               os.path.join(folder, "launch-record.json"))
     def revision():
         info = os.stat(opened)
         return "%d:%d:%d:%d:%d" % (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
