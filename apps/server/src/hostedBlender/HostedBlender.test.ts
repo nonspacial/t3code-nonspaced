@@ -31,7 +31,9 @@ import * as PlatformError from "effect/PlatformError";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
+import * as Struct from "effect/Struct";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as BlendFileWatcher from "../blend/BlendFileWatcher.ts";
@@ -42,7 +44,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { startAgentWorkingCopy } from "./agentWorkingCopy.ts";
-import { workingCopyName } from "./workingCopies.ts";
+import { WorkingCopyRecord, workingCopyName } from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
 import * as HostedBlender from "./HostedBlender.ts";
@@ -1619,6 +1621,11 @@ describe("Salvaging what a stopped server left", () => {
   );
 });
 
+/** A working copy's record as builds before hosted programs read it: with no profile. */
+const oldBuildReadsWorkingCopy = Schema.decodeUnknownOption(
+  Schema.fromJsonString(WorkingCopyRecord.mapFields(Struct.omit(["profile"]))),
+);
+
 /** Every file under `root`, by its path there, with what it holds. */
 const filesUnder = (root: string): Record<string, string> =>
   NodeFS.existsSync(root)
@@ -1742,7 +1749,9 @@ describe("An upgrade from hosted Blender", () => {
         });
         expect(recordIn(oldState, stateHeld)).toMatchObject({ profile: "blender", state: "live" });
 
-        // A copy made on the new build is recorded under hosted-programs, as Blender's.
+        // A copy made on the new build is recorded where an older build reads it too: both hold
+        // a copy at the same place in the workspace, so one that couldn't see the other's would
+        // hold over it after a downgrade.
         const newCopy = workingCopyName("cube.blend", threadId);
         NodeFS.writeFileSync(at(newCopy), "new copy");
         yield* service.recordWorkingCopy({
@@ -1751,13 +1760,78 @@ describe("An upgrade from hosted Blender", () => {
           path: at(newCopy),
           relativePath: newCopy,
         });
-        expect(recordIn(newState, idOf(at(newCopy)))).toMatchObject({
-          profile: "blender",
+        const written = NodeFS.readFileSync(
+          NodePath.join(oldState, "working-copies", idOf(at(newCopy)), "record.json"),
+          "utf8",
+        );
+        expect(Option.getOrNull(oldBuildReadsWorkingCopy(written))).toMatchObject({
+          path: at(newCopy),
           state: "live",
         });
-        expect(
-          NodeFS.existsSync(NodePath.join(oldState, "working-copies", idOf(at(newCopy)))),
-        ).toBe(false);
+        expect(JSON.parse(written)).toMatchObject({ profile: "blender" });
+        expect(NodeFS.existsSync(NodePath.join(newState, "working-copies"))).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "offers the newer of two copies of a file kept in both state folders, and leaves the other on disk",
+    () =>
+      Effect.gen(function* () {
+        const { dir, layer } = yield* standIn("upgrade-both", "");
+        const oldState = NodePath.join(dir, "userdata", "hosted-blender");
+        const newState = NodePath.join(dir, "userdata", "hosted-programs", "blender");
+        // A copy of cube.blend as a build keeps it: its record, and its file when it has one.
+        const kept = (state: string, keptAt: number, contents: string | null) => {
+          const folder = NodePath.join(
+            state,
+            "recovery",
+            Buffer.from(threadId).toString("base64url"),
+            NodeCrypto.createHash("sha256").update(CUBE).digest("hex"),
+          );
+          NodeFS.rmSync(folder, { recursive: true, force: true });
+          NodeFS.mkdirSync(folder, { recursive: true });
+          if (contents !== null)
+            NodeFS.writeFileSync(NodePath.join(folder, "session.blend"), contents);
+          NodeFS.writeFileSync(
+            NodePath.join(folder, "record.json"),
+            JSON.stringify({
+              threadId,
+              file: { kind: "workspace", relativePath: "cube.blend" },
+              kind: "closed",
+              recovery: contents !== null,
+              keptAt,
+            }),
+          );
+          return folder;
+        };
+        const offered = Effect.gen(function* () {
+          const service = yield* serviceFor(layer);
+          return (yield* service.keptCopies(threadId)).map((copy) => ({
+            keptAt: copy.keptAt,
+            recovery: copy.recovery,
+          }));
+        });
+
+        // Upgraded, downgraded, then upgraded again: the older build kept the newer work, and
+        // this build's own record of the file, with nothing to restore, never hides it.
+        const thisBuild = kept(newState, 1, null);
+        const olderBuild = kept(oldState, 2, "work the older build kept");
+        expect(yield* offered).toEqual([{ keptAt: 2, recovery: true }]);
+        expect(NodeFS.existsSync(thisBuild)).toBe(true);
+
+        // The other way round, this build's newer copy is offered, the older one left as it is.
+        kept(newState, 3, "work this build kept");
+        expect(yield* offered).toEqual([{ keptAt: 3, recovery: true }]);
+        expect(NodeFS.readFileSync(NodePath.join(olderBuild, "session.blend"), "utf8")).toBe(
+          "work the older build kept",
+        );
+
+        // Discarding the file's copy discards both, so the older one isn't offered again.
+        const service = yield* serviceFor(layer);
+        yield* service.dismiss({ threadId, key: CUBE });
+        expect(NodeFS.existsSync(thisBuild)).toBe(false);
+        expect(NodeFS.existsSync(olderBuild)).toBe(false);
+        expect(yield* offered).toEqual([]);
       }).pipe(Effect.scoped),
   );
 });
@@ -1816,10 +1890,10 @@ describe("B19: a finished thread's working copy is held", () => {
     const heldFile = (id: string) =>
       NodePath.join(workspace, ".t3", "held-working-copies", id, "copy.blend");
     const recordDir = (id: string) =>
-      NodePath.join(dir, "userdata", "hosted-programs", "blender", "working-copies", id);
+      NodePath.join(dir, "userdata", "hosted-blender", "working-copies", id);
     const stateFile = (id: string) => NodePath.join(recordDir(id), "copy.blend");
     const recordOf = (name = COPY) => {
-      const root = NodePath.join(dir, "userdata", "hosted-programs", "blender", "working-copies");
+      const root = NodePath.join(dir, "userdata", "hosted-blender", "working-copies");
       for (const id of NodeFS.existsSync(root) ? NodeFS.readdirSync(root) : []) {
         const written = JSON.parse(
           NodeFS.readFileSync(NodePath.join(root, id, "record.json"), "utf8"),

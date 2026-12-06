@@ -11,15 +11,17 @@ checked by `HostedProgramProfile` in contracts. Change them there, never as a se
 service.
 
 Hosted Blender is moving onto hosted programs, Blender first. No file is moved at upgrade: new
-state is written under `hosted-programs/blender/` in T3's state folder, while what builds before
-that kept under `hosted-blender/` (recovery copies, held-copy records, the settings copy, launch
-folders) is read where it is and changed there until removed, so a recovery copy's file and its
-record never end up in different folders. Workspace names (`.wip-<tag>.blend`,
-`.t3/held-working-copies/`) don't change. Settings are stored under `hostedPrograms` and, kept in
-step, under Blender's old keys (`hostedBlenderEnabled` and its siblings), so a downgraded build
-reads the same choices. A server keeps `hostedBlender.*` and `/api/hosted-blender-stream` for
-older apps; clients use the hosted-program names only on a server whose `hostedPrograms`
-capability says it serves them, since an older server serves only the old ones.
+recovery copies and launch folders go under `hosted-programs/blender/` in T3's state folder, while
+what builds before that kept under `hosted-blender/` is read where it is and changed there until
+removed, so a copy's file and its record never end up in different folders. Where both folders
+hold a copy of one file (a downgrade and upgrade between them), the newer is offered and neither
+is removed until it is discarded. Held-copy records stay in `hosted-blender/working-copies/` while
+an older build may still run: both builds hold a copy at the same `.t3/held-working-copies/<id>/`
+path, and one that couldn't see the other's record would hold over it. Workspace names don't
+change. Settings are stored under `hostedPrograms` and, kept in step, under Blender's old keys,
+so a downgraded build reads the same choices; a policy naming an old key manages the new one. A
+server keeps `hostedBlender.*` and `/api/hosted-blender-stream` for older apps; clients use the
+hosted-program names only on a server whose `hostedPrograms` capability says it serves them.
 
 ## Threads own them
 

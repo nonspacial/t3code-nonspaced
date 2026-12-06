@@ -78,7 +78,7 @@ import {
 import { SessionControl } from "../preview/SessionControl.ts";
 import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
+import { heldRecordsRootOf, legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
 import { isSameAccountPeer } from "./loopbackPeer.ts";
@@ -1061,6 +1061,10 @@ const make = Effect.gen(function* () {
     path.join(copyDir(threadId, key), "session.blend");
   // The working copies `blender_start` made, by id, until they are deleted. Mirrors the records
   // under `working-copies/`, where a held copy's file sits beside its record.
+  const workingCopiesDir = path.join(
+    heldRecordsRootOf(path, config.stateDir, BLENDER_PROFILE.id),
+    "working-copies",
+  );
   const workingCopies = new Map<string, WorkingCopyRecord>();
   // Held copies whose master changed on disk since they were held, as last checked.
   const behindMaster = new Set<string>();
@@ -1105,8 +1109,7 @@ const make = Effect.gen(function* () {
     withFiles(WorkingCopies.removeBackups(copy, BLENDER_PROFILE));
   const workingCopyId = (threadId: string, copyPath: string) =>
     NodeCrypto.createHash("sha256").update(`${threadId}\n${copyPath}`).digest("hex");
-  const workingCopyFolder = (id: string) => path.join("working-copies", id);
-  const workingCopyDir = (id: string) => placed(workingCopyFolder(id));
+  const workingCopyDir = (id: string) => path.join(workingCopiesDir, id);
   // In T3's state: copies held by earlier builds, and those whose master is across a mount.
   const heldFileOf = (id: string) => path.join(workingCopyDir(id), "copy.blend");
   /** Where a held copy's file is, or goes while it is being held. */
@@ -1581,7 +1584,16 @@ const make = Effect.gen(function* () {
         missingOriginals.delete(copyId(threadId, key));
         if (!kept?.delete(key)) return false;
         if (kept.size === 0) records.delete(threadId);
-        yield* fileSystem.remove(copyDir(threadId, key), { recursive: true, force: true }).pipe(
+        // Both folders' copies of the file go, so one left by another build isn't offered again.
+        yield* Effect.forEach(
+          [...new Set([rootDir, legacyRootDir])],
+          (root) =>
+            fileSystem.remove(path.join(root, copyFolder(threadId, key)), {
+              recursive: true,
+              force: true,
+            }),
+          { discard: true },
+        ).pipe(
           Effect.tap(() => Effect.sync(() => legacyFolders.delete(copyFolder(threadId, key)))),
           Effect.catch((cause) =>
             Effect.logWarning("couldn't remove a hosted Blender's recovery copy", { cause }),
@@ -1835,12 +1847,16 @@ const make = Effect.gen(function* () {
           const record = decodeRecoveryRecord(
             yield* readText(path.join(threadDir, copy, "record.json")),
           );
-          // An earlier build's copy stays where it is, unless the file has one here already.
+          // An earlier build's copy stays where it is. Beside one this build kept of the same
+          // file (a downgrade and upgrade between them), the newer is offered; neither is removed.
           const folder = path.join("recovery", entry, copy);
+          const known = Option.isSome(record)
+            ? records.get(record.value.threadId)?.get(fileKeyOf(record.value.file))
+            : undefined;
           const legacy =
             earlier &&
             Option.isSome(record) &&
-            records.get(record.value.threadId)?.has(fileKeyOf(record.value.file)) !== true;
+            (known === undefined || record.value.keptAt > known.keptAt);
           if (legacy) legacyFolders.add(folder);
           // A record whose copy never arrived is offered only once salvage brings it.
           if (
@@ -1901,7 +1917,6 @@ const make = Effect.gen(function* () {
     // Gone already with its workspace, as a removed worktree takes it.
     if (held !== undefined) yield* removeHeldPayload(held);
     yield* fileSystem.remove(workingCopyDir(id), { recursive: true, force: true });
-    legacyFolders.delete(workingCopyFolder(id));
     workingCopies.delete(id);
     heldCards = null;
     behindMaster.delete(id);
@@ -2025,12 +2040,9 @@ const make = Effect.gen(function* () {
   // The working copies earlier runs made, read and any interrupted move finished before the
   // service takes a request. A folder that can't be read is skipped.
   const readWorkingCopies = Effect.gen(function* () {
-    for (const { earlier, entry } of yield* stateEntries("working-copies")) {
-      // An earlier build's record stays where it is, unless the copy has one here already.
-      if (earlier) {
-        if (workingCopies.has(entry)) continue;
-        legacyFolders.add(workingCopyFolder(entry));
-      }
+    for (const entry of yield* fileSystem
+      .readDirectory(workingCopiesDir)
+      .pipe(Effect.orElseSucceed(() => []))) {
       yield* Effect.gen(function* () {
         const record = decodeWorkingCopyRecord(
           yield* fileSystem.readFileString(path.join(workingCopyDir(entry), "record.json")),
@@ -2039,7 +2051,6 @@ const make = Effect.gen(function* () {
           Option.isNone(record) ||
           workingCopyId(record.value.threadId, record.value.path) !== entry
         ) {
-          if (earlier) legacyFolders.delete(workingCopyFolder(entry));
           return;
         }
         workingCopies.set(entry, record.value);

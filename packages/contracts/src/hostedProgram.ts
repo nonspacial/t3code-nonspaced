@@ -41,14 +41,19 @@ export class HostedProgramUnknownProfileError extends Schema.TaggedError<HostedP
   }
 }
 
-/** A person's settings for one program, by its profile id; absent fields take the default. */
+/** A person's settings for one program, by its profile id. */
 export const HostedProgramSettings = Schema.Struct({
   /** Agents may start and drive it. Off until the person switches it on. */
-  allowAgents: Schema.optionalKey(Schema.Boolean),
+  allowAgents: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   /** Replaces the program its profile's MCP command runs. Empty runs the profile's own. */
-  mcpPath: Schema.optionalKey(TrimmedString),
+  mcpPath: TrimmedString.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
 });
 export type HostedProgramSettings = typeof HostedProgramSettings.Type;
+
+const HostedProgramSettingsPatch = Schema.Struct({
+  allowAgents: Schema.optionalKey(Schema.Boolean),
+  mcpPath: Schema.optionalKey(TrimmedString),
+});
 
 /** Settings of shipped profiles' extensions, which no profile field holds. */
 const HostedProgramExtensionSettings = Schema.Struct({
@@ -66,8 +71,9 @@ const HostedProgramExtensionSettings = Schema.Struct({
 export const HostedProgramsSettings = Schema.Struct({
   /** Linux only: T3 may host programs here. Off until the person switches it on. */
   enabled: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** Blender's is always there, so a policy can manage its fields. */
   programs: Schema.Record(HostedProgramProfileId, HostedProgramSettings).pipe(
-    Schema.withDecodingDefaultKey(Effect.succeed({})),
+    Schema.withDecodingDefaultKey(Effect.succeed({ [BLENDER_PROFILE_ID]: {} })),
   ),
   extensions: HostedProgramExtensionSettings.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed({})),
@@ -77,7 +83,7 @@ export type HostedProgramsSettings = typeof HostedProgramsSettings.Type;
 
 export const HostedProgramsSettingsPatch = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
-  programs: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramSettings)),
+  programs: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramSettingsPatch)),
   extensions: Schema.optionalKey(
     Schema.Struct({
       blender: Schema.optionalKey(Schema.Struct({ timeline: Schema.optionalKey(Schema.Boolean) })),

@@ -11,6 +11,8 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 
+import { withLegacyHostedBlenderKeys } from "@t3tools/shared/serverSettings";
+
 import { mapSettingsSecrets } from "../settingsSecrets.ts";
 
 const encodeSettings = Schema.encodeSync(ServerSettings);
@@ -40,6 +42,20 @@ const ENVIRONMENT_OVERRIDDEN_KEYS: ReadonlySet<string> = new Set(["observability
 const DERIVED_FROM: ReadonlyMap<string, string> = new Map([
   ["compactIdleThreads", "idleCompaction"],
 ]);
+
+/**
+ * Blender's settings by the names builds before hosted programs gave them. A policy naming one
+ * manages the hosted-program setting the server reads, and the old name follows it.
+ */
+const RENAMED_TO: ReadonlyMap<string, string> = new Map([
+  ["hostedBlenderEnabled", "hostedPrograms.enabled"],
+  ["hostedBlenderAllowAgents", "hostedPrograms.programs.blender.allowAgents"],
+  ["hostedBlenderTimeline", "hostedPrograms.extensions.blender.timeline"],
+  ["blenderMcpPath", "hostedPrograms.programs.blender.mcpPath"],
+]);
+const RENAMED_FROM: ReadonlyMap<string, string> = new Map(
+  [...RENAMED_TO].map(([legacy, current]) => [current, legacy]),
+);
 
 /**
  * Settings another one overrides when it is set: `worktreeCleanup`, also per project, wins over
@@ -285,7 +301,8 @@ export function makeManagedSettings(
   | { readonly _tag: "Invalid"; readonly reason: string } {
   const defaults: Entry[] = [];
   const locks: Entry[] = [];
-  for (const [path, setting] of Object.entries(settings)) {
+  for (const [named, setting] of Object.entries(settings)) {
+    const path = RENAMED_TO.get(named) ?? named;
     const segments = path.split(".");
     const [head] = segments;
     if (head === undefined || segments.some((segment) => segment.length === 0)) {
@@ -415,7 +432,11 @@ export function makeManagedSettings(
     ...entry,
     decodedValue: getPath(decoded.value, entry.segments),
   }));
-  const lockedPaths = locks.map((entry) => entry.path);
+  // Under both names while clients from before hosted programs show the old one.
+  const lockedPaths = locks.flatMap((entry) => {
+    const legacy = RENAMED_FROM.get(entry.path);
+    return legacy === undefined ? [entry.path] : [entry.path, legacy];
+  });
   const idleCompactionLocked = lockedPaths.includes("idleCompaction");
   const lockCache = new WeakMap<ServerSettings, ServerSettings>();
 
@@ -437,7 +458,9 @@ export function makeManagedSettings(
               encodeSettings(current),
             ),
           );
-    const derived = idleCompactionLocked ? syncIdleCompaction(locked) : locked;
+    const derived = withLegacyHostedBlenderKeys(
+      idleCompactionLocked ? syncIdleCompaction(locked) : locked,
+    );
     const result =
       maxRuntimeMode === undefined ? derived : clampDefaultRuntimeModes(derived, maxRuntimeMode);
     lockCache.set(current, result);
@@ -533,11 +556,13 @@ export function makeManagedSettings(
     settings: {
       keepStored,
       withDefaults: (persisted) => fillMissing(persisted, withoutLegacyChoices(persisted)),
-      defaults: syncIdleCompaction(
-        decodeSettings(
-          defaults.reduce<unknown>(
-            (tree, entry) => setPath(tree, entry.segments, entry.value),
-            builtIn,
+      defaults: withLegacyHostedBlenderKeys(
+        syncIdleCompaction(
+          decodeSettings(
+            defaults.reduce<unknown>(
+              (tree, entry) => setPath(tree, entry.segments, entry.value),
+              builtIn,
+            ),
           ),
         ),
       ),

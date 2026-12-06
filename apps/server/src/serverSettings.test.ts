@@ -522,7 +522,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         });
         const patched = JSON.parse(yield* fs.readFileString(config.settingsPath));
         assert.deepEqual(patched.hostedPrograms, {
-          programs: { blender: { allowAgents: false, mcpPath: "/opt/blender-mcp" } },
+          programs: { blender: { mcpPath: "/opt/blender-mcp" } },
         });
         assert.deepEqual(yield* oldBuildReads(patched), {
           hostedBlenderEnabled: false,
@@ -2018,6 +2018,62 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const stored = JSON.parse(yield* fs.readFileString(config.settingsPath));
         assert.isTrue(stored.enableAgentDeviceAccess);
       }).pipe(Effect.provide(layerServerSettings(policy))),
+    );
+
+    it.effect(
+      "locks the hosted-program setting a policy names by Blender's old key, where the services read it",
+      () =>
+        Effect.gen(function* () {
+          const cases = [
+            ["hostedBlenderEnabled", false, "hostedPrograms.enabled"],
+            ["hostedBlenderAllowAgents", false, "hostedPrograms.programs.blender.allowAgents"],
+            ["hostedBlenderTimeline", false, "hostedPrograms.extensions.blender.timeline"],
+            ["blenderMcpPath", "/opt/managed-mcp", "hostedPrograms.programs.blender.mcpPath"],
+            ["hostedPrograms.programs.blender.allowAgents", false, "hostedBlenderAllowAgents"],
+          ] as const;
+          const read = (settings: object, path: string) =>
+            path
+              .split(".")
+              .reduce<unknown>(
+                (value, key) =>
+                  value !== null && typeof value === "object"
+                    ? (value as Record<string, unknown>)[key]
+                    : undefined,
+                settings,
+              );
+          for (const [path, value, twin] of cases) {
+            const { settings, lockedSettings } = yield* Effect.gen(function* () {
+              const config = yield* ServerConfig.ServerConfig;
+              const fs = yield* FileSystem.FileSystem;
+              const service = yield* ServerSettingsModule.ServerSettingsService;
+              // An upgraded user's own choices, the opposite of the policy's.
+              yield* fs.writeFileString(
+                config.settingsPath,
+                JSON.stringify({
+                  hostedBlenderEnabled: true,
+                  hostedBlenderAllowAgents: true,
+                  hostedBlenderTimeline: true,
+                  blenderMcpPath: "/opt/my-mcp",
+                }),
+              );
+              return {
+                settings: yield* service.getSettings,
+                lockedSettings: service.managedPolicy?.lockedSettings ?? [],
+              };
+            }).pipe(
+              Effect.provide(
+                layerServerSettings({
+                  schemaVersion: 1,
+                  organization: "Example Corp",
+                  settings: { [path]: { value, locked: true } },
+                }),
+              ),
+            );
+            assert.deepEqual(read(settings, path), value, path);
+            assert.deepEqual(read(settings, twin), value, `${path} as ${twin}`);
+            assert.includeMembers([...lockedSettings], [path, twin], path);
+          }
+        }),
     );
 
     it.effect(

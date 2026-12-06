@@ -11,3 +11,11 @@ export const stateRootOf = (path: Path.Path, stateDir: string, profile: string) 
  */
 export const legacyStateRootOf = (path: Path.Path, stateDir: string, profile: string) =>
   profile === BLENDER_PROFILE_ID ? path.join(stateDir, "hosted-blender") : null;
+
+/**
+ * Where a profile's held-copy records are. Blender's stay where builds before hosted programs read
+ * them while such a build may still run here: both hold a copy at the same place in the
+ * workspace, and one that couldn't see the other's record would hold over it.
+ */
+export const heldRecordsRootOf = (path: Path.Path, stateDir: string, profile: string) =>
+  legacyStateRootOf(path, stateDir, profile) ?? stateRootOf(path, stateDir, profile);
