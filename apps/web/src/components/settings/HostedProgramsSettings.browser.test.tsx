@@ -360,16 +360,26 @@ describe("Settings › Hosted programs", () => {
     });
     state.profiles = [unresolved];
     await shows("Hosted programs are off, so sessions get no blender-mcp.");
+    // Off after a good check: the listing still names the resolved blender-mcp, but no session gets it.
+    state.profiles = [LISTING];
+    await shows("Hosted programs are off, so sessions get no blender-mcp.");
 
     for (const [status, reason] of [
-      ["missing", "it isn't installed"],
-      ["unrecognized", "the one found isn't Blender Lab's"],
-      ["failed", "it didn't answer when T3 Code started it"],
+      // A wrong or non-executable path set in Settings is "missing" too.
+      ["missing", "Checked: setup couldn't find an executable blender-mcp, so sessions get none."],
+      [
+        "unrecognized",
+        "Checked: sessions get no blender-mcp, because the one found isn't Blender Lab's.",
+      ],
+      [
+        "failed",
+        "Checked: sessions get no blender-mcp, because it didn't answer when T3 Code started it.",
+      ],
     ] as const) {
       hostingBlender();
       state.profiles = [unresolved];
       withMcpCheck(status);
-      await shows(`Checked: sessions get no blender-mcp, because ${reason}.`);
+      await shows(reason);
     }
   });
 

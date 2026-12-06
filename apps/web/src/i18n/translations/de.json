@@ -23733,14 +23733,6 @@
     },
     "."
   ],
-  "3dedefbfc574dec5": [
-    "Geprüft: Sitzungen bekommen kein ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", weil es nicht installiert ist."
-  ],
   "eeb0ebbeead57002": [
     "Geprüft: Sitzungen bekommen kein ",
     {
@@ -23764,5 +23756,13 @@
       "v": "v"
     },
     ", bis der Rest der Einrichtung erledigt ist."
+  ],
+  "ae092e17cce70cee": [
+    "Geprüft: Die Einrichtung hat kein ausführbares ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " gefunden, also bekommen Sitzungen keins."
   ]
 }

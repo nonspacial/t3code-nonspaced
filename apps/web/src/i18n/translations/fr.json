@@ -23782,14 +23782,6 @@
     },
     "."
   ],
-  "3dedefbfc574dec5": [
-    "Vérifié : les sessions n'ont pas de ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", car il n'est pas installé."
-  ],
   "eeb0ebbeead57002": [
     "Vérifié : les sessions n'ont pas de ",
     {
@@ -23813,5 +23805,13 @@
       "v": "v"
     },
     " tant que le reste de la configuration n'est pas fait."
+  ],
+  "ae092e17cce70cee": [
+    "Vérifié : la configuration n'a pas trouvé de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " exécutable, les sessions n'en ont donc pas."
   ]
 }

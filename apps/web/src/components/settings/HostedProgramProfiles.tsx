@@ -468,7 +468,7 @@ function LaunchNotes(props: {
   );
 }
 
-/** Why sessions run no MCP yet: hosting off, no check yet, or what the last check found. */
+/** Why sessions run no MCP: hosting off, no check yet, or what the last check found. */
 function McpUnresolved(props: {
   readonly name: string;
   readonly hostingOn: boolean;
@@ -500,8 +500,9 @@ function McpUnresolved(props: {
   switch (result.checks.find((check) => check.item === "blenderMcp")?.status) {
     case "missing":
       return (
+        // A wrong or non-executable path set in Settings is missing too.
         <T>
-          Checked: sessions get no <Var>{name}</Var>, because it isn't installed.
+          Checked: setup couldn't find an executable <Var>{name}</Var>, so sessions get none.
         </T>
       );
     case "unrecognized":
@@ -625,7 +626,8 @@ function ProfileDetails(props: {
             <T>None registered</T>
           ) : (
             <>
-              {mcp.resolved ? null : (
+              {/* Off, no session gets it, whatever the last check resolved. */}
+              {mcp.resolved && props.hostingOn ? null : (
                 <p className="mb-1 text-xs">
                   <McpUnresolved
                     name={profile.mcp?.command[0] ?? "MCP"}

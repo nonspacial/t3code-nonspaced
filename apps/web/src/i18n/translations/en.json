@@ -23374,14 +23374,6 @@
     },
     "."
   ],
-  "3dedefbfc574dec5": [
-    "Checked: sessions get no ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", because it isn't installed."
-  ],
   "eeb0ebbeead57002": [
     "Checked: sessions get no ",
     {
@@ -23405,5 +23397,13 @@
       "v": "v"
     },
     " until the rest of setup is done."
+  ],
+  "ae092e17cce70cee": [
+    "Checked: setup couldn't find an executable ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", so sessions get none."
   ]
 }

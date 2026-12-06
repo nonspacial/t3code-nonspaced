@@ -25379,14 +25379,6 @@
     },
     "."
   ],
-  "3dedefbfc574dec5": [
-    "Sprawdzono: sesje nie dostają ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", bo nie jest zainstalowany."
-  ],
   "eeb0ebbeead57002": [
     "Sprawdzono: sesje nie dostają ",
     {
@@ -25410,5 +25402,13 @@
       "v": "v"
     },
     ", dopóki reszta konfiguracji nie zostanie ukończona."
+  ],
+  "ae092e17cce70cee": [
+    "Sprawdzono: konfiguracja nie znalazła wykonywalnego ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", więc sesje go nie dostają."
   ]
 }

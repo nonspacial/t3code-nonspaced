@@ -23681,14 +23681,6 @@
     },
     "."
   ],
-  "3dedefbfc574dec5": [
-    "Verificado: as sessões não recebem o ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " porque ele não está instalado."
-  ],
   "eeb0ebbeead57002": [
     "Verificado: as sessões não recebem o ",
     {
@@ -23712,5 +23704,13 @@
       "v": "v"
     },
     " até o restante da configuração ser concluído."
+  ],
+  "ae092e17cce70cee": [
+    "Verificado: a configuração não encontrou um ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " executável, então as sessões não recebem nenhum."
   ]
 }

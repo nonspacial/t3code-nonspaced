@@ -23665,14 +23665,6 @@
     },
     "."
   ],
-  "3dedefbfc574dec5": [
-    "Comprobado: las sesiones no tienen ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " porque no está instalado."
-  ],
   "eeb0ebbeead57002": [
     "Comprobado: las sesiones no tienen ",
     {
@@ -23696,5 +23688,13 @@
       "v": "v"
     },
     " hasta que se complete el resto de la configuración."
+  ],
+  "ae092e17cce70cee": [
+    "Comprobado: la configuración no encontró un ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ejecutable, así que las sesiones no tienen ninguno."
   ]
 }
