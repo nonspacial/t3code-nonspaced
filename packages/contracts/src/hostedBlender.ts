@@ -52,6 +52,8 @@ export const HostedBlenderSetupCheck = Schema.Struct({
   status: Schema.Literals(["ok", "missing", "outdated", "warning", "unrecognized", "failed"]),
   /** What was found: a version, a path or an encoder. */
   found: Schema.optionalKey(Schema.String),
+  /** Where the program found is, when `found` is its version. */
+  path: Schema.optionalKey(Schema.String),
 });
 export type HostedBlenderSetupCheck = typeof HostedBlenderSetupCheck.Type;
 

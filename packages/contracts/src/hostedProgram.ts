@@ -225,3 +225,89 @@ export const HostedProgramProfile = closed({
   agent: Schema.optionalKey(closed({ instructions: TrimmedNonEmptyString })),
 });
 export type HostedProgramProfile = typeof HostedProgramProfile.Type;
+
+/** The MCP servers a profile registers: one for a thread's program, one for its master. */
+export const hostedProgramMcpServers = <Profile extends string>(profile: Profile) => ({
+  hosted: `${profile}-hosted` as const,
+  master: `${profile}-master` as const,
+});
+
+/** A value a launch fills in, which Settings names because it is only known then. */
+export const HostedProgramLaunchValue = Schema.Literals([
+  "program",
+  "file",
+  "folder",
+  "port",
+  "instanceId",
+  "plugin",
+  "controlSocket",
+  "mcpPort",
+  "revision",
+  "recoveryCopy",
+  "mcpSnapshot",
+  "privateRuntime",
+  "privateTemp",
+  "userResources",
+  "waylandDisplay",
+  "x11Display",
+  "pipewire",
+  "pulse",
+  "mcpProgram",
+  "mcpTemp",
+]);
+export type HostedProgramLaunchValue = typeof HostedProgramLaunchValue.Type;
+
+/**
+ * When a launch adds an argument; without one it always does. `embeddedScriptsOff`: anything but
+ * a thread's working copy in Full access outside Plan mode. `agentListening`: an agent may connect
+ * (a working copy's thread session holds the MCP; agents allowed, for a master). `mcpSnapshot`: a
+ * listener for which T3 could copy the MCP add-on.
+ */
+export const HostedProgramLaunchCondition = Schema.Literals([
+  "embeddedScriptsOff",
+  "agentListening",
+  "mcpSnapshot",
+  "timelineShown",
+  "recovering",
+]);
+export type HostedProgramLaunchCondition = typeof HostedProgramLaunchCondition.Type;
+
+/** Text as written, or a value only the launch knows. */
+const HostedProgramLaunchPart = Schema.Union([
+  Schema.String,
+  Schema.Struct({ value: HostedProgramLaunchValue }),
+]);
+export type HostedProgramLaunchPart = typeof HostedProgramLaunchPart.Type;
+
+const LaunchArguments = Schema.Array(
+  Schema.Struct({
+    parts: Schema.Array(HostedProgramLaunchPart),
+    when: Schema.optionalKey(HostedProgramLaunchCondition),
+  }),
+);
+const LaunchVariables = Schema.Array(
+  Schema.Struct({ name: Schema.String, parts: Schema.Array(HostedProgramLaunchPart) }),
+);
+
+/** What a launch of a profile runs: its argv and the variables set for it beyond the person's own. */
+export const HostedProgramLaunchPreview = Schema.Struct({
+  command: LaunchArguments,
+  env: LaunchVariables,
+});
+export type HostedProgramLaunchPreview = typeof HostedProgramLaunchPreview.Type;
+
+/** What a thread's session runs for the profile's MCP; `resolved` once setup has found it. */
+export const HostedProgramMcpPreview = Schema.Struct({
+  command: LaunchArguments,
+  env: LaunchVariables,
+  resolved: Schema.Boolean,
+});
+export type HostedProgramMcpPreview = typeof HostedProgramMcpPreview.Type;
+
+/** A profile as Settings lists it, with what its launch and its MCP run. */
+export const HostedProgramListing = Schema.Struct({
+  profile: HostedProgramProfile,
+  launch: HostedProgramLaunchPreview,
+  mcp: Schema.optionalKey(HostedProgramMcpPreview),
+});
+export type HostedProgramListing = typeof HostedProgramListing.Type;

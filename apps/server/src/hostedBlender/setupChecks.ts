@@ -142,7 +142,13 @@ const check = (
   item: HostedBlenderSetupItem,
   status: HostedBlenderSetupCheck["status"],
   found?: string | null,
-): HostedBlenderSetupCheck => (found == null ? { item, status } : { item, status, found });
+  path?: string,
+): HostedBlenderSetupCheck => ({
+  item,
+  status,
+  ...(found == null ? {} : { found }),
+  ...(path === undefined ? {} : { path }),
+});
 
 const PACKAGES: Record<
   HostedBlenderPackageManager,
@@ -286,6 +292,7 @@ export const evaluateSetup = (
           "blender",
           atLeast(facts.blender.version, MIN_BLENDER) ? "ok" : "outdated",
           facts.blender.version,
+          facts.blender.path,
         ),
     check("labwc", facts.labwcVersion === null ? "missing" : "ok", facts.labwcVersion),
     facts.gstreamerVersion === null

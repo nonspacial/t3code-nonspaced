@@ -414,7 +414,11 @@ import {
   HostedBlenderThreadState,
   HostedBlenderViewCapture,
 } from "./hostedBlender.ts";
-import { HostedProgramProfileId, HostedProgramUnknownProfileError } from "./hostedProgram.ts";
+import {
+  HostedProgramListing,
+  HostedProgramProfileId,
+  HostedProgramUnknownProfileError,
+} from "./hostedProgram.ts";
 import {
   ServerConfigStreamEvent,
   DesktopUpdateCommitInput,
@@ -691,6 +695,7 @@ export const WS_METHODS = {
   hostedProgramSubscribeSetup: "hostedProgram.subscribeSetup",
   hostedProgramCheckSetup: "hostedProgram.checkSetup",
   hostedProgramInstallWithAgent: "hostedProgram.installWithAgent",
+  hostedProgramListProfiles: "hostedProgram.listProfiles",
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
@@ -2674,6 +2679,13 @@ const WsHostedProgramInstallWithAgentRpc = Rpc.make(WS_METHODS.hostedProgramInst
   ]),
 });
 
+/** Every profile this host can run, for Settings to show exactly what each one runs. */
+const WsHostedProgramListProfilesRpc = Rpc.make(WS_METHODS.hostedProgramListProfiles, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(HostedProgramListing),
+  error: EnvironmentAuthorizationError,
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -3340,6 +3352,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsHostedProgramSubscribeSetupRpc,
   WsHostedProgramCheckSetupRpc,
   WsHostedProgramInstallWithAgentRpc,
+  WsHostedProgramListProfilesRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

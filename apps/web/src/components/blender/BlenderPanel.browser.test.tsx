@@ -535,7 +535,7 @@ it("gives back a take still on its way when the user clicks away first", async (
   ]);
 });
 
-it("shows Setup needed with its ways out: Check again reruns the check, and Settings › Blender opens for that machine", async () => {
+it("shows Setup needed with its ways out: Check again reruns the check, and Settings › Hosted programs opens for that machine", async () => {
   using _app = startup();
   const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
@@ -569,7 +569,7 @@ it("shows Setup needed with its ways out: Check again reruns the check, and Sett
   });
   stream.setup = null;
   await screen.getByRole("button", { name: "Open Blender settings" }).click();
-  expect(screen.router?.state.location.pathname).toBe("/settings/blender");
+  expect(screen.router?.state.location.pathname).toBe("/settings/hosted-programs");
   expect(screen.router?.state.location.search).toEqual({ machine: "environment-1" });
 });
 

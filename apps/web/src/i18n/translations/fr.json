@@ -22422,18 +22422,7 @@
   "7dfc4caecd0ca4da": "Ouvrir les paramètres Blender",
   "22e7ff1b5896ba7b": "Hosted Blender nécessite un serveur Linux. Vous pouvez toujours ouvrir les fichiers 3D dans l’aperçu de fichier.",
   "ccb9bcd7825f2f99": "La version de Linux de ce serveur fournit des versions de labwc et GStreamer trop anciennes pour Hosted Blender. Vous pouvez toujours ouvrir les fichiers 3D dans l’aperçu de fichier.",
-  "efd53a6196afbf6d": "Les versions Flatpak et Snap de Blender ne sont pas encore prises en charge. Paramètres › Blender explique comment utiliser un autre Blender.",
-  "ec1b57292361ae76": "Activez Hosted Blender dans Paramètres › Blender pour voir et piloter Blender ici.",
-  "e4ec327ad1a82eb5": "T3 Code n’a pas encore vérifié ce serveur. Ouvrez un .blend dans Hosted Blender ou vérifiez-le dans Paramètres › Blender.",
   "00720d9a3d565862": "Un encodeur H.264 est installé, mais aucun n’a réussi l’encodage de test. Si le GPU était occupé, vérifiez à nouveau.",
-  "57053db536e90d1a": [
-    "Il manque sur ce serveur : ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Paramètres › Blender peut les installer avec un agent ou vous montrer les commandes."
-  ],
   "f4266902a2c24f1e": "Démarrage de Blender…",
   "3592ba0aaa611f44": [
     "Ouverture de ",
@@ -22691,11 +22680,8 @@
   "f024fe177ed7e3bf": "Cette pièce jointe n’est plus disponible.",
   "f1f27832ce5c675b": "Impossible de capturer la vue 3D",
   "84c060ef98b56fc9": "Aperçu flottant de Blender",
-  "deceb383053d477d": ["Blender en cours d’exécution (", ["count"], ")"],
   "e7b9c1f97bbac2ed": ["Copies de travail conservées (", ["count"], ")"],
   "7bdc62524c9ccd58": "Impossible de supprimer la copie de travail conservée",
-  "b04a15f0adaa16b9": "Aucun Blender hébergé n’est en cours d’exécution",
-  "201b5d40d08e74d0": "Le Blender hébergé de chaque fil apparaît ici tant qu’il s’exécute.",
   "75daeb1e9b041511": "Fil inconnu",
   "0eda0be3d24af58c": "Quitter",
   "6d24969032ce53a0": "Aucune copie de travail conservée",
@@ -22759,8 +22745,6 @@
     "."
   ],
   "77e2ba01461cdf5f": "Supprimer",
-  "7febc3c81535a26b": "Laissez T3 Code exécuter son propre Blender sur ce serveur, sur un écran masqué, pour le voir et le piloter dans le panneau Blender. Linux uniquement. Votre Blender de bureau n’est jamais touché.",
-  "e1aa9d3e7e7bbc22": "Hosted Blender",
   "5fe4d5fdcc17393a": "Les agents des fils Claude et Codex peuvent démarrer les Hosted Blender de ce serveur, à partir de leur prochaine session. Les autres fournisseurs ne sont pas encore pris en charge.",
   "1080b323fab83a76": "Terminez d’abord la configuration, y compris le serveur MCP officiel de Blender. Les agents s’en servent pour travailler dans Hosted Blender.",
   "bccecfaa56647670": "Autoriser les agents à démarrer Hosted Blender",
@@ -22882,11 +22866,8 @@
   "d6436fccd1909127": "Réinitialiser le chemin de Blender",
   "5fe7f2ab2d379782": "Chemin de Blender",
   "e9a2607e8a13bec8": "blender 3d aperçu fichier blend convertir glb modèle chemin programme installer",
-  "b04d24c00f1bee9c": "Blender en cours d’exécution",
-  "77dc177938f08d76": "hébergé blender quitter mémoire 3d fil",
   "16845f34aaf6589e": "Copies de travail conservées",
   "df0ac6c54eef87c2": "hébergé blender copie de travail wip clôturé archivé supprimer expiration maître",
-  "c848dbc79c4af1cf": "blender hosted configuration installer vérifier labwc gstreamer encodeur gpu écran masqué linux agent commandes",
   "7754074ee0c987ae": "blender hosted agents mcp démarrer autoriser",
   "67655c9f8fdc7c6a": "blender hébergé chronologie animation images clés lecture images bande",
   "cb243b922a1c94be": "blender lab mcp serveur chemin programme installer uv pipx",
@@ -23603,6 +23584,236 @@
     ]
   ],
   "4ffc7bec32e0b867": ["Éléments de navigation : ", ["enabled"], " sur ", ["total"], " activés"],
+  "536b5109043c5953": "Laissez T3 Code exécuter des programmes de bureau sur ce serveur sur un écran caché, un de chaque par fil, pour les voir et les piloter dans un panneau à côté du chat. Linux uniquement. Les programmes de votre propre bureau ne sont jamais touchés.",
+  "f6483d82e88034c7": "Programmes hébergés",
+  "c1686e1830394685": "Profils",
+  "25190d547e1929cc": ["~", ["memory"]],
+  "50304d53995700e9": "Mettez à jour T3 Code sur ce serveur pour voir ses profils de programmes.",
+  "7ee8c5f378d39e59": "Ce serveur n'exécute que Blender hébergé.",
+  "9812709ce1f3ce65": "Programme",
+  "968f9a17418fc998": "Installé",
+  "dc2d8590d4e1a7f6": "Confirmé",
+  "3f370791480381e3": "Testé",
+  "fc07e554ca1812a1": "Agents",
+  "256fd290e16a9958": "Mémoire",
+  "e4c5a9ac4a6b14fa": "Fourni",
+  "95eb52827436145b": "Le vôtre",
+  "d08b99fd7a26c2dc": "Créé par un agent",
+  "d38c4cabc1573a6b": "Non vérifié",
+  "6488a89429ce671f": "Oui",
+  "3e1c961b12afae84": "Non",
+  "3ba1edb6c91dadba": "À vérifier",
+  "e3757709e7892dda": "Pas encore",
+  "c753e66d3681faf0": "Outils de programme uniquement",
+  "7bc86169e700e37b": "Désactivé",
+  "f6ef48e174f2b000": "Non mesuré",
+  "f22afbb26b6b3982": "Environnement",
+  "15b2f5614cb2441e": "Rien d'ajouté",
+  "792b1f17522966c7": "Aucun enregistré",
+  "be5e6754a64e702f": "Audio",
+  "36d9a61323aa0a16": "Activé. Le son du programme passe par votre PipeWire, qui lui donne aussi accès à votre micro. Couper l'audio ne bloque pas le micro.",
+  "c87391be780b8207": "Ouvre",
+  "7ac2684d9a995d3c": "Un dossier, modifié sur place",
+  "8b98dca16a62afad": "Vide, sans fichier",
+  "144b375f56e54909": "Une copie de travail du fichier",
+  "9084dc9d970d3c46": "Le fichier lui-même",
+  "f1c2b5efcc7cc7e7": "Modifications non enregistrées",
+  "9c4f9455f47f060f": "Par son hook de contrôle",
+  "a036b42b2812ef2f": [
+    "Par le titre de la fenêtre, qui affiche ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "tant qu'il y a des modifications non enregistrées"
+  ],
+  "47a7b744e789a17a": "Inconnu : T3 Code ne peut pas le lire, il ne suppose donc jamais que le fichier est enregistré",
+  "2d0a00014ad6ac24": "Récupération",
+  "1acdaf7def4a1781": "Pas encore mesuré",
+  "510b57f9fa3550cb": [
+    "Prévoit environ ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de RAM"
+  ],
+  "c2a273ae193c98f2": [
+    "Prévoit environ ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de mémoire GPU"
+  ],
+  "824b0d88048386ab": "Pas encore testé",
+  "93377b6d3585631b": ["Programmes en cours (", ["count"], ")"],
+  "b7075a3132c83f8f": "Aucun programme hébergé n'est en cours",
+  "7fa44ae36dfcc482": "Les programmes hébergés de chaque fil apparaissent ici tant qu'ils tournent.",
+  "37b88050571ee321": "Programmes en cours",
+  "9658ac3f0c0c809f": "programmes hébergés blender quitter mémoire 3d fil",
+  "37fe8c5f8b21a520": "blender programmes hébergés configuration installer vérifier labwc gstreamer encodeur gpu écran caché linux agent commandes",
+  "5edc8791ab5742b5": "Profils de programmes",
+  "40ed7ba4297232cb": "programmes hébergés profils blender commande environnement mcp audio micro mémoire",
+  "6fe5eb7b48c6844e": "Les versions Flatpak et Snap de Blender ne sont pas encore prises en charge. Paramètres › Programmes hébergés explique comment utiliser un autre Blender.",
+  "fd62bb766cc0cbd4": "Activez Programmes hébergés dans Paramètres › Programmes hébergés pour voir et piloter Blender ici.",
+  "623fbf4b5e83c8e4": "T3 Code n’a pas encore vérifié ce serveur. Ouvrez un .blend dans Hosted Blender ou vérifiez-le dans Paramètres › Programmes hébergés.",
+  "3bd6c1a2b1aac9be": [
+    "Il manque sur ce serveur : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Paramètres › Programmes hébergés peut les installer avec un agent ou vous montrer les commandes."
+  ],
+  "78503ad7e0f95bf2": "Impossible de charger les profils de programmes de ce serveur",
+  "108582990edff32b": "Réessayer",
+  "e05ff1cbe5663da8": [
+    "le ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " que T3 Code trouve"
+  ],
+  "c377597fe368261e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", où T3 Code a trouvé ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "a9c0f2f9645f76e6": "le fichier qu'il ouvre",
+  "36b6ca159aa0c3ab": "le dossier qu'il ouvre",
+  "e4cd65c52d40e0ab": "un port libre pour ce lancement",
+  "4c591b1f40fe4deb": "l'identifiant propre à ce lancement",
+  "67b1761d5ead6642": "le module de contrôle de T3 Code, écrit pour ce lancement",
+  "aa063ad3d5deee15": "le socket de contrôle privé de T3 Code pour ce lancement",
+  "0d837e9aa562f9e0": "un port libre pour la connexion MCP de l'agent",
+  "cfa31117569c9fb4": "la révision du fichier à l'ouverture, pour repérer ses changements ultérieurs sur le disque",
+  "0e64cbb2d1f8b526": "la copie de récupération restaurée",
+  "0b334930e7b057a2": "la copie propre à ce lancement du module Blender MCP",
+  "9fb547f46ba89b12": "un dossier d'exécution privé pour ce lancement",
+  "ab248548b0c69004": "un dossier temporaire privé pour ce lancement",
+  "702984a0369d966d": "la copie de vos réglages Blender faite par T3 Code",
+  "3d7d1f087734dec6": "l'écran caché",
+  "8248339898bc16f0": "le serveur X11 de l'écran caché",
+  "65efc2156b97dda4": "votre socket PipeWire, s'il existe",
+  "c47edffd6bc652b5": "votre socket PulseAudio, s'il existe",
+  "1d287d785ea947e4": [
+    "Ajouté tant que la Timeline est affichée : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6107eaf1df9f7682": [
+    "Ajouté lors de la restauration d'une copie de récupération : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a9a80d7e4fb398b9": "Non installé",
+  "a1feae71c32a66af": "Non confirmé",
+  "e82d11aed20c29c5": [
+    "Trouvé dans ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "218af31820c3b2bb": "Ajoutées à votre propre environnement, sans les variables de T3 Code ni celles qui pointent vers l'écran, l'audio ou les réglages Blender de votre bureau.",
+  "aece388273d02a9a": "le serveur MCP que trouve la vérification de configuration de T3 Code",
+  "ff238ed5d42fd4bb": "un dossier temporaire privé pour le serveur MCP",
+  "a180f47068352d33": [
+    "Ajouté sauf pour la copie de travail d'un fil en Accès complet hors du mode Plan :",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "13aa07a77fbac451": [
+    "Ajouté quand T3 Code a pu copier le module Blender MCP pour ce lancement :",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9188b3d42439de7d": "Blender écrit quit.blend en quittant et enregistre automatiquement toutes les quelques minutes. T3 Code garde la plus récente comme copie de récupération du fil.",
+  "e261d3970645d936": "Ajoutées à votre propre environnement, sans les variables de T3 Code ni d'autres BLENDER_.",
+  "9985a9b42aabd924": "Désactivé. T3 Code ne lui transmet pas vos sockets PipeWire ou PulseAudio, il n'obtient donc par eux ni votre son ni votre micro. Un profil avec l'audio activé obtient les deux.",
+  "100dfc0e86b4ff20": [
+    "Ajouté à une copie de travail ouverte par un agent, tant que la session de son fil détient le MCP et que les agents sont autorisés, et à un original tant que les agents sont autorisés : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Les programmes hébergés sont désactivés, les sessions n'ont donc pas de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
+    "Pas encore vérifié : les sessions exécutent le ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " que la configuration trouve une fois sa vérification faite."
+  ],
+  "f5a5f1328962673a": [
+    "Ce serveur ne peut pas héberger de programmes, les sessions n'ont donc pas de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "eeb0ebbeead57002": [
+    "Vérifié : les sessions n'ont pas de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", car celui trouvé n'est pas celui de Blender Lab."
+  ],
+  "cd69385fbba864a9": [
+    "Vérifié : les sessions n'ont pas de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", car il n'a pas répondu quand T3 Code l'a lancé."
+  ],
+  "70b96ee56add441a": [
+    "Vérifié : les sessions n'auront pas de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " tant que le reste de la configuration n'est pas fait."
+  ],
+  "ae092e17cce70cee": [
+    "Vérifié : la configuration n'a pas trouvé de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " exécutable, les sessions n'en ont donc pas."
+  ],
   "0e46665b786d66ef": [
     {
       "i": 1,

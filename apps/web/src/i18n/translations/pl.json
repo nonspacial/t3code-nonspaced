@@ -23941,18 +23941,7 @@
   "7dfc4caecd0ca4da": "Otwórz ustawienia Blendera",
   "22e7ff1b5896ba7b": "Hostowany Blender wymaga serwera z Linuksem. Pliki 3D nadal możesz otwierać w podglądzie pliku.",
   "ccb9bcd7825f2f99": "Wydanie Linuksa na tym serwerze zawiera zbyt stare wersje labwc i GStreamera dla hostowanego Blendera. Pliki 3D nadal możesz otwierać w podglądzie pliku.",
-  "efd53a6196afbf6d": "Wersje Blendera z Flatpaka i Snapa nie są jeszcze obsługiwane. W Ustawienia › Blender dowiesz się, jak użyć innego Blendera.",
-  "ec1b57292361ae76": "Włącz Hostowany Blender w Ustawienia › Blender, aby oglądać Blendera i sterować nim tutaj.",
-  "e4ec327ad1a82eb5": "T3 Code nie sprawdził jeszcze tego serwera. Otwórz plik .blend w hostowanym Blenderze albo sprawdź serwer w Ustawienia › Blender.",
   "00720d9a3d565862": "Koder H.264 jest zainstalowany, ale żaden nie przeszedł testowego kodowania. Jeśli GPU było zajęte, sprawdź ponownie.",
-  "57053db536e90d1a": [
-    "Na tym serwerze brakuje: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". W Ustawienia › Blender możesz je zainstalować z pomocą agenta albo zobaczyć polecenia."
-  ],
   "f4266902a2c24f1e": "Uruchamianie Blendera…",
   "3592ba0aaa611f44": [
     "Otwieranie pliku ",
@@ -24267,11 +24256,8 @@
   "f024fe177ed7e3bf": "Ten załącznik nie jest już dostępny.",
   "f1f27832ce5c675b": "Nie udało się przechwycić widoku 3D",
   "84c060ef98b56fc9": "Pływający podgląd Blendera",
-  "deceb383053d477d": ["Działające Blendery (", ["count"], ")"],
   "e7b9c1f97bbac2ed": ["Przechowywane kopie robocze (", ["count"], ")"],
   "7bdc62524c9ccd58": "Nie udało się usunąć przechowywanej kopii roboczej",
-  "b04a15f0adaa16b9": "Nie działa żaden hostowany Blender",
-  "201b5d40d08e74d0": "Hostowany Blender każdego wątku pojawia się tutaj, gdy działa.",
   "75daeb1e9b041511": "Nieznany wątek",
   "0eda0be3d24af58c": "Zamknij",
   "6d24969032ce53a0": "Brak przechowywanych kopii roboczych",
@@ -24335,8 +24321,6 @@
     "."
   ],
   "77e2ba01461cdf5f": "Usuń",
-  "7febc3c81535a26b": "Pozwól T3 Code uruchamiać własnego Blendera na tym serwerze, na ukrytym ekranie, aby oglądać go i sterować nim w panelu Blendera. Tylko Linux. Twój desktopowy Blender pozostaje nietknięty.",
-  "e1aa9d3e7e7bbc22": "Hostowany Blender",
   "5fe4d5fdcc17393a": "Agenci w wątkach Claude i Codex mogą uruchamiać hostowane Blendery tego serwera, począwszy od następnej sesji. Inni dostawcy nie są jeszcze obsługiwani.",
   "1080b323fab83a76": "Najpierw dokończ konfigurację, w tym oficjalny serwer Blender MCP. Agenci używają go do pracy w hostowanych Blenderach.",
   "bccecfaa56647670": "Pozwól agentom uruchamiać hostowane Blendery",
@@ -24459,11 +24443,8 @@
   "d6436fccd1909127": "Przywróć domyślną ścieżkę Blendera",
   "5fe7f2ab2d379782": "Ścieżka Blendera",
   "e9a2607e8a13bec8": "blender 3d podgląd blend plik konwertuj konwersja glb model ścieżka program instaluj",
-  "b04d24c00f1bee9c": "Działające Blendery",
-  "77dc177938f08d76": "hostowany blender zamknij pamięć 3d wątek",
   "16845f34aaf6589e": "Przechowywane kopie robocze",
   "df0ac6c54eef87c2": "hostowany blender kopia robocza wip zakończony zarchiwizowany usuń wygaśnięcie plik główny master",
-  "c848dbc79c4af1cf": "blender hostowany konfiguracja instaluj sprawdź labwc gstreamer koder gpu ukryty ekran linux agent polecenia",
   "7754074ee0c987ae": "blender hostowany agenci mcp uruchom zezwól",
   "67655c9f8fdc7c6a": "blender hostowany oś czasu animacja klatki kluczowe odtwarzanie klatki pasek",
   "cb243b922a1c94be": "blender lab mcp serwer ścieżka program instaluj uv pipx",
@@ -25201,6 +25182,235 @@
     ]
   ],
   "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]],
+  "536b5109043c5953": "Pozwól T3 Code uruchamiać programy desktopowe na tym serwerze na ukrytym ekranie, po jednym z każdego na wątek, aby oglądać je i sterować nimi w panelu obok czatu. Tylko Linux. Programy na twoim własnym pulpicie nigdy nie są ruszane.",
+  "f6483d82e88034c7": "Hostowane programy",
+  "c1686e1830394685": "Profile",
+  "25190d547e1929cc": ["~", ["memory"]],
+  "50304d53995700e9": "Zaktualizuj T3 Code na tym serwerze, aby zobaczyć jego profile programów.",
+  "7ee8c5f378d39e59": "Ten serwer uruchamia tylko hostowany Blender.",
+  "9812709ce1f3ce65": "Program",
+  "968f9a17418fc998": "Zainstalowany",
+  "dc2d8590d4e1a7f6": "Potwierdzony",
+  "3f370791480381e3": "Przetestowany",
+  "fc07e554ca1812a1": "Agenci",
+  "256fd290e16a9958": "Pamięć",
+  "e4c5a9ac4a6b14fa": "Wbudowany",
+  "95eb52827436145b": "Twój",
+  "d08b99fd7a26c2dc": "Od agenta",
+  "d38c4cabc1573a6b": "Nie sprawdzono",
+  "6488a89429ce671f": "Tak",
+  "3e1c961b12afae84": "Nie",
+  "3ba1edb6c91dadba": "Do przejrzenia",
+  "e3757709e7892dda": "Jeszcze nie",
+  "c753e66d3681faf0": "Tylko narzędzia programu",
+  "7bc86169e700e37b": "Wyłączone",
+  "f6ef48e174f2b000": "Nie zmierzono",
+  "f22afbb26b6b3982": "Środowisko",
+  "15b2f5614cb2441e": "Nic nie dodano",
+  "792b1f17522966c7": "Brak zarejestrowanego",
+  "be5e6754a64e702f": "Dźwięk",
+  "36d9a61323aa0a16": "Włączone. Jego dźwięk trafia do twojego PipeWire, które daje mu też twój mikrofon. Wyłączenie dźwięku nie blokuje mikrofonu.",
+  "c87391be780b8207": "Otwiera",
+  "7ac2684d9a995d3c": "Folder, edytowany na miejscu",
+  "8b98dca16a62afad": "Pusty, bez pliku",
+  "144b375f56e54909": "Kopię roboczą pliku",
+  "9084dc9d970d3c46": "Sam plik",
+  "f1c2b5efcc7cc7e7": "Niezapisane zmiany",
+  "9c4f9455f47f060f": "Z jego wtyczki sterującej",
+  "a036b42b2812ef2f": [
+    "Z tytułu okna, który pokazuje ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "dopóki są niezapisane zmiany"
+  ],
+  "47a7b744e789a17a": "Nieznany: T3 Code nie może tego odczytać, więc nigdy nie zakłada, że plik jest zapisany",
+  "2d0a00014ad6ac24": "Odzyskiwanie",
+  "1acdaf7def4a1781": "Jeszcze nie zmierzono",
+  "510b57f9fa3550cb": [
+    "Oczekuje około ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " RAM"
+  ],
+  "c2a273ae193c98f2": [
+    "Oczekuje około ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pamięci GPU"
+  ],
+  "824b0d88048386ab": "Jeszcze nie przetestowano",
+  "93377b6d3585631b": ["Uruchomione programy (", ["count"], ")"],
+  "b7075a3132c83f8f": "Nie działa żaden hostowany program",
+  "7fa44ae36dfcc482": "Hostowane programy każdego wątku są tu widoczne, dopóki działają.",
+  "37b88050571ee321": "Uruchomione programy",
+  "9658ac3f0c0c809f": "hostowane programy blender zamknij pamięć 3d wątek",
+  "37fe8c5f8b21a520": "blender hostowane programy konfiguracja instaluj sprawdź labwc gstreamer koder gpu ukryty ekran linux agent polecenia",
+  "5edc8791ab5742b5": "Profile programów",
+  "40ed7ba4297232cb": "hostowane programy profile blender polecenie środowisko mcp dźwięk mikrofon pamięć",
+  "6fe5eb7b48c6844e": "Wersje Blendera z Flatpaka i Snapa nie są jeszcze obsługiwane. W Ustawienia › Hostowane programy dowiesz się, jak użyć innego Blendera.",
+  "fd62bb766cc0cbd4": "Włącz Hostowane programy w Ustawienia › Hostowane programy, aby oglądać Blendera i sterować nim tutaj.",
+  "623fbf4b5e83c8e4": "T3 Code nie sprawdził jeszcze tego serwera. Otwórz plik .blend w hostowanym Blenderze albo sprawdź serwer w Ustawienia › Hostowane programy.",
+  "3bd6c1a2b1aac9be": [
+    "Na tym serwerze brakuje: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". W Ustawienia › Hostowane programy możesz je zainstalować z pomocą agenta albo zobaczyć polecenia."
+  ],
+  "78503ad7e0f95bf2": "Nie udało się wczytać profili programów tego serwera",
+  "108582990edff32b": "Spróbuj ponownie",
+  "e05ff1cbe5663da8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " znaleziony przez T3 Code"
+  ],
+  "c377597fe368261e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", gdzie T3 Code znalazł ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "a9c0f2f9645f76e6": "plik, który otwiera",
+  "36b6ca159aa0c3ab": "folder, który otwiera",
+  "e4cd65c52d40e0ab": "wolny port dla tego uruchomienia",
+  "4c591b1f40fe4deb": "własny identyfikator tego uruchomienia",
+  "67b1761d5ead6642": "dodatek sterujący T3 Code, zapisany dla tego uruchomienia",
+  "aa063ad3d5deee15": "prywatne gniazdo sterujące T3 Code dla tego uruchomienia",
+  "0d837e9aa562f9e0": "wolny port dla połączenia MCP agenta",
+  "cfa31117569c9fb4": "wersja pliku w chwili otwarcia, by zauważyć późniejsze zmiany na dysku",
+  "0e64cbb2d1f8b526": "przywracana kopia odzyskiwania",
+  "0b334930e7b057a2": "własna kopia dodatku Blender MCP dla tego uruchomienia",
+  "9fb547f46ba89b12": "prywatny folder uruchomieniowy dla tego uruchomienia",
+  "ab248548b0c69004": "prywatny folder tymczasowy dla tego uruchomienia",
+  "702984a0369d966d": "kopia twoich ustawień Blendera zrobiona przez T3 Code",
+  "3d7d1f087734dec6": "ukryty ekran",
+  "8248339898bc16f0": "serwer X11 ukrytego ekranu",
+  "65efc2156b97dda4": "twoje gniazdo PipeWire, jeśli istnieje",
+  "c47edffd6bc652b5": "twoje gniazdo PulseAudio, jeśli istnieje",
+  "1d287d785ea947e4": [
+    "Dodawane, gdy oś czasu jest widoczna: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6107eaf1df9f7682": [
+    "Dodawane przy przywracaniu kopii odzyskiwania: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a9a80d7e4fb398b9": "Nie zainstalowano",
+  "a1feae71c32a66af": "Niepotwierdzony",
+  "e82d11aed20c29c5": [
+    "Znaleziono w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "218af31820c3b2bb": "Dodawane do twojego własnego środowiska, bez zmiennych T3 Code i tych, które wskazują na ekran, dźwięk lub ustawienia Blendera twojego pulpitu.",
+  "aece388273d02a9a": "serwer MCP znaleziony przez sprawdzenie konfiguracji T3 Code",
+  "ff238ed5d42fd4bb": "prywatny folder tymczasowy dla serwera MCP",
+  "a180f47068352d33": [
+    "Dodawane poza kopią roboczą wątku z Pełnym dostępem poza trybem planowania:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "13aa07a77fbac451": [
+    "Dodawane, gdy T3 Code mógł skopiować dodatek Blender MCP dla tego uruchomienia:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9188b3d42439de7d": "Blender zapisuje quit.blend przy zamykaniu i co kilka minut zapisuje automatycznie. T3 Code zachowuje najnowszy plik jako kopię odzyskiwania wątku.",
+  "e261d3970645d936": "Dodawane do twojego własnego środowiska, bez zmiennych T3 Code i innych zmiennych BLENDER_.",
+  "9985a9b42aabd924": "Wyłączone. T3 Code nie przekazuje mu twoich gniazd PipeWire ani PulseAudio, więc nie dostaje przez nie ani dźwięku, ani mikrofonu. Profil z włączonym dźwiękiem dostaje oba.",
+  "100dfc0e86b4ff20": [
+    "Dodawane do kopii roboczej otwartej przez agenta, gdy sesja jej wątku ma MCP i agenci są dozwoleni, oraz do mastera, gdy agenci są dozwoleni: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Hostowane programy są wyłączone, więc sesje nie dostają ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
+    "Jeszcze nie sprawdzono: sesje uruchamiają ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " znaleziony przez konfigurację po jej sprawdzeniu."
+  ],
+  "f5a5f1328962673a": [
+    "Ten serwer nie może hostować programów, więc sesje nie dostają ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "eeb0ebbeead57002": [
+    "Sprawdzono: sesje nie dostają ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", bo znaleziony nie pochodzi od Blender Lab."
+  ],
+  "cd69385fbba864a9": [
+    "Sprawdzono: sesje nie dostają ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", bo nie odpowiedział, gdy T3 Code go uruchomił."
+  ],
+  "70b96ee56add441a": [
+    "Sprawdzono: sesje nie dostaną ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", dopóki reszta konfiguracji nie zostanie ukończona."
+  ],
+  "ae092e17cce70cee": [
+    "Sprawdzono: konfiguracja nie znalazła wykonywalnego ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", więc sesje go nie dostają."
+  ],
   "0e46665b786d66ef": [
     {
       "i": 1,

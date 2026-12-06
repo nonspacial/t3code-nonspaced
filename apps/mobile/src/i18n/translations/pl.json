@@ -581,8 +581,6 @@
     ["name"],
     " i steruj nim w hostowanym Blenderze tego wątku"
   ],
-  "e07a71d0057277ac": "Hostowany Blender jest wyłączony. Włącz go w Ustawienia › Blender w T3 Code na webie lub desktopie.",
-  "5f05218be9eee6f7": "T3 Code nie sprawdził jeszcze tego serwera. Sprawdź go w Ustawienia › Blender w T3 Code na webie lub desktopie.",
   "b8e4a26fd72629b3": "pomocnik ukrytego ekranu T3 Code",
   "1ba662d397dbbc79": "koder H.264",
   "ec03ad8212265586": "wtyczka OpenGL GStreamera",
@@ -14927,5 +14925,7 @@
       }
     ]
   ],
+  "dde09928785b0105": "Hostowany Blender jest wyłączony. Włącz Hostowane programy w Ustawienia › Hostowane programy w T3 Code na webie lub desktopie.",
+  "38455f5aa03c44de": "T3 Code nie sprawdził jeszcze tego serwera. Sprawdź go w Ustawienia › Hostowane programy w T3 Code na webie lub desktopie.",
   "ba85d801732e90c2": [["program"], " czeka, aż zapiszesz lub odrzucisz zmiany."]
 }

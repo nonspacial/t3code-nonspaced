@@ -509,8 +509,6 @@
   "b43f18ef86381949": "Blender-Viewport",
   "4349cfedecf10352": "Blender ansehen",
   "217ef77d94f58e64": [["name"], " im Hosted Blender dieses Threads ansehen und steuern"],
-  "e07a71d0057277ac": "Hosted Blender ist ausgeschaltet. Schalte es in T3 Code im Web oder auf dem Desktop unter Einstellungen › Blender ein.",
-  "5f05218be9eee6f7": "T3 Code hat diesen Server noch nicht geprüft. Prüfe ihn in T3 Code im Web oder auf dem Desktop unter Einstellungen › Blender.",
   "b8e4a26fd72629b3": "Hilfsprogramm von T3 Code für das verborgene Display",
   "1ba662d397dbbc79": "einen H.264-Encoder",
   "ec03ad8212265586": "das OpenGL-Plugin von GStreamer",
@@ -13840,5 +13838,7 @@
       }
     ]
   ],
+  "dde09928785b0105": "Hosted Blender ist ausgeschaltet. Schalte in T3 Code im Web oder auf dem Desktop Gehostete Programme unter Einstellungen › Gehostete Programme ein.",
+  "38455f5aa03c44de": "T3 Code hat diesen Server noch nicht geprüft. Prüfe ihn in T3 Code im Web oder auf dem Desktop unter Einstellungen › Gehostete Programme.",
   "ba85d801732e90c2": [["program"], " wartet darauf, dass du speicherst oder verwirfst."]
 }

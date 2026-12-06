@@ -505,8 +505,6 @@
   "b43f18ef86381949": "Vue Blender",
   "4349cfedecf10352": "Voir Blender",
   "217ef77d94f58e64": ["Voir et contrôler ", ["name"], " dans le Hosted Blender de ce fil"],
-  "e07a71d0057277ac": "Hosted Blender est désactivé. Activez-le dans Paramètres › Blender dans T3 Code sur le web ou sur ordinateur.",
-  "5f05218be9eee6f7": "T3 Code n'a pas encore vérifié ce serveur. Vérifiez-le dans Paramètres › Blender dans T3 Code sur le web ou sur ordinateur.",
   "b8e4a26fd72629b3": "l’assistant d’écran masqué de T3 Code",
   "1ba662d397dbbc79": "un encodeur H.264",
   "ec03ad8212265586": "le plugin OpenGL de GStreamer",
@@ -13853,6 +13851,8 @@
       }
     ]
   ],
+  "dde09928785b0105": "Hosted Blender est désactivé. Activez Programmes hébergés dans Paramètres › Programmes hébergés dans T3 Code sur le web ou sur ordinateur.",
+  "38455f5aa03c44de": "T3 Code n'a pas encore vérifié ce serveur. Vérifiez-le dans Paramètres › Programmes hébergés dans T3 Code sur le web ou sur ordinateur.",
   "ba85d801732e90c2": [
     ["program"],
     " attend que vous enregistriez ou abandonniez les modifications."

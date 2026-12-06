@@ -1,4 +1,9 @@
-import type { HostedProgramProfile } from "@t3tools/contracts";
+import {
+  type HostedProgramLaunchPart,
+  HostedProgramLaunchValue,
+  type HostedProgramProfile,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 
 /** What a launch fills in a profile's argv; a placeholder with no value stays as written. */
 export type Placeholders = {
@@ -177,3 +182,16 @@ export const shortcutKeys = (shortcut: string): ReadonlyArray<number> | null => 
   if (key === undefined || modifiers.length !== names.length - 1) return null;
   return [...modifiers, key];
 };
+
+// Marks a value only a launch knows inside an argument, so a preview can name it.
+const MARK = "\u0000";
+export const markLaunchValue = (value: HostedProgramLaunchValue) => `${MARK}${value}${MARK}`;
+const isLaunchValue = Schema.is(HostedProgramLaunchValue);
+
+/** An argument or variable built from marked values, as text and the values it names. */
+export const launchParts = (text: string): Array<HostedProgramLaunchPart> =>
+  text
+    .split(MARK)
+    .flatMap((piece, index): Array<HostedProgramLaunchPart> =>
+      piece === "" ? [] : index % 2 === 1 && isLaunchValue(piece) ? [{ value: piece }] : [piece],
+    );

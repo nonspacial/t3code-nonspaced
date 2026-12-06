@@ -76,6 +76,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.hostedProgramCaptureView,
       WS_METHODS.hostedProgramFindHits,
       WS_METHODS.hostedProgramSubscribeSetup,
+      WS_METHODS.hostedProgramListProfiles,
     ]) {
       expect(requiredScopeForRpcMethod(method), method).toBe(AuthOrchestrationReadScope);
     }
