@@ -41,7 +41,9 @@ export const helperArguments = (
   // Before the file, so Blender reads it with embedded scripts off: only full-access threads let
   // them follow the user's setting.
   const fileAt = profile.launch.command.indexOf("{file}");
-  if (launch.autoRun !== true) command.splice(fileAt, 0, "--disable-autoexec");
+  if (launch.autoRun !== true) {
+    command.splice(fileAt === -1 ? command.length : fileAt, 0, "--disable-autoexec");
+  }
   return [
     "--state-dir",
     launch.stateDir,

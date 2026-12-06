@@ -8,7 +8,7 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { isBackupOf, workingCopyNameOf } from "./programProfile.ts";
+import { backupNamesOf, workingCopyNameOf } from "./programProfile.ts";
 
 /** Nothing is held longer than this from when it was held, whatever the person answered. */
 export const HELD_COPY_LIMIT = Duration.days(30);
@@ -353,13 +353,8 @@ export const removeBackups = Effect.fnUntraced(function* (
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const folder = path.dirname(copy);
-  const entries = yield* fileSystem
-    .readDirectory(folder)
-    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-  for (const entry of entries) {
-    if (!isBackupOf(profile, path.basename(copy), entry)) continue;
-    const backup = path.join(folder, entry);
+  for (const name of backupNamesOf(profile, path.basename(copy))) {
+    const backup = path.join(path.dirname(copy), name);
     const info = yield* fileSystem.lstat(backup).pipe(Effect.option);
     if (Option.isSome(info) && info.value.type === "File") {
       yield* fileSystem.remove(backup, { force: true });

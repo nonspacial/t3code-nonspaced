@@ -2,20 +2,20 @@ import type { HostedProgramProfile } from "@t3tools/contracts";
 import { T3_CODE_HOSTED_BLENDER_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
 
 import { BLENDER_MCP_READ_ONLY_TOOLS } from "../provider/hostedBlenderMcp.ts";
-import { MIN_BLENDER } from "./setupChecks.ts";
 
 /**
  * Blender, the first shipped profile. Its extension (`BlenderLaunch.ts`, the control add-on)
  * adds what no profile field says: the settings copy, `--disable-autoexec` outside full access,
  * and the add-on's own arguments.
  */
-export const BLENDER_PROFILE: HostedProgramProfile = {
+export const BLENDER_PROFILE = {
   schemaVersion: 1,
   id: "blender",
   name: "Blender",
   origin: "shipped",
   find: ["blender"],
-  minVersion: MIN_BLENDER,
+  // The oldest Blender LTS still supported; raise it when that LTS reaches end of life.
+  minVersion: "4.5",
   install: { link: "https://www.blender.org/download/" },
   launch: {
     // The official MCP add-on only starts with online access. A file on the command line also
@@ -58,4 +58,4 @@ export const BLENDER_PROFILE: HostedProgramProfile = {
     portStaysOpenWarning: false,
   },
   agent: { instructions: T3_CODE_HOSTED_BLENDER_INSTRUCTIONS },
-};
+} satisfies HostedProgramProfile;

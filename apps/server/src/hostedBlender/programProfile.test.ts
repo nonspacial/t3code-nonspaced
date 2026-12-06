@@ -5,7 +5,7 @@ import * as Schema from "effect/Schema";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import {
-  isBackupOf,
+  backupNamesOf,
   isProjectFile,
   programCommand,
   workingCopyNameOf,
@@ -63,6 +63,18 @@ describe("profile rules", () => {
     ).toEqual(["/opt/sketcher/bin/sketcher", "--port=4100", "/w/a b.skt"]);
   });
 
+  it("takes a value as written, never as a pattern or another placeholder", () => {
+    expect(
+      programCommand(HOOKLESS, "sketcher", { file: "/w/$&{port}$'{file}.skt", port: 4100 }),
+    ).toEqual(["sketcher", "--port=4100", "/w/$&{port}$'{file}.skt"]);
+    expect(workingCopyNameOf(BLENDER_PROFILE, "a$&b.blend", "3c4d5e6f")).toBe(
+      "a$&b.wip-3c4d5e6f.blend",
+    );
+    expect(workingCopyNameOf(BLENDER_PROFILE, "my{tag}$'$$.blend", "3c4d5e6f")).toBe(
+      "my{tag}$'$$.wip-3c4d5e6f.blend",
+    );
+  });
+
   it("opens only the profile's own files, whatever their case", () => {
     expect(isProjectFile(HOOKLESS, "plans/Floor.SKT")).toBe(true);
     expect(isProjectFile(HOOKLESS, "plans/floor.blend")).toBe(false);
@@ -72,11 +84,11 @@ describe("profile rules", () => {
   it("names a working copy and its backups by the profile's patterns", () => {
     expect(workingCopyNameOf(HOOKLESS, "Floor.SKT", "3c4d5e6f")).toBe("Floor-copy-3c4d5e6f.skt");
     expect(workingCopySuffixOf(HOOKLESS, "3c4d5e6f")).toBe("-copy-3c4d5e6f.skt");
-    expect(isBackupOf(HOOKLESS, "f.skt", "f.skt.bak")).toBe(true);
-    expect(isBackupOf(HOOKLESS, "f.skt", "f.skt1")).toBe(false);
-    expect(isBackupOf(BLENDER_PROFILE, "f.blend", "f.blend12")).toBe(true);
-    expect(isBackupOf(BLENDER_PROFILE, "f.blend", "f.blend")).toBe(false);
-    expect(isBackupOf(BLENDER_PROFILE, "f.blend", "g.blend1")).toBe(false);
+    expect(backupNamesOf(HOOKLESS, "f.skt")).toEqual(["f.skt.bak"]);
+    // Blender's save versions, `.blend1` to `.blend32`, and nothing past them.
+    expect(backupNamesOf(BLENDER_PROFILE, "f$&#.blend")).toEqual(
+      Array.from({ length: 32 }, (_, index) => `f$&#.blend${index + 1}`),
+    );
   });
 
   it("keeps the program's own crash file as the recovery copy", () => {

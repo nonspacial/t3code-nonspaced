@@ -25,7 +25,7 @@ export type HostedProgramProfileId = typeof HostedProgramProfileId.Type;
 
 /**
  * An argv element, never a shell line. `{file}`, `{folder}`, `{port}` and `{instanceId}` are
- * filled in per element at launch.
+ * filled in per element at launch, and `{plugin}` in a hook's loader arguments.
  */
 const Argv = Schema.NonEmptyArray(Schema.String);
 const Environment = Schema.Record(Schema.String, Schema.String);
@@ -97,7 +97,7 @@ export const HostedProgramProfile = closed({
     ),
     /**
      * Files a save leaves beside a copy, removed with it: `{name}` is the copy's file name, `#`
-     * one or more digits.
+     * a save number from 1 to 32.
      */
     backups: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   }),

@@ -5,9 +5,10 @@ import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeI
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
-  T3_CODE_HOSTED_BLENDER_INSTRUCTIONS,
   t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
+
+import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
 
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
 export const CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES = 4_000;
@@ -67,7 +68,7 @@ export function buildCodexAdditionalContext(
       ? {
           t3_code_hosted_blender: {
             kind: "application",
-            value: T3_CODE_HOSTED_BLENDER_INSTRUCTIONS,
+            value: BLENDER_PROFILE.agent.instructions,
           },
         }
       : {}),

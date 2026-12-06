@@ -1,29 +1,37 @@
 import type { HostedProgramProfile } from "@t3tools/contracts";
 
 /** What a launch fills in a profile's argv; a placeholder with no value stays as written. */
-export interface Placeholders {
+export type Placeholders = {
   readonly file?: string;
   readonly folder?: string;
   readonly port?: number;
   readonly instanceId?: string;
   /** The hook plugin file T3 writes for the launch. */
   readonly plugin?: string;
-}
+};
+
+/**
+ * Fills every `{name}` in one pass with a function replacer, so a value is taken as written: a
+ * `$&` or a placeholder inside it is never read as one.
+ */
+export const fillPlaceholders = (
+  text: string,
+  values: Readonly<Record<string, string | number | undefined>>,
+) =>
+  text.replace(/\{([A-Za-z]+)\}/g, (placeholder, name: string) => {
+    const value = values[name];
+    return value === undefined ? placeholder : String(value);
+  });
 
 const fill = (argv: ReadonlyArray<string>, values: Placeholders) =>
-  argv.map((element) =>
-    element.replace(/\{(file|folder|port|instanceId|plugin)\}/g, (placeholder, name: string) => {
-      const value = values[name as keyof Placeholders];
-      return value === undefined ? placeholder : String(value);
-    }),
-  );
+  argv.map((element) => fillPlaceholders(element, values));
 
 /** The profile's launch argv for `program`, the executable its `find` located. */
 export const programCommand = (
   profile: HostedProgramProfile,
   program: string,
   values: Placeholders,
-): Array<string> => [program, ...fill(profile.launch.command.slice(1), values)];
+) => [program, ...fill(profile.launch.command.slice(1), values)];
 
 /** The arguments that load the profile's hook plugin, if it has one. */
 export const hookArguments = (profile: HostedProgramProfile, values: Placeholders) =>
@@ -57,12 +65,25 @@ export const workingCopyNameOf = (
     lower.endsWith(candidate.toLowerCase()),
   );
   const stem = extension === undefined ? masterName : masterName.slice(0, -extension.length);
-  return workingCopyPattern(profile).replace("{stem}", stem).replace("{tag}", tag);
+  return fillPlaceholders(workingCopyPattern(profile), { stem, tag });
 };
 
 /** What every working copy of the thread tagged `tag` ends with, after its master's stem. */
 export const workingCopySuffixOf = (profile: HostedProgramProfile, tag: string) =>
-  workingCopyPattern(profile).slice("{stem}".length).replace("{tag}", tag);
+  fillPlaceholders(workingCopyPattern(profile).slice("{stem}".length), { tag });
+
+/** Blender keeps at most 32 save versions, the most a backup's `#` stands for. */
+const SAVE_VERSIONS = 32;
+
+/** Every backup a save may leave beside the copy named `copyName`, numbered ones first to last. */
+export const backupNamesOf = (profile: HostedProgramProfile, copyName: string) =>
+  (profile.project.backups ?? []).flatMap((pattern) => {
+    // Split first, so a `#` in the copy's own name is never numbered.
+    const pieces = pattern.split("#").map((piece) => fillPlaceholders(piece, { name: copyName }));
+    return pieces.length === 1
+      ? pieces
+      : Array.from({ length: SAVE_VERSIONS }, (_, index) => pieces.join(String(index + 1)));
+  });
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -71,18 +92,10 @@ export const namePattern = (pattern: string, fills: Readonly<Record<string, stri
   new RegExp(
     `^${pattern
       .split(/(\{[a-z]+\}|#)/)
-      .map((part) =>
-        part === "#"
-          ? "\\d+"
-          : /^\{[a-z]+\}$/.test(part) && fills[part.slice(1, -1)] !== undefined
-            ? escapeRegExp(fills[part.slice(1, -1)]!)
-            : escapeRegExp(part),
-      )
+      .map((part) => {
+        if (part === "#") return "\\d+";
+        const value = /^\{[a-z]+\}$/.test(part) ? fills[part.slice(1, -1)] : undefined;
+        return escapeRegExp(value ?? part);
+      })
       .join("")}$`,
-  );
-
-/** Whether `entry`, beside the copy named `copyName`, is a backup a save of it left. */
-export const isBackupOf = (profile: HostedProgramProfile, copyName: string, entry: string) =>
-  (profile.project.backups ?? []).some((pattern) =>
-    namePattern(pattern, { name: copyName }).test(entry),
   );

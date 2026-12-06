@@ -10,6 +10,9 @@ import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { fillPlaceholders } from "./programProfile.ts";
+
 type JsonObject = Readonly<Record<string, unknown>>;
 
 // Every value written comes from parsed JSON or T3's own literals, so encoding can't fail.
@@ -69,6 +72,15 @@ const inherited = (environment: Readonly<Record<string, string | undefined>>) =>
     ),
   );
 
+/** The Blender profile's MCP environment, pointed at `port`. */
+const profileEnvironment = (port: number) =>
+  Object.fromEntries(
+    Object.entries(BLENDER_PROFILE.mcp.env).map(([name, value]) => [
+      name,
+      fillPlaceholders(value, { port }),
+    ]),
+  );
+
 /**
  * For a server that only answers `initialize` and lists: no Blender to reach (nothing ever
  * listens on port 0) and no Blender binary to run.
@@ -78,8 +90,7 @@ export const discoveryEnvironment = (
   tmpDir: string,
 ): Record<string, string> => ({
   ...inherited(environment),
-  BLENDER_MCP_HOST: "localhost",
-  BLENDER_MCP_PORT: "0",
+  ...profileEnvironment(0),
   BLENDER_PATH: "/dev/null",
   TMPDIR: tmpDir,
 });
@@ -93,8 +104,7 @@ export const roleEnvironment = (
   target: { readonly port: number; readonly blenderPath: string; readonly tmpDir: string },
 ): Record<string, string> => ({
   ...inherited(environment),
-  BLENDER_MCP_HOST: "localhost",
-  BLENDER_MCP_PORT: String(target.port),
+  ...profileEnvironment(target.port),
   BLENDER_PATH: target.blenderPath,
   TMPDIR: target.tmpDir,
 });

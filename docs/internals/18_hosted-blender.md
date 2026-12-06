@@ -4,11 +4,11 @@ A hosted Blender is a Blender the server runs on a hidden display for one thread
 Blender pane and reachable by that thread's agent. Three decisions span the server, the provider
 adapters and the Blender process, and are easy to undo by accident.
 
-The service is on its way to hosting any program: what it knows about Blender as a program (launch
-command, window rule, file names, recovery files, registered MCP, agent text) is the shipped
-Blender profile in [`blenderProfile.ts`](../../apps/server/src/hostedBlender/blenderProfile.ts),
-checked by `HostedProgramProfile` in contracts. Read Blender facts from the profile there rather
-than writing them into the service again.
+Blender's launch command, window title, file extension, working-copy and backup names, recovery
+files, minimum version, registered MCP environment and Codex instruction text are read from the
+shipped Blender profile in [`blenderProfile.ts`](../../apps/server/src/hostedBlender/blenderProfile.ts),
+checked by `HostedProgramProfile` in contracts. Change them there, never as a second copy in the
+service.
 
 ## Threads own them
 
