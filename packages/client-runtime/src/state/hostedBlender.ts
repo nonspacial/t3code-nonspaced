@@ -75,6 +75,9 @@ export const blenderTimelineShown = (
       ? config.settings.hostedPrograms.extensions.blender.timeline
       : config.settings.hostedBlenderTimeline;
 
+/** The Blender profile's name: a product name, the same in every language. */
+export const BLENDER_NAME = "Blender";
+
 /** Whether agents may start and drive hosted Blenders; not until the server says so. */
 export const blenderAgentsAllowed = (
   config:

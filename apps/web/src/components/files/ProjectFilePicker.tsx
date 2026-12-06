@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { PROJECT_SEARCH_ENTRIES_MAX_LIMIT } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -25,10 +26,16 @@ interface ProjectFilePickerProps {
   readonly setOpen: (open: boolean) => void;
   /** Lists only that program's files and opens the one picked in the thread's hosted program. */
   readonly opensIn?: "blender";
+  /**
+   * The project and thread to pick for, such as the Programs pane's own; null where that thread
+   * has no project. Absent picks for the thread on screen.
+   */
+  readonly target?: ActiveProjectTarget | null;
 }
 
-// Enough that a project's `.blend` files survive the filter that drops its other matches.
-const BLEND_FILE_SEARCH_LIMIT = 500;
+// As many as one search may return, so a project's `.blend` files survive the filter that drops
+// its other matches.
+const BLEND_FILE_SEARCH_LIMIT = PROJECT_SEARCH_ENTRIES_MAX_LIMIT;
 
 function HighlightedFuzzyText(props: {
   readonly active: boolean;
@@ -93,7 +100,12 @@ function EmptyProjectFilePicker() {
   );
 }
 
-function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveProjectTarget }) {
+function OpenProjectFilePicker(
+  props: Omit<ProjectFilePickerProps, "target"> & {
+    readonly target: ActiveProjectTarget;
+    readonly shownThread: ActiveProjectTarget["threadRef"] | null;
+  },
+) {
   const { target } = props;
   const gt = useGT();
   const messages = useMessages();
@@ -138,7 +150,7 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
     ),
     icon: <PierreEntryIcon pathValue={match.path} kind="file" theme={resolvedTheme} />,
     run: async () => {
-      if (blendOnly) requestHostedBlenderOpen(target.threadRef, match.path);
+      if (blendOnly) requestHostedBlenderOpen(target.threadRef, match.path, props.shownThread);
       else useRightPanelStore.getState().openFile(target.threadRef, match.path);
     },
   }));
@@ -195,11 +207,19 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
 }
 
 export function ProjectFilePicker(props: ProjectFilePickerProps) {
-  const target = useActiveProjectTarget();
+  const active = useActiveProjectTarget();
+  const target = props.target === undefined ? active : props.target;
 
   if (!target) {
     return <EmptyProjectFilePicker />;
   }
 
-  return <OpenProjectFilePicker {...props} target={target} />;
+  return (
+    <OpenProjectFilePicker
+      setOpen={props.setOpen}
+      {...(props.opensIn ? { opensIn: props.opensIn } : {})}
+      target={target}
+      shownThread={active?.threadRef ?? null}
+    />
+  );
 }

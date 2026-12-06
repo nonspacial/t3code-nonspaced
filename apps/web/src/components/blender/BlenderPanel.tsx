@@ -10,9 +10,7 @@ import {
 import {
   createHostedBlenderStreamClient,
   type HostedBlenderControl,
-  type HostedBlenderFrameRate,
   type HostedBlenderStreamClient,
-  type HostedBlenderStreamStats,
   type HostedBlenderStreamStatus,
   VIEW_ONLY,
 } from "@t3tools/client-runtime/hosted-blender/stream";
@@ -21,7 +19,6 @@ import type {
   HostedBlenderKeptCopy,
   HostedBlenderMasterState,
   HostedBlenderRequirement,
-  HostedBlenderRole,
   HostedBlenderRunningState,
   ProjectId,
   HostedBlenderThreadState,
@@ -29,23 +26,15 @@ import type {
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  BLENDER_NAME,
   blendFileName,
-  blenderAgentsAllowed,
   blenderTimelineShown,
   quitFileOf,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import {
-  CameraIcon,
-  HandIcon,
-  InfoIcon,
-  LockIcon,
-  MaximizeIcon,
-  MoreVertical,
-  PowerIcon,
-} from "lucide-react";
+import { CameraIcon, HandIcon, LockIcon, MaximizeIcon, MoreVertical } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   type MouseEvent as ReactMouseEvent,
@@ -68,7 +57,6 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
   Empty,
@@ -89,7 +77,6 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
-import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -133,40 +120,11 @@ import {
   type TakeScroll,
   wheelScroll,
 } from "./blenderInput";
-import { BLENDER_NAME } from "../programs/railProgram";
+import { BlenderDetails, type ShownCopy } from "./BlenderDetails";
 import { HeldCopiesNotice } from "./HeldCopiesNotice";
+import { createStatsFeed, type StatsFeed, type StatsUpdate } from "./streamStats";
 import { reloadKey, useKeptCopySelection } from "./keptCopies";
 import { fileName, useQuitHostedBlender } from "./useQuitHostedBlender";
-
-interface StreamStats {
-  readonly frameSize: { readonly width: number; readonly height: number } | null;
-  readonly rate: HostedBlenderFrameRate | null;
-  readonly server: HostedBlenderStreamStats | null;
-}
-
-type StatsUpdate = (update: (current: StreamStats) => StreamStats) => void;
-
-/** The stream's figures change every second; only the status strip re-renders for them. */
-function createStatsFeed() {
-  let stats: StreamStats = { frameSize: null, rate: null, server: null };
-  const listeners = new Set<() => void>();
-  const update: StatsUpdate = (change) => {
-    stats = change(stats);
-    for (const listener of listeners) listener();
-  };
-  return {
-    update,
-    subscribe: (listener: () => void) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    get: () => stats,
-    hasFrame: () => stats.frameSize !== null,
-  };
-}
-type StatsFeed = ReturnType<typeof createStatsFeed>;
 
 // Per device: the keyboard and mouse belong to the device, not the account.
 const KEYBOARD_LAYOUT_KEY = "t3code:hosted-blender:keyboard-layout";
@@ -218,12 +176,6 @@ interface BlenderPanelProps {
   readonly projectId?: ProjectId | undefined;
 }
 
-/** Which copy the pane shows, once the thread has a working copy and a master. */
-interface ShownCopy {
-  readonly shown: HostedBlenderRole;
-  readonly masterPath: string;
-}
-
 /**
  * The thread's working Blender, or, once the thread has a master, whichever of the two the
  * Programs rail's copies menu chose.
@@ -240,7 +192,9 @@ export function BlenderPanel(props: BlenderPanelProps) {
       ? { shown: role, masterPath: master.relativePath }
       : null;
   const shown = copy?.shown ?? "working";
-  const content =
+  const shownState = shown === "master" ? master : working;
+  const running = shownState?.status === "running" || shownState?.status === "starting";
+  const card =
     shown === "working" ? (
       <WorkingBlender {...props} state={working} copy={copy} />
     ) : master?.status === "running" || master?.status === "starting" ? (
@@ -258,6 +212,21 @@ export function BlenderPanel(props: BlenderPanelProps) {
     ) : (
       <StateCard title={<Spinner />} />
     );
+  // A running Blender has the full row; a card gets the same row's program, copy and file.
+  const content = running ? (
+    card
+  ) : (
+    <div className="flex h-full min-h-0 flex-col">
+      <StatusRow>
+        <StatusRowLead
+          copy={copy}
+          file={shown === "master" && copy !== null ? fileName(copy.masterPath) : null}
+          dirty={false}
+        />
+      </StatusRow>
+      <div className="min-h-0 flex-1">{card}</div>
+    </div>
+  );
   // Asked above whichever side shows, until it is answered.
   const heldBehind = working !== null && "heldBehind" in working ? working.heldBehind : undefined;
   const notice =
@@ -1070,300 +1039,203 @@ function BlenderToolbar(props: {
   const locked = props.state.agentActing === true;
   const quit = props.quit;
   return (
-    // A container, so a narrow pane drops the buttons' words before anything leaves its edge,
-    // and wraps the row: the file's name takes a line of its own under the buttons, rather than
-    // being squeezed between them.
-    <div
-      role="toolbar"
-      aria-label={gt`Blender status`}
-      className="@container/blender-toolbar shrink-0 border-b border-border"
-    >
-      <div className="flex h-9 items-center gap-2 px-3 @max-[30rem]/blender-toolbar:h-auto @max-[30rem]/blender-toolbar:flex-wrap @max-[30rem]/blender-toolbar:gap-x-1.5 @max-[30rem]/blender-toolbar:gap-y-0.5 @max-[30rem]/blender-toolbar:px-2 @max-[30rem]/blender-toolbar:py-1.5">
-        <span className="shrink-0 font-semibold text-xs">{BLENDER_NAME}</span>
-        {props.copy === null ? null : (
-          <span className="shrink-0 text-muted-foreground text-xs">
-            {props.copy.shown === "master" ? (
-              <T context="the master .blend file">Master</T>
-            ) : (
-              <T>Working copy</T>
-            )}
-          </span>
-        )}
-        <span className="flex min-w-14 flex-1 items-center gap-1.5 @max-[30rem]/blender-toolbar:order-last @max-[30rem]/blender-toolbar:basis-full">
-          <Tooltip>
-            <TooltipTrigger render={<span className="min-w-0 truncate font-mono text-xs" />}>
-              {name}
-            </TooltipTrigger>
-            <TooltipPopup side="bottom">{name}</TooltipPopup>
-          </Tooltip>
-          {props.state.dirty ? (
-            <span
-              role="img"
-              aria-label={gt`Unsaved changes`}
-              className="size-1.5 shrink-0 rounded-full bg-warning"
-            />
-          ) : null}
-        </span>
+    <StatusRow>
+      <StatusRowLead copy={props.copy} file={name} dirty={props.state.dirty} />
+      {/* Always there, so the lock is announced when it comes. */}
+      <span role="status" className="flex min-w-0 items-center gap-1 text-info-foreground text-xs">
         {locked ? (
-          <span
-            role="status"
-            className="flex min-w-0 items-center gap-1 text-info-foreground text-xs"
-          >
+          <>
             <LockIcon className="size-3 shrink-0" />
             <span className="truncate">
               <T>Agent is working: input refused</T>
             </span>
-          </span>
+          </>
         ) : null}
-        <span className="hidden flex-1 @max-[30rem]/blender-toolbar:block" />
-        <Tooltip>
-          <TooltipTrigger
+      </span>
+      <span className="hidden flex-1 @max-[30rem]/blender-toolbar:block" />
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant={locked ? "outline" : "ghost"}
+              size={locked ? "xs" : "icon-xs"}
+              type="button"
+              aria-label={gt`Screenshot & annotate`}
+              disabled={props.onAnnotate === null}
+              // Pressing it must not move focus off the stream, which would give control back.
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => props.onAnnotate?.()}
+            />
+          }
+        >
+          <CameraIcon />
+          {locked ? (
+            <span className="@max-[30rem]/blender-toolbar:hidden">
+              <T context="button, freezes the stream to mark it up">Screenshot</T>
+            </span>
+          ) : null}
+        </TooltipTrigger>
+        <TooltipPopup side="bottom">{gt`Screenshot & annotate`}</TooltipPopup>
+      </Tooltip>
+      {!canOperate || locked ? null : controller !== "you" ? (
+        <ToolbarAction
+          label={controller === "another-viewer" ? gt`Take over` : gt`Take control`}
+          icon={<HandIcon />}
+          onClick={() => props.streamRef.current?.takeControl(controller === "another-viewer")}
+        />
+      ) : canUseFullscreen() ? (
+        <ToolbarAction
+          label={gt`Fullscreen`}
+          icon={<MaximizeIcon />}
+          // Pressing it must not move focus off the stream, which would give control back.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => props.streamRef.current?.fullscreen()}
+        />
+      ) : null}
+      {canOperate || canSetTimeline ? (
+        <Menu>
+          <MenuTrigger
             render={
-              <Button
-                variant={locked ? "outline" : "ghost"}
-                size={locked ? "xs" : "icon-xs"}
-                type="button"
-                aria-label={gt`Screenshot & annotate`}
-                disabled={props.onAnnotate === null}
-                // Pressing it must not move focus off the stream, which would give control back.
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => props.onAnnotate?.()}
-              />
+              <Button variant="ghost" size="icon-xs" type="button" aria-label={gt`Blender menu`} />
             }
           >
-            <CameraIcon />
-            {locked ? (
-              <span className="@max-[30rem]/blender-toolbar:hidden">
-                <T context="button, freezes the stream to mark it up">Screenshot</T>
-              </span>
+            <MoreVertical />
+          </MenuTrigger>
+          <MenuPopup align="end" sideOffset={6}>
+            {canSetTimeline ? (
+              <MenuCheckboxItem
+                checked={timeline}
+                onCheckedChange={(shown) =>
+                  void setTimeline({
+                    environmentId: props.threadRef.environmentId,
+                    input: { shown },
+                  })
+                }
+              >
+                <T context="Blender's animation editor, shown under the 3D view">Timeline</T>
+              </MenuCheckboxItem>
             ) : null}
-          </TooltipTrigger>
-          <TooltipPopup side="bottom">{gt`Screenshot & annotate`}</TooltipPopup>
-        </Tooltip>
-        {!canOperate || locked ? null : controller !== "you" ? (
-          <ToolbarAction
-            label={controller === "another-viewer" ? gt`Take over` : gt`Take control`}
-            icon={<HandIcon />}
-            onClick={() => props.streamRef.current?.takeControl(controller === "another-viewer")}
-          />
-        ) : canUseFullscreen() ? (
-          <ToolbarAction
-            label={gt`Fullscreen`}
-            icon={<MaximizeIcon />}
-            // Pressing it must not move focus off the stream, which would give control back.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => props.streamRef.current?.fullscreen()}
-          />
-        ) : null}
-        {canOperate || canSetTimeline ? (
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  type="button"
-                  aria-label={gt`Blender menu`}
-                />
-              }
-            >
-              <MoreVertical />
-            </MenuTrigger>
-            <MenuPopup align="end" sideOffset={6}>
-              {canSetTimeline ? (
-                <MenuCheckboxItem
-                  checked={timeline}
-                  onCheckedChange={(shown) =>
-                    void setTimeline({
-                      environmentId: props.threadRef.environmentId,
-                      input: { shown },
-                    })
-                  }
-                >
-                  <T context="Blender's animation editor, shown under the 3D view">Timeline</T>
-                </MenuCheckboxItem>
-              ) : null}
-              {canSetTimeline && canOperate ? <MenuSeparator /> : null}
-              {canOperate ? (
-                <>
-                  <MenuSub>
-                    <MenuSubTrigger>
-                      <T>Keyboard layout</T>
-                    </MenuSubTrigger>
-                    <MenuSubPopup>
-                      <MenuRadioGroup
-                        value={keyboardLayout}
-                        onValueChange={(value) => setKeyboardLayout(value as KeyboardLayoutSetting)}
-                      >
-                        <MenuRadioItem value="auto" closeOnClick>
-                          <T context="keyboard layout setting">Automatic</T>
+            {canSetTimeline && canOperate ? <MenuSeparator /> : null}
+            {canOperate ? (
+              <>
+                <MenuSub>
+                  <MenuSubTrigger>
+                    <T>Keyboard layout</T>
+                  </MenuSubTrigger>
+                  <MenuSubPopup>
+                    <MenuRadioGroup
+                      value={keyboardLayout}
+                      onValueChange={(value) => setKeyboardLayout(value as KeyboardLayoutSetting)}
+                    >
+                      <MenuRadioItem value="auto" closeOnClick>
+                        <T context="keyboard layout setting">Automatic</T>
+                      </MenuRadioItem>
+                      {HOSTED_BLENDER_KEYBOARD_LAYOUTS.map((layout) => (
+                        <MenuRadioItem key={layout} value={layout} closeOnClick>
+                          {m(KEYBOARD_LAYOUT_NAMES[layout])}
                         </MenuRadioItem>
-                        {HOSTED_BLENDER_KEYBOARD_LAYOUTS.map((layout) => (
-                          <MenuRadioItem key={layout} value={layout} closeOnClick>
-                            {m(KEYBOARD_LAYOUT_NAMES[layout])}
-                          </MenuRadioItem>
-                        ))}
-                      </MenuRadioGroup>
-                    </MenuSubPopup>
-                  </MenuSub>
-                  <MenuSub>
-                    <MenuSubTrigger>
-                      <T>Scrolling</T>
-                    </MenuSubTrigger>
-                    <MenuSubPopup>
-                      <MenuRadioGroup
-                        value={scrolling}
-                        onValueChange={(value) =>
-                          setScrolling(value as HostedBlenderScrollPreference)
-                        }
-                      >
-                        <MenuRadioItem value="auto" closeOnClick>
-                          <T context="scrolling setting">Automatic</T>
-                        </MenuRadioItem>
-                        <MenuRadioItem value="wheel" closeOnClick>
-                          <T>Mouse wheel</T>
-                        </MenuRadioItem>
-                        <MenuRadioItem value="trackpad" closeOnClick>
-                          <T>Trackpad</T>
-                        </MenuRadioItem>
-                      </MenuRadioGroup>
-                    </MenuSubPopup>
-                  </MenuSub>
-                </>
-              ) : null}
-            </MenuPopup>
-          </Menu>
-        ) : null}
-        <BlenderDetails
-          threadRef={props.threadRef}
-          state={props.state}
-          copy={props.copy}
-          feed={props.feed}
-          canQuit={canQuit}
-          quit={quit}
-        />
-        {quit.dialog}
+                      ))}
+                    </MenuRadioGroup>
+                  </MenuSubPopup>
+                </MenuSub>
+                <MenuSub>
+                  <MenuSubTrigger>
+                    <T>Scrolling</T>
+                  </MenuSubTrigger>
+                  <MenuSubPopup>
+                    <MenuRadioGroup
+                      value={scrolling}
+                      onValueChange={(value) =>
+                        setScrolling(value as HostedBlenderScrollPreference)
+                      }
+                    >
+                      <MenuRadioItem value="auto" closeOnClick>
+                        <T context="scrolling setting">Automatic</T>
+                      </MenuRadioItem>
+                      <MenuRadioItem value="wheel" closeOnClick>
+                        <T>Mouse wheel</T>
+                      </MenuRadioItem>
+                      <MenuRadioItem value="trackpad" closeOnClick>
+                        <T>Trackpad</T>
+                      </MenuRadioItem>
+                    </MenuRadioGroup>
+                  </MenuSubPopup>
+                </MenuSub>
+              </>
+            ) : null}
+          </MenuPopup>
+        </Menu>
+      ) : null}
+      <BlenderDetails
+        threadRef={props.threadRef}
+        state={props.state}
+        copy={props.copy}
+        feed={props.feed}
+        canQuit={canQuit}
+        quit={quit}
+      />
+      {quit.dialog}
+    </StatusRow>
+  );
+}
+
+/**
+ * The pane's one row above the stream or a card. A container, so a narrow pane drops the buttons'
+ * words before anything leaves its edge, and wraps the row: the file's name takes a line of its
+ * own under the buttons, rather than being squeezed between them.
+ */
+function StatusRow(props: { readonly children: ReactNode }) {
+  const gt = useGT();
+  return (
+    <div
+      role="group"
+      aria-label={gt`Blender status`}
+      className="@container/blender-toolbar shrink-0 border-b border-border"
+    >
+      <div className="flex h-9 items-center gap-2 px-3 @max-[30rem]/blender-toolbar:h-auto @max-[30rem]/blender-toolbar:flex-wrap @max-[30rem]/blender-toolbar:gap-x-1.5 @max-[30rem]/blender-toolbar:gap-y-0.5 @max-[30rem]/blender-toolbar:px-2 @max-[30rem]/blender-toolbar:py-1.5">
+        {props.children}
       </div>
     </div>
   );
 }
 
-/** Behind ⓘ: what the row has no room for, and Quit. */
-function BlenderDetails(props: {
-  readonly threadRef: ScopedThreadRef;
-  readonly state: HostedBlenderRunningState;
+/** The program, which copy shows, its file and whether it has unsaved changes. */
+function StatusRowLead(props: {
   readonly copy: ShownCopy | null;
-  readonly feed: StatsFeed;
-  readonly canQuit: boolean;
-  readonly quit: ReturnType<typeof useQuitHostedBlender>;
+  readonly file: string | null;
+  readonly dirty: boolean;
 }) {
   const gt = useGT();
-  const navigate = useNavigate();
-  const stats = useSyncExternalStore(props.feed.subscribe, props.feed.get);
-  const setup = useHostedBlenderSetupState(props.threadRef.environmentId)?.result;
-  const gpu =
-    setup?.status === "checked"
-      ? setup.checks.find((check) => check.item === "gpu")?.status
-      : undefined;
-  const agentsAllowed = blenderAgentsAllowed(
-    useAtomValue(environmentServerConfigsAtom).get(props.threadRef.environmentId),
-  );
-  const file = quitFileOf(props.state);
-  const path =
-    file.kind === "workspace"
-      ? file.relativePath
-      : file.kind === "outside"
-        ? file.path
-        : gt`Untitled scene`;
   return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <Button variant="ghost" size="icon-xs" type="button" aria-label={gt`Blender details`} />
-        }
-      >
-        <InfoIcon />
-      </PopoverTrigger>
-      <PopoverPopup aria-label={gt`Blender details`} align="end" width="sm">
-        <div className="flex flex-col gap-3 text-xs">
-          <div className="flex flex-col gap-1">
-            <p className="font-mono wrap-anywhere">{path}</p>
-            <p className="text-muted-foreground">
-              {props.copy === null ? (
-                <T>Working on the original</T>
-              ) : props.copy.shown === "master" ? (
-                <T>The master, shared with the threads working on it</T>
-              ) : (
-                <T>
-                  Working copy of <Var>{props.copy.masterPath}</Var>
-                </T>
-              )}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            {props.state.dirty ? (
-              <Badge variant="warning">{gt`Unsaved changes`}</Badge>
-            ) : (
-              <Badge variant="success">{gt`Saved`}</Badge>
-            )}
-            <span className="font-mono text-muted-foreground">
-              {stats.server?.memoryBytes != null
-                ? gt`Blender memory ${{ size: formatBytes(stats.server.memoryBytes) }}`
-                : null}
-            </span>
-            {gpu === "warning" || gpu === "missing" ? (
-              <span className="text-warning-foreground">
-                {gpu === "warning" ? (
-                  <T>No GPU: Blender will be slow</T>
-                ) : (
-                  <T>No GPU access: Blender will be slow</T>
-                )}
-              </span>
-            ) : gpu === "ok" ? (
-              <span className="text-muted-foreground">
-                <T>Uses the GPU</T>
-              </span>
-            ) : null}
-          </div>
-          <div className="flex flex-col gap-1">
-            <p>{agentsAllowed ? <T>Agents can use Blender</T> : <T>Agents can't use Blender</T>}</p>
-            <p className="text-muted-foreground">
-              <T>
-                Allow agents covers T3 Code's Blender tools. An MCP an agent wired up itself isn't
-                covered.
-              </T>
-            </p>
-            <div>
-              <Button
-                variant="outline"
-                size="xs"
-                onClick={() =>
-                  void navigate({
-                    to: "/settings/blender",
-                    search: { machine: props.threadRef.environmentId },
-                  })
-                }
-              >
-                <T>Change in Settings</T>
-              </Button>
-            </div>
-          </div>
-          {props.canQuit ? (
-            <div>
-              <Button
-                variant="outline"
-                size="xs"
-                disabled={props.quit.quitting}
-                onClick={() => props.quit.request(props.state.dirty)}
-              >
-                <PowerIcon />
-                <T>Quit Blender</T>
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      </PopoverPopup>
-    </Popover>
+    <>
+      <span className="shrink-0 font-semibold text-xs">{BLENDER_NAME}</span>
+      {props.copy === null ? null : (
+        <span className="shrink-0 text-muted-foreground text-xs">
+          {props.copy.shown === "master" ? (
+            <T context="the master .blend file">Master</T>
+          ) : (
+            <T>Working copy</T>
+          )}
+        </span>
+      )}
+      <span className="flex min-w-14 flex-1 items-center gap-1.5 @max-[30rem]/blender-toolbar:order-last @max-[30rem]/blender-toolbar:basis-full">
+        {props.file === null ? null : (
+          <Tooltip>
+            <TooltipTrigger render={<span className="min-w-0 truncate font-mono text-xs" />}>
+              {props.file}
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">{props.file}</TooltipPopup>
+          </Tooltip>
+        )}
+        {props.dirty ? (
+          <span
+            role="img"
+            aria-label={gt`Unsaved changes`}
+            className="size-1.5 shrink-0 rounded-full bg-warning"
+          />
+        ) : null}
+      </span>
+    </>
   );
 }
 

@@ -23600,7 +23600,6 @@
   "cefb0f560771dc8b": ["Quitter ", ["program"]],
   "402ce4ed6f3a8b47": "Les programmes hébergés ne sont pas disponibles sur cet hôte.",
   "4b31d93e30e2b7f8": "Programmes",
-  "14f8cdcc3835cd53": [["title"], ", ", ["count"], " en cours"],
   "ffc86b764868bbd7": "État de Blender",
   "2c5102e714104f27": "Détails de Blender",
   "80dfb3287e18cb1f": "Rien n'est en cours",
@@ -23632,5 +23631,21 @@
   "4fcb0b52495d93a4": "Non ouvert",
   "e24ee0e2576b5e62": "Partagé avec les fils qui travaillent dessus",
   "fd066bdc6899069f": "Ouvrir un programme",
-  "1541a8cad1944332": "Ouvrir"
+  "1541a8cad1944332": "Ouvrir",
+  "d0f250037df982f9": "Créer un profil de programme avec un agent",
+  "677e5b21b9a8a2a1": [
+    ["title"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " en cours"],
+        "other": [["count"], " en cours"]
+      }
+    ]
+  ],
+  "1268bdc70c233005": "N'a pas démarré",
+  "5f14529bf58c5504": "Créer avec un agent…",
+  "5ea28469ac6a211d": "Arrive avec la configuration des profils"
 }

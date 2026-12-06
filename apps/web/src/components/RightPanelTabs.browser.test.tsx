@@ -147,10 +147,36 @@ describe("the Programs surface", () => {
       .element(screen.getByRole("button", { name: "Programs, 1 running" }))
       .toBeInTheDocument();
 
+    expect(screen.getByRole("button", { name: "Programs, 1 running" }).element().textContent).toBe(
+      "Programs1",
+    );
+
+    // Nothing running: no count at all, rather than a 0.
     blender.state = { status: "stopped" };
     await screen.rerender(ui());
+    const tab = screen.getByRole("button", { name: "Programs", exact: true });
+    await expect.element(tab).toBeInTheDocument();
+    expect(tab.element().textContent).toBe("Programs");
+  });
+
+  it("counts running programs in the reader's language, with its plural", async () => {
+    blender.state = { status: "running", relativePath: "models/hero.blend", dirty: false };
+    blender.master = {
+      status: "running",
+      relativePath: "models/hero.master.blend",
+      dirty: false,
+    };
+    const programs: RightPanelSurface = { id: "programs", kind: "programs" };
+    const threadRef = {
+      environmentId: EnvironmentId.make("environment-1"),
+      threadId: ThreadId.make("thread-1"),
+    };
+    await using screen = await render(
+      panel(programs, { surfaces: [programs], blenderThreadRef: threadRef }),
+      { locale: "de" },
+    );
     await expect
-      .element(screen.getByRole("button", { name: "Programs, 0 running" }))
+      .element(screen.getByRole("button", { name: "Programme, 1 läuft" }))
       .toBeInTheDocument();
   });
 

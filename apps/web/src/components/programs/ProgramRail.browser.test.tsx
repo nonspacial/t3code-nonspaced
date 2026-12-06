@@ -3,7 +3,7 @@ import "~/index.css";
 import { Box, Brush } from "lucide-react";
 import { useState } from "react";
 import { expect, it } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { ProgramRail } from "./ProgramRail";
@@ -19,7 +19,9 @@ const blender: RailProgram = {
   copies: {
     shown: "working",
     working: "models/hero.wip-1a2b3c4d.blend",
+    workingStatus: "running",
     master: "models/hero.blend",
+    masterStatus: "failed",
   },
 };
 const krita: RailProgram = {
@@ -59,12 +61,22 @@ it("from another program, the first click switches and the second opens the copi
 
   await blenderButton.click();
   await expect.element(screen.getByText("Showing blender:working")).toBeInTheDocument();
-  await expect.element(blenderButton).toHaveAttribute("aria-pressed", "true");
+  // A menu button, so the shown program is current rather than pressed.
+  await expect.element(blenderButton).toHaveAttribute("aria-current", "true");
+  await expect.element(blenderButton).not.toHaveAttribute("aria-pressed");
+  await expect.element(blenderButton).toHaveAttribute("aria-haspopup", "menu");
   await expect.element(copiesMenu()).not.toBeInTheDocument();
 
   await blenderButton.click();
   await expect.element(copiesMenu()).toBeVisible();
   await expect.element(blenderButton).toHaveAttribute("aria-expanded", "true");
+  // Focus goes into the menu, and Escape puts it away and back on the rail.
+  await expect.poll(() => copiesMenu().element().contains(document.activeElement)).toBe(true);
+  await userEvent.keyboard("{Escape}");
+  await expect.element(copiesMenu()).not.toBeInTheDocument();
+  await expect.element(blenderButton).toHaveFocus();
+  await blenderButton.click();
+  await expect.element(copiesMenu()).toBeVisible();
   expect(page.getByRole("menuitemradio", { name: /Working copy/ }).element().textContent).toContain(
     "models/hero.wip-1a2b3c4d.blend",
   );
@@ -97,7 +109,25 @@ it("a program without a master only switches, however often it is clicked", asyn
   await kritaButton.click();
   await expect.element(screen.getByText("Showing krita:working")).toBeInTheDocument();
   expect(page.getByRole("menu").elements()).toHaveLength(0);
+  // A toggle: pressed while shown, with no menu to it.
+  await expect.element(kritaButton).toHaveAttribute("aria-pressed", "true");
   await expect.element(kritaButton).not.toHaveAttribute("aria-expanded");
+  await expect.element(kritaButton).not.toHaveAttribute("aria-haspopup");
+});
+
+it("says in the copies menu whether each copy's program is running", async () => {
+  await using screen = await render(<Rail initial="blender" />);
+  await screen.getByRole("button", { name: "Blender", exact: true }).click();
+  const status = (name: RegExp) =>
+    page.getByRole("menuitemradio", { name }).element().querySelector("[data-copy-status]");
+  expect(status(/Working copy/)?.getAttribute("data-copy-status")).toBe("running");
+  expect(status(/Master/)?.getAttribute("data-copy-status")).toBe("failed");
+  expect(page.getByRole("menuitemradio", { name: /Working copy/ }).element().textContent).toContain(
+    "Running",
+  );
+  expect(page.getByRole("menuitemradio", { name: /Master/ }).element().textContent).toContain(
+    "Didn't start",
+  );
 });
 
 it("marks only a program with a master with a fixed right-pointing ›, which never animates", async () => {
@@ -137,6 +167,11 @@ it("marks running, unsaved (filled yes, hollow unknown) and an agent at work", a
     ].map((mark) => mark.getAttribute("data-mark"));
   expect(marks("Blender")).toEqual(["running", "unsaved"]);
   expect(marks("Krita")).toEqual(["running", "unsaved-unknown", "agent"]);
+  for (const name of ["Blender", "Krita"]) {
+    const button = screen.getByRole("button", { name, exact: true }).element();
+    expect(button.hasAttribute("aria-description")).toBe(false);
+    expect(button.getAttribute("aria-describedby")).not.toBeNull();
+  }
   await expect
     .element(screen.getByRole("button", { name: "Blender", exact: true }))
     .toHaveAccessibleDescription("Running, unsaved changes");

@@ -1,0 +1,143 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { expect, it, vi } from "vite-plus/test";
+
+import { act, render } from "../../../test/render";
+
+const environmentId = EnvironmentId.make("environment-1");
+const blenderThread = scopeThreadRef(environmentId, ThreadId.make("thread-1"));
+const otherThread = scopeThreadRef(environmentId, ThreadId.make("thread-2"));
+
+/** The open flow, faked: it opens at once, or asks about the desktop Blender until answered. */
+const fake = vi.hoisted(() => ({
+  available: true,
+  ask: false,
+  opens: [] as string[],
+  mounted: 0,
+  answers: [] as Array<() => void>,
+  shown: null as unknown,
+  listeners: new Set<() => void>(),
+}));
+const showThread = (threadRef: unknown) => {
+  fake.shown = threadRef;
+  for (const listener of fake.listeners) listener();
+};
+const setAvailable = (available: boolean) => {
+  fake.available = available;
+  for (const listener of fake.listeners) listener();
+};
+
+vi.mock("./OpenInHostedBlender", async () => {
+  const { useEffect, useState, useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    fake.listeners.add(listener);
+    return () => fake.listeners.delete(listener);
+  };
+  return {
+    useOpenInHostedBlender: (_threadRef: unknown, onSettled?: () => void) => {
+      const available = useSyncExternalStore(subscribe, () => fake.available);
+      const [asking, setAsking] = useState<string | null>(null);
+      useEffect(() => {
+        fake.mounted += 1;
+        return () => {
+          fake.mounted -= 1;
+        };
+      }, []);
+      return {
+        available,
+        pending: false,
+        open: async (relativePath: string) => {
+          fake.opens.push(relativePath);
+          if (!fake.ask) return onSettled?.();
+          setAsking(relativePath);
+          fake.answers.push(() => {
+            setAsking(null);
+            onSettled?.();
+          });
+        },
+        dialog: asking === null ? null : <div role="alertdialog" aria-label={`Asking ${asking}`} />,
+      };
+    },
+  };
+});
+vi.mock("~/hooks/useActiveProjectTarget", async () => {
+  const { useSyncExternalStore } = await import("react");
+  const subscribe = (listener: () => void) => {
+    fake.listeners.add(listener);
+    return () => fake.listeners.delete(listener);
+  };
+  return {
+    useActiveProjectTarget: () => {
+      const threadRef = useSyncExternalStore(subscribe, () => fake.shown);
+      return threadRef === null ? null : { threadRef };
+    },
+  };
+});
+
+import { HostedBlenderOpenRequests, requestHostedBlenderOpen } from "./paletteOpen";
+
+const startup = () => {
+  fake.available = true;
+  fake.ask = false;
+  fake.opens = [];
+  fake.answers = [];
+  fake.shown = blenderThread;
+};
+const pick = (relativePath: string) =>
+  act(() => requestHostedBlenderOpen(blenderThread, relativePath, blenderThread));
+const answer = () => act(() => fake.answers.shift()?.());
+
+it("opens a pick once, and keeps nothing mounted once it is over", async () => {
+  startup();
+  await using _screen = await render(<HostedBlenderOpenRequests />);
+  await pick("models/hero.blend");
+  await vi.waitFor(() => expect(fake.opens).toEqual(["models/hero.blend"]));
+  await vi.waitFor(() => expect(fake.mounted).toBe(0));
+});
+
+it("opens a file picked twice before the first pick is over once", async () => {
+  startup();
+  fake.ask = true;
+  await using _screen = await render(<HostedBlenderOpenRequests />);
+  await pick("models/hero.blend");
+  await pick("models/hero.blend");
+  await vi.waitFor(() => expect(fake.opens).toEqual(["models/hero.blend"]));
+  await answer();
+  await vi.waitFor(() => expect(fake.mounted).toBe(0));
+  expect(fake.opens).toEqual(["models/hero.blend"]);
+});
+
+it("keeps a question about the desktop Blender until it is answered, the next pick waiting behind it", async () => {
+  startup();
+  fake.ask = true;
+  await using screen = await render(<HostedBlenderOpenRequests />);
+  await pick("models/hero.blend");
+  await expect
+    .element(screen.getByRole("alertdialog", { name: "Asking models/hero.blend" }))
+    .toBeInTheDocument();
+  await pick("models/prop.blend");
+  await expect
+    .element(screen.getByRole("alertdialog", { name: "Asking models/hero.blend" }))
+    .toBeInTheDocument();
+  expect(fake.opens).toEqual(["models/hero.blend"]);
+
+  await answer();
+  await expect
+    .element(screen.getByRole("alertdialog", { name: "Asking models/prop.blend" }))
+    .toBeInTheDocument();
+  expect(fake.opens).toEqual(["models/hero.blend", "models/prop.blend"]);
+  await answer();
+  await vi.waitFor(() => expect(fake.mounted).toBe(0));
+});
+
+it("drops a pick still waiting for the thread's Blender once another thread shows", async () => {
+  startup();
+  fake.available = false;
+  await using _screen = await render(<HostedBlenderOpenRequests />);
+  await pick("models/hero.blend");
+  await vi.waitFor(() => expect(fake.mounted).toBe(1));
+  await act(() => showThread(otherThread));
+  await vi.waitFor(() => expect(fake.mounted).toBe(0));
+  await act(() => setAvailable(true));
+  expect(fake.opens).toEqual([]);
+});

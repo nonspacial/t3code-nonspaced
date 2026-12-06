@@ -23339,7 +23339,6 @@
   "cefb0f560771dc8b": ["Avsluta ", ["program"]],
   "402ce4ed6f3a8b47": "Värdprogram är inte tillgängliga på den här värden.",
   "4b31d93e30e2b7f8": "Program",
-  "14f8cdcc3835cd53": [["title"], ", ", ["count"], " körs"],
   "ffc86b764868bbd7": "Blender-status",
   "2c5102e714104f27": "Blender-detaljer",
   "80dfb3287e18cb1f": "Inget körs",
@@ -23371,5 +23370,21 @@
   "4fcb0b52495d93a4": "Inte öppen",
   "e24ee0e2576b5e62": "Delad med trådarna som arbetar med den",
   "fd066bdc6899069f": "Öppna ett program",
-  "1541a8cad1944332": "Öppna"
+  "1541a8cad1944332": "Öppna",
+  "d0f250037df982f9": "Skapa en programprofil med en agent",
+  "677e5b21b9a8a2a1": [
+    ["title"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " körs"],
+        "other": [["count"], " körs"]
+      }
+    ]
+  ],
+  "1268bdc70c233005": "Startade inte",
+  "5f14529bf58c5504": "Skapa med agent…",
+  "5ea28469ac6a211d": "Kommer med profilinställningen"
 }

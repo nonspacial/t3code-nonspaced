@@ -1,12 +1,12 @@
 import type { HostedBlenderRole } from "@t3tools/contracts";
 import { BotIcon, ChevronRightIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem } from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
 
-import type { RailProgram } from "./railProgram";
+import type { CopyStatus, RailProgram } from "./railProgram";
 
 /**
  * The Programs pane's rail: one icon per program. A program with a working copy and a master has
@@ -22,6 +22,7 @@ export function ProgramRail(props: {
   readonly foot: ReactNode;
 }) {
   const gt = useGT();
+  const describedBy = useId();
   // The button anchors the menu beside the rail.
   const [menu, setMenu] = useState<{ readonly id: string; readonly anchor: HTMLElement } | null>(
     null,
@@ -48,13 +49,24 @@ export function ProgramRail(props: {
         ].filter((state) => state !== null);
         return (
           <div key={program.id} className="relative">
+            {states.length > 0 ? (
+              <span id={`${describedBy}-${program.id}`} className="sr-only">
+                {states.join(", ")}
+              </span>
+            ) : null}
             <button
               type="button"
               aria-label={program.name}
-              aria-description={states.length > 0 ? states.join(", ") : undefined}
-              aria-pressed={active}
-              aria-haspopup={program.copies ? "menu" : undefined}
-              aria-expanded={program.copies ? menuProgram?.id === program.id : undefined}
+              aria-describedby={states.length > 0 ? `${describedBy}-${program.id}` : undefined}
+              // With copies it is a menu button, and the shown program is current; otherwise a
+              // toggle, pressed while shown.
+              {...(program.copies
+                ? {
+                    "aria-haspopup": "menu" as const,
+                    "aria-expanded": menuProgram?.id === program.id,
+                    "aria-current": active ? ("true" as const) : undefined,
+                  }
+                : { "aria-pressed": active })}
               onClick={(event) => {
                 if (!active) {
                   setMenu(null);
@@ -119,6 +131,7 @@ export function ProgramRail(props: {
           modal={false}
           onOpenChange={(open, details) => {
             if (open) return;
+            if (details.reason === "escape-key") menu.anchor.focus();
             // The program's own button toggles the menu on its click.
             const target = details.event?.target;
             if (
@@ -149,12 +162,14 @@ export function ProgramRail(props: {
                 <CopyRow
                   label={<T>Working copy</T>}
                   path={menuProgram.copies.working ?? gt`Not open`}
+                  status={menuProgram.copies.workingStatus}
                 />
               </MenuRadioItem>
               <MenuRadioItem value="master">
                 <CopyRow
                   label={<T context="the master .blend file">Master</T>}
                   path={menuProgram.copies.master}
+                  status={menuProgram.copies.masterStatus}
                   note={<T>Shared with the threads working on it</T>}
                 />
               </MenuRadioItem>
@@ -169,11 +184,38 @@ export function ProgramRail(props: {
 function CopyRow(props: {
   readonly label: ReactNode;
   readonly path: string;
+  readonly status: CopyStatus;
   readonly note?: ReactNode;
 }) {
+  const gt = useGT();
   return (
     <span className="flex max-w-72 flex-col gap-0.5 py-0.5">
-      <span className="font-medium">{props.label}</span>
+      <span className="flex items-center gap-1.5">
+        <span
+          data-copy-status={props.status}
+          aria-hidden
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            props.status === "running"
+              ? "bg-success"
+              : props.status === "starting"
+                ? "bg-warning"
+                : props.status === "failed"
+                  ? "bg-destructive"
+                  : "bg-muted-foreground/40",
+          )}
+        />
+        <span className="font-medium">{props.label}</span>
+        <span className="text-muted-foreground text-xs">
+          {props.status === "running"
+            ? gt`Running`
+            : props.status === "starting"
+              ? gt`Starting`
+              : props.status === "failed"
+                ? gt`Didn't start`
+                : gt`Not running`}
+        </span>
+      </span>
       <span className="truncate font-mono text-muted-foreground text-xs">{props.path}</span>
       {props.note ? <span className="text-muted-foreground text-xs">{props.note}</span> : null}
     </span>

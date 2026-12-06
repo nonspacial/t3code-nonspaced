@@ -23192,7 +23192,6 @@
   "cefb0f560771dc8b": ["Quit ", ["program"]],
   "402ce4ed6f3a8b47": "Hosted programs aren't available on this host.",
   "4b31d93e30e2b7f8": "Programs",
-  "14f8cdcc3835cd53": [["title"], ", ", ["count"], " running"],
   "ffc86b764868bbd7": "Blender status",
   "2c5102e714104f27": "Blender details",
   "80dfb3287e18cb1f": "Nothing running",
@@ -23224,5 +23223,21 @@
   "4fcb0b52495d93a4": "Not open",
   "e24ee0e2576b5e62": "Shared with the threads working on it",
   "fd066bdc6899069f": "Open a program",
-  "1541a8cad1944332": "Open"
+  "1541a8cad1944332": "Open",
+  "d0f250037df982f9": "Create a program profile with an agent",
+  "677e5b21b9a8a2a1": [
+    ["title"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " running"],
+        "other": [["count"], " running"]
+      }
+    ]
+  ],
+  "1268bdc70c233005": "Didn't start",
+  "5f14529bf58c5504": "Create with agent…",
+  "5ea28469ac6a211d": "Coming with profile setup"
 }

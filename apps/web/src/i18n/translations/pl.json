@@ -25198,7 +25198,6 @@
   "cefb0f560771dc8b": ["Zamknij ", ["program"]],
   "402ce4ed6f3a8b47": "Hostowane programy nie są dostępne na tym hoście.",
   "4b31d93e30e2b7f8": "Programy",
-  "14f8cdcc3835cd53": [["title"], ", uruchomione: ", ["count"]],
   "ffc86b764868bbd7": "Stan Blendera",
   "2c5102e714104f27": "Szczegóły Blendera",
   "80dfb3287e18cb1f": "Nic nie jest uruchomione",
@@ -25230,5 +25229,23 @@
   "4fcb0b52495d93a4": "Nieotwarty",
   "e24ee0e2576b5e62": "Współdzielony z wątkami, które nad nim pracują",
   "fd066bdc6899069f": "Otwórz program",
-  "1541a8cad1944332": "Otwórz"
+  "1541a8cad1944332": "Otwórz",
+  "d0f250037df982f9": "Utwórz profil programu z agentem",
+  "677e5b21b9a8a2a1": [
+    ["title"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uruchomiony"],
+        "few": [["count"], " uruchomione"],
+        "many": [["count"], " uruchomionych"],
+        "other": [["count"], " uruchomionego"]
+      }
+    ]
+  ],
+  "1268bdc70c233005": "Nie uruchomił się",
+  "5f14529bf58c5504": "Utwórz z agentem…",
+  "5ea28469ac6a211d": "Pojawi się z konfiguracją profili"
 }

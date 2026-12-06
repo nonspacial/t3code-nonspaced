@@ -1,4 +1,4 @@
-import { msg, T, useGT, useMessages } from "gt-react";
+import { msg, part, plural, T, useGT, useMessages } from "gt-react";
 import { contextMenuSourceOf } from "../contextMenuSource";
 import { m, type MessageResolver } from "../i18n/messages";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -88,7 +88,7 @@ import {
   useHostedBlenderMasterState,
   useHostedBlenderState,
 } from "~/state/hostedBlender";
-import { blenderRailProgram } from "./programs/railProgram";
+import { blenderRunning } from "./programs/railProgram";
 import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { issueStatePresentation } from "~/components/issue/issuePresentation";
@@ -1049,8 +1049,8 @@ function RightPanelTab(
   const messages = useMessages();
   const programsWorking = useHostedBlenderState(props.programsThreadRef);
   const programsMaster = useHostedBlenderMasterState(props.programsThreadRef);
-  const runningPrograms =
-    blenderRailProgram(programsWorking, programsMaster, "working")?.running === true ? 1 : 0;
+  // One program so far: Blender, counted while either of its copies runs.
+  const runningPrograms = blenderRunning(programsWorking, programsMaster) ? 1 : 0;
   const {
     surface,
     audio,
@@ -1168,8 +1168,14 @@ function RightPanelTab(
               className="cursor-pointer flex min-w-0 items-center gap-1 before:absolute before:inset-0 before:-z-10 before:rounded-md"
               aria-pressed={props.active || props.selected}
               aria-label={
-                surface.kind === "programs"
-                  ? gt`${{ title }}, ${{ count: runningPrograms }} running`
+                surface.kind === "programs" && runningPrograms > 0
+                  ? gt`${{ title }}, ${plural(
+                      { count: runningPrograms },
+                      {
+                        one: part`${{ count: runningPrograms }} running`,
+                        other: part`${{ count: runningPrograms }} running`,
+                      },
+                    )}`
                   : sideChatState === null
                     ? undefined
                     : gt`${{ title }}, ${{ state: messages(SIDE_CHAT_STATE_LABELS[sideChatState]) }}`
@@ -1177,7 +1183,7 @@ function RightPanelTab(
               onClick={(event) => onActivate(surface, event.shiftKey)}
             >
               <span className="truncate">{title}</span>
-              {surface.kind === "programs" ? (
+              {surface.kind === "programs" && runningPrograms > 0 ? (
                 <Badge variant="secondary" size="sm">
                   {runningPrograms}
                 </Badge>

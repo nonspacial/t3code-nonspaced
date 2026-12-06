@@ -4,20 +4,27 @@ import type {
   HostedBlenderThreadState,
 } from "@t3tools/contracts";
 import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
+import { BLENDER_NAME } from "@t3tools/client-runtime/state/hosted-blender";
+import { msg } from "gt-react";
 import { Box, type LucideIcon } from "lucide-react";
 
-/** A product name, the same in every language. */
-export const BLENDER_NAME = "Blender";
+/** Why Create with agent is off until profile setup lands. */
+export const CREATE_WITH_AGENT_COMING = msg("Coming with profile setup");
 
 /** Unsaved changes: `unknown` for a program that can't say. */
 export type ProgramUnsaved = "yes" | "no" | "unknown";
+
+/** Whether one copy's program is up. */
+export type CopyStatus = "running" | "starting" | "failed" | "off";
 
 /** A program with a working copy and a master, and which of the two the pane shows. */
 export interface ProgramCopies {
   readonly shown: HostedBlenderRole;
   /** Null while no working copy is open. */
   readonly working: string | null;
+  readonly workingStatus: CopyStatus;
   readonly master: string;
+  readonly masterStatus: CopyStatus;
 }
 
 /** One program on the Programs pane's rail. */
@@ -37,6 +44,17 @@ const isUp = (
   state: HostedBlenderThreadState | HostedBlenderMasterState | null,
 ): state is Up | Extract<HostedBlenderMasterState, { readonly status: "running" | "starting" }> =>
   state?.status === "running" || state?.status === "starting";
+
+const copyStatus = (state: HostedBlenderThreadState | HostedBlenderMasterState | null) =>
+  state?.status === "running" || state?.status === "starting" || state?.status === "failed"
+    ? state.status
+    : "off";
+
+/** Whether either of the thread's Blenders runs, as the Programs tab counts it. */
+export const blenderRunning = (
+  working: HostedBlenderThreadState | null,
+  master: HostedBlenderMasterState | null,
+) => isUp(working) || isUp(master);
 
 /**
  * The thread's Blender on the rail: while either Blender runs, or something of the last one waits
@@ -63,7 +81,9 @@ export function blenderRailProgram(
       ? {
           shown,
           working: isUp(working) ? working.relativePath : null,
+          workingStatus: copyStatus(working),
           master: master.relativePath,
+          masterStatus: copyStatus(master),
         }
       : null,
   };

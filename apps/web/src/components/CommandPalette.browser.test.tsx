@@ -1,3 +1,4 @@
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -23,14 +24,36 @@ const entities = vi.hoisted(() => ({
   /** What a project file search answers, and what it was asked. */
   files: [] as Array<{ readonly path: string; readonly kind: "file" }>,
   fileQueries: [] as string[],
+  /** Folders searched for `.blend` files. */
+  blendSearches: [] as string[],
 }));
-vi.mock("./files/projectFilesQueryState", async (original) => ({
-  ...(await original<typeof import("./files/projectFilesQueryState")>()),
-  useProjectFilePickerQuery: ((_environmentId: unknown, _cwd: unknown, query: string) => {
-    entities.fileQueries.push(query);
-    return { entries: entities.files, error: null, isPending: false, matchedQuery: "" };
-  }) as never,
-}));
+// The project search a picker sends, held to the RPC's own input schema as the server holds it.
+vi.mock("../state/queries", async (original) => {
+  const actual = await original<typeof import("../state/queries")>();
+  const { ProjectSearchEntriesInput } = await import("@t3tools/contracts");
+  const Schema = await import("effect/Schema");
+  const valid = Schema.is(ProjectSearchEntriesInput);
+  return {
+    ...actual,
+    useProjectPathSearch: ((
+      target: { cwd: string; query: string; kind?: string; imageOnly?: boolean },
+      limit: number,
+    ) => {
+      const input = {
+        cwd: target.cwd,
+        query: target.query.trim(),
+        limit,
+        ...(target.kind ? { kind: target.kind } : {}),
+        ...(target.imageOnly ? { imageOnly: true } : {}),
+      };
+      entities.fileQueries.push(input.query);
+      if (input.query === ".blend") entities.blendSearches.push(input.cwd);
+      return valid(input)
+        ? { entries: entities.files, error: null, isPending: false, searchedQuery: input.query }
+        : { entries: [], error: "Schema validation failed", isPending: false, searchedQuery: "" };
+    }) as never,
+  };
+});
 vi.mock("../state/hostedBlender", async (original) => {
   const actual = await original<typeof import("../state/hostedBlender")>();
   const { Atom } = await import("effect/reactivity");
@@ -111,6 +134,7 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.commands = [];
   entities.files = state.files ?? [];
   entities.fileQueries = [];
+  entities.blendSearches = [];
 }
 
 function makeProject(title: string): Project {
@@ -292,6 +316,59 @@ describe("S1: Hosted Blender in the command palette", () => {
     title: "Blender thread",
   });
   const unsaved = { status: "running", relativePath: "models/hero.blend", dirty: true };
+
+  it("opens a .blend in the Programs pane's own thread when the pane asked, not the thread shown", async () => {
+    const project = makeProject("acme");
+    const shown = makeThreadFixture({
+      environmentId: project.environmentId,
+      id: ThreadId.make("shown-thread"),
+      projectId: project.id,
+    });
+    const paneThread = scopeThreadRef(project.environmentId, ThreadId.make("pane-thread"));
+    setup({
+      projects: [project],
+      activeThread: shown,
+      hostedBlender: true,
+      blenderState: { status: "stopped" },
+      files: [{ path: "models/hero.blend", kind: "file" }],
+    });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({
+      open: "blend-files",
+      target: {
+        environmentId: project.environmentId,
+        cwd: "/work/pane-worktree",
+        projectName: "Acme",
+        threadRef: paneThread,
+      },
+    });
+    await page.getByRole("option", { name: /hero\.blend/ }).click();
+    await vi.waitFor(() =>
+      expect(entities.commands.map(({ value }) => value)).toEqual([
+        {
+          environmentId: project.environmentId,
+          input: { threadId: paneThread.threadId, relativePath: "models/hero.blend" },
+        },
+      ]),
+    );
+    // The picker searched the pane's thread's folder, never the shown thread's.
+    expect(new Set(entities.blendSearches)).toEqual(new Set(["/work/pane-worktree"]));
+  });
+
+  it("lists Create a program profile with an agent as coming with profile setup", async () => {
+    setup({ activeThread: blenderThread, hostedBlender: true, blenderState: unsaved });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({ query: "program profile" });
+    const row = page.getByText("Create a program profile with an agent");
+    await expect.element(row).toBeVisible();
+    expect(row.element().parentElement?.closest("div")?.textContent).toContain(
+      "Coming with profile setup",
+    );
+    // Listed, but nothing to choose yet.
+    await expect
+      .element(page.getByRole("option", { name: /Create a program profile/ }))
+      .not.toBeInTheDocument();
+  });
 
   it("quits the thread's hosted Blender, asking first, through the pane's own dialog", async () => {
     setup({ activeThread: blenderThread, hostedBlender: true, blenderState: unsaved });

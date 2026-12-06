@@ -61,9 +61,10 @@ export function OpenInHostedBlender(props: {
 
 /**
  * Opening a `.blend` in the thread's hosted Blender, asking first when the desktop Blender has it
- * open. `available` is false where the person can't open one there.
+ * open. `available` is false where the person can't open one there. `onSettled` runs once an
+ * open is over: done, failed, or its question answered or dismissed.
  */
-export function useOpenInHostedBlender(threadRef: ScopedThreadRef) {
+export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: () => void) {
   const gt = useGT();
   const m = useMessages();
   const state = useHostedBlenderState(threadRef);
@@ -119,8 +120,19 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef) {
     }
     showPane();
   };
-  /** `desktopDirty`: the desktop Blender had unsaved changes when the person chose. */
   const openFile = async (relativePath: string, desktop?: DesktopChoice, desktopDirty = false) => {
+    const asked = await attempt(relativePath, desktop, desktopDirty);
+    if (asked !== true) onSettled?.();
+  };
+  /**
+   * True when it asks about the desktop Blender first. `desktopDirty`: the desktop Blender had
+   * unsaved changes when the person chose.
+   */
+  const attempt = async (
+    relativePath: string,
+    desktop: DesktopChoice | undefined,
+    desktopDirty: boolean,
+  ): Promise<boolean | void> => {
     if (state === null || state.status === "unavailable") return;
     const name = fileName(relativePath);
     // The thread's master file belongs to its master Blender, as a chat link to it shows.
@@ -166,7 +178,8 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef) {
       isHostedBlenderError(error) &&
       (error.reason === "desktopOpen" || error.reason === "desktopUnsaved")
     ) {
-      return setOnDesktop({ relativePath, dirty: error.reason === "desktopUnsaved" });
+      setOnDesktop({ relativePath, dirty: error.reason === "desktopUnsaved" });
+      return true;
     }
     // The first open checked the server and found something missing: the pane shows what.
     if (
@@ -203,7 +216,9 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef) {
     <AlertDialog
       open={onDesktop !== null}
       onOpenChange={(open) => {
-        if (!open) setOnDesktop(null);
+        if (open) return;
+        setOnDesktop(null);
+        onSettled?.();
       }}
     >
       <AlertDialogPopup>

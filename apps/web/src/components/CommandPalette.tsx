@@ -64,6 +64,7 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BotIcon,
   BoxIcon,
   LayoutGridIcon,
   BugIcon,
@@ -106,7 +107,10 @@ import {
 } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
-import { chatHostedBlenderThread } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  BLENDER_NAME,
+  chatHostedBlenderThread,
+} from "@t3tools/client-runtime/state/hosted-blender";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
@@ -267,6 +271,7 @@ import {
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
 import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
+import { CREATE_WITH_AGENT_COMING } from "./programs/railProgram";
 import { hostedBlenderEnvironment, useHostedBlenderState } from "~/state/hostedBlender";
 import { fileName } from "./blender/useQuitHostedBlender";
 import {
@@ -309,6 +314,7 @@ import { readPullRequestListPreferences } from "~/components/pullRequest/pullReq
 import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
 import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import type { ActiveProjectTarget } from "../hooks/useActiveProjectTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -384,6 +390,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           setOpen={setOpen}
           openChildSearch={openChildSearch}
           initialContext={state.restoredSearch}
+          blendTarget={state.blendTarget}
         />
       </CommandDialog>
       <HostedBlenderQuitRequests />
@@ -399,6 +406,7 @@ function CommandPaletteDialog(props: {
   readonly setOpen: (open: boolean) => void;
   readonly openChildSearch: (mode: ChildSearchMode, context: CommandPaletteReturnContext) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
+  readonly blendTarget: ActiveProjectTarget | null | undefined;
 }) {
   const gt = useGT();
   const composerHandleRef = useComposerHandleContext();
@@ -435,7 +443,11 @@ function CommandPaletteDialog(props: {
       {props.mode === "files" ? (
         <ProjectFilePicker setOpen={props.setOpen} />
       ) : props.mode === "blend-files" ? (
-        <ProjectFilePicker setOpen={props.setOpen} opensIn="blender" />
+        <ProjectFilePicker
+          setOpen={props.setOpen}
+          opensIn="blender"
+          {...(props.blendTarget === undefined ? {} : { target: props.blendTarget })}
+        />
       ) : props.mode === "content" ? (
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />
       ) : (
@@ -1700,12 +1712,22 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:open-program:blender",
       searchTerms: ["blender", "hosted", "program", "open", "3d", ".blend"],
-      title: gt`Open ${{ program: "Blender" }}…`,
+      title: gt`Open ${{ program: BLENDER_NAME }}…`,
       icon: <BoxIcon className={ITEM_ICON_CLASS} />,
       keepOpen: true,
       run: async () => {
         openChildSearch("blend-files", { query, linkedThreadSearch });
       },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:create-program-profile",
+      searchTerms: ["program", "profile", "create", "agent", "hosted"],
+      title: gt`Create a program profile with an agent`,
+      description: messages(CREATE_WITH_AGENT_COMING),
+      disabled: true,
+      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {},
     });
     actionItems.push({
       kind: "action",
@@ -1730,7 +1752,7 @@ function OpenCommandPaletteDialog(props: {
       kind: "action",
       value: "action:quit-program:blender",
       searchTerms: ["blender", "hosted", "program", "quit", "close", "stop"],
-      title: gt`Quit ${{ program: "Blender" }}`,
+      title: gt`Quit ${{ program: BLENDER_NAME }}`,
       description: fileName(relativePath),
       icon: <PowerIcon className={ITEM_ICON_CLASS} />,
       run: async () => {

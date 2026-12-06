@@ -23499,7 +23499,6 @@
   "cefb0f560771dc8b": ["Sair do ", ["program"]],
   "402ce4ed6f3a8b47": "Programas hospedados não estão disponíveis neste host.",
   "4b31d93e30e2b7f8": "Programas",
-  "14f8cdcc3835cd53": [["title"], ", ", ["count"], " em execução"],
   "ffc86b764868bbd7": "Status do Blender",
   "2c5102e714104f27": "Detalhes do Blender",
   "80dfb3287e18cb1f": "Nada em execução",
@@ -23531,5 +23530,21 @@
   "4fcb0b52495d93a4": "Não aberto",
   "e24ee0e2576b5e62": "Compartilhado com as conversas que trabalham nele",
   "fd066bdc6899069f": "Abrir um programa",
-  "1541a8cad1944332": "Abrir"
+  "1541a8cad1944332": "Abrir",
+  "d0f250037df982f9": "Criar um perfil de programa com um agente",
+  "677e5b21b9a8a2a1": [
+    ["title"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " em execução"],
+        "other": [["count"], " em execução"]
+      }
+    ]
+  ],
+  "1268bdc70c233005": "Não iniciou",
+  "5f14529bf58c5504": "Criar com um agente…",
+  "5ea28469ac6a211d": "Chega com a configuração de perfis"
 }
