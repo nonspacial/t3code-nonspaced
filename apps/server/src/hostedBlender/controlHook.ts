@@ -182,8 +182,8 @@ const ANSWERS: Partial<Record<ControlMessage["type"], ReadonlyArray<HookAsk>>> =
 };
 
 /**
- * An answer counts only for what T3 asked this hook, of a kind it can answer; a save without an
- * id, made in the program, only from a hook that saves.
+ * An answer counts only for a request T3 still waits on (`askedOf` knows only those), of a kind
+ * it can answer; a save without an id, made in the program, only from a hook that saves.
  */
 export const answersAsk = (
   profile: HostedProgramProfile,
@@ -197,7 +197,10 @@ export const answersAsk = (
     return message.type === "saved" && message.quit === false && hookSupports(profile, "save");
   }
   const asked = askedOf(id);
-  return asked !== undefined && kinds.includes(asked);
+  if (asked === undefined || !kinds.includes(asked)) return false;
+  // A save in place stays open after it; Save and quit's save never does.
+  if (message.type === "saved") return (message.quit === false) === (asked === "save");
+  return true;
 };
 
 export const decodeControlMessage = Schema.decodeUnknownOption(

@@ -112,8 +112,15 @@ describe("the control hook's core protocol", () => {
     expect(answers(PLUGIN, { type: "quitAccepted", id: 9 })).toBe(false);
     expect(answers(PLUGIN, { type: "quitAccepted", id: 2 })).toBe(false);
     expect(answers(PLUGIN, { type: "quitAccepted", id: 1 })).toBe(true);
-    expect(answers(PLUGIN, { type: "saved", id: 2, filepath: "", dirty: false })).toBe(true);
+    expect(answers(PLUGIN, { type: "saved", id: 2, filepath: "", dirty: false, quit: false })).toBe(
+      true,
+    );
     expect(answers(PLUGIN, { type: "saved", id: 4, filepath: "", dirty: false })).toBe(true);
+    // Each kind's own `saved`: a save in place stays open, Save and quit's doesn't.
+    expect(answers(PLUGIN, { type: "saved", id: 2, filepath: "", dirty: false })).toBe(false);
+    expect(answers(PLUGIN, { type: "saved", id: 4, filepath: "", dirty: false, quit: false })).toBe(
+      false,
+    );
     expect(answers(PLUGIN, { type: "saved", id: 3, filepath: "", dirty: false })).toBe(false);
     expect(answers(PLUGIN, { type: "saveFailed", id: 1, reason: "saveFailed" })).toBe(false);
     expect(answers(PLUGIN, { type: "reply", id: 3, result: null })).toBe(true);

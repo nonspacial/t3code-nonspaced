@@ -177,9 +177,11 @@ What a plugin author needs, Blender's add-on aside (it gets `--t3-control` and o
   plugin listens there and T3 connects once. The variable reaches every process the program
   starts. Each side sends one JSON object per line. The plugin's first line is
   `{"type":"hello","pid":<its pid>}`.
-- **Answers.** T3 keeps what it asked the hook by id and kind; an answer to anything else (an id
-  it never sent the hook, or of another kind) is dropped. Each wait is T3's own and bounded (20
-  seconds): past it T3 reports what it can't confirm and leaves the program running.
+- **Answers.** T3 keeps what it asked the hook by id and kind while it still waits on it; an
+  answer to anything else (an id it never sent the hook, one it has stopped waiting on, or one of
+  another kind) is dropped. Each wait is T3's own and bounded (20 seconds): past it T3 reports
+  what it can't confirm and leaves the program running. T3 never stops a program on its hook's
+  word alone: one that said it is quitting and doesn't exit is reported as still quitting.
 - **`state`.** Sent whenever it changes: `{"type":"state","filepath":<open file, "" for none>,
   "dirty":<unsaved>}`, with `quitHeld` (`images` or `catalogs`, what holds a close) and `loadedAt`
   (epoch ms of the last load) when known; with `reload`, `stale` and `staleBlocked` too. Other
@@ -187,7 +189,8 @@ What a plugin author needs, Blender's add-on aside (it gets `--t3-control` and o
   once the connection is lost while T3 isn't closing the program, unsaved is the title marker's
   word or unknown.
 - **`save`.** T3 sends `{"type":"save","id":n}`. The plugin saves the open file in place and
-  answers `{"type":"saved","id":n,"filepath":...,"dirty":...,"quit":false}`, or
+  answers `{"type":"saved","id":n,"filepath":...,"dirty":...,"quit":false}` (a `saved` without
+  `quit:false` answers only a Save and quit), or
   `{"type":"saveFailed","id":n,"reason":"saveFailed"|"changedOnDisk"|"openFileChanged"}`. A save
   made in the program is the same `saved` without an id, taken only from a hook that declares
   `save`. No answer in time, or the connection gone, is reported as a save not confirmed.
@@ -198,7 +201,8 @@ What a plugin author needs, Blender's add-on aside (it gets `--t3-control` and o
   `quitExpired`, since T3 has told the person the program stays open. Kinds: `close` and `discard`
   are answered `quitAccepted` at once, then `quitting` with the file and its unsaved bit as it
   begins to quit; `saveAndQuit` with `saving`, then `saved` (it then quits) or `quitFailed`;
-  `quitIfClean` with `quitRefused` when anything is unsaved, otherwise as a close.
+  `quitIfClean` with `quitRefused` when anything is unsaved, otherwise as a close. A discard
+  counts as confirmed only by `quitAccepted` for that discard.
   `{"type":"cancelQuit","id":n}` withdraws one not yet carried out: answer `quitCancelled`. Every
   answer carries the quit's `id`. Unanswered, or taken and never finished, T3 says so and leaves
   the program running; a discard it never confirmed never stops it, however often it is asked.
@@ -208,17 +212,21 @@ What a plugin author needs, Blender's add-on aside (it gets `--t3-control` and o
   stat, or null>,"reload":<a pane shows it>}`. The plugin compares that with the revision it
   recorded as it read the file and after its own saves; a different one is a change it didn't
   make. Before reloading it stages unsaved work in its TMPDIR as `t3-reload-<n><extension>` (one
-  of the profile's extensions) beside `t3-reload-<n>.json` holding `{"filepath":...}`, sends
+  of the profile's extensions) beside its note `t3-reload-<n>.t3-note.json` holding
+  `{"filepath":...,"op":"reload"}`, sends
   `{"type":"reloading","copy":<that name>,"filepath":...}`, reloads, then sends
   `{"type":"reloaded","kept":<it staged work>}`. T3 keeps the staged work as the file's copy,
-  as that program's, and so does the next start's salvage if T3 never got to it. Without a pane,
+  as that program's; the end of the run, and the next start's salvage, keep what T3 never got to,
+  but only work whose operation could replace unsaved work: a reload of a hook that reloads, or
+  a restore T3 sent with `replace:true` (recorded before it is sent). Without a pane,
   the plugin reports `stale` and reloads once `reload` is true; `panesHidden` takes that back,
   and `{"type":"checkDisk"}` asks T3 to look now.
 - **`restore`.** T3 sends `{"type":"restore","id":n,"path":<copy>,"filepath":<file it is of>,
   "replace":<may replace unsaved work>}` and waits for
   `{"type":"reply","id":n,"result":{"outcome":...}}`: `restored` (with `loadedAt`, and with
-  `copy` naming the work it displaced, staged as a reload stages it, only when `replace` was
-  true), or `otherFile`, `unsaved` or `failed`, leaving the program as it was.
+  `copy` naming the work it displaced, staged as a reload stages it with the note
+  `{"filepath":...,"op":"restore","id":n}`, only when `replace` was true), or `otherFile`,
+  `unsaved` or `failed`, leaving the program as it was.
 - **`agentAccess`** is Blender's alone for now, whatever another hook declares: agents reach only
   Blender until registered MCP (#149).
 
