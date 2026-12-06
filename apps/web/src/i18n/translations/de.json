@@ -23831,5 +23831,57 @@
     ["name"],
     " durch die Arbeitskopie ersetzt; was sich seitdem darin geändert hat, geht verloren."
   ],
-  "fbf914272f5242ba": [["name"], " ersetzen"]
+  "fbf914272f5242ba": [["name"], " ersetzen"],
+  "2697aa88cbd3254b": ["GPU-Speicher ", ["size"]],
+  "4b671857d16e9b4c": "andere Programme",
+  "343f99f40870463d": "Trotzdem öffnen?",
+  "d66fec392b46ab7c": [
+    "Nicht genug Arbeitsspeicher: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Trotzdem öffnen?"
+  ],
+  "aa72bc1e339bcd88": "Das kann den Computer verlangsamen. T3 Code beendet nie ein laufendes Programm, um Speicher freizugeben: Beende eines, um Platz zu schaffen.",
+  "e87f189d912286c8": "Trotzdem öffnen",
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "cf62c1f22370cfea": [
+    "Budget ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " RAM, aus seinen Läufen gelernt"
+  ],
+  "9d61424aaa5f14c9": [
+    "Budget ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " GPU-Speicher, aus seinen Läufen gelernt"
+  ],
+  "8d007b29329d4d97": "Das Öffnen wartet oder fragt nach, wenn der Computer das nicht unterbringt. T3 Code beendet nie ein laufendes Programm, um Speicher freizugeben.",
+  "c394f1fcbb9ca055": "Integriert: Ihr Speicher ist Arbeitsspeicher und wird dort gezählt",
+  "e18b567193945295": "Über NVIDIAs NVML gelesen",
+  "231f3ef0968f8564": "Über nvidia-smi gelesen",
+  "d989dc5b50882f26": "Aus dem DRM-fdinfo des Kernels gelesen",
+  "e02f0888611a89f2": "Nicht lesbar: Nur der Arbeitsspeicher zählt",
+  "c6129d1782ea8b0b": "GPU-Speicher",
+  "7a25612a41e31e01": "Dieser Server hat keine Warteschlange für schwere Läufe, daher wird das Öffnen eines Programms nicht gegen seinen Speicher geprüft.",
+  "3edf63ee006af6f7": "Keine GPU gefunden: Nur der Arbeitsspeicher zählt.",
+  "7c7a92e1302bb9ab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " von",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " belegt"
+  ]
 }

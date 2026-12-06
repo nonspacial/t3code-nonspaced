@@ -23880,5 +23880,57 @@
     ["name"],
     " par la copie de travail, et ce qui y a changé depuis est perdu."
   ],
-  "fbf914272f5242ba": ["Remplacer ", ["name"]]
+  "fbf914272f5242ba": ["Remplacer ", ["name"]],
+  "2697aa88cbd3254b": ["Mémoire GPU ", ["size"]],
+  "4b671857d16e9b4c": "d'autres programmes",
+  "343f99f40870463d": "Ouvrir quand même ?",
+  "d66fec392b46ab7c": [
+    "Mémoire insuffisante : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Ouvrir quand même ?"
+  ],
+  "aa72bc1e339bcd88": "Cela peut ralentir l'ordinateur. T3 Code n'arrête jamais un programme en cours pour libérer de la mémoire : quittez-en un pour faire de la place.",
+  "e87f189d912286c8": "Ouvrir quand même",
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "cf62c1f22370cfea": [
+    "Prévoit ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de RAM, appris de ses exécutions"
+  ],
+  "9d61424aaa5f14c9": [
+    "Prévoit ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de mémoire GPU, appris de ses exécutions"
+  ],
+  "8d007b29329d4d97": "L'ouverture attend ou demande quand l'ordinateur ne peut pas l'accueillir. T3 Code n'arrête jamais un programme en cours pour libérer de la mémoire.",
+  "c394f1fcbb9ca055": "Intégré : sa mémoire est la mémoire système, comptée là",
+  "e18b567193945295": "Lue via NVML de NVIDIA",
+  "231f3ef0968f8564": "Lue via nvidia-smi",
+  "d989dc5b50882f26": "Lue depuis le DRM fdinfo du noyau",
+  "e02f0888611a89f2": "Illisible : seule la mémoire système compte",
+  "c6129d1782ea8b0b": "Mémoire GPU",
+  "7a25612a41e31e01": "Ce serveur n'a pas de file d'exécutions lourdes : l'ouverture d'un programme n'est donc pas vérifiée par rapport à sa mémoire.",
+  "3edf63ee006af6f7": "Aucun GPU trouvé : seule la mémoire système compte.",
+  "7c7a92e1302bb9ab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " sur",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " utilisés"
+  ]
 }

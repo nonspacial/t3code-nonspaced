@@ -23618,5 +23618,57 @@
     ["name"],
     " med arbetskopian, och det som ändrats i den sedan dess går förlorat."
   ],
-  "fbf914272f5242ba": ["Ersätt ", ["name"]]
+  "fbf914272f5242ba": ["Ersätt ", ["name"]],
+  "2697aa88cbd3254b": ["GPU-minne ", ["size"]],
+  "4b671857d16e9b4c": "andra program",
+  "343f99f40870463d": "Öppna ändå?",
+  "d66fec392b46ab7c": [
+    "Inte tillräckligt med minne: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Öppna ändå?"
+  ],
+  "aa72bc1e339bcd88": "Det kan göra datorn långsam. T3 Code stoppar aldrig ett program som körs för att frigöra minne: avsluta ett för att göra plats.",
+  "e87f189d912286c8": "Öppna ändå",
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "cf62c1f22370cfea": [
+    "Budgeterar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " RAM, lärt från dess körningar"
+  ],
+  "9d61424aaa5f14c9": [
+    "Budgeterar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " GPU-minne, lärt från dess körningar"
+  ],
+  "8d007b29329d4d97": "Öppningen väntar eller frågar när datorn inte rymmer det. T3 Code stoppar aldrig ett program som körs för att frigöra minne.",
+  "c394f1fcbb9ca055": "Integrerad: dess minne är systemminne och räknas där",
+  "e18b567193945295": "Läst via NVIDIAs NVML",
+  "231f3ef0968f8564": "Läst via nvidia-smi",
+  "d989dc5b50882f26": "Läst från kärnans DRM fdinfo",
+  "e02f0888611a89f2": "Kan inte läsas: bara systemminnet räknas",
+  "c6129d1782ea8b0b": "GPU-minne",
+  "7a25612a41e31e01": "Den här servern har ingen kö för tunga körningar, så att öppna ett program kontrolleras inte mot dess minne.",
+  "3edf63ee006af6f7": "Ingen GPU hittades: bara systemminnet räknas.",
+  "7c7a92e1302bb9ab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " av",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " använt"
+  ]
 }

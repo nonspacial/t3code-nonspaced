@@ -19,6 +19,7 @@ import {
   type HostedBlenderSetupState,
   type HostedBlenderThreadState,
   type HostedProgramListing,
+  type HostedProgramMemoryReport,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import type { ModelView } from "@t3tools/shared/modelView";
@@ -122,6 +123,21 @@ export function useHostedProgramProfiles(environmentId: EnvironmentId | null): {
     resolve,
   );
   return { listings: query.data, error: query.error, refresh: query.refresh };
+}
+
+/**
+ * GPUs and each profile's memory budget; null until read, or from a server without memory
+ * budgets, which answers nothing.
+ */
+export function useHostedProgramMemory(
+  environmentId: EnvironmentId | null,
+): HostedProgramMemoryReport | null {
+  const resolve = useMessages();
+  const query = useEnvironmentQuery(
+    environmentId === null ? null : hostedBlenderEnvironment.memory({ environmentId, input: {} }),
+    resolve,
+  );
+  return query.data;
 }
 
 const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>

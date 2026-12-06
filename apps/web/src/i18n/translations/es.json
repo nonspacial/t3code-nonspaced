@@ -23763,5 +23763,57 @@
     ["name"],
     " con la copia de trabajo, y lo que cambió en él desde entonces se pierde."
   ],
-  "fbf914272f5242ba": ["Reemplazar ", ["name"]]
+  "fbf914272f5242ba": ["Reemplazar ", ["name"]],
+  "2697aa88cbd3254b": ["Memoria de GPU ", ["size"]],
+  "4b671857d16e9b4c": "otros programas",
+  "343f99f40870463d": "¿Abrir de todos modos?",
+  "d66fec392b46ab7c": [
+    "No hay suficiente memoria: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". ¿Abrir de todos modos?"
+  ],
+  "aa72bc1e339bcd88": "Abrirlo puede ralentizar el equipo. T3 Code nunca detiene un programa en ejecución para liberar memoria: cierra uno para hacer sitio.",
+  "e87f189d912286c8": "Abrir de todos modos",
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "cf62c1f22370cfea": [
+    "Reserva ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de RAM, aprendido de sus ejecuciones"
+  ],
+  "9d61424aaa5f14c9": [
+    "Reserva ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de memoria de GPU, aprendido de sus ejecuciones"
+  ],
+  "8d007b29329d4d97": "Al abrirlo, espera o pregunta cuando el equipo no tiene sitio. T3 Code nunca detiene un programa en ejecución para liberar memoria.",
+  "c394f1fcbb9ca055": "Integrada: su memoria es memoria del sistema y se cuenta allí",
+  "e18b567193945295": "Leída mediante NVML de NVIDIA",
+  "231f3ef0968f8564": "Leída mediante nvidia-smi",
+  "d989dc5b50882f26": "Leída del DRM fdinfo del kernel",
+  "e02f0888611a89f2": "No se puede leer: solo cuenta la memoria del sistema",
+  "c6129d1782ea8b0b": "Memoria de GPU",
+  "7a25612a41e31e01": "Este servidor no tiene cola de ejecuciones pesadas, así que abrir un programa no se comprueba contra su memoria.",
+  "3edf63ee006af6f7": "No se encontró GPU: solo cuenta la memoria del sistema.",
+  "7c7a92e1302bb9ab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " usados"
+  ]
 }

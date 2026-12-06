@@ -32,6 +32,9 @@ import {
 import { hostedBlenderEnvironment } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+
+import { useOpenAnyway } from "./OpenAnyway";
 
 /** Over a running master: a desktop Blender T3 Code couldn't ask may have the file open too. */
 export function DesktopUncheckedNotice() {
@@ -187,18 +190,28 @@ export function MasterCard(props: {
   const openMaster = useAtomCommand(hostedBlenderEnvironment.openMaster, { reportFailure: false });
   const moveIntoT3 = useAtomCommand(hostedBlenderEnvironment.moveIntoT3, { reportFailure: false });
   const [busy, setBusy] = useState(false);
+  const memory = useOpenAnyway();
   const name = fileName(props.state.relativePath);
-  const run = async (action: "open" | "move") => {
+  const run = async (action: "open" | "move", openAnyway = false) => {
     setBusy(true);
     // Move names the master shown, so a stale click can't move a different one.
     const result =
       action === "open"
-        ? await openMaster({ environmentId, input: { threadId } })
+        ? await openMaster({
+            environmentId,
+            input: { threadId, ...(openAnyway ? { openAnyway } : {}) },
+          })
         : await moveIntoT3({
             environmentId,
             input: { threadId, relativePath: props.state.relativePath },
           });
     setBusy(false);
+    if (
+      result._tag === "Failure" &&
+      memory.ask(squashAtomCommandFailure(result), () => void run(action, true))
+    ) {
+      return;
+    }
     if (result._tag === "Failure") {
       toastManager.add(
         stackedThreadToast({
@@ -239,6 +252,7 @@ export function MasterCard(props: {
         </EmptyDescription>
       </EmptyHeader>
       {action ? <EmptyContent>{action}</EmptyContent> : null}
+      {memory.dialog}
     </Empty>
   );
 }

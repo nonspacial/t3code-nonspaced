@@ -71,6 +71,10 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
     props.feed.subscribe,
     () => props.feed.get().server?.memoryBytes ?? null,
   );
+  const gpuMemoryBytes = useSyncExternalStore(
+    props.feed.subscribe,
+    () => props.feed.get().server?.gpuMemoryBytes ?? null,
+  );
   const setup = useHostedBlenderSetupState(props.threadRef.environmentId)?.result;
   const gpu =
     setup?.status === "checked"
@@ -117,6 +121,11 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
         {memoryBytes === null ? null : (
           <span className="font-mono text-muted-foreground">
             {gt`Blender memory ${{ size: formatBytes(memoryBytes) }}`}
+          </span>
+        )}
+        {gpuMemoryBytes === null ? null : (
+          <span className="font-mono text-muted-foreground">
+            {gt`GPU memory ${{ size: formatBytes(gpuMemoryBytes) }}`}
           </span>
         )}
         {gpu === "warning" || gpu === "missing" ? (
