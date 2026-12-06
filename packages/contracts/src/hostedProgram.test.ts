@@ -1,0 +1,51 @@
+import { describe, expect, it } from "@effect/vitest";
+import * as Schema from "effect/Schema";
+
+import { HostedProgramProfile } from "./hostedProgram.ts";
+
+const decode = Schema.decodeUnknownExit(HostedProgramProfile);
+
+const minimal = {
+  schemaVersion: 1,
+  id: "freecad",
+  name: "FreeCAD",
+  origin: "user",
+  find: ["freecad"],
+  launch: { command: ["freecad", "{file}"], display: "wayland", audio: true, sessionBus: "user" },
+  window: { fullscreen: "onAppear", hideFirstWindow: false },
+  project: { kind: "file", extensions: [".FCStd"], defaultOpen: "direct" },
+  recovery: { files: [], note: "FreeCAD autosaves every 15 minutes." },
+};
+
+describe("HostedProgramProfile", () => {
+  it("decodes a profile with only the fields every profile needs", () => {
+    expect(decode(minimal)._tag).toBe("Success");
+  });
+
+  it("rejects a field it doesn't know, at the top or inside a group", () => {
+    expect(decode({ ...minimal, versionedSaves: true })._tag).toBe("Failure");
+    expect(decode({ ...minimal, launch: { ...minimal.launch, shell: "bash -c" } })._tag).toBe(
+      "Failure",
+    );
+    expect(
+      decode({ ...minimal, recovery: { files: [{ name: "x", folder: "home" }], note: "" } })._tag,
+    ).toBe("Failure");
+  });
+
+  it("carries the schema version it was written for", () => {
+    const { schemaVersion: _, ...unversioned } = minimal;
+    expect(decode(unversioned)._tag).toBe("Failure");
+    expect(decode({ ...minimal, schemaVersion: 2 })._tag).toBe("Failure");
+  });
+
+  it("names a working copy from the master's stem and the thread's tag", () => {
+    const project = { ...minimal.project, defaultOpen: "workingCopy" };
+    expect(
+      decode({ ...minimal, project: { ...project, workingCopyName: "{stem}.wip-{tag}.FCStd" } })
+        ._tag,
+    ).toBe("Success");
+    expect(
+      decode({ ...minimal, project: { ...project, workingCopyName: "copy.FCStd" } })._tag,
+    ).toBe("Failure");
+  });
+});

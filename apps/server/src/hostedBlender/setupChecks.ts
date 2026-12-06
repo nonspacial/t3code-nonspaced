@@ -5,8 +5,9 @@ import type {
   HostedBlenderSetupResult,
 } from "@t3tools/contracts";
 
-// The oldest Blender LTS still supported; raise it when that LTS reaches end of life.
-const MIN_BLENDER = "4.5";
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
+
+const MIN_BLENDER = BLENDER_PROFILE.minVersion;
 const MIN_GSTREAMER = "1.24";
 // labwc 0.9 added ext-image-copy-capture; older releases only offer wlr-screencopy.
 const EXT_CAPTURE_LABWC = "0.9";

@@ -1,5 +1,7 @@
-/** The title Blender gives a window holding a single 3D Viewport area. */
-const VIEWPORT_WINDOW_TITLE = "3D Viewport";
+import type { HostedProgramProfile } from "@t3tools/contracts";
+
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { hookArguments, programCommand } from "./programProfile.ts";
 
 export interface BlenderLaunch {
   readonly stateDir: string;
@@ -27,43 +29,49 @@ export interface BlenderLaunch {
 }
 
 /**
- * The hidden display helper's command line. The helper sets Blender's private `TMPDIR` and
+ * The hidden display helper's command line: the profile's window rule and launch command, then
+ * what Blender's extension adds. The helper sets Blender's private `TMPDIR` and
  * `BLENDER_USER_RESOURCES` itself, because labwc drops `TMPDIR` from programs it starts.
  */
-export const helperArguments = (launch: BlenderLaunch): ReadonlyArray<string> => [
-  "--state-dir",
-  launch.stateDir,
-  "--user-resources",
-  launch.userResources,
-  "--window-title",
-  VIEWPORT_WINDOW_TITLE,
-  "--hide-first-window",
-  "--width",
-  String(launch.width),
-  "--height",
-  String(launch.height),
-  "--",
-  launch.blender,
-  // The official MCP add-on only starts with online access.
-  "--online-mode",
-  "-noaudio",
-  // Only full-access threads let scripts embedded in the file follow the user's setting.
-  ...(launch.autoRun === true ? [] : ["--disable-autoexec"]),
-  // A file on the command line also keeps the splash screen away.
-  launch.blendPath,
-  "--python",
-  launch.addonPath,
-  "--",
-  "--t3-control",
-  launch.controlSocket,
-  "--t3-mcp-port",
-  String(launch.mcpPort),
-  ...(launch.revision ? ["--t3-revision", launch.revision] : []),
-  ...(launch.recover ? ["--t3-recover", launch.recover] : []),
-  ...(launch.mcpListen === true ? ["--t3-mcp-listen"] : []),
-  ...(launch.timeline === true ? ["--t3-timeline"] : []),
-  ...(launch.mcpSnapshot === undefined ? [] : ["--t3-mcp-snapshot", launch.mcpSnapshot]),
-];
+export const helperArguments = (
+  launch: BlenderLaunch,
+  profile: HostedProgramProfile = BLENDER_PROFILE,
+): ReadonlyArray<string> => {
+  const command = programCommand(profile, launch.blender, { file: launch.blendPath });
+  // Before the file, so Blender reads it with embedded scripts off: only full-access threads let
+  // them follow the user's setting.
+  const fileAt = profile.launch.command.indexOf("{file}");
+  if (launch.autoRun !== true) {
+    command.splice(fileAt === -1 ? command.length : fileAt, 0, "--disable-autoexec");
+  }
+  return [
+    "--state-dir",
+    launch.stateDir,
+    "--user-resources",
+    launch.userResources,
+    ...(profile.window.titleMatch === undefined
+      ? []
+      : ["--window-title", profile.window.titleMatch]),
+    ...(profile.window.hideFirstWindow ? ["--hide-first-window"] : []),
+    "--width",
+    String(launch.width),
+    "--height",
+    String(launch.height),
+    "--",
+    ...command,
+    ...hookArguments(profile, { plugin: launch.addonPath }),
+    "--",
+    "--t3-control",
+    launch.controlSocket,
+    "--t3-mcp-port",
+    String(launch.mcpPort),
+    ...(launch.revision ? ["--t3-revision", launch.revision] : []),
+    ...(launch.recover ? ["--t3-recover", launch.recover] : []),
+    ...(launch.mcpListen === true ? ["--t3-mcp-listen"] : []),
+    ...(launch.timeline === true ? ["--t3-timeline"] : []),
+    ...(launch.mcpSnapshot === undefined ? [] : ["--t3-mcp-snapshot", launch.mcpSnapshot]),
+  ];
+};
 
 /**
  * The helper's environment. T3's own variables never reach labwc or Blender, and neither do
