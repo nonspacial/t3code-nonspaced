@@ -8158,6 +8158,8 @@ def event(value):
 opened = next(arg for arg in program if arg.endswith(".fcad"))
 state = {"dirty": behaviour.get("dirty", False), "prompt": False}
 def title():
+    if state.get("retitled"):
+        return "Start Page"
     return ("* " if state["dirty"] else "") + os.path.basename(opened)[:-5] + " - FakeCAD"
 def windows(*extra):
     main = {"id": 1, "title": title(), "appId": "fakecad", "parent": None, "main": True}
@@ -8193,9 +8195,20 @@ def answers():
             # Hides to a tray, or swallowed its crash: running with no window.
             event({"type": "windows", "windows": []})
             continue
+        if given == "crash":
+            exited(None, 11, "crashed")
+        if given == "retitle":
+            # Its main window shows something else, no longer named as the profile names it.
+            state["retitled"] = True
+            windows()
+            continue
         state["prompt"] = False
         windows()
 threading.Thread(target=answers, daemon=True).start()
+if behaviour.get("markAfter"):
+    # A milestone on its own clock, for a test that must know a time has passed.
+    threading.Timer(behaviour["markAfter"],
+                    lambda: open(os.path.join(folder, "marked"), "w").close()).start()
 ctrl = [False]
 for line in sys.stdin:
     with open(os.environ["STANDIN_COMMANDS"], "a") as log:
@@ -8215,9 +8228,12 @@ for line in sys.stdin:
             windows()
         if behaviour.get("save") == "revision":
             open(opened, "a").write("saved\n")
+        if behaviour.get("save") == "delete":
+            os.remove(opened)
     if kind != "close":
         continue
     answer = behaviour.get("close", "exits")
+    time.sleep(behaviour.get("ackDelay", 0))
     event({"type": "closing", "window": None if answer == "nothing" else 1})
     # As Qt and Wine do, a close while the prompt is up changes nothing.
     if state["prompt"]:
@@ -8226,6 +8242,9 @@ for line in sys.stdin:
         exited(0, None, "closed")
     if answer == "crashes":
         exited(None, 11, "crashed")
+    if answer == "vanishes":
+        # Exits with its last word lost: the helper's exit status never reached T3.
+        stopped("vanished")
     if answer == "prompts":
         state["prompt"] = True
         windows(PROMPT)
@@ -8234,7 +8253,7 @@ for line in sys.stdin:
     if answer == "finishes":
         # Its windows go at once; it writes its file a while longer, then exits.
         event({"type": "windows", "windows": []})
-        threading.Timer(1.0, lambda: exited(0, None, "closed")).start()
+        threading.Timer(0.1, lambda: exited(0, None, "closed")).start()
     if answer == "slow-exit":
         threading.Timer(1.0, lambda: exited(0, None, "closed")).start()
     if answer == "late-prompt":
@@ -8242,7 +8261,7 @@ for line in sys.stdin:
             state["prompt"] = True
             windows(PROMPT)
             open(os.path.join(folder, "prompted"), "w").close()
-        threading.Timer(1.0, late).start()
+        threading.Timer(behaviour.get("promptDelay", 1.0), late).start()
 stopped("stopped")
 `;
 
@@ -8288,16 +8307,24 @@ const fakecad = Effect.fn(function* (
       | "finishes"
       | "slow-exit"
       | "late-prompt"
+      | "vanishes"
       | "nothing";
+    /** Seconds before the helper answers a close, and before a late prompt opens after it. */
+    readonly ackDelay?: number;
+    readonly promptDelay?: number;
     readonly dirty?: boolean;
-    readonly save?: "marker" | "revision" | "nothing";
+    readonly save?: "marker" | "revision" | "delete" | "nothing";
     /** Its window never matches the profile's rule, so it never runs as far as T3 knows. */
     readonly captured?: boolean;
+    /** Seconds after it starts that it writes `marked`. */
+    readonly markAfter?: number;
     /** How it takes the helper's stop: dies by the signal. */
     readonly stop?: "signal";
   },
   profile: HostedProgramProfile = FAKECAD,
-  host: Pick<Host, "readiness"> = {},
+  host: Pick<Host, "readiness"> & {
+    readonly timings?: Partial<HostedBlender.HooklessTimings>;
+  } = {},
 ) {
   const dir = yield* tempDir(prefix);
   const bin = fakeTools(dir);
@@ -8320,11 +8347,13 @@ const fakecad = Effect.fn(function* (
     workspaceRoot: dir,
     baseDir: dir,
     hooklessTimings: {
+      start: Duration.seconds(90),
       answer: Duration.millis(400),
       windowless: Duration.millis(400),
       saveConfirm: Duration.seconds(2),
+      ...host.timings,
     },
-    ...host,
+    ...(host.readiness === undefined ? {} : { readiness: host.readiness }),
   });
   const service = yield* serviceFor(layer);
   const states = yield* Queue.unbounded<HostedBlenderThreadState>();
@@ -8365,7 +8394,7 @@ const fakecad = Effect.fn(function* (
         return NodeFS.existsSync(outcome) ? [NodeFS.readFileSync(outcome, "utf8")] : [];
       });
     },
-    answer: (given: "discard" | "cancel" | "hide") =>
+    answer: (given: "discard" | "cancel" | "hide" | "crash" | "retitle") =>
       NodeFS.writeFileSync(NodePath.join(dir, "answer"), given),
     launches: () =>
       NodeFS.readFileSync(NodePath.join(dir, "launches.log"), "utf8")
@@ -8442,7 +8471,12 @@ describe("A program without a hook", () => {
       yield* service.closeOnSettle({ threadId });
       yield* awaitState(waiting);
       answer("discard");
-      expect(yield* awaitStatus("stopped")).toEqual({ status: "stopped" });
+      // The person answered T3's close: the run ends as that close, its unsaved state kept.
+      expect(yield* awaitStatus("closed")).toEqual({
+        status: "closed",
+        relativePath: "drawing.fcad",
+        recovery: false,
+      });
       expect(ended()).toBe("answered");
     }).pipe(Effect.scoped),
   );
@@ -8687,6 +8721,136 @@ describe("A program without a hook", () => {
       yield* openRunning;
       const failed = yield* service.quit({ threadId, save: false }).pipe(Effect.flip);
       expect(failed.reason).toBe("noWindowToClose");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a save is taken from the window the profile names, and from a file that is there", () =>
+    Effect.gen(function* () {
+      // Unmarked, but its main window is only a guess: the shortcut goes, and nothing confirms it.
+      const guessed = yield* fakecad("hookless-save-guess", { save: "nothing" }, UNRULED);
+      yield* guessed.openRunning;
+      const unconfirmed = yield* guessed.service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(unconfirmed.reason).toBe("saveNotConfirmed");
+      expect(guessed.commands().some((command) => command.type === "key")).toBe(true);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a file gone from disk is no proof of a save", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, closes } = yield* fakecad("hookless-save-gone", {
+        dirty: true,
+        save: "delete",
+      });
+      yield* openRunning;
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("saveNotConfirmed");
+      expect(closes()).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a program that hides as it closes is stopped as a crash once windowless too long", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitStatus, ended } = yield* fakecad("hookless-hides", {
+        close: "hides",
+      });
+      yield* openRunning;
+      yield* service.closeOnSettle({ threadId });
+      expect((yield* awaitStatus("crashed")).status).toBe("crashed");
+      expect(ended()).toBe("stopped");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a program with a window is never given up on as a failed start", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, ended } = yield* fakecad(
+        "hookless-start",
+        { captured: false, markAfter: 0.6 },
+        FAKECAD,
+        { timings: { start: Duration.millis(200) } },
+      );
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* awaitState(
+        (state) => state.status === "starting" && state.unsavedUnknown === undefined,
+      );
+      // Past the start timeout, which a program showing no window at all would have hit.
+      yield* fileAppears(dir, NodePath.join(dir, "marked"));
+      expect(ended()).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a pane shown while a close is asked streams once the program stays open", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, commands } = yield* fakecad(
+        "hookless-capture",
+        { close: "ignores", dirty: true },
+      );
+      yield* openRunning;
+      yield* service.closeOnSettle({ threadId });
+      yield* attach(service, false);
+      yield* awaitState(waiting);
+      const lastCapture = () =>
+        commands()
+          .filter((command) => command.type === "pause" || command.type === "resume")
+          .at(-1)?.type;
+      yield* fileAppears(dir, NodePath.join(dir, "commands.log"), () => lastCapture() === "resume");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("an exit T3 never heard the status of is no clean close", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitStatus } = yield* fakecad("hookless-vanishes", {
+        close: "vanishes",
+      });
+      yield* openRunning;
+      yield* service.closeOnSettle({ threadId });
+      expect((yield* awaitStatus("crashed")).status).toBe("crashed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a main window that no longer matches the profile makes unsaved unknown again", () =>
+    Effect.gen(function* () {
+      const { openRunning, awaitState, answer } = yield* fakecad("hookless-retitle", {});
+      yield* openRunning;
+      yield* awaitState(
+        (state) => state.status === "running" && state.unsavedUnknown === undefined,
+      );
+      answer("retitle");
+      yield* awaitState((state) => state.status === "running" && state.unsavedUnknown === true);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a save confirmed for a close the program left unanswered keeps no claim", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitStatus, answer } = yield* fakecad(
+        "hookless-save-stale",
+        { close: "ignores", save: "revision" },
+        UNRULED,
+      );
+      yield* openRunning;
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("quitUnanswered");
+      // Edited on since, then it crashes: its file's state is unknown again, so a card is kept.
+      answer("crash");
+      expect(yield* awaitStatus("crashed")).toEqual({
+        status: "crashed",
+        relativePath: "drawing.fcad",
+        recovery: false,
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a close has one answer window, however slowly the helper answers", () =>
+    Effect.gen(function* () {
+      const { service, openRunning } = yield* fakecad(
+        "hookless-one-window",
+        { close: "late-prompt", dirty: true, ackDelay: 0.7, promptDelay: 0.6 },
+        FAKECAD,
+        { timings: { answer: Duration.millis(1000) } },
+      );
+      yield* openRunning;
+      // The prompt came 1.3 s after the close was sent: past the one answer window.
+      const failed = yield* service.quit({ threadId, save: false }).pipe(Effect.flip);
+      expect(failed.reason).toBe("quitUnanswered");
     }).pipe(Effect.scoped),
   );
 

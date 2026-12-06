@@ -155,12 +155,14 @@ main window: one sent to a prompt would answer it. Nothing replies but the helpe
 window it asked, so the quit record hears the rest from the window list and the exit. labwc
 reports a window closed when it unmaps, so only the exit says the program ended.
 
-Such a close is sent once and runs on nobody's clock: a settle never resends it, and a program
-whose windows went as it closed is left to finish writing. A program with a window is never
-stopped, except by T3 stopping or a deleted thread, which record that T3 stopped it. Unsaved comes
-only from the title marker of the window the profile's rule names, or is unknown, which never
-counts as clean. Blender keeps its hooked quit: its main window stays minimized, so its own prompt
-would never reach the stream.
+Such a close is sent once and runs on nobody's clock: a settle never resends it. A program with a
+window is never stopped, except by T3 stopping or a deleted thread, which record that T3 stopped
+it; one left running with no window, closing or not, is stopped as a crash after a grace a window
+coming back starts over. A clean exit counts as T3's close only while that close is in effect,
+until the person cancels its prompt, and only an exit T3 heard counts. Unsaved comes only from
+the title marker of the window the profile's rule names, or is unknown, which never counts as
+clean. Blender keeps its hooked quit: its main window stays minimized, so its own prompt would
+never reach the stream.
 
 ## The viewport window is found by its title
 

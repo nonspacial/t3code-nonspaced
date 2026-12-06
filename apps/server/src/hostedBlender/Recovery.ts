@@ -13,25 +13,45 @@ export interface BlenderExit {
 }
 
 /**
- * `ending` is T3 quitting it, which keeps a recovery copy; `quitting` is any quit T3 asked for.
- * Any other end short of a clean exit is a crash. Without a hook the exit decides even after a
- * close (`exitDecides`), and a program T3 stopped for having no window left is a crash.
+ * `ending` is T3 quitting it for its thread or a shutdown, which keeps a recovery copy;
+ * `quitting` is any quit T3 asked for. Anything else that ends a running Blender, short of
+ * Blender exiting cleanly from its own File menu, is a crash.
  */
 export const endingOf = (run: {
   readonly wasRunning: boolean;
   readonly ending: boolean;
   readonly quitting: boolean;
   readonly blenderExit: BlenderExit | null;
-  readonly exitDecides?: boolean;
-  readonly windowless?: boolean;
 }): Ending => {
-  if (run.windowless === true) return "crashed";
-  const exit = run.blenderExit;
-  const crashExit = exit !== null && (exit.signal !== null || exit.code !== 0);
-  if (run.ending) return run.exitDecides === true && crashExit ? "crashed" : "closed";
+  if (run.ending) return "closed";
   if (run.quitting) return "stopped";
   if (!run.wasRunning) return "failed";
-  return exit !== null && !crashExit ? "stopped" : "crashed";
+  const exit = run.blenderExit;
+  return exit !== null && exit.signal === null && exit.code === 0 ? "stopped" : "crashed";
+};
+
+/**
+ * How a program without a hook ended, from what T3 saw: stopped by T3 (its own stop at shutdown
+ * or a deleted thread) ends it closed, the person's stop of one with no window stopped; else
+ * only an exit T3 heard decides. A clean exit while T3's close was in effect is that close.
+ */
+export const hooklessEndingOf = (run: {
+  readonly wasRunning: boolean;
+  readonly stoppedBy: "t3" | "person" | null;
+  /** T3 stopped it for running with no window left. */
+  readonly windowless: boolean;
+  /** A close T3 sent was still in effect: not cancelled at the program's prompt. */
+  readonly closing: boolean;
+  readonly exit: BlenderExit | null;
+}): Ending => {
+  if (run.windowless) return "crashed";
+  if (run.stoppedBy === "t3") return "closed";
+  if (run.stoppedBy === "person") return "stopped";
+  const exit = run.exit;
+  if (exit !== null && exit.signal === null && exit.code === 0) {
+    return run.closing ? "closed" : run.wasRunning ? "stopped" : "failed";
+  }
+  return run.wasRunning || run.closing ? "crashed" : "failed";
 };
 
 /** The file a recovery copy is of. A thread keeps at most one copy per file. */
