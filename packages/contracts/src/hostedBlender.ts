@@ -579,6 +579,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "restoreUnavailable",
       "copyNotCurrent",
       "copyChanged",
+      "hookPluginUnwritten",
+      "quitInProgress",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -672,7 +674,11 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       case "saveUnsupported":
         return "T3 Code has no way to save this program's file. Save it in the program's pane.";
       case "saveNotConfirmed":
-        return "T3 Code sent the program's save shortcut but couldn't confirm the file was saved, so the program stays open. Check it in the pane.";
+        return "T3 Code asked the program to save but couldn't confirm the file was saved, so the program stays open. Check it in the pane.";
+      case "hookPluginUnwritten":
+        return "This program's hook names {plugin}, a file T3 Code writes only for the programs it ships. Name your plugin's own path in the hook's arguments.";
+      case "quitInProgress":
+        return "The program said it is quitting but hasn't finished, so T3 Code leaves it running. Check it in the pane.";
       case "noWindowToClose":
         return "The program has no main window T3 Code can ask to close. Quit it in its pane.";
       case "workingCopyUnsupported":
