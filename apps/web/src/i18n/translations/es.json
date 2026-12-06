@@ -22568,11 +22568,8 @@
   "f024fe177ed7e3bf": "Este adjunto ya no está disponible.",
   "f1f27832ce5c675b": "No se pudo capturar la vista 3D",
   "84c060ef98b56fc9": "Vista previa flotante de Blender",
-  "deceb383053d477d": ["Blenders en ejecución (", ["count"], ")"],
   "e7b9c1f97bbac2ed": ["Copias de trabajo guardadas (", ["count"], ")"],
   "7bdc62524c9ccd58": "No se pudo eliminar la copia de trabajo guardada",
-  "b04a15f0adaa16b9": "No hay ningún Blender alojado en ejecución",
-  "201b5d40d08e74d0": "El Blender alojado de cada hilo aparece aquí mientras se ejecuta.",
   "75daeb1e9b041511": "Hilo desconocido",
   "0eda0be3d24af58c": "Salir",
   "6d24969032ce53a0": "No hay copias de trabajo guardadas",
@@ -22636,8 +22633,6 @@
     "."
   ],
   "77e2ba01461cdf5f": "Eliminar",
-  "7febc3c81535a26b": "Deja que T3 Code ejecute su propio Blender en este servidor, en una pantalla oculta, para que puedas verlo y controlarlo en el panel de Blender. Solo Linux. Tu Blender de escritorio nunca se toca.",
-  "e1aa9d3e7e7bbc22": "Hosted Blender",
   "5fe4d5fdcc17393a": "Los agentes de los hilos de Claude y Codex pueden iniciar los Hosted Blender de este servidor, a partir de su próxima sesión. Otros proveedores aún no son compatibles.",
   "1080b323fab83a76": "Termina primero la configuración, incluido el servidor MCP oficial de Blender. Los agentes lo usan para trabajar en Hosted Blender.",
   "bccecfaa56647670": "Permitir que los agentes inicien Hosted Blender",
@@ -22759,11 +22754,8 @@
   "d6436fccd1909127": "Restablecer la ruta de Blender",
   "5fe7f2ab2d379782": "Ruta de Blender",
   "e9a2607e8a13bec8": "blender 3d vista previa archivo blend convertir glb modelo ruta programa instalar",
-  "b04d24c00f1bee9c": "Blenders en ejecución",
-  "77dc177938f08d76": "alojado blender salir memoria 3d hilo",
   "16845f34aaf6589e": "Copias de trabajo guardadas",
   "df0ac6c54eef87c2": "alojado blender copia de trabajo wip cerrado archivado eliminar caducar maestro",
-  "c848dbc79c4af1cf": "blender hosted configuración instalar comprobar labwc gstreamer codificador gpu pantalla oculta linux agente comandos",
   "7754074ee0c987ae": "blender hosted agentes mcp iniciar permitir",
   "67655c9f8fdc7c6a": "blender alojado línea de tiempo animación fotogramas clave reproducción fotogramas franja",
   "cb243b922a1c94be": "blender lab mcp servidor ruta programa instalar uv pipx",
@@ -23485,5 +23477,78 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Elementos de navegación: ", ["enabled"], " de ", ["total"], " activados"]
+  "4ffc7bec32e0b867": ["Elementos de navegación: ", ["enabled"], " de ", ["total"], " activados"],
+  "536b5109043c5953": "Deja que T3 Code ejecute programas de escritorio en este servidor en una pantalla oculta, uno de cada por hilo, para que puedas verlos y dirigirlos en un panel junto al chat. Solo Linux. Los programas de tu propio escritorio nunca se tocan.",
+  "f6483d82e88034c7": "Programas alojados",
+  "c1686e1830394685": "Perfiles",
+  "25190d547e1929cc": ["~", ["memory"]],
+  "50304d53995700e9": "Actualiza T3 Code en este servidor para ver sus perfiles de programas.",
+  "7ee8c5f378d39e59": "Este servidor solo ejecuta Blender alojado.",
+  "9812709ce1f3ce65": "Programa",
+  "968f9a17418fc998": "Instalado",
+  "dc2d8590d4e1a7f6": "Confirmado",
+  "3f370791480381e3": "Probado",
+  "fc07e554ca1812a1": "Agentes",
+  "256fd290e16a9958": "Memoria",
+  "e4c5a9ac4a6b14fa": "Incluido",
+  "95eb52827436145b": "Tuyo",
+  "d08b99fd7a26c2dc": "Hecho por un agente",
+  "d38c4cabc1573a6b": "Sin comprobar",
+  "6488a89429ce671f": "Sí",
+  "3e1c961b12afae84": "No",
+  "3ba1edb6c91dadba": "Revisar",
+  "e3757709e7892dda": "Aún no",
+  "c753e66d3681faf0": "Solo herramientas de programa",
+  "7bc86169e700e37b": "Desactivado",
+  "f6ef48e174f2b000": "Sin medir",
+  "f22afbb26b6b3982": "Entorno",
+  "15b2f5614cb2441e": "No se añade nada",
+  "792b1f17522966c7": "Ninguno registrado",
+  "be5e6754a64e702f": "Audio",
+  "36d9a61323aa0a16": "Activado. Su sonido llega a tu PipeWire, que también le da tu micrófono. Desactivar el audio no bloquea el micrófono.",
+  "b35a3e8e95cede18": "Desactivado",
+  "c87391be780b8207": "Abre",
+  "7ac2684d9a995d3c": "Una carpeta, trabajada en su sitio",
+  "8b98dca16a62afad": "Vacío, sin archivo",
+  "144b375f56e54909": "Una copia de trabajo del archivo",
+  "9084dc9d970d3c46": "El propio archivo",
+  "f1c2b5efcc7cc7e7": "Cambios sin guardar",
+  "9c4f9455f47f060f": "Desde su hook de control",
+  "a036b42b2812ef2f": [
+    "Desde el título de la ventana, que muestra ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "mientras hay cambios sin guardar"
+  ],
+  "47a7b744e789a17a": "Desconocido: T3 Code no puede leerlo, así que nunca da por guardado el archivo",
+  "2d0a00014ad6ac24": "Recuperación",
+  "1acdaf7def4a1781": "Aún sin medir",
+  "510b57f9fa3550cb": [
+    "Espera unos ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de RAM"
+  ],
+  "c2a273ae193c98f2": [
+    "Espera unos ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de memoria de GPU"
+  ],
+  "824b0d88048386ab": "Aún sin probar",
+  "93377b6d3585631b": ["Programas en ejecución (", ["count"], ")"],
+  "b7075a3132c83f8f": "No hay programas alojados en ejecución",
+  "7fa44ae36dfcc482": "Los programas alojados de cada hilo aparecen aquí mientras se ejecutan.",
+  "37b88050571ee321": "Programas en ejecución",
+  "9658ac3f0c0c809f": "programas alojados blender salir memoria 3d hilo",
+  "37fe8c5f8b21a520": "blender programas alojados configuración instalar comprobar labwc gstreamer codificador gpu pantalla oculta linux agente comandos",
+  "5edc8791ab5742b5": "Perfiles de programas",
+  "40ed7ba4297232cb": "programas alojados perfiles blender comando entorno mcp audio micrófono memoria"
 }

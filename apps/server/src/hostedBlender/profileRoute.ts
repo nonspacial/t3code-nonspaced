@@ -2,6 +2,11 @@ import { BLENDER_PROFILE_ID, HostedProgramUnknownProfileError } from "@t3tools/c
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
+
+/** The profiles this build ships, in the order Settings lists them. */
+export const SHIPPED_PROFILES = [BLENDER_PROFILE];
+
 /** Blender's is the one profile this build hosts: a request for any other names none here. */
 export const forProfile = <A, E, R>(profile: string, effect: Effect.Effect<A, E, R>) =>
   profile === BLENDER_PROFILE_ID

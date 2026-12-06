@@ -24267,11 +24267,8 @@
   "f024fe177ed7e3bf": "Ten załącznik nie jest już dostępny.",
   "f1f27832ce5c675b": "Nie udało się przechwycić widoku 3D",
   "84c060ef98b56fc9": "Pływający podgląd Blendera",
-  "deceb383053d477d": ["Działające Blendery (", ["count"], ")"],
   "e7b9c1f97bbac2ed": ["Przechowywane kopie robocze (", ["count"], ")"],
   "7bdc62524c9ccd58": "Nie udało się usunąć przechowywanej kopii roboczej",
-  "b04a15f0adaa16b9": "Nie działa żaden hostowany Blender",
-  "201b5d40d08e74d0": "Hostowany Blender każdego wątku pojawia się tutaj, gdy działa.",
   "75daeb1e9b041511": "Nieznany wątek",
   "0eda0be3d24af58c": "Zamknij",
   "6d24969032ce53a0": "Brak przechowywanych kopii roboczych",
@@ -24335,8 +24332,6 @@
     "."
   ],
   "77e2ba01461cdf5f": "Usuń",
-  "7febc3c81535a26b": "Pozwól T3 Code uruchamiać własnego Blendera na tym serwerze, na ukrytym ekranie, aby oglądać go i sterować nim w panelu Blendera. Tylko Linux. Twój desktopowy Blender pozostaje nietknięty.",
-  "e1aa9d3e7e7bbc22": "Hostowany Blender",
   "5fe4d5fdcc17393a": "Agenci w wątkach Claude i Codex mogą uruchamiać hostowane Blendery tego serwera, począwszy od następnej sesji. Inni dostawcy nie są jeszcze obsługiwani.",
   "1080b323fab83a76": "Najpierw dokończ konfigurację, w tym oficjalny serwer Blender MCP. Agenci używają go do pracy w hostowanych Blenderach.",
   "bccecfaa56647670": "Pozwól agentom uruchamiać hostowane Blendery",
@@ -24459,11 +24454,8 @@
   "d6436fccd1909127": "Przywróć domyślną ścieżkę Blendera",
   "5fe7f2ab2d379782": "Ścieżka Blendera",
   "e9a2607e8a13bec8": "blender 3d podgląd blend plik konwertuj konwersja glb model ścieżka program instaluj",
-  "b04d24c00f1bee9c": "Działające Blendery",
-  "77dc177938f08d76": "hostowany blender zamknij pamięć 3d wątek",
   "16845f34aaf6589e": "Przechowywane kopie robocze",
   "df0ac6c54eef87c2": "hostowany blender kopia robocza wip zakończony zarchiwizowany usuń wygaśnięcie plik główny master",
-  "c848dbc79c4af1cf": "blender hostowany konfiguracja instaluj sprawdź labwc gstreamer koder gpu ukryty ekran linux agent polecenia",
   "7754074ee0c987ae": "blender hostowany agenci mcp uruchom zezwól",
   "67655c9f8fdc7c6a": "blender hostowany oś czasu animacja klatki kluczowe odtwarzanie klatki pasek",
   "cb243b922a1c94be": "blender lab mcp serwer ścieżka program instaluj uv pipx",
@@ -25200,5 +25192,78 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]]
+  "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]],
+  "536b5109043c5953": "Pozwól T3 Code uruchamiać programy desktopowe na tym serwerze na ukrytym ekranie, po jednym z każdego na wątek, aby oglądać je i sterować nimi w panelu obok czatu. Tylko Linux. Programy na twoim własnym pulpicie nigdy nie są ruszane.",
+  "f6483d82e88034c7": "Hostowane programy",
+  "c1686e1830394685": "Profile",
+  "25190d547e1929cc": ["~", ["memory"]],
+  "50304d53995700e9": "Zaktualizuj T3 Code na tym serwerze, aby zobaczyć jego profile programów.",
+  "7ee8c5f378d39e59": "Ten serwer uruchamia tylko hostowany Blender.",
+  "9812709ce1f3ce65": "Program",
+  "968f9a17418fc998": "Zainstalowany",
+  "dc2d8590d4e1a7f6": "Potwierdzony",
+  "3f370791480381e3": "Przetestowany",
+  "fc07e554ca1812a1": "Agenci",
+  "256fd290e16a9958": "Pamięć",
+  "e4c5a9ac4a6b14fa": "Wbudowany",
+  "95eb52827436145b": "Twój",
+  "d08b99fd7a26c2dc": "Od agenta",
+  "d38c4cabc1573a6b": "Nie sprawdzono",
+  "6488a89429ce671f": "Tak",
+  "3e1c961b12afae84": "Nie",
+  "3ba1edb6c91dadba": "Do przejrzenia",
+  "e3757709e7892dda": "Jeszcze nie",
+  "c753e66d3681faf0": "Tylko narzędzia programu",
+  "7bc86169e700e37b": "Wyłączone",
+  "f6ef48e174f2b000": "Nie zmierzono",
+  "f22afbb26b6b3982": "Środowisko",
+  "15b2f5614cb2441e": "Nic nie dodano",
+  "792b1f17522966c7": "Brak zarejestrowanego",
+  "be5e6754a64e702f": "Dźwięk",
+  "36d9a61323aa0a16": "Włączone. Jego dźwięk trafia do twojego PipeWire, które daje mu też twój mikrofon. Wyłączenie dźwięku nie blokuje mikrofonu.",
+  "b35a3e8e95cede18": "Wyłączony",
+  "c87391be780b8207": "Otwiera",
+  "7ac2684d9a995d3c": "Folder, edytowany na miejscu",
+  "8b98dca16a62afad": "Pusty, bez pliku",
+  "144b375f56e54909": "Kopię roboczą pliku",
+  "9084dc9d970d3c46": "Sam plik",
+  "f1c2b5efcc7cc7e7": "Niezapisane zmiany",
+  "9c4f9455f47f060f": "Z jego haka sterującego",
+  "a036b42b2812ef2f": [
+    "Z tytułu okna, który pokazuje ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "dopóki są niezapisane zmiany"
+  ],
+  "47a7b744e789a17a": "Nieznany: T3 Code nie może tego odczytać, więc nigdy nie zakłada, że plik jest zapisany",
+  "2d0a00014ad6ac24": "Odzyskiwanie",
+  "1acdaf7def4a1781": "Jeszcze nie zmierzono",
+  "510b57f9fa3550cb": [
+    "Oczekuje około ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " RAM"
+  ],
+  "c2a273ae193c98f2": [
+    "Oczekuje około ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pamięci GPU"
+  ],
+  "824b0d88048386ab": "Jeszcze nie przetestowano",
+  "93377b6d3585631b": ["Uruchomione programy (", ["count"], ")"],
+  "b7075a3132c83f8f": "Nie działa żaden hostowany program",
+  "7fa44ae36dfcc482": "Hostowane programy każdego wątku są tu widoczne, dopóki działają.",
+  "37b88050571ee321": "Uruchomione programy",
+  "9658ac3f0c0c809f": "hostowane programy blender zamknij pamięć 3d wątek",
+  "37fe8c5f8b21a520": "blender hostowane programy konfiguracja instaluj sprawdź labwc gstreamer koder gpu ukryty ekran linux agent polecenia",
+  "5edc8791ab5742b5": "Profile programów",
+  "40ed7ba4297232cb": "hostowane programy profile blender polecenie środowisko mcp dźwięk mikrofon pamięć"
 }

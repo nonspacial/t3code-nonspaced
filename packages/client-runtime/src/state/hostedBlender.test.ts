@@ -8,6 +8,8 @@ import { describe, expect, it } from "vite-plus/test";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import {
+  blenderHosting,
+  blenderHostingPatch,
   blenderTimelineShown,
   chatHostedBlenderThread,
   hostedBlenderLane,
@@ -66,6 +68,45 @@ describe("each server generation's Blender", () => {
     // Before the config is known: the route every server serves, and the strip's default.
     expect(hostedBlenderStreamPath(undefined)).toBe("/api/hosted-blender-stream");
     expect(blenderTimelineShown(undefined)).toBe(true);
+  });
+
+  it("reads and writes Blender's switches and MCP path under the keys the server keeps", () => {
+    const settings = {
+      hostedPrograms: {
+        enabled: true,
+        programs: { blender: { allowAgents: true, mcpPath: "/opt/blender-mcp" } },
+        extensions: { blender: { timeline: false } },
+      },
+      hostedBlenderEnabled: false,
+      hostedBlenderAllowAgents: false,
+      hostedBlenderTimeline: true,
+      blenderMcpPath: "",
+    };
+    expect(blenderHosting(settings, true)).toEqual({
+      enabled: true,
+      allowAgents: true,
+      timeline: false,
+      mcpPath: "/opt/blender-mcp",
+    });
+    expect(blenderHosting(settings, false)).toEqual({
+      enabled: false,
+      allowAgents: false,
+      timeline: true,
+      mcpPath: "",
+    });
+    expect(blenderHostingPatch({ enabled: true, allowAgents: false, mcpPath: "x" }, true)).toEqual({
+      hostedPrograms: {
+        enabled: true,
+        programs: { blender: { allowAgents: false, mcpPath: "x" } },
+      },
+    });
+    expect(blenderHostingPatch({ enabled: true, allowAgents: false, mcpPath: "x" }, false)).toEqual(
+      {
+        hostedBlenderEnabled: true,
+        hostedBlenderAllowAgents: false,
+        blenderMcpPath: "x",
+      },
+    );
   });
 
   const harness = Effect.fn(function* (config: Effect.Effect<ServerConfig, never> | null) {

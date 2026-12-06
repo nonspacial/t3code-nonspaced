@@ -22644,11 +22644,8 @@
   "f024fe177ed7e3bf": "Dieser Anhang ist nicht mehr verfügbar.",
   "f1f27832ce5c675b": "3D-Ansicht konnte nicht aufgenommen werden",
   "84c060ef98b56fc9": "Schwebende Blender-Vorschau",
-  "deceb383053d477d": ["Laufende Blender (", ["count"], ")"],
   "e7b9c1f97bbac2ed": ["Aufbewahrte Arbeitskopien (", ["count"], ")"],
   "7bdc62524c9ccd58": "Die aufbewahrte Arbeitskopie konnte nicht gelöscht werden",
-  "b04a15f0adaa16b9": "Es läuft kein gehostetes Blender",
-  "201b5d40d08e74d0": "Das gehostete Blender jedes Threads erscheint hier, solange es läuft.",
   "75daeb1e9b041511": "Unbekannter Thread",
   "0eda0be3d24af58c": "Beenden",
   "6d24969032ce53a0": "Keine Arbeitskopien aufbewahrt",
@@ -22712,8 +22709,6 @@
     "."
   ],
   "77e2ba01461cdf5f": "Löschen",
-  "7febc3c81535a26b": "Lass T3 Code ein eigenes Blender auf diesem Server auf einem verborgenen Display ausführen, damit du es im Blender-Bereich sehen und steuern kannst. Nur Linux. Dein Desktop-Blender wird nie angetastet.",
-  "e1aa9d3e7e7bbc22": "Hosted Blender",
   "5fe4d5fdcc17393a": "Agenten in Claude- und Codex-Threads dürfen die Hosted Blender dieses Servers starten, ab ihrer nächsten Sitzung. Andere Anbieter werden noch nicht unterstützt.",
   "1080b323fab83a76": "Schließe zuerst die Einrichtung ab, einschließlich des offiziellen Blender-MCP-Servers. Agenten arbeiten damit in Hosted Blender.",
   "bccecfaa56647670": "Agenten erlauben, Hosted Blender zu starten",
@@ -22835,11 +22830,8 @@
   "d6436fccd1909127": "Blender-Pfad zurücksetzen",
   "5fe7f2ab2d379782": "Blender-Pfad",
   "e9a2607e8a13bec8": "blender 3d vorschau blend datei konvertieren glb modell pfad programm installieren",
-  "b04d24c00f1bee9c": "Laufende Blender",
-  "77dc177938f08d76": "gehostet blender beenden speicher 3d thread",
   "16845f34aaf6589e": "Aufbewahrte Arbeitskopien",
   "df0ac6c54eef87c2": "gehostet blender arbeitskopie wip abgeschlossen archiviert löschen ablauf master",
-  "c848dbc79c4af1cf": "blender hosted einrichtung installieren prüfen labwc gstreamer encoder gpu verborgenes display linux agent befehle",
   "7754074ee0c987ae": "blender hosted agenten mcp starten erlauben",
   "67655c9f8fdc7c6a": "blender gehostet zeitleiste animation keyframes wiedergabe frames leiste",
   "cb243b922a1c94be": "blender lab mcp server pfad programm installieren uv pipx",
@@ -23552,5 +23544,78 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Navigationseinträge: ", ["enabled"], " von ", ["total"], " an"]
+  "4ffc7bec32e0b867": ["Navigationseinträge: ", ["enabled"], " von ", ["total"], " an"],
+  "536b5109043c5953": "Lass T3 Code Desktop-Programme auf diesem Server auf einem verborgenen Display ausführen, eines von jedem pro Thread, damit du sie in einem Bereich neben dem Chat sehen und steuern kannst. Nur Linux. Programme auf deinem eigenen Desktop werden nie angetastet.",
+  "f6483d82e88034c7": "Gehostete Programme",
+  "c1686e1830394685": "Profile",
+  "25190d547e1929cc": ["~", ["memory"]],
+  "50304d53995700e9": "Aktualisiere T3 Code auf diesem Server, um seine Programmprofile zu sehen.",
+  "7ee8c5f378d39e59": "Dieser Server führt nur gehostetes Blender aus.",
+  "9812709ce1f3ce65": "Programm",
+  "968f9a17418fc998": "Installiert",
+  "dc2d8590d4e1a7f6": "Bestätigt",
+  "3f370791480381e3": "Getestet",
+  "fc07e554ca1812a1": "Agenten",
+  "256fd290e16a9958": "Speicher",
+  "e4c5a9ac4a6b14fa": "Mitgeliefert",
+  "95eb52827436145b": "Deins",
+  "d08b99fd7a26c2dc": "Von einem Agenten",
+  "d38c4cabc1573a6b": "Nicht geprüft",
+  "6488a89429ce671f": "Ja",
+  "3e1c961b12afae84": "Nein",
+  "3ba1edb6c91dadba": "Prüfen",
+  "e3757709e7892dda": "Noch nicht",
+  "c753e66d3681faf0": "Nur Programmwerkzeuge",
+  "7bc86169e700e37b": "Aus",
+  "f6ef48e174f2b000": "Nicht gemessen",
+  "f22afbb26b6b3982": "Umgebung",
+  "15b2f5614cb2441e": "Nichts hinzugefügt",
+  "792b1f17522966c7": "Keiner registriert",
+  "be5e6754a64e702f": "Audio",
+  "36d9a61323aa0a16": "An. Sein Ton erreicht dein PipeWire, das ihm auch dein Mikrofon gibt. Audio auszuschalten ist keine Sperre für das Mikrofon.",
+  "b35a3e8e95cede18": "Aus",
+  "c87391be780b8207": "Öffnet",
+  "7ac2684d9a995d3c": "Einen Ordner, direkt bearbeitet",
+  "8b98dca16a62afad": "Leer, ohne Datei",
+  "144b375f56e54909": "Eine Arbeitskopie der Datei",
+  "9084dc9d970d3c46": "Die Datei selbst",
+  "f1c2b5efcc7cc7e7": "Ungespeicherte Änderungen",
+  "9c4f9455f47f060f": "Über seinen Steuer-Hook",
+  "a036b42b2812ef2f": [
+    "Aus dem Fenstertitel, der ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "zeigt, solange es ungespeicherte Änderungen gibt"
+  ],
+  "47a7b744e789a17a": "Unbekannt: T3 Code kann es nicht lesen und geht daher nie davon aus, dass die Datei gespeichert ist",
+  "2d0a00014ad6ac24": "Wiederherstellung",
+  "1acdaf7def4a1781": "Noch nicht gemessen",
+  "510b57f9fa3550cb": [
+    "Erwartet etwa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " RAM"
+  ],
+  "c2a273ae193c98f2": [
+    "Erwartet etwa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " GPU-Speicher"
+  ],
+  "824b0d88048386ab": "Noch nicht getestet",
+  "93377b6d3585631b": ["Laufende Programme (", ["count"], ")"],
+  "b7075a3132c83f8f": "Es laufen keine gehosteten Programme",
+  "7fa44ae36dfcc482": "Die gehosteten Programme jedes Threads erscheinen hier, solange sie laufen.",
+  "37b88050571ee321": "Laufende Programme",
+  "9658ac3f0c0c809f": "gehostete programme blender beenden speicher 3d thread",
+  "37fe8c5f8b21a520": "blender gehostete programme einrichtung installieren prüfen labwc gstreamer encoder gpu verborgenes display linux agent befehle",
+  "5edc8791ab5742b5": "Programmprofile",
+  "40ed7ba4297232cb": "gehostete programme profile blender befehl umgebung mcp audio mikrofon speicher"
 }

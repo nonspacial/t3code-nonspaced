@@ -8,8 +8,10 @@ import {
   HostedProgramUnknownProfileError,
   hostedProgramStreamPath,
   type ServerSettings,
+  type ServerSettingsPatch,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { hostedProgramsFromLegacy } from "@t3tools/shared/serverSettings";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
@@ -23,6 +25,7 @@ import { currentSession, requestGuarded, subscribe } from "../rpc/client.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
 } from "./runtime.ts";
 
@@ -74,6 +77,52 @@ export const blenderTimelineShown = (
     : servesHostedPrograms(config)
       ? config.settings.hostedPrograms.extensions.blender.timeline
       : config.settings.hostedBlenderTimeline;
+
+/** Blender's switches and MCP path, under the keys the server keeps. */
+export const blenderHosting = (
+  settings: Pick<
+    ServerSettings,
+    | "hostedPrograms"
+    | "hostedBlenderEnabled"
+    | "hostedBlenderAllowAgents"
+    | "hostedBlenderTimeline"
+    | "blenderMcpPath"
+  >,
+  servesPrograms: boolean,
+) => {
+  if (!servesPrograms) {
+    return {
+      enabled: settings.hostedBlenderEnabled,
+      allowAgents: settings.hostedBlenderAllowAgents,
+      timeline: settings.hostedBlenderTimeline,
+      mcpPath: settings.blenderMcpPath,
+    };
+  }
+  const blender = settings.hostedPrograms.programs[BLENDER_PROFILE_ID];
+  return {
+    enabled: settings.hostedPrograms.enabled,
+    allowAgents: blender?.allowAgents ?? false,
+    timeline: settings.hostedPrograms.extensions.blender.timeline,
+    mcpPath: blender?.mcpPath ?? "",
+  };
+};
+
+/** A change to Blender's switches or MCP path, under the keys the server keeps. */
+export const blenderHostingPatch = (
+  change: {
+    readonly enabled?: boolean;
+    readonly allowAgents?: boolean;
+    readonly mcpPath?: string;
+  },
+  servesPrograms: boolean,
+): ServerSettingsPatch => {
+  const legacy = {
+    ...(change.enabled === undefined ? {} : { hostedBlenderEnabled: change.enabled }),
+    ...(change.allowAgents === undefined ? {} : { hostedBlenderAllowAgents: change.allowAgents }),
+    ...(change.mcpPath === undefined ? {} : { blenderMcpPath: change.mcpPath }),
+  };
+  return servesPrograms ? { hostedPrograms: hostedProgramsFromLegacy(legacy) } : legacy;
+};
 
 /** Where the server streams hosted Blenders. */
 export const hostedBlenderStreamPath = (config: Parameters<typeof servesHostedPrograms>[0]) =>
@@ -410,6 +459,11 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
           () => requestGuarded(WS_METHODS.hostedProgramCheckSetup, asBlender(input)),
           () => requestGuarded(WS_METHODS.hostedBlenderCheckSetup, input),
         ),
+    }),
+    /** Only a server that serves hosted programs answers. */
+    profiles: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:hosted-program:profiles",
+      tag: WS_METHODS.hostedProgramListProfiles,
     }),
     installWithAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:install-with-agent",

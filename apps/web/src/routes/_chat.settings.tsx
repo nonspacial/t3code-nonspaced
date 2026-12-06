@@ -189,8 +189,8 @@ function SettingsRouteLayout() {
         pathname === "/settings/providers" ||
         pathname === "/settings/secrets" ||
         pathname === "/settings/tools" ||
-        // Hosted Blender's setup is one machine's: what it has installed, and its switches.
-        pathname === "/settings/blender"
+        // Hosted programs' setup is one machine's: what it has installed, and its switches.
+        pathname === "/settings/hosted-programs"
       }
       deviceOnly={SETTINGS_DEVICE_ONLY_PATHS.has(pathname)}
       onChange={(next) => {

@@ -16,6 +16,7 @@ import {
   type HostedBlenderRole,
   type HostedBlenderSetupState,
   type HostedBlenderThreadState,
+  type HostedProgramProfile,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import type { ModelView } from "@t3tools/shared/modelView";
@@ -103,6 +104,17 @@ export function useHostedBlenderSetupState(
     environmentId === null
       ? null
       : hostedBlenderEnvironment.setupState({ environmentId, input: {} }),
+    resolve,
+  ).data;
+}
+
+/** The programs the environment can host, or null until it answers or where it can't say. */
+export function useHostedProgramProfiles(
+  environmentId: EnvironmentId | null,
+): ReadonlyArray<HostedProgramProfile> | null {
+  const resolve = useMessages();
+  return useEnvironmentQuery(
+    environmentId === null ? null : hostedBlenderEnvironment.profiles({ environmentId, input: {} }),
     resolve,
   ).data;
 }

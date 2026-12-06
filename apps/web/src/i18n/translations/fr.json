@@ -22691,11 +22691,8 @@
   "f024fe177ed7e3bf": "Cette pièce jointe n’est plus disponible.",
   "f1f27832ce5c675b": "Impossible de capturer la vue 3D",
   "84c060ef98b56fc9": "Aperçu flottant de Blender",
-  "deceb383053d477d": ["Blender en cours d’exécution (", ["count"], ")"],
   "e7b9c1f97bbac2ed": ["Copies de travail conservées (", ["count"], ")"],
   "7bdc62524c9ccd58": "Impossible de supprimer la copie de travail conservée",
-  "b04a15f0adaa16b9": "Aucun Blender hébergé n’est en cours d’exécution",
-  "201b5d40d08e74d0": "Le Blender hébergé de chaque fil apparaît ici tant qu’il s’exécute.",
   "75daeb1e9b041511": "Fil inconnu",
   "0eda0be3d24af58c": "Quitter",
   "6d24969032ce53a0": "Aucune copie de travail conservée",
@@ -22759,8 +22756,6 @@
     "."
   ],
   "77e2ba01461cdf5f": "Supprimer",
-  "7febc3c81535a26b": "Laissez T3 Code exécuter son propre Blender sur ce serveur, sur un écran masqué, pour le voir et le piloter dans le panneau Blender. Linux uniquement. Votre Blender de bureau n’est jamais touché.",
-  "e1aa9d3e7e7bbc22": "Hosted Blender",
   "5fe4d5fdcc17393a": "Les agents des fils Claude et Codex peuvent démarrer les Hosted Blender de ce serveur, à partir de leur prochaine session. Les autres fournisseurs ne sont pas encore pris en charge.",
   "1080b323fab83a76": "Terminez d’abord la configuration, y compris le serveur MCP officiel de Blender. Les agents s’en servent pour travailler dans Hosted Blender.",
   "bccecfaa56647670": "Autoriser les agents à démarrer Hosted Blender",
@@ -22882,11 +22877,8 @@
   "d6436fccd1909127": "Réinitialiser le chemin de Blender",
   "5fe7f2ab2d379782": "Chemin de Blender",
   "e9a2607e8a13bec8": "blender 3d aperçu fichier blend convertir glb modèle chemin programme installer",
-  "b04d24c00f1bee9c": "Blender en cours d’exécution",
-  "77dc177938f08d76": "hébergé blender quitter mémoire 3d fil",
   "16845f34aaf6589e": "Copies de travail conservées",
   "df0ac6c54eef87c2": "hébergé blender copie de travail wip clôturé archivé supprimer expiration maître",
-  "c848dbc79c4af1cf": "blender hosted configuration installer vérifier labwc gstreamer encodeur gpu écran masqué linux agent commandes",
   "7754074ee0c987ae": "blender hosted agents mcp démarrer autoriser",
   "67655c9f8fdc7c6a": "blender hébergé chronologie animation images clés lecture images bande",
   "cb243b922a1c94be": "blender lab mcp serveur chemin programme installer uv pipx",
@@ -23602,5 +23594,78 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Éléments de navigation : ", ["enabled"], " sur ", ["total"], " activés"]
+  "4ffc7bec32e0b867": ["Éléments de navigation : ", ["enabled"], " sur ", ["total"], " activés"],
+  "536b5109043c5953": "Laissez T3 Code exécuter des programmes de bureau sur ce serveur sur un écran caché, un de chaque par fil, pour les voir et les piloter dans un panneau à côté du chat. Linux uniquement. Les programmes de votre propre bureau ne sont jamais touchés.",
+  "f6483d82e88034c7": "Programmes hébergés",
+  "c1686e1830394685": "Profils",
+  "25190d547e1929cc": ["~", ["memory"]],
+  "50304d53995700e9": "Mettez à jour T3 Code sur ce serveur pour voir ses profils de programmes.",
+  "7ee8c5f378d39e59": "Ce serveur n'exécute que Blender hébergé.",
+  "9812709ce1f3ce65": "Programme",
+  "968f9a17418fc998": "Installé",
+  "dc2d8590d4e1a7f6": "Confirmé",
+  "3f370791480381e3": "Testé",
+  "fc07e554ca1812a1": "Agents",
+  "256fd290e16a9958": "Mémoire",
+  "e4c5a9ac4a6b14fa": "Fourni",
+  "95eb52827436145b": "Le vôtre",
+  "d08b99fd7a26c2dc": "Créé par un agent",
+  "d38c4cabc1573a6b": "Non vérifié",
+  "6488a89429ce671f": "Oui",
+  "3e1c961b12afae84": "Non",
+  "3ba1edb6c91dadba": "À vérifier",
+  "e3757709e7892dda": "Pas encore",
+  "c753e66d3681faf0": "Outils de programme uniquement",
+  "7bc86169e700e37b": "Désactivé",
+  "f6ef48e174f2b000": "Non mesuré",
+  "f22afbb26b6b3982": "Environnement",
+  "15b2f5614cb2441e": "Rien d'ajouté",
+  "792b1f17522966c7": "Aucun enregistré",
+  "be5e6754a64e702f": "Audio",
+  "36d9a61323aa0a16": "Activé. Son son atteint votre PipeWire, qui lui donne aussi votre micro. Couper l'audio ne bloque pas le micro.",
+  "b35a3e8e95cede18": "Désactivé",
+  "c87391be780b8207": "Ouvre",
+  "7ac2684d9a995d3c": "Un dossier, modifié sur place",
+  "8b98dca16a62afad": "Vide, sans fichier",
+  "144b375f56e54909": "Une copie de travail du fichier",
+  "9084dc9d970d3c46": "Le fichier lui-même",
+  "f1c2b5efcc7cc7e7": "Modifications non enregistrées",
+  "9c4f9455f47f060f": "Par son hook de contrôle",
+  "a036b42b2812ef2f": [
+    "Par le titre de la fenêtre, qui affiche ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "tant qu'il y a des modifications non enregistrées"
+  ],
+  "47a7b744e789a17a": "Inconnu : T3 Code ne peut pas le lire, il ne suppose donc jamais que le fichier est enregistré",
+  "2d0a00014ad6ac24": "Récupération",
+  "1acdaf7def4a1781": "Pas encore mesuré",
+  "510b57f9fa3550cb": [
+    "Prévoit environ ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de RAM"
+  ],
+  "c2a273ae193c98f2": [
+    "Prévoit environ ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de mémoire GPU"
+  ],
+  "824b0d88048386ab": "Pas encore testé",
+  "93377b6d3585631b": ["Programmes en cours (", ["count"], ")"],
+  "b7075a3132c83f8f": "Aucun programme hébergé n'est en cours",
+  "7fa44ae36dfcc482": "Les programmes hébergés de chaque fil apparaissent ici tant qu'ils tournent.",
+  "37b88050571ee321": "Programmes en cours",
+  "9658ac3f0c0c809f": "programmes hébergés blender quitter mémoire 3d fil",
+  "37fe8c5f8b21a520": "blender programmes hébergés configuration installer vérifier labwc gstreamer encodeur gpu écran caché linux agent commandes",
+  "5edc8791ab5742b5": "Profils de programmes",
+  "40ed7ba4297232cb": "programmes hébergés profils blender commande environnement mcp audio micro mémoire"
 }
