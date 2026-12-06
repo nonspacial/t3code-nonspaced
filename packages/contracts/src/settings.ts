@@ -1451,7 +1451,8 @@ export const ServerSettings = Schema.Struct({
   hostedPrograms: HostedProgramsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   /**
    * `hostedPrograms` as builds before hosted programs named it, Blender's alone: the server
-   * derives them for older clients and never stores them.
+   * derives them from `hostedPrograms` and writes them beside it, so older clients and a
+   * downgraded server still read them.
    */
   hostedBlenderEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   hostedBlenderAllowAgents: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
