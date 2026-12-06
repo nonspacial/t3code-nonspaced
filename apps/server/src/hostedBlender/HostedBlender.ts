@@ -93,7 +93,9 @@ import {
   encodeTimeline,
   encodeViewportWord,
   GRANT_AGENT_LISTENER,
+  answersAsk,
   hasBlenderExtension,
+  type HookAsk,
   hookSupports,
   PANES_HIDDEN,
   quitLine,
@@ -217,8 +219,12 @@ export interface HooklessTimings {
   readonly answer: Duration.Input;
   readonly windowless: Duration.Input;
   readonly saveConfirm: Duration.Input;
-  /** How long a hook's `save` may go unanswered before it is reported unconfirmed. */
-  readonly hookSave: Duration.Input;
+  /**
+   * How long T3 waits on a hook that isn't Blender's: for a quit's answer, a save, a restore, and
+   * a program that said it is quitting to exit. Then it reports what it doesn't know and leaves
+   * the program running.
+   */
+  readonly hookAnswer: Duration.Input;
 }
 export const HooklessTimings = Context.Reference<HooklessTimings>(
   "t3/hostedBlender/HooklessTimings",
@@ -228,7 +234,7 @@ export const HooklessTimings = Context.Reference<HooklessTimings>(
       answer: Duration.seconds(3),
       windowless: Duration.seconds(60),
       saveConfirm: Duration.seconds(10),
-      hookSave: Duration.seconds(20),
+      hookAnswer: Duration.seconds(20),
     }),
   },
 );
@@ -329,6 +335,10 @@ const LaunchRecord = Schema.fromJsonString(
     /** Which file a copy staged before a reload is of, by the path Blender gave it. */
     role: Schema.optional(HostedBlenderRole),
     workspaceRoot: Schema.optional(Schema.String),
+    /** Another program's launch: none is Blender's. Without it, the launch is Blender's. */
+    profile: Schema.optional(StampedProfile),
+    /** The extensions its hook's staged copies have, when it reloads. */
+    stagedExtensions: Schema.optional(Schema.Array(Schema.String)),
   }),
 );
 const decodeLaunchRecord = Schema.decodeUnknownOption(LaunchRecord);
@@ -722,6 +732,10 @@ interface Instance {
   readonly requests: Map<number, Deferred.Deferred<unknown>>;
   /** Core `save`s awaiting their answer, by id: true once saved. */
   readonly saves: Map<number, Deferred.Deferred<boolean>>;
+  /** Everything T3 asked the hook, by id: only an answer to one of these, of its kind, counts. */
+  readonly asked: Map<number, HookAsk>;
+  /** The hook has reported its state on this connection, so unsaved is its word. */
+  stateHeard: boolean;
   /** Casting blocks Blender's UI thread, so one hit request reaches the add-on at a time. */
   readonly hitsLock: Semaphore.Semaphore;
   lastRequestId: number;
@@ -827,6 +841,28 @@ interface Instance {
 
 const isHostedBlenderError = Schema.is(HostedBlenderError);
 
+/**
+ * Unsaved is the hook's word: Blender's add-on, or another hook that speaks `state` once it has
+ * reported on the connection it has now. Until then, and once it is lost, the title says.
+ */
+const unsavedFromHook = (instance: Instance) =>
+  hookSupports(instance.profile, "state") &&
+  (hasBlenderExtension(instance.profile) || instance.stateHeard);
+
+/** Whose staged copies a launch's hook leaves, and named with which extensions. */
+interface Staging {
+  readonly profile: string;
+  readonly extensions: ReadonlyArray<string>;
+}
+const stagingOf = (profile: HostedProgramProfile): Staging => ({
+  profile: profile.id,
+  extensions: profile.project.extensions,
+});
+
+/** A hook other than Blender's that quits its program: T3 bounds its own waits on it. */
+const quitsByOtherHook = (instance: Instance) =>
+  hookSupports(instance.profile, "quit") && !hasBlenderExtension(instance.profile);
+
 const mainWindowOf = (windows: ReadonlyArray<HelperWindow>) =>
   windows.find((window) => window.main);
 
@@ -906,6 +942,9 @@ const make = Effect.gen(function* () {
   const holdGate = yield* HoldGate;
   const releasedFinishTimeout = yield* ReleasedFinishTimeout;
   const hooklessTimings = yield* HooklessTimings;
+  /** How long a quit of this program is given: another hook's, T3's own bound on it. */
+  const quitTimeoutOf = (instance: Instance) =>
+    quitsByOtherHook(instance) ? hooklessTimings.hookAnswer : QUIT_TIMEOUT;
   // Runs live here, so on shutdown they are ended with recovery copies before it closes.
   const runScope = yield* Scope.fork(serviceScope);
   let screenshots = 0;
@@ -1210,9 +1249,7 @@ const make = Effect.gen(function* () {
 
   /** What a program without a hook can't say of its file, and its prompt waiting for the person. */
   const unsavedOf = (instance: Instance) => ({
-    ...(!hookSupports(instance.profile, "state") && instance.clean === "unknown"
-      ? { unsavedUnknown: true }
-      : {}),
+    ...(!unsavedFromHook(instance) && instance.clean === "unknown" ? { unsavedUnknown: true } : {}),
     ...(waitingAtPrompt(instance) ? { waitingAtPrompt: { program: instance.profile.name } } : {}),
   });
 
@@ -1713,14 +1750,22 @@ const make = Effect.gen(function* () {
           : outcome === "closing" || outcome === "released"
             ? "closed"
             : "crashed";
-        // A launch from before reloads staged nothing.
+        // A launch from before reloads staged nothing; another program's only what its hook
+        // stages, as that program's.
         const { role, workspaceRoot } = launch.value;
-        if (role !== undefined && workspaceRoot !== undefined) {
+        const staging: Staging | null =
+          launch.value.profile === undefined
+            ? stagingOf(BLENDER_PROFILE)
+            : launch.value.stagedExtensions === undefined
+              ? null
+              : { profile: launch.value.profile, extensions: launch.value.stagedExtensions };
+        if (role !== undefined && workspaceRoot !== undefined && staging !== null) {
           yield* keepStagedLeft({
             owner: threadId,
             role,
             workspaceRoot,
             tmpDir: path.join(launchDir, "tmp"),
+            staging,
           });
         }
         const master =
@@ -2435,7 +2480,7 @@ const make = Effect.gen(function* () {
     }
     // Only the window the profile names says anything; without it, unsaved is unknown. A hook's
     // `state` says it instead.
-    const clean: Unsaved = hookSupports(instance.profile, "state")
+    const clean: Unsaved = unsavedFromHook(instance)
       ? instance.clean
       : marker === undefined || main === undefined
         ? "unknown"
@@ -3015,9 +3060,9 @@ const make = Effect.gen(function* () {
       : Effect.succeed(keptFileOf(filepath, workspaceRoot, path.relative));
 
   /**
-   * Work Blender staged before a reload or restore becomes the copy of the file it names,
+   * Work a hook staged before a reload or restore becomes the copy of the file it names,
    * replacing an older copy of that file only. Its note goes last, so a failure leaves both for
-   * salvage.
+   * salvage. Only `t3-reload-<n>` with one of its program's extensions is its staging.
    */
   const keepStaged = Effect.fnUntraced(function* (input: {
     readonly owner: ThreadId;
@@ -3026,41 +3071,49 @@ const make = Effect.gen(function* () {
     readonly tmpDir: string;
     readonly name: string;
     readonly filepath: string;
+    readonly staging: Staging;
   }) {
-    if (path.basename(input.name) !== input.name || !/^t3-reload-\d+\.blend$/.test(input.name)) {
+    const extension = input.staging.extensions.find((candidate) => input.name.endsWith(candidate));
+    if (
+      extension === undefined ||
+      path.basename(input.name) !== input.name ||
+      !/^t3-reload-\d+$/.test(input.name.slice(0, -extension.length))
+    ) {
       return null;
     }
     const from = path.join(input.tmpDir, input.name);
+    const note = path.join(input.tmpDir, `${input.name.slice(0, -extension.length)}.json`);
     const info = yield* fileSystem.lstat(from).pipe(Effect.option);
     if (Option.isNone(info) || info.value.type !== "File") return null;
     const file = yield* keptFileFor(input.role, input.workspaceRoot, input.filepath);
     const key = fileKeyOf(file);
     const record: RecoveryRecord = {
-      profile: BLENDER_PROFILE.id,
+      profile: input.staging.profile,
       threadId: input.owner,
       file,
       kind: "closed",
       recovery: true,
-      // When Blender captured it, which an older autosave never replaces.
+      // When the program captured it, which an older autosave never replaces.
       keptAt: Option.match(info.value.mtime, {
         onNone: () => 0,
         onSome: (date) => date.getTime(),
       }),
       reloaded: true,
     };
-    return yield* recordLock.withPermits(1)(moveStaged(input.owner, key, record, from));
+    return yield* recordLock.withPermits(1)(moveStaged(input.owner, key, record, from, note));
   });
   const moveStaged = Effect.fnUntraced(function* (
     owner: ThreadId,
     key: string,
     record: RecoveryRecord,
     from: string,
+    note: string,
   ) {
     // Work captured after this, such as a later reload's, supersedes it.
     const existing = records.get(owner)?.get(key);
     if (existing?.recovery === true && existing.keptAt > record.keptAt) {
       yield* fileSystem.remove(from, { force: true });
-      yield* fileSystem.remove(from.replace(/\.blend$/, ".json"), { force: true });
+      yield* fileSystem.remove(note, { force: true });
       return null;
     }
     // Record, move, then note, so a crash at any step leaves salvage what it needs to finish;
@@ -3077,7 +3130,7 @@ const make = Effect.gen(function* () {
       );
     failedRestores.delete(copyId(owner, key));
     rememberRecord(record);
-    yield* fileSystem.remove(from.replace(/\.blend$/, ".json"), { force: true });
+    yield* fileSystem.remove(note, { force: true });
     return key;
   });
 
@@ -3091,6 +3144,7 @@ const make = Effect.gen(function* () {
           tmpDir: path.join(instance.stateDir, "tmp"),
           name,
           filepath,
+          staging: stagingOf(instance.profile),
         }).pipe(
           Effect.catch((cause) =>
             Effect.logWarning("couldn't keep a hosted Blender's changes before its reload", {
@@ -3105,6 +3159,7 @@ const make = Effect.gen(function* () {
     readonly role: HostedBlenderRole;
     readonly workspaceRoot: string;
     readonly tmpDir: string;
+    readonly staging: Staging;
   }) {
     const notes = (yield* fileSystem
       .readDirectory(input.tmpDir)
@@ -3118,17 +3173,22 @@ const make = Effect.gen(function* () {
           .pipe(Effect.orElseSucceed(() => "")),
       );
       if (Option.isNone(filepath)) continue;
-      yield* keepStaged({
-        ...input,
-        name: note.replace(/\.json$/, ".blend"),
-        filepath: filepath.value.filepath,
-      });
+      const stem = note.slice(0, -".json".length);
+      const names = yield* fileSystem
+        .readDirectory(input.tmpDir)
+        .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+      const name = input.staging.extensions
+        .map((extension) => `${stem}${extension}`)
+        .find((candidate) => names.includes(candidate));
+      if (name === undefined) continue;
+      yield* keepStaged({ ...input, name, filepath: filepath.value.filepath });
     }
   });
 
   const handleControlLine = Effect.fnUntraced(function* (instance: Instance, line: string) {
     const message = decodeControlMessage(line);
     if (Option.isNone(message)) return;
+    if (!answersAsk(instance.profile, message.value, (id) => instance.asked.get(id))) return;
     switch (message.value.type) {
       case "hello": {
         instance.pid = message.value.pid;
@@ -3147,6 +3207,7 @@ const make = Effect.gen(function* () {
         if (!hookSupports(instance.profile, "state")) return;
         // A hook that isn't Blender's says only what the core protocol has it say.
         const state = stateFromHook(instance.profile, message.value);
+        instance.stateHeard = true;
         const generation = state.viewport ?? 0;
         if (generation > 0 && instance.shownViewport?.generation !== generation) {
           yield* expectViewport(instance, generation, state.viewportAlone === true);
@@ -3410,8 +3471,20 @@ const make = Effect.gen(function* () {
             instance.agentListenerRevoked = true;
             const wasActing = instance.agentActing;
             instance.agentActing = false;
+            // Another hook's word on unsaved goes with a connection lost while T3 isn't closing
+            // it: the title says again. As T3 closes it, the hook's last word stands.
+            const stateLost =
+              !closing && instance.stateHeard && !hasBlenderExtension(instance.profile);
+            instance.stateHeard = false;
             return setAgentListener(instance, "off").pipe(
               Effect.andThen(wasActing ? publishNow() : Effect.void),
+              Effect.andThen(
+                stateLost
+                  ? SubscriptionRef.get(instance.windows).pipe(
+                      Effect.flatMap((windows) => noteWindows(instance, windows)),
+                    )
+                  : Effect.void,
+              ),
             );
           }),
         ),
@@ -3593,6 +3666,15 @@ const make = Effect.gen(function* () {
         relativePath: instance.relativePath,
         role: instance.role,
         workspaceRoot: instance.workspaceRoot,
+        // Blender's launches are written as they always were, so older builds read them alike.
+        ...(hasBlenderExtension(instance.profile)
+          ? {}
+          : {
+              profile: instance.profile.id,
+              ...(hookSupports(instance.profile, "reload")
+                ? { stagedExtensions: instance.profile.project.extensions }
+                : {}),
+            }),
       };
       // Runs once the helper and Blender have stopped: a closed or crashed Blender's quit copy
       // or newest autosave of the file it ended on is kept as that file's copy. A restore that
@@ -3610,6 +3692,7 @@ const make = Effect.gen(function* () {
               role: instance.role,
               workspaceRoot: instance.workspaceRoot,
               tmpDir: path.join(stateDir, "tmp"),
+              staging: stagingOf(instance.profile),
             });
           }
           yield* applyCleanup(
@@ -4146,6 +4229,8 @@ const make = Effect.gen(function* () {
       pendingSave: null,
       requests: new Map(),
       saves: new Map(),
+      asked: new Map(),
+      stateHeard: false,
       hitsLock: yield* Semaphore.make(1),
       lastRequestId: 0,
       fiber: null,
@@ -4153,8 +4238,9 @@ const make = Effect.gen(function* () {
       recover: input.recover,
       saved: false,
       endFile: { file: launchFile, path: input.blendPath, since: 0 },
-      // Nothing has said yet, and without a hook's `state` only a title marker can.
-      clean: hookSupports(input.profile, "state") ? false : "unknown",
+      // Nothing has said yet: until a hook's `state` does, only a title marker can. Blender's add-on
+      // is taken as clean until it reports, as ever.
+      clean: hasBlenderExtension(input.profile) ? false : "unknown",
       loadedAt: undefined,
       exitQuits: null,
       stopNow: false,
@@ -4437,19 +4523,20 @@ const make = Effect.gen(function* () {
           type: "restore",
           path: sessionPath(owner, key),
           filepath,
-          // What it replaces is staged as only Blender's is kept, so another hook never replaces.
-          replace: replaceUnsaved && hasBlenderExtension(instance.profile),
+          replace: replaceUnsaved,
         },
         RestoreAnswer,
-        // A large file takes as long as it takes.
-        { untimed: true },
+        // A large file takes as long as it takes in Blender; another hook gets T3's own bound.
+        hasBlenderExtension(instance.profile)
+          ? { untimed: true }
+          : { timeout: hooklessTimings.hookAnswer },
       );
       if (answer.outcome !== "restored") return answer;
       instance.contained = { keptAt: record.keptAt, loadedAt: answer.loadedAt };
       // What the restore replaced is the file's copy now, offered as the restored one was: the
-      // same step undoes it.
+      // same step undoes it. Only work it was asked to replace is any.
       const kept =
-        answer.copy == null
+        answer.copy == null || !replaceUnsaved
           ? null
           : yield* keepReloadCopy(instance, answer.copy, answer.filepath ?? filepath);
       instance.reloadKept =
@@ -4540,6 +4627,14 @@ const make = Effect.gen(function* () {
     request: QuitRequest,
   ) {
     if (!deadline.shutdown && acknowledged(instance)) {
+      // Another hook said it is quitting but may never finish: T3 stops waiting, and says so,
+      // but never stops it. Only a deleted thread waits it out, as for Blender.
+      if (quitsByOtherHook(instance) && request.by !== "deleted") {
+        const ended = yield* Deferred.await(instance.ended).pipe(
+          Effect.timeoutOption(hooklessTimings.hookAnswer),
+        );
+        return Option.isSome(ended) ? undefined : ("inProgress" as const);
+      }
       return yield* Deferred.await(instance.ended);
     }
     // T3 is exiting, but this Blender said it is saving or writing its quit copy, which is then
@@ -4598,6 +4693,7 @@ const make = Effect.gen(function* () {
     );
     const control = instance.control;
     if (Option.isNone(connected) || control === null) return false;
+    instance.asked.set(request.id, "quit");
     // Short of T3's own deadline, so an answer to one Blender takes reaches T3 before it.
     yield* control
       .write(
@@ -4633,7 +4729,7 @@ const make = Effect.gen(function* () {
       previous?.kind === "discard" &&
       previous.phase === "gaveUp" &&
       previous.heard._tag === "nothing";
-    const deadline = yield* deadlineIn(QUIT_TIMEOUT, false);
+    const deadline = yield* deadlineIn(quitTimeoutOf(instance), false);
     const request = yield* newQuit(instance, discard ? "discard" : "stop", "person", {
       filepath,
       deadline,
@@ -4674,7 +4770,8 @@ const make = Effect.gen(function* () {
         (saving !== null && (filepath === undefined || saving === filepath));
       if (discard && !confirmed) {
         request.phase = "gaveUp";
-        if (!askedBefore) {
+        // Another hook never said which file it would discard: it is never stopped for one.
+        if (!askedBefore || !hasBlenderExtension(instance.profile)) {
           yield* stayOpen(instance);
           return yield* new HostedBlenderError({ reason: "discardUnconfirmed" });
         }
@@ -4756,7 +4853,7 @@ const make = Effect.gen(function* () {
       const saved = Option.isSome(answered) ? answered.value : yield* Deferred.await(pending.done);
       if (saved) return yield* awaitEnded(instance, deadline, request);
       // Blender stays open after a failed save; the recovery quit gets a deadline of its own.
-      if (!deadline.shutdown) deadline = yield* deadlineIn(QUIT_TIMEOUT, false);
+      if (!deadline.shutdown) deadline = yield* deadlineIn(quitTimeoutOf(instance), false);
       // A save lost with its connection usually means Blender is gone (a crash): its run ends
       // on its own and keeps what it left as such.
       const control = instance.control;
@@ -4954,12 +5051,13 @@ const make = Effect.gen(function* () {
     const id = instance.lastRequestId;
     const answer = yield* Deferred.make<boolean>();
     instance.saves.set(id, answer);
+    instance.asked.set(id, "save");
     const answered = yield* control
       .write(`${encodeSave({ type: "save", id })}\n`)
       .pipe(
         Effect.andThen(Deferred.await(answer)),
         Effect.raceFirst(Deferred.await(control.closed).pipe(Effect.as(null))),
-        Effect.timeoutOption(hooklessTimings.hookSave),
+        Effect.timeoutOption(hooklessTimings.hookAnswer),
         Effect.ensuring(Effect.sync(() => instance.saves.delete(id))),
       );
     if (Option.isNone(answered) || answered.value === null) return "unconfirmed" as const;
@@ -5065,7 +5163,7 @@ const make = Effect.gen(function* () {
     instance: Instance,
     by: "settle" | "switchOff",
   ) {
-    const deadline = yield* deadlineIn(QUIT_TIMEOUT, false);
+    const deadline = yield* deadlineIn(quitTimeoutOf(instance), false);
     yield* end(instance, deadline, by, true).pipe(
       Effect.forkIn(serviceScope, { startImmediately: true }),
     );
@@ -5217,7 +5315,12 @@ const make = Effect.gen(function* () {
           return yield* new HostedBlenderError({ reason: "saveNotConfirmed" });
         }
       }
-      const answer = yield* end(instance, yield* deadlineIn(QUIT_TIMEOUT, false), "person", true);
+      const answer = yield* end(
+        instance,
+        yield* deadlineIn(quitTimeoutOf(instance), false),
+        "person",
+        true,
+      );
       if (answer === "noReply" || answer === "expired") {
         return yield* new HostedBlenderError({ reason: "quitUnanswered" });
       }
@@ -5240,7 +5343,13 @@ const make = Effect.gen(function* () {
       return yield* quitWithoutSaving(instance, discard ? filepath : undefined, discard);
     }
     if (!save) {
-      const held = yield* end(instance, yield* deadlineIn(QUIT_TIMEOUT, false), "person", true);
+      const held = yield* end(
+        instance,
+        yield* deadlineIn(quitTimeoutOf(instance), false),
+        "person",
+        true,
+      );
+      if (held === "inProgress") return yield* new HostedBlenderError({ reason: "quitInProgress" });
       if (held === "noReply" || held === "expired") {
         return yield* new HostedBlenderError({ reason: "quitUnanswered" });
       }
@@ -5277,6 +5386,10 @@ const make = Effect.gen(function* () {
     }
     if (!(yield* Deferred.await(pending.done))) {
       const heard = pending.request.heard;
+      // Another hook that hasn't said it saved, or never finished: T3 can't tell.
+      if (quitsByOtherHook(instance) && (heard._tag === "nothing" || heard._tag === "saving")) {
+        return yield* new HostedBlenderError({ reason: "saveNotConfirmed" });
+      }
       return yield* heard._tag === "refused" &&
       (heard.why === "changedOnDisk" || heard.why === "openFileChanged")
         ? new HostedBlenderError({ reason: heard.why })
@@ -5286,7 +5399,9 @@ const make = Effect.gen(function* () {
     }
     // Saved, Blender quits: the agent's access ends with it.
     yield* revokeAgentListener(instance);
-    const ended = yield* Deferred.await(instance.ended).pipe(Effect.timeoutOption(QUIT_TIMEOUT));
+    const ended = yield* Deferred.await(instance.ended).pipe(
+      Effect.timeoutOption(quitTimeoutOf(instance)),
+    );
     if (Option.isNone(ended)) yield* forceQuit(instance, pending.request);
   });
 
@@ -5299,8 +5414,9 @@ const make = Effect.gen(function* () {
     // the file as saved over the copy's changes: checked right before the save goes out.
     if (instance.restore === "pending" || instance.restore === "failed") return false;
     request.phase = "asking";
-    const deadline = yield* deadlineIn(QUIT_TIMEOUT, false);
-    return yield* requestSave({
+    const deadline = yield* deadlineIn(quitTimeoutOf(instance), false);
+    instance.asked.set(request.id, "saveAndQuit");
+    const saved = requestSave({
       connection,
       replies: request.replies,
       ended: Deferred.await(instance.ended),
@@ -5310,6 +5426,13 @@ const make = Effect.gen(function* () {
       }),
       writeTimeout: CONTROL_REPLY_TIMEOUT,
     });
+    // Blender's save is waited out however long it takes; another hook's, only so long.
+    return quitsByOtherHook(instance)
+      ? yield* saved.pipe(
+          Effect.timeoutOption(hooklessTimings.hookAnswer),
+          Effect.map(Option.getOrElse(() => false)),
+        )
+      : yield* saved;
   });
 
   // A running Blender stays visible, and can be quit, even after setup or the switch changes.
@@ -5453,6 +5576,8 @@ const make = Effect.gen(function* () {
       readonly slot?: Semaphore.Semaphore;
       /** Waits for the add-on's answer however long it takes; the caller bounds the wait. */
       readonly untimed?: boolean;
+      /** How long to wait for the answer, when not the usual. */
+      readonly timeout?: Duration.Input;
     } = {},
   ) {
     const { slot } = options;
@@ -5474,6 +5599,7 @@ const make = Effect.gen(function* () {
       instance.lastRequestId += 1;
       const id = instance.lastRequestId;
       instance.requests.set(id, reply);
+      instance.asked.set(id, "request");
       return control
         .write(`${encodeControlRequest({ ...body, id })}\n`)
         .pipe(Effect.raceFirst(closed));
@@ -5494,7 +5620,9 @@ const make = Effect.gen(function* () {
     const answer = yield* Deferred.await(reply).pipe(
       Effect.asSome,
       Effect.raceFirst(closed.pipe(Effect.as(Option.none()))),
-      options.untimed ? Effect.asSome : Effect.timeoutOption(CONTROL_REPLY_TIMEOUT),
+      options.untimed
+        ? Effect.asSome
+        : Effect.timeoutOption(options.timeout ?? CONTROL_REPLY_TIMEOUT),
       Effect.map(Option.flatten),
     );
     if (Option.isNone(answer)) return yield* new HostedBlenderError({ reason: "noReply" });
@@ -5967,8 +6095,9 @@ const make = Effect.gen(function* () {
       return "uncertain" as QuitOutcome;
     }
     const request = yield* newQuit(instance, "ifClean", "settle");
+    instance.asked.set(request.id, "quit");
     const ended = Deferred.await(instance.ended).pipe(Effect.as<QuitOutcome>("quit"));
-    const deadline = yield* deadlineIn(QUIT_TIMEOUT, false);
+    const deadline = yield* deadlineIn(quitTimeoutOf(instance), false);
     // The write is part of the attempt: a stalled socket counts against its deadline.
     const outcome = yield* control
       .write(
@@ -5984,7 +6113,7 @@ const make = Effect.gen(function* () {
             Deferred.await(request.settled).pipe(Effect.as<QuitOutcome>("refused")),
           ),
         ),
-        Effect.timeoutOption(QUIT_TIMEOUT),
+        Effect.timeoutOption(quitTimeoutOf(instance)),
       );
     if (Option.isSome(outcome)) {
       if (outcome.value !== "quit") {

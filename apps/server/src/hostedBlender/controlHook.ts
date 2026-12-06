@@ -22,15 +22,12 @@ export const hasBlenderExtension = (profile: HostedProgramProfile) =>
   profile.origin === "shipped" && profile.hook?.extension === "blender";
 
 /**
- * Only Blender gets these, whatever another hook declares: a reload's staged copy is kept only as
- * Blender's, and agents reach only Blender until other profiles have a registered MCP.
+ * The profile's hook speaks this core message, and T3 sends it. Agents reach only Blender until
+ * other profiles have a registered MCP, so only Blender's gets `agentAccess`.
  */
-const BLENDER_ONLY: ReadonlySet<HostedProgramHookMessage> = new Set(["reload", "agentAccess"]);
-
-/** The profile's hook speaks this core message, and T3 sends it. */
 export const hookSupports = (profile: HostedProgramProfile, message: HostedProgramHookMessage) =>
   profile.hook?.supports.includes(message) === true &&
-  (!BLENDER_ONLY.has(message) || hasBlenderExtension(profile));
+  (message !== "agentAccess" || hasBlenderExtension(profile));
 
 /** What a hook that isn't Blender's may say in `state`; Blender's extension says more. */
 export const stateFromHook = (profile: HostedProgramProfile, state: State): State =>
@@ -42,6 +39,9 @@ export const stateFromHook = (profile: HostedProgramProfile, state: State): Stat
         dirty: state.dirty,
         ...(state.quitHeld === undefined ? {} : { quitHeld: state.quitHeld }),
         ...(state.loadedAt === undefined ? {} : { loadedAt: state.loadedAt }),
+        ...(hookSupports(profile, "reload") && state.stale !== undefined
+          ? { stale: state.stale, staleBlocked: state.staleBlocked }
+          : {}),
       };
 
 const QuitHeldEdits = Schema.Literals(["images", "catalogs"]);
@@ -161,6 +161,44 @@ export const ControlMessage = Schema.Union([
   Schema.Struct({ type: Schema.Literal("reply"), id: Schema.Int, result: Schema.Unknown }),
 ]);
 type State = typeof StateMessage.Type;
+
+type ControlMessage = typeof ControlMessage.Type;
+
+/** What T3 asked a hook, by id: a quit, a Save and quit, a save, or a request answered by `reply`. */
+export type HookAsk = "quit" | "saveAndQuit" | "save" | "request";
+
+const ANSWERS: Partial<Record<ControlMessage["type"], ReadonlyArray<HookAsk>>> = {
+  quitAccepted: ["quit"],
+  quitting: ["quit"],
+  quitRefused: ["quit"],
+  discardRefused: ["quit"],
+  quitCancelled: ["quit", "saveAndQuit"],
+  quitExpired: ["quit", "saveAndQuit"],
+  quitFailed: ["quit", "saveAndQuit"],
+  saving: ["saveAndQuit"],
+  saved: ["save", "saveAndQuit"],
+  saveFailed: ["save"],
+  reply: ["request"],
+};
+
+/**
+ * An answer counts only for what T3 asked this hook, of a kind it can answer; a save without an
+ * id, made in the program, only from a hook that saves.
+ */
+export const answersAsk = (
+  profile: HostedProgramProfile,
+  message: ControlMessage,
+  askedOf: (id: number) => HookAsk | undefined,
+) => {
+  const kinds = ANSWERS[message.type];
+  if (kinds === undefined) return true;
+  const id = "id" in message ? message.id : undefined;
+  if (id === undefined) {
+    return message.type === "saved" && message.quit === false && hookSupports(profile, "save");
+  }
+  const asked = askedOf(id);
+  return asked !== undefined && kinds.includes(asked);
+};
 
 export const decodeControlMessage = Schema.decodeUnknownOption(
   Schema.fromJsonString(ControlMessage),

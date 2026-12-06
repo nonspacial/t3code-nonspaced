@@ -2,7 +2,7 @@ import type { HostedProgramProfile } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { hookSupports, quitLine } from "./controlHook.ts";
+import { answersAsk, type HookAsk, hookSupports, quitLine } from "./controlHook.ts";
 
 const PLUGIN: HostedProgramProfile = {
   schemaVersion: 1,
@@ -23,11 +23,12 @@ const PLUGIN: HostedProgramProfile = {
 const parsed = (line: string) => JSON.parse(line) as Record<string, unknown>;
 
 describe("the control hook's core protocol", () => {
-  it("speaks reload and agentAccess only with Blender, whatever another hook declares", () => {
+  it("speaks agentAccess only with Blender, whatever another hook declares", () => {
     expect(
-      (["state", "save", "quit", "restore"] as const).every((m) => hookSupports(PLUGIN, m)),
+      (["state", "save", "quit", "reload", "restore"] as const).every((m) =>
+        hookSupports(PLUGIN, m),
+      ),
     ).toBe(true);
-    expect(hookSupports(PLUGIN, "reload")).toBe(false);
     expect(hookSupports(PLUGIN, "agentAccess")).toBe(false);
     expect(hookSupports(BLENDER_PROFILE, "reload")).toBe(true);
     expect(hookSupports(BLENDER_PROFILE, "agentAccess")).toBe(true);
@@ -96,5 +97,32 @@ describe("the control hook's core protocol", () => {
       type: "quitIfClean",
       id: 4,
     });
+  });
+
+  it("takes an answer only to what T3 asked of the hook, by its kind", () => {
+    const asked = new Map<number, HookAsk>([
+      [1, "quit"],
+      [2, "save"],
+      [3, "request"],
+      [4, "saveAndQuit"],
+    ]);
+    const answers = (profile: HostedProgramProfile, message: Record<string, unknown>) =>
+      answersAsk(profile, message as never, (id) => asked.get(id));
+    // An id T3 used for a window's close request was never asked of the hook.
+    expect(answers(PLUGIN, { type: "quitAccepted", id: 9 })).toBe(false);
+    expect(answers(PLUGIN, { type: "quitAccepted", id: 2 })).toBe(false);
+    expect(answers(PLUGIN, { type: "quitAccepted", id: 1 })).toBe(true);
+    expect(answers(PLUGIN, { type: "saved", id: 2, filepath: "", dirty: false })).toBe(true);
+    expect(answers(PLUGIN, { type: "saved", id: 4, filepath: "", dirty: false })).toBe(true);
+    expect(answers(PLUGIN, { type: "saved", id: 3, filepath: "", dirty: false })).toBe(false);
+    expect(answers(PLUGIN, { type: "saveFailed", id: 1, reason: "saveFailed" })).toBe(false);
+    expect(answers(PLUGIN, { type: "reply", id: 3, result: null })).toBe(true);
+    expect(answers(PLUGIN, { type: "reply", id: 1, result: null })).toBe(false);
+    // A save made in the program, only from a hook that says it saves.
+    const own = { type: "saved", filepath: "", dirty: false, quit: false };
+    expect(answers(PLUGIN, own)).toBe(true);
+    const noSave = { ...PLUGIN, hook: { ...PLUGIN.hook!, supports: ["state" as const] } };
+    expect(answers(noSave, own)).toBe(false);
+    expect(answers(PLUGIN, { type: "state", filepath: "", dirty: false })).toBe(true);
   });
 });
