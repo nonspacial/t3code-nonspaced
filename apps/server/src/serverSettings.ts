@@ -1026,7 +1026,8 @@ const make = Effect.gen(function* () {
   const readStoredSettings = Effect.gen(function* () {
     if (!(yield* readConfigExists)) return undefined;
     const parsed = decodeSettingsFileJsonExit(yield* readRawConfig);
-    return Exit.isSuccess(parsed) ? parsed.value : undefined;
+    // A file from before hosted programs holds Blender's choices under the old keys alone.
+    return Exit.isSuccess(parsed) ? readLegacyHostedBlenderKeys(parsed.value) : undefined;
   });
 
   const writeSettingsAtomically = Effect.fnUntraced(

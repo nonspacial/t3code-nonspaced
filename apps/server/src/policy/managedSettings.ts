@@ -57,6 +57,18 @@ const RENAMED_FROM: ReadonlyMap<string, string> = new Map(
   [...RENAMED_TO].map(([legacy, current]) => [current, legacy]),
 );
 
+/** A patch from a client before hosted programs, with Blender's old keys also at their new paths. */
+const withRenamedPaths = (patch: unknown): unknown =>
+  [...RENAMED_TO].reduce<unknown>(
+    (tree, [legacy, current]) =>
+      isRecord(patch) &&
+      patch[legacy] !== undefined &&
+      getPath(tree, current.split(".")) === undefined
+        ? setPath(tree, current.split("."), patch[legacy])
+        : tree,
+    patch,
+  );
+
 /**
  * Settings another one overrides when it is set: `worktreeCleanup`, also per project, wins over
  * the worktree rules in `storageCleanup`. A lock on the first alone would look enforced without
@@ -467,8 +479,9 @@ export function makeManagedSettings(
     return result;
   };
 
-  const vetWrite: ManagedSettings["vetWrite"] = (current, next, patch) => {
+  const vetWrite: ManagedSettings["vetWrite"] = (current, next, rawPatch) => {
     if (locks.length === 0) return { _tag: "Allowed", settings: next };
+    const patch = withRenamedPaths(rawPatch);
     const before = encodeSettings(current);
     const after = encodeSettings(next);
     const changed = lockEntries.find(
@@ -526,6 +539,11 @@ export function makeManagedSettings(
     ...[...DERIVED_FROM]
       .filter(([, source]) => defaults.some((entry) => entry.path === source))
       .map(([legacy]) => [legacy]),
+    // A defaulted hosted-program setting is also stored under Blender's old name, in step.
+    ...defaults.flatMap((entry) => {
+      const legacy = RENAMED_FROM.get(entry.path);
+      return legacy === undefined ? [] : [[legacy]];
+    }),
   ];
 
   const keepStored: ManagedSettings["keepStored"] =

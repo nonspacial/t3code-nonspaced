@@ -2077,6 +2077,62 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
     );
 
     it.effect(
+      "keeps Blender's old-key choice under both names when a policy default matches it",
+      () =>
+        Effect.gen(function* () {
+          const config = yield* ServerConfig.ServerConfig;
+          const fs = yield* FileSystem.FileSystem;
+          const service = yield* ServerSettingsModule.ServerSettingsService;
+          yield* fs.writeFileString(
+            config.settingsPath,
+            JSON.stringify({ hostedBlenderAllowAgents: true }),
+          );
+          assert.isTrue((yield* service.getSettings).hostedPrograms.programs.blender?.allowAgents);
+          // Rewritten under the new names, the person's own choice stays, so removing the
+          // policy later doesn't turn it off.
+          const stored = JSON.parse(yield* fs.readFileString(config.settingsPath));
+          assert.isTrue(stored.hostedBlenderAllowAgents);
+          assert.isTrue(stored.hostedPrograms?.programs?.blender?.allowAgents);
+        }).pipe(
+          Effect.provide(
+            layerServerSettings({
+              schemaVersion: 1,
+              organization: "Example Corp",
+              settings: { hostedBlenderAllowAgents: { value: true, locked: false } },
+            }),
+          ),
+        ),
+    );
+
+    it.effect("refuses a locked hosted-program setting written by its old name", () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({ hostedBlenderAllowAgents: true }),
+        );
+        const refused = yield* service
+          .updateSettings({ hostedBlenderAllowAgents: true })
+          .pipe(Effect.flip);
+        assert.equal(refused.operation, "write-managed-setting");
+        assert.equal(refused.managedSetting, "hostedPrograms.programs.blender.allowAgents");
+        // The locked value itself, by either name, goes through.
+        yield* service.updateSettings({ hostedBlenderAllowAgents: false });
+        assert.isFalse((yield* service.getSettings).hostedBlenderAllowAgents);
+      }).pipe(
+        Effect.provide(
+          layerServerSettings({
+            schemaVersion: 1,
+            organization: "Example Corp",
+            settings: { hostedBlenderAllowAgents: { value: false, locked: true } },
+          }),
+        ),
+      ),
+    );
+
+    it.effect(
       "compares a project's partial override with a locked entry by the keys it holds",
       () =>
         Effect.gen(function* () {

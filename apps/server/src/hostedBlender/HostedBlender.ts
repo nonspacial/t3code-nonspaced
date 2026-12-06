@@ -1848,7 +1848,8 @@ const make = Effect.gen(function* () {
             yield* readText(path.join(threadDir, copy, "record.json")),
           );
           // An earlier build's copy stays where it is. Beside one this build kept of the same
-          // file (a downgrade and upgrade between them), the newer is offered; neither is removed.
+          // file (a downgrade and upgrade between them), one with work to restore is offered
+          // over one without, then the newer; neither is removed.
           const folder = path.join("recovery", entry, copy);
           const known = Option.isSome(record)
             ? records.get(record.value.threadId)?.get(fileKeyOf(record.value.file))
@@ -1856,7 +1857,10 @@ const make = Effect.gen(function* () {
           const legacy =
             earlier &&
             Option.isSome(record) &&
-            (known === undefined || record.value.keptAt > known.keptAt);
+            (known === undefined ||
+              (record.value.recovery === known.recovery
+                ? record.value.keptAt > known.keptAt
+                : record.value.recovery));
           if (legacy) legacyFolders.add(folder);
           // A record whose copy never arrived is offered only once salvage brings it.
           if (

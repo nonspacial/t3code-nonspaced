@@ -1826,6 +1826,11 @@ describe("An upgrade from hosted Blender", () => {
           "work the older build kept",
         );
 
+        // A newer record with nothing to restore, as a downgraded server's crash before its
+        // autosave leaves, never hides a copy that has one.
+        kept(oldState, 4, null);
+        expect(yield* offered).toEqual([{ keptAt: 3, recovery: true }]);
+
         // Discarding the file's copy discards both, so the older one isn't offered again.
         const service = yield* serviceFor(layer);
         yield* service.dismiss({ threadId, key: CUBE });
