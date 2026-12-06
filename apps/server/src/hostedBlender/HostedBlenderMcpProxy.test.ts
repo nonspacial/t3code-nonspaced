@@ -1,7 +1,12 @@
 // @effect-diagnostics nodeBuiltinImport:off -- Skips the official-server cases where Blender Lab is not installed.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type HostedProgramProfile,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type * as Cause from "effect/Cause";
@@ -22,11 +27,17 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { FAKE_PROGRAM_MCP_SOURCE, FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
+import { AgentProfiles } from "./profileRoute.ts";
+import { discoveryValues, programMcpSpawn, resolveProgramMcp } from "./programMcp.ts";
 import {
   type BlenderMcpCapture,
   captureBlenderMcp,
+  captureMcp,
   discoveryEnvironment,
   openBlenderMcp,
 } from "./blenderMcpStdio.ts";
@@ -924,4 +935,299 @@ const officialAnswers = Effect.fnUntraced(function* (command: string) {
     ["initialize", initialize],
     ["tools/list", tools],
   ]);
+});
+
+interface ProgramGrantEntry {
+  readonly grant: string;
+  readonly port: number;
+  readonly file: string;
+}
+
+/** The proxy serving FakeCAD's registered MCP beside Blender's, over a fake stdio server. */
+const programSetup = Effect.fnUntraced(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const dir = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-program-proxy-" });
+  const log = path.join(dir, "log");
+  yield* fileSystem.writeFileString(log, "");
+  const script = path.join(dir, "fakecad-mcp");
+  yield* fileSystem.writeFileString(script, `#!${process.execPath}\n${FAKE_PROGRAM_MCP_SOURCE}`);
+  yield* fileSystem.chmod(script, 0o755);
+  const profile: HostedProgramProfile = {
+    ...FAKECAD_WITH_MCP,
+    mcp: { ...FAKECAD_WITH_MCP.mcp, command: [script, ...FAKECAD_WITH_MCP.mcp.command.slice(1)] },
+  };
+  const environment = { PATH, FAKE_MCP_LOG: log, T3CODE_SECRET: "must not reach the MCP" };
+  // As testing or confirming the profile takes it: once per protocol version, reaching nothing.
+  const captured = yield* resolveProgramMcp(profile.mcp!, "").pipe(
+    Effect.flatMap((resolved) =>
+      captureMcp({
+        ...programMcpSpawn(resolved.command, environment, discoveryValues(dir), dir),
+        build: resolved.build,
+      }).pipe(Effect.map((capture) => ({ ...resolved, capture }))),
+    ),
+  );
+  yield* fileSystem.writeFileString(log, "");
+
+  const ends = yield* PubSub.unbounded<HostedBlenderAgents.HostedBlenderRouteEnded>();
+  const allowed = { value: true };
+  const mode: { value: "default" | "plan" } = { value: "default" };
+  const grants = new Map<string, ProgramGrantEntry>();
+  const exits: Array<Effect.Effect<Exit.Exit<unknown, unknown>>> = [];
+  const real = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const recording = ChildProcessSpawner.make((spawnCommand) =>
+    real.spawn(spawnCommand).pipe(
+      Effect.tap((handle) =>
+        Effect.sync(() => {
+          exits.push(Effect.exit(handle.exitCode));
+        }),
+      ),
+    ),
+  );
+  const layerScope = yield* Scope.make();
+  const context = yield* Layer.buildWithScope(
+    HostedBlenderMcpProxy.layer.pipe(
+      Layer.provideMerge(McpProviderSessions.layer),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+            routeEnds: Effect.map(PubSub.subscribe(ends), Stream.fromSubscription),
+            programMcpCapture: () => Effect.succeed(captured),
+            programAllowsAgents: (id) => Effect.sync(() => id === "fakecad" && allowed.value),
+            programMcpTmpDir: () => Effect.succeed(dir),
+          }),
+          Layer.mock(HostedBlender.HostedBlender)({
+            programGrant: ({ threadId, role, profile: id }) =>
+              Effect.sync(() => {
+                const grant = id === "fakecad" ? grants.get(`${threadId}:${role}`) : undefined;
+                return grant === undefined
+                  ? ({ _tag: "none" } as const)
+                  : ({
+                      _tag: "granted",
+                      grant: grant.grant,
+                      port: grant.port,
+                      values: {
+                        port: grant.port,
+                        instanceId: `instance-${grant.grant}`,
+                        file: grant.file,
+                        folder: NodePath.dirname(grant.file),
+                      },
+                    } as const);
+              }),
+          }),
+          Layer.mock(ThreadManagementService.ThreadManagementService)({
+            getThreadShell: () => Effect.sync(() => ({ interactionMode: mode.value }) as never),
+          }),
+          Layer.succeed(AgentProfiles, [BLENDER_PROFILE, profile]),
+          Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, recording),
+          Layer.succeed(HostProcess.Environment, environment),
+        ),
+      ),
+    ),
+    layerScope,
+  );
+  const proxy = Context.get(context, HostedBlenderMcpProxy.HostedBlenderMcpProxy);
+  const sessions = Context.get(context, McpProviderSessions.McpProviderSessions);
+  const startSession = (caller: HostedBlenderMcpProxy.BlenderMcpCaller, registered = true) =>
+    sessions.set({
+      environmentId,
+      threadId: caller.threadId,
+      providerSessionId: caller.providerSessionId,
+      providerInstanceId: ProviderInstanceId.make("kiro"),
+      endpoint: "http://127.0.0.1:1/mcp",
+      authorizationHeader: "Bearer unused",
+      browserToolsAvailable: false,
+      ...(registered ? { programMcps: [{ profile: "fakecad", readOnlyTools: ["inspect"] }] } : {}),
+    });
+  let nextId = 1;
+  const ask = Effect.fnUntraced(function* (
+    caller: HostedBlenderMcpProxy.BlenderMcpCaller,
+    role: HostedBlenderAgents.HostedBlenderRole,
+    message: Record<string, unknown>,
+  ) {
+    const reply = yield* proxy.handle({
+      caller,
+      profile: "fakecad",
+      role,
+      protocolVersion: "2025-06-18",
+      message: { jsonrpc: "2.0", id: nextId++, ...message },
+    });
+    if (reply._tag === "Accepted") return [];
+    if (reply._tag === "Message") return [decode(reply.message)];
+    return Array.from(yield* Stream.runCollect(reply.messages), decode);
+  });
+  const callTool = (
+    caller: HostedBlenderMcpProxy.BlenderMcpCaller,
+    role: HostedBlenderAgents.HostedBlenderRole,
+    name: string,
+  ) =>
+    ask(caller, role, { method: "tools/call", params: { name, arguments: {} } }).pipe(
+      Effect.map(([answer]) => answer),
+    );
+  const entries = fileSystem.readFileString(log).pipe(
+    Effect.map((text) =>
+      text
+        .split("\n")
+        .filter((line) => line.length > 0)
+        .map((line) => JSON.parse(line) as Record<string, any>),
+    ),
+  );
+  const starts = entries.pipe(
+    Effect.map((lines) => lines.filter((entry) => entry.start !== undefined)),
+  );
+  return { ends, allowed, mode, grants, exits, startSession, ask, callTool, starts };
+});
+
+describe("HostedBlenderMcpProxy, for another profile's registered MCP", () => {
+  it.live("answers initialize and its lists from the profile's capture, starting nothing", () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* programSetup();
+        yield* t.startSession(a);
+        for (const role of ["working", "master"] as const) {
+          const [init] = yield* t.ask(a, role, {
+            method: "initialize",
+            params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "x" } },
+          });
+          assert.deepStrictEqual(init?.result.serverInfo, {
+            name: "fakecad-mcp",
+            version: "0.1.0",
+          });
+          const [tools] = yield* t.ask(a, role, { method: "tools/list" });
+          assert.deepStrictEqual(
+            tools?.result.tools.map((tool: { name: string }) => tool.name),
+            ["inspect", "draw"],
+          );
+        }
+        assert.deepStrictEqual(yield* t.starts, []);
+        assert.deepStrictEqual(t.exits, []);
+        // A session that wasn't given FakeCAD's MCP reaches none of it.
+        yield* t.startSession(b, false);
+        const [refused] = yield* t.ask(b, "working", { method: "tools/list" });
+        assert.strictEqual(
+          refused?.error.message,
+          "FakeCAD's MCP is not available to this agent session.",
+        );
+      }),
+    ),
+  );
+
+  it.live(
+    "starts it only under a live grant, filled for that instance, and ends it with the grant",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const t = yield* programSetup();
+          yield* t.startSession(a);
+          const refused = yield* t.callTool(a, "working", "inspect");
+          assert.strictEqual(
+            refused?.error.message,
+            'No FakeCAD is open for you in this thread. Call program_open with profile "fakecad", then call this tool again.',
+          );
+          assert.deepStrictEqual(yield* t.starts, [], "no grant, no server");
+
+          t.grants.set(`${threadA}:working`, {
+            grant: "launch-1",
+            port: 41000,
+            file: "/work/drawing.fcad",
+          });
+          t.grants.set(`${threadA}:master`, {
+            grant: "launch-2",
+            port: 41001,
+            file: "/work/master.fcad",
+          });
+          const working = yield* t.callTool(a, "working", "inspect");
+          assert.deepStrictEqual(JSON.parse(working?.result.content[0].text), {
+            tool: "inspect",
+            argv: [
+              "--port=41000",
+              "--file",
+              "/work/drawing.fcad",
+              "--folder",
+              "/work",
+              "--instance",
+              "instance-launch-1",
+            ],
+          });
+          const master = yield* t.callTool(a, "master", "draw");
+          assert.include(master?.result.content[0].text, "--port=41001");
+          yield* t.callTool(a, "working", "draw");
+          const starts = yield* t.starts;
+          assert.strictEqual(starts.length, 2, "one server per role, reused");
+          // Only the profile's own variables, filled; none of T3's.
+          assert.deepStrictEqual(
+            starts.map((entry) => [entry.secret, entry.token]),
+            [
+              [null, "for-instance-launch-1"],
+              [null, "for-instance-launch-2"],
+            ],
+          );
+
+          // The program quit: its grant, and the server serving it, end.
+          t.grants.delete(`${threadA}:working`);
+          yield* PubSub.publish(t.ends, { grantEnded: "launch-1" });
+          yield* t.exits[0]!;
+          const after = yield* t.callTool(a, "working", "inspect");
+          assert.include(after?.error.message, "No FakeCAD is open for you");
+          assert.strictEqual((yield* t.starts).length, 2);
+        }),
+      ),
+  );
+
+  it.live("passes only the tools the profile lists as read-only in Plan mode", () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* programSetup();
+        yield* t.startSession(a);
+        t.grants.set(`${threadA}:working`, { grant: "launch-1", port: 41000, file: "/w/d.fcad" });
+        t.mode.value = "plan";
+        const read = yield* t.callTool(a, "working", "inspect");
+        assert.include(read?.result.content[0].text, '"tool":"inspect"');
+        const write = yield* t.callTool(a, "working", "draw");
+        assert.strictEqual(
+          write?.error.message,
+          "draw may change FakeCAD, and Plan mode is read-only. inspect still works; ask the user to leave Plan mode first.",
+        );
+        yield* t.callTool(a, "working", "inspect");
+        assert.strictEqual((yield* t.starts).length, 1, "a refused write keeps the server");
+      }),
+    ),
+  );
+
+  it.live(
+    "stops its servers when agents are switched off for it, its command changes or the session ends, and Blender's endings leave them",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const t = yield* programSetup();
+          yield* t.startSession(a);
+          t.grants.set(`${threadA}:working`, { grant: "launch-1", port: 41000, file: "/w/d.fcad" });
+          yield* t.callTool(a, "working", "inspect");
+          // Blender's switch going off, or its setup's build changing, is Blender's alone.
+          yield* PubSub.publish(t.ends, null);
+          yield* t.callTool(a, "working", "inspect");
+          assert.strictEqual((yield* t.starts).length, 1);
+
+          t.allowed.value = false;
+          const off = yield* t.callTool(a, "working", "inspect");
+          assert.strictEqual(
+            off?.error.message,
+            'The user switched off "Allow agents" for FakeCAD in Settings › Hosted programs.',
+          );
+          yield* t.exits[0]!;
+          t.allowed.value = true;
+
+          for (const [index, ended] of [
+            { profileEnded: "fakecad", why: "agentsOff" },
+            { profileEnded: "fakecad", why: "mcpChanged" },
+            { threadId: threadA, session: "session-a" },
+          ].entries()) {
+            yield* t.callTool(a, "working", "inspect");
+            yield* PubSub.publish(t.ends, ended as HostedBlenderAgents.HostedBlenderRouteEnded);
+            yield* t.exits[index + 1]!;
+          }
+          assert.strictEqual((yield* t.starts).length, 4);
+        }),
+      ),
+  );
 });

@@ -152,6 +152,7 @@ const WRITE_TIMEOUT = Duration.seconds(10);
  */
 export const openBlenderMcp = Effect.fnUntraced(function* (input: {
   readonly command: string;
+  readonly args?: ReadonlyArray<string>;
   readonly env: Readonly<Record<string, string>>;
   readonly scope: Scope.Scope;
   readonly onMessage: (message: JsonObject) => Effect.Effect<void>;
@@ -160,7 +161,7 @@ export const openBlenderMcp = Effect.fnUntraced(function* (input: {
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const handle = yield* spawner
     .spawn(
-      ChildProcess.make(input.command, [], {
+      ChildProcess.make(input.command, [...(input.args ?? [])], {
         env: input.env,
         extendEnv: false,
         stdin: { stream: "pipe", endOnDone: false },
@@ -210,7 +211,12 @@ export const initializeParams = (protocolVersion: string) => ({
 export const START_TIMEOUT = Duration.seconds(30);
 
 /** One process's answers to `initialize` and the lists it advertises, for one version. */
-const answersOnce = (command: string, env: Record<string, string>, protocolVersion: string) =>
+const answersOnce = (
+  command: string,
+  args: ReadonlyArray<string>,
+  env: Record<string, string>,
+  protocolVersion: string,
+) =>
   Effect.scoped(
     Effect.gen(function* () {
       const scope = yield* Effect.scope;
@@ -218,6 +224,7 @@ const answersOnce = (command: string, env: Record<string, string>, protocolVersi
       const exited = yield* Deferred.make<void>();
       const connection = yield* openBlenderMcp({
         command,
+        args,
         env,
         scope,
         onMessage: (message) => {
@@ -322,11 +329,29 @@ export const captureBlenderMcp = Effect.fnUntraced(function* (input: {
   const build = yield* blenderMcpBuild(input.command).pipe(
     Effect.mapError(() => "it could not be read"),
   );
-  const env = discoveryEnvironment(input.environment, input.tmpDir);
+  return yield* captureMcp({
+    command: input.command,
+    args: [],
+    env: discoveryEnvironment(input.environment, input.tmpDir),
+    build,
+  });
+});
+
+/**
+ * Runs an MCP server once per protocol version and keeps its answers to `initialize` and its
+ * lists, refused unless every version answered with tools an agent can use.
+ */
+export const captureMcp = Effect.fnUntraced(function* (input: {
+  readonly command: string;
+  readonly args: ReadonlyArray<string>;
+  readonly env: Record<string, string>;
+  readonly build: BlenderMcpBuild;
+}) {
+  const { build, env } = input;
   const versions = [...CAPTURED_PROTOCOL_VERSIONS, UNKNOWN_PROTOCOL_VERSION];
   const answers = yield* Effect.forEach(
     versions,
-    (version) => answersOnce(input.command, env, version),
+    (version) => answersOnce(input.command, input.args, env, version),
     { concurrency: "unbounded" },
   );
   const capture = {

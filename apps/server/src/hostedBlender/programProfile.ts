@@ -126,6 +126,8 @@ export const programHelperArguments = (
     readonly file?: string;
     readonly folder?: string;
     readonly instanceId?: string;
+    /** Where its MCP listens, for a profile that registers one. */
+    readonly port?: number;
     readonly width: number;
     readonly height: number;
   },
@@ -150,6 +152,7 @@ export const programHelperArguments = (
       ...(launch.file === undefined ? {} : { file: launch.file }),
       ...(launch.folder === undefined ? {} : { folder: launch.folder }),
       ...(launch.instanceId === undefined ? {} : { instanceId: launch.instanceId }),
+      ...(launch.port === undefined ? {} : { port: launch.port }),
     }),
     ...hookArguments(profile, {}),
   ];

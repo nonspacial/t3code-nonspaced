@@ -429,6 +429,9 @@ const make = Effect.gen(function* () {
         : { file: path.join(at.root, opened) }),
       ...(workingCopy && at !== undefined ? { master: path.join(at.root, at.relativePath) } : {}),
       status: state?.status === "running" ? "running" : "starting",
+      ...(profile.mcp === undefined
+        ? {}
+        : { mcpServer: hostedProgramMcpServers(profile.id).hosted }),
     } satisfies HostedProgramToolOpenResult;
   }, Effect.provideContext(context));
 
@@ -459,6 +462,9 @@ const make = Effect.gen(function* () {
             : state?.status === "running"
               ? "running"
               : "starting",
+        ...(profile.mcp === undefined
+          ? {}
+          : { mcpServer: hostedProgramMcpServers(profile.id).master }),
       } satisfies HostedProgramToolMasterOpenResult;
     },
     Effect.provideContext(context),
@@ -525,10 +531,10 @@ const make = Effect.gen(function* () {
           hook: HostedProgramHookMessage.literals.filter((message) =>
             hookSupports(profile, message),
           ),
-          // Only Blender's MCP is registered for agents so far.
-          ...(blender
-            ? { mcpServer: program.role === "master" ? servers.master : servers.hosted }
-            : {}),
+          // Every profile's registered MCP, served by T3 as `<profile>-hosted` and `-master`.
+          ...(profile.mcp === undefined
+            ? {}
+            : { mcpServer: program.role === "master" ? servers.master : servers.hosted }),
           ...(program.port === null ? {} : { port: program.port }),
           instanceId: program.instanceId,
           // Blender's access is its MCP listener's; any other program's is T3's own tools.

@@ -57,6 +57,9 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
+import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
+import { FAKECAD_WITH_MCP } from "../hostedBlender/fixtures/fakeProgramMcp.ts";
+import { AgentProfiles } from "../hostedBlender/profileRoute.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -2273,6 +2276,7 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
       yield* HttpRouter.serve(
         McpHttpServer.layerHostedBlenderMcpRoutes.pipe(
           Layer.provide(Layer.succeed(HostedBlenderMcpProxy.HostedBlenderMcpProxy, proxy)),
+          Layer.provide(Layer.succeed(AgentProfiles, [BLENDER_PROFILE, FAKECAD_WITH_MCP])),
           Layer.provide(ServerSettings.layerTest()),
         ),
         { disableListenLog: true, disableLogger: true },
@@ -2320,6 +2324,7 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
           threadId,
           providerSessionId: withBlender.config.providerSessionId,
         },
+        profile: "blender",
         role: "master",
         protocolVersion: "2025-06-18",
       });
@@ -2346,6 +2351,11 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
         headers: { authorization: withBlender.config.authorizationHeader },
       });
       expect(got.status).toBe(405);
+
+      // Another profile's registered MCP, under its own names, the same way.
+      expect((yield* post("/mcp/fakecad-master", call)).status).toBe(200);
+      expect(handled.at(-1)).toMatchObject({ profile: "fakecad", role: "master" });
+      expect((yield* post("/mcp/nothing-hosted", call)).status).toBe(404);
     }),
   ).pipe(Effect.provide(layerAuth.pipe(Layer.provideMerge(NodeHttpServer.layerTest))));
 });

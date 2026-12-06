@@ -14859,7 +14859,9 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { disallowedTools: mcpOverrides.disallowedTools }),
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
-            hostedBlenderToolsAvailable: mcpSession?.capabilities?.has("hosted-programs") === true,
+            hostedBlenderToolsAvailable:
+              mcpSession?.hostedBlender !== undefined ||
+              mcpSession?.capabilities?.has("hosted-programs") === true,
             ...(mcpOverrides.hostedBlenderReadOnly === true
               ? {
                   hostedBlenderReadOnly: true,

@@ -229,11 +229,11 @@ export function codexHostedBlenderApprovalsKey(
 export function claudeHostedBlenderToolDecision(
   toolName: string,
   policy: ModePolicy,
-  registrations: ReadonlyArray<ProgramMcpRegistration> = [BLENDER_REGISTRATION],
+  registrations: ReadonlyArray<ProgramMcpRegistration> = [],
 ): "default" | "ask" | "deny" {
   const match = /^mcp__(.+?)__(.+)$/.exec(toolName);
   if (match === null) return "default";
-  const registration = registrations.find((candidate) => {
+  const registration = [BLENDER_REGISTRATION, ...registrations].find((candidate) => {
     const names = hostedProgramMcpServers(candidate.profile);
     return match[1] === names.hosted || match[1] === names.master;
   });

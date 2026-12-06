@@ -1,6 +1,7 @@
 import {
   BLENDER_PROFILE_ID,
   hostedProgramAllowsAgents,
+  type HostedProgramProfile,
   type HostedProgramProfileId,
   type ProviderDriverKind,
   type ThreadId,
@@ -9,8 +10,14 @@ import type {
   HostedBlenderMcpLaunch,
   ProgramMcpRegistration,
 } from "@t3tools/provider-core/server/mcpSession";
-import { type BlenderMcpBuild, type BlenderMcpCapture, sameBuild } from "./blenderMcpStdio.ts";
+import {
+  type BlenderMcpBuild,
+  type BlenderMcpCapture,
+  captureMcp,
+  sameBuild,
+} from "./blenderMcpStdio.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -25,11 +32,18 @@ import * as Duration from "effect/Duration";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
+import type { ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { AgentProfiles } from "./profileRoute.ts";
+import {
+  discoveryValues,
+  type ProgramMcpCaptured,
+  programMcpSpawn,
+  resolveProgramMcp,
+} from "./programMcp.ts";
 import { stateRootOf } from "./stateDirs.ts";
 
 export class HostedBlenderPortError extends Schema.TaggedError<HostedBlenderPortError>()(
@@ -71,6 +85,10 @@ const captureOf = (readiness: HostedBlenderSetup.HostedBlenderReadiness | null) 
 export type HostedBlenderRouteEnded =
   | HostedBlenderRouteEnd
   | { readonly staleBuild: BlenderMcpBuild }
+  /** Another profile's program ended, and the grant its launch gave with it. */
+  | { readonly grantEnded: string }
+  /** Agents were switched off for another profile, or its MCP command changed. */
+  | { readonly profileEnded: HostedProgramProfileId; readonly why: "agentsOff" | "mcpChanged" }
   | null;
 
 // A session starting while setup's check runs (the first after a restart) waits this long for it.
@@ -100,6 +118,22 @@ export class HostedBlenderAgents extends Context.Service<
     readonly programMcps: Effect.Effect<ReadonlyArray<ProgramMcpRegistration>>;
     /** Some profile's "Allow agents" is on, so the session gets T3's `program_*` tools. */
     readonly anyProgramAllowsAgents: Effect.Effect<boolean>;
+    /**
+     * The answers of a profile's MCP to `initialize` and its lists: the capture taken when it was
+     * tested or confirmed, taken again now if its command (or the program it runs) changed since,
+     * or for the first time if none was.
+     */
+    readonly programMcpCapture: (
+      profile: HostedProgramProfile,
+    ) => Effect.Effect<ProgramMcpCaptured, string>;
+    /** Takes the profile's capture again, as testing or confirming it does. */
+    readonly captureProgramMcp: (
+      profile: HostedProgramProfile,
+    ) => Effect.Effect<ProgramMcpCaptured, string>;
+    /** A private `TMPDIR` for the profile's MCP servers. */
+    readonly programMcpTmpDir: (profile: HostedProgramProfileId) => Effect.Effect<string>;
+    /** Another profile's program ended, so whatever its launch granted ends too. */
+    readonly programGrantEnded: (grant: string) => Effect.Effect<void>;
     /**
      * For the thread's hosted Blender starting now: a private port, its own, that the official
      * add-on listens on for the thread's agents, or null to keep it off. It listens only while the
@@ -161,6 +195,7 @@ const make = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const profiles = yield* AgentProfiles;
+  const environment = yield* HostProcess.Environment;
 
   const ports = new Map<ThreadId, number>();
   // Every port handed out, so two threads or roles never share one.
@@ -201,6 +236,59 @@ const make = Effect.gen(function* () {
       })),
     ),
   );
+
+  const captures = new Map<HostedProgramProfileId, ProgramMcpCaptured>();
+  const captureLock = yield* Semaphore.make(1);
+  const processContext = yield* Effect.context<
+    ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
+  >();
+
+  const programMcpTmpDir = Effect.fnUntraced(function* (profile: HostedProgramProfileId) {
+    const dir = path.join(stateRootOf(path, config.stateDir, profile), "mcp-tmp");
+    yield* fileSystem.makeDirectory(dir, { recursive: true });
+    yield* fileSystem.chmod(dir, 0o700);
+    return dir;
+  });
+
+  const takeCapture = (profile: HostedProgramProfile, again: boolean) =>
+    captureLock
+      .withPermits(1)(
+        Effect.gen(function* () {
+          const mcp = profile.mcp;
+          if (mcp === undefined) return yield* Effect.fail(`${profile.name} has no MCP command`);
+          const mcpPath = yield* settings.getSettings.pipe(
+            Effect.map((value) => value.hostedPrograms.programs[profile.id]?.mcpPath ?? ""),
+            Effect.orElseSucceed(() => ""),
+          );
+          const resolved = yield* resolveProgramMcp(mcp, mcpPath);
+          const known = captures.get(profile.id);
+          if (!again && known?.key === resolved.key) return known;
+          const tmpDir = yield* programMcpTmpDir(profile.id).pipe(
+            Effect.mapError(() => "its private temp folder could not be made"),
+          );
+          const spawn = programMcpSpawn(
+            resolved.command,
+            environment,
+            discoveryValues(tmpDir),
+            tmpDir,
+          );
+          const capture = yield* captureMcp({ ...spawn, build: resolved.build });
+          const captured = { ...resolved, capture };
+          captures.set(profile.id, captured);
+          // A server a session runs must be the command whose tools it was shown.
+          if (known !== undefined && known.key !== captured.key) {
+            yield* PubSub.publish(routeEnded, { profileEnded: profile.id, why: "mcpChanged" });
+          }
+          return captured;
+        }),
+      )
+      .pipe(
+        Effect.provideContext(processContext),
+        Effect.mapError(
+          (reason) =>
+            `T3 couldn't read ${profile.name}'s MCP server: ${reason}. Ask the user to check its MCP command in Settings › Hosted programs.`,
+        ),
+      );
 
   const anyProgramAllowsAgents = Effect.gen(function* () {
     for (const profile of profiles) if (yield* programAllowsAgents(profile.id)) return true;
@@ -317,6 +405,20 @@ const make = Effect.gen(function* () {
     },
   );
 
+  // Switching another profile's "Allow agents" off ends its MCP servers for every thread.
+  for (const profile of profiles) {
+    if (profile.id === BLENDER_PROFILE_ID || profile.mcp === undefined) continue;
+    yield* (yield* settings.subscribeChanges).pipe(
+      Stream.map((value) => hostedProgramAllowsAgents(value, profile.id)),
+      Stream.changes,
+      Stream.filter((allowed) => !allowed),
+      Stream.runForEach(() =>
+        PubSub.publish(routeEnded, { profileEnded: profile.id, why: "agentsOff" }),
+      ),
+      Effect.forkScoped,
+    );
+  }
+
   // Switching "Allow agents" off revokes every thread's listener at once.
   const changes = yield* settings.subscribeChanges;
   yield* changes.pipe(
@@ -340,6 +442,16 @@ const make = Effect.gen(function* () {
     sessionLaunch,
     programMcps,
     anyProgramAllowsAgents,
+    programMcpCapture: Effect.fn("HostedBlenderAgents.programMcpCapture")((profile) =>
+      takeCapture(profile, false),
+    ),
+    captureProgramMcp: Effect.fn("HostedBlenderAgents.captureProgramMcp")((profile) =>
+      takeCapture(profile, true),
+    ),
+    programMcpTmpDir: (profile) => programMcpTmpDir(profile).pipe(Effect.orDie),
+    programGrantEnded: Effect.fn("HostedBlenderAgents.programGrantEnded")(function* (grant) {
+      yield* PubSub.publish(routeEnded, { grantEnded: grant });
+    }),
     listenerPort,
     masterListenerPort,
     revocations: Stream.fromPubSub(revoked),

@@ -50,6 +50,7 @@ import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { WorkingCopyRecord, workingCopyName } from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
+import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
 import * as HostedBlender from "./HostedBlender.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
@@ -9419,6 +9420,59 @@ describe("A program without a hook", () => {
           expect.arrayContaining(["--window-title", " - FakeCAD", "--fullscreen", "after-appear"]),
         );
         expect(launch?.helper).not.toContain("--hide-first-window");
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "gives a profile's MCP a port its launch fills, and the thread's agent a grant only while it runs",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, programs, openRunning, launches, awaitStatus } = yield* fakecad(
+          "hookless-mcp",
+          { close: "exits" },
+          FAKECAD_WITH_MCP,
+        );
+        yield* openRunning;
+        const grant = yield* service.programGrant({
+          threadId,
+          role: "working",
+          profile: "fakecad",
+        });
+        assert(grant._tag === "granted");
+        const [launch] = launches();
+        const file = NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad");
+        expect(launch?.program).toEqual([
+          NodePath.join(dir, "bin", "fakecad"),
+          file,
+          "--mcp-port",
+          String(grant.port),
+        ]);
+        expect(grant.values).toEqual({
+          port: grant.port,
+          instanceId: launch?.instanceId,
+          file,
+          folder: NodePath.dirname(file),
+        });
+        // Only this thread's own program of that profile, in that role.
+        for (const other of [
+          { threadId: ThreadId.make("thread-other"), role: "working", profile: "fakecad" },
+          { threadId, role: "master", profile: "fakecad" },
+          { threadId, role: "working", profile: "blender" },
+        ] as const) {
+          expect(yield* service.programGrant(other)).toEqual({ _tag: "none" });
+        }
+        const status = yield* programs.status({ threadId, session: "session" });
+        expect(status.programs[0]).toMatchObject({
+          profile: "fakecad",
+          mcpServer: "fakecad-hosted",
+          port: grant.port,
+        });
+
+        yield* service.closeOnSettle({ threadId });
+        yield* awaitStatus("stopped");
+        expect(
+          yield* service.programGrant({ threadId, role: "working", profile: "fakecad" }),
+        ).toEqual({ _tag: "none" });
       }).pipe(Effect.scoped),
   );
 

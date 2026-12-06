@@ -255,5 +255,9 @@ describe("another profile's registered MCP", () => {
       claudeHostedBlenderToolDecision("mcp__fakecad-hosted__draw", plan),
       "a server the session wasn't given is not T3's to decide",
     ).toBe("default");
+    expect(
+      claudeHostedBlenderToolDecision("mcp__blender-hosted__a_new_writer", plan, [fakecad]),
+      "Blender's list holds whatever the session was given",
+    ).toBe("deny");
   });
 });

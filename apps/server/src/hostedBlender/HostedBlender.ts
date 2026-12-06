@@ -306,6 +306,21 @@ export type AgentGrant =
       readonly listener: AgentListenerReport | null;
     };
 
+/** A live grant of another profile's program: its launch, and what fills its MCP command. */
+export type ProgramGrant =
+  | {
+      readonly _tag: "granted";
+      readonly grant: string;
+      readonly port: number;
+      readonly values: {
+        readonly port: number;
+        readonly instanceId: string;
+        readonly file: string;
+        readonly folder: string;
+      };
+    }
+  | { readonly _tag: "none" };
+
 export interface AgentListenerReport {
   readonly state: AgentListenerState;
   /** `connectionLost` whenever T3 lost Blender, whatever else ended access first. */
@@ -498,6 +513,15 @@ export class HostedBlender extends Context.Service<
       threadId: ThreadId,
       options?: { readonly wait?: boolean; readonly role?: HostedBlenderRole },
     ) => Effect.Effect<AgentListenerReport | null>;
+    /**
+     * What an agent session may reach of the thread's program of another profile in `role` now:
+     * its MCP's port and what fills the profile's MCP command, while that program runs for it.
+     */
+    readonly programGrant: (input: {
+      readonly threadId: ThreadId;
+      readonly role: HostedBlenderRole;
+      readonly profile: HostedProgramProfileId;
+    }) => Effect.Effect<ProgramGrant>;
     /** What an agent session may reach of the thread's Blender in `role` now, or why not. */
     readonly agentGrant: (input: {
       readonly threadId: ThreadId;
@@ -4094,7 +4118,11 @@ const make = Effect.gen(function* () {
             );
       instance.agentListenerGranted = agentPort !== null;
       const mcpPort = agentPort ?? (blender ? yield* net.reserveLoopbackPort() : 0);
-      instance.mcpPort = agentPort;
+      // Another program's MCP listens where its launch says; agents reach it only by a grant.
+      instance.mcpPort =
+        blender || instance.profile.mcp === undefined
+          ? agentPort
+          : yield* net.reserveLoopbackPort();
       const shell = yield* ThreadManagementService.ThreadManagementService.pipe(
         Effect.flatMap((threads) => threads.getThreadShell(instance.threadId)),
         Effect.orElseSucceed(() => null),
@@ -4140,6 +4168,7 @@ const make = Effect.gen(function* () {
             stateDir,
             program: tools.program,
             instanceId: instance.instanceId,
+            ...(instance.mcpPort === null ? {} : { port: instance.mcpPort }),
             ...(instance.profile.project.kind === "folder"
               ? { folder: instance.blendPath }
               : instance.blendPath === ""
@@ -4324,6 +4353,13 @@ const make = Effect.gen(function* () {
         Effect.ensuring(
           Effect.gen(function* () {
             instances.delete(instance.key);
+            if (
+              !hasBlenderExtension(instance.profile) &&
+              instance.mcpPort !== null &&
+              Option.isSome(agents)
+            ) {
+              yield* agents.value.programGrantEnded(instance.launchId);
+            }
             yield* settle(instance.session.close());
             if (instance.status === "starting" && !quitAsked(instance)) {
               if (instance.role === "working") {
@@ -6888,6 +6924,38 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const programGrant: HostedBlender["Service"]["programGrant"] = Effect.fn(
+    "HostedBlender.programGrant",
+  )(function* ({ threadId, role, profile }) {
+    yield* Effect.annotateCurrentSpan({ threadId, role, profile });
+    const instance = instanceFor(threadId, role);
+    if (
+      instance === undefined ||
+      instance.profile.id !== profile ||
+      hasBlenderExtension(instance.profile) ||
+      instance.mcpPort === null ||
+      quitAsked(instance) ||
+      // A working program's agent is its owner's; a thread only sharing it has none.
+      (role === "working" && instance.threadId !== threadId)
+    ) {
+      return { _tag: "none" } as const;
+    }
+    const open = instance.openFile ?? (instance.blendPath === "" ? null : instance.blendPath);
+    const folderProject = instance.profile.project.kind === "folder";
+    const file = folderProject ? "" : (open ?? "");
+    return {
+      _tag: "granted",
+      grant: instance.launchId,
+      port: instance.mcpPort,
+      values: {
+        port: instance.mcpPort,
+        instanceId: instance.instanceId,
+        file,
+        folder: folderProject ? instance.blendPath : file === "" ? "" : path.dirname(file),
+      },
+    } as const;
+  });
+
   const agentGrant: HostedBlender["Service"]["agentGrant"] = Effect.fn("HostedBlender.agentGrant")(
     function* ({ threadId, role, session }) {
       const instance = instanceFor(threadId, role);
@@ -8128,6 +8196,7 @@ const make = Effect.gen(function* () {
     copyBack,
     agentListener,
     agentGrant,
+    programGrant,
     quit,
     reopen,
     dismiss,

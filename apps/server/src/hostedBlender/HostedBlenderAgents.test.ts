@@ -1,3 +1,4 @@
+// @effect-diagnostics nodeBuiltinImport:off -- the fake MCP is a script file the capture runs.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -9,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import type { HostedBlenderMcpLaunch } from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
 import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Deferred from "effect/Deferred";
@@ -20,12 +22,16 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { FAKE_PROGRAM_MCP_SOURCE, FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 
 const threadId = ThreadId.make("thread-hosted-blender-agents");
@@ -97,10 +103,16 @@ const layerFor = (input: {
   /** What the loopback probe answers, in turn, instead of real free ports. */
   readonly probes?: Array<number>;
   readonly profiles?: ReadonlyArray<HostedProgramProfile>;
+  readonly environment?: Record<string, string>;
 }) =>
   HostedBlenderAgents.layerFollowSetup.pipe(
     Layer.provideMerge(HostedBlenderAgents.layer),
     Layer.provideMerge(Layer.succeed(AgentProfiles, input.profiles ?? [BLENDER_PROFILE])),
+    Layer.provideMerge(
+      input.environment === undefined
+        ? Layer.empty
+        : Layer.succeed(HostProcess.Environment, input.environment),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         changingSettings({
@@ -465,5 +477,104 @@ describe("HostedBlenderAgents.layerFollowSetup", () => {
           assert.deepEqual(checks, expected);
         }).pipe(Effect.provide(layerFor({ allowAgents, checks, checked })));
       }),
+  );
+});
+
+describe("HostedBlenderAgents.programMcpCapture", () => {
+  const fakeMcp = (dir: string) => {
+    const script = NodePath.join(dir, "fakecad-mcp");
+    NodeFS.writeFileSync(script, `#!${process.execPath}\n${FAKE_PROGRAM_MCP_SOURCE}`, {
+      mode: 0o755,
+    });
+    NodeFS.writeFileSync(NodePath.join(dir, "log"), "");
+    return script;
+  };
+  const startsIn = (dir: string) =>
+    NodeFS.readFileSync(NodePath.join(dir, "log"), "utf8")
+      .split("\n")
+      .filter((line) => line.includes('"start"'));
+
+  it.live(
+    "captures a profile's MCP once, reuses it, and captures again when its command changes",
+    () => {
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-program-capture-"));
+      const script = fakeMcp(dir);
+      const profile: HostedProgramProfile = {
+        ...FAKECAD_WITH_MCP,
+        mcp: { ...FAKECAD_WITH_MCP.mcp, command: [script, "--port={port}"] },
+      };
+      return Effect.gen(function* () {
+        const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+        const settings = yield* ServerSettings.ServerSettingsService;
+        const ends = yield* (yield* agents.routeEnds).pipe(
+          Stream.toQueue({ capacity: "unbounded" }),
+        );
+        const first = yield* agents.programMcpCapture(profile);
+        const versions = startsIn(dir).length;
+        assert.isAbove(versions, 1, "one discovery run per protocol version");
+        const listed = first.capture.answers["2025-06-18"]?.["tools/list"]?.result as
+          | { readonly tools: ReadonlyArray<unknown> }
+          | undefined;
+        assert.strictEqual(listed?.tools.length, 2);
+        assert.include(startsIn(dir)[0], '"--port=0"', "discovery reaches nothing");
+        // The same command: the capture it has.
+        assert.strictEqual((yield* agents.programMcpCapture(profile)).key, first.key);
+        assert.strictEqual(startsIn(dir).length, versions);
+
+        // A new MCP path for it is a new command: captured again, and servers on the old one end.
+        const moved = NodePath.join(dir, "moved-mcp");
+        NodeFS.copyFileSync(script, moved);
+        NodeFS.chmodSync(moved, 0o755);
+        yield* settings.updateSettings({
+          hostedPrograms: { programs: { fakecad: { mcpPath: moved } } },
+        });
+        const second = yield* agents.programMcpCapture(profile);
+        assert.notStrictEqual(second.key, first.key);
+        assert.strictEqual(second.command.program, moved);
+        // Agents are off for FakeCAD here, so the settings change says so first.
+        const ended = yield* Queue.take(ends).pipe(
+          Effect.repeat({
+            until: (end) => end !== null && "profileEnded" in end && end.why === "mcpChanged",
+          }),
+        );
+        assert.deepEqual(ended, { profileEnded: "fakecad", why: "mcpChanged" });
+
+        // Testing or confirming the profile takes it again whatever it had.
+        yield* agents.captureProgramMcp(profile);
+        assert.strictEqual(startsIn(dir).length, versions * 3);
+
+        const broken: HostedProgramProfile = {
+          ...profile,
+          id: "broken",
+          name: "Broken",
+          mcp: { ...profile.mcp!, command: [NodePath.join(dir, "missing")] },
+        };
+        const refused = yield* agents.programMcpCapture(broken).pipe(Effect.flip);
+        assert.include(refused, "T3 couldn't read Broken's MCP server");
+      }).pipe(
+        Effect.provide(
+          layerFor({
+            profiles: [BLENDER_PROFILE, profile],
+            environment: { PATH: process.env.PATH ?? "", FAKE_MCP_LOG: NodePath.join(dir, "log") },
+          }),
+        ),
+        Effect.ensuring(Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true }))),
+      );
+    },
+  );
+
+  it.effect("ends a profile's MCP servers when agents are switched off for it", () =>
+    Effect.gen(function* () {
+      const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const ends = yield* (yield* agents.routeEnds).pipe(Stream.toQueue({ capacity: "unbounded" }));
+      yield* settings.updateSettings({
+        hostedPrograms: { programs: { fakecad: { allowAgents: true } } },
+      });
+      yield* settings.updateSettings({
+        hostedPrograms: { programs: { fakecad: { allowAgents: false } } },
+      });
+      assert.deepEqual(yield* Queue.take(ends), { profileEnded: "fakecad", why: "agentsOff" });
+    }).pipe(Effect.provide(layerFor({ profiles: [BLENDER_PROFILE, FAKECAD_WITH_MCP] }))),
   );
 });

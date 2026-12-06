@@ -21,8 +21,11 @@ import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effec
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   AuthSessionId,
+  BLENDER_PROFILE_ID,
   DeviceToolError,
   HostedBlenderToolError,
+  type HostedProgramProfileId,
+  hostedProgramMcpServers,
   OrchestratorMcpFailure,
   PreviewAutomationError,
   ProviderInteractionMode,
@@ -115,6 +118,7 @@ import * as IssuesHandlers from "./toolkits/issues/handlers.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
 import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
+import { AgentProfiles } from "../hostedBlender/profileRoute.ts";
 import {
   BLENDER_HOSTED_MCP_SERVER,
   BLENDER_MASTER_MCP_SERVER,
@@ -2015,6 +2019,7 @@ const SSE_KEEPALIVE = Stream.tick("15 seconds").pipe(
  */
 const blenderMcpRoute = (
   proxy: HostedBlenderMcpProxy.HostedBlenderMcpProxy["Service"],
+  profile: HostedProgramProfileId,
   role: "working" | "master",
   name: string,
 ) =>
@@ -2038,6 +2043,7 @@ const blenderMcpRoute = (
       }
       const reply = yield* proxy.handle({
         caller: scope.value.thread,
+        profile,
         role,
         protocolVersion: request.headers["mcp-protocol-version"],
         message: message.value,
@@ -2062,13 +2068,27 @@ const blenderMcpRoute = (
     }),
   );
 
-/** `blender-hosted` and `blender-master`, beside /mcp and behind the same authentication. */
+/**
+ * Each profile's registered MCP, `<profile>-hosted` and `<profile>-master` (Blender's
+ * `blender-hosted` and `blender-master`), beside /mcp and behind the same authentication.
+ */
 export const layerHostedBlenderMcpRoutes = Layer.unwrap(
   Effect.gen(function* () {
     const proxy = yield* HostedBlenderMcpProxy.HostedBlenderMcpProxy;
+    const profiles = yield* AgentProfiles;
+    const routes = profiles
+      .filter((profile) => profile.id !== BLENDER_PROFILE_ID && profile.mcp !== undefined)
+      .flatMap((profile) => {
+        const names = hostedProgramMcpServers(profile.id);
+        return [
+          blenderMcpRoute(proxy, profile.id, "working", names.hosted),
+          blenderMcpRoute(proxy, profile.id, "master", names.master),
+        ];
+      });
     return Layer.mergeAll(
-      blenderMcpRoute(proxy, "working", BLENDER_HOSTED_MCP_SERVER),
-      blenderMcpRoute(proxy, "master", BLENDER_MASTER_MCP_SERVER),
+      blenderMcpRoute(proxy, BLENDER_PROFILE_ID, "working", BLENDER_HOSTED_MCP_SERVER),
+      blenderMcpRoute(proxy, BLENDER_PROFILE_ID, "master", BLENDER_MASTER_MCP_SERVER),
+      ...routes,
     );
   }),
 ).pipe(Layer.provide(layerMcpAuthMiddleware));

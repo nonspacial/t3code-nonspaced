@@ -5233,7 +5233,7 @@ it.effect(
         enableAgentBrowserAccess: true,
         projectOverride: true,
         hostedBlenderAgentsLayer: Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-          sessionLaunch: () => Effect.succeed(undefined),
+          sessionLaunch: () => Effect.undefined,
           programMcps: Effect.succeed(registered),
           anyProgramAllowsAgents: Effect.succeed(true),
           sessionEnded: () => Effect.void,
