@@ -1,14 +1,17 @@
 import {
   HostedProgramLaunchCondition,
-  type HostedProgramLaunchPart,
   type HostedProgramLaunchPreview,
-  HostedProgramLaunchValue,
   type HostedProgramProfile,
 } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { fillPlaceholders, hookArguments, programCommand } from "./programProfile.ts";
+import {
+  fillPlaceholders,
+  hookArguments,
+  launchParts,
+  markLaunchValue as mark,
+  programCommand,
+} from "./programProfile.ts";
 
 export interface BlenderLaunch {
   readonly stateDir: string;
@@ -89,25 +92,16 @@ export const helperArguments = (
   ...programArguments(launch, profile),
 ];
 
-// Marks a value only a launch knows inside the argv, so the preview can name it.
-const MARK = "\u0000";
-const mark = (value: HostedProgramLaunchValue) => `${MARK}${value}${MARK}`;
-const isLaunchValue = Schema.is(HostedProgramLaunchValue);
-const launchParts = (text: string): Array<HostedProgramLaunchPart> =>
-  text
-    .split(MARK)
-    .flatMap((piece, index): Array<HostedProgramLaunchPart> =>
-      piece === "" ? [] : index % 2 === 1 && isLaunchValue(piece) ? [{ value: piece }] : [piece],
-    );
-
 type Conditions = Readonly<Record<HostedProgramLaunchCondition, boolean>>;
 const ALL_CONDITIONS: Conditions = {
-  outsideFullAccess: true,
-  agentsAllowed: true,
+  embeddedScriptsOff: true,
+  agentListening: true,
+  mcpSnapshot: true,
   timelineShown: true,
   recovering: true,
 };
 
+// Each condition is one of the launch's fields, which HostedBlender sets for its own reasons.
 const markedLaunch = (on: Conditions): BlenderLaunch => ({
   stateDir: mark("privateRuntime"),
   userResources: mark("userResources"),
@@ -119,10 +113,10 @@ const markedLaunch = (on: Conditions): BlenderLaunch => ({
   mcpPort: mark("mcpPort") as unknown as number,
   revision: mark("revision"),
   recover: on.recovering ? mark("recoveryCopy") : null,
-  mcpListen: on.agentsAllowed,
-  ...(on.agentsAllowed ? { mcpSnapshot: mark("mcpSnapshot") } : {}),
+  mcpListen: on.agentListening,
+  ...(on.mcpSnapshot ? { mcpSnapshot: mark("mcpSnapshot") } : {}),
   timeline: on.timelineShown,
-  autoRun: !on.outsideFullAccess,
+  autoRun: !on.embeddedScriptsOff,
   width: 0,
   height: 0,
 });

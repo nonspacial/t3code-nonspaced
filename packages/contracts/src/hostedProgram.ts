@@ -252,13 +252,21 @@ export const HostedProgramLaunchValue = Schema.Literals([
   "x11Display",
   "pipewire",
   "pulse",
+  "mcpProgram",
+  "mcpTemp",
 ]);
 export type HostedProgramLaunchValue = typeof HostedProgramLaunchValue.Type;
 
-/** When a launch adds an argument; without one it always does. */
+/**
+ * When a launch adds an argument; without one it always does. `embeddedScriptsOff`: anything but
+ * a thread's working copy in Full access outside Plan mode. `agentListening`: an agent may connect
+ * (a working copy's thread session holds the MCP; agents allowed, for a master). `mcpSnapshot`: a
+ * listener for which T3 could copy the MCP add-on.
+ */
 export const HostedProgramLaunchCondition = Schema.Literals([
-  "outsideFullAccess",
-  "agentsAllowed",
+  "embeddedScriptsOff",
+  "agentListening",
+  "mcpSnapshot",
   "timelineShown",
   "recovering",
 ]);
@@ -271,23 +279,35 @@ const HostedProgramLaunchPart = Schema.Union([
 ]);
 export type HostedProgramLaunchPart = typeof HostedProgramLaunchPart.Type;
 
+const LaunchArguments = Schema.Array(
+  Schema.Struct({
+    parts: Schema.Array(HostedProgramLaunchPart),
+    when: Schema.optionalKey(HostedProgramLaunchCondition),
+  }),
+);
+const LaunchVariables = Schema.Array(
+  Schema.Struct({ name: Schema.String, parts: Schema.Array(HostedProgramLaunchPart) }),
+);
+
 /** What a launch of a profile runs: its argv and the variables set for it beyond the person's own. */
 export const HostedProgramLaunchPreview = Schema.Struct({
-  command: Schema.Array(
-    Schema.Struct({
-      parts: Schema.Array(HostedProgramLaunchPart),
-      when: Schema.optionalKey(HostedProgramLaunchCondition),
-    }),
-  ),
-  env: Schema.Array(
-    Schema.Struct({ name: Schema.String, parts: Schema.Array(HostedProgramLaunchPart) }),
-  ),
+  command: LaunchArguments,
+  env: LaunchVariables,
 });
 export type HostedProgramLaunchPreview = typeof HostedProgramLaunchPreview.Type;
 
-/** A profile as Settings lists it, with what its launch runs. */
+/** What a thread's session runs for the profile's MCP; `resolved` once setup has found it. */
+export const HostedProgramMcpPreview = Schema.Struct({
+  command: LaunchArguments,
+  env: LaunchVariables,
+  resolved: Schema.Boolean,
+});
+export type HostedProgramMcpPreview = typeof HostedProgramMcpPreview.Type;
+
+/** A profile as Settings lists it, with what its launch and its MCP run. */
 export const HostedProgramListing = Schema.Struct({
   profile: HostedProgramProfile,
   launch: HostedProgramLaunchPreview,
+  mcp: Schema.optionalKey(HostedProgramMcpPreview),
 });
 export type HostedProgramListing = typeof HostedProgramListing.Type;

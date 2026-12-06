@@ -70,7 +70,7 @@ const LISTING: HostedProgramListing = {
       { parts: [{ value: "program" }] },
       { parts: ["--online-mode"] },
       { parts: ["-noaudio"] },
-      { parts: ["--disable-autoexec"], when: "outsideFullAccess" },
+      { parts: ["--disable-autoexec"], when: "embeddedScriptsOff" },
       { parts: [{ value: "file" }] },
       { parts: ["--python"] },
       { parts: [{ value: "plugin" }] },
@@ -83,10 +83,10 @@ const LISTING: HostedProgramListing = {
       { parts: [{ value: "revision" }] },
       { parts: ["--t3-recover"], when: "recovering" },
       { parts: [{ value: "recoveryCopy" }], when: "recovering" },
-      { parts: ["--t3-mcp-listen"], when: "agentsAllowed" },
+      { parts: ["--t3-mcp-listen"], when: "agentListening" },
       { parts: ["--t3-timeline"], when: "timelineShown" },
-      { parts: ["--t3-mcp-snapshot"], when: "agentsAllowed" },
-      { parts: [{ value: "mcpSnapshot" }], when: "agentsAllowed" },
+      { parts: ["--t3-mcp-snapshot"], when: "mcpSnapshot" },
+      { parts: [{ value: "mcpSnapshot" }], when: "mcpSnapshot" },
     ],
     env: [
       { name: "XDG_RUNTIME_DIR", parts: [{ value: "privateRuntime" }] },
@@ -95,6 +95,17 @@ const LISTING: HostedProgramListing = {
       { name: "WAYLAND_DISPLAY", parts: [{ value: "waylandDisplay" }] },
       { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
     ],
+  },
+  // What the server's mcpPreview says a session runs, once setup resolved blender-mcp.
+  mcp: {
+    command: [{ parts: ["/home/me/.local/bin/blender-mcp"] }],
+    env: [
+      { name: "BLENDER_MCP_HOST", parts: ["localhost"] },
+      { name: "BLENDER_MCP_PORT", parts: [{ value: "mcpPort" }] },
+      { name: "BLENDER_PATH", parts: ["/opt/blender/blender"] },
+      { name: "TMPDIR", parts: [{ value: "mcpTemp" }] },
+    ],
+    resolved: true,
   },
 };
 
@@ -145,7 +156,9 @@ vi.mock(import("~/state/hostedBlender"), async (original) => {
       error: state.profilesError,
       refresh: state.refreshProfiles,
     })) as never,
-    useHostedBlenderSetupState: (() => state.setup) as never,
+    // Watching never starts a check, so any environment asked gets the cached result.
+    useHostedBlenderSetupState: ((environmentId: unknown) =>
+      environmentId === null ? null : state.setup) as never,
     hostedBlenderEnvironment: {
       ...actual.hostedBlenderEnvironment,
       deleteHeld: {
@@ -271,6 +284,77 @@ describe("Settings › Hosted programs", () => {
       .toBeInTheDocument();
   });
 
+  it("keeps showing the last setup check while hosting is off", async () => {
+    hostingBlender({
+      hostedPrograms: {
+        enabled: false,
+        programs: { blender: { allowAgents: false, mcpPath: "" } },
+        extensions: { blender: { timeline: true } },
+      },
+    });
+    await using screen = await render(<HostedProgramsSettingsPanel />);
+    const cells = screen.getByRole("row").filter({ hasText: "Blender" }).getByRole("cell");
+    await expect.element(cells.nth(1)).toHaveTextContent("Yes");
+  });
+
+  it("says when a session's MCP isn't resolved yet", async () => {
+    hostingBlender();
+    state.profiles = [
+      {
+        ...LISTING,
+        mcp: {
+          command: [{ parts: [{ value: "mcpProgram" }] }],
+          env: [{ name: "BLENDER_PATH", parts: [{ value: "program" }] }],
+          resolved: false,
+        },
+      },
+    ];
+    await using _screen = await render(<HostedProgramsSettingsPanel />);
+    await page.getByRole("button", { name: "Blender" }).click();
+    await expect
+      .element(
+        drawerFact(
+          "Not checked yet: sessions run the blender-mcp setup finds once it has checked.",
+        ),
+      )
+      .toBeInTheDocument();
+    await expect
+      .element(drawerFact("‹mcp-program› the MCP server T3 Code's setup check finds"))
+      .toBeInTheDocument();
+  });
+
+  it("shows a shipped profile's copy in the person's language, and an agent's profile's as written", async () => {
+    hostingBlender();
+    await using german = await render(<HostedProgramsSettingsPanel />, { locale: "de" });
+    await page.getByRole("button", { name: "Blender" }).click();
+    await expect
+      .element(drawer().getByText("Blender schreibt beim Beenden quit.blend", { exact: false }))
+      .toBeInTheDocument();
+    await german.unmount();
+
+    state.profiles = [
+      {
+        ...LISTING,
+        profile: {
+          ...BLENDER,
+          id: "krita",
+          name: "Krita",
+          origin: "agent",
+          recovery: { files: [], note: "Krita keeps autosaves in its own folder." },
+        },
+      },
+    ];
+    await using _agentMade = await render(<HostedProgramsSettingsPanel />);
+    await page.getByRole("button", { name: "Krita" }).click();
+    await expect
+      .element(
+        page
+          .getByRole("dialog", { name: "Krita" })
+          .getByText("Krita keeps autosaves in its own folder."),
+      )
+      .toBeInTheDocument();
+  });
+
   it("says when the server's profiles couldn't load, and tries again", async () => {
     hostingBlender();
     state.profiles = null;
@@ -322,7 +406,18 @@ describe("Settings › Hosted programs", () => {
       .element(drawerFact("‹program› /opt/blender/blender, where T3 Code found Blender"))
       .toBeInTheDocument();
     await expect
-      .element(drawerFact("Added outside Full access: --disable-autoexec"))
+      .element(
+        drawerFact(
+          "Added except for a thread's own working copy in Full access outside Plan mode: --disable-autoexec",
+        ),
+      )
+      .toBeInTheDocument();
+    await expect
+      .element(
+        drawerFact(
+          "Added when T3 Code could copy the Blender MCP add-on for this launch: --t3-mcp-snapshot ‹mcp-snapshot›",
+        ),
+      )
       .toBeInTheDocument();
     await expect
       .element(drawerFact("Added when restoring a recovery copy: --t3-recover ‹recovery-copy›"))
@@ -331,10 +426,22 @@ describe("Settings › Hosted programs", () => {
     await expect
       .element(drawerFact("‹private-temp› a private temporary folder for this launch"))
       .toBeInTheDocument();
+    // The MCP a session runs: the blender-mcp setup resolved, with its own variables.
+    await expect.element(drawerFact("/home/me/.local/bin/blender-mcp")).toBeInTheDocument();
+    await expect.element(drawerFact("BLENDER_MCP_PORT=‹mcp-port›")).toBeInTheDocument();
+    await expect.element(drawerFact("BLENDER_PATH=/opt/blender/blender")).toBeInTheDocument();
+    await expect.element(drawerFact("TMPDIR=‹mcp-temp›")).toBeInTheDocument();
     await expect
-      .element(drawerFact("BLENDER_MCP_HOST=localhost BLENDER_MCP_PORT={port} blender-mcp"))
+      .element(drawerFact("‹mcp-temp› a private temporary folder for the MCP server"))
       .toBeInTheDocument();
-    await expect.element(drawerFact("Off")).toBeInTheDocument();
+    // Audio off still says what that means for the microphone.
+    await expect
+      .element(
+        drawerFact(
+          "Off. T3 Code doesn't pass your PipeWire or PulseAudio sockets to it, so it gets neither your sound nor your microphone through them. A profile with audio on gets both.",
+        ),
+      )
+      .toBeInTheDocument();
     await expect.element(drawer().getByText("A working copy of the file")).toBeInTheDocument();
     await expect.element(drawer().getByText("From its control hook")).toBeInTheDocument();
     await expect

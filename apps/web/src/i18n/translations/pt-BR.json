@@ -23511,7 +23511,6 @@
   "792b1f17522966c7": "Nenhum registrado",
   "be5e6754a64e702f": "Áudio",
   "36d9a61323aa0a16": "Ativado. O som dele chega ao seu PipeWire, que também dá a ele o seu microfone. Desativar o áudio não bloqueia o microfone.",
-  "b35a3e8e95cede18": "Desativado",
   "c87391be780b8207": "Abre",
   "7ac2684d9a995d3c": "Uma pasta, trabalhada no lugar",
   "8b98dca16a62afad": "Vazio, sem arquivo",
@@ -23605,20 +23604,6 @@
   "8248339898bc16f0": "o servidor X11 da tela oculta",
   "65efc2156b97dda4": "o seu socket do PipeWire, se houver",
   "c47edffd6bc652b5": "o seu socket do PulseAudio, se houver",
-  "81fbf8393ee6d626": [
-    "Adicionado fora do Acesso total: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "8c5a438e97d8686e": [
-    "Adicionado enquanto agentes podem usá-lo: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "1d287d785ea947e4": [
     "Adicionado enquanto a Linha do tempo é exibida: ",
     {
@@ -23643,5 +23628,42 @@
     },
     "."
   ],
-  "218af31820c3b2bb": "Adicionadas ao seu próprio ambiente, sem as variáveis do T3 Code nem as que apontam para a tela, o áudio ou as configurações do Blender do seu desktop."
+  "218af31820c3b2bb": "Adicionadas ao seu próprio ambiente, sem as variáveis do T3 Code nem as que apontam para a tela, o áudio ou as configurações do Blender do seu desktop.",
+  "aece388273d02a9a": "o servidor MCP que a verificação de configuração do T3 Code encontrar",
+  "ff238ed5d42fd4bb": "uma pasta temporária privada para o servidor MCP",
+  "a180f47068352d33": [
+    "Adicionado exceto na cópia de trabalho de uma thread com Acesso total fora do modo Plano:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "eecebd6b6b07fe11": [
+    "Adicionado enquanto um agente pode se conectar (numa cópia de trabalho, enquanto a sessão da thread dela tem o MCP; num master, enquanto agentes são permitidos): ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "13aa07a77fbac451": [
+    "Adicionado quando o T3 Code conseguiu copiar o complemento Blender MCP para esta execução:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9188b3d42439de7d": "O Blender grava quit.blend ao sair e salva automaticamente a cada poucos minutos. O T3 Code guarda o mais recente como cópia de recuperação da thread.",
+  "0cd5abecee679d33": [
+    "Ainda não verificado: as sessões executam o ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "que a configuração encontrar depois de verificar."
+  ],
+  "e261d3970645d936": "Adicionadas ao seu próprio ambiente, sem as variáveis do T3 Code nem outras BLENDER_.",
+  "9985a9b42aabd924": "Desativado. O T3 Code não repassa seus sockets do PipeWire ou PulseAudio, então por eles não chegam nem seu som nem seu microfone. Um perfil com áudio ativado recebe os dois."
 }

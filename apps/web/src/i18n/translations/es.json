@@ -23495,7 +23495,6 @@
   "792b1f17522966c7": "Ninguno registrado",
   "be5e6754a64e702f": "Audio",
   "36d9a61323aa0a16": "Activado. Su sonido llega a tu PipeWire, que también le da tu micrófono. Desactivar el audio no bloquea el micrófono.",
-  "b35a3e8e95cede18": "Desactivado",
   "c87391be780b8207": "Abre",
   "7ac2684d9a995d3c": "Una carpeta, trabajada en su sitio",
   "8b98dca16a62afad": "Vacío, sin archivo",
@@ -23589,20 +23588,6 @@
   "8248339898bc16f0": "el servidor X11 de la pantalla oculta",
   "65efc2156b97dda4": "tu socket de PipeWire, si lo hay",
   "c47edffd6bc652b5": "tu socket de PulseAudio, si lo hay",
-  "81fbf8393ee6d626": [
-    "Se añade fuera de Acceso total: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "8c5a438e97d8686e": [
-    "Se añade mientras los agentes pueden usarlo: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "1d287d785ea947e4": [
     "Se añade mientras se muestra la línea de tiempo: ",
     {
@@ -23627,5 +23612,42 @@
     },
     "."
   ],
-  "218af31820c3b2bb": "Se añaden a tu propio entorno, sin las variables de T3 Code ni las que apuntan a la pantalla, el audio o los ajustes de Blender de tu escritorio."
+  "218af31820c3b2bb": "Se añaden a tu propio entorno, sin las variables de T3 Code ni las que apuntan a la pantalla, el audio o los ajustes de Blender de tu escritorio.",
+  "aece388273d02a9a": "el servidor MCP que encuentra la comprobación de configuración de T3 Code",
+  "ff238ed5d42fd4bb": "una carpeta temporal privada para el servidor MCP",
+  "a180f47068352d33": [
+    "Se añade salvo para la copia de trabajo de un hilo con Acceso total fuera del modo Plan:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "eecebd6b6b07fe11": [
+    "Se añade mientras un agente puede conectarse (en una copia de trabajo, mientras la sesión de su hilo tiene el MCP; en un máster, mientras se permiten agentes): ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "13aa07a77fbac451": [
+    "Se añade cuando T3 Code pudo copiar el complemento Blender MCP para este inicio:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9188b3d42439de7d": "Blender escribe quit.blend al salir y guarda automáticamente cada pocos minutos. T3 Code conserva la más reciente como copia de recuperación del hilo.",
+  "0cd5abecee679d33": [
+    "Sin comprobar aún: las sesiones ejecutan el ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "que encuentre la configuración cuando haya comprobado."
+  ],
+  "e261d3970645d936": "Se añaden a tu propio entorno, sin las variables de T3 Code ni otras BLENDER_.",
+  "9985a9b42aabd924": "Desactivado. T3 Code no le pasa tus sockets de PipeWire ni PulseAudio, así que no obtiene por ellos ni tu sonido ni tu micrófono. Un perfil con el audio activado obtiene ambos."
 }

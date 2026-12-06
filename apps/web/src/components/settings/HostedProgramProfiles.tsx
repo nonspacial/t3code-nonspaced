@@ -54,25 +54,11 @@ function ProfileIcon(props: { readonly profile: HostedProgramProfile }) {
   return <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />;
 }
 
-/** The program's own settings; only Blender has any yet. */
-const programHosting = (profile: HostedProgramProfile, settings: UnifiedSettings) => {
-  const hosting = blenderHosting(settings, true);
-  return profile.id === BLENDER_PROFILE_ID
-    ? hosting
-    : { ...hosting, allowAgents: false, mcpPath: "" };
-};
+/** Whether agents may use the program; only Blender has the setting yet. */
+const agentsAllowed = (profile: HostedProgramProfile, settings: UnifiedSettings) =>
+  profile.id === BLENDER_PROFILE_ID && blenderHosting(settings, true).allowAgents;
 
 const quoted = (arg: string) => (/[\s"']/.test(arg) ? `"${arg.replaceAll('"', '\\"')}"` : arg);
-
-const mcpCommand = (profile: HostedProgramProfile, settings: UnifiedSettings) => {
-  if (profile.mcp === undefined) return null;
-  const override = programHosting(profile, settings).mcpPath;
-  const [program, ...args] = profile.mcp.command;
-  return [
-    ...Object.entries(profile.mcp.env ?? {}).map(([name, value]) => `${name}=${value}`),
-    ...[override === "" ? program : override, ...args].map(quoted),
-  ].join(" ");
-};
 
 /** Only Blender has a setup check; for it, what the check found. */
 const installedCheck = (
@@ -101,8 +87,8 @@ export function HostedProgramProfiles(props: {
     props.servesHostedPrograms ? props.environmentId : null,
   );
   const hostingOn = blenderHosting(settings, props.servesHostedPrograms).enabled;
-  // Only switched-on hosted programs are checked, as the setup rows above wait for the switch.
-  const setup = useHostedBlenderSetupState(hostingOn ? props.environmentId : null);
+  // Watching never runs a check, so the last result shows even while hosting is off.
+  const setup = useHostedBlenderSetupState(props.environmentId);
   const running = useRunningHostedBlenders(props.environmentId) ?? [];
   const [shownId, setShownId] = useState<string | null>(null);
   const shown = profiles.listings?.find((listing) => listing.profile.id === shownId) ?? null;
@@ -169,7 +155,7 @@ export function HostedProgramProfiles(props: {
                   key={profile.id}
                   profile={profile}
                   installed={installedCheck(profile, setup)?.status ?? null}
-                  agents={hostingOn && programHosting(profile, settings).allowAgents}
+                  agents={hostingOn && agentsAllowed(profile, settings)}
                   running={own.length > 0}
                   memory={runningMemory(own)}
                   onOpen={() => setShownId(profile.id)}
@@ -183,11 +169,7 @@ export function HostedProgramProfiles(props: {
         {/* Settings is itself a dialog: its drawer goes on the dialogs' layer, above it. */}
         <SheetPopup side="right" layer="dialog" className="max-w-lg">
           {shown === null ? null : (
-            <ProfileDetails
-              listing={shown}
-              installed={installedCheck(shown.profile, setup)}
-              mcp={mcpCommand(shown.profile, settings)}
-            />
+            <ProfileDetails listing={shown} installed={installedCheck(shown.profile, setup)} />
           )}
         </SheetPopup>
       </Sheet>
@@ -307,7 +289,10 @@ function Fact(props: { readonly label: ReactNode; readonly children: ReactNode }
   );
 }
 
-const launchValues = (preview: HostedProgramLaunchPreview) => [
+/** A program's or its MCP's launch: arguments and the variables set beyond the person's own. */
+type LaunchShape = Pick<HostedProgramLaunchPreview, "command" | "env">;
+
+const launchValues = (preview: LaunchShape) => [
   ...new Set(
     [...preview.command, ...preview.env].flatMap((entry) =>
       entry.parts.flatMap((part) => (typeof part === "string" ? [] : [part.value])),
@@ -372,6 +357,10 @@ function LaunchValueText(props: {
       return <T>your PipeWire socket, when there is one</T>;
     case "pulse":
       return <T>your PulseAudio socket, when there is one</T>;
+    case "mcpProgram":
+      return <T>the MCP server T3 Code's setup check finds</T>;
+    case "mcpTemp":
+      return <T>a private temporary folder for the MCP server</T>;
   }
 }
 
@@ -380,16 +369,25 @@ function ConditionText(props: {
   readonly args: string;
 }) {
   switch (props.condition) {
-    case "outsideFullAccess":
+    case "embeddedScriptsOff":
       return (
         <T>
-          Added outside Full access: <Var>{props.args}</Var>
+          Added except for a thread's own working copy in Full access outside Plan mode:{" "}
+          <Var>{props.args}</Var>
         </T>
       );
-    case "agentsAllowed":
+    case "agentListening":
       return (
         <T>
-          Added while agents may use it: <Var>{props.args}</Var>
+          Added while an agent may connect (for a working copy, while its thread's session holds the
+          MCP; for a master, while agents are allowed): <Var>{props.args}</Var>
+        </T>
+      );
+    case "mcpSnapshot":
+      return (
+        <T>
+          Added when T3 Code could copy the Blender MCP add-on for this launch:{" "}
+          <Var>{props.args}</Var>
         </T>
       );
     case "timelineShown":
@@ -408,7 +406,7 @@ function ConditionText(props: {
 }
 
 /** The argv as it runs, breaking only between arguments; what only some launches add is dimmed. */
-function LaunchCommand(props: { readonly preview: HostedProgramLaunchPreview }) {
+function LaunchCommand(props: { readonly preview: LaunchShape }) {
   const seen = new Map<string, number>();
   const args = props.preview.command.map((arg) => {
     const text = quoted(partsText(arg.parts));
@@ -435,7 +433,7 @@ function LaunchCommand(props: { readonly preview: HostedProgramLaunchPreview }) 
 }
 
 function LaunchNotes(props: {
-  readonly preview: HostedProgramLaunchPreview;
+  readonly preview: LaunchShape;
   readonly program: string;
   readonly path: string | undefined;
 }) {
@@ -465,14 +463,29 @@ function LaunchNotes(props: {
   );
 }
 
+/** A shipped profile's recovery note in the person's language; others' as their author wrote it. */
+function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
+  if (props.profile.origin === "shipped") {
+    switch (props.profile.id) {
+      case BLENDER_PROFILE_ID:
+        return (
+          <T>
+            Blender writes quit.blend as it quits and autosaves every few minutes. T3 Code keeps the
+            newest as the thread's recovery copy.
+          </T>
+        );
+    }
+  }
+  return props.profile.recovery.note;
+}
+
 /** Exactly what the profile runs and how T3 Code treats it. */
 function ProfileDetails(props: {
   readonly listing: HostedProgramListing;
   readonly installed: HostedBlenderSetupCheck | null;
-  readonly mcp: string | null;
 }) {
-  const { profile, launch } = props.listing;
-  const { mcp, installed } = props;
+  const { profile, launch, mcp } = props.listing;
+  const { installed } = props;
   const memory = profile.resources?.expectedMemory;
   const gpuMemory = profile.resources?.expectedGpuMemory;
   const path = installed?.status === "ok" ? installed.path : undefined;
@@ -536,10 +549,32 @@ function ProfileDetails(props: {
           )}
         </Fact>
         <Fact label="MCP">
-          {mcp === null ? (
+          {mcp === undefined ? (
             <T>None registered</T>
           ) : (
-            <code className="block font-mono text-xs break-all">{mcp}</code>
+            <>
+              {mcp.resolved ? null : (
+                <p className="mb-1 text-xs">
+                  <T>
+                    Not checked yet: sessions run the <Var>{profile.mcp?.command[0] ?? "MCP"}</Var>{" "}
+                    setup finds once it has checked.
+                  </T>
+                </p>
+              )}
+              <LaunchCommand preview={mcp} />
+              {mcp.env.map((variable) => (
+                <code key={variable.name} className="block font-mono text-xs break-all">
+                  {`${variable.name}=${partsText(variable.parts)}`}
+                </code>
+              ))}
+              <p className="mt-1 text-muted-foreground text-xs">
+                <T>
+                  Added to your own environment, without T3 Code's own variables or any other
+                  BLENDER_ ones.
+                </T>
+              </p>
+              <LaunchNotes preview={mcp} program={profile.name} path={path} />
+            </>
           )}
         </Fact>
         <Fact label={<T context="sound">Audio</T>}>
@@ -552,7 +587,11 @@ function ProfileDetails(props: {
               </T>
             </span>
           ) : (
-            <T context="audio is switched off">Off</T>
+            <T>
+              Off. T3 Code doesn't pass your PipeWire or PulseAudio sockets to it, so it gets
+              neither your sound nor your microphone through them. A profile with audio on gets
+              both.
+            </T>
           )}
         </Fact>
         <Fact label={<T context="what opening the program opens">Opens</T>}>
@@ -578,7 +617,9 @@ function ProfileDetails(props: {
             <T>Unknown: T3 Code can't read it, so it never assumes the file is saved</T>
           )}
         </Fact>
-        <Fact label={<T>Recovery</T>}>{profile.recovery.note}</Fact>
+        <Fact label={<T>Recovery</T>}>
+          <RecoveryNote profile={profile} />
+        </Fact>
         <Fact label={<T context="computer memory (RAM)">Memory</T>}>
           {memory === undefined && gpuMemory === undefined ? (
             <T>Not measured yet</T>

@@ -23351,7 +23351,6 @@
   "792b1f17522966c7": "Ingen registrerad",
   "be5e6754a64e702f": "Ljud",
   "36d9a61323aa0a16": "På. Dess ljud når ditt PipeWire, som också ger det din mikrofon. Att stänga av ljudet stoppar inte mikrofonen.",
-  "b35a3e8e95cede18": "Av",
   "c87391be780b8207": "Öppnar",
   "7ac2684d9a995d3c": "En mapp, som bearbetas på plats",
   "8b98dca16a62afad": "Tomt, utan fil",
@@ -23444,20 +23443,6 @@
   "8248339898bc16f0": "den dolda skärmens X11-server",
   "65efc2156b97dda4": "din PipeWire-socket, om det finns en",
   "c47edffd6bc652b5": "din PulseAudio-socket, om det finns en",
-  "81fbf8393ee6d626": [
-    "Läggs till utanför Full åtkomst: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "8c5a438e97d8686e": [
-    "Läggs till medan agenter får använda det: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "1d287d785ea947e4": [
     "Läggs till medan tidslinjen visas: ",
     {
@@ -23482,5 +23467,42 @@
     },
     "."
   ],
-  "218af31820c3b2bb": "Läggs till i din egen miljö, utan T3 Codes egna variabler eller de som pekar på skrivbordets skärm, ljud eller Blender-inställningar."
+  "218af31820c3b2bb": "Läggs till i din egen miljö, utan T3 Codes egna variabler eller de som pekar på skrivbordets skärm, ljud eller Blender-inställningar.",
+  "aece388273d02a9a": "MCP-servern som T3 Codes konfigurationskontroll hittar",
+  "ff238ed5d42fd4bb": "en privat tillfällig mapp för MCP-servern",
+  "a180f47068352d33": [
+    "Läggs till utom för en tråds egen arbetskopia med Full åtkomst utanför planläget:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "eecebd6b6b07fe11": [
+    "Läggs till medan en agent får ansluta (för en arbetskopia, medan dess tråds session har MCP:n; för en master, medan agenter är tillåtna): ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "13aa07a77fbac451": [
+    "Läggs till när T3 Code kunde kopiera Blender MCP-tillägget för den här starten:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9188b3d42439de7d": "Blender skriver quit.blend när det avslutas och sparar automatiskt med några minuters mellanrum. T3 Code behåller den senaste som trådens återställningskopia.",
+  "0cd5abecee679d33": [
+    "Inte kontrollerat än: sessioner kör den ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "som konfigurationen hittar när den har kontrollerat."
+  ],
+  "e261d3970645d936": "Läggs till i din egen miljö, utan T3 Codes egna variabler eller andra BLENDER_-variabler.",
+  "9985a9b42aabd924": "Av. T3 Code skickar inte vidare dina PipeWire- eller PulseAudio-socketar, så programmet får varken ditt ljud eller din mikrofon genom dem. En profil med ljudet på får båda."
 }

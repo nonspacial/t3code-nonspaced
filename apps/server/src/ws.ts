@@ -226,7 +226,7 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
-import { forProfile, SHIPPED_PROFILES, streamForProfile } from "./hostedBlender/profileRoute.ts";
+import { forProfile, shippedProfiles, streamForProfile } from "./hostedBlender/profileRoute.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -3865,7 +3865,11 @@ export const layerWsRpc = (
           forProfile(input.profile, hostedBlenderSetup.check),
         [WS_METHODS.hostedProgramInstallWithAgent]: (input) =>
           forProfile(input.profile, hostedBlenderSetup.installWithAgent),
-        [WS_METHODS.hostedProgramListProfiles]: (_input) => Effect.succeed(SHIPPED_PROFILES),
+        [WS_METHODS.hostedProgramListProfiles]: (_input) =>
+          hostedBlenderSetup.readiness.pipe(
+            Stream.runHead,
+            Effect.map((readiness) => shippedProfiles(Option.getOrNull(readiness))),
+          ),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
           Stream.callback<DiscoveredLocalServerList>((queue) =>

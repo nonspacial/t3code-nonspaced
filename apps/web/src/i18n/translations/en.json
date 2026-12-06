@@ -23204,7 +23204,6 @@
   "792b1f17522966c7": "None registered",
   "be5e6754a64e702f": "Audio",
   "36d9a61323aa0a16": "On. Its sound reaches your PipeWire, which also gives it your microphone. Turning audio off is not a barrier to the microphone.",
-  "b35a3e8e95cede18": "Off",
   "c87391be780b8207": "Opens",
   "7ac2684d9a995d3c": "A folder, worked on in place",
   "8b98dca16a62afad": "Empty, with no file",
@@ -23298,20 +23297,6 @@
   "8248339898bc16f0": "the hidden display's X11 server",
   "65efc2156b97dda4": "your PipeWire socket, when there is one",
   "c47edffd6bc652b5": "your PulseAudio socket, when there is one",
-  "81fbf8393ee6d626": [
-    "Added outside Full access: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "8c5a438e97d8686e": [
-    "Added while agents may use it: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "1d287d785ea947e4": [
     "Added while the Timeline is shown: ",
     {
@@ -23336,5 +23321,42 @@
     },
     "."
   ],
-  "218af31820c3b2bb": "Added to your own environment, without T3 Code's own variables or the ones that point at your desktop's display, audio or Blender settings."
+  "218af31820c3b2bb": "Added to your own environment, without T3 Code's own variables or the ones that point at your desktop's display, audio or Blender settings.",
+  "aece388273d02a9a": "the MCP server T3 Code's setup check finds",
+  "ff238ed5d42fd4bb": "a private temporary folder for the MCP server",
+  "a180f47068352d33": [
+    "Added except for a thread's own working copy in Full access outside Plan mode:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "eecebd6b6b07fe11": [
+    "Added while an agent may connect (for a working copy, while its thread's session holds the MCP; for a master, while agents are allowed): ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "13aa07a77fbac451": [
+    "Added when T3 Code could copy the Blender MCP add-on for this launch:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9188b3d42439de7d": "Blender writes quit.blend as it quits and autosaves every few minutes. T3 Code keeps the newest as the thread's recovery copy.",
+  "0cd5abecee679d33": [
+    "Not checked yet: sessions run the ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "setup finds once it has checked."
+  ],
+  "e261d3970645d936": "Added to your own environment, without T3 Code's own variables or any other BLENDER_ ones.",
+  "9985a9b42aabd924": "Off. T3 Code doesn't pass your PipeWire or PulseAudio sockets to it, so it gets neither your sound nor your microphone through them. A profile with audio on gets both."
 }

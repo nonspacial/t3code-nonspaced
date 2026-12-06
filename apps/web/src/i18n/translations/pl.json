@@ -25210,7 +25210,6 @@
   "792b1f17522966c7": "Brak zarejestrowanego",
   "be5e6754a64e702f": "Dźwięk",
   "36d9a61323aa0a16": "Włączone. Jego dźwięk trafia do twojego PipeWire, które daje mu też twój mikrofon. Wyłączenie dźwięku nie blokuje mikrofonu.",
-  "b35a3e8e95cede18": "Wyłączony",
   "c87391be780b8207": "Otwiera",
   "7ac2684d9a995d3c": "Folder, edytowany na miejscu",
   "8b98dca16a62afad": "Pusty, bez pliku",
@@ -25303,20 +25302,6 @@
   "8248339898bc16f0": "serwer X11 ukrytego ekranu",
   "65efc2156b97dda4": "twoje gniazdo PipeWire, jeśli istnieje",
   "c47edffd6bc652b5": "twoje gniazdo PulseAudio, jeśli istnieje",
-  "81fbf8393ee6d626": [
-    "Dodawane poza Pełnym dostępem: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "8c5a438e97d8686e": [
-    "Dodawane, gdy agenci mogą go używać: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "1d287d785ea947e4": [
     "Dodawane, gdy oś czasu jest widoczna: ",
     {
@@ -25341,5 +25326,42 @@
     },
     "."
   ],
-  "218af31820c3b2bb": "Dodawane do twojego własnego środowiska, bez zmiennych T3 Code i tych, które wskazują na ekran, dźwięk lub ustawienia Blendera twojego pulpitu."
+  "218af31820c3b2bb": "Dodawane do twojego własnego środowiska, bez zmiennych T3 Code i tych, które wskazują na ekran, dźwięk lub ustawienia Blendera twojego pulpitu.",
+  "aece388273d02a9a": "serwer MCP znaleziony przez sprawdzenie konfiguracji T3 Code",
+  "ff238ed5d42fd4bb": "prywatny folder tymczasowy dla serwera MCP",
+  "a180f47068352d33": [
+    "Dodawane poza kopią roboczą wątku z Pełnym dostępem poza trybem planowania:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "eecebd6b6b07fe11": [
+    "Dodawane, gdy agent może się połączyć (dla kopii roboczej, gdy sesja jej wątku ma MCP; dla mastera, gdy agenci są dozwoleni): ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "13aa07a77fbac451": [
+    "Dodawane, gdy T3 Code mógł skopiować dodatek Blender MCP dla tego uruchomienia:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9188b3d42439de7d": "Blender zapisuje quit.blend przy zamykaniu i co kilka minut zapisuje automatycznie. T3 Code zachowuje najnowszy plik jako kopię odzyskiwania wątku.",
+  "0cd5abecee679d33": [
+    "Jeszcze nie sprawdzono: sesje uruchamiają ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "znaleziony przez konfigurację po jej sprawdzeniu."
+  ],
+  "e261d3970645d936": "Dodawane do twojego własnego środowiska, bez zmiennych T3 Code i innych zmiennych BLENDER_.",
+  "9985a9b42aabd924": "Wyłączone. T3 Code nie przekazuje mu twoich gniazd PipeWire ani PulseAudio, więc nie dostaje przez nie ani dźwięku, ani mikrofonu. Profil z włączonym dźwiękiem dostaje oba."
 }
