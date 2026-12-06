@@ -346,7 +346,7 @@ it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
         );
 
         const result = yield* WorkspaceSearchIndex.make(home).pipe(
-          Effect.flatMap((searchIndex) => searchIndex.search("stl", 50, undefined, false)),
+          Effect.flatMap((searchIndex) => searchIndex.search("stl", 50, undefined, undefined)),
           Effect.map(({ entries }) => entries),
           Effect.catchTags({
             WorkspaceSearchIndexCreateFailed: (error) => Effect.succeed(error._tag),
