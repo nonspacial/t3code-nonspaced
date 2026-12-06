@@ -12057,6 +12057,10 @@ const twoPrograms = Effect.fn(function* (
   };
 });
 
+/** The thread's programs other than Blender. */
+const othersOf = (state: HostedBlenderThreadState) =>
+  state.status === "unavailable" ? [] : (state.others ?? []);
+
 /** The programs a thread's state says run: Blender, the state itself, then the others. */
 const runningPrograms = (state: HostedBlenderThreadState) => {
   if (state.status === "unavailable") return [];
@@ -12170,18 +12174,18 @@ describe("Several programs in one thread", () => {
       yield* openFakecad();
       yield* awaitState(bothRunning);
       answer("crash");
-      const crashed = yield* awaitState(
-        (state) => state.others?.some((other) => other.status === "crashed") === true,
+      const crashed = yield* awaitState((state) =>
+        othersOf(state).some((other) => other.status === "crashed"),
       );
       expect(crashed.status).toBe("running");
-      const fakecad = crashed.others?.[0];
+      const fakecad = othersOf(crashed)[0];
       assert.strictEqual(fakecad?.status, "crashed");
       if (fakecad?.status !== "crashed") return;
       expect(fakecad.program.id).toBe("fakecad");
       expect(fakecad.copies[0].file).toEqual({ kind: "workspace", relativePath: "drawing.fcad" });
       // Discard goes by the copy, FakeCAD's, while Blender still runs.
       yield* service.dismiss({ threadId, key: fakecad.copies[0].key, profile: "fakecad" });
-      const left = yield* awaitState((state) => state.others === undefined);
+      const left = yield* awaitState((state) => othersOf(state).length === 0);
       expect(left.status).toBe("running");
     }).pipe(Effect.scoped),
   );

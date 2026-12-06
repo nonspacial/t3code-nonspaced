@@ -63,8 +63,7 @@ export function ProgramsPanel(props: {
   ];
   // The program shown is the pane's own choice, kept outside so the mini-player can float another.
   const chosen = useBlenderRoleStore((store) => store.programs[threadKey]);
-  const activeId =
-    programs.find((program) => program.id === chosen)?.id ?? programs[0]?.id ?? null;
+  const activeId = programs.find((program) => program.id === chosen)?.id ?? programs[0]?.id ?? null;
   // Only a host with hosted programs copies back, and only for those who may change files there.
   const serves = servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId));
   const canCopyBack = useAtomValue(
