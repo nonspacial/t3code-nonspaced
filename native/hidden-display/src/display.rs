@@ -172,8 +172,8 @@ impl WindowRule {
 }
 
 /// The window a close request goes to, as a click on its ✕ would: Blender's first window, the
-/// window the rule captured, or else the oldest window without a parent. Never a dialog: a close
-/// sent to a save prompt answers it. `windows` are oldest first.
+/// window the rule captured, or without a rule the oldest window without a parent. Never a
+/// dialog: a close sent to a save prompt answers it. `windows` are oldest first.
 pub fn main_window<'a>(
     windows: impl IntoIterator<Item = (u32, WindowFacts<'a>)>,
     rule: Option<&WindowRule>,
@@ -186,18 +186,18 @@ pub fn main_window<'a>(
             .find(|(_, window)| window.first && !window.parent)
             .map(|(id, _)| *id);
     }
-    captured
-        .filter(|id| {
+    // With a rule only the window it matched is the main one; the oldest is a guess without one.
+    if rule.is_some() {
+        return captured.filter(|id| {
             windows
                 .iter()
                 .any(|(listed, window)| listed == id && !window.parent)
-        })
-        .or_else(|| {
-            windows
-                .iter()
-                .find(|(_, window)| !window.parent)
-                .map(|(id, _)| *id)
-        })
+        });
+    }
+    windows
+        .iter()
+        .find(|(_, window)| !window.parent)
+        .map(|(id, _)| *id)
 }
 
 /// Which display servers the program is told about. `Wayland` alone is Blender's; `X11` drops
@@ -1025,11 +1025,10 @@ mod tests {
             main_window(listed(&windows), Some(&by_title), Some(3)),
             Some(3)
         );
-        // Nothing captured yet: the oldest window without a parent.
-        assert_eq!(
-            main_window(listed(&windows), Some(&by_title), None),
-            Some(1)
-        );
+        // Nothing matches the rule yet (a splash, a palette): nothing is asked to close.
+        assert_eq!(main_window(listed(&windows), Some(&by_title), None), None);
+        // Without a rule, the oldest window without a parent.
+        assert_eq!(main_window(listed(&windows), None, None), Some(1));
         // Blender: its first window is the main one, never the viewport the stream shows.
         let blender = rule(Some("3D Viewport"), None, Fullscreen::OnAppear);
         let blender = WindowRule {
