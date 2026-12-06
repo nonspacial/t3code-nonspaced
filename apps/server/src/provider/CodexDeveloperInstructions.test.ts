@@ -1,6 +1,8 @@
 import * as NodeAssert from "node:assert/strict";
 
-import { T3_CODE_HOSTED_BLENDER_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
+import { T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
+
+import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
 import { describe, it } from "vite-plus/test";
 
 import {
@@ -31,8 +33,8 @@ describe("buildCodexAdditionalContext", () => {
   });
 });
 
-describe("Codex hosted Blender context", () => {
-  it("adds the hosted Blender block, in its own entry, only when T3 gave the session its MCP", () => {
+describe("Codex hosted programs context", () => {
+  it("adds the hosted programs block and Blender's, each in its own entry, only when T3 gave the session hosted programs", () => {
     const runtime = { model: "gpt-6.1-sol" };
     const withBlender = buildCodexAdditionalContext(runtime, {
       browser: true,
@@ -40,13 +42,18 @@ describe("Codex hosted Blender context", () => {
       hostedBlender: true,
     });
     NodeAssert.equal(
-      withBlender.t3_code_hosted_blender?.value,
-      T3_CODE_HOSTED_BLENDER_INSTRUCTIONS,
+      withBlender.t3_code_hosted_programs_01?.value,
+      T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS,
     );
-    NodeAssert.ok(!withBlender.t3_code_tools?.value.includes("hosted Blender"));
     NodeAssert.equal(
-      buildCodexAdditionalContext(runtime, { browser: true, device: true }).t3_code_hosted_blender,
-      undefined,
+      withBlender.t3_code_hosted_programs_02?.value,
+      BLENDER_PROFILE.agent.instructions,
+    );
+    NodeAssert.ok(!withBlender.t3_code_tools?.value.includes("hosted programs"));
+    NodeAssert.ok(
+      !Object.keys(buildCodexAdditionalContext(runtime, { browser: true, device: true })).some(
+        (key) => key.startsWith("t3_code_hosted_programs"),
+      ),
     );
   });
 });

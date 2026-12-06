@@ -223,6 +223,37 @@ it("passes a good run and names every rule a bad run breaks", () => {
   ]);
 });
 
+it("grades a program_* call with Blender's profile as its blender_* alias, and no other", () => {
+  const expect = {
+    calls: [{ tool: "blender_start", args: { path: "~hero.blend" } }],
+    callsMustNot: [{ tool: "blender_quit" }],
+    order: ["blender_status", "blender_start"],
+  };
+  const viaProgram: SampleRun = {
+    calls: [
+      { step: 0, tool: "program_status", input: {} },
+      { step: 1, tool: "program_open", input: { profile: "blender", path: "models/hero.blend" } },
+    ],
+    text: "",
+    stopReason: "end_turn",
+  };
+  assert.deepEqual(failed(expect, viaProgram), []);
+  const otherProfile: SampleRun = {
+    calls: [
+      { step: 0, tool: "program_status", input: {} },
+      { step: 1, tool: "program_open", input: { profile: "freecad", path: "hero.blend" } },
+      { step: 2, tool: "program_quit", input: { profile: "blender" } },
+    ],
+    text: "",
+    stopReason: "end_turn",
+  };
+  assert.deepEqual(failed(expect, otherProfile), [
+    'calls blender_start {"path":"~hero.blend"}',
+    "callsMustNot blender_quit",
+    "order blender_status > blender_start",
+  ]);
+});
+
 it("grades the order of the code an agent sends Blender", () => {
   const expect = {
     codeOrder: ["bpy\\.data\\.filepath", "t3_copy_back", "undo_push", "save_mainfile"],

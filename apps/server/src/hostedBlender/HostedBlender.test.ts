@@ -4454,6 +4454,18 @@ print("T3-RESULT", json.dumps({
       const variable = (name: string) =>
         environ.find((entry) => entry.startsWith(`${name}=`))?.slice(name.length + 1);
       expect(variable("T3CODE_THREAD_ID")).toBeUndefined();
+      // The run's id and profile, for an MCP an agent wires itself.
+      expect(variable("T3_PROGRAM_PROFILE")).toBe("blender");
+      expect(variable("T3_PROGRAM_INSTANCE_ID")).toBe(
+        (yield* service.programs(threadId))[0]?.instanceId,
+      );
+      // An agent's screenshot is a new frame of the whole display, as the helper copies it now.
+      const frame = yield* service.screenshot({ threadId, profile: "blender" });
+      const decodedFrame = decodePng(
+        `data:image/png;base64,${Buffer.from(frame.png).toString("base64")}`,
+      );
+      expect([decodedFrame.width, decodedFrame.height]).toEqual([frame.width, frame.height]);
+      expect(frame.width * frame.height).toBeGreaterThan(1_000_000);
       expect(variable("TMPDIR")).toContain(NodePath.join(dir, "userdata"));
       expect(variable("BLENDER_USER_RESOURCES")).toBe(
         NodePath.join(dir, "userdata", "hosted-programs", "blender", "user-resources"),
@@ -10857,6 +10869,68 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
           status: "stopped",
         });
         expect(NodeFS.readFileSync(note, "utf8")).toBe("xhello\n");
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "an agent drives KWrite through screenshots and input alone, and its status follows",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* tempDir("real-kwrite-agent");
+        const workspace = NodePath.join(dir, "work");
+        NodeFS.mkdirSync(workspace, { recursive: true });
+        const note = NodePath.join(workspace, "note.txt");
+        NodeFS.writeFileSync(note, "hello\n");
+        const xdg = Object.fromEntries(
+          ["CONFIG", "DATA", "CACHE", "STATE"].map((kind) => {
+            const folder = NodePath.join(dir, kind.toLowerCase());
+            NodeFS.mkdirSync(folder);
+            return [`XDG_${kind}_HOME`, folder];
+          }),
+        );
+        const service = yield* serviceFor(
+          layerFor({
+            env: {
+              PATH: hostEnvironment.PATH,
+              XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR,
+              ...xdg,
+            },
+            helper: helperBuild,
+            workspaceRoot: workspace,
+            baseDir: dir,
+          }),
+        );
+        const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+        yield* service.threadState(threadId).pipe(
+          Stream.runForEach((state) => Queue.offer(states, state)),
+          Effect.forkScoped,
+        );
+        const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
+          Queue.take(states).pipe(Effect.repeat({ until }));
+        yield* service.open({ threadId, relativePath: "note.txt" }, { profile: KWRITE });
+        yield* awaitState(
+          (state) =>
+            state.status === "running" && !state.dirty && state.unsavedUnknown === undefined,
+        );
+        const target = { threadId, profile: "kwrite" } as const;
+        const unsaved = Effect.map(service.programs(threadId), ([program]) => program?.unsaved);
+        expect(yield* unsaved).toBe("no");
+        const before = yield* service.screenshot(target);
+        const shown = decodePng(
+          `data:image/png;base64,${Buffer.from(before.png).toString("base64")}`,
+        );
+        expect([shown.width, shown.height]).toEqual([before.width, before.height]);
+        // Nobody watches: typing still lands, and the frame it answers shows it.
+        const typed = yield* service.input({ ...target, actions: [{ type: "type", text: "Hi!" }] });
+        yield* awaitState((state) => state.status === "running" && state.dirty);
+        expect(yield* unsaved).toBe("yes");
+        expect(Buffer.from(typed.png).equals(Buffer.from(before.png))).toBe(false);
+        yield* service.input({ ...target, actions: [{ type: "key", keys: "Ctrl+S" }] });
+        yield* awaitState((state) => state.status === "running" && !state.dirty);
+        expect(yield* unsaved).toBe("no");
+        expect(NodeFS.readFileSync(note, "utf8")).toBe("Hi!hello\n");
+        yield* service.quit({ threadId, save: false });
+        yield* awaitState((state) => state.status === "stopped");
       }).pipe(Effect.scoped),
   );
 });

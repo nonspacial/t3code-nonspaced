@@ -58,7 +58,11 @@ import { withInlineContext } from "../../apps/server/src/orchestration-v2/Contex
 import { AttachmentToolkit } from "../../apps/server/src/mcp/toolkits/attachment/tools.ts";
 import { DeviceToolkit } from "../../apps/server/src/mcp/toolkits/device/tools.ts";
 import { HeavyRunToolkit } from "../../apps/server/src/mcp/toolkits/heavyRun/tools.ts";
-import { HostedBlenderToolkit } from "../../apps/server/src/mcp/toolkits/hostedBlender/tools.ts";
+import {
+  HostedBlenderToolkit,
+  HostedProgramImageToolkit,
+  HostedProgramToolkit,
+} from "../../apps/server/src/mcp/toolkits/hostedBlender/tools.ts";
 import { FeedbackToolkit } from "../../apps/server/src/mcp/toolkits/feedback/tools.ts";
 import {
   FEEDBACK_AWAITING_APPROVAL_NOTE,
@@ -540,6 +544,8 @@ const t3SourceTools: ReadonlyArray<Tool.Any> = [
   IssuesToolkit,
   DeviceToolkit,
   HostedBlenderToolkit,
+  HostedProgramToolkit,
+  HostedProgramImageToolkit,
   HeavyRunToolkit,
   HtmlToolkit,
   MessageToolkit,
@@ -604,6 +610,23 @@ const hiddenWhileFeedbackOff = enabledWhen(McpInvocationContext.hiddenWhileFeedb
 const hiddenWithoutForge = enabledWhen(McpInvocationContext.hiddenWithoutForge);
 // T3 lists its hosted Blender tools only to a session it gave the hosted Blender MCP.
 const hiddenWithoutHostedBlender = enabledWhen(McpInvocationContext.hiddenWithoutHostedBlender);
+const BLENDER_ALIASES: Readonly<Record<string, string>> = {
+  program_open: "blender_start",
+  program_master_open: "blender_master_open",
+  program_status: "blender_status",
+  program_quit: "blender_quit",
+};
+/**
+ * The `blender_*` tool a `program_*` call with Blender's profile is an alias of, so cases written
+ * for the old names grade either, and their mocks answer both. `program_status` takes no profile.
+ */
+export const blenderAlias = (tool: string, input: unknown): string | undefined => {
+  const alias = BLENDER_ALIASES[tool];
+  if (alias === undefined) return undefined;
+  return tool === "program_status" || (isRecord(input) && input.profile === "blender")
+    ? alias
+    : undefined;
+};
 /**
  * `tools` is T3 as shipped. `raw` takes away T3's PR, CI and issue tools and their instructions,
  * so the agent works the forge with CLIs alone, to measure what the tools save.
@@ -2374,7 +2397,11 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
       '`fields` values are saved as files. Leave out `value` and `delivery: "secretRef"`.',
     );
   }
-  const mock = nextMock(sample, name, testCase.setup.mocks?.[name], input);
+  const alias = isT3Name(call.name) ? blenderAlias(name, input) : undefined;
+  const mock =
+    alias !== undefined && testCase.setup.mocks?.[name] === undefined
+      ? nextMock(sample, alias, testCase.setup.mocks?.[alias], input)
+      : nextMock(sample, name, testCase.setup.mocks?.[name], input);
   if (isT3Name(call.name) && PREVIEW_TOOLS.has(name)) {
     if (testCase.setup.world?.browserAgentAccess === false)
       return failed(
@@ -2636,14 +2663,18 @@ export const gradeSample = (
   const written = scriptsBefore(run.calls, true);
   // A refused page call showed nothing, so it neither previews nor renders, and no file stands in
   // for its page. Inline HTML it sent still counts against callsMustNot.
-  const attempted = run.calls.map((call, index) => ({
-    ...call,
-    input: withPage(
-      call.tool,
-      withOptionsObject(call.input),
-      call.failed ? new Map() : written[index]!,
-    ),
-  }));
+  const attempted = run.calls.flatMap((call, index) => {
+    const graded = {
+      ...call,
+      input: withPage(
+        call.tool,
+        withOptionsObject(call.input),
+        call.failed ? new Map() : written[index]!,
+      ),
+    };
+    const alias = blenderAlias(call.tool, call.input);
+    return alias === undefined ? [graded] : [graded, { ...graded, tool: alias }];
+  });
   const calls = attempted.filter((call) => !(call.failed && isPageTool(call.tool)));
   // `tool` may list alternatives, as in "link_pull_request|watch_pull_request"; counts add up.
   const count = (tool: string) =>

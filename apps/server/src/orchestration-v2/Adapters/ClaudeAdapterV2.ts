@@ -90,6 +90,7 @@ import {
   mcpAppToolResourceUri,
 } from "@t3tools/shared/mcpApp";
 import { AgentScope, prependPath } from "@t3tools/shared/AgentScope";
+import { hostedProgramInstructions } from "../../hostedBlender/profileRoute.ts";
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";
@@ -240,7 +241,7 @@ import {
 import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapshot";
 import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
-  T3_CODE_HOSTED_BLENDER_INSTRUCTIONS_WITH_TOOL_SEARCH,
+  T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -2908,7 +2909,7 @@ export function makeClaudeQueryOptions(input: {
                 ? `\n${T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
                 : "") +
               (input.hostedBlenderToolsAvailable === true
-                ? `\n${T3_CODE_HOSTED_BLENDER_INSTRUCTIONS_WITH_TOOL_SEARCH}\n`
+                ? `\n${hostedProgramInstructions(T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS_WITH_TOOL_SEARCH).join("\n\n")}\n`
                 : "")),
         ...launchAppendSystemPrompt,
       ].join("\n\n"),

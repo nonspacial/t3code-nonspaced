@@ -294,11 +294,25 @@ edited). A tool call starts the session's own `blender-mcp` only while the sessi
 grant for that role, and that server ends with the grant or the session. The credential picks
 the session, and T3's records the port; nothing a caller sends selects a Blender, and no port
 reaches the agent: a working Blender listens on a private port of its own launch.
-T3's own tools cover lifecycle (`blender_start`, `blender_master_open`, `blender_status`,
-`blender_quit`) and never run
+T3's own tools cover lifecycle (`program_*`, and the `blender_*` names that are their aliases for
+Blender's profile) and never run
 Blender code. T3 does not ship its own code-running bridge: Blender Lab's tools, docs and sandbox
 are what agents are tuned against, and a second bridge would be a second port to secure. The user's
 own `blender` entry and their desktop Blender are never touched.
+
+## Agents drive programs without an MCP through T3
+
+The `program_*` tools ([`handlers.ts`](../../apps/server/src/mcp/toolkits/hostedBlender/handlers.ts))
+take a profile id and reach the hosted program service; `blender_*` stay as Blender's aliases until
+evals show agents use `program_open` as reliably. For a program with no MCP, `program_screenshot`
+asks the helper for a single frame of the whole display (`captureFrame`), never the stream's last
+frame, so it is current with nobody watching and starts no capture. `program_input` takes points in
+the agent's latest screenshot, scaled if the display was resized since. While it runs, viewers are
+locked out exactly as while Blender's add-on reports the agent acting: what a viewer holds is let go
+first, and input is refused as it is sent, not as it is queued. Keys are sent as a US keyboard types
+them, so T3 switches the helper's keymap to `us` for the call and back to the viewer's after. The
+program gets its run's id and profile in `T3_PROGRAM_INSTANCE_ID` and `T3_PROGRAM_PROFILE`, so an
+MCP an agent wires itself can find the right instance.
 
 ## The OS-account check, and why versions are pinned
 

@@ -28,11 +28,24 @@ export const shippedProfiles = (readiness: HostedBlenderReadiness | null) => [
   },
 ];
 
+const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [BLENDER_PROFILE];
+
 /** The profiles agents may open by id: the shipped ones until people and agents can add more. */
 export const AgentProfiles = Context.Reference<ReadonlyArray<HostedProgramProfile>>(
   "t3/hostedBlender/profileRoute/AgentProfiles",
-  { defaultValue: () => [BLENDER_PROFILE] },
+  { defaultValue: () => SHIPPED_PROFILES },
 );
+
+/**
+ * What an agent given hosted programs reads: the generic section, then each shipped profile's
+ * own text, each a section of its own (Codex caps each entry's size).
+ */
+export const hostedProgramInstructions = (generic: string): ReadonlyArray<string> => [
+  generic,
+  ...SHIPPED_PROFILES.flatMap((profile) =>
+    profile.agent === undefined ? [] : [profile.agent.instructions],
+  ),
+];
 
 /** Blender's is the one profile this build hosts: a request for any other names none here. */
 export const forProfile = <A, E, R>(profile: string, effect: Effect.Effect<A, E, R>) =>
