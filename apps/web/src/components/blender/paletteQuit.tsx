@@ -2,7 +2,9 @@ import type { ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { create } from "zustand";
 
-import { useHostedBlenderState } from "~/state/hostedBlender";
+import type { HostedBlenderRole } from "@t3tools/contracts";
+
+import { useHostedBlenderMasterState, useHostedBlenderState } from "~/state/hostedBlender";
 
 import { type QuitFile, useQuitHostedBlender } from "./useQuitHostedBlender";
 
@@ -11,6 +13,9 @@ interface QuitRequest {
   readonly threadRef: ScopedThreadRef;
   readonly file: QuitFile;
   readonly dirty: boolean;
+  readonly role: HostedBlenderRole;
+  /** Asked already: a palette mounted again later must not quit a second time. */
+  readonly started: boolean;
 }
 
 // The command palette closes as its action runs, so the quit and its dialog live outside it.
@@ -23,9 +28,10 @@ export function requestHostedBlenderQuit(
   threadRef: ScopedThreadRef,
   file: QuitFile,
   dirty: boolean,
+  role: HostedBlenderRole,
 ): void {
   useQuitRequestStore.setState((state) => ({
-    request: { id: (state.request?.id ?? 0) + 1, threadRef, file, dirty },
+    request: { id: (state.request?.id ?? 0) + 1, threadRef, file, dirty, role, started: false },
   }));
 }
 
@@ -37,10 +43,25 @@ export function HostedBlenderQuitRequests() {
 
 function PaletteQuit(props: QuitRequest) {
   // Live, so a dialog asked again after Blender opened another file names that file.
-  const state = useHostedBlenderState(props.threadRef);
+  const working = useHostedBlenderState(props.role === "working" ? props.threadRef : null);
+  const master = useHostedBlenderMasterState(props.role === "master" ? props.threadRef : null);
+  const state = props.role === "master" ? master : working;
   const live = state?.status === "running" || state?.status === "starting" ? state : props.file;
-  const quit = useQuitHostedBlender(props.threadRef, live);
-  const start = useEffectEvent(() => quit.request(props.dirty));
+  const quit = useQuitHostedBlender(
+    props.threadRef,
+    live,
+    props.role === "master" ? { role: "master" } : {},
+  );
+  const start = useEffectEvent(() => {
+    // Claimed once, so neither a second effect run (Strict Mode) nor a later mount asks again.
+    let claimed = false;
+    useQuitRequestStore.setState((state) => {
+      if (state.request?.id !== props.id || state.request.started) return state;
+      claimed = true;
+      return { request: { ...state.request, started: true } };
+    });
+    if (claimed) quit.request(props.dirty);
+  });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the quit the palette asked for once this, which outlives the palette, is mounted
   useEffect(() => {
     start();

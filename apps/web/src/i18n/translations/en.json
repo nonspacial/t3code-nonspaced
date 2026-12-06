@@ -21748,18 +21748,13 @@
     ["name"],
     " from before T3 Code restarted. Try again in a moment."
   ],
-  "fcaa3214dc2dc609": "Open hosted Blender",
-  "705fa96a7b61df34": "Quit hosted Blender",
-  "6d33327a44c18728": "Hosted Blender isn't available on this host.",
   "a06f81df2ed0a5ca": "Blender",
   "2893ba93daef25e4": "The scene changed since the picture, so the marks won't name objects.",
-  "f31f7b2c14b40563": "Which Blender to show",
   "7ba8b4e91b621320": "Couldn't restore the changes",
   "ab03f1ebb486c2b5": ["Replace the unsaved changes to ", ["name"], "?"],
   "13b826832e3d2943": "Couldn't open the master",
   "208242a967273119": "Couldn't move into T3 Code",
   "d5da364f3ffb7fa7": "Working copy",
-  "28452db4fe718141": "Working",
   "d3b2dad809961953": "Master",
   "8fc9ef73a784da09": "A desktop Blender T3 Code couldn't check may also have this file open. Save and close it there so the two don't overwrite each other.",
   "3dea95770909898c": [
@@ -21887,8 +21882,6 @@
   "9e8876ae75bebc29": ["Blender memory ", ["size"]],
   "2151790bc5e65b31": "Not available on this host",
   "b94f5fc6d71bc852": "Setup needed",
-  "7050870331ac8b9a": "No hosted Blender running",
-  "fb2c65328a8a2e17": "Open a .blend file in the file preview and choose Open in hosted Blender.",
   "61363df2a96b100b": "Open Files",
   "3f25b97ec987231e": "Blender couldn't open the file on the hidden display. Check that Blender opens it and that GStreamer has an H.264 encoder, then open it in hosted Blender again.",
   "c9d23ccb15073177": "Blender crashed",
@@ -22038,7 +22031,6 @@
   "527860d766ec9a61": "Blender stayed open: quitting would lose its unsaved image edits, which a recovery copy can't keep. Save or pack them in Blender (Image › Save All Images, or Image › Pack), or quit without saving.",
   "5ac36f75a4037031": "Blender stayed open: quitting would lose its unsaved asset catalog edits, which a recovery copy can't keep. Save them in Blender's asset browser, or quit without saving.",
   "7cf2c0b26c6d7f23": "Quit…",
-  "b41e3eeb664df523": "Agent editing",
   "0b7950be09ae6c3f": "Timeline",
   "2026a467bc778ad9": "Keyboard layout",
   "1d9b37b42f1216c8": "Automatic",
@@ -22047,7 +22039,6 @@
   "8884c1281f2a2db4": "Mouse wheel",
   "295182c176fc7bd0": "Trackpad",
   "8b290ab856b8f02b": "Quit Blender",
-  "1a60de2a89a767d4": "Agent working: interaction blocked",
   "6b30f7f4ebd659d7": "Too many people are watching this Blender. Try again later.",
   "1681e6f089782b9d": "This browser can't play the Blender stream.",
   "7579927020ad5107": "You're in control",
@@ -23412,5 +23403,61 @@
       "v": "v"
     },
     " is waiting for you to save or discard."
-  ]
+  ],
+  "b184a19a85d3f181": "Open in Blender",
+  "e8a5faf95f2c080a": ["Open ", ["program"], "…"],
+  "abb7a84a908b76ad": "Show Programs",
+  "cefb0f560771dc8b": ["Quit ", ["program"]],
+  "402ce4ed6f3a8b47": "Hosted programs aren't available on this host.",
+  "4b31d93e30e2b7f8": "Programs",
+  "ffc86b764868bbd7": "Blender status",
+  "2c5102e714104f27": "Blender details",
+  "80dfb3287e18cb1f": "Nothing running",
+  "c54da0ae00065824": "Use + at the foot of the rail to open a program, or open a .blend file in the file preview and choose Open in hosted Blender.",
+  "da110b25dada6087": "Agent is working: input refused",
+  "34d1addd3b13b834": "Screenshot",
+  "1bcc2e62f18d1cb6": "Working on the original",
+  "d4707f1481f8e9e8": "The master, shared with the threads working on it",
+  "e6d490c0a69ca071": [
+    "Working copy of ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27f3cda02607c690": "Uses the GPU",
+  "00603393c426aee6": "Agents can use Blender",
+  "a381f928a62c52a0": "Agents can't use Blender",
+  "b32ae9d5f1fee368": "Allow agents covers T3 Code's Blender tools. An MCP an agent wired up itself isn't covered.",
+  "443f5bebd629aa63": "Change in Settings",
+  "c37f829c3d80a3fa": "No matching .blend files.",
+  "419e2eb9277fd73c": "No .blend files in this project.",
+  "2de7c2ddafb96fd6": "Search .blend files…",
+  "9954c1c910b45117": "unsaved changes",
+  "d64484531a5bf4d1": "can't tell if unsaved",
+  "7d9ae5f8b20b842a": "agent working",
+  "3bc5519665b8498a": [["program"], " copies"],
+  "4fcb0b52495d93a4": "Not open",
+  "e24ee0e2576b5e62": "Shared with the threads working on it",
+  "fd066bdc6899069f": "Open a program",
+  "1541a8cad1944332": "Open",
+  "d0f250037df982f9": "Create a program profile with an agent",
+  "677e5b21b9a8a2a1": [
+    ["title"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " running"],
+        "other": [["count"], " running"]
+      }
+    ]
+  ],
+  "1268bdc70c233005": "Didn't start",
+  "5f14529bf58c5504": "Create with agent…",
+  "5ea28469ac6a211d": "Coming with profile setup",
+  "2ffa86fd5748d588": "Unsaved: can't tell",
+  "8ed195c2190a21ae": "Can't tell if unsaved",
+  "22efd30d8d0c7f3e": "Coming with more programs"
 }

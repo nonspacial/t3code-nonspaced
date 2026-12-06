@@ -2,8 +2,6 @@ import { useAtomValue } from "@effect/atom-react";
 import type {
   HostedBlenderMasterState,
   HostedBlenderReloadBlocker,
-  HostedBlenderRole,
-  HostedBlenderThreadState,
   ScopedThreadRef,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -27,8 +25,6 @@ import {
   EmptyTitle,
 } from "~/components/ui/empty";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
-import { cn } from "~/lib/utils";
 import {
   isRestoreReplacingUnsaved,
   stillSavingText,
@@ -36,73 +32,6 @@ import {
 import { hostedBlenderEnvironment } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-
-type Dot = "running" | "starting" | "failed" | "off";
-
-const dotFor = (state: HostedBlenderThreadState | HostedBlenderMasterState | null): Dot => {
-  switch (state?.status) {
-    case "running":
-    case "starting":
-    case "failed":
-      return state.status;
-    default:
-      return "off";
-  }
-};
-
-function StatusDot(props: { readonly dot: Dot }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "me-1.5 size-1.5 shrink-0 rounded-full",
-        props.dot === "running"
-          ? "bg-success"
-          : props.dot === "starting"
-            ? "bg-warning"
-            : props.dot === "failed"
-              ? "bg-destructive"
-              : "bg-muted-foreground/40",
-      )}
-    />
-  );
-}
-
-/** Working copy / Master, each with a dot for whether its Blender runs. */
-export function BlenderRoleSwitch(props: {
-  readonly role: HostedBlenderRole;
-  readonly onRole: (role: HostedBlenderRole) => void;
-  readonly working: HostedBlenderThreadState | null;
-  readonly master: HostedBlenderMasterState | null;
-}) {
-  const gt = useGT();
-  return (
-    <ToggleGroup
-      aria-label={gt`Which Blender to show`}
-      className="shrink-0"
-      value={[props.role]}
-      onValueChange={(next) => {
-        const value = next[0];
-        if (value === "working" || value === "master") props.onRole(value);
-      }}
-    >
-      <Toggle value="working">
-        <StatusDot dot={dotFor(props.working)} />
-        {/* In a narrow pane's toolbar, room goes to the file's name. */}
-        <span className="@max-[30rem]/blender-toolbar:hidden">
-          <T>Working copy</T>
-        </span>
-        <span className="hidden @max-[30rem]/blender-toolbar:inline">
-          <T context="short for the working copy, in a narrow switch">Working</T>
-        </span>
-      </Toggle>
-      <Toggle value="master">
-        <StatusDot dot={dotFor(props.master)} />
-        <T context="the master .blend file">Master</T>
-      </Toggle>
-    </ToggleGroup>
-  );
-}
 
 /** Over a running master: a desktop Blender T3 Code couldn't ask may have the file open too. */
 export function DesktopUncheckedNotice() {

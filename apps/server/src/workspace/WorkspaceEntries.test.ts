@@ -253,6 +253,37 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         expect(images.truncated).toBe(false);
       }),
     );
+
+    it.effect("finds only files with the extension asked for, before the limit cuts the page", () =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTempDir();
+        // More near-misses than the limit, so a filter applied after the search would find none.
+        for (let index = 0; index < 8; index += 1) {
+          yield* writeTextFile(cwd, `blend-notes-${index}.md`, "notes\n");
+          yield* writeTextFile(cwd, `models/hero-${index}.blend1`, "backup\n");
+        }
+        yield* writeTextFile(cwd, "models/hero.blend", "\0blend\n");
+        yield* writeTextFile(cwd, "props/Crate.BLEND", "\0blend\n");
+
+        const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+        for (const query of ["", "blend", "hero"]) {
+          const found = yield* workspaceEntries.search({
+            cwd,
+            query,
+            limit: 4,
+            kind: "file",
+            extension: ".blend",
+          });
+          const paths = found.entries.map((entry) => entry.path);
+          if (query === "hero") expect(paths[0], query).toBe("models/hero.blend");
+          else expect(paths.toSorted(), query).toEqual(["models/hero.blend", "props/Crate.BLEND"]);
+          expect(
+            paths.every((path) => path.toLowerCase().endsWith(".blend")),
+            query,
+          ).toBe(true);
+        }
+      }),
+    );
   });
 
   describe("listIgnoredFiles", () => {

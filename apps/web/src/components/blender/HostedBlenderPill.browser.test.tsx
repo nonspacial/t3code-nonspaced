@@ -69,5 +69,5 @@ it("opens the working copy's side of the pane, even after the master was shown",
   expect(blenderRoleFor(threadRef)).toBe("working");
   expect(
     selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef)?.kind,
-  ).toBe("blender");
+  ).toBe("programs");
 });

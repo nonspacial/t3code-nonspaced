@@ -13,13 +13,19 @@ import { subscribePreviewAction } from "./preview/previewActionBus";
 
 const navigateHistory = vi.hoisted(() => vi.fn());
 vi.mock("../navigationHistory", () => ({ canNavigateHistory: () => true, navigateHistory }));
-const blender = vi.hoisted(() => ({ state: null as unknown, watched: [] as unknown[] }));
+const blender = vi.hoisted(() => ({
+  state: null as unknown,
+  master: null as unknown,
+  watched: [] as unknown[],
+}));
 vi.mock(import("~/state/hostedBlender"), async (original) => ({
   ...(await original()),
   useHostedBlenderState: ((threadRef: unknown) => {
     blender.watched.push(threadRef);
     return threadRef === null ? null : blender.state;
   }) as never,
+  useHostedBlenderMasterState: ((threadRef: unknown) =>
+    threadRef === null ? null : blender.master) as never,
 }));
 
 const BROWSER_SURFACE: RightPanelSurface = {
@@ -125,8 +131,56 @@ describe("right panel thumb buttons", () => {
   });
 });
 
-describe("the + menu's Blender entry", () => {
-  it("opens the thread's Blender pane where Hosted Blender is on, before its state answers, watching it only while open", async () => {
+describe("the Programs surface", () => {
+  it("counts the thread's programs on its tab", async () => {
+    blender.state = { status: "running", relativePath: "models/hero.blend", dirty: false };
+    blender.master = { status: "none" };
+    const programs: RightPanelSurface = { id: "programs", kind: "programs" };
+    const threadRef = {
+      environmentId: EnvironmentId.make("environment-1"),
+      threadId: ThreadId.make("thread-1"),
+    };
+    const ui = () =>
+      panel(programs, { surfaces: [DIFF_SURFACE, programs], blenderThreadRef: threadRef });
+    await using screen = await render(ui());
+    await expect
+      .element(screen.getByRole("button", { name: "Programs, 1 running" }))
+      .toBeInTheDocument();
+
+    expect(screen.getByRole("button", { name: "Programs, 1 running" }).element().textContent).toBe(
+      "Programs1",
+    );
+
+    // Nothing running: no count at all, rather than a 0.
+    blender.state = { status: "stopped" };
+    await screen.rerender(ui());
+    const tab = screen.getByRole("button", { name: "Programs", exact: true });
+    await expect.element(tab).toBeInTheDocument();
+    expect(tab.element().textContent).toBe("Programs");
+  });
+
+  it("counts running programs in the reader's language, with its plural", async () => {
+    blender.state = { status: "running", relativePath: "models/hero.blend", dirty: false };
+    blender.master = {
+      status: "running",
+      relativePath: "models/hero.master.blend",
+      dirty: false,
+    };
+    const programs: RightPanelSurface = { id: "programs", kind: "programs" };
+    const threadRef = {
+      environmentId: EnvironmentId.make("environment-1"),
+      threadId: ThreadId.make("thread-1"),
+    };
+    await using screen = await render(
+      panel(programs, { surfaces: [programs], blenderThreadRef: threadRef }),
+      { locale: "de" },
+    );
+    await expect
+      .element(screen.getByRole("button", { name: "Programme, 1 läuft" }))
+      .toBeInTheDocument();
+  });
+
+  it("opens from the + menu where hosted programs are on, before Blender's state answers, watching it only while open", async () => {
     blender.state = null;
     blender.watched = [];
     const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
@@ -142,14 +196,14 @@ describe("the + menu's Blender entry", () => {
     await using screen = await render(panel(DIFF_SURFACE, { blenderThreadRef: threadRef }));
     expect(blender.watched.every((watched) => watched === null)).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Add panel surface" }));
-    await userEvent.click(page.getByRole("menuitem", { name: /Blender/ }));
-    expect(openPane).toHaveBeenCalledWith(threadRef, "blender");
+    await userEvent.click(page.getByRole("menuitem", { name: /Programs/ }));
+    expect(openPane).toHaveBeenCalledWith(threadRef, "programs");
 
     // Where Hosted Blender is off, the entry isn't offered.
     await screen.rerender(panel(DIFF_SURFACE, { blenderThreadRef: null }));
     await userEvent.click(screen.getByRole("button", { name: "Add panel surface" }));
     await expect.element(page.getByRole("menuitem", { name: /Files/ })).toBeInTheDocument();
-    await expect.element(page.getByRole("menuitem", { name: /Blender/ })).not.toBeInTheDocument();
+    await expect.element(page.getByRole("menuitem", { name: /Programs/ })).not.toBeInTheDocument();
   });
 });
 

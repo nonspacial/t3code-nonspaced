@@ -14,9 +14,9 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { ReactNode } from "react";
+import { Profiler, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { commands, userEvent } from "vite-plus/test/browser";
+import { commands, page, userEvent } from "vite-plus/test/browser";
 
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { toastManager } from "~/components/ui/toast";
@@ -38,6 +38,10 @@ const stream = vi.hoisted(() => ({
   commands: [] as Array<{ readonly label: string; readonly value: unknown }>,
   targets: [] as unknown[],
   setup: null as unknown,
+  /** The host's profiles, as `hostedProgram.listProfiles` answers; null until it has. */
+  profiles: null as unknown,
+  profilesAsked: 0,
+  servesPrograms: true,
   /** Unsaved image edits hold any quit that isn't a discard. */
   imagesHold: false,
   /** Blender has another file open than the quit named, so the next quit is refused. */
@@ -143,16 +147,43 @@ vi.mock("~/speech/useTextFieldSpeech", () => ({
     props.children(undefined),
   TextFieldSpeechControls: () => null,
 }));
+const palette = vi.hoisted(() => ({ opened: [] as unknown[] }));
+vi.mock(import("~/commandPaletteBus"), async (original) => ({
+  ...(await original()),
+  openCommandPalette: ((detail: unknown) => palette.opened.push(detail)) as never,
+}));
 vi.mock(import("~/state/hostedBlender"), async (original) => ({
   ...(await original()),
   useHostedBlenderState: (() => stream.state) as never,
   useHostedBlenderMasterState: (() => stream.master) as never,
   useHostedBlenderSetupState: (() => stream.setup) as never,
   useHostedBlenderStreamAccess: (() => stream.access) as never,
+  useHostedProgramProfiles: ((environmentId: unknown) => {
+    if (environmentId !== null) stream.profilesAsked += 1;
+    return {
+      listings: environmentId === null ? null : stream.profiles,
+      error: null,
+      refresh: () => {},
+    };
+  }) as never,
+}));
+// Whether the host serves hosted programs, and so `hostedProgram.listProfiles`.
+vi.mock(import("~/state/entities"), async (original) => ({
+  ...(await original()),
+  useServerConfigs: (() =>
+    new Map([
+      [
+        "environment-1",
+        { environment: { capabilities: stream.servesPrograms ? { hostedPrograms: true } : {} } },
+      ],
+    ])) as never,
 }));
 
 import { attachBlenderInput } from "./blenderInput";
+import { ProgramsPanel } from "../programs/ProgramsPanel";
+import { BlenderDetails } from "./BlenderDetails";
 import { BlenderPanel, FloatingBlender } from "./BlenderPanel";
+import { createStatsFeed } from "./streamStats";
 import { useBlenderRoleStore } from "./blenderRole";
 import { useKeptCopySelection } from "./keptCopies";
 
@@ -174,6 +205,20 @@ const canReopen = async () => {
     .mockReturnValue(Atom.make(true) as never);
 };
 const control = (next: HostedBlenderControl) => act(() => stream.events?.onControl?.(next));
+/** The Programs pane, whose rail switches between the working copy and the master. */
+const programsPane = (width = 600) => (
+  <div style={{ height: 400, width }}>
+    <ProgramsPanel threadRef={threadRef} visible composerTarget={threadRef} />
+  </div>
+);
+/** Shows one copy through the rail: Blender is shown, so its click opens the copies menu. */
+const showCopy = async (
+  screen: Awaited<ReturnType<typeof render>>,
+  copy: "Working copy" | "Master",
+) => {
+  await screen.getByRole("button", { name: "Blender", exact: true }).click();
+  await page.getByRole("menuitemradio", { name: new RegExp(`^${copy}`) }).click();
+};
 
 /** The app installs keyboard capture at startup; each test starts with a fresh stream. */
 const startup = (): Disposable => {
@@ -192,6 +237,9 @@ const startup = (): Disposable => {
   stream.master = { status: "none" };
   stream.state = { status: "running", relativePath: "models/hero.blend", dirty: false };
   stream.annotating = false;
+  stream.profiles = null;
+  stream.profilesAsked = 0;
+  stream.servesPrograms = true;
   stream.access = {
     httpBase: "https://t3",
     wsBase: "wss://t3/blender",
@@ -227,33 +275,303 @@ it("takes control on a click, and gives control back on a click outside", async 
   expect(stream.sent).toEqual([{ type: "releaseControl" }]);
 });
 
-it("while an agent acts, the viewer's clicks reach nothing and say why, and the badge follows the name", async () => {
+it("shows one status row above the stream: program, which copy, unsaved and details, with nothing laid over the stream", async () => {
   using _app = startup();
-  stream.state = {
-    status: "running",
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { Atom } = await import("effect/reactivity");
+  using _quit = vi
+    .spyOn(hostedBlenderEnvironment.quit, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  stream.state = { status: "running", relativePath: "models/hero.wip-1a2b3c4d.blend", dirty: true };
+  stream.master = {
+    status: "notOpen",
     relativePath: "models/hero.blend",
-    dirty: false,
-    agentActing: true,
+    desktop: null,
+    desktopDirty: false,
   };
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
       <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>,
   );
-  await control({ canOperate: true, controller: "unclaimed" });
-  const badge = screen.getByText("Agent editing").element();
-  // After the file's name, so the name doesn't move when the badge comes and goes.
+  const row = screen.getByRole("group", { name: "Blender status" });
+  await expect.element(row).toBeInTheDocument();
+  expect(row.element().textContent).toContain("Blender");
+  expect(row.element().textContent).toContain("Working copy");
+  await expect.element(row.getByText("hero.wip-1a2b3c4d.blend")).toBeInTheDocument();
+  await expect.element(row.getByLabelText("Unsaved changes")).toBeInTheDocument();
+  // Above the stream, and the only row there.
+  const viewport = screen.getByLabelText("Blender viewport").element();
   expect(
-    screen.getByText("hero.blend", { exact: true }).element().compareDocumentPosition(badge) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
+    row.element().compareDocumentPosition(viewport) & Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
-  expect(screen.container.textContent).not.toContain("Agent working: interaction blocked");
+  expect(screen.container.querySelectorAll('[aria-label="Blender status"]')).toHaveLength(1);
+  // The agent's lock is announced where it will appear: the region is there, quiet, beforehand.
+  await expect.element(row.getByRole("status")).toBeInTheDocument();
+  expect(row.getByRole("status").element().textContent).toBe("");
+  expect(viewport.parentElement!.textContent).toBe("");
+
+  // Saved, and without a master: no dot, no copy named.
+  const ui = () => (
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>
+  );
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.wip-1a2b3c4d.blend",
+    dirty: false,
+  };
+  stream.master = { status: "none" };
+  await screen.rerender(ui());
+  await expect.element(row.getByLabelText("Unsaved changes")).not.toBeInTheDocument();
+  expect(row.element().textContent).not.toContain("Working copy");
+
+  stream.state = { status: "running", relativePath: "models/hero.wip-1a2b3c4d.blend", dirty: true };
+  stream.master = {
+    status: "notOpen",
+    relativePath: "models/hero.blend",
+    desktop: null,
+    desktopDirty: false,
+  };
+  await screen.rerender(ui());
+  await row.getByRole("button", { name: "Blender details" }).click();
+  const details = page.getByRole("dialog", { name: "Blender details" });
+  await expect.element(details).toBeVisible();
+  expect(details.element().textContent).toContain("models/hero.wip-1a2b3c4d.blend");
+  expect(details.element().textContent).toContain("Working copy of models/hero.blend");
+  expect(details.element().textContent).toContain("Unsaved changes");
+  expect(details.element().textContent).toContain("Agents can't use Blender");
+  await details.getByRole("button", { name: "Quit Blender" }).click();
+  await expect.element(page.getByRole("alertdialog")).toBeVisible();
+});
+
+it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread, and offers Create with agent as coming", async () => {
+  using _app = startup();
+  palette.opened = [];
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { Atom } = await import("effect/reactivity");
+  using _open = vi
+    .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  stream.state = { status: "stopped" };
+  stream.profiles = [
+    { profile: { id: "blender", name: "Blender", icon: "box" } },
+    { profile: { id: "krita", name: "Krita", icon: "brush" } },
+  ];
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <ProgramsPanel
+        threadRef={threadRef}
+        visible
+        composerTarget={threadRef}
+        workspaceRoot="/work/acme"
+        projectName="Acme"
+      />
+    </div>,
+  );
+  await screen.getByRole("button", { name: "Open a program" }).click();
+  // The host's profiles, by their own names and icons; only Blender opens from here so far.
+  const krita = page.getByRole("menuitem", { name: /^Krita/ });
+  await expect.element(krita).toHaveAttribute("aria-disabled", "true");
+  expect(krita.element().querySelector(".lucide-brush")).not.toBeNull();
+  expect(
+    page
+      .getByRole("menuitem", { name: /^Blender/ })
+      .element()
+      .querySelector(".lucide-box"),
+  ).not.toBeNull();
+  const create = page.getByRole("menuitem", { name: /Create with agent/ });
+  await expect.element(create).toHaveAttribute("aria-disabled", "true");
+  expect(create.element().textContent).toContain("Coming with profile setup");
+  await page.getByRole("menuitem", { name: /^Blender/ }).click();
+  expect(palette.opened).toEqual([
+    {
+      open: "blend-files",
+      target: {
+        environmentId: threadRef.environmentId,
+        cwd: "/work/acme",
+        projectName: "Acme",
+        threadRef,
+      },
+    },
+  ]);
+});
+
+it("says unsaved is unknown, on the rail, in the row and in ⓘ, until Blender has reported its file", async () => {
+  using _app = startup();
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.blend",
+    dirty: false,
+    unsavedUnknown: true,
+  };
+  await using screen = await render(programsPane());
+  const marks = () =>
+    [
+      ...screen
+        .getByRole("button", { name: "Blender", exact: true })
+        .element()
+        .querySelectorAll("[data-mark]"),
+    ].map((mark) => mark.getAttribute("data-mark"));
+  await expect.element(screen.getByRole("button", { name: "Blender", exact: true })).toBeVisible();
+  expect(marks()).toEqual(["running", "unsaved-unknown"]);
+  const row = screen.getByRole("group", { name: "Blender status" });
+  await expect.element(row.getByLabelText("Can't tell if unsaved")).toBeInTheDocument();
+  await row.getByRole("button", { name: "Blender details" }).click();
+  const details = page.getByRole("dialog", { name: "Blender details" });
+  await expect.element(details.getByText("Unsaved: can't tell")).toBeVisible();
+  expect(details.element().textContent).not.toContain("Saved");
+
+  // Once Blender has said, its word stands.
+  stream.state = { status: "running", relativePath: "models/hero.blend", dirty: false };
+  await screen.rerender(programsPane());
+  await expect.poll(marks).toEqual(["running"]);
+  await expect.element(row.getByLabelText("Can't tell if unsaved")).not.toBeInTheDocument();
+});
+
+it("never asks a host from before hosted programs for its profiles, offering Blender", async () => {
+  using _app = startup();
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { Atom } = await import("effect/reactivity");
+  using _open = vi
+    .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  stream.state = { status: "stopped" };
+  stream.servesPrograms = false;
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "Open a program" }).click();
+  await expect.element(page.getByRole("menuitem", { name: /^Blender/ })).toBeVisible();
+  expect(stream.profilesAsked).toBe(0);
+});
+
+it("says in the status row and ⓘ that the program waits at its own save prompt, with no banner", async () => {
+  using _app = startup();
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.blend",
+    dirty: true,
+    waitingAtPrompt: { program: "Blender" },
+  };
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>,
+  );
+  const row = screen.getByRole("group", { name: "Blender status" });
+  await expect
+    .element(row.getByText("Blender is waiting for you to save or discard."))
+    .toBeInTheDocument();
+  // Said once on the pane: nothing else repeats it between the row and the stream.
+  expect(screen.container.textContent?.split("is waiting for you to save or discard.").length).toBe(
+    2,
+  );
+  await row.getByRole("button", { name: "Blender details" }).click();
+  const details = page.getByRole("dialog", { name: "Blender details" });
+  await expect
+    .element(details.getByText("Blender is waiting for you to save or discard."))
+    .toBeVisible();
+});
+
+it("keeps the status row, naming the program and the copy, over every card", async () => {
+  using _app = startup();
+  stream.state = { status: "stopped" };
+  const ui = () => (
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>
+  );
+  await using screen = await render(ui());
+  const row = () => screen.getByRole("group", { name: "Blender status" });
+  await expect.element(screen.getByText("Nothing running")).toBeInTheDocument();
+  await expect.element(row()).toHaveTextContent("Blender");
+
+  stream.master = {
+    status: "notOpen",
+    relativePath: "models/hero.blend",
+    desktop: null,
+    desktopDirty: false,
+  };
+  await act(() => useBlenderRoleStore.getState().setRole(threadRef, "master"));
+  await screen.rerender(ui());
+  await expect.element(screen.getByText("Master not open in T3 Code")).toBeInTheDocument();
+  expect(row().element().textContent).toContain("Master");
+  await expect.element(row().getByText("hero.blend", { exact: true })).toBeInTheDocument();
+
+  await act(() => useBlenderRoleStore.getState().setRole(threadRef, "working"));
+  await expect.element(screen.getByText("Nothing running")).toBeInTheDocument();
+  expect(row().element().textContent).toContain("Working copy");
+});
+
+it("names the file preview's button in quotes in German when nothing runs", async () => {
+  using _app = startup();
+  stream.state = { status: "stopped" };
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>,
+    { locale: "de" },
+  );
+  await expect.element(screen.getByText(/wähle „In Hosted Blender öffnen“\.$/)).toBeInTheDocument();
+});
+
+it("never re-renders a closed ⓘ for the stream's figures, and an open one only for its memory", async () => {
+  using _app = startup();
+  const feed = createStatsFeed();
+  let renders = 0;
+  const tick = (framesPerSecond: number, memoryBytes: number | null) =>
+    act(() =>
+      feed.update((current) => ({
+        ...current,
+        rate: { framesPerSecond, bitsPerSecond: 4_000_000 },
+        server: { type: "stats", encoder: "x264enc", target: "window", memoryBytes },
+      })),
+    );
+  await using screen = await render(
+    <Profiler id="details" onRender={() => (renders += 1)}>
+      <BlenderDetails
+        threadRef={threadRef}
+        state={{ status: "running", relativePath: "models/hero.blend", dirty: false }}
+        copy={null}
+        feed={feed}
+        canQuit={false}
+        quit={{ quitting: false, request: () => {}, dialog: null } as never}
+      />
+    </Profiler>,
+  );
+  const closed = renders;
+  for (const fps of [30, 31, 32, 33]) await tick(fps, 1_073_741_824);
+  expect(renders, "a closed ⓘ watches nothing").toBe(closed);
+
+  await screen.getByRole("button", { name: "Blender details" }).click();
+  const details = page.getByRole("dialog", { name: "Blender details" });
+  await expect.element(details.getByText("Blender memory 1.00 GB")).toBeVisible();
+  await tick(34, 2_147_483_648);
+  await expect.element(details.getByText("Blender memory 2.00 GB")).toBeVisible();
+});
+
+it("while the agent's call runs, the status row says input is refused, clicks reach nothing, and Screenshot still works", async () => {
+  const blender = annotationSetup("thread-blender-agent-lock", "window");
+  stream.state = { ...annotatedCopy, agentActing: true };
+  await using screen = await render(blender.element, annotationPane());
+  await control({ canOperate: true, controller: "unclaimed" });
+  const row = screen.getByRole("group", { name: "Blender status" });
+  await expect
+    .element(row.getByRole("status"))
+    .toHaveTextContent("Agent is working: input refused");
+  // No take control while it is refused.
+  await expect.element(row.getByRole("button", { name: "Take control" })).not.toBeInTheDocument();
 
   await screen.getByTestId("agent-blocked").click();
-  expect(stream.sent, "a blocked click takes no control").toEqual([]);
+  expect(stream.sent, "a refused click takes no control").toEqual([]);
+  // Said once, in the row: nothing is laid over the stream.
+  expect(screen.getByTestId("agent-blocked").element().textContent).toBe("");
+
+  await userEvent.click(row.getByRole("button", { name: "Screenshot & annotate" }));
   await expect
-    .element(screen.getByRole("status"))
-    .toHaveTextContent("Agent working: interaction blocked");
+    .element(screen.getByRole("img", { name: "Frozen 3D view to annotate" }))
+    .toBeVisible();
+  expect(stream.sent).toEqual([]);
 });
 
 /** What each mouse event left the browser to do, read on the window after every handler ran. */
@@ -713,8 +1031,8 @@ it("asks with the quit dialog when image edits hold a quit, and says so in the p
   {
     await using screen = await render(ui());
     await control({ canOperate: true, controller: "unclaimed" });
-    await screen.getByRole("button", { name: "Blender menu" }).click();
-    await screen.getByRole("menuitem", { name: "Quit Blender" }).click();
+    await screen.getByRole("button", { name: "Blender details" }).click();
+    await page.getByRole("button", { name: "Quit Blender" }).click();
     await expect.element(screen.getByText(line)).toBeVisible();
     await act(() =>
       (
@@ -786,8 +1104,8 @@ it("keeps the quit dialog on the file it asked about, asking afresh once Blender
     stream.state = opened(hero);
     await using screen = await render(ui());
     await control({ canOperate: true, controller: "unclaimed" });
-    await screen.getByRole("button", { name: "Blender menu" }).click();
-    await screen.getByRole("menuitem", { name: "Quit Blender" }).click();
+    await screen.getByRole("button", { name: "Blender details" }).click();
+    await page.getByRole("button", { name: "Quit Blender" }).click();
     await expect
       .element(screen.getByText("Save changes to hero.blend before quitting?"))
       .toBeVisible();
@@ -830,7 +1148,7 @@ it("keeps the quit dialog on the file it asked about, asking afresh once Blender
   }
 });
 
-it("fits its toolbar in a 360 px pane with a master, the menu still in reach", async () => {
+it("fits its status row in a 360 px Programs pane with a master, the menus still in reach", async () => {
   using _app = startup();
   const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
@@ -843,15 +1161,13 @@ it("fits its toolbar in a 360 px pane with a master, the menu still in reach", a
     relativePath: "models/hero.blend",
     dirty: false,
   };
-  await using screen = await render(
-    <div style={{ height: 400, width: 360 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
-    </div>,
-  );
+  await using screen = await render(programsPane(360));
   await control({ canOperate: true, controller: "unclaimed" });
-  const toolbar = screen.getByRole("button", { name: "Blender menu" }).element().parentElement!;
-  const bounds = toolbar.getBoundingClientRect();
-  for (const name of ["Blender menu", "Take control", "Screenshot & annotate"]) {
+  const bounds = screen
+    .getByRole("group", { name: "Blender status" })
+    .element()
+    .getBoundingClientRect();
+  for (const name of ["Blender menu", "Blender details", "Take control", "Screenshot & annotate"]) {
     const box = screen.getByRole("button", { name }).element().getBoundingClientRect();
     expect(box.width).toBeGreaterThan(0);
     expect(box.right).toBeLessThanOrEqual(bounds.right);
@@ -968,7 +1284,7 @@ it("floats watch-only: no size for the display, no control, and the frame size f
   expect(frameSizes).toEqual([{ width: 1046, height: 1336 }]);
 });
 
-it("switches between the working copy and the master, each with its own stream and agent badge", async () => {
+it("switches between the working copy and the master from the rail, each with its own stream and agent lock", async () => {
   using _app = startup();
   stream.master = {
     status: "running",
@@ -981,28 +1297,23 @@ it("switches between the working copy and the master, each with its own stream a
     relativePath: "models/hero.wip-1a2b3c4d.blend",
     dirty: false,
   };
-  await using screen = await render(
-    <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
-    </div>,
-  );
+  await using screen = await render(programsPane());
   await expect.element(screen.getByText("hero.wip-1a2b3c4d.blend")).toBeInTheDocument();
-  // Agent editing follows the side shown: here the agent acts in the master.
-  expect(screen.container.textContent).not.toContain("Agent editing");
-  await screen.getByRole("button", { name: "Master" }).click();
+  // The lock follows the side shown: here the agent acts in the master.
+  expect(screen.container.textContent).not.toContain("Agent is working");
+  await showCopy(screen, "Master");
   await expect.element(screen.getByText("hero.blend", { exact: true })).toBeInTheDocument();
-  await expect.element(screen.getByText("Agent editing")).toBeInTheDocument();
-  // In the top toolbar beside the switch, where the eye goes, not the strip under the stream.
-  expect(
-    screen.getByText("Agent editing").element().closest(".\\@container\\/blender-toolbar"),
-  ).not.toBeNull();
+  // In the status row, where the eye goes, not the strip under the stream.
+  await expect
+    .element(screen.getByRole("group", { name: "Blender status" }).getByRole("status"))
+    .toHaveTextContent("Agent is working: input refused");
   expect(stream.targets.at(-1)).toMatchObject({ threadId: "thread-1", master: true });
-  await screen.getByRole("button", { name: "Working copy" }).click();
+  await showCopy(screen, "Working copy");
   await expect.element(screen.getByText("hero.wip-1a2b3c4d.blend")).toBeInTheDocument();
   expect(stream.targets.at(-1)).toMatchObject({ master: false });
 });
 
-it("N8: shows the switch beside an agent's working copy whose master is only known, offering Open in T3 Code", async () => {
+it("N8: marks an agent's working copy whose master is only known, its menu offering the master's Open in T3 Code", async () => {
   using _app = startup();
   const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
@@ -1014,15 +1325,11 @@ it("N8: shows the switch beside an agent's working copy whose master is only kno
     relativePath: "models/hero.wip-1a2b3c4d.blend",
     dirty: false,
   };
-  const ui = () => (
-    <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
-    </div>
-  );
-  // No switch until the thread has a master.
+  const ui = () => programsPane();
+  // No copies until the thread has a master.
   await using screen = await render(ui());
   await expect.element(screen.getByText("hero.wip-1a2b3c4d.blend")).toBeInTheDocument();
-  await expect.element(screen.getByRole("button", { name: "Master" })).not.toBeInTheDocument();
+  expect(screen.container.querySelector("[data-copies-marker]")).toBeNull();
 
   stream.master = {
     status: "notOpen",
@@ -1031,7 +1338,8 @@ it("N8: shows the switch beside an agent's working copy whose master is only kno
     desktopDirty: false,
   };
   await screen.rerender(ui());
-  await screen.getByRole("button", { name: "Master" }).click();
+  expect(screen.container.querySelector("[data-copies-marker]")).not.toBeNull();
+  await showCopy(screen, "Master");
   await expect.element(screen.getByText("Master not open in T3 Code")).toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Open in T3 Code" })).toBeVisible();
   // Nothing streams a master Blender that isn't open.
@@ -1061,17 +1369,13 @@ it("shows a master's copy of another file it had open, with where it is and a wa
       },
     ],
   };
-  await using screen = await render(
-    <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
-    </div>,
-  );
+  await using screen = await render(programsPane());
   // The working side shows its own copy, and never lists the master's under Also kept.
   await expect
     .element(screen.getByText("T3 Code closed part.blend", { exact: false }))
     .toBeInTheDocument();
   await expect.element(screen.getByText("Also kept:")).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Master" }).click();
+  await showCopy(screen, "Master");
   await expect
     .element(
       screen.getByText("Blender had other.blend open instead of the master file", { exact: false }),
@@ -1096,21 +1400,17 @@ it("moves the master it shows, and warns without the desktop add-on or over a ma
     desktop: "open",
     desktopDirty: false,
   };
-  const ui = () => (
-    <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
-    </div>
-  );
+  const ui = () => programsPane();
   await using screen = await render(ui());
-  await screen.getByRole("button", { name: "Master" }).click();
+  await showCopy(screen, "Master");
   await screen.getByRole("button", { name: "Move into T3 Code" }).click();
   expect(stream.commands.at(-1)?.value).toEqual({
     environmentId: threadRef.environmentId,
     input: { threadId: threadRef.threadId, relativePath: "models/hero.blend" },
   });
-  // The switch stays above the card, so the way back is always there.
-  await screen.getByRole("button", { name: "Working copy" }).click();
-  await expect.element(screen.getByText("No hosted Blender running")).toBeInTheDocument();
+  // The rail keeps Blender while the thread has a master, so the way back is always there.
+  await showCopy(screen, "Working copy");
+  await expect.element(screen.getByText("Nothing running")).toBeInTheDocument();
 
   // Without the desktop Blender's add-on, it says so, and nothing streams.
   stream.master = {
@@ -1120,7 +1420,7 @@ it("moves the master it shows, and warns without the desktop add-on or over a ma
     desktopDirty: false,
   };
   await screen.rerender(ui());
-  await screen.getByRole("button", { name: "Master" }).click();
+  await showCopy(screen, "Master");
   await expect.element(screen.getByText(/can't reach its MCP add-on/)).toBeInTheDocument();
   expect(stream.clients, "no stream for a master not open in T3 Code").toBe(0);
 

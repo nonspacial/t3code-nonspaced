@@ -281,6 +281,36 @@ describe("rightPanelStore", () => {
     expect(selectActiveRightPanel(useRightPanelStore.getState().byThreadKey, refA)).toBe("diff");
   });
 
+  it("opens a layout saved with the Blender tab on the Programs tab in its place", async () => {
+    const { storage, name } = useRightPanelStore.persist.getOptions();
+    await storage!.setItem(name!, {
+      version: 17,
+      state: {
+        byThreadKey: {
+          "env-1:thread-A": {
+            isOpen: true,
+            activeSurfaceId: "blender",
+            surfaces: [
+              { id: "diff", kind: "diff" },
+              { id: "blender", kind: "blender" },
+              { id: "files", kind: "files" },
+            ],
+          },
+        },
+      },
+    });
+    await useRightPanelStore.persist.rehydrate();
+    expect(selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, refA)).toEqual({
+      isOpen: true,
+      activeSurfaceId: "programs",
+      surfaces: [
+        { id: "diff", kind: "diff" },
+        { id: "programs", kind: "programs" },
+        { id: "files", kind: "files" },
+      ],
+    });
+  });
+
   it("keeps saved linked threads it can show and drops surfaces it cannot", () => {
     const linked = {
       id: "linked-thread:stale-id",

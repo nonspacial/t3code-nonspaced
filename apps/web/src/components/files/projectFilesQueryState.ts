@@ -219,7 +219,7 @@ export function useProjectFilePickerQuery(
   cwd: string,
   query: string,
   limit: number,
-  options?: { readonly imageOnly?: boolean },
+  options?: { readonly imageOnly?: boolean; readonly extension?: string },
   resolve: MessageResolver = m,
 ) {
   const search = useProjectPathSearch(
@@ -229,6 +229,7 @@ export function useProjectFilePickerQuery(
       query,
       kind: "file",
       ...(options?.imageOnly ? { imageOnly: true } : {}),
+      ...(options?.extension ? { extension: options.extension } : {}),
     },
     limit,
     { allowEmptyQuery: true },
