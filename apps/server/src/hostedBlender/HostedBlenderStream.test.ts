@@ -34,6 +34,7 @@ const serve = (
     const blender = HostedBlender.HostedBlender.of({
       open: () => Effect.void,
       joinsRunning: () => Effect.succeed(false),
+      endedThreads: Stream.never,
       copyBack: () => Effect.die("unused"),
       quit: () => Effect.void,
       reopen: () => Effect.void,

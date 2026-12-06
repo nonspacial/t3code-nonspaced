@@ -19,13 +19,14 @@ export class GpuMemory extends Context.Service<
   GpuMemory,
   {
     /**
-     * Dedicated GPU memory each asked process holds, from one reading: one nvidia-smi call, and
-     * fdinfo of those processes only. Nothing where no GPU can be read; an integrated GPU's use
-     * is system memory, so it is never read here.
+     * Dedicated GPU memory each asked process holds, graphics and compute, from one reading: one
+     * nvidia-smi call, and fdinfo of those processes only. Null for a process the driver lists
+     * but can't measure; nothing where no GPU can be read. An integrated GPU's use is system
+     * memory, so it is never read here.
      */
     readonly processes: (
       pids: ReadonlyArray<number>,
-    ) => Effect.Effect<ReadonlyMap<number, number> | undefined>;
+    ) => Effect.Effect<ReadonlyMap<number, number | null> | undefined>;
     /** Every GPU with its size and use where they can be read, for an admission or Settings. */
     readonly cards: Effect.Effect<ReadonlyArray<HostedProgramGpu>>;
   }
@@ -90,8 +91,32 @@ const cardName = (card: DrmCard) =>
     : `${VENDOR_NAMES[card.driver]} GPU (${card.card})`;
 
 // nvidia-smi is NVML underneath, run as its own process: nothing it does can crash the server.
-const COMPUTE_APPS = ["--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"];
+// Graphics clients too, which `--query-compute-apps` leaves out: a viewport is one.
+const PROCESSES = ["-q", "-d", "PIDS"];
 const CARD_TOTALS = ["--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"];
+
+/**
+ * Each process's memory in `nvidia-smi -q -d PIDS`, over every GPU; null where the driver says
+ * N/A. Only the `Process ID` and `Used GPU Memory` lines are read: a name may hold anything.
+ */
+const processMemory = (text: string) => {
+  const byPid = new Map<number, number | null>();
+  let pid: number | undefined;
+  for (const line of text.split("\n")) {
+    const id = /^\s*Process ID\s*:\s*(\d+)\s*$/.exec(line)?.[1];
+    if (id !== undefined) {
+      pid = Number(id);
+      continue;
+    }
+    const used = /^\s*Used GPU Memory\s*:\s*(.+?)\s*$/.exec(line)?.[1];
+    if (used === undefined || pid === undefined) continue;
+    const mib = /^(\d+) MiB$/.exec(used)?.[1];
+    const before = byPid.get(pid);
+    byPid.set(pid, mib === undefined || before === null ? null : (before ?? 0) + Number(mib) * MiB);
+    pid = undefined;
+  }
+  return byPid;
+};
 
 /** `a, b, c` lines of nvidia-smi's CSV. */
 const csvRows = (text: string) =>
@@ -147,13 +172,21 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       case "amdgpu": {
         const total = yield* readNumber(path.join(device, "mem_info_vram_total"));
         const used = yield* readNumber(path.join(device, "mem_info_vram_used"));
+        // amdgpu says nothing unprivileged of being an APU, so a small carve-out is taken for one;
+        // Settings says so.
         if (total !== undefined && total < APU_CARVE_OUT_BYTES) {
-          return { ...named, source: "drmFdinfo" as const, integrated: true };
+          return {
+            ...named,
+            source: "drmFdinfo" as const,
+            integrated: true,
+            note: "integratedByVramSize" as const,
+          };
         }
         return {
           ...named,
           source: "drmFdinfo" as const,
           integrated: false,
+          note: "integratedByVramSize" as const,
           ...(total === undefined
             ? { unreadable: "cardSizeUnknown" as const }
             : { totalBytes: total }),
@@ -231,16 +264,17 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
   const processes: GpuMemory["Service"]["processes"] = Effect.fn("GpuMemory.processes")(
     function* (pids) {
       const asked = new Set(pids);
-      const byPid = new Map<number, number>();
-      const add = (pid: number, bytes: number) => byPid.set(pid, (byPid.get(pid) ?? 0) + bytes);
+      const byPid = new Map<number, number | null>();
+      const add = (pid: number, bytes: number | null) => {
+        const before = byPid.get(pid);
+        byPid.set(pid, bytes === null || before === null ? null : (before ?? 0) + bytes);
+      };
       const fromNvidia = nvidia
-        ? yield* settings.nvidiaSmi(COMPUTE_APPS).pipe(Effect.option)
+        ? yield* settings.nvidiaSmi(PROCESSES).pipe(Effect.option)
         : undefined;
       if (fromNvidia?._tag === "Some") {
-        for (const [pid, used] of csvRows(fromNvidia.value).map((row) => row.map(Number))) {
-          if (pid !== undefined && used !== undefined && asked.has(pid) && Number.isFinite(used)) {
-            add(pid, used * MiB);
-          }
+        for (const [pid, used] of processMemory(fromNvidia.value)) {
+          if (asked.has(pid)) add(pid, used);
         }
       }
       if (counted.size > 0) {

@@ -193,7 +193,8 @@ const changingSettings = (afterRead: Effect.Effect<void> = Effect.void) =>
 /** Budgets that always fit, each program using 64 MB from its start. */
 const roomyBudgets = ProgramBudgets.ProgramBudgets.of({
   budgetOf: () => Effect.succeed({ memoryBytes: 1024 ** 3, gpuMemoryBytes: 0, measured: false }),
-  check: () => Effect.undefined,
+  reserve: () => Effect.undefined,
+  unreserve: () => Effect.void,
   admit: () => Effect.succeed("admitted" as const),
   waiting: () => undefined,
   cancel: () => Effect.succeed(false),
@@ -12412,10 +12413,21 @@ const fakeBudgets = Effect.fn(function* (options: {
   const admitted: Array<string> = [];
   const waitingTexts = new Map<string, string>();
   const cancelled: Array<string> = [];
+  const reserved: Array<string> = [];
+  const unreserved: Array<string> = [];
+  let short = options.short;
   const waitingSeen = yield* Deferred.make<string>();
   const service = ProgramBudgets.ProgramBudgets.of({
     budgetOf: () => Effect.succeed({ memoryBytes: 1024 ** 3, gpuMemoryBytes: 0, measured: false }),
-    check: () => Effect.succeed(options.short),
+    reserve: (input) =>
+      Effect.sync(() => {
+        reserved.push(input.id);
+        return short;
+      }),
+    unreserve: (id) =>
+      Effect.sync(() => {
+        unreserved.push(id);
+      }),
     admit: (input, onWaiting) =>
       Effect.gen(function* () {
         admitted.push(input.id);
@@ -12446,6 +12458,12 @@ const fakeBudgets = Effect.fn(function* (options: {
     tracked,
     admitted,
     cancelled,
+    reserved,
+    unreserved,
+    /** Memory frees up: a person's open fits from now on. */
+    roomy: () => {
+      short = undefined;
+    },
     /** Told the id of the first open that waits. */
     waitingSeen: Deferred.await(waitingSeen),
     admit: Deferred.succeed(admitGate, "admitted" as const),
@@ -12465,7 +12483,7 @@ describe("Memory budgets", () => {
   it.live("asks the person before an open that doesn't fit, and opens when told to anyway", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({ short: SHORT });
-      const { service, awaitState } = yield* fakecad("budget-person", {}, FAKECAD, {
+      const { service, awaitState, dir } = yield* fakecad("budget-person", {}, FAKECAD, {
         budgets: budgets.service,
       });
       const refused = yield* service
@@ -12477,6 +12495,14 @@ describe("Memory budgets", () => {
         memoryHolders: SHORT.holders,
       });
       expect(budgets.tracked).toEqual([]);
+      // Refused before any copy is made: nothing of the file changed on disk.
+      const refusedCopy = yield* service
+        .open({ threadId, relativePath: "drawing.fcad", workingCopy: true }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedBlender.MemoryCheck, "ask"), Effect.flip);
+      expect(refusedCopy).toMatchObject({ reason: "notEnoughMemory" });
+      expect(NodeFS.readdirSync(dir).filter((name) => name.endsWith(".fcad"))).toEqual([
+        "drawing.fcad",
+      ]);
 
       // "Open anyway?": the person's yes skips the check.
       yield* service
@@ -12497,6 +12523,70 @@ describe("Memory budgets", () => {
         memoryBytes: 300 * 1024 ** 2,
         gpuMemoryBytes: 64 * 1024 ** 2,
       });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a person's open that fits is reserved as it is checked, and its program holds it", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      const { service, awaitState } = yield* fakecad("budget-reserve", {}, FAKECAD, {
+        budgets: budgets.service,
+      });
+      yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedBlender.MemoryCheck, "ask"));
+      yield* awaitState((state) => state.status === "running");
+      // One reservation, taken over by the program's hold under the same id: no gap, no twice.
+      expect(budgets.reserved).toHaveLength(1);
+      expect(budgets.tracked.map((program) => program.id)).toEqual(budgets.reserved);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("Move into T3 is never asked about memory", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({ short: SHORT });
+      const { service } = yield* fakecad("budget-move", {}, FAKECAD, {
+        budgets: budgets.service,
+      });
+      const moved = yield* service
+        .open({ threadId, relativePath: "drawing.fcad", desktop: "move" }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedBlender.MemoryCheck, "ask"), Effect.flip);
+      // No desktop Blender has it here, so the Move stops; never on memory.
+      expect(moved.reason).not.toBe("notEnoughMemory");
+      expect(budgets.reserved).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("an open let through to join a running program never starts one", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      const { service, dir } = yield* fakecad("budget-join-guard", {}, FAKECAD, {
+        budgets: budgets.service,
+      });
+      const refused = yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedBlender.MemoryCheck, "join"), Effect.flip);
+      expect(refused.reason).toBe("needsAdmission");
+      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a thread that settles takes its opens waiting for memory with it", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      const { service, programs, dir } = yield* fakecad("budget-settle", {}, FAKECAD, {
+        budgets: budgets.service,
+        waitTimings: WAIT,
+      });
+      yield* programs.open(budgetCall).pipe(Effect.forkScoped);
+      yield* budgets.waitingSeen;
+      yield* service.closeOnSettle({ threadId });
+      yield* TestClock.adjust("1 millis");
+      expect(budgets.cancelled).toEqual(budgets.admitted);
+      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+      yield* budgets.admit;
+      yield* TestClock.adjust("1 millis");
+      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
     }).pipe(Effect.scoped),
   );
 

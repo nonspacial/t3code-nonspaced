@@ -23901,5 +23901,7 @@
       "v": "v"
     },
     " meldet die Gesamtbelegung der Karte nicht, daher wird das Öffnen nicht gegen diese Karte geprüft."
-  ]
+  ],
+  "af0da5c6f27129af": "AMD gibt nicht an, welche GPUs integriert sind. Eine mit weniger als 2 GB eigenem Speicher zählt daher als integriert, eine mit mehr als eigene Karte.",
+  "1f440f44aec6dbec": ["GPU ", ["size"]]
 }

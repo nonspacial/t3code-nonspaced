@@ -10,8 +10,49 @@ import * as GpuMemory from "./gpuMemory.ts";
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
 
-const COMPUTE_APPS = "--query-compute-apps=pid,used_memory";
+const PIDS = ["-q", "-d", "PIDS"];
 const CARDS = "--query-gpu=name,memory.total,memory.used";
+
+/** `nvidia-smi -q -d PIDS` as the driver prints it: graphics and compute, on two GPUs. */
+const PIDS_OUTPUT = `
+==============NVSMI LOG==============
+
+Attached GPUs                                          : 2
+GPU 00000000:65:00.0
+    Processes
+        GPU instance ID                   : N/A
+        Compute instance ID               : N/A
+        Process ID                        : 4788
+            Type                          : C+G
+            Name                          : /usr/bin/kwin_wayland --x11-display : 0
+            Used GPU Memory               : 347 MiB
+        GPU instance ID                   : N/A
+        Compute instance ID               : N/A
+        Process ID                        : 6520
+            Type                          : G
+            Name                          : /usr/bin/Xwayland
+            Used GPU Memory               : 8 MiB
+        GPU instance ID                   : N/A
+        Compute instance ID               : N/A
+        Process ID                        : 70670
+            Type                          : C
+            Name                          : /usr/bin/blender
+            Used GPU Memory               : 1271 MiB
+        GPU instance ID                   : N/A
+        Compute instance ID               : N/A
+        Process ID                        : 7000
+            Type                          : G
+            Name                          : /usr/bin/td
+            Used GPU Memory               : N/A
+GPU 00000000:66:00.0
+    Processes
+        GPU instance ID                   : N/A
+        Compute instance ID               : N/A
+        Process ID                        : 4788
+            Type                          : G
+            Name                          : /usr/bin/kwin_wayland
+            Used GPU Memory               : 20 MiB
+`;
 
 /** A fake machine: its /proc and /sys under one folder, and nvidia-smi as told. */
 const machine = Effect.fnUntraced(function* (options?: {
@@ -98,21 +139,25 @@ describe("GpuMemory", () => {
             nvidiaSmi: (args) =>
               args.includes(CARDS)
                 ? "NVIDIA GeForce RTX 4090, 24564, 6614\nNVIDIA GeForce RTX 4090, 24564, 1000\n"
-                : args.includes(COMPUTE_APPS)
-                  ? "4788, 347\n70670, 1271\n999, 3000\n"
+                : args.join(" ") === PIDS.join(" ")
+                  ? PIDS_OUTPUT
                   : undefined,
           });
           yield* fake.nvidiaDriver;
           yield* fake.card("card0", "0000:01:00.0", "nvidia");
           const gpus = yield* fake.gpus();
-          const used = yield* gpus.processes([70670, 4788, 5]);
+          const used = yield* gpus.processes([70670, 4788, 6520, 7000, 5]);
+          // Graphics-only clients (a viewport) count as compute ones do; one the driver can't
+          // measure is unknown, never none.
           expect(used).toEqual(
             new Map([
+              [4788, 347 * MiB + 20 * MiB],
+              [6520, 8 * MiB],
               [70670, 1271 * MiB],
-              [4788, 347 * MiB],
+              [7000, null],
             ]),
           );
-          expect(fake.smiCalls).toEqual([[COMPUTE_APPS, "--format=csv,noheader,nounits"]]);
+          expect(fake.smiCalls).toEqual([PIDS]);
           // Two of one model are told apart by Settings.
           expect(yield* gpus.cards).toEqual([
             {
@@ -193,6 +238,7 @@ describe("GpuMemory", () => {
             integrated: false,
             totalBytes: 16 * GiB,
             usedBytes: 3 * GiB,
+            note: "integratedByVramSize",
           },
         ]);
         expect(yield* gpus.processes([200, 201])).toEqual(
@@ -224,7 +270,13 @@ describe("GpuMemory", () => {
         const gpus = yield* fake.gpus();
         expect(yield* gpus.cards).toEqual([
           { name: "Intel GPU (card0)", driver: "i915", source: "drmFdinfo", integrated: true },
-          { name: "AMD GPU (card1)", driver: "amdgpu", source: "drmFdinfo", integrated: true },
+          {
+            name: "AMD GPU (card1)",
+            driver: "amdgpu",
+            source: "drmFdinfo",
+            integrated: true,
+            note: "integratedByVramSize",
+          },
         ]);
         // Nothing to read: system memory already counts it.
         expect(yield* gpus.processes([300])).toBeUndefined();

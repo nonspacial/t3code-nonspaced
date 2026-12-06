@@ -861,6 +861,14 @@ function GpuMemory(props: { readonly report: HostedProgramMemoryReport }) {
                   <GpuUnreadable reason={gpu.unreadable} driver={gpu.driver} />
                 </span>
               )}
+              {gpu.note === undefined ? null : (
+                <span className="text-muted-foreground">
+                  <T>
+                    AMD doesn't say which GPUs are integrated, so one with under 2 GB of its own
+                    memory counts as integrated, and one given more counts as a separate card.
+                  </T>
+                </span>
+              )}
             </li>
           ))}
         </ul>

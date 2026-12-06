@@ -23837,5 +23837,7 @@
       "v": "v"
     },
     " no informa del uso total de la tarjeta, así que al abrir no se comprueba contra ella."
-  ]
+  ],
+  "af0da5c6f27129af": "AMD no indica qué GPU son integradas, así que una con menos de 2 GB de memoria propia cuenta como integrada, y una con más, como tarjeta aparte.",
+  "1f440f44aec6dbec": ["GPU ", ["size"]]
 }

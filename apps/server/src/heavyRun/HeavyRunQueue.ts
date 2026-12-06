@@ -180,6 +180,25 @@ export interface ProgramHoldInput {
   readonly gpuBudgetBytes?: number | undefined;
 }
 
+/**
+ * What a program's open needs of the GPU, and the most one card has room for below 90% of it, as
+ * read from the hardware just before the decision; `room` undefined where no card can be read.
+ */
+export interface GpuNeed {
+  readonly budgetBytes: number;
+  readonly room: number | undefined;
+}
+
+/** A person's open, reserved at once, or why it doesn't fit and who holds what it needs. */
+export type ProgramReservation =
+  | { readonly reserved: true }
+  | {
+      readonly reserved: false;
+      readonly short: "memory" | "gpuMemory";
+      readonly holders: ReadonlyArray<HeavyRun>;
+      readonly programs: ReadonlyArray<HeavyRunProgram>;
+    };
+
 /** A running hosted program's place in the queue, which heavy runs wait for. */
 export interface ProgramHold {
   /**
@@ -194,13 +213,8 @@ export interface ProgramHold {
   }) => Effect.Effect<void>;
 }
 
-/** Whether an open needing `budgetBytes` fits now, and who holds the memory. */
-export interface ProgramFit {
-  readonly fits: boolean;
-  readonly spareBytes: number;
-  readonly holders: ReadonlyArray<HeavyRun>;
-  readonly programs: ReadonlyArray<HeavyRunProgram>;
-}
+/** Marks a program's open waiting in `runs`, which learns no budget and ages ahead of nothing. */
+const PROGRAM_WAIT_KEY = "\u001fprogram open";
 
 /** One queue for the whole machine that admits heavy commands by memory, not by count. */
 export class HeavyRunQueue extends Context.Service<
@@ -276,20 +290,24 @@ export class HeavyRunQueue extends Context.Service<
       input: ProgramHoldInput,
     ) => Effect.Effect<ProgramHold, HeavyRunStateError, Scope.Scope>;
     /**
-     * An agent's open of a program, waiting in the queue as a run does, and, with `gpuFits`, for
-     * its GPU (the reason it can't fit, or nothing). Admitted, its place is kept under its id
+     * An agent's open of a program, waiting in the queue as a run does, and, with `gpu`, for room
+     * on a GPU. The GPU's room is read before each decision; what programs reserved of it is
+     * counted inside it, so two opens never both take the same room. Admitted, its place is kept under its id
      * until the scope closes, or for as long as the program's own hold under that id has it.
      */
     readonly admitProgram: (
-      input: ProgramHoldInput & {
-        readonly gpuFits?: Effect.Effect<string | undefined> | undefined;
-      },
+      input: ProgramHoldInput & { readonly gpu?: Effect.Effect<GpuNeed> | undefined },
       onWaiting: (event: Extract<HeavyRunProgress, { type: "waiting" }>) => Effect.Effect<void>,
     ) => Effect.Effect<"admitted" | "cancelled", HeavyRunStateError, Scope.Scope>;
-    /** Whether an open fits now, for a person to be asked when it doesn't. */
-    readonly fits: (input: {
-      readonly budgetBytes: number;
-    }) => Effect.Effect<ProgramFit, HeavyRunStateError>;
+    /**
+     * A person's open, never queued: reserved in the same step that finds it fits, beside what
+     * runs and programs hold, until its program's hold takes the place over or `unreserveProgram`.
+     */
+    readonly reserveProgram: (
+      input: ProgramHoldInput & { readonly gpu: Effect.Effect<GpuNeed> },
+    ) => Effect.Effect<ProgramReservation, HeavyRunStateError>;
+    /** Lets go of a reservation nothing took over; one a program's hold has is kept. */
+    readonly unreserveProgram: (id: string) => Effect.Effect<void, HeavyRunStateError>;
     /** A profile's learned peaks; empty until one of its programs has run. */
     readonly programPeaks: (profile: string) => Effect.Effect<ProgramPeaks, HeavyRunStateError>;
   }
@@ -754,6 +772,13 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         (total, row) => total + Math.max(0, row.budget - (facts.byId.get(row.id)?.credited ?? 0)),
         0,
       ) + programHeadroom(programs);
+    // What hosted programs may still grow into on the GPU. A program's card isn't known, so it
+    // counts against the roomiest card's room.
+    const gpuHolders = programs.filter((row) => (row.gpuBudget ?? 0) > 0 || (row.gpuUsed ?? 0) > 0);
+    const gpuHeadroom = gpuHolders.reduce(
+      (total, row) => total + Math.max(0, (row.gpuBudget ?? 0) - (row.gpuUsed ?? 0)),
+      0,
+    );
     return {
       running,
       programs,
@@ -763,8 +788,21 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       fits: (budget: number) =>
         (running.length === 0 && programs.length === 0) ||
         facts.available - headroom - budget >= floor,
+      /** Why the GPU has no room for `gpu`, or nothing; as for memory, none of T3's on it fits. */
+      gpuShort: (gpu: GpuNeed | undefined) => {
+        if (gpu === undefined || gpu.room === undefined || gpu.budgetBytes === 0) return undefined;
+        if (gpuHolders.length === 0) return undefined;
+        const spare = Math.max(0, gpu.room - gpuHeadroom);
+        return gpu.budgetBytes <= spare
+          ? undefined
+          : `needs ${formatSize(gpu.budgetBytes)} of GPU memory, and ${formatSize(spare)} is spare below 90% of a GPU`;
+      },
     };
   };
+
+  // A program's open waits behind none by its age, and never gets ahead of others by it: one
+  // waiting only for its GPU must not hold back runs that need memory alone.
+  const isProgramWait = (row: RunRow) => row.jobKey === PROGRAM_WAIT_KEY;
 
   const decide = (
     state: HeavyRunState,
@@ -774,8 +812,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     now: number,
     /** How an admitted request takes its place: a run starts running, a program is held. */
     admit: (state: HeavyRunState, now: number) => void = (state, now) => state.admit(id, now),
-    /** Why it can't start though the memory is there: a program's GPU has no room. */
-    gpuBlocked?: string,
+    /** What a program's open needs of the GPU; heavy runs need none. */
+    gpu?: GpuNeed,
   ) => {
     const rows = sweep(state, facts);
     const mine = rows.find((row) => row.id === id);
@@ -783,15 +821,17 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     // A run that finished while this one waited may have taught the job a new budget.
     const budget = budgetOf(state);
     if (budget !== mine.budget) state.setBudget(id, budget);
-    const { running, programs, headroom, fits } = spareFor(state, facts, rows);
+    const { running, programs, headroom, fits, gpuShort } = spareFor(state, facts, rows);
     const aged = rows.find(
       (row) =>
         row.state === "waiting" &&
+        !isProgramWait(row) &&
         now - row.askedAt > agingMs &&
         facts.byId.get(row.id)?.stopped !== true,
     );
     const ahead = aged !== undefined && aged.id !== id ? aged : undefined;
     const roomy = ahead === undefined && fits(budget);
+    const gpuBlocked = roomy ? gpuShort(gpu) : undefined;
     if (roomy && gpuBlocked === undefined) {
       admit(state, now);
       return { type: "admitted", budget } as const;
@@ -1648,6 +1688,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     held,
   });
 
+  /** An open's place before its program holds it: what it reserved of the GPU counts too. */
+  const reservedRowOf = (input: ProgramHoldInput, gpu: GpuNeed | undefined, at: number) => ({
+    ...programRowOf(input, at, 0),
+    gpuBudget: gpu?.budgetBytes ?? input.gpuBudgetBytes ?? null,
+  });
+
   const holdProgram: HeavyRunQueue["Service"]["holdProgram"] = Effect.fn(
     "HeavyRunQueue.holdProgram",
   )(function* (input) {
@@ -1655,7 +1701,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     if (state === undefined) return { report: () => Effect.void };
     const startedAt = yield* Clock.currentTimeMillis;
     let peak = 0;
-    let gpuPeak = 0;
+    // Null until a GPU reading comes: a program the GPU can't be read for learns no GPU peak.
+    let gpuPeak: number | null = null;
     let written = { holder: input.holder, used: 0, gpuUsed: 0, pid: null as number | null };
     // Takes over the place an admitted open under the same id kept, in one write: no gap.
     let row = programRowOf(input, startedAt, 1);
@@ -1676,7 +1723,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     const report: ProgramHold["report"] = (sample) =>
       Effect.suspend(() => {
         peak = Math.max(peak, sample.usedBytes ?? 0);
-        gpuPeak = Math.max(gpuPeak, sample.gpuUsedBytes ?? 0);
+        if (sample.gpuUsedBytes !== undefined) {
+          gpuPeak = Math.max(gpuPeak ?? 0, sample.gpuUsedBytes);
+        }
         row = {
           ...row,
           holder: sample.holder ?? row.holder,
@@ -1733,7 +1782,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
             id,
             holder: input.holder,
             job: input.program,
-            jobKey: null,
+            jobKey: PROGRAM_WAIT_KEY,
             state: "waiting",
             budget: input.budgetBytes,
             askedAt,
@@ -1761,8 +1810,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     );
     let lastWaiting = "";
     while (true) {
+      // Hardware first, outside the lock; what programs reserved of it is counted inside.
       const facts = yield* observe();
-      const gpuBlocked = input.gpuFits === undefined ? undefined : yield* input.gpuFits;
+      const gpu = input.gpu === undefined ? undefined : yield* input.gpu;
       const now = yield* Clock.currentTimeMillis;
       const decision = yield* use((opened) =>
         opened.transaction(() =>
@@ -1774,9 +1824,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
             now,
             (held, at) => {
               held.delete(id);
-              held.holdProgram(programRowOf(input, at, 0));
+              held.holdProgram(reservedRowOf(input, gpu, at));
             },
-            gpuBlocked,
+            gpu,
           ),
         ),
       );
@@ -1802,21 +1852,39 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     }
   });
 
-  const fits: HeavyRunQueue["Service"]["fits"] = Effect.fn("HeavyRunQueue.fits")(function* (input) {
-    if (state === undefined) return { fits: true, spareBytes: 0, holders: [], programs: [] };
+  const reserveProgram: HeavyRunQueue["Service"]["reserveProgram"] = Effect.fn(
+    "HeavyRunQueue.reserveProgram",
+  )(function* (input) {
+    if (state === undefined) return { reserved: true } as const;
     const facts = yield* observe();
+    const gpu = yield* input.gpu;
+    const now = yield* Clock.currentTimeMillis;
     return yield* use((opened) =>
-      opened.transaction(() => {
+      opened.transaction((): ProgramReservation => {
         const spare = spareFor(opened, facts, sweep(opened, facts));
+        const short = !spare.fits(input.budgetBytes)
+          ? "memory"
+          : spare.gpuShort(gpu) !== undefined
+            ? "gpuMemory"
+            : undefined;
+        if (short === undefined) {
+          opened.holdProgram(reservedRowOf(input, gpu, now));
+          return { reserved: true };
+        }
         return {
-          fits: spare.fits(input.budgetBytes),
-          spareBytes: Math.max(0, facts.available - spare.headroom - floor),
+          reserved: false,
+          short,
           holders: spare.running.map((row) => toHeavyRun(opened, row, facts)),
           programs: spare.programs.map(toProgram),
         };
       }),
     );
   });
+
+  const unreserveProgram: HeavyRunQueue["Service"]["unreserveProgram"] = (id) =>
+    state === undefined
+      ? Effect.void
+      : use((opened) => opened.transaction(() => opened.releaseAdmission(id)));
 
   const programPeaks: HeavyRunQueue["Service"]["programPeaks"] = (profile) =>
     state === undefined ? Effect.succeed({}) : use((opened) => opened.programPeaks(profile));
@@ -1832,7 +1900,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     release,
     holdProgram,
     admitProgram,
-    fits,
+    reserveProgram,
+    unreserveProgram,
     programPeaks,
   });
 });

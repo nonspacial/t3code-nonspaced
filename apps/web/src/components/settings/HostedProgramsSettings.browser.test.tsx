@@ -296,6 +296,13 @@ describe("Settings › Hosted programs", () => {
         },
         { name: "Intel GPU (card1)", driver: "i915", source: "drmFdinfo", integrated: true },
         {
+          name: "AMD GPU (card3)",
+          driver: "amdgpu",
+          source: "drmFdinfo",
+          integrated: true,
+          note: "integratedByVramSize",
+        },
+        {
           name: "card2 (nouveau)",
           driver: "nouveau",
           integrated: false,
@@ -316,9 +323,19 @@ describe("Settings › Hosted programs", () => {
       const row = screen.getByRole("row").filter({ hasText: "Blender" });
       await expect.element(row.getByRole("cell").nth(5)).toHaveTextContent("2.00 GB · GPU 512 MB");
       await expect.element(screen.getByText("NVIDIA (nvidia-smi)")).toBeVisible();
+      // Each running program's own use, GPU beside RAM.
+      await screen.getByRole("button", { name: "Running programs (1)" }).click();
+      await expect
+        .element(
+          screen.getByText("Blender · models/hero.wip-3c4d5e6f.blend · 2.00 GB · GPU 512 MB"),
+        )
+        .toBeVisible();
+      await expect
+        .element(screen.getByText(/one with under 2 GB of its own memory counts as integrated/))
+        .toBeVisible();
       await expect.element(screen.getByText("6.00 GB of 24.0 GB used")).toBeVisible();
       await expect
-        .element(screen.getByText("Integrated: its memory is system memory, counted there"))
+        .element(screen.getByText("Integrated: its memory is system memory, counted there").first())
         .toBeVisible();
       await expect
         .element(screen.getByText("Can't be read: only system memory counts"))

@@ -87,10 +87,15 @@ const handlers = {
         threadId,
         providerSessionId: yield* callerSession,
       });
+      // Its blender_start or blender_master_open still waiting for memory, first.
+      const waiting = (yield* ProgramAgents)
+        .waitingOpens(threadId)
+        .filter((open) => open.profile === BLENDER_PROFILE_ID)
+        .map((open) => ({ role: open.role, status: "waiting" as const, waiting: open.waiting }));
       const blenders = yield* blenderStatuses(threadId, unavailable);
       const heavyRuns = yield* machineHeavyRuns(threadId);
       return {
-        blenders,
+        blenders: [...waiting, ...blenders],
         ...(heavyRuns.length === 0 ? {} : { heavyRuns }),
       } satisfies HostedBlenderToolStatusResult;
     }),

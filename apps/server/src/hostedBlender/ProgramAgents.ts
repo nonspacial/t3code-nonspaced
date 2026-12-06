@@ -1,6 +1,6 @@
 import {
   BLENDER_PROFILE_ID,
-  type HostedBlenderError,
+  HostedBlenderError,
   type HostedBlenderKeptFile,
   type HostedBlenderRole,
   HostedBlenderToolError,
@@ -20,6 +20,7 @@ import {
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -337,6 +338,12 @@ export class ProgramAgents extends Context.Service<
         readonly actions: ReadonlyArray<HostedProgramInputAction>;
       },
     ) => Effect.Effect<HostedProgramToolScreenshotResult, HostedBlenderToolError>;
+    /** The thread's opens still waiting for memory, and who holds what they wait for. */
+    readonly waitingOpens: (threadId: ThreadId) => ReadonlyArray<{
+      readonly profile: HostedProgramProfileId;
+      readonly role: HostedBlenderRole;
+      readonly waiting: string;
+    }>;
     /** Cancels the thread's open of a program still waiting for memory: true when there was one. */
     readonly cancelWaiting: (
       threadId: ThreadId,
@@ -379,6 +386,9 @@ const programError = (profile: HostedProgramProfile, tool: string) => (error: Ho
                 ? `${profile.name} didn't answer in time, most likely because it is busy. It stays open. Call program_quit again once it has finished.`
                 : error.message,
   });
+
+/** How a launch refuses an open let through to join a program, once it would start one. */
+const NEEDS_ADMISSION = new HostedBlenderError({ reason: "needsAdmission" }).message;
 
 /** An open still waiting in the queue: what it will open, and who holds the memory. */
 const waitingOpen = (
@@ -523,6 +533,18 @@ const make = Effect.gen(function* () {
         reason: "This thread is archived or deleted, so it opens no programs.",
       });
     }
+    // A settled thread's programs were closed; nothing it asked for before starts after.
+    const settled =
+      shell.settledOverride === "settled" ||
+      (shell.settledOverride !== "active" &&
+        shell.settledAt != null &&
+        (shell.unsettledAt == null ||
+          DateTime.toEpochMillis(shell.unsettledAt) < DateTime.toEpochMillis(shell.settledAt)));
+    if (settled) {
+      return yield* new HostedBlenderToolError({
+        reason: "This thread has settled, so it opens no programs.",
+      });
+    }
     if ((yield* agents.currentSession(target.threadId)) !== target.session) {
       return yield* new HostedBlenderToolError({
         reason: `The agent session that asked for ${target.profile.name} has ended, so T3 opens nothing for it.`,
@@ -549,19 +571,31 @@ const make = Effect.gen(function* () {
         waiting: budgets.value.waiting(known.id) ?? "waiting for memory",
       };
     }
+    // Likely to start nothing: the thread's own program, or one it joins. Tried as such, the
+    // launch itself refuses to start one (`needsAdmission`), which then waits as any open.
     const own = (yield* hostedBlender.programs(target.threadId)).some(
       (program) => program.role === target.role && program.profile.id === target.profile.id,
     );
     const joins =
-      !own &&
-      target.relativePath !== undefined &&
-      (yield* hostedBlender.joinsRunning({
-        threadId: target.threadId,
-        profile: target.profile,
-        role: target.role,
-        relativePath: target.relativePath,
-      }));
-    if (own || joins) return { _tag: "opened" as const, value: yield* open };
+      own ||
+      (target.relativePath !== undefined &&
+        (yield* hostedBlender.joinsRunning({
+          threadId: target.threadId,
+          profile: target.profile,
+          role: target.role,
+          relativePath: target.relativePath,
+        })));
+    if (joins) {
+      const joined = yield* open.pipe(
+        Effect.provideService(HostedBlender.MemoryCheck, "join"),
+        Effect.map((value) => ({ _tag: "opened" as const, value })),
+        Effect.catchIf(
+          (error) => error.reason === NEEDS_ADMISSION,
+          () => Effect.undefined,
+        ),
+      );
+      if (joined !== undefined) return joined;
+    }
     // Unique in the machine's queue: this server's process, and its count of opens.
     const id = `open-${process.pid}-${++opens}`;
     const opened = yield* Deferred.make<A, HostedBlenderToolError>();
@@ -630,16 +664,41 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const waitingOpens: ProgramAgents["Service"]["waitingOpens"] = (threadId) =>
+    [...waits.values()]
+      .filter((wait) => wait.threadId === threadId)
+      .map((wait) => ({
+        profile: wait.profile,
+        role: wait.role,
+        waiting: Option.isSome(budgets)
+          ? (budgets.value.waiting(wait.id) ?? "waiting for memory")
+          : "waiting for memory",
+      }));
+
+  const cancelWaits = Effect.fnUntraced(function* (found: ReadonlyArray<Wait>) {
+    // Cancelled, it waits no more, whatever its fiber still has to let go of.
+    for (const wait of found) waits.delete(waitKey(wait.threadId, wait.profile, wait.role));
+    for (const wait of found) {
+      if (Option.isSome(budgets)) yield* budgets.value.cancel(wait.id);
+      if (wait.fiber !== undefined) yield* Fiber.interrupt(wait.fiber);
+    }
+  });
+
+  // A thread settled, archived or deleted: its opens waiting for memory go with it.
+  yield* hostedBlender.endedThreads.pipe(
+    Stream.runForEach((threadId) =>
+      cancelWaits([...waits.values()].filter((wait) => wait.threadId === threadId)),
+    ),
+    Effect.forkScoped,
+  );
+
   const cancelWaiting: ProgramAgents["Service"]["cancelWaiting"] = Effect.fn(
     "ProgramAgents.cancelWaiting",
   )(function* (threadId, profile) {
     const found = (["working", "master"] as const)
       .map((role) => waits.get(waitKey(threadId, profile, role)))
       .filter((wait) => wait !== undefined);
-    for (const wait of found) {
-      if (Option.isSome(budgets)) yield* budgets.value.cancel(wait.id);
-      if (wait.fiber !== undefined) yield* Fiber.interrupt(wait.fiber);
-    }
+    yield* cancelWaits(found);
     return found.length > 0;
   });
 
@@ -943,16 +1002,10 @@ const make = Effect.gen(function* () {
         };
       }),
     );
-    const waiting = [...waits.values()]
-      .filter((wait) => wait.threadId === threadId)
-      .map((wait) => ({
-        profile: wait.profile,
-        role: wait.role,
-        status: "waiting" as const,
-        waiting: Option.isSome(budgets)
-          ? (budgets.value.waiting(wait.id) ?? "waiting for memory")
-          : "waiting for memory",
-      }));
+    const waiting = waitingOpens(threadId).map((wait) => ({
+      ...wait,
+      status: "waiting" as const,
+    }));
     const heavyRuns = yield* machineHeavyRuns(threadId);
     return {
       programs: [...waiting, ...running, ...kept],
@@ -1039,6 +1092,7 @@ const make = Effect.gen(function* () {
     quit,
     screenshot,
     input,
+    waitingOpens,
     cancelWaiting,
     startBlender,
     openBlenderMaster,

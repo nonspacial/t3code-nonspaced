@@ -393,6 +393,11 @@ export const HostedProgramGpu = Schema.Struct({
   totalBytes: Schema.optionalKey(NonNegativeInt),
   usedBytes: Schema.optionalKey(NonNegativeInt),
   unreadable: Schema.optionalKey(HostedProgramGpuUnreadable),
+  /**
+   * `integratedByVramSize`: amdgpu doesn't tell an unprivileged reader it is an APU, so an AMD
+   * GPU with under 2 GB of dedicated memory counts as integrated, and one given more as a card.
+   */
+  note: Schema.optionalKey(Schema.Literal("integratedByVramSize")),
 });
 export type HostedProgramGpu = typeof HostedProgramGpu.Type;
 

@@ -112,7 +112,12 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
       });
       setPending(false);
       const error = result._tag === "Failure" ? squashAtomCommandFailure(result) : null;
-      if (memory.ask(error, () => void showMaster(relativePath, true), onSettled)) return true;
+      // A yes opens it as this request would have, and settles it the same way when done.
+      const yes = () =>
+        void showMaster(relativePath, true).then((asked) => {
+          if (asked !== true) onSettled?.();
+        });
+      if (memory.ask(error, yes, onSettled)) return true;
       // A copy of the master was kept meanwhile: the Master side shows its card first.
       if (
         result._tag === "Failure" &&

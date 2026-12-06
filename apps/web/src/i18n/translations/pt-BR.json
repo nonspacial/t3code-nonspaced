@@ -23851,5 +23851,7 @@
       "v": "v"
     },
     " não informa o uso total da placa, então abrir não é verificado contra ela."
-  ]
+  ],
+  "af0da5c6f27129af": "A AMD não informa quais GPUs são integradas, então uma com menos de 2 GB de memória própria conta como integrada, e uma com mais, como placa separada.",
+  "1f440f44aec6dbec": ["GPU ", ["size"]]
 }

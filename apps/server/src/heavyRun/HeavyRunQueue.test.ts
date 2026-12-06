@@ -1912,47 +1912,114 @@ describe("HeavyRunQueue hosted programs", () => {
     ),
   );
 
-  it.effect("keeps a program's open waiting while the GPU has no room, saying why", () =>
+  it.effect("admits concurrent opens on the GPU one at a time, counting what each reserved", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
         const machine = new FakeMachine();
         const queue = yield* makeQueue(machine, stateDir, 1001);
-        let gpuRoom = false;
+        // The roomiest card has 10 GB below 90%; each open needs 6 GB of it.
+        const gpu = Effect.succeed({ budgetBytes: 6 * GiB, room: 10 * GiB });
         const events = yield* Queue.unbounded<HeavyRunQueue.HeavyRunProgress>();
-        const admitted = yield* queue
-          .admitProgram(
-            {
-              ...blender("p3", "thread-3", 4 * GiB),
-              gpuFits: Effect.sync(() =>
-                gpuRoom ? undefined : "needs 6.0 GB of GPU memory, and 2.0 GB is spare",
-              ),
-            },
-            (event) => Queue.offer(events, event).pipe(Effect.asVoid),
-          )
-          .pipe(Effect.scoped, Effect.forkScoped);
+        const open = (id: string, scope: Scope.Scope) =>
+          queue
+            .admitProgram({ ...blender(id, `thread-${id}`, 4 * GiB), gpu }, (event) =>
+              Queue.offer(events, event).pipe(Effect.asVoid),
+            )
+            .pipe(Scope.provide(scope), Effect.forkScoped);
+        const firstPlace = yield* Scope.make();
+        const first = yield* open("g1", firstPlace);
+        const secondPlace = yield* Scope.make();
+        const second = yield* open("g2", secondPlace);
+        expect(yield* Fiber.join(first)).toBe("admitted");
+        // The first's reservation counts at once: the second waits for GPU room.
         expect(yield* Queue.take(events)).toMatchObject({
           type: "waiting",
+          id: "g2",
           reason: "gpuMemory",
-          detail: "needs 6.0 GB of GPU memory, and 2.0 GB is spare",
+          detail: "needs 6.0 GB of GPU memory, and 4.0 GB is spare below 90% of a GPU",
         });
-        gpuRoom = true;
+        yield* Scope.close(firstPlace, Exit.void);
         yield* TestClock.adjust("2 seconds");
-        expect(yield* Fiber.join(admitted)).toBe("admitted");
+        expect(yield* Fiber.join(second)).toBe("admitted");
+        yield* Scope.close(secondPlace, Exit.void);
       }),
     ),
   );
 
-  it.effect("tells a person's open whether it fits, and who holds the memory when not", () =>
+  it.effect("lets an open past the GPU's room in when no hosted program holds the GPU", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
         const machine = new FakeMachine();
         const queue = yield* makeQueue(machine, stateDir, 1001);
-        expect(yield* queue.fits({ budgetBytes: 90 * GiB })).toMatchObject({ fits: true });
-        yield* queue.holdProgram(blender("p4", "thread-4", 30 * GiB));
-        expect(yield* queue.fits({ budgetBytes: 40 * GiB })).toMatchObject({ fits: true });
-        const refused = yield* queue.fits({ budgetBytes: 60 * GiB });
-        expect(refused.fits).toBe(false);
-        expect(refused.programs.map((program) => program.holder)).toEqual(["thread-4"]);
+        // Waiting frees nothing T3 holds, so it would wait for ever.
+        const admitted = yield* queue
+          .admitProgram(
+            {
+              ...blender("g3", "thread-3", 4 * GiB),
+              gpu: Effect.succeed({ budgetBytes: 30 * GiB, room: 10 * GiB }),
+            },
+            () => Effect.void,
+          )
+          .pipe(Effect.scoped);
+        expect(admitted).toBe("admitted");
+      }),
+    ),
+  );
+
+  it.effect("reserves a person's open in one step, refusing a second that no longer fits", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const none = Effect.succeed({ budgetBytes: 0, room: undefined });
+        expect(
+          yield* queue.reserveProgram({ ...blender("r1", "thread-1", 50 * GiB), gpu: none }),
+        ).toMatchObject({ reserved: true });
+        // 100 free - 50 reserved - 50 = 0, below the floor: the first counts at once.
+        const refused = yield* queue.reserveProgram({
+          ...blender("r2", "thread-2", 50 * GiB),
+          gpu: none,
+        });
+        expect(refused).toMatchObject({ reserved: false, short: "memory" });
+        expect(refused.reserved === false && refused.programs.map((program) => program.id)).toEqual(
+          ["r1"],
+        );
+        // GPU memory too: the first's reservation is what the second can't fit beside.
+        const gpu = Effect.succeed({ budgetBytes: 6 * GiB, room: 10 * GiB });
+        yield* queue.unreserveProgram("r1");
+        expect(
+          yield* queue.reserveProgram({ ...blender("r3", "thread-3", GiB), gpu }),
+        ).toMatchObject({ reserved: true });
+        expect(
+          yield* queue.reserveProgram({ ...blender("r4", "thread-4", GiB), gpu }),
+        ).toMatchObject({ reserved: false, short: "gpuMemory" });
+        // A reservation the program's own hold took over stays when it is let go.
+        yield* queue.holdProgram(blender("r3", "thread-3", GiB));
+        yield* queue.unreserveProgram("r3");
+        expect((yield* queue.status).programs?.map((program) => program.id)).toEqual(["r3"]);
+      }),
+    ),
+  );
+
+  it.effect("never lets a waiting program open hold back other runs by its age", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        yield* queue.holdProgram({ ...blender("held", "thread-0", 2 * GiB), gpuBudgetBytes: GiB });
+        // Only the GPU keeps it waiting, past the aging limit.
+        yield* queue
+          .admitProgram(
+            {
+              ...blender("g5", "thread-5", 2 * GiB),
+              gpu: Effect.succeed({ budgetBytes: 8 * GiB, room: 4 * GiB }),
+            },
+            () => Effect.void,
+          )
+          .pipe(Effect.scoped, Effect.forkScoped);
+        yield* TestClock.adjust("21 minutes");
+        const run = yield* start(queue, job("A", "job-a", 10 * GiB));
+        expect(yield* run.next).toMatchObject({ type: "started" });
       }),
     ),
   );

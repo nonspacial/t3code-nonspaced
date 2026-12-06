@@ -23688,5 +23688,7 @@
       "v": "v"
     },
     " rapporterar inte kortets totala användning, så öppning kontrolleras inte mot kortet."
-  ]
+  ],
+  "af0da5c6f27129af": "AMD anger inte vilka GPU:er som är integrerade, så en med under 2 GB eget minne räknas som integrerad och en med mer som ett eget kort.",
+  "1f440f44aec6dbec": ["GPU ", ["size"]]
 }

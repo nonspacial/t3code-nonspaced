@@ -83,7 +83,7 @@ const BlenderStatusTool = Tool.make("blender_status", {
   success: HostedBlenderToolStatusResult,
   failure: HostedBlenderToolFailure,
   // Whether the session's Blender servers take calls at all, beside each listener's state.
-  dependencies: [...dependencies, HostedBlenderMcpProxy.HostedBlenderMcpProxy],
+  dependencies: [...openingDependencies, HostedBlenderMcpProxy.HostedBlenderMcpProxy],
 })
   .annotate(Tool.Title, "Hosted Blender status")
   .annotate(Tool.Readonly, true)

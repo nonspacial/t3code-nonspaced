@@ -61,8 +61,19 @@ export class ProgramBudgets extends Context.Service<
   ProgramBudgets,
   {
     readonly budgetOf: (profile: HostedProgramProfile) => Effect.Effect<ProgramBudget>;
-    /** Why a person's open doesn't fit now, and who holds what it needs; nothing when it fits. */
-    readonly check: (profile: HostedProgramProfile) => Effect.Effect<ProgramShortfall | undefined>;
+    /**
+     * A person's open, never queued: reserved under `id` in the same step that finds it fits,
+     * until the program's own hold under that id takes it over or `unreserve`. Why it doesn't
+     * fit, and who holds what it needs, otherwise.
+     */
+    readonly reserve: (input: {
+      readonly id: string;
+      readonly profile: HostedProgramProfile;
+      readonly program: string;
+      readonly holder: string;
+    }) => Effect.Effect<ProgramShortfall | undefined>;
+    /** Lets go of a reservation nothing took over. */
+    readonly unreserve: (id: string) => Effect.Effect<void>;
     /**
      * An agent's open, waiting in the heavy-run queue under `id`; `onWaiting` is told each time
      * who holds the memory changes. Admitted, its place is kept until the scope closes, or for
@@ -144,25 +155,25 @@ const holdsText = (holders: ReadonlyArray<HostedProgramMemoryHolder>, gpu: boole
     .join("; ");
 
 /**
- * The most a single readable discrete card has room for, below 90% of it, less what hosted
- * programs may still grow into on the GPU; nothing when no card's size and use are known.
+ * The most one readable discrete card has room for below 90% of it, as the hardware says now;
+ * nothing when no card's size and use are known. What programs reserved is the queue's to count.
  */
-const gpuRoom = (
-  cards: ReadonlyArray<HostedProgramGpu>,
-  programs: ReadonlyArray<HeavyRunProgram>,
-) => {
+const roomiestCard = (cards: ReadonlyArray<HostedProgramGpu>) => {
   const rooms = cards
     .filter((gpu) => !gpu.integrated && gpu.totalBytes !== undefined && gpu.usedBytes !== undefined)
-    .map((gpu) => gpu.totalBytes! * GPU_SHARE - gpu.usedBytes!);
-  if (rooms.length === 0) return undefined;
-  // A program's card isn't known, so what programs may still take counts against every card.
-  const headroom = programs.reduce(
-    (sum, program) =>
-      sum + Math.max(0, (program.gpuBudgetBytes ?? 0) - (program.gpuUsedBytes ?? 0)),
-    0,
-  );
-  return Math.max(0, Math.max(...rooms) - headroom);
+    .map((gpu) => Math.max(0, gpu.totalBytes! * GPU_SHARE - gpu.usedBytes!));
+  return rooms.length === 0 ? undefined : Math.max(...rooms);
 };
+
+/** Who holds what a refused open needs: GPU holders when only the GPU is short. */
+const holdersOf = (
+  short: "memory" | "gpuMemory",
+  runs: ReadonlyArray<HeavyRun>,
+  programs: ReadonlyArray<HeavyRunProgram>,
+) =>
+  short === "gpuMemory"
+    ? gpuHolders(programs)
+    : [...runs.map(runHolder), ...programs.map(programHolder)];
 
 export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
   readonly procRoot: string;
@@ -202,60 +213,54 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
         memoryBytes: measured
           ? Math.round(peaks.peakBytes! * LEARNED_MARGIN)
           : (expected?.expectedMemory ?? DEFAULT_MEMORY_BYTES),
+        // The GPU seed stands until a GPU reading replaces it, a learned memory peak or not.
         gpuMemoryBytes:
           peaks.gpuPeakBytes !== undefined
             ? Math.round(peaks.gpuPeakBytes * LEARNED_MARGIN)
-            : measured
-              ? 0
-              : (expected?.expectedGpuMemory ?? 0),
+            : (expected?.expectedGpuMemory ?? 0),
         measured,
       };
     },
   );
 
-  /** Whether `gpuBudget` fits on one card beside the programs holding GPU memory. */
-  const gpuFits = Effect.fnUntraced(function* (
-    gpuBudget: number,
-    programs: ReadonlyArray<HeavyRunProgram>,
-  ) {
-    if (gpuBudget === 0) return { fits: true, room: 0 } as const;
-    const room = gpuRoom(yield* recentCards, programs);
-    return { fits: room === undefined || gpuBudget <= room, room: room ?? 0 } as const;
+  /** What an open needs of the GPU, and the roomiest card's room, read outside the queue. */
+  const gpuNeed = Effect.fn("ProgramBudgets.gpuNeed")(function* (gpuBudget: number) {
+    const room = gpuBudget === 0 ? undefined : roomiestCard(yield* recentCards);
+    return { budgetBytes: gpuBudget, room } satisfies HeavyRunQueue.GpuNeed;
   });
 
-  const check: ProgramBudgets["Service"]["check"] = Effect.fn("ProgramBudgets.check")(
-    function* (profile) {
+  const reserve: ProgramBudgets["Service"]["reserve"] = Effect.fn("ProgramBudgets.reserve")(
+    function* (input) {
       if (Option.isNone(queue)) return undefined;
-      const budget = yield* budgetOf(profile);
-      const fit = yield* queue.value
-        .fits({ budgetBytes: budget.memoryBytes })
-        .pipe(logged("check memory", undefined));
-      if (fit === undefined) return undefined;
-      if (!fit.fits) {
-        return {
-          short: "memory",
-          holders: [...fit.holders.map(runHolder), ...fit.programs.map(programHolder)],
-        } satisfies ProgramShortfall;
-      }
-      const gpu = yield* gpuFits(budget.gpuMemoryBytes, fit.programs);
-      return gpu.fits
+      const budget = yield* budgetOf(input.profile);
+      const reservation = yield* queue.value
+        .reserveProgram({
+          id: input.id,
+          holder: input.holder,
+          program: input.program,
+          profile: input.profile.id,
+          budgetBytes: budget.memoryBytes,
+          gpu: gpuNeed(budget.gpuMemoryBytes),
+        })
+        .pipe(logged("check memory", { reserved: true } as const));
+      return reservation.reserved
         ? undefined
-        : ({ short: "gpuMemory", holders: gpuHolders(fit.programs) } satisfies ProgramShortfall);
+        : ({
+            short: reservation.short,
+            holders: holdersOf(reservation.short, reservation.holders, reservation.programs),
+          } satisfies ProgramShortfall);
     },
   );
+
+  const unreserve: ProgramBudgets["Service"]["unreserve"] = (id) =>
+    Option.isNone(queue)
+      ? Effect.void
+      : queue.value.unreserveProgram(id).pipe(logged("release a reservation", undefined));
 
   const admit: ProgramBudgets["Service"]["admit"] = Effect.fn("ProgramBudgets.admit")(
     function* (input, onWaiting) {
       if (Option.isNone(queue)) return "admitted" as const;
       const budget = yield* budgetOf(input.profile);
-      const gpuBlocked = Effect.gen(function* () {
-        const status = yield* queue.value.status.pipe(Effect.option);
-        const programs = Option.isSome(status) ? (status.value.programs ?? []) : [];
-        const gpu = yield* gpuFits(budget.gpuMemoryBytes, programs);
-        return gpu.fits
-          ? undefined
-          : `needs ${formatSize(budget.gpuMemoryBytes)} of GPU memory, and ${formatSize(gpu.room)} is spare below 90% of a GPU`;
-      });
       yield* Effect.addFinalizer(() => Effect.sync(() => waitingTexts.delete(input.id)));
       return yield* queue.value
         .admitProgram(
@@ -266,14 +271,16 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
             profile: input.profile.id,
             budgetBytes: budget.memoryBytes,
             gpuBudgetBytes: budget.gpuMemoryBytes,
-            gpuFits: gpuBlocked,
+            gpu: gpuNeed(budget.gpuMemoryBytes),
           },
           (event) =>
             Effect.gen(function* () {
               const gpu = event.reason === "gpuMemory";
-              const holders = gpu
-                ? gpuHolders(event.programs)
-                : [...event.holders.map(runHolder), ...event.programs.map(programHolder)];
+              const holders = holdersOf(
+                gpu ? "gpuMemory" : "memory",
+                event.holders,
+                event.programs,
+              );
               const text =
                 event.reason === "aging" && event.ahead !== undefined
                   ? `waiting for memory: ${event.ahead.holder} (${event.ahead.job}) has waited longer and goes first`
@@ -356,8 +363,19 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
     if (sampled.length === 0) return;
     const gpu = yield* gpus.processes(sampled.flatMap((tree) => tree.pids));
     for (const { entry, pids, memoryBytes } of sampled) {
+      // One process the driver can't measure makes the program's use unknown, never smaller.
+      // Unlisted is none; listed as null is unknown.
+      const readings =
+        gpu === undefined
+          ? undefined
+          : pids.map((pid) => {
+              const bytes = gpu.get(pid);
+              return bytes === undefined ? 0 : bytes;
+            });
       const gpuMemoryBytes =
-        gpu === undefined ? undefined : pids.reduce((sum, pid) => sum + (gpu.get(pid) ?? 0), 0);
+        readings === undefined || readings.includes(null)
+          ? undefined
+          : readings.reduce<number>((sum, bytes) => sum + (bytes ?? 0), 0);
       if (entry.hold !== undefined) {
         yield* entry.hold.report({
           holder: entry.program.holder(),
@@ -417,7 +435,8 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
 
   return ProgramBudgets.of({
     budgetOf,
-    check,
+    reserve,
+    unreserve,
     admit,
     waiting: (id) => waitingTexts.get(id),
     cancel,

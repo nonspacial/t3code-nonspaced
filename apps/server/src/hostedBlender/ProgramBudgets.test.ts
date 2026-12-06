@@ -56,7 +56,7 @@ class FakeGpus {
       usedBytes: 4 * GiB,
     },
   ];
-  byPid = new Map<number, number>();
+  byPid = new Map<number, number | null>();
   readings = 0;
   service(): GpuMemory.GpuMemory["Service"] {
     return GpuMemory.GpuMemory.of({
@@ -184,6 +184,33 @@ describe("ProgramBudgets", () => {
       ),
   );
 
+  it.effect(
+    "keeps the GPU seed until a GPU reading replaces it, and never counts N/A as none",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const { budgets, process, gpus, track } = yield* setup();
+          yield* process(100, [101], 1024 * 1024);
+          yield* process(101, [], 1024 * 1024);
+          // The driver lists the program but can't measure one of its processes.
+          gpus.byPid.set(100, 300 * MiB);
+          gpus.byPid.set(101, null);
+          const tracked = yield* track("td-1", TOUCHDESIGNER, 100);
+          expect(yield* Queue.take(tracked.samples)).toEqual({
+            memoryBytes: 2 * GiB,
+            gpuMemoryBytes: undefined,
+          });
+          yield* Scope.close(tracked.scope, Exit.void);
+          // Its memory peak is learned; its GPU seed stands.
+          expect(yield* budgets.budgetOf(TOUCHDESIGNER)).toEqual({
+            memoryBytes: Math.round(2 * GiB * 1.1),
+            gpuMemoryBytes: 800 * MiB,
+            measured: true,
+          });
+        }),
+      ),
+  );
+
   it.effect("samples every program's process tree once per tick, from one GPU reading", () =>
     run(
       Effect.gen(function* () {
@@ -226,11 +253,17 @@ describe("ProgramBudgets", () => {
     ),
   );
 
-  it.effect("tells a person's open who holds the memory, as figures the client words", () =>
+  it.effect("reserves a person's open as it finds it fits, or names who holds the memory", () =>
     run(
       Effect.gen(function* () {
         const { budgets, queue, host } = yield* setup();
-        expect(yield* budgets.check(TOUCHDESIGNER)).toBeUndefined();
+        const open = (id: string) =>
+          budgets.reserve({ id, profile: TOUCHDESIGNER, program: "TouchDesigner", holder: "t-1" });
+        expect(yield* open("a")).toBeUndefined();
+        // Reserved at once: counted before the program has started.
+        expect((yield* queue.status).programs?.map((program) => program.id)).toEqual(["a"]);
+        yield* budgets.unreserve("a");
+        expect((yield* queue.status).programs).toEqual([]);
         const hold = yield* queue.holdProgram({
           id: "big",
           holder: "thread-9",
@@ -239,15 +272,15 @@ describe("ProgramBudgets", () => {
           budgetBytes: 60 * GiB,
         });
         yield* hold.report({ usedBytes: 30 * GiB });
-        // 100 free - 30 Blender may still take - 3 = 67: above the 20 floor.
-        expect(yield* budgets.check(TOUCHDESIGNER)).toBeUndefined();
         host.available = 50 * GiB;
-        expect(yield* budgets.check(TOUCHDESIGNER)).toEqual({
+        // 50 free - 30 Blender may still take - 3 = 17: below the 20 floor.
+        expect(yield* open("b")).toEqual({
           short: "memory",
           holders: [
             { kind: "program", name: "Blender (city.blend)", holder: "thread-9", bytes: 30 * GiB },
           ],
         });
+        expect((yield* queue.status).programs?.map((program) => program.id)).toEqual(["big"]);
       }),
     ),
   );
@@ -257,6 +290,8 @@ describe("ProgramBudgets", () => {
       Effect.gen(function* () {
         const { budgets, queue, gpus } = yield* setup();
         const BIG_GPU = { ...TOUCHDESIGNER, resources: { expectedGpuMemory: 12 * GiB } };
+        const open = (id: string, profile: HostedProgramProfile) =>
+          budgets.reserve({ id, profile, program: profile.name, holder: "t-1" });
         // Two cards with 10.4 GB of room each: 20.8 together, but no one card fits 12 GB.
         gpus.cards = [0, 1].map((index) => ({
           name: `NVIDIA GeForce RTX 4090${index === 0 ? "" : " #2"}`,
@@ -275,7 +310,7 @@ describe("ProgramBudgets", () => {
           gpuBudgetBytes: 3 * GiB,
         });
         yield* hold.report({ usedBytes: 4 * GiB, gpuUsedBytes: 3 * GiB });
-        expect(yield* budgets.check(BIG_GPU)).toEqual({
+        expect(yield* open("big", BIG_GPU)).toEqual({
           short: "gpuMemory",
           holders: [
             {
@@ -287,12 +322,13 @@ describe("ProgramBudgets", () => {
             },
           ],
         });
-        expect(yield* budgets.check(TOUCHDESIGNER)).toBeUndefined();
+        expect(yield* open("small", TOUCHDESIGNER)).toBeUndefined();
+        yield* budgets.unreserve("small");
         // A card whose use can't be read isn't checked against, once the cards are read again.
         const { usedBytes: _used, ...unknownUse } = gpus.cards[0]!;
         gpus.cards = [{ ...unknownUse, unreadable: "cardUseUnknown" }];
         yield* TestClock.adjust("10 seconds");
-        expect(yield* budgets.check(BIG_GPU)).toBeUndefined();
+        expect(yield* open("big-again", BIG_GPU)).toBeUndefined();
       }),
     ),
   );

@@ -23542,5 +23542,7 @@
       "v": "v"
     },
     " doesn't report the card's total use, so opening isn't checked against this card."
-  ]
+  ],
+  "af0da5c6f27129af": "AMD doesn't say which GPUs are integrated, so one with under 2 GB of its own memory counts as integrated, and one given more counts as a separate card.",
+  "1f440f44aec6dbec": ["GPU ", ["size"]]
 }

@@ -604,6 +604,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "hookPluginUnwritten",
       "quitInProgress",
       "notEnoughMemory",
+      "needsAdmission",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -708,6 +709,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "This program's hook names {plugin}, a file T3 Code writes only for the programs it ships. Name your plugin's own path in the hook's arguments.";
       case "quitInProgress":
         return "The program said it is quitting but hasn't finished, so T3 Code leaves it running. Check it in the pane.";
+      case "needsAdmission":
+        return "Opening this would start a new program, which has to wait for memory first.";
       case "notEnoughMemory":
         return this.memoryShort === "gpuMemory"
           ? "Not enough GPU memory to open this program."
@@ -898,8 +901,21 @@ export const HostedBlenderToolStatusResult = Schema.Struct({
   blenders: Schema.Array(
     Schema.Struct({
       role: HostedBlenderRole,
-      /** `held`: the working copy is held outside the project; `blender_start` puts it back. */
-      status: Schema.Literals(["starting", "running", "failed", "closed", "crashed", "held"]),
+      /**
+       * `held`: the working copy is held outside the project; `blender_start` puts it back.
+       * `waiting`: a `blender_start` or `blender_master_open` waiting for memory.
+       */
+      status: Schema.Literals([
+        "waiting",
+        "starting",
+        "running",
+        "failed",
+        "closed",
+        "crashed",
+        "held",
+      ]),
+      /** With `waiting`: who holds the memory it waits for. */
+      waiting: Schema.optionalKey(Schema.String),
       /** The file's absolute path; absent for a start that failed or an untitled scene. */
       file: Schema.optionalKey(Schema.String),
       /** Closed or crashed: a recovery copy of its session that Reopen in the pane can restore. */

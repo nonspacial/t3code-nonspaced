@@ -25549,5 +25549,7 @@
       "v": "v"
     },
     " nie podaje całkowitego użycia karty, więc otwieranie nie jest sprawdzane względem niej."
-  ]
+  ],
+  "af0da5c6f27129af": "AMD nie podaje, które GPU są zintegrowane, więc GPU z mniej niż 2 GB własnej pamięci liczy się jako zintegrowane, a z większą jako osobna karta.",
+  "1f440f44aec6dbec": ["GPU ", ["size"]]
 }

@@ -182,7 +182,8 @@ CREATE TABLE IF NOT EXISTS programs (
 CREATE TABLE IF NOT EXISTS programPeaks (
   profile TEXT NOT NULL,
   peak INTEGER NOT NULL,
-  gpuPeak INTEGER NOT NULL
+  -- Null where no GPU could be read: unknown, not none.
+  gpuPeak INTEGER
 );
 `;
 
@@ -409,11 +410,11 @@ export class HeavyRunState {
       .get(profile, RECENT_PEAKS) as { peak: number | null; gpuPeak: number | null } | undefined;
     return {
       ...(row?.peak == null ? {} : { peakBytes: row.peak }),
-      ...(row?.gpuPeak == null || row.gpuPeak === 0 ? {} : { gpuPeakBytes: row.gpuPeak }),
+      ...(row?.gpuPeak == null ? {} : { gpuPeakBytes: row.gpuPeak }),
     };
   }
 
-  learnProgram(profile: string, peak: number, gpuPeak: number): void {
+  learnProgram(profile: string, peak: number, gpuPeak: number | null): void {
     this.db
       .prepare("INSERT INTO programPeaks (profile, peak, gpuPeak) VALUES (?, ?, ?)")
       .run(profile, peak, gpuPeak);

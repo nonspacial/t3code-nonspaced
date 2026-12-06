@@ -101,6 +101,7 @@ function RunningBlenderRow(props: {
   readonly environmentId: EnvironmentId;
   readonly blender: HostedBlenderRunningBlender;
 }) {
+  const gt = useGT();
   const threadRef = scopeThreadRef(props.environmentId, props.blender.threadId);
   const thread = useThreadShell(threadRef);
   const canQuit = useAtomValue(hostedBlenderEnvironment.quit.permissionAtom(props.environmentId));
@@ -114,6 +115,9 @@ function RunningBlenderRow(props: {
     "Blender",
     props.blender.relativePath,
     props.blender.memoryBytes === null ? null : formatBytes(props.blender.memoryBytes),
+    props.blender.gpuMemoryBytes === undefined
+      ? null
+      : gt`GPU ${{ size: formatBytes(props.blender.gpuMemoryBytes) }}`,
   ].filter((part) => part !== null);
   return (
     <SettingsRow
