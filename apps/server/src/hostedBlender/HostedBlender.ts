@@ -932,6 +932,18 @@ const titleSays = (
   return marker === undefined || main === undefined ? "unknown" : !main.title.includes(marker);
 };
 
+/**
+ * T3 has stopped waiting on this request of another hook (answered, timed out or given up on):
+ * no later answer about it counts, however long its quit record is kept for the run's end.
+ * Blender's requests keep the lifetimes they always had.
+ */
+const stopWaiting = (instance: Instance, id: number | undefined) => {
+  if (id === undefined || hasBlenderExtension(instance.profile)) return;
+  instance.asked.delete(id);
+  instance.requests.delete(id);
+  instance.saves.delete(id);
+};
+
 const mainWindowOf = (windows: ReadonlyArray<HelperWindow>) =>
   windows.find((window) => window.main);
 
@@ -2923,6 +2935,7 @@ const make = Effect.gen(function* () {
     Effect.sync(() => {
       request.awaited = false;
       if (instance.quit !== request) instance.quits.delete(request.id);
+      stopWaiting(instance, request.id);
     });
 
   /** What Blender said of a quit T3 still counts; an answer to any other changes nothing. */
@@ -5204,14 +5217,17 @@ const make = Effect.gen(function* () {
     const answer = yield* Deferred.make<boolean>();
     instance.saves.set(id, answer);
     instance.asked.set(id, "save");
-    const answered = yield* control
-      .write(`${encodeSave({ type: "save", id })}\n`)
-      .pipe(
-        Effect.andThen(Deferred.await(answer)),
-        Effect.raceFirst(Deferred.await(control.closed).pipe(Effect.as(null))),
-        Effect.timeoutOption(hooklessTimings.hookAnswer),
-        Effect.ensuring(Effect.sync(() => instance.saves.delete(id))),
-      );
+    const answered = yield* control.write(`${encodeSave({ type: "save", id })}\n`).pipe(
+      Effect.andThen(Deferred.await(answer)),
+      Effect.raceFirst(Deferred.await(control.closed).pipe(Effect.as(null))),
+      Effect.timeoutOption(hooklessTimings.hookAnswer),
+      Effect.ensuring(
+        Effect.sync(() => {
+          instance.saves.delete(id);
+          stopWaiting(instance, id);
+        }),
+      ),
+    );
     if (Option.isNone(answered) || answered.value === null) return "unconfirmed" as const;
     return answered.value ? ("saved" as const) : ("failed" as const);
   });
@@ -5256,6 +5272,8 @@ const make = Effect.gen(function* () {
         return Effect.void;
       }
       instance.stateReported = false;
+      // Nor what it said holds a close.
+      instance.heldEdits = null;
       return SubscriptionRef.get(instance.windows).pipe(
         Effect.map((windows) => {
           instance.clean = titleSays(instance.profile, windows);
@@ -5774,9 +5792,11 @@ const make = Effect.gen(function* () {
     }
     const reply = yield* Deferred.make<unknown>();
     const closed = Deferred.await(control.closed);
+    let sentId: number | undefined;
     const send = Effect.suspend(() => {
       instance.lastRequestId += 1;
       const id = instance.lastRequestId;
+      sentId = id;
       instance.requests.set(id, reply);
       instance.asked.set(id, "request");
       return (options.beforeSend?.(id) ?? Effect.void).pipe(
@@ -5804,6 +5824,8 @@ const make = Effect.gen(function* () {
         ? Effect.asSome
         : Effect.timeoutOption(options.timeout ?? CONTROL_REPLY_TIMEOUT),
       Effect.map(Option.flatten),
+      // Answered or not, T3 waits no more: a late reply to another hook counts for nothing.
+      Effect.ensuring(Effect.sync(() => stopWaiting(instance, sentId))),
     );
     if (Option.isNone(answer)) return yield* new HostedBlenderError({ reason: "noReply" });
     // The add-on answers null when Blender has no viewport window to read or move.

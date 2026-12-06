@@ -178,16 +178,16 @@ What a plugin author needs, Blender's add-on aside (it gets `--t3-control` and o
   starts. Each side sends one JSON object per line. The plugin's first line is
   `{"type":"hello","pid":<its pid>}`.
 - **Answers.** T3 keeps what it asked the hook by id and kind while it still waits on it; an
-  answer to anything else (an id it never sent the hook, one it has stopped waiting on, or one of
-  another kind) is dropped. Each wait is T3's own and bounded (20 seconds): past it T3 reports
+  answer to anything else (an id it never sent the hook, one it has stopped waiting on because it
+  was answered, timed out or given up on, or one of another kind) is dropped. Each wait is T3's own and bounded (20 seconds): past it T3 reports
   what it can't confirm and leaves the program running. T3 never stops a program on its hook's
   word alone: one that said it is quitting and doesn't exit is reported as still quitting.
 - **`state`.** Sent whenever it changes: `{"type":"state","filepath":<open file, "" for none>,
   "dirty":<unsaved>}`, with `quitHeld` (`images` or `catalogs`, what holds a close) and `loadedAt`
   (epoch ms of the last load) when known; with `reload`, `stale` and `staleBlocked` too. Other
   fields are Blender's and ignored from anyone else. Until the first report on a connection, and
-  once the connection is lost while T3 isn't closing the program, unsaved is the title marker's
-  word or unknown.
+  once the connection is lost and the program stays open, unsaved is the title marker's word or
+  unknown, and nothing is said to hold a close.
 - **`save`.** T3 sends `{"type":"save","id":n}`. The plugin saves the open file in place and
   answers `{"type":"saved","id":n,"filepath":...,"dirty":...,"quit":false}` (a `saved` without
   `quit:false` answers only a Save and quit), or
