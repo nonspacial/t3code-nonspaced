@@ -179,6 +179,7 @@ export function StreamPlaceholder(props: {
   program: RunningProgram;
   locked: boolean;
   className?: string;
+  hideLockStrip?: boolean;
 }) {
   const gt = useGT();
   const { profile, program } = props;
@@ -198,7 +199,7 @@ export function StreamPlaceholder(props: {
         <span className="font-mono text-xs">{profile.resolution}</span>
         <span className="font-mono text-xs">{fileName}</span>
       </div>
-      {props.locked ? (
+      {props.locked && !props.hideLockStrip ? (
         <div className="absolute inset-x-0 top-0 flex items-center justify-center gap-1.5 bg-info/10 py-1 text-info-foreground text-xs">
           <LockIcon className="size-3" />
           {gt("Input refused: agent is working")}

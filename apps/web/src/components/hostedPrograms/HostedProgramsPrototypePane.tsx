@@ -4,7 +4,16 @@
  */
 import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
-import { InfoIcon, LayoutGridIcon, PlusIcon, PowerIcon, BotIcon } from "lucide-react";
+import {
+  BotIcon,
+  CameraIcon,
+  ChevronRightIcon,
+  InfoIcon,
+  LayoutGridIcon,
+  LockIcon,
+  PlusIcon,
+  PowerIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -54,6 +63,7 @@ import {
   setCreateDialogOpen,
   showLauncher,
   showPane,
+  takeScreenshot,
   useHostedProgramsPrototype,
 } from "./hostedProgramsPrototypeStore";
 
@@ -524,9 +534,12 @@ function PaneC() {
   const agentId = useHostedProgramsPrototype((state) => state.agentWorkingProfileId);
   const goToSettings = useGoToSettings();
   const [openMode, setOpenMode] = useState<"default" | "direct" | "working-copy">("default");
+  const [roles, setRoles] = useState<Record<string, "working" | "master">>({});
+  const [flyout, setFlyout] = useState<string | null>(null);
   const active = useActiveProgram();
+  const flyoutProgram = running.find((program) => program.profileId === flyout) ?? null;
   return (
-    <div className="flex min-h-0 flex-1">
+    <div className="relative flex min-h-0 flex-1">
       <nav
         className="flex w-12 shrink-0 flex-col items-center gap-1.5 border-r py-2"
         aria-label={gt("Hosted programs")}
@@ -535,9 +548,10 @@ function PaneC() {
           const profile = profileById(program.profileId);
           if (!profile) return null;
           const selected = activeProfileId === profile.id;
+          const hasMaster = program.master !== null;
           return (
+            <div key={profile.id} className="relative">
             <button
-              key={profile.id}
               type="button"
               aria-label={profile.name}
               aria-pressed={selected}
@@ -567,6 +581,23 @@ function PaneC() {
                 </span>
               ) : null}
             </button>
+            {hasMaster ? (
+              <button
+                type="button"
+                aria-label={gt("{program}: working copy or master", { program: profile.name })}
+                aria-expanded={flyout === profile.id}
+                onClick={() => setFlyout(flyout === profile.id ? null : profile.id)}
+                className={cn(
+                  "absolute top-1/2 -right-2 flex h-5 w-3 -translate-y-1/2 cursor-pointer items-center justify-center rounded-sm border bg-background text-muted-foreground hover:text-foreground",
+                  flyout === profile.id && "text-foreground",
+                )}
+              >
+                <ChevronRightIcon
+                  className={cn("size-3 transition-transform", flyout === profile.id && "rotate-180")}
+                />
+              </button>
+            ) : null}
+            </div>
           );
         })}
         <div className="mt-auto">
@@ -634,9 +665,46 @@ function PaneC() {
           </Menu>
         </div>
       </nav>
+      {flyoutProgram && flyoutProgram.master !== null ? (
+        <div className="absolute top-2 left-12 z-10 w-64 space-y-1 rounded-md border bg-popover p-1.5 text-xs shadow-md">
+          {(["working", "master"] as const).map((role) => {
+            const current = (roles[flyoutProgram.profileId] ?? "working") === role;
+            return (
+              <button
+                key={role}
+                type="button"
+                onClick={() => {
+                  setRoles({ ...roles, [flyoutProgram.profileId]: role });
+                  showPane(flyoutProgram.profileId);
+                  setFlyout(null);
+                }}
+                className={cn(
+                  "flex w-full cursor-pointer flex-col items-start gap-0.5 rounded-sm px-2 py-1.5 text-left",
+                  current ? "bg-accent" : "hover:bg-accent/60",
+                )}
+              >
+                <span className="font-medium">
+                  {role === "working" ? gt("Working copy") : gt("Master")}
+                </span>
+                <span className="font-mono text-muted-foreground">
+                  {role === "working" ? flyoutProgram.file : flyoutProgram.master}
+                </span>
+                {role === "master" ? (
+                  <span className="text-muted-foreground">{gt("Shared with threads working on it")}</span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
       {active ? (
         <ProgramViewC
-          program={active.program}
+          program={
+            (roles[active.program.profileId] ?? "working") === "master" && active.program.master
+              ? { ...active.program, file: active.program.master, unsaved: "no" }
+              : active.program
+          }
+          role={active.program.master === null ? null : (roles[active.program.profileId] ?? "working")}
           profile={active.profile}
           locked={agentId === active.profile.id}
         />
@@ -652,70 +720,81 @@ function PaneC() {
 function ProgramViewC(props: {
   program: RunningProgram;
   profile: ProgramProfile;
+  role: "working" | "master" | null;
   locked: boolean;
 }) {
   const gt = useGT();
-  const { program, profile, locked } = props;
+  const { program, profile, locked, role } = props;
   return (
-    <div className="relative flex min-h-0 flex-1 p-1.5">
-      <StreamPlaceholder profile={profile} program={program} locked={locked} />
-      <div className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-2">
-        <div className="pointer-events-auto flex items-center gap-1.5 rounded-md border bg-popover/90 px-2 py-1 text-xs shadow-sm">
-          <span className="font-medium">{profile.name}</span>
-          <span className="text-muted-foreground">
+    <div className="flex min-h-0 flex-1 flex-col gap-1.5 p-1.5">
+      <div className="flex min-h-8 shrink-0 items-center gap-2 px-1.5 text-xs">
+        <span className="font-medium">{profile.name}</span>
+        <span className="truncate text-muted-foreground">
+          {role === "master" ? (
+            gt("Master: {file}", { file: program.file })
+          ) : (
             <OpenModeText program={program} />
-          </span>
-          {program.unsaved === "yes" ? (
-            <span className="size-1.5 rounded-full bg-warning" aria-hidden />
-          ) : null}
-        </div>
-        <Popover>
-          <PopoverTrigger
-            render={
-              <Button
-                size="icon-xs"
-                variant="outline"
-                className="pointer-events-auto"
-                aria-label={gt("{program} details", { program: profile.name })}
-              />
-            }
-          >
-            <InfoIcon />
-          </PopoverTrigger>
-          <PopoverPopup align="end" className="w-72">
-            <div className="space-y-3 text-xs">
-              <div className="space-y-1">
-                <p className="font-mono">{program.file}</p>
-                <p className="text-muted-foreground">
-                  <OpenModeText program={program} />
-                </p>
-              </div>
-              <div className="flex items-center justify-between">
-                <UnsavedBadge unsaved={program.unsaved} />
-                <UsageText program={program} className="text-muted-foreground" />
-              </div>
-              {program.waitingAtSavePrompt ? (
-                <p className="text-warning-foreground">{gt("Waiting at a save prompt")}</p>
-              ) : null}
-              <AllowAgentsControl program={program} profile={profile} layout="stacked" />
-              <Button
-                size="xs"
-                variant="outline"
-                disabled={locked}
-                onClick={() => requestQuit(profile.id)}
-              >
-                <PowerIcon />
-                {gt("Quit {program}", { program: profile.name })}
+          )}
+        </span>
+        {program.unsaved === "yes" ? (
+          <span className="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden />
+        ) : null}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {locked ? (
+            <>
+              <span className="flex items-center gap-1 text-info-foreground">
+                <LockIcon className="size-3" />
+                {gt("Agent is working: input refused")}
+              </span>
+              <Button size="xs" variant="outline" onClick={() => takeScreenshot(profile.id)}>
+                <CameraIcon />
+                {gt("Screenshot")}
               </Button>
-            </div>
-          </PopoverPopup>
-        </Popover>
-      </div>
-      {locked ? (
-        <div className="absolute inset-x-3 bottom-3">
-          <AgentLockBanner profile={profile} compact />
+            </>
+          ) : null}
+          <Popover>
+            <PopoverTrigger
+              render={
+                <Button
+                  size="icon-xs"
+                  variant="outline"
+                  aria-label={gt("{program} details", { program: profile.name })}
+                />
+              }
+            >
+              <InfoIcon />
+            </PopoverTrigger>
+            <PopoverPopup align="end" className="w-72">
+              <div className="space-y-3 text-xs">
+                <div className="space-y-1">
+                  <p className="font-mono">{program.file}</p>
+                  <p className="text-muted-foreground">
+                    <OpenModeText program={program} />
+                  </p>
+                </div>
+                <div className="flex items-center justify-between">
+                  <UnsavedBadge unsaved={program.unsaved} />
+                  <UsageText program={program} className="text-muted-foreground" />
+                </div>
+                {program.waitingAtSavePrompt ? (
+                  <p className="text-warning-foreground">{gt("Waiting at a save prompt")}</p>
+                ) : null}
+                <AllowAgentsControl program={program} profile={profile} layout="stacked" />
+                <Button
+                  size="xs"
+                  variant="outline"
+                  disabled={locked}
+                  onClick={() => requestQuit(profile.id)}
+                >
+                  <PowerIcon />
+                  {gt("Quit {program}", { program: profile.name })}
+                </Button>
+              </div>
+            </PopoverPopup>
+          </Popover>
         </div>
-      ) : null}
+      </div>
+      <StreamPlaceholder profile={profile} program={program} locked={locked} hideLockStrip />
     </div>
   );
 }
