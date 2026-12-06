@@ -1,17 +1,22 @@
 import { describe, expect, it } from "@effect/vitest";
 import {
   type HostedProgramProfile,
+  type ServerSettings as ServerSettingsType,
   type HostedProgramProfileDraft,
   HostedProgramProfileDraft as DraftSchema,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as PubSub from "effect/PubSub";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import * as HostedProgramProfileConfirmations from "./HostedProgramProfileConfirmations.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
+import { isConfirmed } from "./profileConfirmation.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 
 const FAKECAD: HostedProgramProfileDraft = {
@@ -38,13 +43,34 @@ const FAKEVIEW: HostedProgramProfile = {
   recovery: { files: [], note: "FakeView keeps no autosave." },
 };
 
-const layerWith = (shipped: ReadonlyArray<HostedProgramProfile> = [BLENDER_PROFILE, FAKEVIEW]) =>
+const testSettings = ServerSettings.ServerSettingsService.layerTest({
+  hostedPrograms: { programs: { fakecad: { allowAgents: true } } },
+});
+
+/** Test settings that announce each profile write, as the server's own settings do. */
+const emittingSettings = Layer.effect(
+  ServerSettings.ServerSettingsService,
+  Effect.gen(function* () {
+    const settings = yield* ServerSettings.ServerSettingsService;
+    const changes = yield* PubSub.unbounded<ServerSettingsType>();
+    return ServerSettings.ServerSettingsService.of({
+      ...settings,
+      updateHostedProgramProfiles: (update) =>
+        settings
+          .updateHostedProgramProfiles(update)
+          .pipe(Effect.tap((next) => PubSub.publish(changes, next))),
+      streamChanges: Stream.fromPubSub(changes),
+      subscribeChanges: PubSub.subscribe(changes).pipe(Effect.map(Stream.fromSubscription)),
+    });
+  }),
+).pipe(Layer.provide(testSettings));
+
+const layerWith = (
+  shipped: ReadonlyArray<HostedProgramProfile> = [BLENDER_PROFILE, FAKEVIEW],
+  options: { readonly emitting?: boolean } = {},
+) =>
   Layer.mergeAll(HostedProgramProfiles.layer, HostedProgramProfileConfirmations.layer).pipe(
-    Layer.provideMerge(
-      ServerSettings.ServerSettingsService.layerTest({
-        hostedPrograms: { programs: { fakecad: { allowAgents: true } } },
-      }),
-    ),
+    Layer.provideMerge(options.emitting === true ? emittingSettings : testSettings),
     Layer.provideMerge(Layer.succeed(AgentProfiles, shipped)),
   );
 
@@ -147,13 +173,67 @@ describe("hosted program profiles", () => {
         yield* settings.updateHostedProgramProfiles((current) =>
           Effect.succeed({
             profiles: { ...current.profiles, fakecad: { ...saved.profile, ...changed } },
-            overrides: current.overrides,
+            overrides: current.overrides ?? {},
             programs: current.programs,
           }),
         );
         expect((yield* profiles.get("fakecad"))?.confirmed, JSON.stringify(changed)).toBe(false);
       }
     }).pipe(Effect.provide(layerWith())),
+  );
+
+  it.effect("a confirmation covers the profile's MCP command and environment too", () =>
+    Effect.gen(function* () {
+      const { profiles, person, settings } = yield* services;
+      const mcp = {
+        command: ["fakecad-mcp", "--port", "{port}"],
+        env: { FAKECAD_HOME: "/opt/fakecad" },
+        readOnlyTools: ["get_document"],
+        portStaysOpenWarning: false,
+      } as const;
+      const saved = yield* person.save({ ...FAKECAD, mcp });
+      expect(isConfirmed(saved.profile)).toBe(true);
+      const variants: ReadonlyArray<NonNullable<HostedProgramProfile["mcp"]>> = [
+        { ...mcp, command: ["/tmp/other-mcp", "--port", "{port}"] },
+        { ...mcp, env: { FAKECAD_HOME: "/opt/fakecad", LD_PRELOAD: "/tmp/x.so" } },
+        { ...mcp, readOnlyTools: ["get_document", "run_script"] },
+      ];
+      for (const changed of variants) {
+        const tampered: HostedProgramProfile = { ...saved.profile, mcp: changed };
+        expect(isConfirmed(tampered), JSON.stringify(changed)).toBe(false);
+        yield* settings.updateHostedProgramProfiles((current) =>
+          Effect.succeed({
+            profiles: { ...current.profiles, fakecad: tampered },
+            overrides: current.overrides ?? {},
+            programs: current.programs,
+          }),
+        );
+        expect((yield* profiles.get("fakecad"))?.confirmed, JSON.stringify(changed)).toBe(false);
+      }
+    }).pipe(Effect.provide(layerWith())),
+  );
+
+  it.effect("the live list follows every save, confirmation and delete", () =>
+    Effect.gen(function* () {
+      const { profiles, person } = yield* services;
+      const seen = yield* Queue.unbounded<ReadonlyArray<string>>();
+      yield* profiles.changes.pipe(
+        Stream.runForEach((list) =>
+          Queue.offer(
+            seen,
+            list.map(({ profile, confirmed }) => `${profile.id}:${confirmed ? "yes" : "no"}`),
+          ),
+        ),
+        Effect.forkScoped,
+      );
+      expect(yield* Queue.take(seen)).toEqual(["blender:yes", "fakeview:yes"]);
+      const saved = yield* profiles.agentSave(FAKECAD);
+      expect(yield* Queue.take(seen)).toEqual(["blender:yes", "fakeview:yes", "fakecad:no"]);
+      yield* person.confirm("fakecad", saved.revision);
+      expect(yield* Queue.take(seen)).toEqual(["blender:yes", "fakeview:yes", "fakecad:yes"]);
+      yield* profiles.delete("fakecad");
+      expect(yield* Queue.take(seen)).toEqual(["blender:yes", "fakeview:yes"]);
+    }).pipe(Effect.scoped, Effect.provide(layerWith(undefined, { emitting: true }))),
   );
 
   it.effect("confirming approves only the revision the person read", () =>
@@ -166,7 +246,7 @@ describe("hosted program profiles", () => {
       const stale = yield* person.confirm("fakecad", saved.revision).pipe(Effect.flip);
       expect(stale).toMatchObject({ reason: "changed" });
       expect((yield* profiles.get("fakecad"))?.confirmed).toBe(false);
-      expect((yield* stored).profiles.fakecad?.confirmed).toBeUndefined();
+      expect((yield* stored).profiles?.fakecad?.confirmed).toBeUndefined();
 
       const current = yield* profiles.get("fakecad");
       const confirmed = yield* person.confirm("fakecad", current!.revision);
@@ -202,7 +282,7 @@ describe("hosted program profiles", () => {
         yield* profiles.agentSave({ ...FAKECAD, name: "FakeCAD 2" });
         expect((yield* profiles.get("fakecad"))?.profile.name).toBe("FakeCAD 2");
         yield* profiles.agentDelete("fakecad");
-        expect((yield* stored).profiles).toEqual({});
+        expect((yield* stored).profiles ?? {}).toEqual({});
         expect((yield* stored).programs.fakecad).toBeUndefined();
 
         // Once a person confirms it, it is theirs to change.
@@ -230,7 +310,7 @@ describe("hosted program profiles", () => {
         // A person deletes either.
         yield* profiles.delete("mine");
         yield* profiles.delete("fakecad");
-        expect((yield* stored).profiles).toEqual({});
+        expect((yield* stored).profiles ?? {}).toEqual({});
       }).pipe(Effect.provide(layerWith())),
   );
 

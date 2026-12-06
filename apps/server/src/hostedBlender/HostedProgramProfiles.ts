@@ -1,6 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - a profile's revision is a synchronous hash of it.
-import * as NodeCrypto from "node:crypto";
-
 import {
   HostedProgramProfile,
   type HostedProgramProfileDraft,
@@ -17,8 +14,10 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { isConfirmed, revisionOf } from "./profileConfirmation.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 
 /** A profile as T3 runs it now, with whether a person stands behind what it runs. */
@@ -31,31 +30,6 @@ export interface ResolvedProfile {
   /** A shipped profile's fields a person changed. */
   readonly override?: HostedProgramProfileOverride;
 }
-
-const canonical = (value: unknown): unknown =>
-  Array.isArray(value)
-    ? value.map(canonical)
-    : typeof value === "object" && value !== null
-      ? Object.fromEntries(
-          Object.keys(value)
-            .toSorted()
-            .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
-        )
-      : value;
-
-/**
- * Everything the profile is but its confirmation, hashed: what it finds, runs, sets, loads and
- * registers. A changed field of any kind asks the person again.
- */
-export const revisionOf = (profile: HostedProgramProfile) => {
-  const { confirmed: _confirmed, ...rest } = profile;
-  return NodeCrypto.createHash("sha256")
-    .update(JSON.stringify(canonical(rest)))
-    .digest("hex");
-};
-
-const isConfirmed = (profile: HostedProgramProfile) =>
-  profile.origin === "shipped" || profile.confirmed?.revision === revisionOf(profile);
 
 const decodeProfile = Schema.decodeUnknownEffect(HostedProgramProfile);
 
@@ -141,6 +115,11 @@ export class HostedProgramProfiles extends Context.Service<
   HostedProgramProfiles,
   {
     readonly list: Effect.Effect<ReadonlyArray<ResolvedProfile>, ServerSettingsError>;
+    /**
+     * The list as it stands, then again after every change. Profiles are only ever written to
+     * settings, so each save, override, reset, delete and confirmation reaches it.
+     */
+    readonly changes: Stream.Stream<ReadonlyArray<ResolvedProfile>>;
     readonly get: (
       id: HostedProgramProfileId,
     ) => Effect.Effect<ResolvedProfile | undefined, ServerSettingsError>;
@@ -167,6 +146,30 @@ const make = Effect.gen(function* () {
     const current = yield* settings.getSettings;
     return resolveProfiles(shipped, current.hostedPrograms);
   });
+
+  const resolveNow = (hostedPrograms: HostedProgramsSettings) =>
+    AgentProfiles.pipe(Effect.map((shipped) => resolveProfiles(shipped, hostedPrograms)));
+
+  const changes = Stream.unwrap(
+    Effect.gen(function* () {
+      const updates = yield* settings.subscribeChanges;
+      const current = yield* list.pipe(Effect.catch(() => shippedOnly));
+      return Stream.concat(
+        Stream.succeed(current),
+        Stream.mapEffect(updates, (next) => resolveNow(next.hostedPrograms)),
+      );
+    }),
+  ).pipe(
+    Stream.changesWith(
+      (before, after) =>
+        before.length === after.length &&
+        before.every(
+          (resolved, index) =>
+            resolved.revision === after[index]?.revision &&
+            resolved.confirmed === after[index]?.confirmed,
+        ),
+    ),
+  );
 
   const get = (id: HostedProgramProfileId) =>
     list.pipe(Effect.map((profiles) => profiles.find((resolved) => resolved.profile.id === id)));
@@ -248,6 +251,7 @@ const make = Effect.gen(function* () {
 
   return HostedProgramProfiles.of({
     list,
+    changes,
     get,
     agentSave,
     agentDelete,

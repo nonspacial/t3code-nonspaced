@@ -14,12 +14,8 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 import * as ServerSettings from "../serverSettings.ts";
-import {
-  checkedProfile,
-  type ResolvedProfile,
-  revisionOf,
-  writeProfiles,
-} from "./HostedProgramProfiles.ts";
+import { checkedProfile, type ResolvedProfile, writeProfiles } from "./HostedProgramProfiles.ts";
+import { revisionOf } from "./profileConfirmation.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 
 /**
