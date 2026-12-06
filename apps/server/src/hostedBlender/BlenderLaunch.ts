@@ -37,6 +37,7 @@ export const helperArguments = (launch: BlenderLaunch): ReadonlyArray<string> =>
   launch.userResources,
   "--window-title",
   VIEWPORT_WINDOW_TITLE,
+  "--hide-first-window",
   "--width",
   String(launch.width),
   "--height",
