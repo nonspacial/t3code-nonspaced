@@ -1300,8 +1300,12 @@ fn a_close_asks_the_main_window_and_the_program_exits() {
     assert_eq!(main["appId"], "t3-test-client");
     assert_eq!(main["parent"], Value::Null);
     helper.mark();
-    helper.send(json!({"type": "close"}));
-    assert_eq!(helper.event("closing")["window"], main["id"]);
+    helper.send(json!({"type": "close", "id": 1}));
+    let closing = helper.event("closing");
+    assert_eq!(
+        (&closing["id"], &closing["window"]),
+        (&json!(1), &main["id"])
+    );
     let exited = helper.event("exited");
     assert_eq!(exited["code"], 0, "{exited}");
     assert_eq!(exited["signal"], Value::Null);
@@ -1325,7 +1329,7 @@ fn a_prompt_after_a_close_is_listed_under_the_main_window() {
     let before = windows_with(&mut helper, TITLE);
     let main_id = main_of(&before)["id"].clone();
     helper.mark();
-    helper.send(json!({"type": "close"}));
+    helper.send(json!({"type": "close", "id": 1}));
     helper.client_logs("asked to save");
     let windows = windows_with(&mut helper, "Save changes?");
     let prompt = windows
@@ -1344,7 +1348,7 @@ fn a_prompt_after_a_close_is_listed_under_the_main_window() {
         "it waits for an answer"
     );
     helper.mark();
-    helper.send(json!({"type": "close"}));
+    helper.send(json!({"type": "close", "id": 1}));
     assert_eq!(helper.event("exited")["code"], 0);
 }
 
@@ -1507,7 +1511,7 @@ fn a_real_editor_asks_to_save_when_closed() {
     // Closed as its ✕ would be: its own prompt, owned by the main window.
     helper.mark();
     let asked = Instant::now();
-    helper.send(json!({"type": "close"}));
+    helper.send(json!({"type": "close", "id": 1}));
     let prompted = windows_where(&mut helper, "the save prompt", |windows| {
         windows.iter().any(|window| window["parent"] == main["id"])
     });
@@ -1526,7 +1530,7 @@ fn a_real_editor_asks_to_save_when_closed() {
 
     // Another close while the prompt is up still goes to the main window, which ignores it.
     helper.mark();
-    helper.send(json!({"type": "close"}));
+    helper.send(json!({"type": "close", "id": 1}));
     assert_eq!(helper.event("closing")["window"], main["id"]);
     assert!(helper.child.try_wait().unwrap().is_none(), "still running");
     assert!(
@@ -1562,7 +1566,7 @@ fn a_real_editor_asks_to_save_when_closed() {
     // Clean, a close ends it on its own.
     helper.mark();
     let closing = Instant::now();
-    helper.send(json!({"type": "close"}));
+    helper.send(json!({"type": "close", "id": 1}));
     let exited = helper.event("exited");
     timings.insert("cleanExitMs".into(), json!(closing.elapsed().as_millis()));
     assert_eq!(exited["code"], 0, "{exited}");

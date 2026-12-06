@@ -578,7 +578,7 @@ impl State {
                 self.snapshots_waiting.push_back(path);
                 self.next_snapshot(qh);
             }
-            Command::Close => self.close_main(),
+            Command::Close { id } => self.close_main(id),
             Command::Quit | Command::Detach => {}
         }
     }
@@ -1014,7 +1014,7 @@ impl State {
         )
     }
 
-    fn close_main(&mut self) {
+    fn close_main(&mut self, id: u64) {
         let main = self
             .main_id()
             .and_then(|id| self.managed.iter().find(|managed| managed.id == id));
@@ -1022,6 +1022,7 @@ impl State {
             managed.handle.close();
         }
         self.events.push(Event::Closing {
+            id,
             window: main.map(|managed| managed.id),
         });
     }

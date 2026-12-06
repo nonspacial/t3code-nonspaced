@@ -93,9 +93,11 @@ pub enum Command {
         path: PathBuf,
     },
     /// Asks the program's main window to close, as a click on its ✕ does, so the program can ask
-    /// to save. `closing` names the window asked; the next `windows` and `exited` events tell
-    /// what the program did.
-    Close,
+    /// to save. `closing`, with the same `id`, names the window asked; the next `windows` and
+    /// `exited` events tell what the program did.
+    Close {
+        id: u64,
+    },
     /// T3 is stopping while Blender writes its quit copy: capture stops, and the helper lets
     /// Blender finish and exit on its own, ignoring a later quit and T3 going away.
     Detach,
@@ -172,8 +174,10 @@ pub enum Event {
     Windows {
         windows: Vec<ListedWindow>,
     },
-    /// Answers a `close`: the window it went to, or none when the program has no main window.
+    /// Answers the `close` with this `id`: the window it went to, or none when the program has
+    /// no main window.
     Closing {
+        id: u64,
         window: Option<u32>,
     },
     /// The cursor disappeared from the display: Blender captured the mouse.
@@ -365,7 +369,7 @@ mod tests {
                 },
             ),
             (r#"{"type":"quit"}"#, Command::Quit),
-            (r#"{"type":"close"}"#, Command::Close),
+            (r#"{"type":"close","id":7}"#, Command::Close { id: 7 }),
             (
                 r#"{"type":"captureFrame","path":"/state/frame.png"}"#,
                 Command::CaptureFrame {
@@ -388,6 +392,7 @@ mod tests {
             r#"{"type":"key","code":30}"#,
             r#"{"type":"bitrate","kbps":1,"extra":true}"#,
             r#"{"type":"captureFrame"}"#,
+            r#"{"type":"close"}"#,
         ] {
             assert!(Command::parse(line).is_err(), "{line}");
         }
@@ -469,12 +474,20 @@ mod tests {
             ]})
         );
         assert_eq!(
-            serde_json::to_value(Event::Closing { window: Some(1) }).unwrap(),
-            serde_json::json!({"type": "closing", "window": 1})
+            serde_json::to_value(Event::Closing {
+                id: 7,
+                window: Some(1)
+            })
+            .unwrap(),
+            serde_json::json!({"type": "closing", "id": 7, "window": 1})
         );
         assert_eq!(
-            serde_json::to_value(Event::Closing { window: None }).unwrap(),
-            serde_json::json!({"type": "closing", "window": null})
+            serde_json::to_value(Event::Closing {
+                id: 8,
+                window: None
+            })
+            .unwrap(),
+            serde_json::json!({"type": "closing", "id": 8, "window": null})
         );
         assert_eq!(
             serde_json::to_value(Event::Exited {
