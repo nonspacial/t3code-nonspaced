@@ -78,6 +78,70 @@ const mcpClient = McpSchema.McpServerClient.of({
   getClient: Effect.die("unused"),
 });
 
+const runningBlender = (
+  role: "working" | "master",
+  status: "starting" | "running",
+): HostedBlender.RunningProgram => ({
+  role,
+  profile: BLENDER_PROFILE,
+  status,
+  file: null,
+  folder: null,
+  unsaved: "no",
+  waitingAtPrompt: false,
+  instanceId: `instance-${role}`,
+  port: null,
+});
+
+/** The fixture's running Blenders, as the service lists them. */
+const blenderPrograms = (
+  state: HostedBlenderThreadState,
+  master: HostedBlenderMasterState | undefined,
+) => [
+  ...(state.status === "starting" || state.status === "running"
+    ? [runningBlender("working", state.status)]
+    : []),
+  ...(master?.status === "starting" || master?.status === "running"
+    ? [runningBlender("master", master.status)]
+    : []),
+];
+
+/** What the fixture's Blenders left, as the service lists it. */
+const blenderLeft = (
+  state: HostedBlenderThreadState,
+  copies: ReadonlyArray<HostedBlenderKeptCopy>,
+  held: ReadonlyArray<string>,
+  master: HostedBlenderMasterState | undefined,
+): ReadonlyArray<HostedBlender.KeptProgram> => [
+  ...(state.status === "failed"
+    ? [{ role: "working" as const, status: "failed" as const, profile: "blender" }]
+    : []),
+  ...copies.map((copy) => ({
+    role: "working" as const,
+    status: copy.kind,
+    profile: "blender",
+    file: copy.file,
+    recovery: copy.recovery,
+  })),
+  ...held.map((path) => ({
+    role: "working" as const,
+    status: "held" as const,
+    profile: "blender",
+    path,
+  })),
+  ...(master?.status === "failed"
+    ? [{ role: "master" as const, status: "failed" as const, profile: "blender" }]
+    : master?.status === "closed" || master?.status === "crashed"
+      ? master.copies.map((copy) => ({
+          role: "master" as const,
+          status: copy.kind,
+          profile: "blender",
+          file: copy.file,
+          recovery: copy.recovery,
+        }))
+      : []),
+];
+
 const layerFor = (input: {
   readonly state: HostedBlenderThreadState;
   readonly allowed?: boolean;
@@ -123,6 +187,17 @@ const layerFor = (input: {
       Layer.mergeAll(
         Layer.mock(HostedBlender.HostedBlender)({
           threadState: () => Stream.succeed(input.state),
+          // The same fixture as the service names it: every program here is Blender.
+          programs: () => Effect.succeed(blenderPrograms(input.state, input.master)),
+          keptPrograms: () =>
+            Effect.succeed(
+              blenderLeft(
+                input.state,
+                input.copies ?? ("copies" in input.state ? input.state.copies : []),
+                input.held ?? [],
+                input.master,
+              ),
+            ),
           keptCopies: () =>
             Effect.succeed(input.copies ?? ("copies" in input.state ? input.state.copies : [])),
           heldWorkingCopies: () => Effect.succeed(input.held ?? []),
@@ -760,6 +835,7 @@ const programLayerFor = (input: {
   readonly allowed?: ReadonlyArray<string>;
   readonly plan?: boolean;
   readonly inputs?: Array<HostedBlender.ProgramTarget & { readonly actions: unknown }>;
+  readonly programs?: ReadonlyArray<HostedBlender.RunningProgram>;
 }) =>
   McpHttpServer.layerHostedProgramToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -767,8 +843,18 @@ const programLayerFor = (input: {
       Layer.mergeAll(
         Layer.mock(HostedBlender.HostedBlender)({
           threadState: () => Stream.succeed(input.state),
+          programs: () => Effect.succeed(input.programs ?? []),
+          keptPrograms: () => Effect.succeed([]),
+          masterState: () => Stream.succeed({ status: "none" }),
+          agentListener: () =>
+            Effect.succeed({
+              state: "ready",
+              ended: null,
+              openFile: undefined,
+              mcpVersion: "1.0.3",
+            }),
           screenshot: () => Effect.succeed({ png: PNG, width: 640, height: 360 }),
-          input: (target) =>
+          input: ({ guard: _guard, ...target }) =>
             Effect.sync(() => {
               input.inputs?.push(target);
               return { png: PNG, width: 640, height: 360 };
@@ -778,7 +864,9 @@ const programLayerFor = (input: {
           programAllowsAgents: (profile) =>
             Effect.succeed(input.allowed === undefined || input.allowed.includes(profile)),
         }),
-        Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({}),
+        Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
+          unavailable: () => Effect.succeed(null),
+        }),
         Layer.mock(ThreadManagement.ThreadManagementService)({
           getThreadShell: (id) =>
             Effect.succeed({
@@ -873,5 +961,33 @@ describe("program_* tools", () => {
         expect(inputs).toHaveLength(1);
       });
     },
+  );
+
+  it.effect("never name Blender's private listener port in status", () =>
+    Effect.gen(function* () {
+      const result = yield* call("program_status", {}, programsCaller);
+      const [blender] = (result.structuredContent as { programs: ReadonlyArray<object> }).programs;
+      expect(blender).toMatchObject({ profile: "blender", agentAccess: true });
+      expect(blender).not.toHaveProperty("port");
+    }).pipe(
+      Effect.provide(
+        programLayerFor({
+          state: running,
+          programs: [
+            {
+              role: "working",
+              profile: BLENDER_PROFILE,
+              status: "running",
+              file: `${workspace}/models/hero.wip-41cbc0de.blend`,
+              folder: `${workspace}/models`,
+              unsaved: "no",
+              waitingAtPrompt: false,
+              instanceId: "instance-1",
+              port: 41234,
+            },
+          ],
+        }),
+      ),
+    ),
   );
 });

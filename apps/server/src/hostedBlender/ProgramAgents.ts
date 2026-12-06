@@ -1,7 +1,6 @@
 import {
   BLENDER_PROFILE_ID,
   type HostedBlenderError,
-  type HostedBlenderKeptCopy,
   type HostedBlenderKeptFile,
   type HostedBlenderRole,
   HostedBlenderToolError,
@@ -82,42 +81,49 @@ const keptFilePath = (file: HostedBlenderKeptFile, inWorkspace: (relative: strin
       ? file.path
       : undefined;
 
-/** A kept copy, under its own file. */
-const keptEntry = (
-  role: "working" | "master",
-  copy: HostedBlenderKeptCopy,
+/** A copy Blender left, as `blender_status` lists it. */
+const leftEntry = (
+  copy: HostedBlender.KeptProgram,
   inWorkspace: (relativePath: string) => string,
 ) => {
-  const file = keptFilePath(copy.file, inWorkspace);
+  const file = copy.file === undefined ? undefined : keptFilePath(copy.file, inWorkspace);
   return {
-    role,
-    status: copy.kind,
+    role: copy.role,
+    status: copy.status,
     ...(file === undefined ? {} : { file }),
-    recovery: copy.recovery,
+    ...(copy.recovery === undefined ? {} : { recovery: copy.recovery }),
   };
 };
+
+/** Blender's alone: another profile's program or copy in the same role is never Blender's. */
+const isBlender = (profile: HostedProgramProfileId) => profile === BLENDER_PROFILE_ID;
 
 const workingStatus = Effect.fnUntraced(function* (threadId: ThreadId, unavailable: string | null) {
   const hostedBlender = yield* HostedBlender.HostedBlender;
   const path = yield* Path.Path;
-  const state = Option.getOrUndefined(yield* Stream.runHead(hostedBlender.threadState(threadId)));
-  if (state?.status === "failed") return [{ role: "working", status: "failed" }] as const;
+  const left = (yield* hostedBlender.keptPrograms(threadId)).filter(
+    (copy) => copy.role === "working" && isBlender(copy.profile),
+  );
+  if (left.some((copy) => copy.status === "failed")) {
+    return [{ role: "working", status: "failed" }] as const;
+  }
   const root = yield* threadWorkspaceRoot(threadId);
   const inWorkspace = (relativePath: string) =>
     root === undefined ? relativePath : path.join(root, relativePath);
   // Each working file's waiting copy, under its own file, whether or not a Blender runs, and
   // the working copies held outside the project since the thread finished.
-  const kept = [
-    ...(yield* hostedBlender.keptCopies(threadId)).map((copy) =>
-      keptEntry("working", copy, inWorkspace),
-    ),
-    ...(yield* Effect.forEach(yield* hostedBlender.heldWorkingCopies(threadId), (file) =>
-      underConfiguredRoot(file, root).pipe(
-        Effect.map((shown) => ({ role: "working" as const, status: "held" as const, file: shown })),
-      ),
-    )),
-  ];
-  if (state?.status !== "starting" && state?.status !== "running") return kept;
+  const kept = yield* Effect.forEach(left, (copy) =>
+    copy.status === "held" && copy.path !== undefined
+      ? underConfiguredRoot(copy.path, root).pipe(
+          Effect.map((file) => ({ role: "working" as const, status: "held" as const, file })),
+        )
+      : Effect.succeed(leftEntry(copy, inWorkspace)),
+  );
+  const running = (yield* hostedBlender.programs(threadId)).some(
+    (program) => program.role === "working" && isBlender(program.profile.id),
+  );
+  const state = Option.getOrUndefined(yield* Stream.runHead(hostedBlender.threadState(threadId)));
+  if (!running || (state?.status !== "starting" && state?.status !== "running")) return kept;
   const listener = yield* hostedBlender.agentListener(threadId, { wait: false });
   const reported = listener?.openFile;
   // The file Blender has open now, which may no longer be the one it started with, under
@@ -165,16 +171,22 @@ export const blenderStatuses = Effect.fnUntraced(function* (
 ) {
   const hostedBlender = yield* HostedBlender.HostedBlender;
   const working = yield* workingStatus(threadId, unavailable);
-  const master = Option.getOrUndefined(yield* Stream.runHead(hostedBlender.masterState(threadId)));
-  if (master?.status === "failed") {
+  const masterLeft = (yield* hostedBlender.keptPrograms(threadId)).filter(
+    (copy) => copy.role === "master" && isBlender(copy.profile),
+  );
+  if (masterLeft.some((copy) => copy.status === "failed")) {
     return [...working, { role: "master", status: "failed" } as const];
   }
   // The master's one copy, kept for whichever threads use that file.
-  if (master?.status === "closed" || master?.status === "crashed") {
+  if (masterLeft.length > 0) {
     const inWorkspace = yield* inThreadWorkspace(threadId);
-    return [...working, ...master.copies.map((copy) => keptEntry("master", copy, inWorkspace))];
+    return [...working, ...masterLeft.map((copy) => leftEntry(copy, inWorkspace))];
   }
-  if (master?.status !== "starting" && master?.status !== "running") return working;
+  const running = (yield* hostedBlender.programs(threadId)).some(
+    (program) => program.role === "master" && isBlender(program.profile.id),
+  );
+  const master = Option.getOrUndefined(yield* Stream.runHead(hostedBlender.masterState(threadId)));
+  if (!running || (master?.status !== "starting" && master?.status !== "running")) return working;
   const inWorkspace = yield* inThreadWorkspace(threadId);
   const path = yield* Path.Path;
   const listener = yield* hostedBlender.agentListener(threadId, { wait: false, role: "master" });
@@ -563,7 +575,8 @@ const make = Effect.gen(function* () {
       } satisfies HostedProgramToolOpenResult;
     }
     const at = call.path === undefined ? undefined : yield* inWorkspace(call.threadId, call.path);
-    // Only a file project is ever copied; an agent's open follows the profile unless told.
+    // The agent's choice goes through as asked, so a copy that can't be made is refused; without
+    // one the profile decides, and only a file project is ever copied.
     const workingCopy =
       profile.project.kind === "file" &&
       at !== undefined &&
@@ -575,7 +588,7 @@ const make = Effect.gen(function* () {
           {
             threadId: call.threadId,
             ...(at === undefined ? {} : { relativePath: at.relativePath }),
-            workingCopy,
+            ...(call.workingCopy === undefined ? {} : { workingCopy: call.workingCopy }),
           },
           { profile },
         )
@@ -726,10 +739,12 @@ const make = Effect.gen(function* () {
           ...(blender
             ? { mcpServer: program.role === "master" ? servers.master : servers.hosted }
             : {}),
-          ...(program.port === null ? {} : { port: program.port }),
+          // Blender's listener port is private, behind the session's own proxy; a port is named
+          // only for a profile that opens one for agents.
+          ...(program.port === null || blender ? {} : { port: program.port }),
           instanceId: program.instanceId,
-          ...(program.memoryBytes === null ? {} : { memoryBytes: program.memoryBytes }),
-          ...(program.gpuMemoryBytes === null ? {} : { gpuMemoryBytes: program.gpuMemoryBytes }),
+          ...(program.memoryBytes == null ? {} : { memoryBytes: program.memoryBytes }),
+          ...(program.gpuMemoryBytes == null ? {} : { gpuMemoryBytes: program.gpuMemoryBytes }),
           // Blender's access is its MCP listener's; any other program's is T3's own tools.
           ...(blender && base !== undefined
             ? {
@@ -816,18 +831,50 @@ const make = Effect.gen(function* () {
     Effect.provideContext(context),
   );
 
+  /**
+   * Whether the agent may send input now: its profile, "Allow agents" and Plan mode, and for a
+   * program with a registered MCP the same live grant for its session and role its MCP needs.
+   */
+  const mayDrive = Effect.fnUntraced(function* (
+    call: AgentCall & { readonly role?: HostedBlenderRole | undefined },
+  ) {
+    const profile = yield* changing(call, "program_input");
+    if (profile.mcp === undefined) return profile;
+    const role = call.role ?? "working";
+    const grant = yield* hostedBlender.agentGrant({
+      threadId: call.threadId,
+      role,
+      session: call.session,
+    });
+    const current = yield* agents.currentSession(call.threadId);
+    if (grant._tag === "none" || current !== call.session) {
+      return yield* new HostedBlenderToolError({
+        reason: `Your access to this thread's ${profile.name} ended, or you never had it in this session, so T3 sends it no input. Call program_status to see why and how to get it back.`,
+      });
+    }
+    return profile;
+  });
+
   const input: ProgramAgents["Service"]["input"] = Effect.fn("ProgramAgents.input")(function* (
     call,
   ) {
-    const profile = yield* changing(call, "program_input");
+    const profile = yield* mayDrive(call);
     const frame = yield* hostedBlender
       .input({
         threadId: call.threadId,
         profile: profile.id,
         role: call.role,
         actions: call.actions,
+        // A call waits its turn; what let it through may have changed meanwhile.
+        guard: mayDrive(call).pipe(Effect.asVoid, Effect.provideContext(context)),
       })
-      .pipe(Effect.mapError(programError(profile, "program_input")));
+      .pipe(
+        Effect.mapError((error) =>
+          error._tag === "HostedBlenderError"
+            ? programError(profile, "program_input")(error)
+            : error,
+        ),
+      );
     return screenshotResult(profile, frame);
   }, Effect.provideContext(context));
 

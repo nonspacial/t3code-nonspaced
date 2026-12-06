@@ -662,9 +662,16 @@ export class HostedBlender extends Context.Service<
      * while it runs, as while the agent acts through the program's MCP. Nothing is sent when any
      * key or character can't be (`inputUnsupported`).
      */
-    readonly input: (
-      target: ProgramTarget & { readonly actions: ReadonlyArray<HostedProgramInputAction> },
-    ) => Effect.Effect<ProgramFrame, HostedBlenderError>;
+    readonly input: <E = never>(
+      target: ProgramTarget & {
+        readonly actions: ReadonlyArray<HostedProgramInputAction>;
+        /**
+         * Checked once the call has its turn, before anything is sent: whatever let it through
+         * may have changed while it waited.
+         */
+        readonly guard?: Effect.Effect<void, E>;
+      },
+    ) => Effect.Effect<ProgramFrame, HostedBlenderError | E>;
     /** The programs running for the thread, working one first, as an agent's status shows them. */
     readonly programs: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<RunningProgram>>;
     /**
@@ -5696,7 +5703,10 @@ const make = Effect.gen(function* () {
     };
     const answered = yield* within(
       Effect.gen(function* () {
-        yield* instance.helper({ type: "close", id: closing.id });
+        // In turn with input, so a close never lands inside an agent's keys or a drag.
+        yield* instance.inputLock.withPermits(1)(
+          instance.helper({ type: "close", id: closing.id }),
+        );
         const main = yield* Effect.raceFirst(
           Deferred.await(closing.ack).pipe(Effect.asSome),
           Deferred.await(instance.ended).pipe(Effect.as(Option.none<number | null>())),
@@ -5752,10 +5762,18 @@ const make = Effect.gen(function* () {
     // Clean by its title: there is nothing to save.
     if (yield* titleSaysClean) return true;
     const revision = yield* readFileRevision(instance.blendPath);
-    for (const code of keys) yield* instance.helper({ type: "key", code, pressed: true });
-    for (const code of keys.toReversed()) {
-      yield* instance.helper({ type: "key", code, pressed: false });
-    }
+    // In turn with input, on the layout the shortcut's keys are named for.
+    yield* instance.inputLock.withPermits(1)(
+      withPlainUs(
+        instance,
+        Effect.gen(function* () {
+          for (const code of keys) yield* instance.helper({ type: "key", code, pressed: true });
+          for (const code of keys.toReversed()) {
+            yield* instance.helper({ type: "key", code, pressed: false });
+          }
+        }),
+      ),
+    );
     const saved = Effect.gen(function* () {
       if (yield* titleSaysClean) return true;
       // A file gone or unreadable is no proof of a save.
@@ -6616,6 +6634,22 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * Runs `effect` on a plain US keymap, which the keys T3 sends are named for, and puts back the
+   * viewer's layout after, however it ends.
+   */
+  const withPlainUs = <A, E>(instance: Instance, effect: Effect.Effect<A, E>) =>
+    Effect.suspend(() => {
+      const layout = instance.keymap;
+      if (layout === null || (layout.layout === "us" && layout.variant === "")) return effect;
+      return instance
+        .helper({ type: "keymap", layout: "us", variant: "" })
+        .pipe(
+          Effect.andThen(effect),
+          Effect.ensuring(instance.helper({ type: "keymap", ...layout })),
+        );
+    });
+
+  /**
    * Runs `effect` with viewers locked out, as while the agent acts through the program's MCP:
    * what a viewer holds lets go first, and their input and takeovers are refused until it ends.
    */
@@ -6659,6 +6693,10 @@ const make = Effect.gen(function* () {
       // One call at a time, so one never puts the viewer's layout back while another types.
       return yield* instance.inputLock.withPermits(1)(
         Effect.gen(function* () {
+          if (target.guard !== undefined) yield* target.guard;
+          if (programFor(target) !== instance) {
+            return yield* new HostedBlenderError({ reason: "notRunning" });
+          }
           // Points are in the agent's latest screenshot, which the display may have outgrown.
           const shot = instance.lastShot;
           const output = instance.output;
@@ -6674,30 +6712,38 @@ const make = Effect.gen(function* () {
               key: planned.unsupported,
             });
           }
-          // Keys are sent as a plain US keyboard types them; the viewer's layout comes back after.
-          const layout = instance.keymap;
-          const relayout =
-            sendsKeys(target.actions) &&
-            layout !== null &&
-            (layout.layout !== "us" || layout.variant !== "");
+          // What the agent holds down, let go of however the call ends, before anyone else acts.
+          const held = new Map<string, HelperCommand>();
+          const send = (command: HelperCommand) =>
+            Effect.andThen(
+              Effect.sync(() => {
+                if (command.type !== "key" && command.type !== "pointerButton") return;
+                const id =
+                  command.type === "key" ? `key:${command.code}` : `button:${command.button}`;
+                if (command.pressed) held.set(id, { ...command, pressed: false });
+                else held.delete(id);
+              }),
+              instance.helper(command),
+            );
+          const sent = Effect.forEach(
+            planned.steps,
+            (step) =>
+              step._tag === "pause"
+                ? Effect.sleep(Duration.millis(step.millis))
+                : send(step.command),
+            { discard: true },
+          ).pipe(
+            Effect.ensuring(
+              Effect.suspend(() => Effect.forEach([...held.values()], send, { discard: true })),
+            ),
+          );
           return yield* withAgentLock(
             instance,
             Effect.gen(function* () {
-              if (relayout) yield* instance.helper({ type: "keymap", layout: "us", variant: "" });
-              for (const step of planned.steps) {
-                yield* step._tag === "pause"
-                  ? Effect.sleep(Duration.millis(step.millis))
-                  : instance.helper(step.command);
-              }
+              yield* sendsKeys(target.actions) ? withPlainUs(instance, sent) : sent;
               yield* Effect.sleep(INPUT_SETTLE);
               return yield* captureFrame(instance);
-            }).pipe(
-              Effect.ensuring(
-                relayout && layout !== null
-                  ? instance.helper({ type: "keymap", ...layout })
-                  : Effect.void,
-              ),
-            ),
+            }),
           );
         }),
       );

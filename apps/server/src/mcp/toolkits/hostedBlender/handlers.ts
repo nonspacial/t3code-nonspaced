@@ -101,9 +101,14 @@ const handlers = {
       yield* refuseInPlanMode(threadId, "blender_quit");
       if (yield* (yield* ProgramAgents).cancelWaiting(threadId, BLENDER_PROFILE_ID)) return {};
       const hostedBlender = yield* HostedBlender.HostedBlender;
+      // Blender's alone: with no Blender in the thread there is nothing to quit, as before.
       yield* hostedBlender
-        .quit({ threadId, save: input.save })
+        .quit({ threadId, save: input.save }, { profile: BLENDER_PROFILE_ID })
         .pipe(
+          Effect.catchIf(
+            (error) => error.reason === "notRunning",
+            () => Effect.void,
+          ),
           Effect.mapError((error) => new HostedBlenderToolError({ reason: quitRefusal(error) })),
         );
       return {};
