@@ -3344,6 +3344,8 @@ const make = Effect.gen(function* () {
               Effect.forkIn(serviceScope),
             );
           }
+          // Panes learn it now too, so none offers control the server already refuses.
+          yield* publishNow();
         }
         const generation = message.value.viewport ?? 0;
         if (generation > 0 && instance.shownViewport?.generation !== generation) {

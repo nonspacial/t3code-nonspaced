@@ -7751,10 +7751,18 @@ describe("Master Blenders", () => {
         expect(yield* controller(viewer)).toBe("unclaimed");
         yield* viewer.input({ type: "takeControl", takeOver: false });
         const answered = yield* controller(viewer);
+        // What panes see says so at the same time, so none offers control the server refuses.
+        const published = yield* service
+          .masterState(threadId)
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
         // The report goes on before anything is checked, so a failure never leaves it stuck.
         yield* Deferred.succeed(relayed, undefined);
         yield* Fiber.join(opening);
         expect(answered, "refused while the report waits").toBe("unclaimed");
+        expect(published, "published while the report waits").toMatchObject({
+          status: "running",
+          agentActing: true,
+        });
       }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
   );
 
