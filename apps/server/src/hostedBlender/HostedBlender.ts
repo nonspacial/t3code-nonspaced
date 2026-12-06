@@ -861,6 +861,8 @@ interface Instance {
   readonly windows: SubscriptionRef.SubscriptionRef<ReadonlyArray<HelperWindow>>;
   /** The last close T3 sent it, without a hook, and what it has shown since. */
   closing: Closing | null;
+  /** The launch folder's outcome is rewritten one change at a time, from the close as it is. */
+  readonly outcomeLock: Semaphore.Semaphore;
   /** It has shown a window: it started, whether or not one matched the profile's rule. */
   windowSeen: boolean;
   /** T3 stopped it for running with no window left, which counts as a crash. */
@@ -2659,18 +2661,21 @@ const make = Effect.gen(function* () {
    * finishing, and nothing while the program waits at its prompt or stays open.
    */
   const syncOutcome = (instance: Instance) =>
-    Effect.suspend(() => {
-      const stateDir = instance.stateDir;
-      if (!hookless(instance) || stateDir === null) return Effect.void;
-      const file = path.join(stateDir, "outcome");
-      const shown = instance.closing?.shown;
-      const closing = shown === "sent" || shown === "dismissed" || shown === "finishing";
-      return (
-        closing
-          ? fileSystem.writeFileString(file, "closing")
-          : fileSystem.remove(file, { force: true })
-      ).pipe(Effect.ignore);
-    });
+    instance.outcomeLock.withPermits(1)(
+      // Read once the last write has landed: a slow one never lands over a newer state.
+      Effect.suspend(() => {
+        const stateDir = instance.stateDir;
+        if (!hookless(instance) || stateDir === null) return Effect.void;
+        const file = path.join(stateDir, "outcome");
+        const shown = instance.closing?.shown;
+        const closing = shown === "sent" || shown === "dismissed" || shown === "finishing";
+        return (
+          closing
+            ? writeAtomically(file, (to) => fileSystem.writeFileString(to, "closing"))
+            : fileSystem.remove(file, { force: true })
+        ).pipe(Effect.ignore);
+      }),
+    );
 
   /**
    * A word that shapes Blender's window (Timeline, display, viewport), made when it is written.
@@ -4250,6 +4255,7 @@ const make = Effect.gen(function* () {
       profile: input.profile,
       windows: yield* SubscriptionRef.make<ReadonlyArray<HelperWindow>>([]),
       closing: null,
+      outcomeLock: yield* Semaphore.make(1),
       windowSeen: false,
       windowless: false,
       ended: yield* Deferred.make<void>(),

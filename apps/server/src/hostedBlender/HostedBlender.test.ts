@@ -8585,7 +8585,7 @@ const fakecad = Effect.fn(function* (
     readonly stop?: "signal";
   },
   profile: HostedProgramProfile = FAKECAD,
-  host: Pick<Host, "readiness"> & {
+  host: Pick<Host, "readiness" | "fileSystem"> & {
     readonly timings?: Partial<HostedBlender.HooklessTimings>;
   } = {},
 ) {
@@ -8617,6 +8617,7 @@ const fakecad = Effect.fn(function* (
       ...host.timings,
     },
     ...(host.readiness === undefined ? {} : { readiness: host.readiness }),
+    ...(host.fileSystem === undefined ? {} : { fileSystem: host.fileSystem }),
   });
   const service = yield* serviceFor(layer);
   const states = yield* Queue.unbounded<HostedBlenderThreadState>();
@@ -9177,6 +9178,62 @@ describe("A program without a hook", () => {
       const launches = NodePath.join(dir, "userdata", "hosted-programs", "blender", "launches");
       const launch = NodePath.join(launches, NodeFS.readdirSync(launches)[0]!);
       yield* fileAppears(launch, NodePath.join(launch, "outcome"), () => outcomes().length === 0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a close's outcome on disk ends as the close does, however its writes interleave", () =>
+    Effect.gen(function* () {
+      // Once armed, the next write of a launch's outcome takes a second; each write and removal
+      // of one is reported as it lands.
+      const landed = yield* Queue.unbounded<"slowWrite" | "remove">();
+      const slowStarted = yield* Deferred.make<void>();
+      const armed = { slow: false };
+      const isOutcome = (file: string) => /\/outcome(\.partial)?$/.test(file);
+      const slowed = (base: FileSystem.FileSystem): FileSystem.FileSystem => ({
+        ...base,
+        writeFileString: (file, data, options) => {
+          if (!isOutcome(file) || !armed.slow) return base.writeFileString(file, data, options);
+          armed.slow = false;
+          return Deferred.succeed(slowStarted, undefined).pipe(
+            // oxlint-disable-next-line t3code/no-real-time-wait-in-tests -- A slow disk, standing in: an event gate would wait on the very lock this checks.
+            Effect.andThen(Effect.sleep(Duration.seconds(1))),
+            Effect.andThen(base.writeFileString(file, data, options)),
+            Effect.tap(() => Queue.offer(landed, "slowWrite")),
+          );
+        },
+        remove: (file, options) =>
+          base
+            .remove(file, options)
+            .pipe(
+              Effect.tap(() =>
+                isOutcome(file) ? Queue.offer(landed, "remove").pipe(Effect.asVoid) : Effect.void,
+              ),
+            ),
+      });
+      const { dir, service, openRunning, awaitState, answer, outcomes } = yield* fakecad(
+        "hookless-outcome-race",
+        { close: "prompts", dirty: true },
+        FAKECAD,
+        { fileSystem: slowed },
+      );
+      yield* openRunning;
+      const viewer = yield* attach(service, true);
+      yield* viewer.input({ type: "takeControl", takeOver: false });
+      yield* controller(viewer);
+      yield* service.closeOnSettle({ threadId });
+      yield* awaitState(waiting);
+      yield* Queue.clear(landed);
+      // Its prompt answered, the close's "closing" is written slowly; the person acts in the pane
+      // meanwhile, which cancels it.
+      armed.slow = true;
+      answer("cancel");
+      yield* Deferred.await(slowStarted);
+      yield* viewer.input({ type: "key", code: 16, pressed: true });
+      yield* Queue.take(landed).pipe(Effect.repeat({ until: (op) => op === "slowWrite" }));
+      // The cancel's removal lands after the slow write, never under it.
+      expect(yield* Queue.take(landed)).toBe("remove");
+      expect(outcomes()).toEqual([]);
+      expect(dir).toBeTruthy();
     }).pipe(Effect.scoped),
   );
 
