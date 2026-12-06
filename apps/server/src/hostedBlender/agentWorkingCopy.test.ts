@@ -53,6 +53,8 @@ const layerFor = (input: {
   readonly reopened?: Array<HostedBlenderReopenInput>;
   /** The files every part sees, the service's copy included, such as a drive with no links. */
   readonly fileSystem?: (base: FileSystem.FileSystem) => FileSystem.FileSystem;
+  /** The profile each open named. */
+  readonly profiles?: Array<string | undefined>;
 }) =>
   Layer.mergeAll(
     Layer.unwrap(
@@ -61,7 +63,9 @@ const layerFor = (input: {
           open: (open, options) =>
             input.openError === undefined
               ? Effect.sync(() => {
-                  input.opened.push({ ...open, ...options });
+                  const { profile, ...rest } = options ?? {};
+                  input.opened.push({ ...open, ...rest });
+                  input.profiles?.push(profile?.id);
                 })
               : Effect.fail(input.openError),
           threadState: () => Stream.succeed(input.state ?? { status: "stopped" }),
@@ -157,8 +161,9 @@ describe("startAgentWorkingCopy", () => {
       const master = writeMaster(root, "models/hero.blend");
       const opened: Array<HostedBlenderOpenInput & { readonly agentWorkingCopy?: boolean }> = [];
       const known: Array<HostedBlenderOpenInput> = [];
+      const profiles: Array<string | undefined> = [];
       const result = yield* startAgentWorkingCopy({ threadId, path: "models/hero.blend" }).pipe(
-        Effect.provide(layerFor({ root, opened, known })),
+        Effect.provide(layerFor({ root, opened, known, profiles })),
       );
       const copy = NodePath.join(root, "models", "hero.wip-3c4d5e6f.blend");
       assert.deepEqual(result, {
@@ -172,6 +177,8 @@ describe("startAgentWorkingCopy", () => {
       assert.deepEqual(opened, [
         { threadId, relativePath: "models/hero.wip-3c4d5e6f.blend", agentWorkingCopy: true },
       ]);
+      // Always Blender's, whatever program the thread knew its master by.
+      assert.deepEqual(profiles, ["blender"]);
       // N8: the copy's master is the thread's master from now on, so the pane can switch to it.
       assert.deepEqual(known, [{ threadId, relativePath: "models/hero.blend" }]);
       // Named after the master and the thread, which is how a hold or delete knows it is T3's own.

@@ -56,6 +56,9 @@ import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 import * as ProgramAgents from "./ProgramAgents.ts";
 import { blenderStatuses } from "./ProgramAgents.ts";
+import { openAgentMaster } from "./agentMaster.ts";
+import type { HelperCommand } from "./HelperProtocol.ts";
+import { AgentPresses } from "./programInput.ts";
 import * as HiddenDisplayBinary from "./HiddenDisplayBinary.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import * as LoopbackPeer from "./loopbackPeer.ts";
@@ -12488,6 +12491,79 @@ describe("An agent's program tools, round two", () => {
         .pipe(Effect.flip);
       expect(refused.reason).toContain("makes no working copy");
       expect(NodeFS.existsSync(NodePath.join(dir, "launches.log")) ? launches() : []).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+/** FakeCAD opening `.blend` files, as a person's own profile may: never Blender for all that. */
+const FAKECAD_BLEND: HostedProgramProfile = {
+  ...FAKECAD,
+  project: { ...FAKECAD.project, extensions: [".blend"] },
+};
+
+describe("An agent's program tools, round three", () => {
+  it.live("an agent's Blender master open never joins another program's master of the file", () =>
+    Effect.gen(function* () {
+      const { dir, service, context } = yield* fakecad("agent-r3-master", {}, FAKECAD_BLEND);
+      NodeFS.writeFileSync(NodePath.join(dir, "scene.blend"), "not really Blender\n");
+      yield* service.openMaster({ threadId, relativePath: "scene.blend" }, { profile: FAKECAD_BLEND });
+      const refused = yield* openAgentMaster({
+        threadId,
+        path: "scene.blend",
+        agentSession: "session-1",
+      }).pipe(Effect.provideContext(context), Effect.flip);
+      expect(refused.reason).toContain("another program");
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keep an agent's key held until its release has been written", () =>
+    Effect.gen(function* () {
+      const presses = new AgentPresses();
+      const written: Array<string> = [];
+      const write = (command: HelperCommand) =>
+        Effect.sync(() => {
+          written.push(`${command.type}:${"pressed" in command ? command.pressed : ""}`);
+        });
+      yield* presses.send({ type: "key", code: 30, pressed: true }, write);
+      // The release's write never finishes: the call is cut short while the helper writes it.
+      const stuck = yield* presses
+        .send({ type: "key", code: 30, pressed: false }, () => Effect.never)
+        .pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Fiber.interrupt(stuck);
+      yield* presses.releaseAll(write);
+      expect(written).toEqual(["key:true", "key:false"]);
+    }),
+  );
+
+  it.live("say no agent access to a program with a registered MCP while T3 grants it none", () =>
+    Effect.gen(function* () {
+      const { programs, openRunning } = yield* fakecad("agent-r3-access", {}, FAKECAD_MCP);
+      yield* openRunning;
+      const call = { threadId, session: "session-1", profile: "fakecad" } as const;
+      const [shown] = (yield* programs.status(call)).programs;
+      const refused = yield* programs
+        .input({ ...call, actions: [{ type: "click", x: 1, y: 1 }] })
+        .pipe(Effect.flip);
+      expect(shown).toMatchObject({ agentAccess: false, agentAccessHelp: refused.reason });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("give a close waiting behind an agent's input its whole answer window", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, ended } = yield* fakecad("agent-r3-close", {
+        close: "exits",
+      });
+      yield* openRunning;
+      const drag = { type: "drag", from: { x: 0, y: 0 }, to: { x: 50, y: 50 } } as const;
+      // Longer than the 400 ms answer window: five drags, then the settle and a frame.
+      const dragging = yield* service
+        .input({ threadId, profile: "fakecad", actions: [drag, drag, drag, drag, drag] })
+        .pipe(Effect.forkScoped);
+      yield* awaitState((state) => state.status === "running" && state.agentActing === true);
+      yield* service.quit({ threadId, save: false });
+      yield* Fiber.join(dragging).pipe(Effect.ignore);
+      yield* awaitState((state) => state.status === "stopped");
+      expect(ended()).toBe("closed");
     }).pipe(Effect.scoped),
   );
 });

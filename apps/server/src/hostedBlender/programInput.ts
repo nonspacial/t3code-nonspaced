@@ -1,4 +1,5 @@
 import type { HostedProgramInputAction } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 
 import type { HelperCommand } from "./HelperProtocol.ts";
 
@@ -222,3 +223,31 @@ export const inputSteps = (
 /** Whether any action sends keys, which the keyboard layout decides. */
 export const sendsKeys = (actions: ReadonlyArray<HostedProgramInputAction>) =>
   actions.some((action) => action.type === "type" || action.type === "key");
+
+/** The keys and buttons an agent's call has down, which it lets go of however it ends. */
+export class AgentPresses {
+  private readonly held = new Map<string, HelperCommand>();
+
+  /** Writes `command` with `write`, keeping what it presses until its release is written. */
+  send<E>(command: HelperCommand, write: (command: HelperCommand) => Effect.Effect<void, E>) {
+    return Effect.suspend(() => {
+      if (command.type !== "key" && command.type !== "pointerButton") return write(command);
+      const id = command.type === "key" ? `key:${command.code}` : `button:${command.button}`;
+      // Held from before its press is written; let go only once its release is.
+      if (command.pressed) {
+        this.held.set(id, { ...command, pressed: false });
+        return write(command);
+      }
+      return write(command).pipe(Effect.tap(() => Effect.sync(() => this.held.delete(id))));
+    });
+  }
+
+  /** Lets go of everything still down. */
+  releaseAll<E>(write: (command: HelperCommand) => Effect.Effect<void, E>) {
+    return Effect.suspend(() =>
+      Effect.forEach([...this.held.values()], (release) => this.send(release, write), {
+        discard: true,
+      }),
+    );
+  }
+}

@@ -100,16 +100,16 @@ const workingStatus = Effect.fnUntraced(function* (threadId: ThreadId, unavailab
   const left = (yield* hostedBlender.keptPrograms(threadId)).filter(
     (copy) => copy.role === "working" && isBlender(copy.profile),
   );
-  if (left.some((copy) => copy.status === "failed")) {
-    return [{ role: "working", status: "failed" }] as const;
-  }
   const root = yield* threadWorkspaceRoot(threadId);
   const inWorkspace = (relativePath: string) =>
     root === undefined ? relativePath : path.join(root, relativePath);
   // Each working file's waiting copy, under its own file, whether or not a Blender runs, and
   // the working copies held outside the project since the thread finished.
+  // A failed start is shown beside the copies an earlier Blender left, which it doesn't touch.
   const kept = yield* Effect.forEach(left, (copy) =>
-    copy.status === "held" && copy.path !== undefined
+    copy.status === "failed"
+      ? Effect.succeed({ role: "working" as const, status: "failed" as const })
+      : copy.status === "held" && copy.path !== undefined
       ? underConfiguredRoot(copy.path, root).pipe(
           Effect.map((file) => ({ role: "working" as const, status: "held" as const, file })),
         )
@@ -354,6 +354,25 @@ const make = Effect.gen(function* () {
     return profile;
   });
 
+  /**
+   * Why the agent may not drive `profile`'s program in `role` now, or null when it may. A program
+   * with a registered MCP takes the agent's input only while the agent holds the same live grant
+   * for its session and role that its MCP needs.
+   */
+  const grantRefusal = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    session: string,
+    profile: HostedProgramProfile,
+    role: HostedBlenderRole,
+  ) {
+    if (profile.mcp === undefined) return null;
+    const grant = yield* hostedBlender.agentGrant({ threadId, role, session });
+    const current = yield* agents.currentSession(threadId);
+    return grant._tag === "granted" && current === session
+      ? null
+      : `Your access to this thread's ${profile.name} ended, or you never had it in this session, so T3 sends it no input. Call program_status to see why and how to get it back.`;
+  });
+
   /** A call that changes the program: its profile, refused in Plan mode. */
   const changing = Effect.fnUntraced(function* (call: AgentCall, tool: string) {
     const profile = yield* allowedProfile(call.profile);
@@ -527,6 +546,8 @@ const make = Effect.gen(function* () {
         const folder =
           program.folder === null ? undefined : yield* underConfiguredRoot(program.folder, root);
         const servers = hostedProgramMcpServers(profile.id);
+        // The same check the input gate makes, so status never promises what input refuses.
+        const refused = yield* grantRefusal(threadId, call.session, profile, program.role);
         return {
           profile: profile.id,
           role: program.role,
@@ -549,7 +570,9 @@ const make = Effect.gen(function* () {
           // Blender's access is its MCP listener's; any other program's is T3's own tools.
           ...(blender && base !== undefined
             ? {
-                ...("agentAccess" in base ? { agentAccess: base.agentAccess } : {}),
+                ...("agentAccess" in base
+                  ? { agentAccess: base.agentAccess && refused === null }
+                  : {}),
                 ...("agentAccessEnded" in base && base.agentAccessEnded !== undefined
                   ? { agentAccessEnded: base.agentAccessEnded }
                   : {}),
@@ -558,9 +581,13 @@ const make = Effect.gen(function* () {
                   : {}),
                 ...("agentAccessHelp" in base && base.agentAccessHelp !== undefined
                   ? { agentAccessHelp: base.agentAccessHelp }
-                  : {}),
+                  : refused === null
+                    ? {}
+                    : { agentAccessHelp: refused }),
               }
-            : { agentAccess: true }),
+            : refused === null
+              ? { agentAccess: true }
+              : { agentAccess: false, agentAccessHelp: refused }),
         };
       }),
     );
@@ -628,19 +655,8 @@ const make = Effect.gen(function* () {
     call: AgentCall & { readonly role?: HostedBlenderRole | undefined },
   ) {
     const profile = yield* changing(call, "program_input");
-    if (profile.mcp === undefined) return profile;
-    const role = call.role ?? "working";
-    const grant = yield* hostedBlender.agentGrant({
-      threadId: call.threadId,
-      role,
-      session: call.session,
-    });
-    const current = yield* agents.currentSession(call.threadId);
-    if (grant._tag === "none" || current !== call.session) {
-      return yield* new HostedBlenderToolError({
-        reason: `Your access to this thread's ${profile.name} ended, or you never had it in this session, so T3 sends it no input. Call program_status to see why and how to get it back.`,
-      });
-    }
+    const refused = yield* grantRefusal(call.threadId, call.session, profile, call.role ?? "working");
+    if (refused !== null) return yield* new HostedBlenderToolError({ reason: refused });
     return profile;
   });
 

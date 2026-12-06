@@ -318,6 +318,31 @@ const statusRows: ReadonlyArray<{
   ) => void;
 }> = [
   {
+    name: "a failed start beside the recovery copy an earlier Blender left",
+    given: Effect.succeed({
+      state: { status: "failed" },
+      copies: [
+        {
+          key: "models/hero.wip-41cbc0de.blend",
+          kind: "crashed",
+          file: { kind: "workspace", relativePath: "models/hero.wip-41cbc0de.blend" },
+          recovery: true,
+          keptAt: 1,
+        },
+      ],
+    }),
+    check: (result) =>
+      expect(blendersOf(result)).toEqual([
+        { role: "working", status: "failed" },
+        {
+          role: "working",
+          status: "crashed",
+          file: `${workspace}/models/hero.wip-41cbc0de.blend`,
+          recovery: true,
+        },
+      ]),
+  },
+  {
     name: "the thread's working Blender",
     given: Effect.succeed({ state: running }),
     check: (result) => expect(result.structuredContent).toEqual(workingOnly),
@@ -844,6 +869,8 @@ const programLayerFor = (input: {
         Layer.mock(HostedBlender.HostedBlender)({
           threadState: () => Stream.succeed(input.state),
           programs: () => Effect.succeed(input.programs ?? []),
+          // The caller's session holds a live grant, as it does while its MCP reaches Blender.
+          agentGrant: () => Effect.succeed({ _tag: "granted", grant: "launch-1", port: 41234 }),
           keptPrograms: () => Effect.succeed([]),
           masterState: () => Stream.succeed({ status: "none" }),
           agentListener: () =>
@@ -863,6 +890,7 @@ const programLayerFor = (input: {
         Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
           programAllowsAgents: (profile) =>
             Effect.succeed(input.allowed === undefined || input.allowed.includes(profile)),
+          currentSession: () => Effect.succeed("provider-session-hosted-blender-test"),
         }),
         Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
           unavailable: () => Effect.succeed(null),
