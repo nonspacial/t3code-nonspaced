@@ -508,6 +508,15 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
       tag: WS_METHODS.hostedProgramListProfiles,
       refreshTrigger: ({ environmentId }) => setupResultSignal(environmentId),
     }),
+    /**
+     * GPUs and each profile's memory budget, for Settings. Only a server with memory budgets
+     * answers; read again as setup's result changes, as profiles are.
+     */
+    memory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:hosted-program:memory",
+      tag: WS_METHODS.hostedProgramMemory,
+      refreshTrigger: ({ environmentId }) => setupResultSignal(environmentId),
+    }),
     installWithAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:install-with-agent",
       tag: WS_METHODS.hostedBlenderInstallWithAgent,

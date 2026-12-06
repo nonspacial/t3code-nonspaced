@@ -8,11 +8,13 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -1769,4 +1771,186 @@ describe("describeRun", () => {
     ).toContain("waiting 30.0 s");
     expect(HeavyRunQueue.describeRun(waiting, now)).toContain("waiting 4 min");
   });
+});
+
+describe("HeavyRunQueue hosted programs", () => {
+  const blender = (id: string, holder: string, budgetBytes: number) => ({
+    id,
+    holder,
+    program: "Blender (scene.blend)",
+    profile: "blender",
+    budgetBytes,
+  });
+
+  it.effect("makes heavy runs wait for a hosted program, crediting what it already uses", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const scope = yield* Scope.make();
+        const hold = yield* queue
+          .holdProgram(blender("p1", "thread-1", 40 * GiB))
+          .pipe(Scope.provide(scope));
+
+        // 100 free - 40 the program may grow into - 50 = 10, below the floor, though no run runs.
+        const a = yield* start(queue, job("A", "job-a", 50 * GiB));
+        const waiting = yield* a.next;
+        expect(waiting).toMatchObject({ type: "waiting", reason: "memory", spareBytes: 40 * GiB });
+        expect(waiting.type === "waiting" && waiting.programs.map((p) => p.holder)).toEqual([
+          "thread-1",
+        ]);
+        expect(
+          waiting.type === "waiting" &&
+            HeavyRunQueue.describeWaiting(waiting, Date.parse(waiting.programs[0]!.since)),
+        ).toContain("thread-1 (Blender (scene.blend)) is a hosted program with a 40.0 GB budget");
+
+        // It now uses 30 of them: 70 free - 10 still to grow - 50 = 10, still waiting.
+        yield* hold.report({ usedBytes: 30 * GiB, gpuUsedBytes: 2 * GiB });
+        machine.available = 70 * GiB;
+        const status = yield* queue.status;
+        expect(status.programs).toMatchObject([
+          { id: "p1", holder: "thread-1", usedBytes: 30 * GiB, gpuUsedBytes: 2 * GiB },
+        ]);
+        yield* TestClock.adjust("2 seconds");
+
+        // It quits; nothing ever stopped it.
+        yield* Scope.close(scope, Exit.void);
+        machine.available = 100 * GiB;
+        yield* TestClock.adjust("2 seconds");
+        expect(yield* a.next).toMatchObject({ type: "started" });
+        expect((yield* queue.status).programs).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("learns each profile's peaks, keeping the largest of its recent runs", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        expect(yield* queue.programPeaks("blender")).toEqual({});
+        for (const [used, gpu] of [
+          [3 * GiB, 1 * GiB],
+          [5 * GiB, 512 * 1024 ** 2],
+        ] as const) {
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const hold = yield* queue.holdProgram(blender(`run-${used}`, "thread-1", GiB));
+              yield* hold.report({ usedBytes: used, gpuUsedBytes: gpu });
+              yield* hold.report({ usedBytes: used / 2, gpuUsedBytes: gpu / 2 });
+            }),
+          );
+        }
+        expect(yield* queue.programPeaks("blender")).toEqual({
+          peakBytes: 5 * GiB,
+          gpuPeakBytes: 1 * GiB,
+        });
+        expect(yield* queue.programPeaks("freecad")).toEqual({});
+      }),
+    ),
+  );
+
+  it.effect("has a program's open wait for memory in the queue, then holds it as admitted", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const a = yield* start(queue, job("A", "job-a", 70 * GiB));
+        yield* a.next;
+
+        const events = yield* Queue.unbounded<HeavyRunQueue.HeavyRunProgress>();
+        const admitted = yield* queue
+          .admitProgram(blender("p2", "thread-2", 30 * GiB), (event) =>
+            Queue.offer(events, event).pipe(Effect.asVoid),
+          )
+          .pipe(Effect.scoped, Effect.forkScoped);
+        const waiting = yield* Queue.take(events);
+        expect(waiting).toMatchObject({ type: "waiting", id: "p2", budgetBytes: 30 * GiB });
+        expect((yield* queue.status).waiting.map((run) => run.holder)).toEqual(["thread-2"]);
+
+        yield* machine.exit("job-a", 0);
+        yield* a.next;
+        yield* TestClock.adjust("2 seconds");
+        expect(yield* Fiber.join(admitted)).toBe("admitted");
+        // Released with its scope: the program's own hold takes over from there.
+        expect((yield* queue.status).programs).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("keeps a program's open waiting while the GPU has no room, saying why", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        let gpuRoom = false;
+        const events = yield* Queue.unbounded<HeavyRunQueue.HeavyRunProgress>();
+        const admitted = yield* queue
+          .admitProgram(
+            {
+              ...blender("p3", "thread-3", 4 * GiB),
+              gpuFits: Effect.sync(() =>
+                gpuRoom ? undefined : "needs 6.0 GB of GPU memory, and 2.0 GB is spare",
+              ),
+            },
+            (event) => Queue.offer(events, event).pipe(Effect.asVoid),
+          )
+          .pipe(Effect.scoped, Effect.forkScoped);
+        expect(yield* Queue.take(events)).toMatchObject({
+          type: "waiting",
+          reason: "gpuMemory",
+          detail: "needs 6.0 GB of GPU memory, and 2.0 GB is spare",
+        });
+        gpuRoom = true;
+        yield* TestClock.adjust("2 seconds");
+        expect(yield* Fiber.join(admitted)).toBe("admitted");
+      }),
+    ),
+  );
+
+  it.effect("tells a person's open whether it fits, and who holds the memory when not", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        expect(yield* queue.fits({ budgetBytes: 90 * GiB })).toMatchObject({ fits: true });
+        yield* queue.holdProgram(blender("p4", "thread-4", 30 * GiB));
+        expect(yield* queue.fits({ budgetBytes: 40 * GiB })).toMatchObject({ fits: true });
+        const refused = yield* queue.fits({ budgetBytes: 60 * GiB });
+        expect(refused.fits).toBe(false);
+        expect(refused.programs.map((program) => program.holder)).toEqual(["thread-4"]);
+      }),
+    ),
+  );
+
+  it.effect("counts a program whose server died for as long as the program runs", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const home = yield* makeQueue(machine, stateDir, 1001);
+        const other = yield* makeQueue(machine, stateDir, 2002);
+        const hold = yield* other.holdProgram(blender("p5", "thread-5", 8 * GiB));
+        yield* hold.report({ process: { pid: 7777, startTime: "boot" }, usedBytes: 2 * GiB });
+        // Its server went; a released program outlives it.
+        machine.dead.add(2002);
+        expect((yield* home.status).programs?.map((program) => program.id)).toEqual(["p5"]);
+        machine.dead.add(7777);
+        expect((yield* home.status).programs).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("names every thread sharing one program as one holder", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const hold = yield* queue.holdProgram(blender("p6", "thread-6", 8 * GiB));
+        yield* hold.report({ holder: "thread-6, thread-7", usedBytes: GiB });
+        expect((yield* queue.status).programs).toMatchObject([
+          { id: "p6", holder: "thread-6, thread-7" },
+        ]);
+      }),
+    ),
+  );
 });

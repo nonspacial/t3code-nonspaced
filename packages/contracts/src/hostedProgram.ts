@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 
 import {
   IsoDateTime,
+  NonNegativeInt,
   PositiveInt,
   ThreadId,
   TrimmedNonEmptyString,
@@ -361,3 +362,39 @@ export const HostedProgramCopyBackResult = Schema.Union([
   }),
 ]);
 export type HostedProgramCopyBackResult = typeof HostedProgramCopyBackResult.Type;
+
+/** How T3 reads a GPU's memory: NVIDIA's library or tool, or the kernel's DRM fdinfo. */
+export const HostedProgramGpuSource = Schema.Literals(["nvml", "nvidiaSmi", "drmFdinfo"]);
+export type HostedProgramGpuSource = typeof HostedProgramGpuSource.Type;
+
+/** A GPU on the server, as memory budgets see it. */
+export const HostedProgramGpu = Schema.Struct({
+  name: Schema.String,
+  /** Absent when T3 can't read it; then only system memory counts. */
+  source: Schema.optionalKey(HostedProgramGpuSource),
+  /** Its memory is system memory, counted there. */
+  integrated: Schema.Boolean,
+  totalBytes: Schema.optionalKey(NonNegativeInt),
+  usedBytes: Schema.optionalKey(NonNegativeInt),
+  /** Why T3 can't read it, or can read only part of it. */
+  unreadable: Schema.optionalKey(Schema.String),
+});
+export type HostedProgramGpu = typeof HostedProgramGpu.Type;
+
+/** What opening a program is checked against, for Settings. */
+export const HostedProgramMemoryReport = Schema.Struct({
+  /** False where opens aren't checked: the server has no heavy-run queue. */
+  budgets: Schema.Boolean,
+  gpus: Schema.Array(HostedProgramGpu),
+  /** Each profile's budget: its learned peaks, else its expected sizes. */
+  profiles: Schema.Array(
+    Schema.Struct({
+      profile: HostedProgramProfileId,
+      memoryBytes: Schema.optionalKey(NonNegativeInt),
+      gpuMemoryBytes: Schema.optionalKey(NonNegativeInt),
+      /** Learned from a run, not the profile's expected size. */
+      measured: Schema.Boolean,
+    }),
+  ),
+});
+export type HostedProgramMemoryReport = typeof HostedProgramMemoryReport.Type;

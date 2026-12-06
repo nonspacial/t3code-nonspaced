@@ -51,12 +51,26 @@ A run that has waited more than about 20 minutes goes first: newer runs wait beh
 
 A run keeps its place until all of its processes have ended, including ones its command left running in the background.
 
+## Hosted programs hold memory too
+
+A program open in the Programs pane, such as a hosted Blender, counts as a holder: heavy runs wait for the room it may still grow into, beside what it already uses. A program several threads share counts once. T3 Code never stops a hosted program to free memory, since it may hold unsaved work. Quit one yourself to make room.
+
+Each program's room is learned from its profile's recent runs, about 10% above the most it used. Before its first run, the profile's expected size is used, if it gives one.
+
+Opening a program is checked against the computer's memory, and its GPU memory where T3 Code can read it:
+
+- **An agent's open** waits in the queue like a heavy run, and says who holds the memory. It opens once there's room. Quitting the program cancels an open that is still waiting.
+- **Your own open** never waits. When it doesn't fit, you're asked "Not enough memory: … Open anyway?"
+
+GPU memory counts as its own budget: an open waits or asks when it would take the GPU past about 90%. T3 Code reads NVIDIA cards through NVIDIA's NVML library, or `nvidia-smi` where NVML can't be loaded, and AMD and Intel cards from the kernel. An integrated GPU's memory is system memory, so it's counted there. Settings › Hosted programs lists each GPU, how it's read, and what T3 Code can't read; where a GPU can't be read, only system memory counts.
+
 While a run waits, it says why and who holds the memory: each running run's holder, how much it uses of its budget, and roughly how long it has left, going by how long its last run took.
 
 ## See the queue
 
-- `t3 heavy-run --status` shows free memory, the floor, and each running and waiting run with its id.
-- Agents call `program_status`, which lists every heavy run in the queue. Their own thread's runs show as "this thread".
+- `t3 heavy-run --status` shows free memory, the floor, each running and waiting run with its id, and the hosted programs holding memory.
+- Agents call `program_status`, which lists every heavy run in the queue and every hosted program with its memory and GPU use. Their own thread's runs show as "this thread".
+- Settings › Hosted programs shows each program's memory and GPU use while it runs, and its budget otherwise.
 
 ## Cancel a run
 

@@ -110,6 +110,29 @@ export class HeavyRunClaims {
   }
 }
 
+/** A hosted program holding memory, in the same file so every home and the CLI see it. */
+export interface ProgramRow {
+  readonly id: string;
+  readonly holder: string;
+  readonly program: string;
+  readonly profile: string;
+  readonly budget: number;
+  readonly gpuBudget: number | null;
+  readonly used: number | null;
+  readonly gpuUsed: number | null;
+  readonly startedAt: number;
+  readonly ownerPid: number;
+  readonly ownerStart: string;
+  /** The program's own process, once known: it can outlive its server. */
+  readonly pid: number | null;
+  readonly pidStart: string | null;
+}
+
+export interface ProgramPeaks {
+  readonly peakBytes?: number;
+  readonly gpuPeakBytes?: number;
+}
+
 export interface LearnedJob {
   readonly peak: number;
   readonly durationMs: number;
@@ -138,6 +161,26 @@ CREATE TABLE IF NOT EXISTS peaks (
   durationMs INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS peaksByJob ON peaks (jobKey);
+CREATE TABLE IF NOT EXISTS programs (
+  id TEXT PRIMARY KEY,
+  holder TEXT NOT NULL,
+  program TEXT NOT NULL,
+  profile TEXT NOT NULL,
+  budget INTEGER NOT NULL,
+  gpuBudget INTEGER,
+  used INTEGER,
+  gpuUsed INTEGER,
+  startedAt INTEGER NOT NULL,
+  ownerPid INTEGER NOT NULL,
+  ownerStart TEXT NOT NULL,
+  pid INTEGER,
+  pidStart TEXT
+);
+CREATE TABLE IF NOT EXISTS programPeaks (
+  profile TEXT NOT NULL,
+  peak INTEGER NOT NULL,
+  gpuPeak INTEGER NOT NULL
+);
 `;
 
 /**
@@ -312,6 +355,66 @@ export class HeavyRunState {
     return (
       this.largestPeakOf(script) ?? this.largestSeedPeakOf(script) ?? this.largestSeedPeakOf(name)
     );
+  }
+
+  programs(): ReadonlyArray<ProgramRow> {
+    return this.db
+      .prepare("SELECT * FROM programs ORDER BY startedAt, rowid")
+      .all() as unknown as ReadonlyArray<ProgramRow>;
+  }
+
+  /** Inserted, or its row taken over as it stands: one id is one program. */
+  holdProgram(row: ProgramRow): void {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO programs (id, holder, program, profile, budget, gpuBudget, used,
+          gpuUsed, startedAt, ownerPid, ownerStart, pid, pidStart)
+         VALUES (:id, :holder, :program, :profile, :budget, :gpuBudget, :used, :gpuUsed,
+          :startedAt, :ownerPid, :ownerStart, :pid, :pidStart)`,
+      )
+      .run({ ...row });
+  }
+
+  updateProgram(
+    id: string,
+    update: Pick<ProgramRow, "holder" | "used" | "gpuUsed" | "pid" | "pidStart">,
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE programs SET holder = :holder, used = :used, gpuUsed = :gpuUsed, pid = :pid,
+          pidStart = :pidStart WHERE id = :id`,
+      )
+      .run({ id, ...update });
+  }
+
+  releaseProgram(id: string): void {
+    this.db.prepare("DELETE FROM programs WHERE id = ?").run(id);
+  }
+
+  /** The largest of a profile's recent peaks, as for a job. */
+  programPeaks(profile: string): ProgramPeaks {
+    const row = this.db
+      .prepare(
+        `SELECT MAX(peak) AS peak, MAX(gpuPeak) AS gpuPeak FROM (SELECT peak, gpuPeak FROM
+          programPeaks WHERE profile = ? ORDER BY rowid DESC LIMIT ?)`,
+      )
+      .get(profile, RECENT_PEAKS) as { peak: number | null; gpuPeak: number | null } | undefined;
+    return {
+      ...(row?.peak == null ? {} : { peakBytes: row.peak }),
+      ...(row?.gpuPeak == null || row.gpuPeak === 0 ? {} : { gpuPeakBytes: row.gpuPeak }),
+    };
+  }
+
+  learnProgram(profile: string, peak: number, gpuPeak: number): void {
+    this.db
+      .prepare("INSERT INTO programPeaks (profile, peak, gpuPeak) VALUES (?, ?, ?)")
+      .run(profile, peak, gpuPeak);
+    this.db
+      .prepare(
+        `DELETE FROM programPeaks WHERE profile = ? AND rowid NOT IN
+          (SELECT rowid FROM programPeaks WHERE profile = ? ORDER BY rowid DESC LIMIT ?)`,
+      )
+      .run(profile, profile, RECENT_PEAKS);
   }
 
   learn(jobKey: string, job: LearnedJob): void {

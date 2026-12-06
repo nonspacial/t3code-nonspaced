@@ -55,6 +55,7 @@ import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 import * as ProgramAgents from "./ProgramAgents.ts";
+import * as ProgramBudgets from "./ProgramBudgets.ts";
 import * as HiddenDisplayBinary from "./HiddenDisplayBinary.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import * as LoopbackPeer from "./loopbackPeer.ts";
@@ -117,6 +118,8 @@ interface Host {
   readonly hooklessTimings?: HostedBlender.HooklessTimings;
   /** Holds a launch before it writes the helper's pid into its launch record. */
   readonly launchRecordGate?: () => Effect.Effect<void>;
+  /** Memory and GPU budgets; none by default, so nothing is checked or queued. */
+  readonly budgets?: ProgramBudgets.ProgramBudgets["Service"];
 }
 
 const systemError = (method: string, path: string, code: string) =>
@@ -256,6 +259,11 @@ const layerFor = (host: Host) =>
     ),
     // Kept in the built context, so a test can switch settings as Settings would.
     Layer.provideMerge(changingSettings(host.afterSettingsRead)),
+    Layer.provideMerge(
+      host.budgets === undefined
+        ? Layer.empty
+        : Layer.succeed(ProgramBudgets.ProgramBudgets, host.budgets),
+    ),
     Layer.provide(
       Layer.mergeAll(
         Layer.succeed(HostProcess.Platform, "linux"),
@@ -3382,6 +3390,7 @@ describe("Endings and recovery", () => {
           dirty: true,
           openFile: { kind: "workspace", relativePath: "cube.blend" },
           memoryBytes: expect.any(Number),
+          profile: "blender",
         },
       ]);
       // Its unsaved changes discarded, as the person chose in Quit's dialog.
@@ -9224,7 +9233,10 @@ const fakecad = Effect.fn(function* (
     };
   },
   profile: HostedProgramProfile = FAKECAD,
-  host: Pick<Host, "readiness" | "fileSystem" | "launchRecordGate" | "threadSettled"> & {
+  host: Pick<
+    Host,
+    "readiness" | "fileSystem" | "launchRecordGate" | "threadSettled" | "budgets"
+  > & {
     readonly timings?: Partial<HostedBlender.HooklessTimings>;
   } = {},
 ) {
@@ -9260,6 +9272,7 @@ const fakecad = Effect.fn(function* (
     ...(host.fileSystem === undefined ? {} : { fileSystem: host.fileSystem }),
     ...(host.launchRecordGate === undefined ? {} : { launchRecordGate: host.launchRecordGate }),
     ...(host.threadSettled === undefined ? {} : { threadSettled: host.threadSettled }),
+    ...(host.budgets === undefined ? {} : { budgets: host.budgets }),
   });
   // The agent tools' service over the same hosted program service, as the MCP server builds it.
   const allowed = new Set<string>([profile.id, BLENDER_PROFILE.id]);
@@ -12343,6 +12356,158 @@ describe("An agent's program tools", () => {
         { type: "keymap", layout: "us", variant: "" },
         { type: "keymap", layout: "us", variant: "dvorak" },
       ]);
+    }).pipe(Effect.scoped),
+  );
+});
+
+/**
+ * Budgets as told: whether a person's open fits, an agent's open admitted when the test says,
+ * and each program tracked with what it reports.
+ */
+const fakeBudgets = Effect.fn(function* (options: { readonly short?: ReadonlyArray<string> }) {
+  const admitGate = yield* Deferred.make<"admitted" | "cancelled">();
+  const tracked: Array<ProgramBudgets.TrackedProgram> = [];
+  const waitingTexts = new Map<string, string>();
+  const cancelled: Array<string> = [];
+  const service = ProgramBudgets.ProgramBudgets.of({
+    budgetOf: () => Effect.succeed({ memoryBytes: 1024 ** 3, gpuMemoryBytes: 0, measured: false }),
+    check: () => Effect.succeed(options.short),
+    admit: (input, onWaiting) =>
+      Effect.gen(function* () {
+        const text = "waiting for memory: thread-9 (Blender (city.blend)) is a hosted program";
+        waitingTexts.set(input.id, text);
+        yield* onWaiting(text);
+        return yield* Deferred.await(admitGate).pipe(
+          Effect.ensuring(Effect.sync(() => waitingTexts.delete(input.id))),
+        );
+      }),
+    waiting: (id) => waitingTexts.get(id),
+    cancel: (id) =>
+      Effect.sync(() => {
+        cancelled.push(id);
+        return true;
+      }),
+    track: (program) =>
+      Effect.gen(function* () {
+        tracked.push(program);
+        yield* program.onSample({ memoryBytes: 300 * 1024 ** 2, gpuMemoryBytes: 64 * 1024 ** 2 });
+      }),
+    report: () => Effect.die("not used"),
+  });
+  return {
+    service,
+    tracked,
+    cancelled,
+    admit: Deferred.succeed(admitGate, "admitted" as const),
+  };
+});
+
+describe("Memory budgets", () => {
+  it.live("asks the person before an open that doesn't fit, and opens when told to anyway", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({ short: ["thread-9 (Blender) uses 30.0 GB"] });
+      const { service, awaitState } = yield* fakecad("budget-person", {}, FAKECAD, {
+        budgets: budgets.service,
+      });
+      const refused = yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedBlender.MemoryCheck, "ask"), Effect.flip);
+      expect(refused).toMatchObject({
+        reason: "notEnoughMemory",
+        memoryHolders: ["thread-9 (Blender) uses 30.0 GB"],
+      });
+      expect(budgets.tracked).toEqual([]);
+
+      // "Open anyway?": the person's yes skips the check.
+      yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedBlender.MemoryCheck, "skip"));
+      yield* awaitState((state) => state.status === "running");
+      const [tracked] = budgets.tracked;
+      expect(tracked?.program).toBe("FakeCAD (drawing.fcad)");
+      expect(tracked?.holder()).toBe(threadId);
+      // Counted by its whole process tree, from the helper down.
+      expect(tracked?.root()).toEqual(expect.any(Number));
+      const running = yield* service.runningBlenders.pipe(
+        Stream.filter((list) => list.some((entry) => entry.gpuMemoryBytes !== undefined)),
+        Stream.runHead,
+      );
+      expect(Option.getOrThrow(running)[0]).toMatchObject({
+        profile: "fakecad",
+        memoryBytes: 300 * 1024 ** 2,
+        gpuMemoryBytes: 64 * 1024 ** 2,
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("never checks a person's open where no budgets run, as before them", () =>
+    Effect.gen(function* () {
+      const { service, awaitState } = yield* fakecad("budget-none", {});
+      yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedBlender.MemoryCheck, "ask"));
+      yield* awaitState((state) => state.status === "running");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("an agent's open waits in the queue, shows in program_status, then opens", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      const { programs, awaitState } = yield* fakecad("budget-agent", {}, FAKECAD, {
+        budgets: budgets.service,
+      });
+      const opening = yield* programs
+        .open({ threadId, session: "session-1", profile: FAKECAD.id, path: "drawing.fcad" })
+        .pipe(Effect.forkScoped);
+      const waitingStatus = yield* programs.status({ threadId, session: "session-1" }).pipe(
+        Effect.repeat({
+          until: (status) => status.programs.some((program) => program.status === "waiting"),
+        }),
+      );
+      expect(waitingStatus.programs).toEqual([
+        {
+          profile: "fakecad",
+          role: "working",
+          status: "waiting",
+          waiting: "waiting for memory: thread-9 (Blender (city.blend)) is a hosted program",
+        },
+      ]);
+      yield* budgets.admit;
+      expect(yield* Fiber.join(opening)).toMatchObject({ profile: "fakecad", opened: "direct" });
+      yield* awaitState((state) => state.status === "running");
+      const running = yield* programs.status({ threadId, session: "session-1" });
+      expect(running.programs).toMatchObject([
+        {
+          profile: "fakecad",
+          status: "running",
+          memoryBytes: 300 * 1024 ** 2,
+          gpuMemoryBytes: 64 * 1024 ** 2,
+        },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("program_quit cancels an open still waiting for memory", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      const { programs } = yield* fakecad("budget-cancel", {}, FAKECAD, {
+        budgets: budgets.service,
+      });
+      const opening = yield* programs
+        .open({ threadId, session: "session-1", profile: FAKECAD.id, path: "drawing.fcad" })
+        .pipe(Effect.forkScoped);
+      yield* programs.status({ threadId, session: "session-1" }).pipe(
+        Effect.repeat({
+          until: (status) => status.programs.some((program) => program.status === "waiting"),
+        }),
+      );
+      expect(
+        yield* programs.quit({ threadId, session: "session-1", profile: FAKECAD.id, save: false }),
+      ).toEqual({});
+      expect(budgets.cancelled).toHaveLength(1);
+      expect(Exit.isSuccess(yield* Fiber.await(opening))).toBe(false);
+      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+      expect(budgets.tracked).toEqual([]);
     }).pipe(Effect.scoped),
   );
 });

@@ -6,6 +6,7 @@ import {
   PreviewAnnotationHitSchema,
   PreviewAnnotationVectorSchema,
 } from "./ipc.ts";
+import { HostedProgramProfileId } from "./hostedProgram.ts";
 
 export const HOSTED_BLENDER_STREAM_PATH = "/api/hosted-blender-stream";
 /** The thread has no hosted Blender running, or it stopped while being watched. */
@@ -358,6 +359,19 @@ export type HostedBlenderMasterState = typeof HostedBlenderMasterState.Type;
 export const HostedBlenderSubscribeInput = Schema.Struct({ threadId: ThreadId });
 export type HostedBlenderSubscribeInput = typeof HostedBlenderSubscribeInput.Type;
 
+/**
+ * The person answered "Open anyway?": a program that would pass the machine's memory or GPU
+ * memory budget opens regardless. Without it such an open is refused with `notEnoughMemory`.
+ */
+const OpenAnyway = Schema.optionalKey(Schema.Boolean);
+
+/** Opens the thread's master; `openAnyway` as for an open. */
+export const HostedBlenderOpenMasterInput = Schema.Struct({
+  threadId: ThreadId,
+  openAnyway: OpenAnyway,
+});
+export type HostedBlenderOpenMasterInput = typeof HostedBlenderOpenMasterInput.Type;
+
 export const HostedBlenderOpenInput = Schema.Struct({
   threadId: ThreadId,
   /** A `.blend` relative to the thread's workspace or worktree. */
@@ -381,6 +395,7 @@ export const HostedBlenderOpenFileInput = Schema.Struct({
    * one with none is never copied.
    */
   workingCopy: Schema.optionalKey(Schema.Boolean),
+  openAnyway: OpenAnyway,
 });
 export type HostedBlenderOpenFileInput = typeof HostedBlenderOpenFileInput.Type;
 
@@ -441,6 +456,10 @@ export const HostedBlenderRunningBlender = Schema.Struct({
   /** The file Blender has open now, once it has said. */
   openFile: Schema.optionalKey(HostedBlenderKeptFile),
   memoryBytes: Schema.NullOr(Schema.Number),
+  /** GPU memory it uses, where the GPU can be read. */
+  gpuMemoryBytes: Schema.optionalKey(Schema.Number),
+  /** The program; Blender's on servers from before hosted programs. */
+  profile: Schema.optionalKey(HostedProgramProfileId),
   /** A quit was held by these unsaved edits outside the .blend, which are still unsaved. */
   quitHeld: Schema.optionalKey(Schema.Literals(["images", "catalogs"])),
   /** A master Blender's own key, which Quit takes: it may have no thread left. */
@@ -583,6 +602,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "displayNotReady",
       "hookPluginUnwritten",
       "quitInProgress",
+      "notEnoughMemory",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -590,6 +610,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
     copyPath: Schema.optionalKey(Schema.String),
     /** With `inputUnsupported`: the key or character T3 can't send. */
     key: Schema.optionalKey(Schema.String),
+    /** With `notEnoughMemory`: who holds the memory, each with how much. */
+    memoryHolders: Schema.optionalKey(Schema.Array(Schema.String)),
   },
 ) {
   override get message(): string {
@@ -683,6 +705,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "This program's hook names {plugin}, a file T3 Code writes only for the programs it ships. Name your plugin's own path in the hook's arguments.";
       case "quitInProgress":
         return "The program said it is quitting but hasn't finished, so T3 Code leaves it running. Check it in the pane.";
+      case "notEnoughMemory":
+        return `Not enough memory: ${(this.memoryHolders ?? []).join("; ") || "other programs on this computer"}.`;
       case "noWindowToClose":
         return "The program has no main window T3 Code can ask to close. Quit it in its pane.";
       case "workingCopyUnsupported":
@@ -793,6 +817,7 @@ export const HostedBlenderStreamServerMessage = Schema.Union([
      */
     target: Schema.Literals(["window", "output"]),
     memoryBytes: Schema.NullOr(Schema.Number),
+    gpuMemoryBytes: Schema.optionalKey(Schema.Number),
   }),
 ]);
 export type HostedBlenderStreamServerMessage = typeof HostedBlenderStreamServerMessage.Type;

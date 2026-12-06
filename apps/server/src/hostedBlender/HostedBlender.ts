@@ -84,6 +84,7 @@ import {
 import { SessionControl } from "../preview/SessionControl.ts";
 import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import * as ProgramBudgets from "./ProgramBudgets.ts";
 import { heldRecordsRootOf, legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import {
@@ -216,6 +217,15 @@ export const LaunchRecordGate = Context.Reference<() => Effect.Effect<void>>(
   "t3/hostedBlender/LaunchRecordGate",
   { defaultValue: () => () => Effect.void },
 );
+
+/**
+ * Whether a launch first checks the machine's memory and GPU memory: a person's open does, unless
+ * they answered "Open anyway?". An agent's open has waited in the heavy-run queue already, and a
+ * restore or a start after a crash resumes work already open.
+ */
+export const MemoryCheck = Context.Reference<"ask" | "skip">("t3/hostedBlender/MemoryCheck", {
+  defaultValue: () => "skip",
+});
 
 export const HoldGate = Context.Reference<(copyPath: string) => Effect.Effect<void>>(
   "t3/hostedBlender/HoldGate",
@@ -436,6 +446,9 @@ export interface RunningProgram {
   readonly instanceId: string;
   /** Where its MCP listens, once T3 gave it a port. */
   readonly port: number | null;
+  /** What it uses now, once sampled; GPU memory only where the GPU can be read. */
+  readonly memoryBytes: number | null;
+  readonly gpuMemoryBytes: number | null;
 }
 
 /** A program's failed start, kept copy or held working copy, for an agent's status. */
@@ -842,6 +855,8 @@ interface Instance {
   pid: number | null;
   stats: { readonly encoder: string; readonly target: "window" | "output" } | null;
   memoryBytes: number | null;
+  /** Null where no GPU can be read. */
+  gpuMemoryBytes: number | null;
   viewport: { readonly width: number; readonly height: number } | null;
   /** The hidden display's output size, which a captured window fills once fullscreen. */
   output: { readonly width: number; readonly height: number } | null;
@@ -1156,6 +1171,7 @@ const make = Effect.gen(function* () {
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const agents = yield* Effect.serviceOption(HostedBlenderAgents.HostedBlenderAgents);
   const desktop = yield* Effect.serviceOption(DesktopBlender.DesktopBlender);
+  const budgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
   // Where setup finds the helper, for a program other than Blender when Blender isn't set up.
   const hiddenDisplay = yield* Effect.serviceOption(HiddenDisplayBinary.HiddenDisplayBinary);
   const lookupContext = yield* Effect.context<
@@ -1513,6 +1529,8 @@ const make = Effect.gen(function* () {
           dirty: instance.dirty,
           ...openFileOf(instance),
           memoryBytes: instance.memoryBytes,
+          ...(instance.gpuMemoryBytes === null ? {} : { gpuMemoryBytes: instance.gpuMemoryBytes }),
+          profile: instance.profile.id,
           ...(instance.heldEdits === null ? {} : { quitHeld: instance.heldEdits }),
           // A master may have no thread left, so Quit names it by its own key.
           ...(instance.role === "master" ? { master: instance.key } : {}),
@@ -2604,7 +2622,12 @@ const make = Effect.gen(function* () {
   const statsMessage = (instance: Instance): HostedBlenderStreamServerMessage | null =>
     instance.stats === null
       ? null
-      : { type: "stats", ...instance.stats, memoryBytes: instance.memoryBytes };
+      : {
+          type: "stats",
+          ...instance.stats,
+          memoryBytes: instance.memoryBytes,
+          ...(instance.gpuMemoryBytes === null ? {} : { gpuMemoryBytes: instance.gpuMemoryBytes }),
+        };
 
   // Keyframe requests, packets, control lines, memory samples and viewer detaches run many times
   // per instance; they share its `HostedBlender.run` span instead of each opening one.
@@ -3820,20 +3843,39 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  // Settings lists every Blender's memory, so it is sampled whether or not anyone watches.
+  const showMemory = Effect.fnUntraced(function* (
+    instance: Instance,
+    memoryBytes: number | null,
+    gpuMemoryBytes: number | null,
+  ) {
+    if (memoryBytes === instance.memoryBytes && gpuMemoryBytes === instance.gpuMemoryBytes) return;
+    instance.memoryBytes = memoryBytes;
+    instance.gpuMemoryBytes = gpuMemoryBytes;
+    yield* publishRunning();
+    const stats = statsMessage(instance);
+    if (stats && instance.viewers.length > 0) yield* broadcast(instance, stats);
+  });
+
+  // Settings lists every Blender's memory, so it is sampled whether or not anyone watches. Where
+  // memory budgets run, they sample the program's whole process tree instead.
   const sampleMemory = Effect.fnUntraced(function* (instance: Instance) {
     if (instance.pid === null) return;
     const status = yield* fileSystem
       .readFileString(`/proc/${instance.pid}/status`)
       .pipe(Effect.orElseSucceed(() => ""));
     const kilobytes = /^VmRSS:\s+(\d+)\s+kB$/m.exec(status)?.[1];
-    const memoryBytes = kilobytes === undefined ? null : Number(kilobytes) * 1024;
-    if (memoryBytes === instance.memoryBytes) return;
-    instance.memoryBytes = memoryBytes;
-    yield* publishRunning();
-    const stats = statsMessage(instance);
-    if (stats && instance.viewers.length > 0) yield* broadcast(instance, stats);
+    yield* showMemory(instance, kilobytes === undefined ? null : Number(kilobytes) * 1024, null);
   });
+
+  /** Every thread using the program, which counts once however many share it. */
+  const holdersOf = (instance: Instance) =>
+    [
+      ...new Set([
+        ...(instance.role === "working" ? [instance.threadId] : []),
+        ...instance.sharers.keys(),
+        ...instance.masterThreads,
+      ]),
+    ].join(", ");
 
   // Links are skipped, so nothing in the copy leads back to the desktop Blender's files.
   // Each folder level shares the first-use copy's span.
@@ -4279,10 +4321,22 @@ const make = Effect.gen(function* () {
         Stream.runForEach(() => checkDisk(instance)),
         Effect.forkScoped,
       );
-      yield* sampleMemory(instance).pipe(
-        Effect.repeat(Schedule.spaced(MEMORY_SAMPLE_INTERVAL)),
-        Effect.forkScoped,
-      );
+      if (Option.isSome(budgets)) {
+        yield* budgets.value.track({
+          id: instance.instanceId,
+          profile: instance.profile,
+          program: ProgramBudgets.programLabel(instance.profile, instance.blendPath),
+          holder: () => holdersOf(instance),
+          root: () => instance.helperPid,
+          onSample: (sample) =>
+            showMemory(instance, sample.memoryBytes, sample.gpuMemoryBytes ?? null),
+        });
+      } else {
+        yield* sampleMemory(instance).pipe(
+          Effect.repeat(Schedule.spaced(MEMORY_SAMPLE_INTERVAL)),
+          Effect.forkScoped,
+        );
+      }
       const exitCode = yield* Effect.raceFirst(
         handle.exitCode,
         Effect.raceFirst(
@@ -4529,6 +4583,14 @@ const make = Effect.gen(function* () {
     // Checked as the launch is reserved, with no wait since: a switch-off scan either sees it
     // or it never starts.
     if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
+    // A person is asked before a program that would crowd the machine opens; never queued.
+    if (Option.isSome(budgets) && (yield* MemoryCheck) === "ask") {
+      const holders = yield* budgets.value.check(input.profile);
+      if (holders !== undefined) {
+        return yield* new HostedBlenderError({ reason: "notEnoughMemory", memoryHolders: holders });
+      }
+      if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
+    }
     const empty = input.blendPath === "";
     const launchFile: KeptFile =
       input.role === "master"
@@ -4565,6 +4627,7 @@ const make = Effect.gen(function* () {
       pid: null,
       stats: null,
       memoryBytes: null,
+      gpuMemoryBytes: null,
       viewport: null,
       output: null,
       shownViewport: null,
@@ -6679,6 +6742,8 @@ const make = Effect.gen(function* () {
             waitingAtPrompt: waitingAtPrompt(instance),
             instanceId: instance.instanceId,
             port: instance.mcpPort,
+            memoryBytes: instance.memoryBytes,
+            gpuMemoryBytes: instance.gpuMemoryBytes,
           },
         ];
       });

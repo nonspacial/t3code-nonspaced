@@ -389,6 +389,14 @@ Blender's aliases until evals show agents use `program_open` as reliably. Constr
   call and back after; input calls take turns so one never restores the layout under another.
 - With "Allow agents" off for a profile, status names its programs and nothing an agent could use.
 
+## Programs are memory holders in the heavy-run queue
+
+A running hosted program is a row in the machine's heavy-run queue (`programs` in `queue.sqlite`), so every T3 home and `t3 heavy-run` sees it: heavy runs wait for the room it may still grow into, and nothing stops it for memory, since it may hold unsaved work. Its row is keyed by the instance id and names every thread sharing it. Its use is its helper's whole process tree (anonymous plus shared memory, as the queue learns run budgets), sampled every few seconds and written only when it moves by a step, because every home reads that file. A row whose server died stays while the program's own process lives, as a released program outlives its server.
+
+An agent's open waits as a queue row and, once admitted, keeps that place for a few seconds after it starts, until the program's own row counts it. A person's open is never queued: the launch fails with `notEnoughMemory` and the client asks "Open anyway?". The ambient `MemoryCheck` reference marks a person's open, so restores and starts after a crash are never refused.
+
+GPU memory is a second budget, against about 90% of the readable discrete cards. NVML is reached through Node's experimental `node:ffi`; where that or the library is missing (Electron's Node), `nvidia-smi --query-compute-apps` stands in and lists compute processes only. AMD and Intel use DRM fdinfo per process (resident `vram`/`localN`/`vramN`, deduped by client id) with card totals from sysfs (`mem_info_vram_*` on amdgpu, `tileN/physical_vram_size_bytes` on xe). i915 reports no card size, and xe no card-wide use, which is summed from every client only for an admission or Settings. An integrated GPU (Intel at `00:02.0`, an amdgpu with under 2 GB of carve-out) is system memory. Only the NVML path is proven on hardware; the fdinfo keys per driver version are not.
+
 ## The OS-account check, and why versions are pinned
 
 Blender Lab's listener is plain loopback TCP with no authentication, so any process on the machine

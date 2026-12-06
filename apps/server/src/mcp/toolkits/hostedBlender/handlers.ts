@@ -1,8 +1,13 @@
-import { HostedBlenderToolError, type HostedBlenderToolStatusResult } from "@t3tools/contracts";
+import {
+  BLENDER_PROFILE_ID,
+  HostedBlenderToolError,
+  type HostedBlenderToolStatusResult,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import { openAgentMaster } from "../../../hostedBlender/agentMaster.ts";
 import { startAgentWorkingCopy } from "../../../hostedBlender/agentWorkingCopy.ts";
+import { BLENDER_PROFILE } from "../../../hostedBlender/blenderProfile.ts";
 import * as HostedBlender from "../../../hostedBlender/HostedBlender.ts";
 import * as HostedBlenderAgents from "../../../hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "../../../hostedBlender/HostedBlenderMcpProxy.ts";
@@ -51,7 +56,16 @@ const handlers = {
     Effect.gen(function* () {
       const threadId = yield* requireHostedBlender;
       yield* refuseInPlanMode(threadId, "blender_start");
-      return yield* startAgentWorkingCopy({ threadId, path: input.path });
+      const programs = yield* ProgramAgents;
+      const room = yield* programs.whenRoom(
+        { threadId, profile: BLENDER_PROFILE, role: "working", file: input.path },
+        startAgentWorkingCopy({ threadId, path: input.path }),
+      );
+      if (room._tag === "opened") return room.value;
+      // Its place in the queue is kept: Blender opens once there is room.
+      return yield* new HostedBlenderToolError({
+        reason: `Blender is ${room.waiting}. T3 opens it once there is room; blender_status shows it, and blender_quit cancels the wait.`,
+      });
     }),
   ),
   blender_master_open: McpToolAccess.actsAsCaller((input) =>
@@ -85,6 +99,7 @@ const handlers = {
     Effect.gen(function* () {
       const threadId = yield* requireHostedBlender;
       yield* refuseInPlanMode(threadId, "blender_quit");
+      if (yield* (yield* ProgramAgents).cancelWaiting(threadId, BLENDER_PROFILE_ID)) return {};
       const hostedBlender = yield* HostedBlender.HostedBlender;
       yield* hostedBlender
         .quit({ threadId, save: input.save })

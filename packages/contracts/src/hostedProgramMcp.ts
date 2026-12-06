@@ -41,7 +41,10 @@ export const HostedProgramToolOpenResult = Schema.Struct({
   created: Schema.optionalKey(Schema.Boolean),
   restoredUnsavedChanges: Schema.optionalKey(Schema.Boolean),
   masterChangedSinceHeld: Schema.optionalKey(Schema.Boolean),
-  status: Schema.Literals(["starting", "running"]),
+  /** `waiting`: in the machine's heavy-run queue for memory; T3 opens it once there is room. */
+  status: Schema.Literals(["waiting", "starting", "running"]),
+  /** With `waiting`: who holds the memory it waits for. */
+  waiting: Schema.optionalKey(Schema.String),
   /** The MCP server that drives it; without one, use `program_screenshot` and `program_input`. */
   mcpServer: Schema.optionalKey(Schema.String),
 });
@@ -60,7 +63,9 @@ export const HostedProgramToolMasterOpenResult = Schema.Struct({
   profile: HostedProgramProfileId,
   master: Schema.String,
   /** `desktop`: the user's desktop Blender has it open, so copy back goes through `blender`. */
-  status: Schema.Literals(["desktop", "starting", "running"]),
+  status: Schema.Literals(["desktop", "waiting", "starting", "running"]),
+  /** With `waiting`: who holds the memory it waits for. */
+  waiting: Schema.optionalKey(Schema.String),
   /** The MCP server to copy back through; without one, use `program_screenshot` and `program_input`. */
   mcpServer: Schema.optionalKey(Schema.String),
   /** A desktop Blender is running that T3 couldn't ask; it may have the master open too. */
@@ -90,7 +95,22 @@ export const HostedProgramToolStatusResult = Schema.Struct({
     Schema.Struct({
       profile: Schema.optionalKey(HostedProgramProfileId),
       role: HostedBlenderRole,
-      status: Schema.Literals(["starting", "running", "failed", "closed", "crashed", "held"]),
+      /** `waiting`: an open waiting in the heavy-run queue for memory. */
+      status: Schema.Literals([
+        "waiting",
+        "starting",
+        "running",
+        "failed",
+        "closed",
+        "crashed",
+        "held",
+      ]),
+      /** With `waiting`: who holds the memory it waits for. */
+      waiting: Schema.optionalKey(Schema.String),
+      /** Memory it uses now; a program several threads share counts once. */
+      memoryBytes: Schema.optionalKey(NonNegativeInt),
+      /** GPU memory it uses now, where the GPU can be read. */
+      gpuMemoryBytes: Schema.optionalKey(NonNegativeInt),
       /** Absolute; absent for an empty start or a start that failed. */
       file: Schema.optionalKey(Schema.String),
       /** The project's folder, or the folder of its file. */
@@ -118,7 +138,10 @@ export const HostedProgramToolStatusResult = Schema.Struct({
       recovery: Schema.optionalKey(Schema.Boolean),
     }),
   ),
-  /** Every heavy run on the machine, running or waiting: who holds how much memory. */
+  /**
+   * Every heavy run and hosted program on the machine, running or waiting: who holds how much
+   * memory. Hosted programs are never stopped for memory.
+   */
   heavyRuns: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type HostedProgramToolStatusResult = typeof HostedProgramToolStatusResult.Type;
