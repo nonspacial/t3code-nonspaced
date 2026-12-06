@@ -86,12 +86,6 @@ export const HostedProgramsSettingsPatch = Schema.Struct({
 });
 export type HostedProgramsSettingsPatch = typeof HostedProgramsSettingsPatch.Type;
 
-/** Whether a server's settings switch hosted programs on; one from before them sends only the old key. */
-export const hostedProgramsOn = (settings: {
-  readonly hostedPrograms?: { readonly enabled: boolean };
-  readonly hostedBlenderEnabled?: boolean | undefined;
-}) => settings.hostedPrograms?.enabled === true || settings.hostedBlenderEnabled === true;
-
 /** Whether agents may use the profile's program, which needs hosted programs on as well. */
 export const hostedProgramAllowsAgents = (
   settings: { readonly hostedPrograms: HostedProgramsSettings },

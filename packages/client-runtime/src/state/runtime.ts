@@ -1104,50 +1104,6 @@ export function createEnvironmentRpcSubscriptionAtomFamily<
   });
 }
 
-interface EnvironmentRpcCommandOptions<R, TTag extends EnvironmentUnaryRpcTag, Input, Started> {
-  readonly label: string;
-  readonly tag: TTag;
-  /** Runs once authorized, as the request starts; what it returns reaches `onSuccess`. */
-  readonly onStart?: (
-    target: {
-      readonly environmentId: EnvironmentIdType;
-      readonly input: NoInfer<Input>;
-    },
-    registry: AtomRegistry.AtomRegistry,
-  ) => Started;
-  readonly execute?: (
-    input: Input,
-    registry: AtomRegistry.AtomRegistry,
-    environmentId: EnvironmentIdType,
-  ) => Effect.Effect<
-    EnvironmentRpcSuccess<TTag>,
-    EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError,
-    EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry
-  >;
-  readonly scheduler?: AtomCommandScheduler;
-  readonly concurrency?: AtomCommandConcurrency<{
-    readonly environmentId: EnvironmentIdType;
-    readonly input: NoInfer<Input>;
-  }>;
-  readonly onSuccess?: (
-    target: {
-      readonly environmentId: EnvironmentIdType;
-      readonly input: NoInfer<Input>;
-    },
-    registry: AtomRegistry.AtomRegistry,
-    result: EnvironmentRpcSuccess<TTag>,
-    started: Started | undefined,
-  ) => Effect.Effect<void, never, R>;
-  readonly onSettled?: (
-    target: {
-      readonly environmentId: EnvironmentIdType;
-      readonly input: NoInfer<Input>;
-    },
-    registry: AtomRegistry.AtomRegistry,
-    exit: Exit.Exit<EnvironmentRpcSuccess<TTag>, unknown>,
-  ) => Effect.Effect<void, never, R>;
-}
-
 export function createEnvironmentRpcCommand<
   R,
   ER,
@@ -1156,31 +1112,49 @@ export function createEnvironmentRpcCommand<
   Started = undefined,
 >(
   runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  options: EnvironmentRpcCommandOptions<R, TTag, Input, Started>,
-) {
-  return makeEnvironmentRpcCommand(runtime, options, (input) => input);
-}
-
-/** A command whose input becomes the RPC's payload through `payload`, as one adding a fixed field. */
-export function createEnvironmentRpcCommandWithPayload<
-  R,
-  ER,
-  TTag extends EnvironmentUnaryRpcTag,
-  Input,
-  Started = undefined,
->(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  options: EnvironmentRpcCommandOptions<R, TTag, Input, Started> & {
-    readonly payload: (input: Input) => EnvironmentRpcInput<TTag>;
+  options: {
+    readonly label: string;
+    readonly tag: TTag;
+    /** Runs once authorized, as the request starts; what it returns reaches `onSuccess`. */
+    readonly onStart?: (
+      target: {
+        readonly environmentId: EnvironmentIdType;
+        readonly input: NoInfer<Input>;
+      },
+      registry: AtomRegistry.AtomRegistry,
+    ) => Started;
+    readonly execute?: (
+      input: Input,
+      registry: AtomRegistry.AtomRegistry,
+      environmentId: EnvironmentIdType,
+    ) => Effect.Effect<
+      EnvironmentRpcSuccess<TTag>,
+      EnvironmentRpcFailure<TTag> | EnvironmentRpcUnavailableError,
+      EnvironmentSupervisor.EnvironmentSupervisor | EnvironmentRegistry.EnvironmentRegistry
+    >;
+    readonly scheduler?: AtomCommandScheduler;
+    readonly concurrency?: AtomCommandConcurrency<{
+      readonly environmentId: EnvironmentIdType;
+      readonly input: NoInfer<Input>;
+    }>;
+    readonly onSuccess?: (
+      target: {
+        readonly environmentId: EnvironmentIdType;
+        readonly input: NoInfer<Input>;
+      },
+      registry: AtomRegistry.AtomRegistry,
+      result: EnvironmentRpcSuccess<TTag>,
+      started: Started | undefined,
+    ) => Effect.Effect<void, never, R>;
+    readonly onSettled?: (
+      target: {
+        readonly environmentId: EnvironmentIdType;
+        readonly input: NoInfer<Input>;
+      },
+      registry: AtomRegistry.AtomRegistry,
+      exit: Exit.Exit<EnvironmentRpcSuccess<TTag>, unknown>,
+    ) => Effect.Effect<void, never, R>;
   },
-) {
-  return makeEnvironmentRpcCommand(runtime, options, options.payload);
-}
-
-function makeEnvironmentRpcCommand<R, ER, TTag extends EnvironmentUnaryRpcTag, Input, Started>(
-  runtime: Atom.AtomRuntime<EnvironmentRegistry.EnvironmentRegistry | R, ER>,
-  options: EnvironmentRpcCommandOptions<R, TTag, Input, Started>,
-  payload: (input: Input) => EnvironmentRpcInput<TTag>,
 ) {
   const permissions = createCommandPermissions(runtime, options.tag);
   const command = createEnvironmentCommand(runtime, {
@@ -1195,12 +1169,11 @@ function makeEnvironmentRpcCommand<R, ER, TTag extends EnvironmentUnaryRpcTag, I
       let started: Started | undefined;
       // Routing requires consent on the origin as well as the actual destination.
       // The transport check below deliberately checks the destination again.
-      return permissions.authorize(registry, environmentId, payload(input)).pipe(
+      return permissions.authorize(registry, environmentId, input).pipe(
         Effect.andThen(() => {
           started = options.onStart?.(target, registry);
           return (
-            options.execute?.(input, registry, environmentId) ??
-            requestGuarded(options.tag, payload(input))
+            options.execute?.(input, registry, environmentId) ?? requestGuarded(options.tag, input)
           );
         }),
         Effect.provideService(RpcPermissionGuard, {

@@ -10,14 +10,16 @@ shipped Blender profile in [`blenderProfile.ts`](../../apps/server/src/hostedBle
 checked by `HostedProgramProfile` in contracts. Change them there, never as a second copy in the
 service.
 
-Hosted Blender is moving onto hosted programs, Blender first, with nothing moved at upgrade.
-Its state is written under `hosted-programs/blender/` in T3's state folder; what builds before
+Hosted Blender is moving onto hosted programs, Blender first. No file is moved at upgrade: new
+state is written under `hosted-programs/blender/` in T3's state folder, while what builds before
 that kept under `hosted-blender/` (recovery copies, held-copy records, the settings copy, launch
 folders) is read where it is and changed there until removed, so a recovery copy's file and its
 record never end up in different folders. Workspace names (`.wip-<tag>.blend`,
-`.t3/held-working-copies/`) don't change. Older apps still call `hostedBlender.*`, watch
-`/api/hosted-blender-stream` and read `hostedBlenderEnabled` and its siblings in settings; the
-server keeps those as Blender's while it stores and serves the hosted-program names.
+`.t3/held-working-copies/`) don't change. Settings are stored under `hostedPrograms` and, kept in
+step, under Blender's old keys (`hostedBlenderEnabled` and its siblings), so a downgraded build
+reads the same choices. A server keeps `hostedBlender.*` and `/api/hosted-blender-stream` for
+older apps; clients use the hosted-program names only on a server whose `hostedPrograms`
+capability says it serves them, since an older server serves only the old ones.
 
 ## Threads own them
 

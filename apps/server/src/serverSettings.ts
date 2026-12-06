@@ -18,7 +18,7 @@ import {
   ResponseStreamingMode,
   ServerSettings,
   ServerSettingsError,
-  type ServerSettingsPatch,
+  ServerSettingsPatch,
   type ManagedPolicySummary,
   globalIdleCompaction,
   isSecretReference,
@@ -43,6 +43,7 @@ import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
+import * as Struct from "effect/Struct";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -409,9 +410,13 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 ) {
   const { automaticGitFetchInterval, providerHealthRefreshInterval, ...overridesForMerge } =
     overrides;
+  // Overrides given under Blender's old keys read as a file an older build wrote does.
+  const legacy = hostedProgramsFromLegacy(overridesForMerge);
   const merged = deepMerge(
     DEFAULT_SERVER_SETTINGS,
-    readLegacyHostedBlenderKeys(overridesForMerge) as typeof overridesForMerge,
+    overridesForMerge.hostedPrograms === undefined && Object.keys(legacy).length > 0
+      ? { ...overridesForMerge, hostedPrograms: legacy }
+      : overridesForMerge,
   );
   const initialSettings = yield* normalizeServerSettings({
     ...merged,
@@ -613,49 +618,34 @@ function readInstanceBinaryPaths(file: unknown): unknown {
   return { ...file, providerInstances };
 }
 
-const LEGACY_HOSTED_BLENDER_KEYS = [
-  "hostedBlenderEnabled",
-  "hostedBlenderAllowAgents",
-  "hostedBlenderTimeline",
-  "blenderMcpPath",
-] as const;
+/** Blender's settings as builds before hosted programs kept them, at the top level. */
+const decodeLegacyHostedBlenderKeys = Schema.decodeUnknownOption(
+  ServerSettingsPatch.mapFields(
+    Struct.pick([
+      "hostedBlenderEnabled",
+      "hostedBlenderAllowAgents",
+      "hostedBlenderTimeline",
+      "blenderMcpPath",
+    ]),
+  ),
+);
 
 /**
- * Builds before hosted programs kept Blender's settings at the top level; they move under
- * `hostedPrograms`, where a key already there wins.
+ * What an older build wrote: no `hostedPrograms`, and Blender's settings under their old keys.
+ * Since then both are written, in step, so a downgrade reads the same choices.
  */
-const hasLegacyHostedBlenderKeys = (file: unknown): file is Record<string, unknown> =>
-  Predicate.isObject(file) && LEGACY_HOSTED_BLENDER_KEYS.some((key) => key in file);
+const legacyHostedBlenderKeysOf = (file: unknown) => {
+  if (!Predicate.isObject(file) || "hostedPrograms" in file) return undefined;
+  const legacy = Option.getOrUndefined(decodeLegacyHostedBlenderKeys(file));
+  return legacy === undefined || Object.keys(legacy).length === 0 ? undefined : legacy;
+};
 
 function readLegacyHostedBlenderKeys(file: unknown): unknown {
-  if (!hasLegacyHostedBlenderKeys(file)) return file;
-  const rest: Record<string, unknown> = { ...file };
-  const legacy: Record<string, unknown> = {};
-  for (const key of LEGACY_HOSTED_BLENDER_KEYS) {
-    legacy[key] = rest[key];
-    delete rest[key];
-  }
-  const kept = Predicate.isObject(file.hostedPrograms) ? file.hostedPrograms : {};
-  return {
-    ...rest,
-    hostedPrograms: deepMerge(
-      hostedProgramsFromLegacy(legacy as Parameters<typeof hostedProgramsFromLegacy>[0]),
-      kept,
-    ),
-  };
+  const legacy = legacyHostedBlenderKeysOf(file);
+  return legacy === undefined || !Predicate.isObject(file)
+    ? file
+    : { ...file, hostedPrograms: hostedProgramsFromLegacy(legacy) };
 }
-
-/** Never stored: derived from `hostedPrograms` for older clients. */
-const withoutLegacyHostedBlenderKeys = (settings: ServerSettings) => {
-  const {
-    hostedBlenderEnabled: _enabled,
-    hostedBlenderAllowAgents: _allowAgents,
-    hostedBlenderTimeline: _timeline,
-    blenderMcpPath: _mcpPath,
-    ...stored
-  } = settings;
-  return stored;
-};
 
 /**
  * A settings file as the server reads it: its settings, or the defaults when the file or its
@@ -697,7 +687,8 @@ function decodeSettingsFile(
   return {
     settings: withLegacyHostedBlenderKeys(settings),
     legacy: Exit.isSuccess(legacy) ? legacy.value : undefined,
-    hostedBlenderKeys: Exit.isSuccess(parsed) && hasLegacyHostedBlenderKeys(parsed.value),
+    hostedBlenderKeys:
+      Exit.isSuccess(parsed) && legacyHostedBlenderKeysOf(parsed.value) !== undefined,
     failure,
   };
 }
@@ -1040,9 +1031,7 @@ const make = Effect.gen(function* () {
 
   const writeSettingsAtomically = Effect.fnUntraced(
     function* (settings: ServerSettings) {
-      const stripped =
-        stripDefaultServerSettings(withoutLegacyHostedBlenderKeys(settings), managed.defaults) ??
-        {};
+      const stripped = stripDefaultServerSettings(settings, managed.defaults) ?? {};
       const sparseSettingsJson = yield* encodeServerSettingsJson(
         managed.keepStored === undefined
           ? stripped

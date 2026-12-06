@@ -53,6 +53,14 @@ const decodeServerSettings = Schema.decodeUnknownEffect(ServerSettings);
 const decodeServerSettingsJson = Schema.decodeUnknownEffect(Schema.fromJsonString(ServerSettings));
 const decodeServerSettingsPatch = Schema.decodeUnknownEffect(ServerSettingsPatch);
 
+/** Blender's settings as builds before hosted programs declared them. */
+const OldBuildBlenderSettings = Schema.Struct({
+  hostedBlenderEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  hostedBlenderAllowAgents: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
+  hostedBlenderTimeline: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  blenderMcpPath: Schema.String.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
+});
+
 const layerServerSettings = (policy?: ManagedPolicyDocument) =>
   ServerSettingsModule.layer.pipe(
     Layer.provide(ServerSecretStore.layer),
@@ -463,7 +471,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
   );
 
   it.effect(
-    "reads Blender's settings from before hosted programs and writes them under the new keys",
+    "reads Blender's settings from before hosted programs and writes them under the new keys and the old",
     () =>
       Effect.gen(function* () {
         const config = yield* ServerConfig.ServerConfig;
@@ -493,17 +501,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.isFalse(settings.hostedBlenderTimeline);
         assert.equal(settings.blenderMcpPath, "/opt/blender-mcp");
 
+        // Written under the new keys, and still under the old ones, in step, so a build from
+        // before hosted programs reads the same choices after a downgrade.
+        const oldBuildReads = Schema.decodeUnknownEffect(OldBuildBlenderSettings);
         const rewritten = JSON.parse(yield* fs.readFileString(config.settingsPath));
         assert.equal(rewritten.blenderPath, "/opt/blender/blender");
         assert.deepEqual(rewritten.hostedPrograms, settings.hostedPrograms);
-        for (const old of [
-          "hostedBlenderEnabled",
-          "hostedBlenderAllowAgents",
-          "hostedBlenderTimeline",
-          "blenderMcpPath",
-        ]) {
-          assert.notProperty(rewritten, old);
-        }
+        assert.deepEqual(yield* oldBuildReads(rewritten), {
+          hostedBlenderEnabled: true,
+          hostedBlenderAllowAgents: true,
+          hostedBlenderTimeline: false,
+          blenderMcpPath: "/opt/blender-mcp",
+        });
 
         // Those clients' patches land under the new keys; the new keys' own patches win.
         yield* service.updateSettings({ hostedBlenderTimeline: true, hostedBlenderEnabled: false });
@@ -515,7 +524,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         assert.deepEqual(patched.hostedPrograms, {
           programs: { blender: { allowAgents: false, mcpPath: "/opt/blender-mcp" } },
         });
-        assert.isUndefined(patched.hostedBlenderEnabled);
+        assert.deepEqual(yield* oldBuildReads(patched), {
+          hostedBlenderEnabled: false,
+          hostedBlenderAllowAgents: false,
+          hostedBlenderTimeline: true,
+          blenderMcpPath: "/opt/blender-mcp",
+        });
         const after = yield* service.getSettings;
         assert.isFalse(after.hostedBlenderEnabled);
         assert.isFalse(after.hostedBlenderAllowAgents);

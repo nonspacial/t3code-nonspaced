@@ -799,10 +799,7 @@ export const layerWithOptions = (
                       ),
                       Effect.orElseSucceed(() => undefined),
                     );
-                if (hostedBlender !== undefined) {
-                  capabilities.add("hosted-programs");
-                  capabilities.add("hosted-blender");
-                }
+                if (hostedBlender !== undefined) capabilities.add("hosted-programs");
                 const subagent = yield* projectionStore.getThread(threadId).pipe(
                   Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
                   Effect.orElseSucceed(() => false),

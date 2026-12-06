@@ -1,5 +1,6 @@
 import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
+import { environmentHostedBlenderOn } from "@t3tools/client-runtime/state/hosted-blender";
 import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -20,7 +21,7 @@ import {
   parseThreadKey,
   threadKey,
 } from "@t3tools/client-runtime/state/entities";
-import { hostedProgramsOn, type ScopedProjectRef, type ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
@@ -403,8 +404,9 @@ export function readEnvironmentSupportsServerBrowser(environmentId: EnvironmentI
 }
 
 export function readEnvironmentHostedBlenderEnabled(environmentId: EnvironmentId): boolean {
-  const settings = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
-  return settings !== undefined && hostedProgramsOn(settings);
+  return environmentHostedBlenderOn(
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId),
+  );
 }
 
 export function readEnvironmentServerConfigLoaded(environmentId: EnvironmentId): boolean {

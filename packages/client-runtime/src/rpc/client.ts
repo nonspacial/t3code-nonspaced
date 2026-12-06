@@ -80,6 +80,11 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeHtmlPreviewTheme
   | typeof WS_METHODS.subscribeDiscoveredLocalServers
   | typeof WS_METHODS.subscribeDeviceState
+  | typeof WS_METHODS.hostedBlenderSubscribeThread
+  | typeof WS_METHODS.hostedBlenderSubscribeRunning
+  | typeof WS_METHODS.hostedBlenderSubscribeHeld
+  | typeof WS_METHODS.hostedBlenderSubscribeMaster
+  | typeof WS_METHODS.hostedBlenderSubscribeSetup
   | typeof WS_METHODS.hostedProgramSubscribeThread
   | typeof WS_METHODS.hostedProgramSubscribeRunning
   | typeof WS_METHODS.hostedProgramSubscribeHeld
