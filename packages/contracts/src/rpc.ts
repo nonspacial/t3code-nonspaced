@@ -2519,11 +2519,7 @@ const WsHostedBlenderInstallWithAgentRpc = Rpc.make(WS_METHODS.hostedBlenderInst
  * `hostedBlender.*`, as Blender's, for apps from before hosted programs.
  */
 const withProfile = <Fields extends Schema.Struct.Fields>(input: Schema.Struct<Fields>) =>
-  // Named here, whether or not the input names a profile of its own.
-  Schema.Struct({
-    ...(input.fields as Omit<Fields, "profile">),
-    profile: HostedProgramProfileId,
-  });
+  Schema.Struct({ ...input.fields, profile: HostedProgramProfileId });
 const HostedProgramProfileInput = Schema.Struct({ profile: HostedProgramProfileId });
 
 const WsHostedProgramOpenRpc = Rpc.make(WS_METHODS.hostedProgramOpen, {

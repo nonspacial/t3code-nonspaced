@@ -310,8 +310,10 @@ pub struct Encoder {
     output: SharedOutput,
     output_closed: Arc<AtomicBool>,
     errors: Arc<dyn Fn(String) + Send + Sync>,
-    /// The encoder last said, by `ready` or `take_changed`.
+    /// The encoder last said: the startup pick, then each `take_changed`.
     said: EncoderKind,
+    /// Every encoder failed: nothing is tried again until the next resume.
+    exhausted: bool,
 }
 
 impl Encoder {
@@ -336,10 +338,10 @@ impl Encoder {
             output_closed,
             errors: Arc::new(errors),
             said: first,
+            exhausted: false,
         };
+        // One that fell past the startup pick is said as a change, so a CPU encoder is known.
         encoder.start()?;
-        // What it started with is what `ready` says.
-        encoder.said = encoder.kind;
         Ok(encoder)
     }
 
@@ -389,7 +391,18 @@ impl Encoder {
         self.pipeline = None;
         self.caps = None;
         self.last = None;
+        self.exhausted = false;
         self.kind = self.order.first().copied().unwrap_or(self.kind);
+    }
+
+    /// Nothing would take the stream: it stays dark until the next resume, said once.
+    fn give_up(&mut self, why: &str) {
+        self.pipeline = None;
+        self.last = None;
+        self.exhausted = true;
+        (self.errors)(format!(
+            "no encoder would take this stream ({why}); it tries again when shown next"
+        ));
     }
 
     /// A pipeline is running that hasn't shown it works, or one failed: the loop ticks until
@@ -406,25 +419,26 @@ impl Encoder {
     /// encoder starts again from its first choice.
     pub fn recover(&mut self) {
         match self.pipeline.as_ref() {
+            None if self.exhausted => return,
             None => {
                 self.kind = self.order.first().copied().unwrap_or(self.kind);
             }
             Some(pipeline) if pipeline.failed.load(Ordering::Acquire) => {
                 let refused = !pipeline.encoded.load(Ordering::Acquire);
                 self.pipeline = None;
+                self.last = None;
                 if refused {
                     let next = self.order.iter().position(|kind| *kind == self.kind);
-                    if let Some(next) = next.and_then(|index| self.order.get(index + 1)) {
-                        self.kind = *next;
+                    match next.and_then(|index| self.order.get(index + 1)) {
+                        Some(next) => self.kind = *next,
+                        None => return self.give_up("the last one refused it too"),
                     }
                 }
-                self.last = None;
             }
             Some(_) => return,
         }
         if let Err(message) = self.start() {
-            // Tried again with the next frame.
-            (self.errors)(format!("the encoder could not restart: {message}"));
+            self.give_up(&message);
         }
     }
 
@@ -728,26 +742,26 @@ mod tests {
     ) -> (
         Encoder,
         Arc<std::sync::atomic::AtomicUsize>,
-        Arc<Mutex<Vec<String>>>,
+        std::sync::mpsc::Receiver<String>,
     ) {
         let written = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let output: SharedOutput = Arc::new(Mutex::new(Box::new(Counter(Arc::clone(&written)))));
-        let errors = Arc::new(Mutex::new(Vec::new()));
-        let seen = Arc::clone(&errors);
+        let (errors, reports) = std::sync::mpsc::channel();
         let encoder = Encoder::new(
             order,
             2000,
             output,
             Arc::new(AtomicBool::new(false)),
-            move |message| seen.lock().unwrap().push(message),
+            move |message| {
+                let _ = errors.send(message);
+            },
         )
         .unwrap();
-        (encoder, written, errors)
+        (encoder, written, reports)
     }
 
     /// Fails the running pipeline as a refused hardware session does, and waits for the report.
-    fn refuse(encoder: &Encoder, errors: &Mutex<Vec<String>>) {
-        let before = errors.lock().unwrap().len();
+    fn refuse(encoder: &Encoder, reports: &std::sync::mpsc::Receiver<String>) {
         encoder
             .pipeline
             .as_ref()
@@ -761,14 +775,9 @@ mod tests {
                 .build(),
             )
             .unwrap();
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while errors.lock().unwrap().len() == before && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(10));
-        }
-        assert!(
-            errors.lock().unwrap().len() > before,
-            "the refusal was reported"
-        );
+        reports
+            .recv_timeout(Duration::from_secs(5))
+            .expect("the refusal was reported");
     }
 
     #[test]
@@ -800,12 +809,12 @@ mod tests {
         if !installed(&[EncoderKind::X264, EncoderKind::OpenH264]) {
             return;
         }
-        let (mut encoder, written, errors) =
+        let (mut encoder, written, reports) =
             counting_encoder(&[EncoderKind::X264, EncoderKind::OpenH264]);
         assert_eq!(encoder.kind, EncoderKind::X264);
         // Refused as the session opens, before anything was encoded: as NVENC past its session
         // limit, or VA-API with its engines taken.
-        refuse(&encoder, &errors);
+        refuse(&encoder, &reports);
         assert!(
             encoder.needs_tick(),
             "a failed pipeline is recovered on the next tick"
@@ -822,10 +831,10 @@ mod tests {
         if !installed(&[EncoderKind::X264, EncoderKind::OpenH264]) {
             return;
         }
-        let (mut encoder, written, errors) =
+        let (mut encoder, written, reports) =
             counting_encoder(&[EncoderKind::X264, EncoderKind::OpenH264]);
         assert!(encodes(&mut encoder, &written));
-        refuse(&encoder, &errors);
+        refuse(&encoder, &reports);
         assert!(encodes(&mut encoder, &written));
         assert_eq!(encoder.kind, EncoderKind::X264, "it worked, so it is kept");
         assert_eq!(encoder.take_changed(), None);
@@ -836,9 +845,9 @@ mod tests {
         if !installed(&[EncoderKind::X264, EncoderKind::OpenH264]) {
             return;
         }
-        let (mut encoder, written, errors) =
+        let (mut encoder, written, reports) =
             counting_encoder(&[EncoderKind::X264, EncoderKind::OpenH264]);
-        refuse(&encoder, &errors);
+        refuse(&encoder, &reports);
         assert!(encodes(&mut encoder, &written));
         assert_eq!(encoder.take_changed(), Some(EncoderKind::OpenH264));
         // Paused: nobody watches, so no session is held, hardware or not.
@@ -849,6 +858,55 @@ mod tests {
         assert!(encodes(&mut encoder, &written));
         assert_eq!(encoder.kind, EncoderKind::X264);
         assert_eq!(encoder.take_changed(), Some(EncoderKind::X264));
+    }
+
+    #[test]
+    fn an_encoder_that_falls_past_the_startup_pick_at_launch_says_so() {
+        if !installed(&[EncoderKind::X264]) {
+            return;
+        }
+        if gst::ElementFactory::find(EncoderKind::VaApi.element()).is_some() {
+            eprintln!("skipped: vah264enc is installed, so it would launch");
+            return;
+        }
+        // VA-API was the pick, but its pipeline can't be built here: x264 streams instead.
+        let (mut encoder, _written, _reports) =
+            counting_encoder(&[EncoderKind::VaApi, EncoderKind::X264]);
+        assert_eq!(encoder.kind, EncoderKind::X264);
+        assert_eq!(encoder.take_changed(), Some(EncoderKind::X264));
+    }
+
+    #[test]
+    fn with_every_encoder_refused_it_stops_trying_until_shown_again_and_says_so_once() {
+        if !installed(&[EncoderKind::X264]) {
+            return;
+        }
+        let (mut encoder, written, reports) = counting_encoder(&[EncoderKind::X264]);
+        refuse(&encoder, &reports);
+        let pixels = vec![0x40u8; 64 * 32 * 4];
+        for _ in 0..5 {
+            encoder.push(&Frame::System {
+                data: &pixels,
+                format: "BGRx",
+                width: 64,
+                height: 32,
+                stride: 64 * 4,
+            });
+        }
+        assert!(
+            encoder.pipeline.is_none(),
+            "no pipeline is built again per frame"
+        );
+        assert!(!encoder.needs_tick());
+        let said: Vec<String> = reports.try_iter().collect();
+        assert_eq!(said.len(), 1, "{said:?}");
+        assert!(
+            said[0].starts_with("no encoder would take this stream"),
+            "{said:?}"
+        );
+        // Shown again: it tries once more.
+        encoder.release();
+        assert!(encodes(&mut encoder, &written));
     }
 
     #[test]

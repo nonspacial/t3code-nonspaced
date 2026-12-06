@@ -5,7 +5,7 @@ import type {
   HostedBlenderHeldCopy,
   HostedBlenderRunningBlender,
 } from "@t3tools/contracts";
-import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
+import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
@@ -16,6 +16,7 @@ import {
   heldExpiryDate,
 } from "~/components/blender/HeldCopiesNotice";
 import { fileName, useQuitHostedBlender } from "~/components/blender/useQuitHostedBlender";
+import { ProfileIcon } from "~/components/programs/ProfileIcon";
 import { Button } from "~/components/ui/button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { formatBytes } from "~/lib/formatBytes";
@@ -104,25 +105,34 @@ function RunningBlenderRow(props: {
   const threadRef = scopeThreadRef(props.environmentId, props.blender.threadId);
   const thread = useThreadShell(threadRef);
   const canQuit = useAtomValue(hostedBlenderEnvironment.quit.permissionAtom(props.environmentId));
-  // A master is quit by its own key: it may be kept open with no thread left.
+  // A master is quit by its own key: it may be kept open with no thread left. Another program is
+  // quit by its profile.
+  const { program } = props.blender;
   const quit = useQuitHostedBlender(
     threadRef,
     props.blender,
-    props.blender.master === undefined ? {} : { role: "master", master: props.blender.master },
+    props.blender.master !== undefined
+      ? { role: "master", master: props.blender.master }
+      : program === undefined
+        ? {}
+        : { program },
   );
   const details = [
-    "Blender",
+    program?.name ?? BLENDER_NAME,
     props.blender.relativePath,
     props.blender.memoryBytes === null ? null : formatBytes(props.blender.memoryBytes),
   ].filter((part) => part !== null);
   return (
     <SettingsRow
       title={
-        props.blender.master !== undefined ? (
-          <T context="the master .blend file">Master</T>
-        ) : (
-          (thread?.title ?? <T>Unknown thread</T>)
-        )
+        <span className="flex min-w-0 items-center gap-1.5">
+          <ProfileIcon icon={program?.icon ?? "box"} className="size-3.5 shrink-0" />
+          {props.blender.master !== undefined ? (
+            <T context="the master .blend file">Master</T>
+          ) : (
+            (thread?.title ?? <T>Unknown thread</T>)
+          )}
+        </span>
       }
       description={<span className="font-mono">{details.join(" · ")}</span>}
       control={

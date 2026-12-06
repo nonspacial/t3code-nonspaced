@@ -2,9 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   BLENDER_NAME,
-  blenderStateOf,
+  otherPrograms,
   servesHostedPrograms,
-  threadPrograms,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
 import { BotIcon, PlusIcon } from "lucide-react";
@@ -53,23 +52,19 @@ export function ProgramsPanel(props: {
   readonly workspaceRoot?: string | undefined;
   readonly projectName?: string | null | undefined;
 }) {
-  const thread = useHostedBlenderState(props.threadRef);
-  const working = blenderStateOf(thread);
+  const working = useHostedBlenderState(props.threadRef);
   const master = useHostedBlenderMasterState(props.threadRef);
   const threadKey = scopedThreadKey(props.threadRef);
   const role = useBlenderRoleStore((store) => store.roles[threadKey] ?? "working");
   const blender = blenderRailProgram(working, master, role);
   const programs = [
     ...(blender === null ? [] : [blender]),
-    ...threadPrograms(thread).flatMap((state) =>
-      state.program === undefined ? [] : [otherRailProgram({ ...state, program: state.program })],
-    ),
+    ...otherPrograms(working).map(otherRailProgram),
   ];
   // The program shown is the pane's own choice, kept outside so the mini-player can float another.
   const chosen = useBlenderRoleStore((store) => store.programs[threadKey]);
-  const activeId = programs.some((program) => program.id === chosen)
-    ? chosen!
-    : (programs[0]?.id ?? null);
+  const activeId =
+    programs.find((program) => program.id === chosen)?.id ?? programs[0]?.id ?? null;
   // Only a host with hosted programs copies back, and only for those who may change files there.
   const serves = servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId));
   const canCopyBack = useAtomValue(

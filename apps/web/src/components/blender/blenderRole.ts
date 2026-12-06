@@ -1,4 +1,8 @@
-import type { HostedBlenderRole, ScopedThreadRef } from "@t3tools/contracts";
+import type {
+  HostedBlenderRole,
+  HostedProgramProfileId,
+  ScopedThreadRef,
+} from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { create } from "zustand";
 
@@ -10,9 +14,9 @@ import { useRightPanelStore } from "~/rightPanelStore";
  */
 export const useBlenderRoleStore = create<{
   readonly roles: Readonly<Record<string, HostedBlenderRole>>;
-  readonly programs: Readonly<Record<string, string>>;
+  readonly programs: Readonly<Record<string, HostedProgramProfileId>>;
   readonly setRole: (threadRef: ScopedThreadRef, role: HostedBlenderRole) => void;
-  readonly setProgram: (threadRef: ScopedThreadRef, program: string) => void;
+  readonly setProgram: (threadRef: ScopedThreadRef, program: HostedProgramProfileId) => void;
 }>()((set) => ({
   roles: {},
   programs: {},

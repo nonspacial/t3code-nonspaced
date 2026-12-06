@@ -353,7 +353,22 @@ const tempDir = (prefix: string) =>
 const firstState = (service: HostedBlender.HostedBlender["Service"]) =>
   service
     .threadState(threadId)
-    .pipe(Stream.runHead, Effect.map(Option.getOrThrow), Effect.map(card));
+    .pipe(
+      Stream.runHead,
+      Effect.map(Option.getOrThrow),
+      Effect.map(shownProgram),
+      Effect.map(card),
+    );
+
+/**
+ * The one program a thread shows, for tests of a single program: Blender's state, or the only
+ * other program's entry while Blender has nothing to show.
+ */
+const shownProgram = (state: HostedBlenderThreadState): HostedBlenderThreadState => {
+  const [only] =
+    state.status === "stopped" || state.status === "notSetUp" ? (state.others ?? []) : [];
+  return only === undefined ? state : programEntry(state, only.program.id);
+};
 
 /** A PATH holding stand-ins for Blender, labwc and the helper, which never start Blender. */
 const fakeTools = (dir: string, helper = "exit 1") => {
@@ -9136,6 +9151,29 @@ const UNRULED: HostedProgramProfile = {
   window: { fullscreen: "afterAppear", hideFirstWindow: false, unsavedTitleMarker: "*" },
 };
 
+/**
+ * What a thread's state says of one program, as Blender's own state would: the state itself for
+ * Blender, its entry among `others` for any other, with the thread's own fields kept.
+ */
+const programEntry = (
+  state: HostedBlenderThreadState,
+  profileId: string,
+): HostedBlenderThreadState => {
+  if (profileId === "blender" || state.status === "unavailable") return state;
+  const thread = {
+    ...(state.heldBehind === undefined ? {} : { heldBehind: state.heldBehind }),
+    ...(state.copyTarget === undefined ? {} : { copyTarget: state.copyTarget }),
+  };
+  const own = state.others?.find((other) => other.program.id === profileId);
+  if (own !== undefined) {
+    const { program: _program, ...rest } = own;
+    return { ...rest, ...thread };
+  }
+  return state.status === "notSetUp"
+    ? { status: "notSetUp", missing: state.missing, ...thread }
+    : { status: "stopped", ...thread };
+};
+
 const fakecad = Effect.fn(function* (
   prefix: string,
   behaviour: {
@@ -9235,8 +9273,9 @@ const fakecad = Effect.fn(function* (
   });
   const service = yield* serviceFor(layer);
   const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+  // The program's own state, as the thread's names it among its others.
   yield* service.threadState(threadId).pipe(
-    Stream.runForEach((state) => Queue.offer(states, state)),
+    Stream.runForEach((state) => Queue.offer(states, programEntry(state, profile.id))),
     Effect.forkScoped,
   );
   const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
@@ -9530,6 +9569,7 @@ describe("A program without a hook", () => {
         const first = yield* serviceFor(layer);
         const states = yield* Queue.unbounded<HostedBlenderThreadState>();
         yield* first.threadState(threadId).pipe(
+          Stream.map(shownProgram),
           Stream.runForEach((state) => Queue.offer(states, state)),
           Effect.forkScoped,
         );
@@ -9960,6 +10000,7 @@ describe("A program without a hook", () => {
         const first = yield* serviceFor(layer);
         const states = yield* Queue.unbounded<HostedBlenderThreadState>();
         yield* first.threadState(threadId).pipe(
+          Stream.map(shownProgram),
           Stream.runForEach((state) => Queue.offer(states, state)),
           Effect.forkScoped,
         );
@@ -10632,7 +10673,9 @@ const copyTargetOf = (service: HostedBlender.HostedBlender["Service"], id: Threa
   );
 
 const firstStateOf = (service: HostedBlender.HostedBlender["Service"], id: ThreadId) =>
-  service.threadState(id).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+  service
+    .threadState(id)
+    .pipe(Stream.runHead, Effect.map(Option.getOrThrow), Effect.map(shownProgram));
 
 /** What every launch folder says it is for, as the next start's salvage reads it. */
 const launchRecords = (dir: string) => {
@@ -10655,7 +10698,7 @@ const statesOf = Effect.fn(function* (
 ) {
   const states = yield* Queue.unbounded<HostedBlenderThreadState>();
   yield* service.threadState(id).pipe(
-    Stream.runForEach((state) => Queue.offer(states, state)),
+    Stream.runForEach((state) => Queue.offer(states, shownProgram(state))),
     Effect.forkScoped,
   );
   return (until: (state: HostedBlenderThreadState) => boolean) =>
@@ -10744,7 +10787,7 @@ describe("Open modes and working copies for any program", () => {
       expect(closes()).toBe(0);
       const kept = yield* service
         .threadState(otherThreadId)
-        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow), Effect.map(shownProgram));
       expect(kept).toMatchObject({ status: "running", relativePath: "drawing.fcad" });
       // The last thread settles: it closes, clean.
       yield* service.closeOnSettle({ threadId: otherThreadId });
@@ -11584,6 +11627,7 @@ describe("Open modes and working copies for any program", () => {
       yield* awaitState((state) => state.status !== "running");
       NodeFS.writeFileSync(NodePath.join(dir, copyName), "first copy\n");
       yield* service.threadState(threadId).pipe(
+        Stream.map(shownProgram),
         Stream.filter((state) => "copyTarget" in state && state.copyTarget?.copy !== first),
         Stream.runHead,
         Effect.andThen(Deferred.succeed(movedOn, undefined)),
@@ -11698,6 +11742,7 @@ describe("Open modes and working copies for any program", () => {
       expect(yield* copyTargetOf(service, threadId)).toBe("none");
       // The copy it started for nothing is closed again.
       yield* service.threadState(threadId).pipe(
+        Stream.map(shownProgram),
         Stream.filter((state) => state.status === "stopped"),
         Stream.runHead,
       );
@@ -11793,6 +11838,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         );
         const states = yield* Queue.unbounded<HostedBlenderThreadState>();
         yield* service.threadState(threadId).pipe(
+          Stream.map(shownProgram),
           Stream.runForEach((state) => Queue.offer(states, state)),
           Effect.forkScoped,
         );
@@ -11868,6 +11914,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         );
         const states = yield* Queue.unbounded<HostedBlenderThreadState>();
         yield* service.threadState(threadId).pipe(
+          Stream.map(shownProgram),
           Stream.runForEach((state) => Queue.offer(states, state)),
           Effect.forkScoped,
         );
@@ -11994,6 +12041,15 @@ const twoPrograms = Effect.fn(function* (
     /** Once `program`'s helper has logged `type` as its last pause or resume. */
     untilCapture: (program: "blender" | "fakecad", type: "pause" | "resume") =>
       fileAppears(program === "blender" ? dir : fakecadDir, "", () => capture(program) === type),
+    /** Crashes the Blender stand-in, by the pid it wrote at spawn. */
+    crashBlender: () =>
+      process.kill(
+        Number(NodeFS.readFileSync(NodePath.join(dir, "helper.pid"), "utf8")),
+        "SIGUSR1",
+      ),
+    /** Answers FakeCAD's prompt, or makes it crash. */
+    answer: (given: "discard" | "cancel" | "crash") =>
+      NodeFS.writeFileSync(NodePath.join(fakecadDir, "answer"), given),
     fakecadEnded: () =>
       NodeFS.existsSync(NodePath.join(fakecadDir, "ended"))
         ? NodeFS.readFileSync(NodePath.join(fakecadDir, "ended"), "utf8")
@@ -12001,15 +12057,20 @@ const twoPrograms = Effect.fn(function* (
   };
 });
 
-/** The programs a thread's state says run: itself first, then the others. */
-const runningPrograms = (state: HostedBlenderThreadState) =>
-  state.status === "running" || state.status === "starting"
-    ? [state, ...(state.others ?? [])].map((program) => ({
-        program: program.program?.id ?? "blender",
-        status: program.status,
-        relativePath: program.relativePath,
-      }))
-    : [];
+/** The programs a thread's state says run: Blender, the state itself, then the others. */
+const runningPrograms = (state: HostedBlenderThreadState) => {
+  if (state.status === "unavailable") return [];
+  return [
+    ...(state.status === "running" || state.status === "starting"
+      ? [{ program: "blender", status: state.status, relativePath: state.relativePath }]
+      : []),
+    ...(state.others ?? []).flatMap((other) =>
+      other.status === "running" || other.status === "starting"
+        ? [{ program: other.program.id, status: other.status, relativePath: other.relativePath }]
+        : [],
+    ),
+  ];
+};
 
 const bothRunning = (state: HostedBlenderThreadState) =>
   runningPrograms(state).filter((program) => program.status === "running").length === 2;
@@ -12056,19 +12117,72 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("shows the program it started first while Blender isn't running", () =>
+  it.live("the thread's own state is always Blender's, so older clients never see another", () =>
     Effect.gen(function* () {
       const { service, awaitState, openBlender, openFakecad } = yield* twoPrograms("several-first");
       yield* openFakecad();
       yield* openBlender;
       yield* awaitState(bothRunning);
       yield* service.quit({ threadId, save: false, profile: "blender" });
-      const left = yield* awaitState(
-        (state) => runningPrograms(state).length === 1 && state.status === "running",
-      );
+      const left = yield* awaitState((state) => runningPrograms(state).length === 1);
+      // Blender's card stays the thread's own state; FakeCAD is still among the others.
+      expect(left.status).toBe("closed");
       expect(runningPrograms(left)).toEqual([
         { program: "fakecad", status: "running", relativePath: "drawing.fcad" },
       ]);
+      // Blender's viewers, as the old route's are, never get FakeCAD's frames.
+      const attached = yield* service.attachViewer(threadId, {
+        canOperate: false,
+        profile: "blender",
+      });
+      expect(attached._tag).toBe("stopped");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("Blender crashing beside FakeCAD leaves its own card, which reopens", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, openBlender, openFakecad, crashBlender } =
+        yield* twoPrograms("several-crash");
+      yield* openBlender;
+      yield* openFakecad();
+      yield* awaitState(bothRunning);
+      crashBlender();
+      const crashed = yield* awaitState((state) => state.status === "crashed");
+      expect(card(crashed)).toMatchObject({ status: "crashed", relativePath: "cube.blend" });
+      // FakeCAD runs on beside it.
+      expect(runningPrograms(crashed)).toEqual([
+        { program: "fakecad", status: "running", relativePath: "drawing.fcad" },
+      ]);
+      assert.strictEqual(crashed.status, "crashed");
+      if (crashed.status !== "crashed") return;
+      yield* service.reopen({ threadId, key: crashed.copies[0].key, restore: false });
+      yield* awaitState(bothRunning);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("FakeCAD crashing beside Blender leaves its card among the others, which discards", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, openBlender, openFakecad, answer } = yield* twoPrograms(
+        "several-other-crash",
+        { dirty: true },
+      );
+      yield* openBlender;
+      yield* openFakecad();
+      yield* awaitState(bothRunning);
+      answer("crash");
+      const crashed = yield* awaitState(
+        (state) => state.others?.some((other) => other.status === "crashed") === true,
+      );
+      expect(crashed.status).toBe("running");
+      const fakecad = crashed.others?.[0];
+      assert.strictEqual(fakecad?.status, "crashed");
+      if (fakecad?.status !== "crashed") return;
+      expect(fakecad.program.id).toBe("fakecad");
+      expect(fakecad.copies[0].file).toEqual({ kind: "workspace", relativePath: "drawing.fcad" });
+      // Discard goes by the copy, FakeCAD's, while Blender still runs.
+      yield* service.dismiss({ threadId, key: fakecad.copies[0].key, profile: "fakecad" });
+      const left = yield* awaitState((state) => state.others === undefined);
+      expect(left.status).toBe("running");
     }).pipe(Effect.scoped),
   );
 
@@ -12179,9 +12293,10 @@ describe("Several programs in one thread", () => {
         Effect.repeat({ until: (message) => message.softwareEncode === true }),
       );
       expect(stats).toMatchObject({ encoder: "x264enc", softwareEncode: true });
-      const shown = yield* awaitState(
-        (state) => state.status === "running" && state.others?.[0]?.softwareEncode === true,
-      );
+      const shown = yield* awaitState((state) => {
+        const other = state.status === "running" ? state.others?.[0] : undefined;
+        return other?.status === "running" && other.softwareEncode === true;
+      });
       // Only the program whose encoder refused says so.
       expect(shown.status === "running" && shown.softwareEncode).toBeFalsy();
     }).pipe(Effect.scoped),

@@ -4,10 +4,11 @@ import {
   HostedBlenderError,
   type EnvironmentId,
   type HostedBlenderKeptFile,
-  type HostedBlenderRunningState,
   type HostedBlenderSetupState,
   type HostedBlenderSubscribeInput,
   type HostedBlenderThreadState,
+  type HostedProgramProfileId,
+  type HostedProgramState,
   HostedProgramUnknownProfileError,
   hostedProgramStreamPath,
   type ServerSettings,
@@ -148,35 +149,21 @@ export const blenderHostingPatch = (
  */
 export const hostedBlenderStreamPath = (
   config: Parameters<typeof servesHostedPrograms>[0],
-  profile: string = BLENDER_PROFILE_ID,
+  profile: HostedProgramProfileId = BLENDER_PROFILE_ID,
 ) => (servesHostedPrograms(config) ? hostedProgramStreamPath(profile) : HOSTED_BLENDER_STREAM_PATH);
 
-/** A running program's profile: Blender's when the state names none. */
-export const programIdOf = (state: Pick<HostedBlenderRunningState, "program">) =>
-  state.program?.id ?? BLENDER_PROFILE_ID;
-
-/**
- * The thread's Blender, for the pane's Blender side: stopped while the state shows another
- * program, which it does only while Blender isn't running.
- */
-export const blenderStateOf = (
+/** The thread's programs other than Blender, each with its own state; Blender's is the state. */
+export const otherPrograms = (
   state: HostedBlenderThreadState | null,
-): HostedBlenderThreadState | null =>
-  (state?.status === "running" || state?.status === "starting") && state.program !== undefined
-    ? {
-        status: "stopped",
-        ...(state.heldBehind === undefined ? {} : { heldBehind: state.heldBehind }),
-        ...(state.copyTarget === undefined ? {} : { copyTarget: state.copyTarget }),
-      }
-    : state;
+): ReadonlyArray<HostedProgramState> =>
+  state === null || state.status === "unavailable" ? [] : (state.others ?? []);
 
-/** The programs a thread runs, one per profile: the one its state shows first, then the others. */
-export const threadPrograms = (
+/** One of the thread's programs other than Blender, by profile, while it has something to show. */
+export const programOfThread = (
   state: HostedBlenderThreadState | null,
-): ReadonlyArray<HostedBlenderRunningState> =>
-  state?.status === "running" || state?.status === "starting"
-    ? [state, ...(state.others ?? [])]
-    : [];
+  profile: HostedProgramProfileId,
+): HostedProgramState | null =>
+  otherPrograms(state).find((other) => other.program.id === profile) ?? null;
 
 /** Whether the connected server serves `hostedProgram.*`; the older names until it is known. */
 export const servesHostedProgramsNow = currentSession().pipe(
@@ -377,12 +364,12 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    // Quit, Reopen and Discard name the program; a server from before hosted programs runs only
+    // Blender, which its `hostedBlender.*` means.
     quit: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:quit",
-      tag: WS_METHODS.hostedBlenderQuit,
-      // Any of the thread's programs, by its profile; a server before hosted programs runs only
-      // Blender.
-      execute: ({ profile = BLENDER_PROFILE_ID, ...input }) =>
+      tag: WS_METHODS.hostedProgramQuit,
+      execute: ({ profile, ...input }) =>
         blenderRequest(
           () => requestGuarded(WS_METHODS.hostedProgramQuit, { ...input, profile }),
           () => requestGuarded(WS_METHODS.hostedBlenderQuit, input),
@@ -392,10 +379,10 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
     }),
     reopen: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:reopen",
-      tag: WS_METHODS.hostedBlenderReopen,
-      execute: (input) =>
+      tag: WS_METHODS.hostedProgramReopen,
+      execute: ({ profile, ...input }) =>
         blenderRequest(
-          () => requestGuarded(WS_METHODS.hostedProgramReopen, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedProgramReopen, { ...input, profile }),
           () => requestGuarded(WS_METHODS.hostedBlenderReopen, input),
         ),
       scheduler,
@@ -403,10 +390,10 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
     }),
     dismiss: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:dismiss",
-      tag: WS_METHODS.hostedBlenderDismiss,
-      execute: (input) =>
+      tag: WS_METHODS.hostedProgramDismiss,
+      execute: ({ profile, ...input }) =>
         blenderRequest(
-          () => requestGuarded(WS_METHODS.hostedProgramDismiss, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedProgramDismiss, { ...input, profile }),
           () => requestGuarded(WS_METHODS.hostedBlenderDismiss, input),
         ),
       scheduler,

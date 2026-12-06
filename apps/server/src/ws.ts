@@ -1,4 +1,5 @@
 import {
+  BLENDER_PROFILE_ID,
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
@@ -3806,11 +3807,14 @@ export const layerWsRpc = (
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
         [WS_METHODS.hostedBlenderOpen]: (input) => hostedBlender.open(input),
-        [WS_METHODS.hostedBlenderQuit]: (input) => hostedBlender.quit(input),
+        // Apps from before hosted programs know only Blender, so these name it.
+        [WS_METHODS.hostedBlenderQuit]: (input) =>
+          hostedBlender.quit({ ...input, profile: BLENDER_PROFILE_ID }),
         [WS_METHODS.hostedBlenderSubscribeThread]: (input) =>
           hostedBlender.threadState(input.threadId),
         [WS_METHODS.hostedBlenderReopen]: (input) => hostedBlender.reopen(input),
-        [WS_METHODS.hostedBlenderDismiss]: (input) => hostedBlender.dismiss(input),
+        [WS_METHODS.hostedBlenderDismiss]: (input) =>
+          hostedBlender.dismiss({ ...input, profile: BLENDER_PROFILE_ID }),
         [WS_METHODS.hostedBlenderSubscribeRunning]: () => hostedBlender.runningBlenders,
         [WS_METHODS.hostedBlenderSubscribeHeld]: () => hostedBlender.heldCopies,
         [WS_METHODS.hostedBlenderDeleteHeld]: (input) => hostedBlender.deleteHeld(input.copies),
@@ -3829,14 +3833,15 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) => hostedBlenderSetup.installWithAgent,
         [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
           forProfile(profile, hostedBlender.open(input)),
-        // Any of the thread's programs, by its profile; one not running has nothing to quit.
+        // Quit, Reopen and Discard act on what a thread already runs or kept, so they take any
+        // profile, as the thread's state names its programs; one it has nothing of is a no-op.
         [WS_METHODS.hostedProgramQuit]: (input) => hostedBlender.quit(input),
         [WS_METHODS.hostedProgramSubscribeThread]: (input) =>
           streamForProfile(input.profile, hostedBlender.threadState(input.threadId)),
-        [WS_METHODS.hostedProgramReopen]: ({ profile, ...input }) =>
-          forProfile(profile, hostedBlender.reopen(input)),
-        [WS_METHODS.hostedProgramDismiss]: ({ profile, ...input }) =>
-          forProfile(profile, hostedBlender.dismiss(input)),
+        // A kept copy names its own program, so Reopen goes by the copy.
+        [WS_METHODS.hostedProgramReopen]: ({ profile: _profile, ...input }) =>
+          hostedBlender.reopen(input),
+        [WS_METHODS.hostedProgramDismiss]: (input) => hostedBlender.dismiss(input),
         [WS_METHODS.hostedProgramSubscribeRunning]: (input) =>
           streamForProfile(input.profile, hostedBlender.runningBlenders),
         [WS_METHODS.hostedProgramSubscribeHeld]: (input) =>

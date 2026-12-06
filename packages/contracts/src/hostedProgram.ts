@@ -124,6 +124,19 @@ export const HostedProgramHookMessage = Schema.Literals([
 export type HostedProgramHookMessage = typeof HostedProgramHookMessage.Type;
 
 /**
+ * One of a thread's programs as clients show it: its profile, name and icon, and the core
+ * messages its hook answers. Without `save` and `quit` there, a quit asks its window to close as
+ * its ✕ does, so the program's own save prompt shows in the stream.
+ */
+export const HostedProgram = Schema.Struct({
+  id: HostedProgramProfileId,
+  name: TrimmedNonEmptyString,
+  icon: Schema.optionalKey(TrimmedNonEmptyString),
+  hook: Schema.optionalKey(Schema.Array(HostedProgramHookMessage)),
+});
+export type HostedProgram = typeof HostedProgram.Type;
+
+/**
  * How to find, install, launch, show, quit and reach one desktop program that T3 hosts on a
  * hidden display for a thread. Shipped profiles are server constants.
  */

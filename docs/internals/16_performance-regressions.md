@@ -62,7 +62,9 @@ per switch" in
 [`HostedBlender.test.ts`](../../apps/server/src/hostedBlender/HostedBlender.test.ts): two programs
 in one thread, a pane switching between them, only the shown one resumed and streaming, and one
 keyframe per switch. A change that streams a program in the background, or asks for more than one
-keyframe when the pane switches, fails it.
+keyframe when the pane switches, fails it. It is a service test rather than a `report:client` case
+for now: a client can open only Blender's profile, so a seeded server has no way to run a second
+program, and `report:client` would also need stand-ins for every hosted-program setup check.
 
 ## Server process metrics
 

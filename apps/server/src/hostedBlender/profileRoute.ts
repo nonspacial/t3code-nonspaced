@@ -23,7 +23,12 @@ export const shippedProfiles = (readiness: HostedBlenderReadiness | null) => [
   },
 ];
 
-/** Blender's is the one profile this build hosts: a request for any other names none here. */
+/**
+ * Requests that start a program or use Blender's own features (opening, masters, views, hits,
+ * the Timeline, held copies) take only Blender's profile: a client can't open another profile
+ * yet. Quit, Reopen and Discard act on what a thread already runs or kept, so ws.ts passes any
+ * profile to them.
+ */
 export const forProfile = <A, E, R>(profile: string, effect: Effect.Effect<A, E, R>) =>
   profile === BLENDER_PROFILE_ID
     ? effect

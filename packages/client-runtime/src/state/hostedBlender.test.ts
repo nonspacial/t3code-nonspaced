@@ -9,17 +9,23 @@ import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import {
   blenderHosting,
-  blenderStateOf,
   blenderHostingPatch,
   blenderTimelineShown,
   chatHostedBlenderThread,
   hostedBlenderLane,
   hostedBlenderStreamPath,
-  programIdOf,
+  otherPrograms,
+  programOfThread,
   servesHostedProgramsNow,
   setupResultKey,
-  threadPrograms,
 } from "./hostedBlender.ts";
+
+const kept = {
+  key: "workspace:part.FCStd",
+  kind: "crashed",
+  file: { kind: "workspace", relativePath: "part.FCStd" },
+  recovery: false,
+} as const;
 
 describe("setupResultKey", () => {
   const checked = (checkedAt: number) => ({
@@ -172,34 +178,20 @@ describe("each server generation's Blender", () => {
   );
 });
 
-describe("threadPrograms", () => {
-  const running = (relativePath: string, program?: string) =>
-    ({
+describe("programOfThread", () => {
+  it("finds another program by its profile, and Blender is the state itself", () => {
+    const program = { id: "freecad", name: "FreeCAD" };
+    const freecad = { status: "crashed", copies: [kept], program } as const;
+    const state: HostedBlenderThreadState = {
       status: "running",
-      relativePath,
+      relativePath: "cube.blend",
       dirty: false,
-      ...(program === undefined ? {} : { program: { id: program, name: program } }),
-    }) as const;
-
-  it("lists the program the state shows, then the others, and nothing once none runs", () => {
-    const freecad = running("part.FCStd", "freecad");
-    const both = { ...running("cube.blend"), others: [freecad] } as const;
-    expect(threadPrograms(both).map(programIdOf)).toEqual(["blender", "freecad"]);
-    expect(threadPrograms(freecad).map(programIdOf)).toEqual(["freecad"]);
-    expect(threadPrograms({ status: "stopped" })).toEqual([]);
-    expect(threadPrograms(null)).toEqual([]);
-  });
-
-  it("shows Blender's side stopped while another program is the one the state shows", () => {
-    const copyTarget = { copy: "copy-1", master: "cube.blend" };
-    const freecad = { ...running("part.FCStd", "freecad"), copyTarget } as const;
-    expect(blenderStateOf(freecad)).toEqual({ status: "stopped", copyTarget });
-    const blender: HostedBlenderThreadState = {
-      ...running("cube.blend"),
-      others: [running("part.FCStd", "freecad")],
+      others: [freecad],
     };
-    expect(blenderStateOf(blender)).toBe(blender);
-    expect(blenderStateOf(null)).toBeNull();
+    expect(programOfThread(state, "freecad")).toEqual(freecad);
+    expect(programOfThread(state, "krita")).toBeNull();
+    expect(otherPrograms({ status: "unavailable" })).toEqual([]);
+    expect(otherPrograms(null)).toEqual([]);
   });
 });
 

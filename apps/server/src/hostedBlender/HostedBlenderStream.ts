@@ -1,6 +1,7 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
   AuthOrchestrationReadScope,
+  BLENDER_PROFILE_ID,
   AuthTerminalOperateScope,
   HOSTED_BLENDER_STREAM_FULL_CLOSE_CODE,
   HOSTED_BLENDER_STREAM_PATH,
@@ -30,11 +31,11 @@ const decodeClientMessage = Schema.decodeUnknownOption(
 const isProfileId = Schema.is(HostedProgramProfileId);
 
 /**
- * The program a socket path names: `<profile>/ws` under the hosted-program route, or the
- * thread's shown program (`null`) on the route apps from before hosted programs use.
+ * The program a socket path names: `<profile>/ws` under the hosted-program route, or Blender on
+ * the route apps from before hosted programs use, which never show another program as Blender.
  */
-const programOf = (pathname: string): string | null | undefined => {
-  if (pathname === `${HOSTED_BLENDER_STREAM_PATH}/ws`) return null;
+const programOf = (pathname: string): HostedProgramProfileId | undefined => {
+  if (pathname === `${HOSTED_BLENDER_STREAM_PATH}/ws`) return BLENDER_PROFILE_ID;
   const prefix = `${HOSTED_PROGRAM_STREAM_PATH}/`;
   if (!pathname.startsWith(prefix) || !pathname.endsWith("/ws")) return undefined;
   const profile = pathname.slice(prefix.length, -"/ws".length);
@@ -66,7 +67,7 @@ const makeHandler = Effect.fnUntraced(function* (blender: HostedBlender.HostedBl
         canOperate,
         role,
         visible,
-        ...(program === null ? {} : { profile: program }),
+        profile: program,
       });
       const incoming = NodeHttpServerRequest.toIncomingMessage(request);
       // H.264 is already compressed; without deflate every pending write stays in the socket

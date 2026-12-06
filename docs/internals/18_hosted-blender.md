@@ -73,12 +73,14 @@ which checks the target again.
 ## One program of each profile per thread
 
 A thread runs at most one working program of each profile, several profiles at once (Blender and
-FreeCAD side by side); a second file in the same profile is `otherFileOpen`. The thread's state is
-its Blender while that runs, else the program it started first, with the rest under `others`, each
-naming its `program` when it isn't Blender; clients that predate this see the first as before.
-Each program streams on its own route, `/api/hosted-program-stream/<profile>/ws`; the older route
-attaches to the program the state shows. Quit takes a profile; settle and delete end every
-program the thread runs. The master and the copy-back target stay one per thread.
+FreeCAD side by side); a second file in the same profile is `otherFileOpen`. The thread's state
+itself is always Blender's, and every other program has its own full state under `others` (running,
+the copy its last run left, or a failed start), naming its `program` and the hook messages it
+answers. Apps from before this, Blender-only, read only the state itself and stream on the older
+route, which attaches to Blender alone, so they never show another program as Blender. Each program
+streams on its own route, `/api/hosted-program-stream/<profile>/ws`. Quit, Reopen and Discard act
+per program (a kept copy names its own), and settle and delete end every program the thread runs.
+The master and the copy-back target stay one per thread.
 
 When the hardware encoder refuses a session (before encoding a frame), the helper falls down its
 order (NVENC, VA-API, x264, openh264) and says `encoder` with `software`; the program's state and

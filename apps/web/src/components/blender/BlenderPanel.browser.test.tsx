@@ -1105,11 +1105,11 @@ it("asks with the quit dialog when image edits hold a quit, and says so in the p
     expect(quits()).toEqual([
       {
         environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId, save: false },
+        input: { threadId: threadRef.threadId, save: false, profile: "blender" },
       },
       {
         environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId, save: false, discard: true },
+        input: { threadId: threadRef.threadId, save: false, discard: true, profile: "blender" },
       },
     ]);
   }
@@ -1135,7 +1135,7 @@ it("asks with the quit dialog when image edits hold a quit, and says so in the p
   await vi.waitFor(() => expect(quits()).toHaveLength(1));
   expect(quits()[0]).toEqual({
     environmentId: threadRef.environmentId,
-    input: { threadId: threadRef.threadId, save: true, openFile },
+    input: { threadId: threadRef.threadId, save: true, openFile, profile: "blender" },
   });
 });
 
@@ -1187,7 +1187,7 @@ it("keeps the quit dialog on the file it asked about, asking afresh once Blender
     await vi.waitFor(() => expect(quits()).toHaveLength(1));
     expect(quits()[0]).toEqual({
       environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId, save: true, openFile: other },
+      input: { threadId: threadRef.threadId, save: true, openFile: other, profile: "blender" },
     });
     await expect
       .element(screen.getByText("Blender has other.blend open now.", { exact: false }))
@@ -1203,7 +1203,13 @@ it("keeps the quit dialog on the file it asked about, asking afresh once Blender
     await vi.waitFor(() => expect(quits()).toHaveLength(3));
     expect(quits()[2], "the discard beside the waiting save").toEqual({
       environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId, save: false, discard: true, openFile: other },
+      input: {
+        threadId: threadRef.threadId,
+        save: false,
+        discard: true,
+        openFile: other,
+        profile: "blender",
+      },
     });
   } finally {
     stream.state = running;
@@ -2066,8 +2072,10 @@ it("offers no copy-back while the server names no target for the thread", async 
   expect(page.getByRole("menuitem", { name: /^Copy back/ }).elements()).toHaveLength(0);
 });
 
-/** Blender and FakeCAD, both running in the thread: Blender's state, with FakeCAD among others. */
-const twoPrograms = (fakecad: Partial<HostedBlenderRunningState> = {}) => {
+const FAKECAD = { id: "fakecad", name: "FakeCAD", icon: "ruler" } as const;
+
+/** Blender and FakeCAD in the thread: Blender's state, with FakeCAD's own among the others. */
+const twoPrograms = (fakecad: Record<string, unknown> = {}) => {
   stream.state = {
     status: "running",
     relativePath: "models/hero.blend",
@@ -2077,7 +2085,7 @@ const twoPrograms = (fakecad: Partial<HostedBlenderRunningState> = {}) => {
         status: "running",
         relativePath: "drawings/part.fcad",
         dirty: true,
-        program: { id: "fakecad", name: "FakeCAD", icon: "ruler" },
+        program: FAKECAD,
         ...fakecad,
       },
     ],
@@ -2106,9 +2114,10 @@ it("lists every program the thread runs on the rail, and streams only the one sh
   expect(stream.clients - stream.stopped).toBe(1);
 });
 
-it("quits the program the pane shows, by its profile", async () => {
+it("quits a program without a hook by asking its window to close, with no Save or Discard", async () => {
   using _app = startup();
-  twoPrograms({ dirty: false });
+  // Unsaved: Blender would ask, but FakeCAD's own prompt shows in its stream instead.
+  twoPrograms({ dirty: true });
   const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _quit = vi
@@ -2123,6 +2132,45 @@ it("quits the program the pane shows, by its profile", async () => {
       expect.objectContaining({
         value: expect.objectContaining({
           input: { threadId: "thread-1", save: false, profile: "fakecad" },
+        }),
+      }),
+    ]),
+  );
+  await expect.element(page.getByRole("button", { name: "Save and quit" })).not.toBeInTheDocument();
+});
+
+it("shows a crashed program's card on the rail beside a running Blender, and reopens it by its profile", async () => {
+  using _app = startup();
+  await canReopen();
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.blend",
+    dirty: false,
+    others: [
+      {
+        status: "crashed",
+        copies: [kept("crashed", "drawings/part.fcad", false)],
+        program: FAKECAD,
+      },
+    ],
+  };
+  await using screen = await render(programsPane());
+  const rail = screen.getByRole("navigation", { name: "Hosted programs" });
+  const fakecad = rail.getByRole("button", { name: "FakeCAD" });
+  await expect.element(fakecad).toHaveAccessibleDescription("crashed");
+  await fakecad.click();
+  await expect.element(screen.getByText("FakeCAD crashed")).toBeVisible();
+  await screen.getByRole("button", { name: "Reopen" }).click();
+  await vi.waitFor(() =>
+    expect(stream.commands.filter((command) => command.label.endsWith(":reopen"))).toEqual([
+      expect.objectContaining({
+        value: expect.objectContaining({
+          input: {
+            threadId: "thread-1",
+            key: "workspace:drawings/part.fcad",
+            profile: "fakecad",
+            restore: false,
+          },
         }),
       }),
     ]),
@@ -2153,20 +2201,4 @@ it("the mini-player streams the program it was given, beside the pane's", async 
     </div>,
   );
   await vi.waitFor(() => expect(streamedPrograms()).toEqual(["fakecad"]));
-});
-
-it("says software encode once the hardware encoder refused the stream", async () => {
-  using _app = startup();
-  await using screen = await render(programsPane());
-  await vi.waitFor(() => expect(stream.events).not.toBeNull());
-  act(() =>
-    stream.events?.onStats({
-      type: "stats",
-      encoder: "x264enc",
-      target: "window",
-      memoryBytes: null,
-      softwareEncode: true,
-    }),
-  );
-  await expect.element(screen.getByText("Software encode")).toBeVisible();
 });

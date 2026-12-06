@@ -5,6 +5,10 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import {
   BLENDER_PROFILE_ID,
+  type HostedProgram,
+  HostedProgramHookMessage,
+  type HostedProgramProfileId,
+  type HostedProgramState,
   HostedBlenderError,
   type HostedBlenderDismissInput,
   HostedBlenderFindHitsInput,
@@ -452,7 +456,10 @@ export class HostedBlender extends Context.Service<
       readonly role: HostedBlenderRole;
       readonly session: string;
     }) => Effect.Effect<AgentGrant>;
-    readonly quit: (input: HostedBlenderQuitInput) => Effect.Effect<void, HostedBlenderError>;
+    /** `profile` picks one of the thread's programs; without it, Blender, else the first started. */
+    readonly quit: (
+      input: HostedBlenderQuitInput & { readonly profile?: HostedProgramProfileId },
+    ) => Effect.Effect<void, HostedBlenderError>;
     /**
      * Reopens a kept copy's file, restoring the copy if asked. `agentWorkingCopy`: the agent's
      * `blender_start` reopens its own working copy, which then listens for it as `open` would.
@@ -471,7 +478,9 @@ export class HostedBlender extends Context.Service<
      * Discards one kept copy, or clears a failed start. Nothing changes while the thread's
      * Blender runs.
      */
-    readonly dismiss: (input: HostedBlenderDismissInput) => Effect.Effect<void, HostedBlenderError>;
+    readonly dismiss: (
+      input: HostedBlenderDismissInput & { readonly profile?: HostedProgramProfileId },
+    ) => Effect.Effect<void, HostedBlenderError>;
     /** Every copy the thread keeps, newest first, running Blender or not. */
     readonly keptCopies: (
       threadId: ThreadId,
@@ -532,8 +541,8 @@ export class HostedBlender extends Context.Service<
         readonly role?: HostedBlenderRole | undefined;
         /** Whether its pane is on screen as it attaches; a tab in the background isn't. */
         readonly visible?: boolean | undefined;
-        /** Which of the thread's programs; without it, the one its state shows. */
-        readonly profile?: string | undefined;
+        /** Which of the thread's programs; without it, Blender, else the first started. */
+        readonly profile?: HostedProgramProfileId | undefined;
       },
     ) => Effect.Effect<HostedBlenderAttachResult, never, Scope.Scope>;
     /** The person's viewport window's camera, for an annotation of the frame shown now. */
@@ -1038,15 +1047,22 @@ const MASTER_OWNER = ThreadId.make("t3:master");
 const masterFileOf = (blendPath: string): KeptFile =>
   blendPath === "" ? { kind: "untitled" } : { kind: "outside", path: blendPath };
 
-type PublishedState =
-  | (HostedBlenderRunningState & {
-      readonly others?: readonly [HostedBlenderRunningState, ...HostedBlenderRunningState[]];
-    })
+/** What a thread shows of one of its programs while it has something to show. */
+type ProgramState =
+  | HostedBlenderRunningState
   | { readonly status: "failed" }
   | {
       readonly status: "closed" | "crashed";
       readonly copies: readonly [HostedBlenderKeptCopy, ...HostedBlenderKeptCopy[]];
     };
+
+/** A thread's Blender, the state itself, and its other programs, each named. */
+interface PublishedState {
+  readonly blender: ProgramState | undefined;
+  readonly others: ReadonlyArray<HostedProgramState>;
+}
+
+const HOOK_MESSAGES = HostedProgramHookMessage.literals;
 
 const sameState = (a: HostedBlenderThreadState, b: HostedBlenderThreadState) =>
   JSON.stringify(a) === JSON.stringify(b);
@@ -1105,8 +1121,17 @@ const make = Effect.gen(function* () {
   let shuttingDown = false;
   const states = yield* SubscriptionRef.make<ReadonlyMap<string, PublishedState>>(new Map());
   const running = yield* SubscriptionRef.make<HostedBlenderRunningList>([]);
-  // Threads whose last start failed, until they open a file again.
-  const failedStarts = new Set<string>();
+  // Each thread's profiles whose last start failed, until they open a file again.
+  const failedStarts = new Map<string, Set<string>>();
+  const failStart = (threadId: string, profileId: string) =>
+    failedStarts.set(threadId, new Set([...(failedStarts.get(threadId) ?? []), profileId]));
+  /** True when it cleared one. */
+  const clearFailedStart = (threadId: string, profileId: string) => {
+    const profiles = failedStarts.get(threadId);
+    if (profiles?.delete(profileId) !== true) return false;
+    if (profiles.size === 0) failedStarts.delete(threadId);
+    return true;
+  };
   // What each thread's Blenders left, one record per file (by `fileKeyOf`), until a newer copy
   // of that file, a confirmed save of it, or Discard. Mirrors the records under `recovery/`.
   const records = new Map<string, Map<string, RecoveryRecord>>();
@@ -1426,15 +1451,6 @@ const make = Effect.gen(function* () {
     ...(instance.workingOnOriginal ? { workingOnOriginal: true } : {}),
     ...openFileOf(instance),
     ...reloadKeptOf(instance),
-    ...(instance.profile.id === BLENDER_PROFILE_ID
-      ? {}
-      : {
-          program: {
-            id: instance.profile.id,
-            name: instance.profile.name,
-            ...(instance.profile.icon === undefined ? {} : { icon: instance.profile.icon }),
-          },
-        }),
     ...(instance.stats?.softwareEncode === true ? { softwareEncode: true } : {}),
   });
 
@@ -1452,6 +1468,10 @@ const make = Effect.gen(function* () {
           ...(instance.heldEdits === null ? {} : { quitHeld: instance.heldEdits }),
           // A master may have no thread left, so Quit names it by its own key.
           ...(instance.role === "master" ? { master: instance.key } : {}),
+          ...(instance.profile.id === BLENDER_PROFILE_ID
+            ? {}
+            : { program: programOf(instance.profile.id) }),
+          ...(instance.stats?.softwareEncode === true ? { softwareEncode: true } : {}),
         })),
       ),
     );
@@ -1530,43 +1550,80 @@ const make = Effect.gen(function* () {
     };
   };
 
+  /** The profile a thread's kept or held card belongs to: its record's, else Blender's. */
+  const cardProfileOf = (threadId: string, key: string) =>
+    records.get(threadId)?.get(key)?.profile ??
+    Array.from(workingCopies.values()).find(
+      (record) =>
+        record.threadId === threadId &&
+        record.relativePath !== undefined &&
+        fileKeyOf({ kind: "workspace", relativePath: record.relativePath }) === key,
+    )?.profile ??
+    BLENDER_PROFILE_ID;
+
+  /**
+   * What each thread shows of each of its programs, by profile: a running one outranks what an
+   * earlier run left to reopen, which outranks a failed start.
+   */
+  const programStates = () => {
+    const byThread = new Map<string, Map<string, ProgramState>>();
+    const put = (threadId: string, profileId: string, state: ProgramState) => {
+      const programs = byThread.get(threadId) ?? new Map<string, ProgramState>();
+      programs.set(profileId, state);
+      byThread.set(threadId, programs);
+    };
+    for (const [threadId, profiles] of failedStarts) {
+      for (const profileId of profiles) put(threadId, profileId, { status: "failed" });
+    }
+    const held = heldCardsByThread();
+    // Only threads with something to show: a recovery copy or a held copy.
+    for (const threadId of new Set([...records.keys(), ...held.keys()])) {
+      const byProfile = new Map<string, Array<HostedBlenderKeptCopy>>();
+      for (const card of shownCopiesOf(threadId, held.get(threadId) ?? [])) {
+        const profileId = cardProfileOf(threadId, card.key);
+        byProfile.set(profileId, [...(byProfile.get(profileId) ?? []), card]);
+      }
+      for (const [profileId, [newest, ...rest]] of byProfile) {
+        if (newest !== undefined) {
+          put(threadId, profileId, { status: newest.kind, copies: [newest, ...rest] });
+        }
+      }
+    }
+    for (const instance of instances.values()) {
+      if (instance.role !== "working") continue;
+      put(instance.threadId, instance.profile.id, workingStateOf(instance, instance.relativePath));
+      for (const [threadId, relativePath] of instance.sharers) {
+        put(threadId, instance.profile.id, workingStateOf(instance, relativePath));
+      }
+    }
+    return byThread;
+  };
+
+  /** A program as clients show it, with the core messages its hook answers. */
+  const programOf = (profileId: string): HostedProgram => {
+    const profile = profileNamed(profileId);
+    if (profile === null) return { id: profileId, name: profileId };
+    const hook = HOOK_MESSAGES.filter((message) => hookSupports(profile, message));
+    return {
+      id: profile.id,
+      name: profile.name,
+      ...(profile.icon === undefined ? {} : { icon: profile.icon }),
+      ...(hook.length === 0 ? {} : { hook }),
+    };
+  };
+
   const publishNow = () =>
     Effect.suspend(() =>
       SubscriptionRef.set(
         states,
-        new Map<string, PublishedState>([
-          ...Array.from(failedStarts, (threadId): [string, PublishedState] => [
-            threadId,
-            { status: "failed" },
-          ]),
-          ...((held) =>
-            // Only threads with something to show: a recovery copy or a held copy.
-            Array.from(new Set([...records.keys(), ...held.keys()])).flatMap(
-              (threadId): Array<[string, PublishedState]> => {
-                const [newest, ...rest] = shownCopiesOf(threadId, held.get(threadId) ?? []);
-                return newest === undefined
-                  ? []
-                  : [[threadId, { status: newest.kind, copies: [newest, ...rest] }]];
-              },
-            ))(heldCardsByThread()),
-          ...Array.from(
-            new Set(
-              Array.from(instances.values()).flatMap((instance) =>
-                instance.role === "working" ? [instance.threadId, ...instance.sharers.keys()] : [],
-              ),
-            ),
-            (threadId): [string, PublishedState] => {
-              const [shown, ...others] = workingOf(threadId).map((instance) =>
-                workingStateOf(instance, instance.sharers.get(threadId) ?? instance.relativePath),
-              );
-              const [first, ...rest] = others;
-              return [
-                threadId,
-                first === undefined ? shown! : { ...shown!, others: [first, ...rest] },
-              ];
-            },
-          ),
-        ]),
+        new Map(
+          Array.from(programStates(), ([threadId, programs]): [string, PublishedState] => {
+            const others = Array.from(programs)
+              .filter(([profileId]) => profileId !== BLENDER_PROFILE_ID)
+              .map(([profileId, state]) => ({ ...state, program: programOf(profileId) }));
+            return [threadId, { blender: programs.get(BLENDER_PROFILE_ID), others }];
+          }),
+        ),
       ).pipe(
         Effect.andThen(
           SubscriptionRef.set(
@@ -4246,7 +4303,7 @@ const make = Effect.gen(function* () {
             instances.delete(instance.key);
             yield* settle(instance.session.close());
             if (instance.status === "starting" && !quitAsked(instance)) {
-              if (instance.role === "working") failedStarts.add(instance.threadId);
+              if (instance.role === "working") failStart(instance.threadId, instance.profile.id);
               else failedMasters.add(instance.blendPath);
             }
             instance.agentThreads.clear();
@@ -4828,7 +4885,8 @@ const make = Effect.gen(function* () {
       .filter(
         (instance) =>
           instance.role === "working" &&
-          (instance.threadId === threadId || instance.sharers.has(threadId as ThreadId)),
+          (instance.threadId === threadId ||
+            Array.from(instance.sharers.keys()).some((sharer) => sharer === threadId)),
       )
       .toSorted(
         (a, b) =>
@@ -4836,13 +4894,23 @@ const make = Effect.gen(function* () {
       );
 
   /**
-   * The thread's working program of `profileId`, or without one the program its state shows; or
-   * the master Blender it uses.
+   * The program an unnamed request means: Blender while the thread has anything of it, else the
+   * first program it shows. Clients name the program; only older Blender-only clients don't.
+   */
+  const shownProfileOf = (threadId: string) => {
+    const programs = programStates().get(threadId);
+    if (programs === undefined || programs.has(BLENDER_PROFILE_ID)) return BLENDER_PROFILE_ID;
+    return programs.keys().next().value ?? BLENDER_PROFILE_ID;
+  };
+
+  /**
+   * The thread's working program of `profileId`, or without one Blender, else the first started;
+   * or the master Blender it uses.
    */
   const instanceFor = (
     threadId: string,
     role: HostedBlenderRole | undefined,
-    profileId?: string,
+    profileId?: HostedProgramProfileId,
   ) => {
     if (role !== "master") {
       const working = workingOf(threadId);
@@ -4948,14 +5016,14 @@ const make = Effect.gen(function* () {
       (yield* stillOpen(claim, file.blendPath))
     ) {
       claim.sharers.set(threadId, file.relativePath);
-      failedStarts.delete(threadId);
+      clearFailedStart(threadId, file.profile.id);
       cancelOwedClose(claim);
       return yield* publishNow();
     }
     if (claim !== undefined) {
       return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
     }
-    failedStarts.delete(threadId);
+    clearFailedStart(threadId, file.profile.id);
     yield* startInstance(
       {
         role: "working",
@@ -4981,8 +5049,12 @@ const make = Effect.gen(function* () {
     if (releasedHolds(role === "master" ? MASTER_OWNER : threadId, key)) {
       return yield* new HostedBlenderError({ reason: "stillSaving" });
     }
-    // A running Blender restores the copy a reload kept in place; nothing else reopens it.
-    const running = instanceFor(threadId, role);
+    // A running program restores the copy a reload kept in place; nothing else reopens it. A
+    // copy belongs to the program that kept it.
+    const running =
+      role === "master"
+        ? instanceFor(threadId, role)
+        : instanceFor(threadId, undefined, cardProfileOf(threadId, key));
     if (running !== undefined) {
       cancelOwedClose(running);
       return yield* restoreInPlace(running, key, restore, replaceUnsaved === true);
@@ -5159,8 +5231,8 @@ const make = Effect.gen(function* () {
   });
 
   const dismiss: HostedBlender["Service"]["dismiss"] = Effect.fn("HostedBlender.dismiss")(
-    function* ({ threadId, key, role, keptAt }) {
-      yield* Effect.annotateCurrentSpan({ threadId, role });
+    function* ({ threadId, key, role, keptAt, profile }) {
+      yield* Effect.annotateCurrentSpan({ threadId, role, profile });
       yield* afterSalvage;
       // A Blender released at shutdown is still writing that copy, which would come back.
       if (key !== undefined && releasedHolds(role === "master" ? MASTER_OWNER : threadId, key)) {
@@ -5174,10 +5246,13 @@ const make = Effect.gen(function* () {
         if (yield* forgetCopy(MASTER_OWNER, copy.key, keptAt)) yield* publishNow();
         return;
       }
-      if (workingOf(threadId).length > 0) return;
+      // A copy is its program's; a failed start is the named program's, else the one shown first.
+      const profileId =
+        key === undefined ? (profile ?? shownProfileOf(threadId)) : cardProfileOf(threadId, key);
+      if (instanceFor(threadId, undefined, profileId) !== undefined) return;
       const changed =
         key === undefined
-          ? failedStarts.delete(threadId)
+          ? clearFailedStart(threadId, profileId)
           : yield* forgetCopy(threadId, key, keptAt);
       if (changed) yield* publishNow();
     },
@@ -6007,7 +6082,7 @@ const make = Effect.gen(function* () {
       const cleared =
         role === "master"
           ? known !== undefined && failedMasters.delete(known.blendPath)
-          : failedStarts.delete(threadId);
+          : clearFailedStart(threadId, profile ?? shownProfileOf(threadId));
       if (!cleared) return;
       return yield* publishNow();
     }
@@ -6225,15 +6300,18 @@ const make = Effect.gen(function* () {
         ),
       ),
       Stream.map(([[[readiness, running], behinds], targets]): HostedBlenderThreadState => {
+        const published = running.get(threadId);
         const state: HostedBlenderThreadState =
-          running.get(threadId) ?? (readiness.status === "ok" ? { status: "stopped" } : readiness);
+          published?.blender ?? (readiness.status === "ok" ? { status: "stopped" } : readiness);
         if (state.status === "unavailable") return state;
         const heldBehind = behinds.get(threadId);
         const copyTarget = targets.get(threadId);
+        const [first, ...rest] = published?.others ?? [];
         return {
           ...state,
           ...(heldBehind === undefined ? {} : { heldBehind }),
           ...(copyTarget === undefined ? {} : { copyTarget }),
+          ...(first === undefined ? {} : { others: [first, ...rest] }),
         };
       }),
       Stream.changesWith(sameState),

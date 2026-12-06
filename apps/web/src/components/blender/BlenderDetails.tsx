@@ -1,13 +1,13 @@
 import {
   blenderUnsaved,
-  programIdOf,
+  otherPrograms,
   quitFileOf,
-  threadPrograms,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import {
   BLENDER_PROFILE_ID,
   type HostedBlenderRole,
   type HostedBlenderRunningState,
+  type HostedProgram,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
@@ -21,9 +21,9 @@ import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { formatBytes } from "~/lib/formatBytes";
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import {
-  useBlenderAgentsAllowed,
   useHostedBlenderSetupState,
   useHostedBlenderState,
+  useProgramAgentsAllowed,
 } from "~/state/hostedBlender";
 
 import { useBlenderRoleStore } from "./blenderRole";
@@ -54,7 +54,7 @@ interface BlenderDetailsProps {
   readonly canQuit: boolean;
   readonly quit: ReturnType<typeof useQuitHostedBlender>;
   /** The program shown: Blender, or another of the thread's programs. */
-  readonly program: { readonly id: string; readonly name: string };
+  readonly program: HostedProgram;
 }
 
 /**
@@ -94,16 +94,21 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
     () => props.feed.get().server?.softwareEncode === true,
   );
   const blender = props.program.id === BLENDER_PROFILE_ID;
+  const program = props.program.name;
   // Another program the thread runs, which the pane shows while this one floats.
-  const other = threadPrograms(useHostedBlenderState(props.threadRef))
-    .map(programIdOf)
-    .find((id) => id !== props.program.id);
+  const thread = useHostedBlenderState(props.threadRef);
+  const other = [
+    ...(thread?.status === "running" || thread?.status === "starting" ? [BLENDER_PROFILE_ID] : []),
+    ...otherPrograms(thread).flatMap((entry) =>
+      entry.status === "running" || entry.status === "starting" ? [entry.program.id] : [],
+    ),
+  ].find((id) => id !== props.program.id);
   const setup = useHostedBlenderSetupState(props.threadRef.environmentId)?.result;
   const gpu =
     setup?.status === "checked"
       ? setup.checks.find((check) => check.item === "gpu")?.status
       : undefined;
-  const agentsAllowed = useBlenderAgentsAllowed(props.threadRef.environmentId);
+  const agentsAllowed = useProgramAgentsAllowed(props.threadRef.environmentId, props.program.id);
   const unsaved = blenderUnsaved(props.state);
   const file = quitFileOf(props.state);
   const path =
@@ -143,16 +148,14 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
         )}
         {memoryBytes === null ? null : (
           <span className="font-mono text-muted-foreground">
-            {gt`Blender memory ${{ size: formatBytes(memoryBytes) }}`}
+            {gt`${{ program }} memory ${{ size: formatBytes(memoryBytes) }}`}
           </span>
         )}
         {gpu === "warning" || gpu === "missing" ? (
           <span className="text-warning-foreground">
-            {gpu === "warning" ? (
-              <T>No GPU: Blender will be slow</T>
-            ) : (
-              <T>No GPU access: Blender will be slow</T>
-            )}
+            {gpu === "warning"
+              ? gt`No GPU: ${{ program }} will be slow`
+              : gt`No GPU access: ${{ program }} will be slow`}
           </span>
         ) : gpu === "ok" ? (
           <span className="text-muted-foreground">
@@ -184,12 +187,11 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
         </div>
       )}
       <div className="flex flex-col gap-1">
-        <p>{agentsAllowed ? <T>Agents can use Blender</T> : <T>Agents can't use Blender</T>}</p>
+        <p>
+          {agentsAllowed ? gt`Agents can use ${{ program }}` : gt`Agents can't use ${{ program }}`}
+        </p>
         <p className="text-muted-foreground">
-          <T>
-            Allow agents covers T3 Code's Blender tools. An MCP an agent wired up itself isn't
-            covered.
-          </T>
+          {gt`Allow agents covers T3 Code's ${{ program }} tools. An MCP an agent wired up itself isn't covered.`}
         </p>
         <div>
           <Button

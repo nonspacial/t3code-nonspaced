@@ -27,6 +27,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  type HostedProgramProfileId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type AssetCreateUrlInput,
   type AssetCreateUrlResult,
@@ -166,7 +167,7 @@ export function shouldRenderPreviewMiniPlayer(
   source: PreviewMiniPlayerSource | null,
   renderedRightPanelSurface: RightPanelSurface | null,
   /** The program the Programs pane shows, when the mini-player names one. */
-  programsPaneShows?: string,
+  programsPaneShows?: HostedProgramProfileId,
 ): boolean {
   if (source === null) return false;
   if (source.kind === "blender") {

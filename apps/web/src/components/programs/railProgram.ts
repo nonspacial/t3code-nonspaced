@@ -1,8 +1,8 @@
 import type {
   HostedBlenderMasterState,
   HostedBlenderRole,
-  HostedBlenderRunningState,
   HostedBlenderThreadState,
+  HostedProgramState,
 } from "@t3tools/contracts";
 import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
 import {
@@ -43,6 +43,8 @@ export interface RailProgram {
   readonly unsaved: ProgramUnsaved | null;
   readonly agentWorking: boolean;
   readonly copies: ProgramCopies | null;
+  /** How its last run ended, while that is what it shows: a card to reopen, or a failed start. */
+  readonly ended?: "closed" | "crashed" | "failed" | null;
 }
 
 type Up = Extract<HostedBlenderThreadState, { readonly status: "running" | "starting" }>;
@@ -125,19 +127,17 @@ export function blenderRailProgram(
   };
 }
 
-/** Another program the thread runs, on the rail: no copies menu, since it opens as it is. */
-export function otherRailProgram(
-  state: HostedBlenderRunningState & {
-    readonly program: NonNullable<HostedBlenderRunningState["program"]>;
-  },
-): RailProgram {
+/** Another of the thread's programs on the rail: no copies menu, since it opens as it is. */
+export function otherRailProgram(state: HostedProgramState): RailProgram {
+  const up = state.status === "running" || state.status === "starting";
   return {
     id: state.program.id,
     name: state.program.name,
     icon: profileIconOf(state.program.icon),
-    running: true,
-    unsaved: blenderUnsaved(state),
-    agentWorking: state.agentActing === true,
+    running: up,
+    unsaved: up ? blenderUnsaved(state) : null,
+    agentWorking: up && state.agentActing === true,
     copies: null,
+    ended: up ? null : state.status,
   };
 }
