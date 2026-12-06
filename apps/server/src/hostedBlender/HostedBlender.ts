@@ -6578,10 +6578,12 @@ const make = Effect.gen(function* () {
     Effect.suspend(() => {
       const layout = instance.keymap;
       if (layout === null || (layout.layout === "us" && layout.variant === "")) return effect;
-      return instance.helper({ type: "keymap", layout: "us", variant: "" }).pipe(
-        Effect.andThen(effect),
-        Effect.ensuring(instance.helper({ type: "keymap", ...layout })),
-      );
+      return instance
+        .helper({ type: "keymap", layout: "us", variant: "" })
+        .pipe(
+          Effect.andThen(effect),
+          Effect.ensuring(instance.helper({ type: "keymap", ...layout })),
+        );
     });
 
   /**
@@ -6653,7 +6655,8 @@ const make = Effect.gen(function* () {
             Effect.andThen(
               Effect.sync(() => {
                 if (command.type !== "key" && command.type !== "pointerButton") return;
-                const id = command.type === "key" ? `key:${command.code}` : `button:${command.button}`;
+                const id =
+                  command.type === "key" ? `key:${command.code}` : `button:${command.button}`;
                 if (command.pressed) held.set(id, { ...command, pressed: false });
                 else held.delete(id);
               }),
@@ -6662,7 +6665,9 @@ const make = Effect.gen(function* () {
           const sent = Effect.forEach(
             planned.steps,
             (step) =>
-              step._tag === "pause" ? Effect.sleep(Duration.millis(step.millis)) : send(step.command),
+              step._tag === "pause"
+                ? Effect.sleep(Duration.millis(step.millis))
+                : send(step.command),
             { discard: true },
           ).pipe(
             Effect.ensuring(

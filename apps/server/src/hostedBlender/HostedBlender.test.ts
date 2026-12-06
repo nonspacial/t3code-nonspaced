@@ -12388,11 +12388,7 @@ describe("An agent's program tools, round two", () => {
 
   it.live("never drive a program with a registered MCP without the agent's live grant", () =>
     Effect.gen(function* () {
-      const { programs, openRunning, commands } = yield* fakecad(
-        "agent-r2-grant",
-        {},
-        FAKECAD_MCP,
-      );
+      const { programs, openRunning, commands } = yield* fakecad("agent-r2-grant", {}, FAKECAD_MCP);
       yield* openRunning;
       const refused = yield* programs
         .input({ ...call, actions: [{ type: "click", x: 1, y: 1 }] })
