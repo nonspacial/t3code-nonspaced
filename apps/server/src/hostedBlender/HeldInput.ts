@@ -1,5 +1,9 @@
 import type { HelperCommand } from "./HelperProtocol.ts";
 
+/** Lets go of a key or button. */
+export const isRelease = (command: HelperCommand) =>
+  (command.type === "key" || command.type === "pointerButton") && !command.pressed;
+
 /**
  * The keys and buttons the helper has been told are down. Presses already down (browser
  * auto-repeat) and releases of keys that aren't are dropped, and a handoff releases the rest.

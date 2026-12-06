@@ -153,6 +153,11 @@ export const HostedBlenderRunningState = Schema.Struct({
   relativePath: TrimmedNonEmptyString,
   /** The file has changes Blender hasn't saved. */
   dirty: Schema.Boolean,
+  /**
+   * Blender hasn't said yet whether it has unsaved changes, so `dirty` is only a default: until
+   * its add-on first reports, as while it starts.
+   */
+  dirtyUnknown: Schema.optionalKey(Schema.Boolean),
   /** The agent is acting in this Blender through Blender Lab's MCP, as T3's add-on reports. */
   agentActing: Schema.optionalKey(Schema.Boolean),
   /**

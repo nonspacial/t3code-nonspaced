@@ -4,15 +4,16 @@ import type {
   HostedBlenderThreadState,
 } from "@t3tools/contracts";
 import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
-import { BLENDER_NAME } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  BLENDER_NAME,
+  blenderUnsaved,
+  type ProgramUnsaved,
+} from "@t3tools/client-runtime/state/hosted-blender";
 import { msg } from "gt-react";
 import { Box, type LucideIcon } from "lucide-react";
 
 /** Why Create with agent is off until profile setup lands. */
 export const CREATE_WITH_AGENT_COMING = msg("Coming with profile setup");
-
-/** Unsaved changes: `unknown` for a program that can't say. */
-export type ProgramUnsaved = "yes" | "no" | "unknown";
 
 /** Whether one copy's program is up. */
 export type CopyStatus = "running" | "starting" | "failed" | "off";
@@ -50,11 +51,37 @@ const copyStatus = (state: HostedBlenderThreadState | HostedBlenderMasterState |
     ? state.status
     : "off";
 
+/**
+ * The Blender a Quit acts on: the copy the pane shows when it runs, else whichever copy does.
+ * Null while neither runs.
+ */
+export function quittableBlender(
+  working: HostedBlenderThreadState | null,
+  master: HostedBlenderMasterState | null,
+  shown: HostedBlenderRole,
+) {
+  const masterUp = isUp(master) ? master : null;
+  const workingUp = isUp(working) ? working : null;
+  if (shown === "master" && masterUp !== null) return { state: masterUp, role: "master" as const };
+  if (workingUp !== null) return { state: workingUp, role: "working" as const };
+  return masterUp === null ? null : { state: masterUp, role: "master" as const };
+}
+
 /** Whether either of the thread's Blenders runs, as the Programs tab counts it. */
 export const blenderRunning = (
   working: HostedBlenderThreadState | null,
   master: HostedBlenderMasterState | null,
 ) => isUp(working) || isUp(master);
+
+/** Several copies: unsaved if any is, unknown if any can't say, else saved. */
+const unsavedOf = (copies: ReadonlyArray<ProgramUnsaved>): ProgramUnsaved | null =>
+  copies.length === 0
+    ? null
+    : copies.includes("yes")
+      ? "yes"
+      : copies.includes("unknown")
+        ? "unknown"
+        : "no";
 
 /**
  * The thread's Blender on the rail: while either Blender runs, or something of the last one waits
@@ -75,7 +102,7 @@ export function blenderRailProgram(
     name: BLENDER_NAME,
     icon: Box,
     running: up.length > 0,
-    unsaved: up.length === 0 ? null : up.some((state) => state.dirty) ? "yes" : "no",
+    unsaved: unsavedOf(up.map(blenderUnsaved)),
     agentWorking: up.some((state) => state.agentActing === true),
     copies: hasMaster
       ? {

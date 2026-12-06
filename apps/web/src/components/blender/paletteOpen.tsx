@@ -31,6 +31,21 @@ const useOpenRequestStore = create<{
   readonly queue: ReadonlyArray<OpenRequest>;
 }>(() => ({ next: 1, queue: [] }));
 
+/**
+ * Marks the request at the head of the queue as started, once: true only for the caller that
+ * claimed it, so an effect started twice (Strict Mode) opens the file once.
+ */
+const claim = (id: number) => {
+  let claimed = false;
+  useOpenRequestStore.setState((state) => {
+    const [head, ...rest] = state.queue;
+    if (head === undefined || head.id !== id || head.started) return state;
+    claimed = true;
+    return { queue: [{ ...head, started: true }, ...rest] };
+  });
+  return claimed;
+};
+
 const settle = (id: number) =>
   useOpenRequestStore.setState((state) => ({
     queue: state.queue.filter((request) => request.id !== id),
@@ -73,12 +88,7 @@ function PaletteOpen(props: OpenRequest) {
   const shown = useActiveProjectTarget()?.threadRef ?? null;
   const shownKey = shown === null ? null : scopedThreadKey(shown);
   const start = useEffectEvent(() => {
-    useOpenRequestStore.setState((state) => ({
-      queue: state.queue.map((request) =>
-        request.id === props.id ? { ...request, started: true } : request,
-      ),
-    }));
-    void opener.open(props.relativePath);
+    if (claim(props.id)) void opener.open(props.relativePath);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the open the palette asked for once the thread's Blender state, which outlives the palette, is known
   useEffect(() => {

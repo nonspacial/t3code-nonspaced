@@ -27,7 +27,9 @@ import type {
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   BLENDER_NAME,
+  blenderUnsaved,
   blendFileName,
+  type ProgramUnsaved,
   blenderTimelineShown,
   quitFileOf,
   stillSavingText,
@@ -221,7 +223,7 @@ export function BlenderPanel(props: BlenderPanelProps) {
         <StatusRowLead
           copy={copy}
           file={shown === "master" && copy !== null ? fileName(copy.masterPath) : null}
-          dirty={false}
+          unsaved="no"
         />
       </StatusRow>
       <div className="min-h-0 flex-1">{card}</div>
@@ -1040,7 +1042,7 @@ function BlenderToolbar(props: {
   const quit = props.quit;
   return (
     <StatusRow>
-      <StatusRowLead copy={props.copy} file={name} dirty={props.state.dirty} />
+      <StatusRowLead copy={props.copy} file={name} unsaved={blenderUnsaved(props.state)} />
       {/* Always there, so the lock is announced when it comes. */}
       <span role="status" className="flex min-w-0 items-center gap-1 text-info-foreground text-xs">
         {locked ? (
@@ -1203,7 +1205,7 @@ function StatusRow(props: { readonly children: ReactNode }) {
 function StatusRowLead(props: {
   readonly copy: ShownCopy | null;
   readonly file: string | null;
-  readonly dirty: boolean;
+  readonly unsaved: ProgramUnsaved;
 }) {
   const gt = useGT();
   return (
@@ -1227,13 +1229,17 @@ function StatusRowLead(props: {
             <TooltipPopup side="bottom">{props.file}</TooltipPopup>
           </Tooltip>
         )}
-        {props.dirty ? (
+        {props.unsaved === "no" ? null : (
+          // Filled for unsaved changes, hollow while Blender can't say yet.
           <span
             role="img"
-            aria-label={gt`Unsaved changes`}
-            className="size-1.5 shrink-0 rounded-full bg-warning"
+            aria-label={props.unsaved === "yes" ? gt`Unsaved changes` : gt`Can't tell if unsaved`}
+            className={cn(
+              "size-1.5 shrink-0 rounded-full",
+              props.unsaved === "yes" ? "bg-warning" : "border border-warning",
+            )}
           />
-        ) : null}
+        )}
       </span>
     </>
   );

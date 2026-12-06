@@ -11,6 +11,7 @@ import { removeLocalStorageItem } from "../hooks/useLocalStorage";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
 import { CommandPalette } from "./CommandPalette";
+import { useBlenderRoleStore } from "./blender/blenderRole";
 
 const entities = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<Project>,
@@ -20,6 +21,7 @@ const entities = vi.hoisted(() => ({
   /** The active thread's environment has Hosted Blender switched on. */
   hostedBlender: false,
   blenderState: null as unknown,
+  masterState: null as unknown,
   commands: [] as Array<{ readonly label: string; readonly value: unknown }>,
   /** What a project file search answers, and what it was asked. */
   files: [] as Array<{ readonly path: string; readonly kind: "file" }>,
@@ -36,7 +38,13 @@ vi.mock("../state/queries", async (original) => {
   return {
     ...actual,
     useProjectPathSearch: ((
-      target: { cwd: string; query: string; kind?: string; imageOnly?: boolean },
+      target: {
+        cwd: string;
+        query: string;
+        kind?: string;
+        imageOnly?: boolean;
+        extension?: string;
+      },
       limit: number,
     ) => {
       const input = {
@@ -45,11 +53,18 @@ vi.mock("../state/queries", async (original) => {
         limit,
         ...(target.kind ? { kind: target.kind } : {}),
         ...(target.imageOnly ? { imageOnly: true } : {}),
+        ...(target.extension ? { extension: target.extension } : {}),
       };
       entities.fileQueries.push(input.query);
-      if (input.query === ".blend") entities.blendSearches.push(input.cwd);
+      if (input.extension === ".blend") entities.blendSearches.push(input.cwd);
+      // As the server does: an extension is kept to before the page is limited.
+      const entries = entities.files.filter(
+        (entry) =>
+          input.extension === undefined ||
+          entry.path.toLowerCase().endsWith(input.extension.toLowerCase()),
+      );
       return valid(input)
-        ? { entries: entities.files, error: null, isPending: false, searchedQuery: input.query }
+        ? { entries, error: null, isPending: false, searchedQuery: input.query }
         : { entries: [], error: "Schema validation failed", isPending: false, searchedQuery: "" };
     }) as never,
   };
@@ -62,6 +77,8 @@ vi.mock("../state/hostedBlender", async (original) => {
     ...actual,
     useHostedBlenderState: ((threadRef: unknown) =>
       threadRef === null ? null : entities.blenderState) as never,
+    useHostedBlenderMasterState: ((threadRef: unknown) =>
+      threadRef === null ? null : entities.masterState) as never,
     hostedBlenderEnvironment: {
       ...actual.hostedBlenderEnvironment,
       open: { ...actual.hostedBlenderEnvironment.open, ...allowed },
@@ -131,6 +148,7 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.handleNewThread.mockClear();
   entities.hostedBlender = state.hostedBlender ?? false;
   entities.blenderState = state.blenderState ?? null;
+  entities.masterState = state.masterState ?? { status: "none" };
   entities.commands = [];
   entities.files = state.files ?? [];
   entities.fileQueries = [];
@@ -292,8 +310,9 @@ describe("S1: Hosted Blender in the command palette", () => {
     await page.getByRole("option", { name: /Open Blender…/ }).click();
     const picker = page.getByRole("dialog", { name: "Open in Blender" });
     await expect.element(picker).toBeVisible();
-    // With nothing typed it searches for .blend files, and lists only those.
-    expect(entities.fileQueries.at(-1)).toBe(".blend");
+    // With nothing typed it asks the project for its .blend files, and lists only those.
+    expect(entities.fileQueries.at(-1)).toBe("");
+    expect(entities.blendSearches).not.toHaveLength(0);
     await expect.element(page.getByRole("option", { name: /hero\.blend/ })).toBeVisible();
     expect(page.getByRole("option").elements()).toHaveLength(1);
     await page.getByRole("option", { name: /hero\.blend/ }).click();
@@ -368,6 +387,43 @@ describe("S1: Hosted Blender in the command palette", () => {
     await expect
       .element(page.getByRole("option", { name: /Create a program profile/ }))
       .not.toBeInTheDocument();
+  });
+
+  it.each([
+    { label: "only the master runs", working: { status: "stopped" }, shown: "working" },
+    {
+      label: "both run and the master shows",
+      working: { status: "running", relativePath: "models/hero.wip-1a2b.blend", dirty: false },
+      shown: "master",
+    },
+  ] as const)("Quit Blender quits the master when $label", async ({ working, shown }) => {
+    setup({
+      activeThread: blenderThread,
+      hostedBlender: true,
+      blenderState: working,
+      masterState: { status: "running", relativePath: "models/hero.blend", dirty: false },
+    });
+    useBlenderRoleStore
+      .getState()
+      .setRole(scopeThreadRef(blenderThread.environmentId, blenderThread.id), shown);
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({ query: "Quit Blender" });
+    const option = page.getByRole("option", { name: /Quit Blender/ });
+    await expect.element(option).toBeVisible();
+    expect(option.element().textContent).toContain("hero.blend");
+    await option.click();
+    await vi.waitFor(() =>
+      expect(entities.commands).toEqual([
+        {
+          label: "environment-data:hosted-blender:quit",
+          value: {
+            environmentId: blenderThread.environmentId,
+            input: { threadId: blenderThread.id, save: false, role: "master" },
+          },
+        },
+      ]),
+    );
+    useBlenderRoleStore.setState({ roles: {} });
   });
 
   it("quits the thread's hosted Blender, asking first, through the pane's own dialog", async () => {

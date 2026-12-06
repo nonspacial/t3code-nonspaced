@@ -272,7 +272,13 @@ import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
 import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
 import { CREATE_WITH_AGENT_COMING } from "./programs/railProgram";
-import { hostedBlenderEnvironment, useHostedBlenderState } from "~/state/hostedBlender";
+import {
+  hostedBlenderEnvironment,
+  useHostedBlenderMasterState,
+  useHostedBlenderState,
+} from "~/state/hostedBlender";
+import { useBlenderRoleStore } from "./blender/blenderRole";
+import { quittableBlender } from "./programs/railProgram";
 import { fileName } from "./blender/useQuitHostedBlender";
 import {
   CommandPaletteThreadQueryContext,
@@ -586,6 +592,12 @@ function OpenCommandPaletteDialog(props: {
     activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
   );
   const blenderState = useHostedBlenderState(blenderThreadRef);
+  const blenderMasterState = useHostedBlenderMasterState(blenderThreadRef);
+  const blenderRole = useBlenderRoleStore((store) =>
+    blenderThreadRef === null
+      ? "working"
+      : (store.roles[scopedThreadKey(blenderThreadRef)] ?? "working"),
+  );
   const canOpenBlender = useAtomValue(
     hostedBlenderEnvironment.open.permissionAtom(
       activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -1740,14 +1752,12 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
-  if (
-    blenderThreadRef !== null &&
-    canQuitBlender &&
-    (blenderState?.status === "running" || blenderState?.status === "starting")
-  ) {
+  // The copy the pane shows when it runs, else whichever does: the master's quit is its own.
+  const blenderToQuit = quittableBlender(blenderState, blenderMasterState, blenderRole);
+  if (blenderThreadRef !== null && canQuitBlender && blenderToQuit !== null) {
     const threadRef = blenderThreadRef;
-    const { relativePath, dirty } = blenderState;
-    const quitFile = blenderState;
+    const { state: quitFile, role } = blenderToQuit;
+    const { relativePath, dirty } = quitFile;
     actionItems.push({
       kind: "action",
       value: "action:quit-program:blender",
@@ -1756,7 +1766,7 @@ function OpenCommandPaletteDialog(props: {
       description: fileName(relativePath),
       icon: <PowerIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        requestHostedBlenderQuit(threadRef, quitFile, dirty);
+        requestHostedBlenderQuit(threadRef, quitFile, dirty, role);
       },
     });
   }

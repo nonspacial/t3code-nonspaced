@@ -1,4 +1,4 @@
-import { quitFileOf } from "@t3tools/client-runtime/state/hosted-blender";
+import { blenderUnsaved, quitFileOf } from "@t3tools/client-runtime/state/hosted-blender";
 import type {
   HostedBlenderRole,
   HostedBlenderRunningState,
@@ -68,6 +68,7 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
       ? setup.checks.find((check) => check.item === "gpu")?.status
       : undefined;
   const agentsAllowed = useBlenderAgentsAllowed(props.threadRef.environmentId);
+  const unsaved = blenderUnsaved(props.state);
   const file = quitFileOf(props.state);
   const path =
     file.kind === "workspace"
@@ -92,10 +93,12 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
         </p>
       </div>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        {props.state.dirty ? (
+        {unsaved === "yes" ? (
           <Badge variant="warning">{gt`Unsaved changes`}</Badge>
-        ) : (
+        ) : unsaved === "no" ? (
           <Badge variant="success">{gt`Saved`}</Badge>
+        ) : (
+          <Badge variant="outline">{gt`Unsaved: can't tell`}</Badge>
         )}
         {memoryBytes === null ? null : (
           <span className="font-mono text-muted-foreground">

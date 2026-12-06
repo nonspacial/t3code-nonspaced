@@ -358,6 +358,38 @@ it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread
   ]);
 });
 
+it("says unsaved is unknown, on the rail, in the row and in ⓘ, until Blender has reported its file", async () => {
+  using _app = startup();
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.blend",
+    dirty: false,
+    dirtyUnknown: true,
+  };
+  await using screen = await render(programsPane());
+  const marks = () =>
+    [
+      ...screen
+        .getByRole("button", { name: "Blender", exact: true })
+        .element()
+        .querySelectorAll("[data-mark]"),
+    ].map((mark) => mark.getAttribute("data-mark"));
+  await expect.element(screen.getByRole("button", { name: "Blender", exact: true })).toBeVisible();
+  expect(marks()).toEqual(["running", "unsaved-unknown"]);
+  const row = screen.getByRole("group", { name: "Blender status" });
+  await expect.element(row.getByLabelText("Can't tell if unsaved")).toBeInTheDocument();
+  await row.getByRole("button", { name: "Blender details" }).click();
+  const details = page.getByRole("dialog", { name: "Blender details" });
+  await expect.element(details.getByText("Unsaved: can't tell")).toBeVisible();
+  expect(details.element().textContent).not.toContain("Saved");
+
+  // Once Blender has said, its word stands.
+  stream.state = { status: "running", relativePath: "models/hero.blend", dirty: false };
+  await screen.rerender(programsPane());
+  await expect.poll(marks).toEqual(["running"]);
+  await expect.element(row.getByLabelText("Can't tell if unsaved")).not.toBeInTheDocument();
+});
+
 it("keeps the status row, naming the program and the copy, over every card", async () => {
   using _app = startup();
   stream.state = { status: "stopped" };

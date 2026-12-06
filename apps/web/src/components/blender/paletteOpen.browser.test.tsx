@@ -1,5 +1,6 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { StrictMode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../../test/render";
@@ -93,6 +94,18 @@ it("opens a pick once, and keeps nothing mounted once it is over", async () => {
   await pick("models/hero.blend");
   await vi.waitFor(() => expect(fake.opens).toEqual(["models/hero.blend"]));
   await vi.waitFor(() => expect(fake.mounted).toBe(0));
+});
+
+it("opens a pick once under Strict Mode, whose effects start twice", async () => {
+  startup();
+  await using _screen = await render(
+    <StrictMode>
+      <HostedBlenderOpenRequests />
+    </StrictMode>,
+  );
+  await pick("models/hero.blend");
+  await vi.waitFor(() => expect(fake.mounted).toBe(0));
+  expect(fake.opens).toEqual(["models/hero.blend"]);
 });
 
 it("opens a file picked twice before the first pick is over once", async () => {

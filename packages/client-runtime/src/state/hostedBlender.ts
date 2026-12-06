@@ -78,6 +78,18 @@ export const blenderTimelineShown = (
 /** The Blender profile's name: a product name, the same in every language. */
 export const BLENDER_NAME = "Blender";
 
+/** Unsaved changes: `unknown` for a program that can't say, or hasn't yet. */
+export type ProgramUnsaved = "yes" | "no" | "unknown";
+
+/**
+ * Whether a running Blender has unsaved changes: unknown until its add-on has reported, while
+ * `dirty` is only the server's default. Every place that shows it reads this.
+ */
+export const blenderUnsaved = (state: {
+  readonly dirty: boolean;
+  readonly dirtyUnknown?: boolean | undefined;
+}): ProgramUnsaved => (state.dirtyUnknown === true ? "unknown" : state.dirty ? "yes" : "no");
+
 /** Whether agents may start and drive hosted Blenders; not until the server says so. */
 export const blenderAgentsAllowed = (
   config:

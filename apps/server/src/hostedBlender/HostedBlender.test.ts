@@ -500,6 +500,19 @@ def control():
                     send(connection, {"type": "saved", "filepath": opened, "dirty": False, "quit": False})
                     send(connection, {"type": "state", "filepath": opened, "dirty": False})
         threading.Thread(target=ctrl_s, daemon=True).start()
+    if scenario == "agent-acts":
+        # The add-on says when the agent's call starts and ends, once the test asks.
+        folder = os.path.dirname(os.environ["STANDIN_SAVES"])
+        def agent_calls():
+            while True:
+                time.sleep(0.05)
+                for name, acting in (("agent-on", True), ("agent-off", False)):
+                    path = os.path.join(folder, name)
+                    if os.path.exists(path):
+                        os.remove(path)
+                        send(connection, {"type": "state", "filepath": opened, "dirty": False,
+                                          "agentActing": acting})
+        threading.Thread(target=agent_calls, daemon=True).start()
     lines = connection.makefile()
     for line in lines:
         with open(os.environ["STANDIN_SAVES"] + ".control", "a") as log:
@@ -3315,6 +3328,59 @@ describe("Taking control", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live(
+    "refuses viewer input and takeovers while the agent's call runs, letting go of what was held",
+    () =>
+      Effect.gen(function* () {
+        const { service, openReady, helperInput, dir } = yield* standIn("agent-lock", "agent-acts");
+        yield* openReady;
+        const acting = (value: boolean) =>
+          service.threadState(threadId).pipe(
+            Stream.filter(
+              (state) => state.status === "running" && (state.agentActing === true) === value,
+            ),
+            Stream.runHead,
+          );
+        const operator = yield* attach(service, true);
+        const other = yield* attach(service, true);
+        expect(yield* controller(operator)).toBe("unclaimed");
+        expect(yield* controller(other)).toBe("unclaimed");
+        yield* operator.input({ type: "takeControl", takeOver: false });
+        expect(yield* controller(operator)).toBe("you");
+        expect(yield* controller(other)).toBe("another-viewer");
+        yield* operator.input({ type: "key", code: 42, pressed: true });
+        expect(yield* syncPoint(operator)).toEqual({ type: "cursor", captured: true });
+
+        NodeFS.writeFileSync(NodePath.join(dir, "agent-on"), "");
+        yield* acting(true);
+        // What the viewer held is let go as the call starts: the middle button frees the cursor.
+        expect(yield* nextMessage(operator, "cursor")).toEqual({ type: "cursor", captured: false });
+        // Nothing the viewer sends reaches Blender meanwhile, and nobody can take over.
+        yield* operator.input({ type: "key", code: 30, pressed: true });
+        yield* operator.input({ type: "pointer", x: 10, y: 10 });
+        yield* operator.input({
+          type: "scroll",
+          axis: "vertical",
+          source: "wheel",
+          value: 3,
+          steps: 1,
+        });
+        yield* other.input({ type: "takeControl", takeOver: true });
+        expect(yield* controller(other)).toBe("another-viewer");
+
+        NodeFS.writeFileSync(NodePath.join(dir, "agent-off"), "");
+        yield* acting(false);
+        expect(yield* syncPoint(operator)).toEqual({ type: "cursor", captured: true });
+        expect(helperInput()).toEqual([
+          { type: "key", code: 42, pressed: true },
+          { type: "pointerButton", button: 274, pressed: true },
+          { type: "key", code: 42, pressed: false },
+          { type: "pointerButton", button: 274, pressed: false },
+          { type: "pointerButton", button: 274, pressed: true },
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
   it.live("tells viewers when Blender captures the mouse, and frees control on leaving", () =>
     Effect.gen(function* () {
       const { service, openReady, helperInput } = yield* standIn("cursor", "");
@@ -3472,6 +3538,27 @@ describe("B13: a file changed on disk", () => {
         const restored = yield* firstState(service);
         expect(restored).not.toHaveProperty("reloadKept");
       }).pipe(Effect.scoped),
+  );
+
+  it.live("says unsaved changes are unknown until Blender's add-on has reported its file", () =>
+    Effect.gen(function* () {
+      const { service, bind } = yield* standIn("dirty-unknown", "late-control");
+      yield* service.open({ threadId, relativePath: "cube.blend" });
+      // Running once its window shows, before the add-on has said anything.
+      const before = yield* service.threadState(threadId).pipe(
+        Stream.filter((state) => state.status === "running"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(before).toMatchObject({ status: "running", dirtyUnknown: true });
+      bind();
+      const reported = yield* service.threadState(threadId).pipe(
+        Stream.filter((state) => state.status === "running" && state.dirty),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(reported).not.toHaveProperty("dirtyUnknown");
+    }).pipe(Effect.scoped),
   );
 
   it.live("refuses Save and quit over a file changed on disk, and leaves Blender running", () =>

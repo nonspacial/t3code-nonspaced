@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { PROJECT_SEARCH_ENTRIES_MAX_LIMIT } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -32,10 +31,6 @@ interface ProjectFilePickerProps {
    */
   readonly target?: ActiveProjectTarget | null;
 }
-
-// As many as one search may return, so a project's `.blend` files survive the filter that drops
-// its other matches.
-const BLEND_FILE_SEARCH_LIMIT = PROJECT_SEARCH_ENTRIES_MAX_LIMIT;
 
 function HighlightedFuzzyText(props: {
   readonly active: boolean;
@@ -115,21 +110,16 @@ function OpenProjectFilePicker(
   const result = useProjectFilePickerQuery(
     target.environmentId,
     target.cwd,
-    blendOnly && query.trim() === "" ? ".blend" : query,
-    blendOnly ? BLEND_FILE_SEARCH_LIMIT : PROJECT_FILE_PICKER_RESULT_LIMIT,
-    undefined,
+    query,
+    PROJECT_FILE_PICKER_RESULT_LIMIT,
+    // The server keeps to the extension before it limits the page.
+    blendOnly ? { extension: ".blend" } : undefined,
     messages,
   );
   const { resolvedTheme } = useTheme();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const matches = getProjectFilePickerMatches(
-    blendOnly
-      ? result.entries.filter((entry) => entry.path.toLowerCase().endsWith(".blend"))
-      : result.entries,
-    result.matchedQuery,
-  );
-  // The blend picker's own ".blend" search highlights nothing the person typed.
-  const hasMatchedQuery = /\S/.test(result.matchedQuery) && (!blendOnly || /\S/.test(query));
+  const matches = getProjectFilePickerMatches(result.entries, result.matchedQuery);
+  const hasMatchedQuery = /\S/.test(result.matchedQuery);
   const items: CommandPaletteActionItem[] = matches.map((match) => ({
     kind: "action",
     value: `file:${match.path}`,
