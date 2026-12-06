@@ -3,7 +3,6 @@ import {
   hostedProgramAllowsAgents,
   type HostedProgramProfile,
   type HostedProgramProfileId,
-  type ProviderDriverKind,
   type ThreadId,
 } from "@t3tools/contracts";
 import type {
@@ -14,6 +13,7 @@ import {
   type BlenderMcpBuild,
   type BlenderMcpCapture,
   captureMcp,
+  encodeJson,
   sameBuild,
 } from "./blenderMcpStdio.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -24,6 +24,7 @@ import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import type * as Scope from "effect/Scope";
@@ -35,12 +36,15 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../config.ts";
+import { programMcpRegistration } from "../provider/hostedBlenderMcp.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
-import { AgentProfiles } from "./profileRoute.ts";
+import { AgentProfiles, confirmedMcp } from "./profileRoute.ts";
 import {
+  captureError,
   discoveryValues,
   type ProgramMcpCaptured,
+  type ProgramMcpCaptureError,
   programMcpSpawn,
   resolveProgramMcp,
 } from "./programMcp.ts";
@@ -88,7 +92,11 @@ export type HostedBlenderRouteEnded =
   /** Another profile's program ended, and the grant its launch gave with it. */
   | { readonly grantEnded: string }
   /** Agents were switched off for another profile, or its MCP command changed. */
-  | { readonly profileEnded: HostedProgramProfileId; readonly why: "agentsOff" | "mcpChanged" }
+  /** Agents were switched off for another profile, its MCP command changed, or it went away. */
+  | {
+      readonly profileEnded: HostedProgramProfileId;
+      readonly why: "agentsOff" | "mcpChanged" | "removed";
+    }
   | null;
 
 // A session starting while setup's check runs (the first after a restart) waits this long for it.
@@ -107,31 +115,32 @@ export class HostedBlenderAgents extends Context.Service<
      * and "Allow agents" are on and setup found Blender Lab's package. Assigns the thread's ports,
      * which stay its own for the server's life.
      */
-    readonly sessionLaunch: (input: {
-      readonly threadId: ThreadId;
-      readonly driver: ProviderDriverKind;
-    }) => Effect.Effect<HostedBlenderMcpLaunch | undefined>;
+    readonly sessionLaunch: (
+      threadId: ThreadId,
+    ) => Effect.Effect<HostedBlenderMcpLaunch | undefined>;
     /**
      * At session start: the registered MCPs of every profile but Blender's (whose MCP comes with
-     * `sessionLaunch`) that agents may use, shipped or confirmed.
+     * `sessionLaunch`) that agents may use, whose MCP command the person confirmed.
      */
     readonly programMcps: Effect.Effect<ReadonlyArray<ProgramMcpRegistration>>;
     /** Some profile's "Allow agents" is on, so the session gets T3's `program_*` tools. */
     readonly anyProgramAllowsAgents: Effect.Effect<boolean>;
     /**
      * The answers of a profile's MCP to `initialize` and its lists: the capture taken when it was
-     * tested or confirmed, taken again now if its command (or the program it runs) changed since,
-     * or for the first time if none was.
+     * confirmed or tested, or when its confirmed command changed; taken now if its command, or the
+     * program it runs, changed since, or if none was taken. An unconfirmed MCP never runs.
      */
     readonly programMcpCapture: (
       profile: HostedProgramProfile,
-    ) => Effect.Effect<ProgramMcpCaptured, string>;
-    /** Takes the profile's capture again, as testing or confirming it does. */
+    ) => Effect.Effect<ProgramMcpCaptured, ProgramMcpCaptureError>;
+    /** Takes the profile's capture again, as confirming it does and testing it will. */
     readonly captureProgramMcp: (
       profile: HostedProgramProfile,
-    ) => Effect.Effect<ProgramMcpCaptured, string>;
+    ) => Effect.Effect<ProgramMcpCaptured, ProgramMcpCaptureError>;
     /** A private `TMPDIR` for the profile's MCP servers. */
-    readonly programMcpTmpDir: (profile: HostedProgramProfileId) => Effect.Effect<string>;
+    readonly programMcpTmpDir: (
+      profile: HostedProgramProfile,
+    ) => Effect.Effect<string, ProgramMcpCaptureError>;
     /** The provider session holding the thread's MCP of another profile, or null. */
     readonly programMcpSession: (
       threadId: ThreadId,
@@ -199,7 +208,7 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const profiles = yield* AgentProfiles;
+  const profileStore = yield* AgentProfiles;
   const environment = yield* HostProcess.Environment;
 
   const ports = new Map<ThreadId, number>();
@@ -225,22 +234,17 @@ const make = Effect.gen(function* () {
       Effect.orElseSucceed(() => false),
     );
 
-  const programMcps = Effect.filter(
+  /** Profiles other than Blender whose MCP the person confirmed. */
+  const registrable = (profiles: ReadonlyArray<HostedProgramProfile>) =>
     profiles.filter(
-      (profile) =>
-        profile.id !== BLENDER_PROFILE_ID &&
-        profile.mcp !== undefined &&
-        (profile.origin === "shipped" || profile.confirmed !== undefined),
-    ),
-    (profile) => programAllowsAgents(profile.id),
-  ).pipe(
-    Effect.map((allowed) =>
-      allowed.map((profile) => ({
-        profile: profile.id,
-        readOnlyTools: profile.mcp?.readOnlyTools ?? [],
-      })),
-    ),
-  );
+      (profile) => profile.id !== BLENDER_PROFILE_ID && confirmedMcp(profile) !== undefined,
+    );
+
+  const programMcps = Effect.gen(function* () {
+    const profiles = registrable(yield* profileStore.current);
+    const allowed = yield* Effect.filter(profiles, (profile) => programAllowsAgents(profile.id));
+    return allowed.map(programMcpRegistration);
+  });
 
   const captures = new Map<HostedProgramProfileId, ProgramMcpCaptured>();
   const captureLock = yield* Semaphore.make(1);
@@ -248,55 +252,60 @@ const make = Effect.gen(function* () {
     ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
   >();
 
-  const programMcpTmpDir = Effect.fnUntraced(function* (profile: HostedProgramProfileId) {
-    const dir = path.join(stateRootOf(path, config.stateDir, profile), "mcp-tmp");
-    yield* fileSystem.makeDirectory(dir, { recursive: true });
-    yield* fileSystem.chmod(dir, 0o700);
-    return dir;
-  });
+  const programMcpTmpDir = Effect.fn("HostedBlenderAgents.programMcpTmpDir")(
+    function* (profile: HostedProgramProfile) {
+      const dir = path.join(stateRootOf(path, config.stateDir, profile.id), "mcp-tmp");
+      yield* fileSystem.makeDirectory(dir, { recursive: true });
+      yield* fileSystem.chmod(dir, 0o700);
+      return dir;
+    },
+    (effect, profile) =>
+      effect.pipe(
+        Effect.mapError(() => captureError(profile, "its private temp folder could not be made")),
+      ),
+  );
 
-  const takeCapture = (profile: HostedProgramProfile, again: boolean) =>
-    captureLock
-      .withPermits(1)(
-        Effect.gen(function* () {
-          const mcp = profile.mcp;
-          if (mcp === undefined) return yield* Effect.fail(`${profile.name} has no MCP command`);
-          const mcpPath = yield* settings.getSettings.pipe(
-            Effect.map((value) => value.hostedPrograms.programs[profile.id]?.mcpPath ?? ""),
-            Effect.orElseSucceed(() => ""),
-          );
-          const resolved = yield* resolveProgramMcp(mcp, mcpPath);
-          const known = captures.get(profile.id);
-          if (!again && known?.key === resolved.key) return known;
-          const tmpDir = yield* programMcpTmpDir(profile.id).pipe(
-            Effect.mapError(() => "its private temp folder could not be made"),
-          );
-          const spawn = programMcpSpawn(
-            resolved.command,
-            environment,
-            discoveryValues(tmpDir),
-            tmpDir,
-          );
-          const capture = yield* captureMcp({ ...spawn, build: resolved.build });
-          const captured = { ...resolved, capture };
-          captures.set(profile.id, captured);
-          // A server a session runs must be the command whose tools it was shown.
-          if (known !== undefined && known.key !== captured.key) {
-            yield* PubSub.publish(routeEnded, { profileEnded: profile.id, why: "mcpChanged" });
-          }
-          return captured;
-        }),
-      )
-      .pipe(
-        Effect.provideContext(processContext),
-        Effect.mapError(
-          (reason) =>
-            `T3 couldn't read ${profile.name}'s MCP server: ${reason}. Ask the user to check its MCP command in Settings › Hosted programs.`,
-        ),
+  const mcpPathOf = (profile: HostedProgramProfileId) =>
+    settings.getSettings.pipe(
+      Effect.map((value) => value.hostedPrograms.programs[profile]?.mcpPath ?? ""),
+      Effect.orElseSucceed(() => ""),
+    );
+
+  const takeCapture = Effect.fn("HostedBlenderAgents.takeCapture")(
+    function* (profile: HostedProgramProfile, again: boolean) {
+      const mcp = confirmedMcp(profile);
+      if (mcp === undefined) {
+        return yield* captureError(
+          profile,
+          profile.mcp === undefined
+            ? "its profile has no MCP command"
+            : "the user hasn't confirmed its MCP command",
+        );
+      }
+      const resolved = yield* resolveProgramMcp(profile, mcp, yield* mcpPathOf(profile.id));
+      const known = captures.get(profile.id);
+      if (!again && known?.key === resolved.key) return known;
+      const tmpDir = yield* programMcpTmpDir(profile);
+      const spawn = programMcpSpawn(resolved.command, environment, discoveryValues(tmpDir), tmpDir);
+      const capture = yield* captureMcp({ ...spawn, build: resolved.build }).pipe(
+        Effect.mapError((reason) => captureError(profile, reason)),
       );
+      const captured = { ...resolved, capture };
+      captures.set(profile.id, captured);
+      // A server a session runs must be the command whose tools it was shown.
+      if (known !== undefined && known.key !== captured.key) {
+        yield* PubSub.publish(routeEnded, { profileEnded: profile.id, why: "mcpChanged" });
+      }
+      return captured;
+    },
+    (effect) => captureLock.withPermits(1)(effect),
+    Effect.provideContext(processContext),
+  );
 
   const anyProgramAllowsAgents = Effect.gen(function* () {
-    for (const profile of profiles) if (yield* programAllowsAgents(profile.id)) return true;
+    for (const profile of yield* profileStore.current) {
+      if (yield* programAllowsAgents(profile.id)) return true;
+    }
     return false;
   });
 
@@ -323,7 +332,7 @@ const make = Effect.gen(function* () {
   const sessionLaunch: HostedBlenderAgents["Service"]["sessionLaunch"] = Effect.fn(
     "HostedBlenderAgents.sessionLaunch",
   )(
-    function* ({ threadId }) {
+    function* (threadId) {
       if (!(yield* agentsAllowed)) return undefined;
       // Passive: a session start never runs the setup check, but waits a moment for one under
       // way, or a session started just after a restart would go without Blender for its life.
@@ -410,19 +419,73 @@ const make = Effect.gen(function* () {
     },
   );
 
-  // Switching another profile's "Allow agents" off ends its MCP servers for every thread.
-  for (const profile of profiles) {
-    if (profile.id === BLENDER_PROFILE_ID || profile.mcp === undefined) continue;
-    yield* (yield* settings.subscribeChanges).pipe(
-      Stream.map((value) => hostedProgramAllowsAgents(value, profile.id)),
-      Stream.changes,
-      Stream.filter((allowed) => !allowed),
-      Stream.runForEach(() =>
-        PubSub.publish(routeEnded, { profileEnded: profile.id, why: "agentsOff" }),
-      ),
-      Effect.forkScoped,
+  /**
+   * What each profile other than Blender was when last seen: its confirmed MCP command (with the
+   * person's path for it) and whether agents may use it. Null until the first look, which is
+   * the baseline: a profile confirmed before the server started is captured on first use.
+   */
+  let seen: ReadonlyMap<
+    HostedProgramProfileId,
+    {
+      readonly profile: HostedProgramProfile;
+      readonly mcp: string | null;
+      readonly allowed: boolean;
+    }
+  > | null = null;
+  const look = Effect.fnUntraced(function* () {
+    const value = yield* settings.getSettings.pipe(Effect.option);
+    const next = new Map(
+      (yield* profileStore.current)
+        .filter((profile) => profile.id !== BLENDER_PROFILE_ID && profile.mcp !== undefined)
+        .map((profile) => {
+          const mcp = confirmedMcp(profile);
+          const mcpPath = Option.match(value, {
+            onNone: () => "",
+            onSome: (current) => current.hostedPrograms.programs[profile.id]?.mcpPath ?? "",
+          });
+          return [
+            profile.id,
+            {
+              profile,
+              mcp: mcp === undefined ? null : encodeJson([mcp.command, mcp.env ?? {}, mcpPath]),
+              allowed: Option.isSome(value) && hostedProgramAllowsAgents(value.value, profile.id),
+            },
+          ] as const;
+        }),
     );
-  }
+    const before = seen;
+    seen = next;
+    if (before === null) return;
+    for (const [id, was] of before) {
+      const now = next.get(id);
+      // Gone, or no longer confirmed: its MCP never runs again until it is.
+      if (now === undefined || (now.mcp === null && was.mcp !== null)) {
+        captures.delete(id);
+        yield* PubSub.publish(routeEnded, { profileEnded: id, why: "removed" });
+      } else if (was.allowed && !now.allowed) {
+        yield* PubSub.publish(routeEnded, { profileEnded: id, why: "agentsOff" });
+      }
+    }
+    for (const [id, now] of next) {
+      const was = before.get(id);
+      if (now.mcp === null || now.mcp === (was?.mcp ?? null)) continue;
+      // Confirmed now, or its confirmed command changed: servers on the old one end, and the
+      // new one is captured as confirming it does.
+      if (was?.mcp != null) {
+        yield* PubSub.publish(routeEnded, { profileEnded: id, why: "mcpChanged" });
+      }
+      // Keyed by command and build, so one taken for the same command is kept.
+      yield* takeCapture(now.profile, false).pipe(
+        Effect.catch((error) => Effect.logWarning("Could not capture a profile's MCP", error)),
+        Effect.forkScoped,
+      );
+    }
+  });
+  const settingsSeen = yield* settings.subscribeChanges;
+  yield* Stream.merge(profileStore.changes, settingsSeen).pipe(
+    Stream.runForEach(() => look()),
+    Effect.forkScoped,
+  );
 
   // Switching "Allow agents" off revokes every thread's listener at once.
   const changes = yield* settings.subscribeChanges;
@@ -453,9 +516,7 @@ const make = Effect.gen(function* () {
     captureProgramMcp: Effect.fn("HostedBlenderAgents.captureProgramMcp")((profile) =>
       takeCapture(profile, true),
     ),
-    programMcpTmpDir: Effect.fn("HostedBlenderAgents.programMcpTmpDir")((profile) =>
-      programMcpTmpDir(profile).pipe(Effect.orDie),
-    ),
+    programMcpTmpDir,
     programMcpSession: Effect.fn("HostedBlenderAgents.programMcpSession")(
       function* (threadId, profile) {
         const session = yield* mcpSessions.read(threadId);

@@ -22617,10 +22617,16 @@
   "45134e96f3dbce61": "Desactivado, le quita las herramientas de programa de T3 Code.",
   "415041323c5dd4a8": [
     "Desactivado, le quita las herramientas de programa de T3 Code y sus servidores MCP ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " y",
     " ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     "."
   ],
   "17e7cfe4ec41200d": "Su plugin también deja de escuchar a los agentes, así que un MCP que un agente conectó por su cuenta también queda cortado.",

@@ -170,3 +170,14 @@ export const launchParts = (text: string): Array<HostedProgramLaunchPart> =>
     .flatMap((piece, index): Array<HostedProgramLaunchPart> =>
       piece === "" ? [] : index % 2 === 1 && isLaunchValue(piece) ? [{ value: piece }] : [piece],
     );
+
+/** The variables of T3's own environment `passes` lets through, for a process T3 starts. */
+export const passedEnvironment = (
+  environment: Readonly<Record<string, string | undefined>>,
+  passes: (name: string) => boolean,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(environment).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined && passes(entry[0]),
+    ),
+  );

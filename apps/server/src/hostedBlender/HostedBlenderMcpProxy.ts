@@ -21,6 +21,7 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import type { ChildProcessSpawner } from "effect/process";
@@ -46,8 +47,8 @@ import {
 } from "./blenderMcpStdio.ts";
 import * as HostedBlender from "./HostedBlender.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
-import { AgentProfiles } from "./profileRoute.ts";
-import { programMcpSpawn } from "./programMcp.ts";
+import { AgentProfiles, confirmedMcp } from "./profileRoute.ts";
+import { type ProgramMcpCaptureError, programMcpSpawn } from "./programMcp.ts";
 
 type JsonRpcId = string | number;
 type JsonObject = Readonly<Record<string, unknown>>;
@@ -193,7 +194,9 @@ interface Backend {
   /** Why the caller's session has no such server, or undefined when it has. */
   readonly notAvailable: (caller: BlenderMcpCaller) => Effect.Effect<string | undefined>;
   /** The captured answers to `initialize` and the lists, or why there are none. */
-  readonly capture: (caller: BlenderMcpCaller) => Effect.Effect<BlenderMcpCapture, string>;
+  readonly capture: (
+    caller: BlenderMcpCaller,
+  ) => Effect.Effect<BlenderMcpCapture, ProgramMcpUnavailableError | ProgramMcpCaptureError>;
   /**
    * The gates that wait on the disk, the database or a capture, read before the lock is taken.
    * Their success is the rest, all held in memory, run under the lock for a role.
@@ -211,10 +214,21 @@ interface Backend {
     readonly sessionEnded: string;
     readonly agentsOff: string;
     readonly buildChanged: string;
+    readonly removed: string;
     readonly notAnswering: string;
     readonly stopped: (exitCode: number | null) => string;
     readonly couldNotStart: (command: string, reason: string) => string;
   };
+}
+
+/** Why a session's program MCP can't answer from a capture now. */
+export class ProgramMcpUnavailableError extends Schema.TaggedError<ProgramMcpUnavailableError>()(
+  "ProgramMcpUnavailableError",
+  { reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
 }
 
 /** One string per build, as `sameBuild` compares them. */
@@ -254,7 +268,7 @@ const make = Effect.gen(function* () {
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const environment = yield* HostProcess.Environment;
   const path = yield* Path.Path;
-  const profiles = yield* AgentProfiles;
+  const profileStore = yield* AgentProfiles;
   const processContext = yield* Effect.context<
     ChildProcessSpawner.ChildProcessSpawner | FileSystem.FileSystem | Path.Path
   >();
@@ -423,10 +437,13 @@ const make = Effect.gen(function* () {
       capture: Effect.fnUntraced(function* (caller) {
         const launch = yield* currentLaunch(caller);
         if (launch === undefined) {
-          return yield* Effect.fail("Hosted Blender is not available to this agent session.");
+          return yield* new ProgramMcpUnavailableError({
+            reason: "Hosted Blender is not available to this agent session.",
+          });
         }
         return yield* installedBuild(launch).pipe(
           Effect.flatMap((build) => captureFor(launch, build)),
+          Effect.mapError((reason) => new ProgramMcpUnavailableError({ reason })),
         );
       }),
       prepare: Effect.fnUntraced(function* (caller, tool) {
@@ -450,6 +467,7 @@ const make = Effect.gen(function* () {
         sessionEnded: SESSION_ENDED,
         agentsOff: AGENTS_OFF,
         buildChanged: BUILD_CHANGED,
+        removed: AGENTS_OFF,
         notAnswering: NOT_ANSWERING,
         stopped: (exitCode) =>
           `Blender Lab's MCP server for this thread stopped unexpectedly${exitCode === null ? "" : ` (exit code ${exitCode})`}. Call the tool again to start it again.`,
@@ -489,7 +507,9 @@ const make = Effect.gen(function* () {
       notAvailable,
       capture: Effect.fnUntraced(function* (caller) {
         const unavailable = yield* notAvailable(caller);
-        if (unavailable !== undefined) return yield* Effect.fail(unavailable);
+        if (unavailable !== undefined) {
+          return yield* new ProgramMcpUnavailableError({ reason: unavailable });
+        }
         return (yield* agents.programMcpCapture(profile)).capture;
       }),
       prepare: Effect.fnUntraced(function* (caller, tool) {
@@ -499,10 +519,12 @@ const make = Effect.gen(function* () {
           return yield* refuse(planRefusal(tool), false);
         }
         // A changed command is read again here, so it is never taken under the lock.
-        const captured = yield* agents
-          .programMcpCapture(profile)
-          .pipe(Effect.mapError((reason): Refusal => ({ reason, endsChild: true })));
-        const tmpDir = yield* agents.programMcpTmpDir(profile.id);
+        const ends = (error: ProgramMcpCaptureError): Refusal => ({
+          reason: error.message,
+          endsChild: true,
+        });
+        const captured = yield* agents.programMcpCapture(profile).pipe(Effect.mapError(ends));
+        const tmpDir = yield* agents.programMcpTmpDir(profile).pipe(Effect.mapError(ends));
         return Effect.fnUntraced(function* (role: HostedBlenderAgents.HostedBlenderRole) {
           if (!(yield* agents.programAllowsAgents(profile.id))) {
             return yield* refuse(
@@ -513,6 +535,7 @@ const make = Effect.gen(function* () {
             threadId: caller.threadId,
             role,
             profile: profile.id,
+            session: caller.providerSessionId,
           });
           if (grant._tag === "none") return yield* refuse(noGrant(role));
           const stillAvailable = yield* notAvailable(caller);
@@ -533,6 +556,7 @@ const make = Effect.gen(function* () {
         sessionEnded: `This agent session ended, so T3 stopped ${name}'s MCP server.`,
         agentsOff: `The user switched off "Allow agents" for ${name} in Settings › Hosted programs, so T3 stopped its MCP server.`,
         buildChanged: `${name}'s MCP command, or what it was given to open, changed, so T3 stopped the server this session used. Call the tool again to use the new one.`,
+        removed: `${name}'s profile was removed, or its MCP command is no longer confirmed, so T3 stopped its MCP server.`,
         notAnswering: `${name}'s MCP server for this thread stopped answering, so T3 stopped it. Call the tool again to start it again.`,
         stopped: (exitCode) =>
           `${name}'s MCP server for this thread stopped unexpectedly${exitCode === null ? "" : ` (exit code ${exitCode})`}. Call the tool again to start it again.`,
@@ -542,12 +566,14 @@ const make = Effect.gen(function* () {
     };
   };
 
-  const backends = new Map<string, Backend>([
-    [BLENDER_PROFILE_ID, blenderBackend],
-    ...profiles
-      .filter((profile) => profile.id !== BLENDER_PROFILE_ID && profile.mcp !== undefined)
-      .map((profile) => [profile.id, programBackend(profile)] as const),
-  ]);
+  /** The profile's backend as its profile is now; none for a profile gone or unconfirmed. */
+  const backendFor = Effect.fnUntraced(function* (id: string) {
+    if (id === BLENDER_PROFILE_ID) return blenderBackend;
+    const profile = (yield* profileStore.current).find((candidate) => candidate.id === id);
+    return profile === undefined || confirmedMcp(profile) === undefined
+      ? undefined
+      : programBackend(profile);
+  });
 
   const onChildMessage = (child: Child) =>
     Effect.fnUntraced(function* (message: JsonObject) {
@@ -816,7 +842,7 @@ const make = Effect.gen(function* () {
     id: JsonRpcId,
   ) {
     const capture = yield* backend.capture(caller).pipe(Effect.result);
-    if (capture._tag === "Failure") return errorMessage(id, capture.failure);
+    if (capture._tag === "Failure") return errorMessage(id, capture.failure.message);
     const answer = capturedAnswersFor(capture.success, version)?.[method];
     // Not advertised: the server answers it as unknown.
     return answer === undefined
@@ -854,7 +880,7 @@ const make = Effect.gen(function* () {
       }
       return { _tag: "Accepted" } as const;
     }
-    const backend = backends.get(profile);
+    const backend = yield* backendFor(profile);
     if (backend === undefined) {
       return {
         _tag: "Message",
@@ -929,7 +955,9 @@ const make = Effect.gen(function* () {
       if (child.profile !== ended.profileEnded) return null;
       return ended.why === "agentsOff"
         ? child.backend.text.agentsOff
-        : child.backend.text.buildChanged;
+        : ended.why === "removed"
+          ? child.backend.text.removed
+          : child.backend.text.buildChanged;
     }
     const matches =
       child.threadId === ended.threadId &&
@@ -980,7 +1008,7 @@ const make = Effect.gen(function* () {
   )(function* (caller) {
     return yield* blenderBackend.capture(caller).pipe(
       Effect.as(null),
-      Effect.catch((reason) => Effect.succeed(reason)),
+      Effect.catch((error) => Effect.succeed(error.message)),
     );
   });
 

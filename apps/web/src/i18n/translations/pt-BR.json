@@ -22639,10 +22639,16 @@
   "45134e96f3dbce61": "Desligado, ele perde as ferramentas de programa do T3 Code.",
   "415041323c5dd4a8": [
     "Desligado, ele perde as ferramentas de programa do T3 Code e seus servidores MCP ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " e",
     " ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     "."
   ],
   "17e7cfe4ec41200d": "O plugin também deixa de escutar agentes, então um MCP que um agente conectou por conta própria também é cortado.",

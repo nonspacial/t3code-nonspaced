@@ -57,46 +57,30 @@ const CODEX_BLENDER_TOOL_TIMEOUT_SEC = 300;
 
 type BlenderSession = Pick<
   McpProviderSessionConfig,
-  "endpoint" | "authorizationHeader" | "hostedBlender" | "programMcps"
+  "endpoint" | "authorizationHeader" | "programMcps"
 >;
 
-const BLENDER_REGISTRATION: ProgramMcpRegistration = {
-  profile: BLENDER_PROFILE_ID,
-  readOnlyTools: BLENDER_MCP_READ_ONLY_TOOLS,
-};
+/** A profile's registered MCP as a session carries it. */
+export const programMcpRegistration = (profile: {
+  readonly id: string;
+  readonly mcp?: { readonly readOnlyTools: ReadonlyArray<string> } | undefined;
+}): ProgramMcpRegistration => ({
+  profile: profile.id,
+  readOnlyTools: profile.mcp?.readOnlyTools ?? [],
+});
 
-/**
- * The program MCPs the session was given. A session prepared before any profile but Blender had
- * one says so only through its Blender launch.
- */
+export const BLENDER_PROGRAM_MCP = programMcpRegistration({
+  id: BLENDER_PROFILE_ID,
+  mcp: { readOnlyTools: BLENDER_MCP_READ_ONLY_TOOLS },
+});
+
+/** The program MCPs the session was given. */
 export const programMcpRegistrations = (
   session: BlenderSession | undefined,
-): ReadonlyArray<ProgramMcpRegistration> =>
-  session === undefined
-    ? []
-    : (session.programMcps ?? (session.hostedBlender === undefined ? [] : [BLENDER_REGISTRATION]));
+): ReadonlyArray<ProgramMcpRegistration> => session?.programMcps ?? [];
 
 const programServers = (session: BlenderSession | undefined) =>
-  session === undefined
-    ? []
-    : programMcpHttpServers({ ...session, programMcps: programMcpRegistrations(session) });
-
-export interface HostedBlenderHttpServer {
-  readonly name: string;
-  readonly url: string;
-  readonly authorizationHeader: string;
-}
-
-/** The session's own credential picks the thread and its ports; the URL names only the role. */
-export function hostedBlenderHttpServers(
-  session: BlenderSession,
-): ReadonlyArray<HostedBlenderHttpServer> {
-  return [BLENDER_HOSTED_MCP_SERVER, BLENDER_MASTER_MCP_SERVER].map((name) => ({
-    name,
-    url: `${session.endpoint}/${name}`,
-    authorizationHeader: session.authorizationHeader,
-  }));
-}
+  session === undefined ? [] : programMcpHttpServers(session);
 
 interface ModePolicy {
   readonly runtimeMode: string;
@@ -233,7 +217,7 @@ export function claudeHostedBlenderToolDecision(
 ): "default" | "ask" | "deny" {
   const match = /^mcp__(.+?)__(.+)$/.exec(toolName);
   if (match === null) return "default";
-  const registration = [BLENDER_REGISTRATION, ...registrations].find((candidate) => {
+  const registration = [BLENDER_PROGRAM_MCP, ...registrations].find((candidate) => {
     const names = hostedProgramMcpServers(candidate.profile);
     return match[1] === names.hosted || match[1] === names.master;
   });

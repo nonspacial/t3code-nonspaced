@@ -31,7 +31,7 @@ import * as HostedBlender from "../hostedBlender/HostedBlender.ts";
 import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
 import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
-import { AgentProfiles } from "../hostedBlender/profileRoute.ts";
+import { AgentProfiles, fixedProfiles } from "../hostedBlender/profileRoute.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
@@ -909,7 +909,7 @@ const programLayerFor = (input: {
       ),
     ),
     Layer.provideMerge(NodeServices.layer),
-    Layer.provideMerge(Layer.succeed(AgentProfiles, [BLENDER_PROFILE, FAKECAD])),
+    Layer.provideMerge(Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, FAKECAD]))),
   );
 
 const fakecadState: HostedBlenderThreadState = {

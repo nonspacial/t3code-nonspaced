@@ -320,6 +320,27 @@ function createMcpClient(endpoint: string, token: string) {
   };
 }
 
+/** One MCP tool call, as Pi shows its result; an error with no text says which tool failed. */
+async function runMcpTool(
+  client: ReturnType<typeof createMcpClient>,
+  server: string,
+  name: string,
+  params: unknown,
+  signal: AbortSignal | undefined,
+) {
+  const result = await client.callTool(name, (params ?? {}) as Record<string, unknown>, signal);
+  const content = mcpModelContent(result);
+  if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
+    content.push({ type: "text", text: "MCP tool " + server + "/" + name + " returned an error" });
+  }
+  return {
+    content,
+    structuredContent: mcpScriptResult(result),
+    details: { server, tool: name },
+    ...(isMcpToolError(result) ? { isError: true } : {}),
+  };
+}
+
 export default async function t3McpExtension(pi: ExtensionAPI) {
   // RPC has no trust prompt, so Pi skips an untrusted folder's protected resources. Session
   // replacement reruns this factory without project_trust, and T3 drops notices outside a turn,
@@ -558,21 +579,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
             ) {
               return { content: [{ type: "text", text: \`Tool \${toolName} not found\` }], details: {}, isError: true };
             }
-            const result = await client.callTool(
-              name,
-              (params ?? {}) as Record<string, unknown>,
-              signal,
-            );
-            const content = mcpModelContent(result);
-            if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
-              content.push({ type: "text", text: "MCP tool t3-code/" + name + " returned an error" });
-            }
-            return {
-              content,
-              structuredContent: mcpScriptResult(result),
-              details: { server: "t3-code", tool: name },
-              ...(isMcpToolError(result) ? { isError: true } : {}),
-            };
+            return runMcpTool(client, "t3-code", name, params, signal);
           },
         });
       }
@@ -605,43 +612,38 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     }
   })();
   const programsListed = new Set<string>();
+  // Why each server not listed yet couldn't be, said at session_start.
+  const programFailures = new Map<string, string>();
   const startPrograms = async () => {
+    // One server that can't be reached never keeps the others from being listed.
     for (const server of programServers) {
       if (programsListed.has(server.name)) continue;
-      const programClient = createMcpClient(server.url, token);
-      const signal = AbortSignal.timeout(10_000);
-      await programClient.connect(signal);
-      const tools = await programClient.listTools(signal);
-      programsListed.add(server.name);
-      for (const tool of tools) {
-        const toolName = "mcp__" + server.name + "__" + tool.name;
-        if (server.readOnlyTools.includes(tool.name)) programReadOnlyTools.add(toolName);
-        pi.registerTool({
-          name: toolName,
-          label: tool.name,
-          description: tool.description ?? tool.name,
-          parameters: jsonSchemaToTypebox(tool.inputSchema),
-          async execute(_toolCallId, params, signal) {
-            const result = await programClient.callTool(
-              tool.name,
-              (params ?? {}) as Record<string, unknown>,
-              signal,
-            );
-            const content = mcpModelContent(result);
-            if (isMcpToolError(result) && !content.some((part) => part.type === "text" && part.text.length > 0)) {
-              content.push({ type: "text", text: "MCP tool " + server.name + "/" + tool.name + " returned an error" });
-            }
-            return {
-              content,
-              details: { server: server.name, tool: tool.name },
-              ...(isMcpToolError(result) ? { isError: true } : {}),
-            };
-          },
-        });
+      try {
+        const programClient = createMcpClient(server.url, token);
+        const signal = AbortSignal.timeout(10_000);
+        await programClient.connect(signal);
+        const tools = await programClient.listTools(signal);
+        programsListed.add(server.name);
+        programFailures.delete(server.name);
+        for (const tool of tools) {
+          const toolName = "mcp__" + server.name + "__" + tool.name;
+          if (server.readOnlyTools.includes(tool.name)) programReadOnlyTools.add(toolName);
+          pi.registerTool({
+            name: toolName,
+            label: tool.name,
+            description: tool.description ?? tool.name,
+            parameters: jsonSchemaToTypebox(tool.inputSchema),
+            execute: (_toolCallId, params, signal) =>
+              runMcpTool(programClient, server.name, tool.name, params, signal),
+          });
+        }
+      } catch (error) {
+        const message = (error as { message?: unknown } | null)?.message;
+        programFailures.set(server.name, typeof message === "string" ? message : String(error));
       }
     }
   };
-  await startPrograms().catch(() => undefined);
+  await startPrograms();
 
   // CLI extensions load before builtins, and Pi keeps the first registration
   // of a tool name. Register now so the bridge owns the T3 namespace even when
@@ -712,10 +714,10 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       const message = error instanceof Error ? error.message : String(error);
       ctx.ui.notify(\`t3-code MCP unavailable: \${message}\`, "warning");
     }
-    await startPrograms().catch((error) => {
-      const message = error instanceof Error ? error.message : String(error);
-      ctx.ui.notify(\`A hosted program's MCP is unavailable: \${message}\`, "warning");
-    });
+    await startPrograms();
+    for (const [name, message] of programFailures) {
+      ctx.ui.notify(name + " MCP unavailable: " + message, "warning");
+    }
   });
 
   // Keep guidance in the system prompt so leading slash commands still expand.

@@ -59,7 +59,7 @@ import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
 import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
 import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
 import { FAKECAD_WITH_MCP } from "../hostedBlender/fixtures/fakeProgramMcp.ts";
-import { AgentProfiles } from "../hostedBlender/profileRoute.ts";
+import { AgentProfiles, layerAgentProfiles } from "../hostedBlender/profileRoute.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -2263,6 +2263,10 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
   });
   return Effect.scoped(
     Effect.gen(function* () {
+      const profiles = Context.get(
+        yield* Layer.build(layerAgentProfiles([BLENDER_PROFILE, FAKECAD_WITH_MCP])),
+        AgentProfiles,
+      );
       const registry = yield* McpSessionRegistry.McpSessionRegistry;
       const withBlender = yield* registry.issue({
         threadId,
@@ -2276,7 +2280,7 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
       yield* HttpRouter.serve(
         McpHttpServer.layerHostedBlenderMcpRoutes.pipe(
           Layer.provide(Layer.succeed(HostedBlenderMcpProxy.HostedBlenderMcpProxy, proxy)),
-          Layer.provide(Layer.succeed(AgentProfiles, [BLENDER_PROFILE, FAKECAD_WITH_MCP])),
+          Layer.provide(Layer.succeed(AgentProfiles, profiles)),
           Layer.provide(ServerSettings.layerTest()),
         ),
         { disableListenLog: true, disableLogger: true },
@@ -2356,6 +2360,14 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
       expect((yield* post("/mcp/fakecad-master", call)).status).toBe(200);
       expect(handled.at(-1)).toMatchObject({ profile: "fakecad", role: "master" });
       expect((yield* post("/mcp/nothing-hosted", call)).status).toBe(404);
+      // Routes follow the live profiles: a profile removed is gone, one added is there at once.
+      yield* profiles.set([BLENDER_PROFILE]);
+      expect((yield* post("/mcp/fakecad-hosted", call)).status).toBe(404);
+      yield* profiles.set([BLENDER_PROFILE, FAKECAD_WITH_MCP]);
+      expect((yield* post("/mcp/fakecad-hosted", call)).status).toBe(200);
+      // Unconfirmed, its MCP is never served.
+      yield* profiles.set([BLENDER_PROFILE, { ...FAKECAD_WITH_MCP, origin: "user" }]);
+      expect((yield* post("/mcp/fakecad-hosted", call)).status).toBe(404);
     }),
   ).pipe(Effect.provide(layerAuth.pipe(Layer.provideMerge(NodeHttpServer.layerTest))));
 });

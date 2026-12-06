@@ -57,7 +57,7 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
-import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
+import { BLENDER_PROGRAM_MCP } from "../provider/hostedBlenderMcp.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
@@ -481,11 +481,6 @@ function providerThreadLoadKey(input: {
   });
 }
 
-const BLENDER_PROGRAM_MCP: ProgramMcpRegistration = {
-  profile: BLENDER_PROFILE.id,
-  readOnlyTools: BLENDER_PROFILE.mcp.readOnlyTools,
-};
-
 const sameProgramMcps = (
   a: ReadonlyArray<ProgramMcpRegistration>,
   b: ReadonlyArray<ProgramMcpRegistration>,
@@ -802,15 +797,7 @@ export const layerWithOptions = (
                 // Ports for the thread's hosted Blenders are assigned now, before any exists.
                 const hostedBlender = Option.isNone(hostedBlenderAgents)
                   ? undefined
-                  : yield* registry.get(providerInstanceId).pipe(
-                      Effect.flatMap((adapter) =>
-                        hostedBlenderAgents.value.sessionLaunch({
-                          threadId,
-                          driver: adapter.driver,
-                        }),
-                      ),
-                      Effect.orElseSucceed(() => undefined),
-                    );
+                  : yield* hostedBlenderAgents.value.sessionLaunch(threadId);
                 const otherProgramMcps = Option.isNone(hostedBlenderAgents)
                   ? []
                   : yield* hostedBlenderAgents.value.programMcps;

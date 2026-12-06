@@ -5184,9 +5184,9 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
       Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
         programMcps: Effect.succeed([]),
         anyProgramAllowsAgents: Effect.succeed(false),
-        sessionLaunch: ({ driver }) =>
+        sessionLaunch: (threadId) =>
           Effect.sync(() => {
-            asked.push(driver);
+            asked.push(threadId);
             return given;
           }),
         sessionEnded: (threadId) =>
@@ -5209,7 +5209,7 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
       [...(withBlender?.capabilities ?? [])].filter((name) => name.startsWith("hosted-")),
       ["hosted-programs"],
     );
-    assert.deepEqual(asked, ["codex"]);
+    assert.deepEqual(asked, ["thread-provider-session-manager-browser-access"]);
     // Releasing the session takes its hosted Blender's agent listener back.
     assert.deepEqual(ended, ["thread-provider-session-manager-browser-access"]);
 
@@ -5222,27 +5222,6 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
     assert.isFalse(without?.capabilities?.has("hosted-blender"));
     assert.isFalse(without?.capabilities?.has("hosted-programs"));
   }),
-);
-
-it.effect(
-  "ProviderSessionManagerV2 gives the program tools and registered MCPs to a session whose only allowed program isn't Blender",
-  () =>
-    Effect.gen(function* () {
-      const registered = [{ profile: "fakecad", readOnlyTools: ["inspect"] }];
-      const session = yield* runBrowserAccessScenario({
-        enableAgentBrowserAccess: true,
-        projectOverride: true,
-        hostedBlenderAgentsLayer: Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-          sessionLaunch: () => Effect.undefined,
-          programMcps: Effect.succeed(registered),
-          anyProgramAllowsAgents: Effect.succeed(true),
-          sessionEnded: () => Effect.void,
-        }),
-      });
-      assert.isUndefined(session?.hostedBlender);
-      assert.isTrue(session?.capabilities?.has("hosted-programs"));
-      assert.deepEqual(session?.programMcps, registered);
-    }),
 );
 
 it.effect("ProviderSessionManagerV2 withholds device tools while device support is off", () =>

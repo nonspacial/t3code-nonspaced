@@ -22693,10 +22693,16 @@
   "45134e96f3dbce61": "Aus trennt es von den Programm-Tools von T3 Code.",
   "415041323c5dd4a8": [
     "Aus trennt es von den Programm-Tools von T3 Code und seinen MCP-Servern ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " und",
     " ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     "."
   ],
   "17e7cfe4ec41200d": "Sein Plugin hört dann auch nicht mehr auf Agenten, also wird auch ein MCP getrennt, das ein Agent selbst damit verbunden hat.",

@@ -32,7 +32,7 @@ import * as NodePath from "node:path";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { FAKE_PROGRAM_MCP_SOURCE, FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
-import { AgentProfiles } from "./profileRoute.ts";
+import { AgentProfiles, layerAgentProfiles } from "./profileRoute.ts";
 import { discoveryValues, programMcpSpawn, resolveProgramMcp } from "./programMcp.ts";
 import {
   type BlenderMcpCapture,
@@ -955,11 +955,16 @@ const programSetup = Effect.fnUntraced(function* () {
   yield* fileSystem.chmod(script, 0o755);
   const profile: HostedProgramProfile = {
     ...FAKECAD_WITH_MCP,
-    mcp: { ...FAKECAD_WITH_MCP.mcp, command: [script, ...FAKECAD_WITH_MCP.mcp.command.slice(1)] },
+    mcp: {
+      ...FAKECAD_WITH_MCP.mcp,
+      command: [script, ...FAKECAD_WITH_MCP.mcp.command.slice(1)],
+      // T3 passes only what any program needs; the profile names the rest.
+      env: { ...FAKECAD_WITH_MCP.mcp.env, FAKE_MCP_LOG: log },
+    },
   };
   const environment = { PATH, FAKE_MCP_LOG: log, T3CODE_SECRET: "must not reach the MCP" };
   // As testing or confirming the profile takes it: once per protocol version, reaching nothing.
-  const captured = yield* resolveProgramMcp(profile.mcp!, "").pipe(
+  const captured = yield* resolveProgramMcp(profile, profile.mcp!, "").pipe(
     Effect.flatMap((resolved) =>
       captureMcp({
         ...programMcpSpawn(resolved.command, environment, discoveryValues(dir), dir),
@@ -970,6 +975,10 @@ const programSetup = Effect.fnUntraced(function* () {
   yield* fileSystem.writeFileString(log, "");
 
   const ends = yield* PubSub.unbounded<HostedBlenderAgents.HostedBlenderRouteEnded>();
+  const profiles = Context.get(
+    yield* Layer.build(layerAgentProfiles([BLENDER_PROFILE, profile])),
+    AgentProfiles,
+  );
   const allowed = { value: true };
   const mode: { value: "default" | "plan" } = { value: "default" };
   const grants = new Map<string, ProgramGrantEntry>();
@@ -1018,7 +1027,7 @@ const programSetup = Effect.fnUntraced(function* () {
           Layer.mock(ThreadManagementService.ThreadManagementService)({
             getThreadShell: () => Effect.sync(() => ({ interactionMode: mode.value }) as never),
           }),
-          Layer.succeed(AgentProfiles, [BLENDER_PROFILE, profile]),
+          Layer.succeed(AgentProfiles, profiles),
           Layer.succeed(ChildProcessSpawner.ChildProcessSpawner, recording),
           Layer.succeed(HostProcess.Environment, environment),
         ),
@@ -1075,7 +1084,19 @@ const programSetup = Effect.fnUntraced(function* () {
   const starts = entries.pipe(
     Effect.map((lines) => lines.filter((entry) => entry.start !== undefined)),
   );
-  return { ends, allowed, mode, grants, exits, startSession, ask, callTool, starts };
+  return {
+    ends,
+    allowed,
+    mode,
+    grants,
+    exits,
+    profiles,
+    profile,
+    startSession,
+    ask,
+    callTool,
+    starts,
+  };
 });
 
 describe("HostedBlenderMcpProxy, for another profile's registered MCP", () => {
@@ -1220,14 +1241,39 @@ describe("HostedBlenderMcpProxy, for another profile's registered MCP", () => {
           for (const [index, ended] of [
             { profileEnded: "fakecad", why: "agentsOff" },
             { profileEnded: "fakecad", why: "mcpChanged" },
+            { profileEnded: "fakecad", why: "removed" },
             { threadId: threadA, session: "session-a" },
           ].entries()) {
             yield* t.callTool(a, "working", "inspect");
             yield* PubSub.publish(t.ends, ended as HostedBlenderAgents.HostedBlenderRouteEnded);
             yield* t.exits[index + 1]!;
           }
-          assert.strictEqual((yield* t.starts).length, 4);
+          assert.strictEqual((yield* t.starts).length, 5);
         }),
       ),
+  );
+  it.live("serves a profile as the live profiles have it: none once it is removed", () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* programSetup();
+        yield* t.startSession(a);
+        t.grants.set(`${threadA}:working`, { grant: "launch-1", port: 41000, file: "/w/d.fcad" });
+        yield* t.profiles.set([BLENDER_PROFILE]);
+        const gone = yield* t.callTool(a, "working", "inspect");
+        assert.strictEqual(
+          gone?.error.message,
+          'This host has no hosted program profile "fakecad" with an MCP.',
+        );
+        assert.deepStrictEqual(yield* t.starts, []);
+        // Added again, and confirmed: served at once, with no restart.
+        yield* t.profiles.set([BLENDER_PROFILE, t.profile]);
+        const back = yield* t.callTool(a, "working", "inspect");
+        assert.include(back?.result.content[0].text, '"tool":"inspect"');
+        // An unconfirmed profile under that id is not served.
+        yield* t.profiles.set([BLENDER_PROFILE, { ...t.profile, origin: "user" }]);
+        const unconfirmed = yield* t.callTool(a, "working", "inspect");
+        assert.include(unconfirmed?.error.message, "no hosted program profile");
+      }),
+    ),
   );
 });

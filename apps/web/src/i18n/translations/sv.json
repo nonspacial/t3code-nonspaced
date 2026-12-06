@@ -22480,10 +22480,16 @@
   "45134e96f3dbce61": "Av stänger av T3 Codes programverktyg för det.",
   "415041323c5dd4a8": [
     "Av stänger av T3 Codes programverktyg för det och dess MCP-servrar ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " och",
     " ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     "."
   ],
   "17e7cfe4ec41200d": "Dess plugin slutar också lyssna efter agenter, så en MCP som en agent själv kopplat till det stängs också av.",

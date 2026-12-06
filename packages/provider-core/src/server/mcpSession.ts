@@ -1,8 +1,9 @@
-import type {
-  EnvironmentId,
-  ProviderInstanceId,
-  ResolvedMcpServer,
-  ThreadId,
+import {
+  type EnvironmentId,
+  hostedProgramMcpServers,
+  type ProviderInstanceId,
+  type ResolvedMcpServer,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 
@@ -110,7 +111,8 @@ export function programMcpHttpServers(
 ): ReadonlyArray<ProgramMcpHttpServer> {
   return (session.programMcps ?? []).flatMap((registration) =>
     (["working", "master"] as const).map((role) => {
-      const name = `${registration.profile}-${role === "working" ? "hosted" : "master"}`;
+      const names = hostedProgramMcpServers(registration.profile);
+      const name = role === "working" ? names.hosted : names.master;
       return {
         name,
         url: `${session.endpoint}/${name}`,
@@ -140,7 +142,7 @@ export function sessionMcpServers(
       transport: {
         type: "http",
         url: server.url,
-        headers: [{ name: "Authorization", value: server.authorizationHeader, sensitive: false }],
+        headers: [{ name: "Authorization", value: server.authorizationHeader, sensitive: true }],
       },
     })),
   ];

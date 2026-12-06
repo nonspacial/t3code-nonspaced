@@ -12,7 +12,12 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { fillPlaceholders, launchParts, markLaunchValue } from "./programProfile.ts";
+import {
+  fillPlaceholders,
+  launchParts,
+  markLaunchValue,
+  passedEnvironment,
+} from "./programProfile.ts";
 
 type JsonObject = Readonly<Record<string, unknown>>;
 
@@ -62,15 +67,14 @@ export const LIST_METHODS: ReadonlyArray<readonly [method: string, capability: s
   ["resources/templates/list", "resources"],
 ];
 
-/** T3's environment without its own variables or any Blender setting a user's shell carries. */
+/**
+ * T3's environment without its own variables or any Blender setting a user's shell carries. The
+ * official server runs from a uv or pipx environment that may need any of the person's own.
+ */
 const inherited = (environment: Readonly<Record<string, string | undefined>>) =>
-  Object.fromEntries(
-    Object.entries(environment).filter(
-      (entry): entry is [string, string] =>
-        entry[1] !== undefined &&
-        !entry[0].startsWith("T3CODE_") &&
-        !entry[0].startsWith("BLENDER_"),
-    ),
+  passedEnvironment(
+    environment,
+    (name) => !name.startsWith("T3CODE_") && !name.startsWith("BLENDER_"),
   );
 
 /** The Blender profile's MCP environment, pointed at `port`. */
@@ -341,7 +345,7 @@ export const captureBlenderMcp = Effect.fnUntraced(function* (input: {
  * Runs an MCP server once per protocol version and keeps its answers to `initialize` and its
  * lists, refused unless every version answered with tools an agent can use.
  */
-export const captureMcp = Effect.fnUntraced(function* (input: {
+export const captureMcp = Effect.fn("blenderMcpStdio.captureMcp")(function* (input: {
   readonly command: string;
   readonly args: ReadonlyArray<string>;
   readonly env: Record<string, string>;

@@ -5,7 +5,9 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { launchPreview } from "./BlenderLaunch.ts";
 import { mcpPreview } from "./blenderMcpStdio.ts";
@@ -30,11 +32,53 @@ export const shippedProfiles = (readiness: HostedBlenderReadiness | null) => [
 
 const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [BLENDER_PROFILE];
 
-/** The profiles agents may open by id: the shipped ones until people and agents can add more. */
-export const AgentProfiles = Context.Reference<ReadonlyArray<HostedProgramProfile>>(
+/**
+ * The profiles agents may open by id, as they are now. Profiles people and agents add, change or
+ * remove are `set` here; whatever follows `changes` sees each, the current list first.
+ */
+export interface ProfileStore {
+  readonly current: Effect.Effect<ReadonlyArray<HostedProgramProfile>>;
+  readonly changes: Stream.Stream<ReadonlyArray<HostedProgramProfile>>;
+  readonly set: (profiles: ReadonlyArray<HostedProgramProfile>) => Effect.Effect<void>;
+}
+
+/** A store that never changes, for a server or test that hosts a fixed list. */
+export const fixedProfiles = (profiles: ReadonlyArray<HostedProgramProfile>): ProfileStore => ({
+  current: Effect.succeed(profiles),
+  changes: Stream.make(profiles),
+  set: () => Effect.die("This server's hosted program profiles are fixed."),
+});
+
+export const AgentProfiles = Context.Reference<ProfileStore>(
   "t3/hostedBlender/profileRoute/AgentProfiles",
-  { defaultValue: () => SHIPPED_PROFILES },
+  { defaultValue: () => fixedProfiles(SHIPPED_PROFILES) },
 );
+
+/** A store that changes as `set` says, starting from the shipped profiles. */
+export const layerAgentProfiles = (
+  initial: ReadonlyArray<HostedProgramProfile> = SHIPPED_PROFILES,
+) =>
+  Layer.effect(
+    AgentProfiles,
+    SubscriptionRef.make(initial).pipe(
+      Effect.map((ref): ProfileStore => ({
+        current: SubscriptionRef.get(ref),
+        changes: SubscriptionRef.changes(ref),
+        set: (profiles) => SubscriptionRef.set(ref, profiles),
+      })),
+    ),
+  );
+
+/**
+ * The person approved the profile's exact MCP command and environment, so T3 may run it. User
+ * profiles' confirmation replaces this body; until a confirmation records the MCP command, only
+ * shipped profiles count.
+ */
+const mcpConfirmed = (profile: HostedProgramProfile) => profile.origin === "shipped";
+
+/** The profile's MCP, while T3 may run it. */
+export const confirmedMcp = (profile: HostedProgramProfile) =>
+  profile.mcp !== undefined && mcpConfirmed(profile) ? profile.mcp : undefined;
 
 /**
  * What an agent given hosted programs reads: the generic section, then each shipped profile's

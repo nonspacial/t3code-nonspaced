@@ -4,7 +4,6 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   EnvironmentId,
   type HostedProgramProfile,
-  ProviderDriverKind,
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -32,12 +31,9 @@ import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { FAKE_PROGRAM_MCP_SOURCE, FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
-import { AgentProfiles } from "./profileRoute.ts";
+import { AgentProfiles, layerAgentProfiles } from "./profileRoute.ts";
 
 const threadId = ThreadId.make("thread-hosted-blender-agents");
-
-const claude = ProviderDriverKind.make("claudeAgent");
-const codex = ProviderDriverKind.make("codex");
 
 const READY: HostedBlenderSetup.HostedBlenderReadiness = {
   status: "ok",
@@ -90,7 +86,7 @@ const layerFor = (input: {
 }) =>
   HostedBlenderAgents.layerFollowSetup.pipe(
     Layer.provideMerge(HostedBlenderAgents.layer),
-    Layer.provideMerge(Layer.succeed(AgentProfiles, input.profiles ?? [BLENDER_PROFILE])),
+    Layer.provideMerge(layerAgentProfiles(input.profiles ?? [BLENDER_PROFILE])),
     Layer.provideMerge(
       input.environment === undefined
         ? Layer.empty
@@ -160,30 +156,19 @@ const startSession = Effect.fnUntraced(function* (launch: HostedBlenderMcpLaunch
 });
 
 describe("HostedBlenderAgents.sessionLaunch", () => {
-  it.effect("gives Claude and Codex the official MCP with the thread's own ports", () =>
+  it.effect("gives every session the official MCP with the thread's own ports", () =>
     Effect.gen(function* () {
       const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
-      const forClaude = yield* agents.sessionLaunch({ threadId, driver: claude });
+      const forClaude = yield* agents.sessionLaunch(threadId);
       assert.isDefined(forClaude);
       assert.equal(forClaude.command, READY.status === "ok" ? READY.blenderMcp : "");
       assert.equal(forClaude.blenderPath, "/usr/bin/blender");
       assert.notEqual(forClaude.masterPort, 9876);
       // The ports belong to the thread, so a later session reuses them.
-      const forCodex = yield* agents.sessionLaunch({ threadId, driver: codex });
+      const forCodex = yield* agents.sessionLaunch(threadId);
       assert.deepEqual(forCodex, forClaude);
-      const other = yield* agents.sessionLaunch({
-        threadId: ThreadId.make("thread-other"),
-        driver: claude,
-      });
+      const other = yield* agents.sessionLaunch(ThreadId.make("thread-other"));
       assert.notEqual(other?.masterPort, forClaude.masterPort);
-
-      for (const driver of ["pi", "cursor", "opencode", "acp", "kiro", "muse"]) {
-        assert.deepEqual(
-          yield* agents.sessionLaunch({ threadId, driver: ProviderDriverKind.make(driver) }),
-          forClaude,
-          `${driver} gets it too`,
-        );
-      }
     }).pipe(Effect.provide(layerFor({}))),
   );
 
@@ -202,10 +187,7 @@ describe("HostedBlenderAgents.sessionLaunch", () => {
         assert.deepEqual(yield* agents.programMcps, [
           { profile: "fakecad", readOnlyTools: ["inspect"] },
         ]);
-        assert.isUndefined(
-          yield* agents.sessionLaunch({ threadId, driver: claude }),
-          "Blender's own switch stays off",
-        );
+        assert.isUndefined(yield* agents.sessionLaunch(threadId), "Blender's own switch stays off");
       }).pipe(
         Effect.provide(
           layerFor({
@@ -231,7 +213,7 @@ describe("HostedBlenderAgents.sessionLaunch", () => {
   ])("gives nothing when $name", ({ enabled, allowAgents, readiness }) =>
     Effect.gen(function* () {
       const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
-      assert.isUndefined(yield* agents.sessionLaunch({ threadId, driver: claude }));
+      assert.isUndefined(yield* agents.sessionLaunch(threadId));
     }).pipe(
       Effect.provide(
         layerFor({
@@ -259,9 +241,7 @@ describe("HostedBlenderAgents.sessionLaunch", () => {
         yield* Effect.gen(function* () {
           const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
           const launch = (id: string) =>
-            agents
-              .sessionLaunch({ threadId: ThreadId.make(id), driver: claude })
-              .pipe(Effect.forkChild);
+            agents.sessionLaunch(ThreadId.make(id)).pipe(Effect.forkChild);
           // The check finds Blender missing: nothing, once it says so.
           const notReady = yield* launch("thread-not-ready");
           yield* TestClock.adjust("1 second");
@@ -296,7 +276,7 @@ describe("HostedBlenderAgents.listenerPort", () => {
       assert.isNull(yield* agents.listenerPort(threadId));
       assert.isNull(yield* agents.masterListenerPort(threadId));
 
-      const launch = yield* agents.sessionLaunch({ threadId, driver: claude });
+      const launch = yield* agents.sessionLaunch(threadId);
       yield* startSession(launch);
       // Each launch gets a port of its own, which no session's config names.
       const first = yield* agents.listenerPort(threadId);
@@ -312,7 +292,7 @@ describe("HostedBlenderAgents.listenerPort", () => {
     Effect.gen(function* () {
       const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
       assert.isNull(yield* agents.currentSession(threadId), "no session holds it yet");
-      yield* startSession(yield* agents.sessionLaunch({ threadId, driver: claude }));
+      yield* startSession(yield* agents.sessionLaunch(threadId));
       assert.equal(
         yield* agents.currentSession(threadId),
         "provider-session-hosted-blender",
@@ -330,11 +310,8 @@ describe("HostedBlenderAgents.listenerPort", () => {
   it.effect("never hands a port out twice, even when the probe repeats one", () =>
     Effect.gen(function* () {
       const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
-      const first = yield* agents.sessionLaunch({ threadId, driver: claude });
-      const second = yield* agents.sessionLaunch({
-        threadId: ThreadId.make("thread-second"),
-        driver: codex,
-      });
+      const first = yield* agents.sessionLaunch(threadId);
+      const second = yield* agents.sessionLaunch(ThreadId.make("thread-second"));
       assert.deepEqual([first?.masterPort, second?.masterPort], [41000, 41001]);
 
       // The probe keeps offering the threads' ports, idle since their sessions took them.
@@ -484,7 +461,12 @@ describe("HostedBlenderAgents.programMcpCapture", () => {
       const script = fakeMcp(dir);
       const profile: HostedProgramProfile = {
         ...FAKECAD_WITH_MCP,
-        mcp: { ...FAKECAD_WITH_MCP.mcp, command: [script, "--port={port}"] },
+        mcp: {
+          ...FAKECAD_WITH_MCP.mcp,
+          command: [script, "--port={port}"],
+          // T3 passes only what any program needs; the profile names the rest.
+          env: { FAKE_MCP_LOG: NodePath.join(dir, "log") },
+        },
       };
       return Effect.gen(function* () {
         const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
@@ -533,11 +515,77 @@ describe("HostedBlenderAgents.programMcpCapture", () => {
           mcp: { ...profile.mcp!, command: [NodePath.join(dir, "missing")] },
         };
         const refused = yield* agents.programMcpCapture(broken).pipe(Effect.flip);
-        assert.include(refused, "T3 couldn't read Broken's MCP server");
+        assert.include(refused.message, "T3 couldn't read Broken's MCP server");
       }).pipe(
         Effect.provide(
           layerFor({
             profiles: [BLENDER_PROFILE, profile],
+            environment: { PATH: process.env.PATH ?? "", FAKE_MCP_LOG: NodePath.join(dir, "log") },
+          }),
+        ),
+        Effect.ensuring(Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true }))),
+      );
+    },
+  );
+
+  it.live(
+    "captures a profile's MCP as it becomes confirmed or its command changes, never an unconfirmed one, and ends its servers when it goes",
+    () => {
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-program-confirm-"));
+      const script = fakeMcp(dir);
+      const confirmed: HostedProgramProfile = {
+        ...FAKECAD_WITH_MCP,
+        mcp: {
+          ...FAKECAD_WITH_MCP.mcp,
+          command: [script, "--port={port}"],
+          // T3 passes only what any program needs; the profile names the rest.
+          env: { FAKE_MCP_LOG: NodePath.join(dir, "log") },
+        },
+      };
+      const unconfirmed: HostedProgramProfile = { ...confirmed, origin: "user" };
+      return Effect.gen(function* () {
+        const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+        const profiles = yield* AgentProfiles;
+        const ends = yield* (yield* agents.routeEnds).pipe(
+          Stream.toQueue({ capacity: "unbounded" }),
+        );
+        const endedFor = (why: string) =>
+          Queue.take(ends).pipe(
+            Effect.repeat({
+              until: (end) => end !== null && "profileEnded" in end && end.why === why,
+            }),
+          );
+
+        // Never confirmed: its command never runs, not even to be read.
+        for (const read of [agents.programMcpCapture, agents.captureProgramMcp]) {
+          const refused = yield* read(unconfirmed).pipe(Effect.flip);
+          assert.include(refused.message, "the user hasn't confirmed its MCP command");
+        }
+        assert.deepEqual(startsIn(dir), []);
+
+        // Confirmed now: read once, whether its watch or a first use gets there first.
+        yield* profiles.set([BLENDER_PROFILE, confirmed]);
+        yield* agents.programMcpCapture(confirmed);
+        const versions = startsIn(dir).length;
+        assert.isAbove(versions, 1);
+
+        // Its confirmed command changed: servers on the old one end, and the new one is read.
+        const changed: HostedProgramProfile = {
+          ...confirmed,
+          mcp: { ...confirmed.mcp!, command: [script, "--port={port}", "--again"] },
+        };
+        yield* profiles.set([BLENDER_PROFILE, changed]);
+        yield* endedFor("mcpChanged");
+        yield* agents.programMcpCapture(changed);
+        assert.strictEqual(startsIn(dir).length, versions * 2);
+
+        // Gone: its servers end.
+        yield* profiles.set([BLENDER_PROFILE]);
+        yield* endedFor("removed");
+      }).pipe(
+        Effect.provide(
+          layerFor({
+            profiles: [BLENDER_PROFILE, unconfirmed],
             environment: { PATH: process.env.PATH ?? "", FAKE_MCP_LOG: NodePath.join(dir, "log") },
           }),
         ),

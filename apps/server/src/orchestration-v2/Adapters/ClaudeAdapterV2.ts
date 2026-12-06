@@ -40,6 +40,8 @@ import {
   type ClaudeModelLedger,
 } from "../../provider/ClaudeTurnTokenUsage.ts";
 import {
+  BLENDER_HOSTED_MCP_SERVER,
+  BLENDER_MASTER_MCP_SERVER,
   claudeHostedBlenderOverrides,
   claudeHostedBlenderToolDecision,
   programMcpRegistrations,
@@ -2699,7 +2701,9 @@ const subagentDeviceInstructions: HookCallback = () =>
   });
 
 const programPlanDenial = (toolName: string) =>
-  /^mcp__blender-(hosted|master)__/.test(toolName)
+  [BLENDER_HOSTED_MCP_SERVER, BLENDER_MASTER_MCP_SERVER].some((server) =>
+    toolName.startsWith(`mcp__${server}__`),
+  )
     ? "Plan mode offers only read-only Blender tools: scene summaries, screenshots and doc search."
     : "Plan mode offers only the read-only tools this hosted program's profile lists.";
 
@@ -14861,9 +14865,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { disallowedTools: mcpOverrides.disallowedTools }),
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
-            hostedBlenderToolsAvailable:
-              mcpSession?.hostedBlender !== undefined ||
-              mcpSession?.capabilities?.has("hosted-programs") === true,
+            hostedBlenderToolsAvailable: mcpSession?.capabilities?.has("hosted-programs") === true,
             ...(mcpOverrides.hostedBlenderReadOnly === true
               ? {
                   hostedBlenderReadOnly: true,

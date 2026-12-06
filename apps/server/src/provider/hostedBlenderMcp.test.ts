@@ -3,11 +3,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   BLENDER_MCP_READ_ONLY_TOOLS,
+  BLENDER_PROGRAM_MCP,
   claudeHostedBlenderOverrides,
   claudeHostedBlenderToolDecision,
   codexHostedBlenderApprovalsKey,
   codexHostedBlenderConfig,
-  hostedBlenderHttpServers,
   programMcpsReadOnly,
 } from "./hostedBlenderMcp.ts";
 
@@ -20,6 +20,7 @@ const session = {
     masterPort: 41002,
     tmpDir: "/tmp/t3hb-mcp",
   },
+  programMcps: [BLENDER_PROGRAM_MCP],
 };
 const otherSession = { ...session, authorizationHeader: "Bearer later-token" };
 
@@ -32,23 +33,6 @@ const policy = (runtimeMode: RuntimeMode, interactionMode: "default" | "plan" = 
 const ASKING_MODES = ["approval-required", "auto-accept-edits", "auto"] as const;
 const readOnlyFor = (server: string) =>
   BLENDER_MCP_READ_ONLY_TOOLS.map((tool) => `mcp__${server}__${tool}`);
-
-describe("hostedBlenderHttpServers", () => {
-  it("serves both roles from T3's own MCP endpoint, with the session's credential and no port", () => {
-    expect(hostedBlenderHttpServers(session)).toEqual([
-      {
-        name: "blender-hosted",
-        url: "http://127.0.0.1:3773/mcp/blender-hosted",
-        authorizationHeader: "Bearer session-token",
-      },
-      {
-        name: "blender-master",
-        url: "http://127.0.0.1:3773/mcp/blender-master",
-        authorizationHeader: "Bearer session-token",
-      },
-    ]);
-  });
-});
 
 describe("Claude approvals", () => {
   it("pre-approves every Blender tool in full access", () => {

@@ -22740,10 +22740,16 @@
   "45134e96f3dbce61": "Désactivé, il perd les outils de programme de T3 Code.",
   "415041323c5dd4a8": [
     "Désactivé, il perd les outils de programme de T3 Code et ses serveurs MCP ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " et",
     " ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     "."
   ],
   "17e7cfe4ec41200d": "Son plugin cesse aussi d'écouter les agents, donc un MCP qu'un agent y a branché lui-même est coupé aussi.",

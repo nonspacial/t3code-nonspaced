@@ -22337,10 +22337,16 @@
   "45134e96f3dbce61": "Off cuts off T3 Code's program tools for it.",
   "415041323c5dd4a8": [
     "Off cuts off T3 Code's program tools for it and its ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " and",
     " ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     " MCP servers."
   ],
   "17e7cfe4ec41200d": "Its plugin also stops listening for agents, so an MCP an agent wired to it itself is cut off too.",

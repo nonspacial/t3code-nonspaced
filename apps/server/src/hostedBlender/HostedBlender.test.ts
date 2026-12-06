@@ -54,7 +54,7 @@ import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
 import * as HostedBlender from "./HostedBlender.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
-import { AgentProfiles } from "./profileRoute.ts";
+import { AgentProfiles, fixedProfiles } from "./profileRoute.ts";
 import * as ProgramAgents from "./ProgramAgents.ts";
 import { blenderStatuses } from "./ProgramAgents.ts";
 import { openAgentMaster } from "./agentMaster.ts";
@@ -9300,7 +9300,7 @@ const fakecad = Effect.fn(function* (
               ),
           }),
           Layer.mock(ProjectService.ProjectService)({}),
-          Layer.succeed(AgentProfiles, [BLENDER_PROFILE, profile]),
+          Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, profile])),
         ),
       ),
     ),
@@ -9458,6 +9458,7 @@ describe("A program without a hook", () => {
           threadId,
           role: "working",
           profile: "fakecad",
+          session: "session-1",
         });
         assert(grant._tag === "granted");
         const [launch] = launches();
@@ -9476,18 +9477,28 @@ describe("A program without a hook", () => {
         });
         // Only this thread's own program of that profile, in that role.
         for (const other of [
-          { threadId: ThreadId.make("thread-other"), role: "working", profile: "fakecad" },
-          { threadId, role: "master", profile: "fakecad" },
-          { threadId, role: "working", profile: "blender" },
+          {
+            threadId: ThreadId.make("thread-other"),
+            role: "working",
+            profile: "fakecad",
+            session: "session-1",
+          },
+          { threadId, role: "master", profile: "fakecad", session: "session-1" },
+          { threadId, role: "working", profile: "blender", session: "session-1" },
         ] as const) {
           expect(yield* service.programGrant(other)).toEqual({ _tag: "none" });
         }
-        const status = yield* programs.status({ threadId, session: "session" });
-        expect(status.programs[0]).toMatchObject({
-          profile: "fakecad",
-          mcpServer: "fakecad-hosted",
-          port: grant.port,
-        });
+        // Its MCP server is named only to a session that was given it.
+        const status = yield* programs.status({ threadId, session: "session-1" });
+        expect(status.programs[0]).toMatchObject({ profile: "fakecad", port: grant.port });
+        expect(status.programs[0]).not.toHaveProperty("mcpServer");
+        holdsMcp("fakecad", true);
+        expect(
+          (yield* programs.status({ threadId, session: "session-1" })).programs[0],
+        ).toMatchObject({ mcpServer: "fakecad-hosted" });
+        expect(
+          (yield* programs.status({ threadId, session: "session-2" })).programs[0],
+        ).not.toHaveProperty("mcpServer");
         // Input needs what its MCP needs: the grant, and the session that holds the MCP.
         const drive = programs
           .input({ threadId, session: "session-1", profile: "fakecad", actions: [] })
@@ -9504,9 +9515,34 @@ describe("A program without a hook", () => {
         yield* service.closeOnSettle({ threadId });
         yield* awaitStatus("stopped");
         expect(
-          yield* service.programGrant({ threadId, role: "working", profile: "fakecad" }),
+          yield* service.programGrant({
+            threadId,
+            role: "working",
+            profile: "fakecad",
+            session: "session-1",
+          }),
         ).toEqual({ _tag: "none" });
       }).pipe(Effect.scoped),
+  );
+
+  it.live("grants another program's master only to the agent session that opened it", () =>
+    Effect.gen(function* () {
+      const { service } = yield* fakecad("hookless-mcp-master", {}, FAKECAD_WITH_MCP);
+      yield* service.openMaster(
+        { threadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD_WITH_MCP, agentSession: "session-1" },
+      );
+      yield* service.masterState(threadId).pipe(
+        Stream.filter((state) => state.status === "running"),
+        Stream.runHead,
+      );
+      const grantFor = (session: string) =>
+        service
+          .programGrant({ threadId, role: "master", profile: "fakecad", session })
+          .pipe(Effect.map((grant) => grant._tag));
+      expect(yield* grantFor("session-1")).toBe("granted");
+      expect(yield* grantFor("session-2")).toBe("none");
+    }).pipe(Effect.scoped),
   );
 
   it.live("a known-clean program closes when its thread settles", () =>

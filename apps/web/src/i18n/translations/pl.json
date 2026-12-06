@@ -24316,10 +24316,16 @@
   "45134e96f3dbce61": "Wyłączenie odcina od niego narzędzia programów T3 Code.",
   "415041323c5dd4a8": [
     "Wyłączenie odcina od niego narzędzia programów T3 Code i jego serwery MCP ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " i",
     " ",
-    { "i": 2, "v": "v" },
+    {
+      "i": 2,
+      "v": "v"
+    },
     "."
   ],
   "17e7cfe4ec41200d": "Jego wtyczka też przestaje nasłuchiwać agentów, więc MCP, które agent sam do niego podłączył, również zostaje odcięte.",

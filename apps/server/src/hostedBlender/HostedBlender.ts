@@ -522,6 +522,8 @@ export class HostedBlender extends Context.Service<
       readonly threadId: ThreadId;
       readonly role: HostedBlenderRole;
       readonly profile: HostedProgramProfileId;
+      /** A master is granted only to the agent session that opened it for its thread. */
+      readonly session: string;
     }) => Effect.Effect<ProgramGrant>;
     /** What an agent session may reach of the thread's Blender in `role` now, or why not. */
     readonly agentGrant: (input: {
@@ -4151,7 +4153,8 @@ const make = Effect.gen(function* () {
               ),
             );
       instance.agentListenerGranted = agentPort !== null;
-      const mcpPort = agentPort ?? (blender ? yield* net.reserveLoopbackPort() : 0);
+      // Blender's add-on always takes a port; one nobody granted is never listened on.
+      const addonPort = agentPort ?? (blender ? yield* net.reserveLoopbackPort() : 0);
       // Another program's MCP listens where its launch says; agents reach it only by a grant.
       instance.mcpPort =
         blender || instance.profile.mcp === undefined
@@ -4182,7 +4185,7 @@ const make = Effect.gen(function* () {
               addonPath,
               blendPath: instance.blendPath,
               controlSocket,
-              mcpPort,
+              mcpPort: addonPort,
               recover: instance.recover,
               revision,
               mcpListen: agentPort !== null,
@@ -6997,7 +7000,7 @@ const make = Effect.gen(function* () {
 
   const programGrant: HostedBlender["Service"]["programGrant"] = Effect.fn(
     "HostedBlender.programGrant",
-  )(function* ({ threadId, role, profile }) {
+  )(function* ({ threadId, role, profile, session }) {
     yield* Effect.annotateCurrentSpan({ threadId, role, profile });
     const instance = instanceFor(threadId, role);
     if (
@@ -7007,7 +7010,9 @@ const make = Effect.gen(function* () {
       instance.mcpPort === null ||
       quitAsked(instance) ||
       // A working program's agent is its owner's; a thread only sharing it has none.
-      (role === "working" && instance.threadId !== threadId)
+      (role === "working" && instance.threadId !== threadId) ||
+      // A shared master's, as Blender's relays: only the session that opened it for this thread.
+      (role === "master" && threadMasters.get(threadId)?.agentSession !== session)
     ) {
       return { _tag: "none" } as const;
     }

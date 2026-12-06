@@ -380,15 +380,21 @@ A profile's MCP command ([`programMcp.ts`](../../apps/server/src/hostedBlender/p
 served through the same proxy as `<profile>-hosted` and `<profile>-master`. What differs from
 Blender's:
 
-- The capture is taken on first use, when the profile is tested or confirmed
-  (`captureProgramMcp`), and again whenever the command, its variables, the MCP path setting or
-  the program it runs changes; a new capture ends the servers running the old one. It lives in
-  memory, so a restart captures again on first use.
+- The capture is taken when a profile's MCP becomes confirmed, when a confirmed profile's MCP
+  command, variables or MCP path setting change (T3 follows the live profiles and settings), and
+  when testing calls `captureProgramMcp`. On first use with none, or with the program it runs
+  changed, it is taken then; a new capture ends the servers running the old one. It lives in
+  memory, so a restart captures again on first use. An unconfirmed MCP never runs, capture
+  included; `mcpConfirmed` in `profileRoute.ts` is the one check, until #152's replaces it.
 - The program's launch fills `{port}` with a loopback port T3 reserves, and the MCP command gets
   the same port, folder, file and instance id. There is no relay: the grant is the program
   running for the thread (its owner for a working copy, any thread using a master), and it ends
   when the program does.
-- Only shipped or confirmed profiles register one, while their "Allow agents" is on.
+- Only profiles whose MCP is confirmed register one, while their "Allow agents" is on. Profiles
+  come from a live store: routes, backends and endings follow it, so a profile added or removed
+  is served, or stops being served, without a restart.
+- A master is granted only to the agent session that opened it for its thread, as Blender's
+  relays are.
 
 ## Agents drive programs without an MCP through T3
 
