@@ -30,7 +30,7 @@ export const renderBlenderShim = (input: {
   const heavyRun = selfInvocationArgs(input.t3, ["heavy-run", "--"]).map(quoteShell).join(" ");
   return [
     "#!/bin/sh",
-    "# Written by T3 Code: queues background Blender runs (-b) through `t3 heavy-run`.",
+    `${BlenderDetection.BLENDER_SHIM_MARKER} (-b) through \`t3 heavy-run\`.`,
     `blender=${quoteShell(input.blender)}`,
     `t3=${quoteShell(input.t3.command)}`,
     "queue=",
