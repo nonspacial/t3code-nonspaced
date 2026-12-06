@@ -11954,6 +11954,7 @@ const twoPrograms = Effect.fn(function* (
       answer: Duration.millis(400),
       windowless: Duration.millis(400),
       saveConfirm: Duration.seconds(2),
+      hookAnswer: Duration.seconds(5),
     },
   });
   const service = yield* serviceFor(layer);
