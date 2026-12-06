@@ -62,6 +62,11 @@ impl EncoderKind {
             .find(|kind| kind.element() == alias)
     }
 
+    /// Encodes on the CPU: what the pane and status call software encode.
+    pub fn software(self) -> bool {
+        matches!(self, EncoderKind::X264 | EncoderKind::OpenH264)
+    }
+
     /// Only NVENC takes captured DMABufs directly (through `glupload`).
     pub fn wants_dmabuf(self) -> bool {
         self == EncoderKind::Nvidia
@@ -157,6 +162,16 @@ pub fn pick_encoder(
     mut works: impl FnMut(EncoderKind) -> bool,
 ) -> Option<EncoderKind> {
     order.iter().copied().find(|kind| works(*kind))
+}
+
+/// `first` and what follows it in `order`: where a refused encoder falls back to.
+pub fn fallbacks(order: &[EncoderKind], first: EncoderKind) -> Vec<EncoderKind> {
+    let from = order.iter().position(|kind| *kind == first).unwrap_or(0);
+    let mut kinds = order[from..].to_vec();
+    if kinds.first() != Some(&first) {
+        kinds.insert(0, first);
+    }
+    kinds
 }
 
 /// Encodes a second of test video with `kind`; true when it all reaches the sink.
@@ -258,11 +273,36 @@ impl Frame<'_> {
 
 pub type SharedOutput = Arc<Mutex<Box<dyn Write + Send>>>;
 
-pub struct Encoder {
-    pub kind: EncoderKind,
+/// The encoder's live pipeline, the elements it drives, and whether it has encoded a frame.
+struct Pipeline {
     pipeline: gst::Pipeline,
     src: gst_app::AppSrc,
     encoder: gst::Element,
+    encoded: Arc<AtomicBool>,
+    /// Set when the pipeline reports an error: nothing flows through it again.
+    failed: Arc<AtomicBool>,
+}
+
+impl Drop for Pipeline {
+    fn drop(&mut self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+        // Ends the thread reading its bus.
+        if let Some(bus) = self.pipeline.bus() {
+            let _ = bus.post(gst::message::Eos::new());
+        }
+    }
+}
+
+/// The stream's encoder. A session the encoder refuses before its first frame (NVENC past the
+/// card's session limit, VA-API with its engines taken) falls down `order`; one that fails after
+/// encoding is built again as it was. Released while paused, it holds no session, and the next
+/// frame starts again from the first choice.
+pub struct Encoder {
+    pub kind: EncoderKind,
+    /// The startup pick and what it falls back to, in order.
+    order: Vec<EncoderKind>,
+    /// None while released.
+    pipeline: Option<Pipeline>,
     t0: Instant,
     caps: Option<gst::Caps>,
     last: Option<gst::Buffer>,
@@ -270,78 +310,135 @@ pub struct Encoder {
     output: SharedOutput,
     output_closed: Arc<AtomicBool>,
     errors: Arc<dyn Fn(String) + Send + Sync>,
-    /// Set when the pipeline reports an error: nothing flows through it again.
-    failed: Arc<AtomicBool>,
+    /// The encoder last said, by `ready` or `take_changed`.
+    said: EncoderKind,
 }
 
-/// A running pipeline, and the elements the encoder drives.
-type Pipeline = (gst::Pipeline, gst_app::AppSrc, gst::Element);
-
 impl Encoder {
+    /// Starts with `order`'s first encoder, falling back down it should that one not launch.
     pub fn new(
-        kind: EncoderKind,
+        order: &[EncoderKind],
         kbps: u32,
         output: SharedOutput,
         output_closed: Arc<AtomicBool>,
         errors: impl Fn(String) + Send + Sync + 'static,
     ) -> Result<Encoder, String> {
-        let errors: Arc<dyn Fn(String) + Send + Sync> = Arc::new(errors);
-        let failed = Arc::new(AtomicBool::new(false));
-        let (pipeline, src, encoder) =
-            launch(kind, kbps, &output, &output_closed, &errors, &failed)?;
-        Ok(Encoder {
-            kind,
-            pipeline,
-            src,
-            encoder,
+        let first = *order.first().ok_or("no encoder to start")?;
+        let mut encoder = Encoder {
+            kind: first,
+            order: order.to_vec(),
+            pipeline: None,
             t0: Instant::now(),
             caps: None,
             last: None,
             kbps,
             output,
             output_closed,
-            errors,
-            failed,
+            errors: Arc::new(errors),
+            said: first,
+        };
+        encoder.start()?;
+        // What it started with is what `ready` says.
+        encoder.said = encoder.kind;
+        Ok(encoder)
+    }
+
+    /// Launches `kind`, else each encoder after it, until one launches.
+    fn start(&mut self) -> Result<(), String> {
+        let from = self
+            .order
+            .iter()
+            .position(|kind| *kind == self.kind)
+            .unwrap_or(0);
+        let mut last_error = String::from("no encoder left to try");
+        for kind in self.order[from..].to_vec() {
+            match launch(
+                kind,
+                self.kbps,
+                &self.output,
+                &self.output_closed,
+                &self.errors,
+            ) {
+                Ok(pipeline) => {
+                    self.kind = kind;
+                    self.pipeline = Some(pipeline);
+                    self.caps = None;
+                    return Ok(());
+                }
+                Err(message) => {
+                    (self.errors)(format!("{} would not start: {message}", kind.element()));
+                    last_error = message;
+                }
+            }
+        }
+        Err(last_error)
+    }
+
+    /// The encoder now streaming, once, when it isn't the one last said. A released encoder
+    /// says nothing until a frame starts it again.
+    pub fn take_changed(&mut self) -> Option<EncoderKind> {
+        if self.pipeline.is_none() || self.kind == self.said {
+            return None;
+        }
+        self.said = self.kind;
+        Some(self.kind)
+    }
+
+    /// Lets the pipeline go, and with it any hardware session: nobody is watching.
+    pub fn release(&mut self) {
+        self.pipeline = None;
+        self.caps = None;
+        self.last = None;
+        self.kind = self.order.first().copied().unwrap_or(self.kind);
+    }
+
+    /// A pipeline is running that hasn't shown it works, or one failed: the loop ticks until
+    /// either settles, since a failure arrives on GStreamer's thread and wakes nothing.
+    pub fn needs_tick(&self) -> bool {
+        self.pipeline.as_ref().is_some_and(|pipeline| {
+            pipeline.failed.load(Ordering::Acquire)
+                || (self.last.is_some() && !pipeline.encoded.load(Ordering::Acquire))
         })
     }
 
-    /// A pipeline that failed is replaced by a fresh one, so the stream goes on; its first
-    /// frame is a keyframe, at whatever size comes next.
-    fn recover(&mut self) {
-        if !self.failed.swap(false, Ordering::AcqRel) {
-            return;
-        }
-        let _ = self.pipeline.set_state(gst::State::Null);
-        match launch(
-            self.kind,
-            self.kbps,
-            &self.output,
-            &self.output_closed,
-            &self.errors,
-            &self.failed,
-        ) {
-            Ok((pipeline, src, encoder)) => {
-                self.pipeline = pipeline;
-                self.src = src;
-                self.encoder = encoder;
-                self.caps = None;
+    /// A pipeline that failed is replaced, so the stream goes on: by the next encoder when it
+    /// never encoded a frame, else by the same one. Its first frame is a keyframe. A released
+    /// encoder starts again from its first choice.
+    pub fn recover(&mut self) {
+        match self.pipeline.as_ref() {
+            None => {
+                self.kind = self.order.first().copied().unwrap_or(self.kind);
+            }
+            Some(pipeline) if pipeline.failed.load(Ordering::Acquire) => {
+                let refused = !pipeline.encoded.load(Ordering::Acquire);
+                self.pipeline = None;
+                if refused {
+                    let next = self.order.iter().position(|kind| *kind == self.kind);
+                    if let Some(next) = next.and_then(|index| self.order.get(index + 1)) {
+                        self.kind = *next;
+                    }
+                }
                 self.last = None;
             }
+            Some(_) => return,
+        }
+        if let Err(message) = self.start() {
             // Tried again with the next frame.
-            Err(message) => {
-                (self.errors)(format!("the encoder could not restart: {message}"));
-                self.failed.store(true, Ordering::Release);
-            }
+            (self.errors)(format!("the encoder could not restart: {message}"));
         }
     }
 
     /// Queues a captured frame. Returns true when its caps (size or format) changed.
     pub fn push(&mut self, frame: &Frame) -> bool {
         self.recover();
+        let Some(pipeline) = self.pipeline.as_ref() else {
+            return false;
+        };
+        let src = pipeline.src.clone();
         let caps = frame.caps();
         let resized = self.caps.as_ref() != Some(&caps);
         if resized {
-            self.src.set_caps(Some(&caps));
+            src.set_caps(Some(&caps));
             self.caps = Some(caps);
         }
         let mut buffer = match frame {
@@ -402,18 +499,18 @@ impl Encoder {
         };
         self.stamp(&mut buffer);
         self.last = Some(buffer.clone());
-        let _ = self.src.push_buffer(buffer);
+        let _ = src.push_buffer(buffer);
         resized
     }
 
     /// Encodes the last frame again: a settle frame, or the carrier for a requested keyframe.
     pub fn repeat_last(&mut self) -> bool {
-        let Some(last) = self.last.as_ref() else {
+        let (Some(last), Some(pipeline)) = (self.last.as_ref(), self.pipeline.as_ref()) else {
             return false;
         };
         let mut buffer = last.copy();
         self.stamp(&mut buffer);
-        let _ = self.src.push_buffer(buffer);
+        let _ = pipeline.src.push_buffer(buffer);
         true
     }
 
@@ -422,15 +519,22 @@ impl Encoder {
         let event = gst_video::UpstreamForceKeyUnitEvent::builder()
             .all_headers(true)
             .build();
-        if let Some(pad) = self.encoder.static_pad("src") {
+        if let Some(pad) = self
+            .pipeline
+            .as_ref()
+            .and_then(|pipeline| pipeline.encoder.static_pad("src"))
+        {
             pad.send_event(event);
         }
     }
 
     pub fn set_bitrate(&mut self, kbps: u32) {
         self.kbps = kbps.max(1);
-        self.encoder
-            .set_property("bitrate", self.kind.bitrate_value(kbps.max(1)));
+        if let Some(pipeline) = self.pipeline.as_ref() {
+            pipeline
+                .encoder
+                .set_property("bitrate", self.kind.bitrate_value(self.kbps));
+        }
     }
 
     fn stamp(&self, buffer: &mut gst::Buffer) {
@@ -445,7 +549,6 @@ fn launch(
     output: &SharedOutput,
     output_closed: &Arc<AtomicBool>,
     errors: &Arc<dyn Fn(String) + Send + Sync>,
-    failed: &Arc<AtomicBool>,
 ) -> Result<Pipeline, String> {
     let pipeline = gst::parse::launch(&kind.pipeline_description(kbps))
         .map_err(|error| error.to_string())?
@@ -462,6 +565,8 @@ fn launch(
     let encoder = pipeline.by_name("enc").ok_or("missing encoder")?;
     let output = Arc::clone(output);
     let output_closed = Arc::clone(output_closed);
+    let encoded = Arc::new(AtomicBool::new(false));
+    let wrote = Arc::clone(&encoded);
     sink.set_callbacks(
         gst_app::AppSinkCallbacks::builder()
             .new_sample(move |sink| {
@@ -477,35 +582,39 @@ fn launch(
                     output_closed.store(true, Ordering::Relaxed);
                     return Err(gst::FlowError::Eos);
                 }
+                wrote.store(true, Ordering::Release);
                 Ok(gst::FlowSuccess::Ok)
             })
             .build(),
     );
     let bus = pipeline.bus().ok_or("missing bus")?;
     let errors = Arc::clone(errors);
-    let failed = Arc::clone(failed);
+    let failed = Arc::new(AtomicBool::new(false));
+    let failing = Arc::clone(&failed);
     std::thread::spawn(move || {
         for message in bus.iter_timed(gst::ClockTime::NONE) {
             match message.view() {
                 gst::MessageView::Error(error) => {
                     errors(format!("{}: {:?}", error.error(), error.debug()));
-                    failed.store(true, Ordering::Release);
+                    failing.store(true, Ordering::Release);
                 }
                 gst::MessageView::Eos(_) => break,
                 _ => {}
             }
         }
     });
+    let pipeline = Pipeline {
+        pipeline,
+        src,
+        encoder,
+        encoded,
+        failed,
+    };
     pipeline
+        .pipeline
         .set_state(gst::State::Playing)
         .map_err(|error| error.to_string())?;
-    Ok((pipeline, src, encoder))
-}
-
-impl Drop for Encoder {
-    fn drop(&mut self) {
-        let _ = self.pipeline.set_state(gst::State::Null);
-    }
+    Ok(pipeline)
 }
 
 fn video_format(frame: &Frame) -> gst_video::VideoFormat {
@@ -601,44 +710,145 @@ mod tests {
         false
     }
 
-    #[test]
-    fn a_pipeline_that_fails_is_built_again_and_goes_on_encoding() {
+    fn installed(kinds: &[EncoderKind]) -> bool {
         gst::init().unwrap();
-        if gst::ElementFactory::find("x264enc").is_none() {
-            eprintln!("skipped: x264enc is not installed");
-            return;
+        let missing: Vec<_> = kinds
+            .iter()
+            .filter(|kind| gst::ElementFactory::find(kind.element()).is_none())
+            .map(|kind| kind.element())
+            .collect();
+        if !missing.is_empty() {
+            eprintln!("skipped: {} not installed", missing.join(", "));
         }
+        missing.is_empty()
+    }
+
+    fn counting_encoder(
+        order: &[EncoderKind],
+    ) -> (
+        Encoder,
+        Arc<std::sync::atomic::AtomicUsize>,
+        Arc<Mutex<Vec<String>>>,
+    ) {
         let written = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let output: SharedOutput = Arc::new(Mutex::new(Box::new(Counter(Arc::clone(&written)))));
         let errors = Arc::new(Mutex::new(Vec::new()));
         let seen = Arc::clone(&errors);
-        let mut encoder = Encoder::new(
-            EncoderKind::X264,
+        let encoder = Encoder::new(
+            order,
             2000,
             output,
             Arc::new(AtomicBool::new(false)),
             move |message| seen.lock().unwrap().push(message),
         )
         .unwrap();
-        assert!(encodes(&mut encoder, &written));
-        // As a stream stops for good (a renegotiation it couldn't follow): it reports the error,
-        // and nothing flows through that pipeline again.
+        (encoder, written, errors)
+    }
+
+    /// Fails the running pipeline as a refused hardware session does, and waits for the report.
+    fn refuse(encoder: &Encoder, errors: &Mutex<Vec<String>>) {
+        let before = errors.lock().unwrap().len();
         encoder
             .pipeline
+            .as_ref()
+            .expect("a running pipeline")
+            .pipeline
             .post_message(
-                gst::message::Error::builder(gst::StreamError::Failed, "streaming stopped").build(),
+                gst::message::Error::builder(
+                    gst::ResourceError::Failed,
+                    "could not open an encode session",
+                )
+                .build(),
             )
             .unwrap();
         let deadline = Instant::now() + Duration::from_secs(5);
-        while errors.lock().unwrap().is_empty() && Instant::now() < deadline {
+        while errors.lock().unwrap().len() == before && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(!errors.lock().unwrap().is_empty(), "the error was reported");
-        encoder.pipeline.set_state(gst::State::Null).unwrap();
         assert!(
-            encodes(&mut encoder, &written),
-            "frames after the error are encoded"
+            errors.lock().unwrap().len() > before,
+            "the refusal was reported"
         );
+    }
+
+    #[test]
+    fn falls_down_the_order_after_the_given_encoder() {
+        assert_eq!(
+            fallbacks(&ENCODER_ORDER, EncoderKind::Nvidia),
+            vec![
+                EncoderKind::Nvidia,
+                EncoderKind::VaApi,
+                EncoderKind::X264,
+                EncoderKind::OpenH264
+            ]
+        );
+        assert_eq!(
+            fallbacks(&ENCODER_ORDER, EncoderKind::X264),
+            vec![EncoderKind::X264, EncoderKind::OpenH264]
+        );
+        // A forced encoder has nothing to fall back to.
+        assert_eq!(
+            fallbacks(&[EncoderKind::VaApi], EncoderKind::VaApi),
+            vec![EncoderKind::VaApi]
+        );
+        assert!(EncoderKind::X264.software() && EncoderKind::OpenH264.software());
+        assert!(!EncoderKind::Nvidia.software() && !EncoderKind::VaApi.software());
+    }
+
+    #[test]
+    fn an_encoder_refused_before_its_first_frame_falls_back_to_the_next_and_says_so() {
+        if !installed(&[EncoderKind::X264, EncoderKind::OpenH264]) {
+            return;
+        }
+        let (mut encoder, written, errors) =
+            counting_encoder(&[EncoderKind::X264, EncoderKind::OpenH264]);
+        assert_eq!(encoder.kind, EncoderKind::X264);
+        // Refused as the session opens, before anything was encoded: as NVENC past its session
+        // limit, or VA-API with its engines taken.
+        refuse(&encoder, &errors);
+        assert!(
+            encoder.needs_tick(),
+            "a failed pipeline is recovered on the next tick"
+        );
+        assert!(encodes(&mut encoder, &written), "the next encoder encodes");
+        assert_eq!(encoder.kind, EncoderKind::OpenH264);
+        assert_eq!(encoder.take_changed(), Some(EncoderKind::OpenH264));
+        assert_eq!(encoder.take_changed(), None, "said once");
+        assert!(!encoder.needs_tick());
+    }
+
+    #[test]
+    fn an_encoder_that_fails_after_encoding_is_built_again_as_it_was() {
+        if !installed(&[EncoderKind::X264, EncoderKind::OpenH264]) {
+            return;
+        }
+        let (mut encoder, written, errors) =
+            counting_encoder(&[EncoderKind::X264, EncoderKind::OpenH264]);
+        assert!(encodes(&mut encoder, &written));
+        refuse(&encoder, &errors);
+        assert!(encodes(&mut encoder, &written));
+        assert_eq!(encoder.kind, EncoderKind::X264, "it worked, so it is kept");
+        assert_eq!(encoder.take_changed(), None);
+    }
+
+    #[test]
+    fn a_released_encoder_holds_no_pipeline_and_starts_again_from_its_first_choice() {
+        if !installed(&[EncoderKind::X264, EncoderKind::OpenH264]) {
+            return;
+        }
+        let (mut encoder, written, errors) =
+            counting_encoder(&[EncoderKind::X264, EncoderKind::OpenH264]);
+        refuse(&encoder, &errors);
+        assert!(encodes(&mut encoder, &written));
+        assert_eq!(encoder.take_changed(), Some(EncoderKind::OpenH264));
+        // Paused: nobody watches, so no session is held, hardware or not.
+        encoder.release();
+        assert!(encoder.pipeline.is_none());
+        assert!(!encoder.repeat_last(), "nothing is encoded while released");
+        // Shown again: a session another program let go may be free now.
+        assert!(encodes(&mut encoder, &written));
+        assert_eq!(encoder.kind, EncoderKind::X264);
+        assert_eq!(encoder.take_changed(), Some(EncoderKind::X264));
     }
 
     #[test]

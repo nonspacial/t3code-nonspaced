@@ -467,8 +467,14 @@ fn session(
         output: emitter.output.clone(),
         closed: emitter.closed.clone(),
     };
+    // A forced encoder has nothing to fall back to.
+    let order: &[EncoderKind] = if args.encoder.is_some() {
+        &[kind]
+    } else {
+        &ENCODER_ORDER
+    };
     let encoder = Encoder::new(
-        kind,
+        &encoder::fallbacks(order, kind),
         args.bitrate,
         emitter.output.clone(),
         emitter.closed.clone(),
@@ -531,7 +537,7 @@ fn session(
     emitter.emit(&Event::Ready {
         capture: state.capture_backend(),
         target: state.capture_target(),
-        encoder: kind.element().into(),
+        encoder: state.encoder.kind.element().into(),
         width,
         height,
         cursor_tracking: state.cursor_tracking(),

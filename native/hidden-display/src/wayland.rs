@@ -491,6 +491,8 @@ impl State {
             Command::Bitrate { kbps } => self.encoder.set_bitrate(kbps),
             Command::Pause => {
                 self.paused = true;
+                // Nobody is watching: no hardware session is held for this program.
+                self.encoder.release();
                 self.settle.cancel();
                 self.ext_capture = None;
                 if let Some(copy) = self.screencopy.take() {
@@ -500,7 +502,7 @@ impl State {
             Command::Resume => {
                 if self.paused {
                     self.paused = false;
-                    self.encoder.request_keyframe();
+                    // A new pipeline's first frame is a keyframe.
                     self.restart_capture(qh);
                 }
             }
@@ -666,6 +668,10 @@ impl State {
 
     /// Sends a settle frame when one is due.
     pub fn tick(&mut self, now: Instant, qh: &QueueHandle<State>) {
+        if !self.paused && self.encoder.needs_tick() {
+            self.encoder.recover();
+        }
+        self.say_encoder(qh);
         if !self.paused && self.settle.poll(now) {
             self.encoder.repeat_last();
         }
@@ -680,7 +686,8 @@ impl State {
             .settle
             .deadline()
             .map(|deadline| deadline.saturating_duration_since(now));
-        let retry = self.capture_waiting.then_some(CAPTURE_RETRY);
+        let retry = (self.capture_waiting || (!self.paused && self.encoder.needs_tick()))
+            .then_some(CAPTURE_RETRY);
         settle.into_iter().chain(retry).min()
     }
 
@@ -922,6 +929,23 @@ impl State {
             });
         }
         self.settle.on_frame(Instant::now());
+    }
+
+    /// Says when the encoder changed. Capture starts again, since another encoder may take
+    /// other buffers (only NVENC takes DMABufs), and its first frame is the new keyframe.
+    fn say_encoder(&mut self, qh: &QueueHandle<State>) {
+        let Some(kind) = self.encoder.take_changed() else {
+            return;
+        };
+        self.events.push(Event::Encoder {
+            encoder: kind.element().into(),
+            software: kind.software(),
+        });
+        self.ext_capture = None;
+        if let Some(copy) = self.screencopy.take() {
+            copy.frame.destroy();
+        }
+        self.restart_capture(qh);
     }
 
     /// The whole output is streamed, so other windows show where they float. With a window rule,
