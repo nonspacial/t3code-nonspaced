@@ -13852,5 +13852,9 @@
     ]
   ],
   "dde09928785b0105": "Hosted Blender est désactivé. Activez Programmes hébergés dans Paramètres › Programmes hébergés dans T3 Code sur le web ou sur ordinateur.",
-  "38455f5aa03c44de": "T3 Code n'a pas encore vérifié ce serveur. Vérifiez-le dans Paramètres › Programmes hébergés dans T3 Code sur le web ou sur ordinateur."
+  "38455f5aa03c44de": "T3 Code n'a pas encore vérifié ce serveur. Vérifiez-le dans Paramètres › Programmes hébergés dans T3 Code sur le web ou sur ordinateur.",
+  "ba85d801732e90c2": [
+    ["program"],
+    " attend que vous enregistriez ou abandonniez les modifications."
+  ]
 }

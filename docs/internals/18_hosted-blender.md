@@ -159,6 +159,25 @@ writing, fails at once saying Blender is still saving, rather than waiting or st
 Blender on the file. One still running after two hours is stuck: it is stopped then, and its
 salvage keeps whatever copy or autosave it left.
 
+## A program without a hook is closed as its ✕ closes it
+
+A program whose profile names no hook can't be told to quit, save or discard. T3 asks its main
+window to close through the helper's `close`, the request labwc's ✕ makes, so the program's own
+save prompt appears in the pane and the person answers it there. The close only ever goes to the
+main window: one sent to a prompt would answer it. Nothing replies but the helper saying which
+window it asked, so the quit record hears the rest from the window list and the exit. labwc
+reports a window closed when it unmaps, so only the exit says the program ended.
+
+Such a close is sent once and runs on nobody's clock: a settle never resends it. A program with a
+window is never stopped, except by T3 stopping or a deleted thread, which record that T3 stopped it;
+one left running with no window, closing or not, is stopped as a crash after a grace a window coming
+back starts over. A clean exit counts as T3's close while that close is in effect: a prompt answered
+stays the close however long the program then takes, until the person acts in the pane again. Only
+an exit T3 heard counts, and the launch folder's outcome is rewritten from the close at every
+change, so a start after T3 dies reads what T3 knew. Unsaved comes only from the title marker of the
+window the profile's rule names, or is unknown, which never counts as clean. Blender keeps its
+hooked quit: its main window stays minimized, so its own prompt would never reach the stream.
+
 ## The viewport window is found by its title
 
 The hidden display helper makes fullscreen every window whose title contains "3D Viewport"

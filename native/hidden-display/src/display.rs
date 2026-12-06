@@ -171,6 +171,35 @@ impl WindowRule {
     }
 }
 
+/// The window a close request goes to, as a click on its ✕ would: Blender's first window, the
+/// window the rule captured, or without a rule the oldest window without a parent. Never a
+/// dialog: a close sent to a save prompt answers it. `windows` are oldest first.
+pub fn main_window<'a>(
+    windows: impl IntoIterator<Item = (u32, WindowFacts<'a>)>,
+    rule: Option<&WindowRule>,
+    captured: Option<u32>,
+) -> Option<u32> {
+    let windows: Vec<_> = windows.into_iter().collect();
+    if rule.is_some_and(|rule| rule.hide_first_window) {
+        return windows
+            .iter()
+            .find(|(_, window)| window.first && !window.parent)
+            .map(|(id, _)| *id);
+    }
+    // With a rule only the window it matched is the main one; the oldest is a guess without one.
+    if rule.is_some() {
+        return captured.filter(|id| {
+            windows
+                .iter()
+                .any(|(listed, window)| listed == id && !window.parent)
+        });
+    }
+    windows
+        .iter()
+        .find(|(_, window)| !window.parent)
+        .map(|(id, _)| *id)
+}
+
 /// Which display servers the program is told about. `Wayland` alone is Blender's; `X11` drops
 /// `WAYLAND_DISPLAY` so toolkits that try Wayland first take XWayland.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -970,6 +999,56 @@ mod tests {
             config.contains(r#"identifier="app\*" title="*Project \[Draft\] \*\?\\*""#),
             "{config}"
         );
+    }
+
+    fn listed<'a>(windows: &'a [(u32, &'a str, bool, bool)]) -> Vec<(u32, WindowFacts<'a>)> {
+        windows
+            .iter()
+            .map(|&(id, title, first, parent)| (id, facts(title, "app", first, parent)))
+            .collect()
+    }
+
+    #[test]
+    fn a_close_goes_to_the_main_window_and_never_to_a_dialog() {
+        // A prompt is up over the main window: the close still names the main window, since a
+        // close sent to the prompt would answer it.
+        let windows = [
+            (2, "doc - App", false, false),
+            (5, "Save changes?", false, true),
+        ];
+        assert_eq!(main_window(listed(&windows), None, None), Some(2));
+        // With a rule, the window it captured, though an older parentless window (a palette)
+        // was listed first.
+        let windows = [(1, "Tools", true, false), (3, "doc - App", false, false)];
+        let by_title = rule(Some(" - App"), None, Fullscreen::AfterAppear);
+        assert_eq!(
+            main_window(listed(&windows), Some(&by_title), Some(3)),
+            Some(3)
+        );
+        // Nothing matches the rule yet (a splash, a palette): nothing is asked to close.
+        assert_eq!(main_window(listed(&windows), Some(&by_title), None), None);
+        // Without a rule, the oldest window without a parent.
+        assert_eq!(main_window(listed(&windows), None, None), Some(1));
+        // Blender: its first window is the main one, never the viewport the stream shows.
+        let blender = rule(Some("3D Viewport"), None, Fullscreen::OnAppear);
+        let blender = WindowRule {
+            hide_first_window: true,
+            ..blender
+        };
+        let windows = [
+            (1, "Blender", true, false),
+            (2, "3D Viewport", false, false),
+        ];
+        assert_eq!(
+            main_window(listed(&windows), Some(&blender), Some(2)),
+            Some(1)
+        );
+        // Only dialogs, or nothing: no window to close.
+        assert_eq!(
+            main_window(listed(&[(7, "Error", false, true)]), None, None),
+            None
+        );
+        assert_eq!(main_window(listed(&[]), None, None), None);
     }
 
     #[test]

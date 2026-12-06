@@ -122,7 +122,7 @@ import {
   type TakeScroll,
   wheelScroll,
 } from "./blenderInput";
-import { BlenderDetails, type ShownCopy } from "./BlenderDetails";
+import { BlenderDetails, type ShownCopy, WaitingAtPrompt } from "./BlenderDetails";
 import { HeldCopiesNotice } from "./HeldCopiesNotice";
 import { createStatsFeed, type StatsFeed, type StatsUpdate } from "./streamStats";
 import { reloadKey, useKeptCopySelection } from "./keptCopies";
@@ -1047,6 +1047,11 @@ function BlenderToolbar(props: {
   return (
     <StatusRow>
       <StatusRowLead copy={props.copy} file={name} unsaved={blenderUnsaved(props.state)} />
+      {props.state.waitingAtPrompt === undefined ? null : (
+        <span className="min-w-0 truncate text-warning-foreground text-xs">
+          <WaitingAtPrompt program={props.state.waitingAtPrompt.program} />
+        </span>
+      )}
       {/* Always there, so the lock is announced when it comes. */}
       <span role="status" className="flex min-w-0 items-center gap-1 text-info-foreground text-xs">
         {locked ? (

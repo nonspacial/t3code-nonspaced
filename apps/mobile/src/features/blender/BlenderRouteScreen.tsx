@@ -364,10 +364,14 @@ function ReloadNotices(props: {
       : held === "images"
         ? gt`Blender stayed open: quitting would lose its unsaved image edits, which a recovery copy can't keep. Save or pack them in Blender (Image › Save All Images, or Image › Pack), or quit without saving.`
         : gt`Blender stayed open: quitting would lose its unsaved asset catalog edits, which a recovery copy can't keep. Save them in Blender's asset browser, or quit without saving.`;
+  const program = props.state.waitingAtPrompt?.program;
+  const waitingText =
+    program === undefined ? null : gt`${{ program }} is waiting for you to save or discard.`;
   const showKept = kept !== undefined && kept.at !== dismissed;
-  if (blockedText === null && heldText === null && !showKept) return null;
+  if (blockedText === null && heldText === null && waitingText === null && !showKept) return null;
   return (
     <View className="gap-2 px-3 pt-2">
+      {waitingText === null ? null : <Notice message={waitingText} />}
       {heldText === null ? null : <Notice message={heldText} />}
       {blockedText === null ? null : <Notice message={blockedText} />}
       {kept !== undefined && showKept ? (

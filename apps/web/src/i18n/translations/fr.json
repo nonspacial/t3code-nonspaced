@@ -23805,6 +23805,13 @@
     },
     " exécutable, les sessions n'en ont donc pas."
   ],
+  "0e46665b786d66ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " attend que vous enregistriez ou abandonniez les modifications."
+  ],
   "b184a19a85d3f181": "Ouvrir dans Blender",
   "e8a5faf95f2c080a": ["Ouvrir ", ["program"], "…"],
   "abb7a84a908b76ad": "Afficher les programmes",

@@ -13662,5 +13662,6 @@
     ]
   ],
   "dde09928785b0105": "Hosted Blender är avstängt. Slå på Hostade program under Inställningar › Hostade program i T3 Code på webben eller datorn.",
-  "38455f5aa03c44de": "T3 Code har inte kontrollerat den här servern än. Kontrollera den under Inställningar › Hostade program i T3 Code på webben eller datorn."
+  "38455f5aa03c44de": "T3 Code har inte kontrollerat den här servern än. Kontrollera den under Inställningar › Hostade program i T3 Code på webben eller datorn.",
+  "ba85d801732e90c2": [["program"], " väntar på att du sparar eller förkastar."]
 }

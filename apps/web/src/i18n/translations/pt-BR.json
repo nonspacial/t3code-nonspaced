@@ -23704,6 +23704,13 @@
     },
     " executável, então as sessões não recebem nenhum."
   ],
+  "0e46665b786d66ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " está esperando você salvar ou descartar."
+  ],
   "b184a19a85d3f181": "Abrir no Blender",
   "e8a5faf95f2c080a": ["Abrir ", ["program"], "…"],
   "abb7a84a908b76ad": "Mostrar programas",

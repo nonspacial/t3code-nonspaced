@@ -10,7 +10,10 @@
 //!
 //! Like Blender, it first maps a main window, titled "main", before the window under test.
 //!
-//! usage: test_client TITLE LOG_PATH
+//! Asked to close, the window under test exits; with `prompt`, it first asks to save in a dialog
+//! titled "Save changes?", as FreeCAD does, and exits on a second close.
+//!
+//! usage: test_client TITLE LOG_PATH [prompt]
 
 use std::fs::File;
 use std::io::Write;
@@ -65,6 +68,9 @@ struct Client {
     /// Blender's main window and the render view, which only ever show one colour.
     others: Vec<(wl_surface::WlSurface, xdg_toplevel::XdgToplevel)>,
     main_shown: bool,
+    /// A close asks to save first; set once it has.
+    prompt_on_close: bool,
+    prompted: bool,
 }
 
 /// A window of one colour, which is not the one under test.
@@ -164,6 +170,7 @@ fn main() {
         .append(true)
         .open(args.next().expect("LOG_PATH"))
         .expect("log");
+    let prompt_on_close = args.next().as_deref() == Some("prompt");
     let connection = Connection::connect_to_env().expect("WAYLAND_DISPLAY");
     let (globals, mut queue) =
         wayland_client::globals::registry_queue_init::<Client>(&connection).unwrap();
@@ -198,6 +205,8 @@ fn main() {
         xkb: None,
         others: Vec::new(),
         main_shown: false,
+        prompt_on_close,
+        prompted: false,
     };
     client.open_other("main", 0xff00_ff00, &qh);
     while !client.main_shown {
@@ -289,7 +298,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
         event: xdg_toplevel::Event,
         _: &(),
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
         match event {
             xdg_toplevel::Event::Configure { width, height, .. } if width > 0 && height > 0 => {
@@ -297,6 +306,11 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
                     client.colour += 1;
                 }
                 client.size = (width, height);
+            }
+            xdg_toplevel::Event::Close if client.prompt_on_close && !client.prompted => {
+                client.prompted = true;
+                client.open_window("Save changes?", 0xffff_ff00, true, qh);
+                client.log("asked to save".into());
             }
             xdg_toplevel::Event::Close => std::process::exit(0),
             _ => {}

@@ -25402,6 +25402,13 @@
     },
     ", więc sesje go nie dostają."
   ],
+  "0e46665b786d66ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " czeka, aż zapiszesz lub odrzucisz zmiany."
+  ],
   "b184a19a85d3f181": "Otwórz w Blenderze",
   "e8a5faf95f2c080a": ["Otwórz ", ["program"], "…"],
   "abb7a84a908b76ad": "Pokaż programy",

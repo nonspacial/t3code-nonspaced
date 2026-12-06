@@ -8,6 +8,8 @@ import {
   backupNamesOf,
   isProjectFile,
   programCommand,
+  programHelperArguments,
+  shortcutKeys,
   workingCopyNameOf,
   workingCopySuffixOf,
 } from "./programProfile.ts";
@@ -73,6 +75,43 @@ describe("profile rules", () => {
     expect(workingCopyNameOf(BLENDER_PROFILE, "my{tag}$'$$.blend", "3c4d5e6f")).toBe(
       "my{tag}$'$$.wip-3c4d5e6f.blend",
     );
+  });
+
+  it("reads a save shortcut as the evdev keys to press, modifiers first", () => {
+    expect(shortcutKeys("Ctrl+S")).toEqual([29, 31]);
+    expect(shortcutKeys("ctrl + shift + s")).toEqual([29, 42, 31]);
+    expect(shortcutKeys("Alt+F2")).toEqual([56, 60]);
+    expect(shortcutKeys("Ctrl+1")).toEqual([29, 2]);
+    for (const unreadable of ["", "Ctrl+", "Ctrl+Hyper", "S+Ctrl", "Ctrl+S+D"]) {
+      expect(shortcutKeys(unreadable), unreadable).toBeNull();
+    }
+  });
+
+  it("launches a program without a hook with its window rule and nothing of Blender's", () => {
+    expect(
+      programHelperArguments(
+        { ...HOOKLESS, window: { ...HOOKLESS.window, appIdMatch: "sketcher" } },
+        { stateDir: "/s", program: "/bin/sketcher", file: "/w/a.skt", width: 1280, height: 720 },
+      ),
+    ).toEqual([
+      "--state-dir",
+      "/s",
+      "--app-id",
+      "sketcher",
+      "--fullscreen",
+      "after-appear",
+      "--display",
+      "x11",
+      "--audio",
+      "--width",
+      "1280",
+      "--height",
+      "720",
+      "--",
+      "/bin/sketcher",
+      "--port={port}",
+      "/w/a.skt",
+    ]);
   });
 
   it("opens only the profile's own files, whatever their case", () => {

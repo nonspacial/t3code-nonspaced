@@ -18,6 +18,15 @@ import { useBlenderAgentsAllowed, useHostedBlenderSetupState } from "~/state/hos
 import type { StatsFeed } from "./streamStats";
 import type { useQuitHostedBlender } from "./useQuitHostedBlender";
 
+/** The program stays open at its own save prompt, after T3 asked it to close. */
+export function WaitingAtPrompt(props: { readonly program: string }) {
+  return (
+    <T>
+      <Var>{props.program}</Var> is waiting for you to save or discard.
+    </T>
+  );
+}
+
 /** Which copy the pane shows, once the thread has a working copy and a master. */
 export interface ShownCopy {
   readonly shown: HostedBlenderRole;
@@ -99,6 +108,11 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
           <Badge variant="success">{gt`Saved`}</Badge>
         ) : (
           <Badge variant="outline">{gt`Unsaved: can't tell`}</Badge>
+        )}
+        {props.state.waitingAtPrompt === undefined ? null : (
+          <span className="text-warning-foreground">
+            <WaitingAtPrompt program={props.state.waitingAtPrompt.program} />
+          </span>
         )}
         {memoryBytes === null ? null : (
           <span className="font-mono text-muted-foreground">

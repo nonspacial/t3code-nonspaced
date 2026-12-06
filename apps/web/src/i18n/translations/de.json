@@ -23756,6 +23756,13 @@
     },
     " gefunden, also bekommen Sitzungen keins."
   ],
+  "0e46665b786d66ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wartet darauf, dass du speicherst oder verwirfst."
+  ],
   "b184a19a85d3f181": "In Blender öffnen",
   "e8a5faf95f2c080a": [["program"], " öffnen…"],
   "abb7a84a908b76ad": "Programme anzeigen",

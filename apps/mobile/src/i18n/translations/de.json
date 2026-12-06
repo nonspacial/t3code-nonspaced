@@ -13839,5 +13839,6 @@
     ]
   ],
   "dde09928785b0105": "Hosted Blender ist ausgeschaltet. Schalte in T3 Code im Web oder auf dem Desktop Gehostete Programme unter Einstellungen › Gehostete Programme ein.",
-  "38455f5aa03c44de": "T3 Code hat diesen Server noch nicht geprüft. Prüfe ihn in T3 Code im Web oder auf dem Desktop unter Einstellungen › Gehostete Programme."
+  "38455f5aa03c44de": "T3 Code hat diesen Server noch nicht geprüft. Prüfe ihn in T3 Code im Web oder auf dem Desktop unter Einstellungen › Gehostete Programme.",
+  "ba85d801732e90c2": [["program"], " wartet darauf, dass du speicherst oder verwirfst."]
 }

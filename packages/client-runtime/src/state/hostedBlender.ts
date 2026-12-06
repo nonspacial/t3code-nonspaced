@@ -92,8 +92,8 @@ export type ProgramUnsaved = "yes" | "no" | "unknown";
  */
 export const blenderUnsaved = (state: {
   readonly dirty: boolean;
-  readonly dirtyUnknown?: boolean | undefined;
-}): ProgramUnsaved => (state.dirtyUnknown === true ? "unknown" : state.dirty ? "yes" : "no");
+  readonly unsavedUnknown?: boolean | undefined;
+}): ProgramUnsaved => (state.unsavedUnknown === true ? "unknown" : state.dirty ? "yes" : "no");
 
 /** Blender's switches and MCP path, under the keys the server keeps. */
 export const blenderHosting = (

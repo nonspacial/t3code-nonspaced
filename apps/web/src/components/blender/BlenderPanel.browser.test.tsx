@@ -404,7 +404,7 @@ it("says unsaved is unknown, on the rail, in the row and in ⓘ, until Blender h
     status: "running",
     relativePath: "models/hero.blend",
     dirty: false,
-    dirtyUnknown: true,
+    unsavedUnknown: true,
   };
   await using screen = await render(programsPane());
   const marks = () =>
@@ -443,6 +443,34 @@ it("never asks a host from before hosted programs for its profiles, offering Ble
   await screen.getByRole("button", { name: "Open a program" }).click();
   await expect.element(page.getByRole("menuitem", { name: /^Blender/ })).toBeVisible();
   expect(stream.profilesAsked).toBe(0);
+});
+
+it("says in the status row and ⓘ that the program waits at its own save prompt, with no banner", async () => {
+  using _app = startup();
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.blend",
+    dirty: true,
+    waitingAtPrompt: { program: "Blender" },
+  };
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>,
+  );
+  const row = screen.getByRole("group", { name: "Blender status" });
+  await expect
+    .element(row.getByText("Blender is waiting for you to save or discard."))
+    .toBeInTheDocument();
+  // Said once on the pane: nothing else repeats it between the row and the stream.
+  expect(screen.container.textContent?.split("is waiting for you to save or discard.").length).toBe(
+    2,
+  );
+  await row.getByRole("button", { name: "Blender details" }).click();
+  const details = page.getByRole("dialog", { name: "Blender details" });
+  await expect
+    .element(details.getByText("Blender is waiting for you to save or discard."))
+    .toBeVisible();
 });
 
 it("keeps the status row, naming the program and the copy, over every card", async () => {
