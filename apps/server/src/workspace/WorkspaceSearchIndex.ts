@@ -35,7 +35,7 @@ import type {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
-import { PROJECT_FAVICON_EXTENSIONS, isProjectFaviconPath } from "@t3tools/shared/projectFavicon";
+import { PROJECT_FAVICON_EXTENSIONS } from "@t3tools/shared/projectFavicon";
 import { scoreSubsequenceMatch } from "@t3tools/shared/searchRanking";
 
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -46,9 +46,24 @@ const requireForFff = NodeModule.createRequire(import.meta.url);
 const { FileFinder } = requireForFff("@ff-labs/fff-node") as typeof import("@ff-labs/fff-node");
 
 // A glob intersects existing extension constraints; fff ORs bare `*.ext` constraints together.
-const IMAGE_SEARCH_CONSTRAINT = `**/*.{${PROJECT_FAVICON_EXTENSIONS.map((extension) =>
-  extension.slice(1).replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
-).join(",")}}`;
+/** An fff glob for files ending in any of `extensions`, in any case. */
+const extensionConstraint = (extensions: ReadonlyArray<string>) => {
+  const patterns = extensions.map((extension) =>
+    extension
+      .slice(1)
+      .toLowerCase()
+      .replace(/[a-z]/g, (letter) => `[${letter}${letter.toUpperCase()}]`),
+  );
+  return patterns.length === 1 ? `**/*.${patterns[0]}` : `**/*.{${patterns.join(",")}}`;
+};
+
+const hasExtension = (path: string, extensions: ReadonlyArray<string>) => {
+  const literalPath = path.toLowerCase();
+  return extensions.some((extension) => literalPath.endsWith(extension.toLowerCase()));
+};
+
+/** What an image-only search keeps: the files a project icon can be. */
+export const IMAGE_EXTENSIONS: ReadonlyArray<string> = PROJECT_FAVICON_EXTENSIONS;
 
 // fff 0.11 disables filename fallback above this match count per base/overflow segment.
 const FFF_FILENAME_FALLBACK_MAX_MATCHES = 15_000;
@@ -146,7 +161,8 @@ export class WorkspaceSearchIndex extends Context.Service<
       query: string,
       limit: number,
       kind?: ProjectEntryKind,
-      imageOnly?: boolean,
+      /** Only files ending in one of these, any case. */
+      extensions?: ReadonlyArray<string>,
     ) => Effect.Effect<ProjectSearchEntriesResult, WorkspaceSearchIndexSearchFailed>;
     readonly searchContents: (
       input: Omit<ProjectSearchContentsInput, "cwd">,
@@ -208,11 +224,13 @@ function mapFileSearchResult(
   result: SearchPage<FileItem>,
   limit: number,
   hostIsWindows: boolean,
-  imageOnly = false,
+  extensions?: ReadonlyArray<string>,
 ): ProjectSearchEntriesResult {
   const entries = result.items.flatMap((item) => {
     const entry = toFileEntry(item, hostIsWindows);
-    return entry && (!imageOnly || isProjectFaviconPath(entry.path)) ? [entry] : [];
+    return entry && (extensions === undefined || hasExtension(entry.path, extensions))
+      ? [entry]
+      : [];
   });
   return {
     entries: entries.slice(0, limit),
@@ -1475,12 +1493,12 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     query: string,
     limit: number,
     kind: ProjectEntryKind | undefined,
-    imageOnly: boolean | undefined,
+    extensions: ReadonlyArray<string> | undefined,
   ) {
     const { entries: allSymlinks, linkPaths } = yield* listSymlinkEntries();
     const symlinks = allSymlinks.filter((entry) =>
-      imageOnly
-        ? entry.kind === "file" && isProjectFaviconPath(entry.path)
+      extensions !== undefined
+        ? entry.kind === "file" && hasExtension(entry.path, extensions)
         : kind === undefined || entry.kind === kind,
     );
     // Index results that are filtered-out links get dropped in the merge, so fetch past them.
@@ -1488,7 +1506,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
     const pageSize = Math.max(1, indexLimit + 1);
     const merge = (indexed: ProjectSearchEntriesResult) =>
       mergeSymlinkMatches(indexed, linkPaths, symlinks, query, limit);
-    if (kind === "file" || imageOnly) {
+    if (kind === "file" || extensions !== undefined) {
       const searchFiles = (fileQuery: string, size: number) =>
         searchVisible(
           query,
@@ -1498,16 +1516,16 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
           (item: FileItem) => item.relativePath,
         );
       // Adding a constraint changes fff's lone-path parse; offset pages can skip tied matches.
-      if (imageOnly && isLoneFuzzyPath(query)) {
+      if (extensions !== undefined && isLoneFuzzyPath(query)) {
         const result = yield* searchFiles(query, WORKSPACE_INDEX_PAGE_SIZE);
-        return merge(mapFileSearchResult(result, indexLimit, hostIsWindows, true));
+        return merge(mapFileSearchResult(result, indexLimit, hostIsWindows, extensions));
       }
       let result = yield* searchFiles(
-        imageOnly ? `${query} ${IMAGE_SEARCH_CONSTRAINT}` : query,
+        extensions !== undefined ? `${query} ${extensionConstraint(extensions)}` : query,
         pageSize,
       );
       if (
-        imageOnly &&
+        extensions !== undefined &&
         query.trim() &&
         result.totalFiles > FFF_FILENAME_FALLBACK_MAX_MATCHES &&
         result.totalMatched > 0
@@ -1519,7 +1537,7 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
           result = yield* searchFiles(query, WORKSPACE_INDEX_PAGE_SIZE);
         }
       }
-      return merge(mapFileSearchResult(result, indexLimit, hostIsWindows, imageOnly));
+      return merge(mapFileSearchResult(result, indexLimit, hostIsWindows, extensions));
     }
     if (kind === "directory") {
       const result = yield* searchVisible(
@@ -1543,15 +1561,15 @@ export const make = Effect.fn("WorkspaceSearchIndex.make")(function* (
 
   const search: WorkspaceSearchIndex["Service"]["search"] = Effect.fn(
     "WorkspaceSearchIndex.search",
-  )(function* (rawQuery, limit, kind, imageOnly) {
+  )(function* (rawQuery, limit, kind, extensions) {
     // fff parses any word containing "[" or "{" as a glob and has no escape for them; fuzzy
     // matching is subsequence-based, so dropping them still matches "[id]" and "a{b}" paths.
     // "{" is dropped only when the query finds nothing as a glob, so "*.{ts,tsx}" keeps working.
     const query = rawQuery.replaceAll("[", "");
     const incompleteBeforeQuery = yield* hasIncompleteInitialScan();
-    let mapped = yield* searchNames(query, limit, kind, imageOnly);
+    let mapped = yield* searchNames(query, limit, kind, extensions);
     if (mapped.entries.length === 0 && query.includes("{")) {
-      mapped = yield* searchNames(query.replaceAll("{", ""), limit, kind, imageOnly);
+      mapped = yield* searchNames(query.replaceAll("{", ""), limit, kind, extensions);
     }
     return { ...mapped, truncated: incompleteBeforeQuery || mapped.truncated };
   });

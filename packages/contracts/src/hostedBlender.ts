@@ -157,7 +157,8 @@ export const HostedBlenderRunningState = Schema.Struct({
   dirty: Schema.Boolean,
   /**
    * Nothing tells T3 whether the file has unsaved changes: a program with no hook and no title
-   * marker. `dirty` is then false, which never means saved.
+   * marker, or a hook that hasn't reported yet (as while Blender starts). `dirty` is then false,
+   * which never means saved.
    */
   unsavedUnknown: Schema.optionalKey(Schema.Boolean),
   /**

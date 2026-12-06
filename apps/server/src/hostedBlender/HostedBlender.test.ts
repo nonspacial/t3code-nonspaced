@@ -82,6 +82,8 @@ interface Host {
   }>;
   /** Each thread's `blender-master` port, held by its agent session. */
   readonly masterPorts?: ReadonlyMap<ThreadId, number>;
+  /** Runs before a master's relay looks up a thread's port, to make that bookkeeping slow. */
+  readonly beforeMasterPort?: () => Effect.Effect<void>;
   /** "Allow agents to start hosted Blenders"; on by default. */
   readonly agentsAllowed?: boolean;
   /** Threads whose agent session has ended since it asked. */
@@ -215,7 +217,10 @@ const layerFor = (host: Host) =>
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
           listenerPort: () => Effect.succeed(host.agentPort ?? null),
-          masterListenerPort: (id) => Effect.succeed(host.masterPorts?.get(id) ?? null),
+          masterListenerPort: (id) =>
+            Effect.suspend(() => host.beforeMasterPort?.() ?? Effect.void).pipe(
+              Effect.as(host.masterPorts?.get(id) ?? null),
+            ),
           // Every thread's agent session is the one that asked, unless a test ends it.
           currentSession: (id) =>
             Effect.sync(() =>
@@ -514,6 +519,19 @@ def control():
                     send(connection, {"type": "saved", "filepath": opened, "dirty": False, "quit": False})
                     send(connection, {"type": "state", "filepath": opened, "dirty": False})
         threading.Thread(target=ctrl_s, daemon=True).start()
+    if scenario == "agent-acts":
+        # The add-on says when the agent's call starts and ends, once the test asks.
+        folder = os.path.dirname(os.environ["STANDIN_SAVES"])
+        def agent_calls():
+            while True:
+                time.sleep(0.05)
+                for name, acting in (("agent-on", True), ("agent-off", False)):
+                    path = os.path.join(folder, name)
+                    if os.path.exists(path):
+                        os.remove(path)
+                        send(connection, {"type": "state", "filepath": opened, "dirty": False,
+                                          "agentActing": acting})
+        threading.Thread(target=agent_calls, daemon=True).start()
     lines = connection.makefile()
     for line in lines:
         with open(os.environ["STANDIN_SAVES"] + ".control", "a") as log:
@@ -3363,6 +3381,59 @@ describe("Taking control", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live(
+    "refuses viewer input and takeovers while the agent's call runs, letting go of what was held",
+    () =>
+      Effect.gen(function* () {
+        const { service, openReady, helperInput, dir } = yield* standIn("agent-lock", "agent-acts");
+        yield* openReady;
+        const acting = (value: boolean) =>
+          service.threadState(threadId).pipe(
+            Stream.filter(
+              (state) => state.status === "running" && (state.agentActing === true) === value,
+            ),
+            Stream.runHead,
+          );
+        const operator = yield* attach(service, true);
+        const other = yield* attach(service, true);
+        expect(yield* controller(operator)).toBe("unclaimed");
+        expect(yield* controller(other)).toBe("unclaimed");
+        yield* operator.input({ type: "takeControl", takeOver: false });
+        expect(yield* controller(operator)).toBe("you");
+        expect(yield* controller(other)).toBe("another-viewer");
+        yield* operator.input({ type: "key", code: 42, pressed: true });
+        expect(yield* syncPoint(operator)).toEqual({ type: "cursor", captured: true });
+
+        NodeFS.writeFileSync(NodePath.join(dir, "agent-on"), "");
+        yield* acting(true);
+        // What the viewer held is let go as the call starts: the middle button frees the cursor.
+        expect(yield* nextMessage(operator, "cursor")).toEqual({ type: "cursor", captured: false });
+        // Nothing the viewer sends reaches Blender meanwhile, and nobody can take over.
+        yield* operator.input({ type: "key", code: 30, pressed: true });
+        yield* operator.input({ type: "pointer", x: 10, y: 10 });
+        yield* operator.input({
+          type: "scroll",
+          axis: "vertical",
+          source: "wheel",
+          value: 3,
+          steps: 1,
+        });
+        yield* other.input({ type: "takeControl", takeOver: true });
+        expect(yield* controller(other)).toBe("another-viewer");
+
+        NodeFS.writeFileSync(NodePath.join(dir, "agent-off"), "");
+        yield* acting(false);
+        expect(yield* syncPoint(operator)).toEqual({ type: "cursor", captured: true });
+        expect(helperInput()).toEqual([
+          { type: "key", code: 42, pressed: true },
+          { type: "pointerButton", button: 274, pressed: true },
+          { type: "key", code: 42, pressed: false },
+          { type: "pointerButton", button: 274, pressed: false },
+          { type: "pointerButton", button: 274, pressed: true },
+        ]);
+      }).pipe(Effect.scoped),
+  );
+
   it.live("tells viewers when Blender captures the mouse, and frees control on leaving", () =>
     Effect.gen(function* () {
       const { service, openReady, helperInput } = yield* standIn("cursor", "");
@@ -3520,6 +3591,27 @@ describe("B13: a file changed on disk", () => {
         const restored = yield* firstState(service);
         expect(restored).not.toHaveProperty("reloadKept");
       }).pipe(Effect.scoped),
+  );
+
+  it.live("says unsaved changes are unknown until Blender's add-on has reported its file", () =>
+    Effect.gen(function* () {
+      const { service, bind } = yield* standIn("dirty-unknown", "late-control");
+      yield* service.open({ threadId, relativePath: "cube.blend" });
+      // Running once its window shows, before the add-on has said anything.
+      const before = yield* service.threadState(threadId).pipe(
+        Stream.filter((state) => state.status === "running"),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(before).toMatchObject({ status: "running", unsavedUnknown: true });
+      bind();
+      const reported = yield* service.threadState(threadId).pipe(
+        Stream.filter((state) => state.status === "running" && state.dirty),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(reported).not.toHaveProperty("unsavedUnknown");
+    }).pipe(Effect.scoped),
   );
 
   it.live("refuses Save and quit over a file changed on disk, and leaves Blender running", () =>
@@ -7446,6 +7538,7 @@ const masterHost = Effect.fn(function* (
   host: Pick<
     Host,
     | "masterPorts"
+    | "beforeMasterPort"
     | "revocations"
     | "accessEnded"
     | "agentsAllowed"
@@ -7467,6 +7560,8 @@ const masterHost = Effect.fn(function* (
     readonly home?: (dir: string) => void;
     /** Blender stays open when its agent's access ends, as the add-on does. */
     readonly stayOnStop?: boolean;
+    /** Blender says its agent is acting as soon as it is granted access. */
+    readonly acting?: boolean;
   } = {},
 ) {
   const dir = yield* tempDir("master");
@@ -7494,6 +7589,7 @@ const masterHost = Effect.fn(function* (
       ...(host.dirty ? { STANDIN_DIRTY: "1" } : {}),
       ...(host.unsaved ? { STANDIN_UNSAVED: "1" } : {}),
       ...(host.stayOnStop ? { STANDIN_STAY_ON_STOP: "1" } : {}),
+      ...(host.acting ? { STANDIN_AFTER: "acting" } : {}),
     },
     helper: NodePath.join(bin, "helper"),
     workspaceRoot: dir,
@@ -7659,6 +7755,49 @@ describe("Master Blenders", () => {
       yield* host.masterStatus(threadId, "closed");
       expect(masterCopyIn(host.dir, host.blendPath)?.contents).toMatch(/^quit copy /);
     }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
+  );
+
+  it.live(
+    "locks viewers out from the moment Blender says the agent acts, while the master's relays are still being set up",
+    () =>
+      Effect.gen(function* () {
+        const net = yield* NetService.NetService;
+        const relaying = yield* Deferred.make<void>();
+        const relayed = yield* Deferred.make<void>();
+        const host = yield* masterHost({
+          masterPorts: new Map([[threadId, yield* net.reserveLoopbackPort()]]),
+          acting: true,
+          // The report saying the agent acts waits here, behind its relay bookkeeping.
+          beforeMasterPort: () =>
+            Deferred.succeed(relaying, undefined).pipe(Effect.andThen(Deferred.await(relayed))),
+        });
+        const { service } = host;
+        const opening = yield* service
+          .openMaster({ threadId, relativePath: "cube.blend" }, { agentSession: "session-1" })
+          .pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* Deferred.await(relaying);
+        const attached = yield* service.attachViewer(threadId, {
+          canOperate: true,
+          role: "master",
+        });
+        assert(attached._tag === "attached");
+        const viewer = attached.viewer;
+        expect(yield* controller(viewer)).toBe("unclaimed");
+        yield* viewer.input({ type: "takeControl", takeOver: false });
+        const answered = yield* controller(viewer);
+        // What panes see says so at the same time, so none offers control the server refuses.
+        const published = yield* service
+          .masterState(threadId)
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+        // The report goes on before anything is checked, so a failure never leaves it stuck.
+        yield* Deferred.succeed(relayed, undefined);
+        yield* Fiber.join(opening);
+        expect(answered, "refused while the report waits").toBe("unclaimed");
+        expect(published, "published while the report waits").toMatchObject({
+          status: "running",
+          agentActing: true,
+        });
+      }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
   );
 
   it.live("never shares its file with a working Blender", () =>

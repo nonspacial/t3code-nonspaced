@@ -1,4 +1,5 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import type { ActiveProjectTarget } from "../hooks/useActiveProjectTarget";
 import {
   foldSearchQuery,
   PALETTE_SECONDARY_LIMIT,
@@ -80,7 +81,9 @@ export function browseInputEndPaddingClass(input: {
   return "*:data-[slot=autocomplete-input]:pe-24!";
 }
 
-export type SearchOverlayMode = "command" | "files" | "content";
+/** A picker the palette swaps to; `blend-files` opens a `.blend` in the thread's hosted Blender. */
+export type ChildSearchMode = "files" | "content" | "blend-files";
+export type SearchOverlayMode = "command" | ChildSearchMode;
 
 export interface WorkspaceFolderPickerTarget {
   readonly thread: ScopedThreadRef;
@@ -110,6 +113,8 @@ export interface CommandPaletteUiState {
   readonly session: number;
   readonly parentSearch?: CommandPaletteReturnContext;
   readonly restoredSearch?: CommandPaletteReturnContext;
+  /** The project and thread the `.blend` picker opens for, when not the thread on screen. */
+  readonly blendTarget?: ActiveProjectTarget | null;
 }
 
 export type CommandPaletteUiAction =
@@ -124,12 +129,22 @@ export type CommandPaletteUiAction =
   | { readonly _tag: "OpenNewThreadIn" }
   | { readonly _tag: "OpenWorkspaceFolder"; readonly target: WorkspaceFolderPickerTarget }
   | { readonly _tag: "OpenChangeTheme" }
+  | { readonly _tag: "OpenBlendFiles"; readonly target?: ActiveProjectTarget | null }
   | {
       readonly _tag: "OpenChildSearch";
-      readonly mode: "files" | "content";
+      readonly mode: ChildSearchMode;
       readonly context: CommandPaletteReturnContext;
     }
   | { readonly _tag: "BackToCommand" };
+
+/** The picker stays on screen while it closes, still for the thread it was opened for. */
+const closing = (state: CommandPaletteUiState): CommandPaletteUiState => ({
+  open: false,
+  mode: state.mode,
+  openIntent: null,
+  session: state.session,
+  ...(state.blendTarget === undefined ? {} : { blendTarget: state.blendTarget }),
+});
 
 export function reduceCommandPaletteUiState(
   state: CommandPaletteUiState,
@@ -151,10 +166,10 @@ export function reduceCommandPaletteUiState(
             openIntent: state.openIntent,
             session: state.open && state.mode === "command" ? session : session + 1,
           }
-        : { open: false, mode: state.mode, openIntent: null, session };
+        : closing(state);
     case "ToggleMode":
       return state.open && state.mode === action.mode
-        ? { open: false, mode: state.mode, openIntent: null, session }
+        ? closing(state)
         : { open: true, mode: action.mode, openIntent: null, session: session + 1 };
     case "OpenChildSearch":
       return {
@@ -191,6 +206,14 @@ export function reduceCommandPaletteUiState(
       return openWithIntent({ kind: "new-thread-in" });
     case "OpenChangeTheme":
       return openWithIntent({ kind: "change-theme" });
+    case "OpenBlendFiles":
+      return {
+        open: true,
+        mode: "blend-files",
+        openIntent: null,
+        session: session + 1,
+        ...(action.target === undefined ? {} : { blendTarget: action.target }),
+      };
   }
 }
 

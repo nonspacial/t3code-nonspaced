@@ -109,7 +109,7 @@ import { isSameAccountPeer } from "./loopbackPeer.ts";
 import { forwardLoopbackPort } from "./portForward.ts";
 import { type ControlConnection, requestSave, type SaveReply } from "./ControlSave.ts";
 import { type AgentListenerState, awaitAgentListener } from "./agentListenerWait.ts";
-import { HeldInput } from "./HeldInput.ts";
+import { HeldInput, isRelease } from "./HeldInput.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import {
@@ -695,6 +695,8 @@ interface Instance {
   readonly ended: Deferred.Deferred<void>;
   readonly viewers: ViewerEntry[];
   status: "starting" | "running";
+  /** The add-on has reported the file's state at least once, so `dirty` is Blender's word. */
+  stateReported: boolean;
   dirty: boolean;
   pid: number | null;
   stats: { readonly encoder: string; readonly target: "window" | "output" } | null;
@@ -734,8 +736,6 @@ interface Instance {
   readonly saves: Map<number, Deferred.Deferred<boolean>>;
   /** Everything T3 asked the hook, by id: only an answer to one of these, of its kind, counts. */
   readonly asked: Map<number, HookAsk>;
-  /** The hook has reported its state on this connection, so unsaved is its word. */
-  stateHeard: boolean;
   /** Casting blocks Blender's UI thread, so one hit request reaches the add-on at a time. */
   readonly hitsLock: Semaphore.Semaphore;
   lastRequestId: number;
@@ -847,7 +847,7 @@ const isHostedBlenderError = Schema.is(HostedBlenderError);
  */
 const unsavedFromHook = (instance: Instance) =>
   hookSupports(instance.profile, "state") &&
-  (hasBlenderExtension(instance.profile) || instance.stateHeard);
+  (hasBlenderExtension(instance.profile) || instance.stateReported);
 
 /** Whose staged copies a launch's hook leaves, and named with which extensions. */
 interface Staging {
@@ -1248,8 +1248,12 @@ const make = Effect.gen(function* () {
   };
 
   /** What a program without a hook can't say of its file, and its prompt waiting for the person. */
+  // Unknown for a program with no hook and no title marker, and for a hooked one until its hook
+  // has reported the file (as while Blender starts).
   const unsavedOf = (instance: Instance) => ({
-    ...(!unsavedFromHook(instance) && instance.clean === "unknown" ? { unsavedUnknown: true } : {}),
+    ...((unsavedFromHook(instance) ? !instance.stateReported : instance.clean === "unknown")
+      ? { unsavedUnknown: true }
+      : {}),
     ...(waitingAtPrompt(instance) ? { waitingAtPrompt: { program: instance.profile.name } } : {}),
   });
 
@@ -1299,6 +1303,7 @@ const make = Effect.gen(function* () {
         status: cancellingQuit(instance) ? "starting" : instance.status,
         relativePath: known.relativePath,
         dirty: instance.dirty,
+        ...unsavedOf(instance),
         ...(instance.agentActing ? { agentActing: true } : {}),
         ...openFileOf(instance),
         ...reloadKeptOf(instance),
@@ -1520,6 +1525,8 @@ const make = Effect.gen(function* () {
           ...master,
         },
         path.join(input.tmpDir, snapshot),
+        // A snapshot has no note; this names none that exists, as before staging had its own.
+        path.join(input.tmpDir, snapshot).replace(/\.blend$/, ".json"),
       );
       return;
     }
@@ -2211,10 +2218,14 @@ const make = Effect.gen(function* () {
 
   // Both run inside the session's order, so a handoff's releases follow everything the last
   // controller sent and nothing it sent can land after them.
+  // Checked as each input is sent, not as it is queued: input queued before the agent's call
+  // started is refused too. Letting go of a key or button still held always goes through.
   const sendInput = (instance: Instance, command: HelperCommand) =>
     runPromise(
       Effect.suspend(() =>
-        instance.held.shouldSend(command) ? instance.helper(command) : Effect.void,
+        (!instance.agentActing || isRelease(command)) && instance.held.shouldSend(command)
+          ? instance.helper(command)
+          : Effect.void,
       ),
     );
   const releaseHeld = (instance: Instance) =>
@@ -2279,6 +2290,13 @@ const make = Effect.gen(function* () {
     switch (message.type) {
       case "takeControl": {
         if (!viewer.canOperate || owner === viewer.id) return;
+        // While the agent's call runs nobody takes control: this viewer keeps what it was told.
+        if (instance.agentActing) {
+          return yield* Queue.offer(viewer.queue, {
+            _tag: "message",
+            message: controlMessage(instance, viewer),
+          });
+        }
         // Someone else won the race: tell this viewer, whose view of control is stale.
         if (owner !== null && !message.takeOver) {
           return yield* Queue.offer(viewer.queue, {
@@ -3207,7 +3225,20 @@ const make = Effect.gen(function* () {
         if (!hookSupports(instance.profile, "state")) return;
         // A hook that isn't Blender's says only what the core protocol has it say.
         const state = stateFromHook(instance.profile, message.value);
-        instance.stateHeard = true;
+        // The agent's call locks viewers out from the moment Blender says it runs, before any
+        // file or relay bookkeeping below can wait: what a viewer holds lets go, after the
+        // input queued before it, and later input and takeovers are refused.
+        const wasActing = instance.agentActing;
+        if (state.agentActing === true && !instance.agentListenerRevoked && !wasActing) {
+          instance.agentActing = true;
+          if (instance.session.controller !== null) {
+            yield* settle(instance.session.system(() => releaseHeld(instance))).pipe(
+              Effect.forkIn(serviceScope),
+            );
+          }
+          // Panes learn it now too, so none offers control the server already refuses.
+          yield* publishNow();
+        }
         const generation = state.viewport ?? 0;
         if (generation > 0 && instance.shownViewport?.generation !== generation) {
           yield* expectViewport(instance, generation, state.viewportAlone === true);
@@ -3264,16 +3295,20 @@ const make = Effect.gen(function* () {
         // A report queued before T3 revoked access is stale: nothing acts after that.
         const agentActing = state.agentActing === true && !instance.agentListenerRevoked;
         const heldEdits = state.quitHeld ?? null;
+        const firstReport = !instance.stateReported;
+        instance.stateReported = true;
+        // Set early above, and right whichever way the bookkeeping went.
+        instance.agentActing = agentActing;
         if (
+          !firstReport &&
           instance.dirty === state.dirty &&
-          instance.agentActing === agentActing &&
+          wasActing === agentActing &&
           instance.heldEdits === heldEdits &&
           instance.openFile === openBefore
         ) {
           return;
         }
         instance.dirty = state.dirty;
-        instance.agentActing = agentActing;
         instance.heldEdits = heldEdits;
         return yield* publishNow();
       }
@@ -3474,8 +3509,8 @@ const make = Effect.gen(function* () {
             // Another hook's word on unsaved goes with a connection lost while T3 isn't closing
             // it: the title says again. As T3 closes it, the hook's last word stands.
             const stateLost =
-              !closing && instance.stateHeard && !hasBlenderExtension(instance.profile);
-            instance.stateHeard = false;
+              !closing && instance.stateReported && !hasBlenderExtension(instance.profile);
+            if (stateLost) instance.stateReported = false;
             return setAgentListener(instance, "off").pipe(
               Effect.andThen(wasActing ? publishNow() : Effect.void),
               Effect.andThen(
@@ -4208,6 +4243,7 @@ const make = Effect.gen(function* () {
       ended: yield* Deferred.make<void>(),
       viewers: [],
       status: "starting",
+      stateReported: false,
       dirty: false,
       pid: null,
       stats: null,
@@ -4230,7 +4266,6 @@ const make = Effect.gen(function* () {
       requests: new Map(),
       saves: new Map(),
       asked: new Map(),
-      stateHeard: false,
       hitsLock: yield* Semaphore.make(1),
       lastRequestId: 0,
       fiber: null,

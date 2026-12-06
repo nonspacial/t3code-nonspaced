@@ -1,6 +1,7 @@
 import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@t3tools/contracts";
 
 import type { DraftId } from "./composerDraftStore";
+import type { ActiveProjectTarget } from "./hooks/useActiveProjectTarget";
 import { dispatchCommandPalette, isCommandPaletteMounted } from "./commandPaletteStore";
 
 export interface CommandPaletteLinkedThreads {
@@ -9,7 +10,9 @@ export interface CommandPaletteLinkedThreads {
 }
 
 export interface CommandPaletteOpenDetail {
-  readonly open?: "add-project" | "new-thread-in";
+  readonly open?: "add-project" | "new-thread-in" | "blend-files";
+  /** With blend-files: the project and thread to open in, such as the Programs pane's own. */
+  readonly target?: ActiveProjectTarget | null;
   /** With add-project: the draft the new project is picked for. */
   readonly draftId?: DraftId | null;
   readonly query?: string;
@@ -22,6 +25,11 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
   if (!isCommandPaletteMounted()) return;
   if (detail.open === "new-thread-in") {
     dispatchCommandPalette({ _tag: "OpenNewThreadIn" });
+  } else if (detail.open === "blend-files") {
+    dispatchCommandPalette({
+      _tag: "OpenBlendFiles",
+      ...(detail.target === undefined ? {} : { target: detail.target }),
+    });
   } else if (detail.open === "add-project") {
     dispatchCommandPalette({
       _tag: "OpenAddProject",

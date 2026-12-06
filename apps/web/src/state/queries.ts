@@ -346,6 +346,8 @@ export function usePaginatedBranches(target: VcsRefTarget, resolve: MessageResol
 type ProjectPathSearchTarget = ComposerPathSearchTarget & {
   readonly kind?: ProjectEntryKind | undefined;
   readonly imageOnly?: boolean | undefined;
+  /** Only files ending in this, such as `.blend`. */
+  readonly extension?: string | undefined;
 };
 
 function areProjectPathSearchTargetsEqual(
@@ -357,7 +359,8 @@ function areProjectPathSearchTargetsEqual(
     left.cwd === right.cwd &&
     left.query === right.query &&
     left.kind === right.kind &&
-    left.imageOnly === right.imageOnly
+    left.imageOnly === right.imageOnly &&
+    left.extension === right.extension
   );
 }
 
@@ -374,6 +377,7 @@ export function useProjectPathSearch(
     query: target.query == null ? null : target.query.trim(),
     kind: target.kind,
     imageOnly: target.imageOnly,
+    extension: target.extension,
   };
   const debouncedTarget = useDebouncedValue(normalizedTarget, PROJECT_PATH_SEARCH_DEBOUNCE_MS);
   const fileAccess = useFilesystemReadAccess(debouncedTarget.environmentId, resolve);
@@ -391,6 +395,7 @@ export function useProjectPathSearch(
             limit,
             ...(debouncedTarget.kind ? { kind: debouncedTarget.kind } : {}),
             ...(debouncedTarget.imageOnly ? { imageOnly: true } : {}),
+            ...(debouncedTarget.extension ? { extension: debouncedTarget.extension } : {}),
           },
         }
       : null;
@@ -408,6 +413,7 @@ export function useProjectPathSearch(
           searchTarget.input.cwd,
           debouncedTarget.kind ?? null,
           debouncedTarget.imageOnly === true,
+          debouncedTarget.extension ?? null,
         ]);
   const [settled, setSettled] = useState<{
     readonly sourceKey: string;

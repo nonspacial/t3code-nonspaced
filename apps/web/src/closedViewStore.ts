@@ -65,7 +65,7 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
     case "diff":
     case "files":
     case "pull-requests":
-    case "blender":
+    case "programs":
       return surface.id === surface.kind;
     case "preview":
       return surface.resourceId === null || typeof surface.resourceId === "string";
@@ -124,10 +124,17 @@ const isClosedViewEntry = (entry: unknown): entry is ClosedViewEntry => {
   }
 };
 
-/** A closed side chat tab saved before its surface became `thread`. */
-const renamedSideChatTab = (entry: unknown): unknown => {
+/**
+ * A closed tab saved under an older surface: a side chat before it became `thread`, the hosted
+ * Blender before it became the Programs tab.
+ */
+const renamedTab = (entry: unknown): unknown => {
   const view = entry as { kind?: unknown; surface?: { kind?: unknown } | null } | null;
-  if (view?.kind !== "panel-tab" || view.surface?.kind !== "side-chat") return entry;
+  if (view?.kind !== "panel-tab") return entry;
+  if (view.surface?.kind === "blender") {
+    return { ...view, surface: { id: "programs", kind: "programs" } };
+  }
+  if (view.surface?.kind !== "side-chat") return entry;
   return { ...view, surface: decodeThreadSurface(view.surface) };
 };
 
@@ -165,13 +172,13 @@ export const useClosedViewStore = create<ClosedViewStoreState>()(
       storage: createJSONStorage(() =>
         resolveStorage(typeof window !== "undefined" ? window.localStorage : undefined),
       ),
-      version: 3,
+      version: 4,
       migrate: (persisted) => {
         const entries = (persisted as Partial<Pick<ClosedViewStoreState, "entries">> | null)
           ?.entries;
         return {
           entries: Array.isArray(entries)
-            ? entries.map(renamedSideChatTab).filter(isClosedViewEntry).filter(isPersistentView)
+            ? entries.map(renamedTab).filter(isClosedViewEntry).filter(isPersistentView)
             : [],
         };
       },

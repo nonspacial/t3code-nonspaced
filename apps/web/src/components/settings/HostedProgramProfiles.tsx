@@ -15,16 +15,7 @@ import {
 } from "@t3tools/contracts";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { T, useGT, Var } from "gt-react";
-import {
-  AppWindowIcon,
-  BoxIcon,
-  BrushIcon,
-  type LucideIcon,
-  MicIcon,
-  MusicIcon,
-  RulerIcon,
-  WorkflowIcon,
-} from "lucide-react";
+import { MicIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { formatBytes } from "~/lib/formatBytes";
@@ -33,6 +24,7 @@ import {
   useHostedProgramProfiles,
   useRunningHostedBlenders,
 } from "~/state/hostedBlender";
+import { ProfileIcon as ProgramIcon } from "../programs/ProfileIcon";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
@@ -40,18 +32,10 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from ".
 import { SettingsRow, SettingsSection } from "./settingsLayout";
 import { useScopedSettings } from "./useScopedSettings";
 
-/** A profile's `icon`, as the pane shows the program. */
-const PROFILE_ICONS: Readonly<Record<string, LucideIcon>> = {
-  box: BoxIcon,
-  workflow: WorkflowIcon,
-  ruler: RulerIcon,
-  brush: BrushIcon,
-  music: MusicIcon,
-};
-
 function ProfileIcon(props: { readonly profile: HostedProgramProfile }) {
-  const Icon = (props.profile.icon && PROFILE_ICONS[props.profile.icon]) || AppWindowIcon;
-  return <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />;
+  return (
+    <ProgramIcon icon={props.profile.icon} className="size-4 shrink-0 text-muted-foreground" />
+  );
 }
 
 /** Whether agents may use the program; only Blender has the setting yet. */

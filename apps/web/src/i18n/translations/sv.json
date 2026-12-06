@@ -21889,18 +21889,13 @@
     ["name"],
     " från innan T3 Code startade om. Försök igen om en stund."
   ],
-  "fcaa3214dc2dc609": "Öppna Hosted Blender",
-  "705fa96a7b61df34": "Avsluta Hosted Blender",
-  "6d33327a44c18728": "Hosted Blender är inte tillgängligt på den här värden.",
   "a06f81df2ed0a5ca": "Blender",
   "2893ba93daef25e4": "Scenen har ändrats sedan bilden, så markeringarna pekar inte ut några objekt.",
-  "f31f7b2c14b40563": "Vilken Blender som visas",
   "7ba8b4e91b621320": "Det gick inte att återställa ändringarna",
   "ab03f1ebb486c2b5": ["Ersätta de osparade ändringarna i ", ["name"], "?"],
   "13b826832e3d2943": "Det gick inte att öppna huvudfilen",
   "208242a967273119": "Det gick inte att flytta till T3 Code",
   "d5da364f3ffb7fa7": "Arbetskopia",
-  "28452db4fe718141": "Arbete",
   "d3b2dad809961953": "Huvudfil",
   "8fc9ef73a784da09": "En Blender på skrivbordet som T3 Code inte kunde kontrollera kan också ha den här filen öppen. Spara och stäng den där så att de inte skriver över varandra.",
   "3dea95770909898c": [
@@ -22027,8 +22022,6 @@
   "9e8876ae75bebc29": ["Blenders minne ", ["size"]],
   "2151790bc5e65b31": "Inte tillgängligt på den här värden",
   "b94f5fc6d71bc852": "Konfiguration krävs",
-  "7050870331ac8b9a": "Ingen Hosted Blender körs",
-  "fb2c65328a8a2e17": "Öppna en .blend-fil i filförhandsvisningen och välj Öppna i Hosted Blender.",
   "61363df2a96b100b": "Öppna Filer",
   "3f25b97ec987231e": "Blender kunde inte öppna filen på den dolda skärmen. Kontrollera att Blender kan öppna den och att GStreamer har en H.264-kodare, och öppna den sedan i Hosted Blender igen.",
   "c9d23ccb15073177": "Blender kraschade",
@@ -22178,7 +22171,6 @@
   "527860d766ec9a61": "Blender är fortfarande öppet: om du avslutar förloras de osparade bildändringarna, som en återställningskopia inte kan behålla. Spara eller packa dem i Blender (Image › Save All Images eller Image › Pack) eller avsluta utan att spara.",
   "5ac36f75a4037031": "Blender är fortfarande öppet: om du avslutar förloras de osparade ändringarna i resurskatalogerna, som en återställningskopia inte kan behålla. Spara dem i Blenders resursbläddrare eller avsluta utan att spara.",
   "7cf2c0b26c6d7f23": "Avsluta…",
-  "b41e3eeb664df523": "Agenten redigerar",
   "0b7950be09ae6c3f": "Tidslinje",
   "2026a467bc778ad9": "Tangentbordslayout",
   "1d9b37b42f1216c8": "Automatisk",
@@ -22187,7 +22179,6 @@
   "8884c1281f2a2db4": "Mushjul",
   "295182c176fc7bd0": "Styrplatta",
   "8b290ab856b8f02b": "Avsluta Blender",
-  "1a60de2a89a767d4": "Agenten arbetar: interaktion blockerad",
   "6b30f7f4ebd659d7": "För många tittar på den här Blender. Försök igen senare.",
   "1681e6f089782b9d": "Den här webbläsaren kan inte spela upp Blender-strömmen.",
   "7579927020ad5107": "Du har kontrollen",
@@ -23558,5 +23549,61 @@
       "v": "v"
     },
     " väntar på att du sparar eller förkastar."
-  ]
+  ],
+  "b184a19a85d3f181": "Öppna i Blender",
+  "e8a5faf95f2c080a": ["Öppna ", ["program"], "…"],
+  "abb7a84a908b76ad": "Visa program",
+  "cefb0f560771dc8b": ["Avsluta ", ["program"]],
+  "402ce4ed6f3a8b47": "Värdprogram är inte tillgängliga på den här värden.",
+  "4b31d93e30e2b7f8": "Program",
+  "ffc86b764868bbd7": "Blender-status",
+  "2c5102e714104f27": "Blender-detaljer",
+  "80dfb3287e18cb1f": "Inget körs",
+  "c54da0ae00065824": "Använd + längst ned i listen för att öppna ett program, eller öppna en .blend-fil i filförhandsvisningen och välj Öppna i Hosted Blender.",
+  "da110b25dada6087": "Agenten arbetar: inmatning nekas",
+  "34d1addd3b13b834": "Skärmbild",
+  "1bcc2e62f18d1cb6": "Arbetar i originalet",
+  "d4707f1481f8e9e8": "Huvudfilen, delad med trådarna som arbetar med den",
+  "e6d490c0a69ca071": [
+    "Arbetskopia av ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27f3cda02607c690": "Använder GPU:n",
+  "00603393c426aee6": "Agenter kan använda Blender",
+  "a381f928a62c52a0": "Agenter kan inte använda Blender",
+  "b32ae9d5f1fee368": "Tillåt agenter gäller T3 Codes Blender-verktyg. En MCP som en agent själv har kopplat in omfattas inte.",
+  "443f5bebd629aa63": "Ändra i inställningarna",
+  "c37f829c3d80a3fa": "Inga matchande .blend-filer.",
+  "419e2eb9277fd73c": "Inga .blend-filer i det här projektet.",
+  "2de7c2ddafb96fd6": "Sök .blend-filer…",
+  "9954c1c910b45117": "osparade ändringar",
+  "d64484531a5bf4d1": "okänt om något är osparat",
+  "7d9ae5f8b20b842a": "agenten arbetar",
+  "3bc5519665b8498a": ["Kopior av ", ["program"]],
+  "4fcb0b52495d93a4": "Inte öppen",
+  "e24ee0e2576b5e62": "Delad med trådarna som arbetar med den",
+  "fd066bdc6899069f": "Öppna ett program",
+  "1541a8cad1944332": "Öppna",
+  "d0f250037df982f9": "Skapa en programprofil med en agent",
+  "677e5b21b9a8a2a1": [
+    ["title"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " körs"],
+        "other": [["count"], " körs"]
+      }
+    ]
+  ],
+  "1268bdc70c233005": "Startade inte",
+  "5f14529bf58c5504": "Skapa med agent…",
+  "5ea28469ac6a211d": "Kommer med profilinställningen",
+  "2ffa86fd5748d588": "Osparat: okänt",
+  "8ed195c2190a21ae": "Okänt om något är osparat",
+  "22efd30d8d0c7f3e": "Kommer med fler program"
 }

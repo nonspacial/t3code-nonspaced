@@ -17,7 +17,7 @@ export const useBlenderRoleStore = create<{
 /** Opens the thread's Blender pane on `role`'s Blender. */
 export function openBlenderPane(threadRef: ScopedThreadRef, role: HostedBlenderRole): void {
   useBlenderRoleStore.getState().setRole(threadRef, role);
-  useRightPanelStore.getState().open(threadRef, "blender");
+  useRightPanelStore.getState().open(threadRef, "programs");
 }
 
 export const blenderRoleFor = (threadRef: ScopedThreadRef): HostedBlenderRole =>

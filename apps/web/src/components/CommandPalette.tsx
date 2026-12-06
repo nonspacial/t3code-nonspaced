@@ -64,7 +64,9 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BotIcon,
   BoxIcon,
+  LayoutGridIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -105,7 +107,12 @@ import {
 } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
-import { chatHostedBlenderThread } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  BLENDER_NAME,
+  blendFileName,
+  chatHostedBlenderThread,
+  quitFileOf,
+} from "@t3tools/client-runtime/state/hosted-blender";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
@@ -240,6 +247,7 @@ import {
   getEnvironmentBrowsePlatform,
   remoteProjectInputPlaceholder,
   reduceCommandPaletteSearchState,
+  type ChildSearchMode,
   type SearchOverlayMode,
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
@@ -264,8 +272,15 @@ import {
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
-import { hostedBlenderEnvironment, useHostedBlenderState } from "~/state/hostedBlender";
-import { fileName } from "./blender/useQuitHostedBlender";
+import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
+import { CREATE_WITH_AGENT_COMING } from "./programs/railProgram";
+import {
+  hostedBlenderEnvironment,
+  useHostedBlenderMasterState,
+  useHostedBlenderState,
+} from "~/state/hostedBlender";
+import { useBlenderRoleStore } from "./blender/blenderRole";
+import { quittableBlender } from "./programs/railProgram";
 import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
@@ -306,6 +321,7 @@ import { readPullRequestListPreferences } from "~/components/pullRequest/pullReq
 import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
 import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import type { ActiveProjectTarget } from "../hooks/useActiveProjectTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -348,7 +364,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
   const state = useCommandPaletteStore();
   const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
-  const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
+  const openChildSearch = (mode: ChildSearchMode, context: CommandPaletteReturnContext) =>
     dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
   const composerHandleRef = useRef<ChatComposerHandle | null>(null);
 
@@ -381,9 +397,11 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           setOpen={setOpen}
           openChildSearch={openChildSearch}
           initialContext={state.restoredSearch}
+          blendTarget={state.blendTarget}
         />
       </CommandDialog>
       <HostedBlenderQuitRequests />
+      <HostedBlenderOpenRequests />
     </ComposerHandleContext>
   );
 }
@@ -393,11 +411,9 @@ function CommandPaletteDialog(props: {
   readonly session: number;
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
-  readonly openChildSearch: (
-    mode: "files" | "content",
-    context: CommandPaletteReturnContext,
-  ) => void;
+  readonly openChildSearch: (mode: ChildSearchMode, context: CommandPaletteReturnContext) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
+  readonly blendTarget: ActiveProjectTarget | null | undefined;
 }) {
   const gt = useGT();
   const composerHandleRef = useComposerHandleContext();
@@ -407,9 +423,11 @@ function CommandPaletteDialog(props: {
       aria-label={
         props.mode === "files"
           ? gt`File picker`
-          : props.mode === "content"
-            ? gt`Search project contents`
-            : gt`Command palette`
+          : props.mode === "blend-files"
+            ? gt`Open in Blender`
+            : props.mode === "content"
+              ? gt`Search project contents`
+              : gt`Command palette`
       }
       className={cn("overflow-hidden", props.mode === "content" && "h-105")}
       data-command-palette="true"
@@ -431,6 +449,12 @@ function CommandPaletteDialog(props: {
     >
       {props.mode === "files" ? (
         <ProjectFilePicker setOpen={props.setOpen} />
+      ) : props.mode === "blend-files" ? (
+        <ProjectFilePicker
+          setOpen={props.setOpen}
+          opensIn="blender"
+          {...(props.blendTarget === undefined ? {} : { target: props.blendTarget })}
+        />
       ) : props.mode === "content" ? (
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />
       ) : (
@@ -449,10 +473,7 @@ function CommandPaletteDialog(props: {
 function OpenCommandPaletteDialog(props: {
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
-  readonly openChildSearch: (
-    mode: "files" | "content",
-    context: CommandPaletteReturnContext,
-  ) => void;
+  readonly openChildSearch: (mode: ChildSearchMode, context: CommandPaletteReturnContext) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
   const gt = useGT();
@@ -572,6 +593,12 @@ function OpenCommandPaletteDialog(props: {
     activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
   );
   const blenderState = useHostedBlenderState(blenderThreadRef);
+  const blenderMasterState = useHostedBlenderMasterState(blenderThreadRef);
+  const blenderRole = useBlenderRoleStore((store) =>
+    blenderThreadRef === null
+      ? "working"
+      : (store.roles[scopedThreadKey(blenderThreadRef)] ?? "working"),
+  );
   const canOpenBlender = useAtomValue(
     hostedBlenderEnvironment.open.permissionAtom(
       activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -1696,32 +1723,52 @@ function OpenCommandPaletteDialog(props: {
     const threadRef = blenderThreadRef;
     actionItems.push({
       kind: "action",
-      value: "action:open-hosted-blender",
-      searchTerms: ["blender", "hosted", "3d", "viewport", "pane"],
-      title: gt`Open hosted Blender`,
+      value: "action:open-program:blender",
+      searchTerms: ["blender", "hosted", "program", "open", "3d", ".blend"],
+      title: gt`Open ${{ program: BLENDER_NAME }}…`,
       icon: <BoxIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
       run: async () => {
-        useRightPanelStore.getState().open(threadRef, "blender");
+        openChildSearch("blend-files", { query, linkedThreadSearch });
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:create-program-profile",
+      searchTerms: ["program", "profile", "create", "agent", "hosted"],
+      title: gt`Create a program profile with an agent`,
+      description: messages(CREATE_WITH_AGENT_COMING),
+      disabled: true,
+      icon: <BotIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {},
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:show-programs",
+      searchTerms: ["programs", "hosted", "blender", "pane", "show"],
+      title: gt`Show Programs`,
+      icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "programs");
       },
     });
   }
-  if (
-    blenderThreadRef !== null &&
-    canQuitBlender &&
-    (blenderState?.status === "running" || blenderState?.status === "starting")
-  ) {
+  // The copy the pane shows when it runs, else whichever does: the master's quit is its own.
+  const blenderToQuit = quittableBlender(blenderState, blenderMasterState, blenderRole);
+  if (blenderThreadRef !== null && canQuitBlender && blenderToQuit !== null) {
     const threadRef = blenderThreadRef;
-    const { relativePath, dirty } = blenderState;
-    const quitFile = blenderState;
+    const { state: quitFile, role } = blenderToQuit;
+    const { dirty } = quitFile;
     actionItems.push({
       kind: "action",
-      value: "action:quit-hosted-blender",
-      searchTerms: ["blender", "hosted", "quit", "close", "stop"],
-      title: gt`Quit hosted Blender`,
-      description: fileName(relativePath),
+      value: "action:quit-program:blender",
+      searchTerms: ["blender", "hosted", "program", "quit", "close", "stop"],
+      title: gt`Quit ${{ program: BLENDER_NAME }}`,
+      // The file Blender has open now, which File > Open can have changed since it started.
+      description: blendFileName(quitFileOf(quitFile), gt`Untitled scene`),
       icon: <PowerIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        requestHostedBlenderQuit(threadRef, quitFile, dirty);
+        requestHostedBlenderQuit(threadRef, quitFile, dirty, role);
       },
     });
   }
