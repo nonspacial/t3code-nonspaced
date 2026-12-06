@@ -54,6 +54,7 @@ import * as HostedBlender from "./HostedBlender.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
 import { AgentProfiles } from "./profileRoute.ts";
+import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
 import * as ProgramAgents from "./ProgramAgents.ts";
 import { blenderStatuses } from "./ProgramAgents.ts";
 import { openAgentMaster } from "./agentMaster.ts";
@@ -9271,6 +9272,7 @@ const fakecad = Effect.fn(function* (
   const allowChecks = yield* Queue.unbounded<string>();
   const built = yield* Layer.build(
     ProgramAgents.layer.pipe(
+      Layer.provideMerge(HostedProgramProfiles.layer),
       Layer.provideMerge(layer),
       Layer.provideMerge(
         Layer.mergeAll(

@@ -23472,5 +23472,29 @@
     ["name"],
     " with the working copy, and what changed in it since is lost."
   ],
-  "fbf914272f5242ba": ["Replace ", ["name"]]
+  "fbf914272f5242ba": ["Replace ", ["name"]],
+  "424b5274fe009b79": "That isn't valid JSON.",
+  "9fe38ba45ff9c672": ["That isn't a valid override: ", ["detail"]],
+  "3bc9efb0c0d9dcde": ["That isn't a valid profile: ", ["detail"]],
+  "86045bd6fe1d5bc7": ["Keep its id, ", ["id"], "."],
+  "078d4e914a82a713": "Reset",
+  "d5dd8a8ca0673c4b": "Go back to T3 Code's own profile?",
+  "fd71fd384f173baf": "Delete",
+  "959cd4009c677554": "Delete this profile? Neither you nor agents can open it after.",
+  "66fe780bb4fa85a6": "Review what this profile runs",
+  "879825a190247b74": "No one has confirmed it since it was made or last changed. The command and environment below run as you on this server whenever it opens. Until you confirm them, agents open it only in Full-access threads.",
+  "bd9fb16e4cca29c6": "Confirm",
+  "4fe7dc71575846bd": "Confirming needs terminal access on this server.",
+  "fb793ea73d848696": "Changing profiles needs settings and terminal access on this server.",
+  "d2b42fb3c6f4c50e": [
+    "Your changes to ",
+    { "i": 1, "v": "v" },
+    ", as JSON. Fields you leave out follow T3 Code's updates."
+  ],
+  "cb5d16918aa62e4a": "The whole profile, as JSON.",
+  "3346b20d1acbac04": "Saving confirms what it runs, as the drawer shows it once saved.",
+  "96983ec35b970048": "Save",
+  "01aae880a05d9548": "Edit",
+  "cadcdc7c62ccd6e9": "Changed by you",
+  "85735d42eb8fd461": "T3 Code builds this program's launch itself, so its profile can't be changed here."
 }

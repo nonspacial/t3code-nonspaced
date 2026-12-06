@@ -7,9 +7,13 @@ import {
   HostedProgramHookMessage,
   type HostedProgramInputAction,
   type HostedProgramProfile,
+  type HostedProgramProfileDraft,
+  type HostedProgramProfileError,
   type HostedProgramProfileId,
   type HostedProgramToolMasterOpenResult,
   type HostedProgramToolOpenResult,
+  type HostedProgramToolProfileSaveResult,
+  type HostedProgramToolProfilesResult,
   type HostedProgramToolQuitResult,
   type HostedProgramToolScreenshotResult,
   type HostedProgramToolStatusResult,
@@ -25,6 +29,9 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -36,7 +43,9 @@ import { hasBlenderExtension, hookSupports } from "./controlHook.ts";
 import * as HostedBlender from "./HostedBlender.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
-import { AgentProfiles } from "./profileRoute.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as TaskFolders from "../workspace/TaskFolders.ts";
+import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
 
 /** `file` under the workspace as configured, as chat links are matched against it. */
 const underConfiguredRoot = Effect.fnUntraced(function* (file: string, root: string | undefined) {
@@ -286,8 +295,35 @@ export class ProgramAgents extends Context.Service<
         readonly actions: ReadonlyArray<HostedProgramInputAction>;
       },
     ) => Effect.Effect<HostedProgramToolScreenshotResult, HostedBlenderToolError>;
+    /** Every profile this host has, and the one named in full. */
+    readonly profiles: (call: {
+      readonly threadId: ThreadId;
+      readonly profile?: HostedProgramProfileId;
+    }) => Effect.Effect<HostedProgramToolProfilesResult, HostedBlenderToolError>;
+    /** An agent's own profile, saved unconfirmed, or deleted while still unconfirmed. */
+    readonly saveProfile: (call: {
+      readonly threadId: ThreadId;
+      readonly profile?: HostedProgramProfileDraft;
+      readonly delete?: HostedProgramProfileId;
+    }) => Effect.Effect<HostedProgramToolProfileSaveResult, HostedBlenderToolError>;
   }
 >()("t3/hostedBlender/ProgramAgents") {}
+
+/** A profile change refused, in the agent's words. */
+const profileRefusal = (id: string) => (error: HostedProgramProfileError) =>
+  new HostedBlenderToolError({
+    reason:
+      error.reason === "shipped"
+        ? `"${id}" is a profile T3 ships, which an agent can't change. Save yours under another id, or ask the user to override it in Settings › Hosted programs.`
+        : error.reason === "agentMayNot"
+          ? `You may change or delete only an unconfirmed profile an agent made. The user made "${id}" or confirmed it: ask them to change it in Settings › Hosted programs.`
+          : error.reason === "unknown"
+            ? `This host has no profile "${id}" you made. Call program_profiles to see what it has.`
+            : error.message,
+  });
+
+const unconfirmed = (profile: HostedProgramProfile) =>
+  `No one has confirmed the "${profile.id}" profile (${profile.name}) yet: confirm this profile in Settings first. Ask the user to review and confirm it in Settings › Hosted programs, then call program_open again.`;
 
 const agentsOff = (profile: HostedProgramProfile) =>
   `The user switched off "Allow agents" for ${profile.name} in Settings › Hosted programs.`;
@@ -326,8 +362,15 @@ const make = Effect.gen(function* () {
   const hostedBlender = yield* HostedBlender.HostedBlender;
   const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
   const proxy = yield* HostedBlenderMcpProxy.HostedBlenderMcpProxy;
-  const profiles = yield* AgentProfiles;
+  const profileService = yield* HostedProgramProfiles.HostedProgramProfiles;
+  const settings = yield* ServerSettings.ServerSettingsService;
+  const threads = yield* ThreadManagementService.ThreadManagementService;
   const path = yield* Path.Path;
+  const unreadable = () =>
+    new HostedBlenderToolError({
+      reason: "T3 couldn't read this host's hosted program profiles. Try again in a moment.",
+    });
+  const profiles = profileService.list.pipe(Effect.mapError(unreadable));
   const queue = yield* Effect.serviceOption(HeavyRunQueue.HeavyRunQueue);
   const base = yield* Effect.context<
     | HostedBlender.HostedBlender
@@ -340,18 +383,44 @@ const make = Effect.gen(function* () {
     ? base.pipe(Context.add(HeavyRunQueue.HeavyRunQueue, queue.value))
     : base;
 
-  /** The profile named, while the person allows agents to use it. */
-  const allowedProfile = Effect.fnUntraced(function* (id: HostedProgramProfileId) {
-    const profile = profiles.find((candidate) => candidate.id === id);
-    if (profile === undefined) {
+  /** The profile named as it stands, while the person allows agents to use it. */
+  const allowedResolved = Effect.fnUntraced(function* (id: HostedProgramProfileId) {
+    const known = yield* profiles;
+    const resolved = known.find((candidate) => candidate.profile.id === id);
+    if (resolved === undefined) {
       return yield* new HostedBlenderToolError({
-        reason: `This host has no hosted program profile "${id}". It has: ${profiles.map((known) => `"${known.id}"`).join(", ")}. Ask the user to add a profile for the program in Settings › Hosted programs.`,
+        reason: `This host has no hosted program profile "${id}". It has: ${known.map(({ profile }) => `"${profile.id}"`).join(", ")}. Call program_profiles to see them, and program_profile_save to add one for the program.`,
       });
     }
-    if (!(yield* agents.programAllowsAgents(profile.id))) {
-      return yield* new HostedBlenderToolError({ reason: agentsOff(profile) });
+    if (!(yield* agents.programAllowsAgents(resolved.profile.id))) {
+      return yield* new HostedBlenderToolError({ reason: agentsOff(resolved.profile) });
     }
-    return profile;
+    return resolved;
+  });
+
+  const allowedProfile = (id: HostedProgramProfileId) =>
+    allowedResolved(id).pipe(Effect.map((resolved) => resolved.profile));
+
+  /**
+   * An unconfirmed profile is a command no person approved, so an agent starts it only where its
+   * own commands need no approval: a Full-access thread, as the project's own commands.
+   */
+  const mayStart = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    resolved: HostedProgramProfiles.ResolvedProfile,
+  ) {
+    if (resolved.confirmed) return;
+    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    const fullAccess =
+      shell !== null &&
+      TaskFolders.projectCommandsForAgent(
+        shell.linkOrigin,
+        shell,
+        settings.managedPolicy?.limits?.maxRuntimeMode,
+      ) === "permitted";
+    if (!fullAccess) {
+      return yield* new HostedBlenderToolError({ reason: unconfirmed(resolved.profile) });
+    }
   });
 
   /**
@@ -374,15 +443,25 @@ const make = Effect.gen(function* () {
   });
 
   /** A call that changes the program: its profile, refused in Plan mode. */
-  const changing = Effect.fnUntraced(function* (call: AgentCall, tool: string) {
-    const profile = yield* allowedProfile(call.profile);
+  const changingResolved = Effect.fnUntraced(function* (call: AgentCall, tool: string) {
+    const resolved = yield* allowedResolved(call.profile);
     yield* refuseInPlanMode(
       call.threadId,
       tool,
-      `this thread's ${profile.name}`,
+      `this thread's ${resolved.profile.name}`,
       "program_status and program_screenshot still work",
     );
-    return profile;
+    return resolved;
+  });
+
+  const changing = (call: AgentCall, tool: string) =>
+    changingResolved(call, tool).pipe(Effect.map((resolved) => resolved.profile));
+
+  /** A call that starts the program: also refused for an unconfirmed profile below Full access. */
+  const starting = Effect.fnUntraced(function* (call: AgentCall, tool: string) {
+    const resolved = yield* changingResolved(call, tool);
+    yield* mayStart(call.threadId, resolved);
+    return resolved.profile;
   });
 
   /** `requested`, relative to the thread's workspace, which it must have. */
@@ -397,7 +476,7 @@ const make = Effect.gen(function* () {
   });
 
   const open: ProgramAgents["Service"]["open"] = Effect.fn("ProgramAgents.open")(function* (call) {
-    const profile = yield* changing(call, "program_open");
+    const profile = yield* starting(call, "program_open");
     if (profile.project.kind === "file" && call.path === undefined) {
       return yield* new HostedBlenderToolError({
         reason: `${profile.name} opens a file: pass it as \`path\`.`,
@@ -466,7 +545,7 @@ const make = Effect.gen(function* () {
 
   const masterOpen: ProgramAgents["Service"]["masterOpen"] = Effect.fn("ProgramAgents.masterOpen")(
     function* (call) {
-      const profile = yield* changing(call, "program_master_open");
+      const profile = yield* starting(call, "program_master_open");
       if (profile.id === BLENDER_PROFILE_ID) {
         const opened = yield* openAgentMaster({
           threadId: call.threadId,
@@ -513,8 +592,9 @@ const make = Effect.gen(function* () {
       allowed.set(profile, now);
       return now;
     });
+    const known = yield* profileService.list.pipe(Effect.orElseSucceed(() => []));
     const nameOf = (id: HostedProgramProfileId) =>
-      profiles.find((profile) => profile.id === id)?.name ?? id;
+      known.find(({ profile }) => profile.id === id)?.profile.name ?? id;
     // With agents switched off for it, a program is only named: nothing an agent could use.
     const cutOff = (
       profile: HostedProgramProfileId,
@@ -688,7 +768,98 @@ const make = Effect.gen(function* () {
     return screenshotResult(profile, frame);
   }, Effect.provideContext(context));
 
-  return ProgramAgents.of({ open, masterOpen, status, quit, screenshot, input });
+  /** The first of a profile's `find` entries that is a program here, as a launch finds it. */
+  const foundProgram = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
+    const resolve = yield* SpawnExecutableResolution;
+    const platform = yield* HostProcess.Platform;
+    const environment = yield* HostProcess.Environment;
+    for (const entry of profile.find) {
+      const found = yield* Effect.promise(async () => resolve(entry, platform, environment));
+      if (found !== undefined) return found;
+    }
+    return undefined;
+  });
+
+  const listProfiles: ProgramAgents["Service"]["profiles"] = Effect.fn("ProgramAgents.profiles")(
+    function* (call) {
+      const known = yield* profiles;
+      const named =
+        call.profile === undefined
+          ? undefined
+          : known.find(({ profile }) => profile.id === call.profile);
+      if (call.profile !== undefined && named === undefined) {
+        return yield* new HostedBlenderToolError({
+          reason: `This host has no hosted program profile "${call.profile}". It has: ${known.map(({ profile }) => `"${profile.id}"`).join(", ")}.`,
+        });
+      }
+      const listed = yield* Effect.forEach(known, ({ profile, confirmed }) =>
+        Effect.gen(function* () {
+          const program = yield* foundProgram(profile);
+          return {
+            id: profile.id,
+            name: profile.name,
+            origin: profile.origin,
+            confirmed,
+            agentsAllowed: yield* agents.programAllowsAgents(profile.id),
+            installed: program !== undefined,
+            ...(program === undefined ? {} : { program }),
+            opens: profile.project.kind,
+            extensions: profile.project.extensions,
+            ...(profile.mcp === undefined
+              ? {}
+              : { mcp: hostedProgramMcpServers(profile.id).hosted }),
+          };
+        }),
+      );
+      return {
+        profiles: listed,
+        ...(named === undefined ? {} : { profile: named.profile }),
+      } satisfies HostedProgramToolProfilesResult;
+    },
+  );
+
+  const saveProfile: ProgramAgents["Service"]["saveProfile"] = Effect.fn(
+    "ProgramAgents.saveProfile",
+  )(function* (call) {
+    if ((call.profile === undefined) === (call.delete === undefined)) {
+      return yield* new HostedBlenderToolError({
+        reason: "Pass either `profile` to save one, or `delete` with the id of one to delete.",
+      });
+    }
+    yield* refuseInPlanMode(
+      call.threadId,
+      "program_profile_save",
+      "this host's hosted program profiles",
+      "program_profiles still works",
+    );
+    if (call.delete !== undefined) {
+      const id = call.delete;
+      yield* profileService.agentDelete(id).pipe(Effect.mapError(profileRefusal(id)));
+      return { profile: id, status: "deleted" } satisfies HostedProgramToolProfileSaveResult;
+    }
+    const draft = call.profile!;
+    const saved = yield* profileService
+      .agentSave(draft)
+      .pipe(Effect.mapError(profileRefusal(draft.id)));
+    const allowed = yield* agents.programAllowsAgents(draft.id);
+    return {
+      profile: saved.profile.id,
+      status: "saved",
+      confirmed: false,
+      help: `Saved unconfirmed. The user reviews and confirms it in Settings › Hosted programs${allowed ? "" : `, and switches on "Allow agents" for ${saved.profile.name} there`}; until they confirm it, program_open starts it only in a Full-access thread. Tell the user what you saved and what it runs.`,
+    } satisfies HostedProgramToolProfileSaveResult;
+  }, Effect.provideContext(context));
+
+  return ProgramAgents.of({
+    open,
+    masterOpen,
+    status,
+    quit,
+    screenshot,
+    input,
+    profiles: listProfiles,
+    saveProfile,
+  });
 });
 
 export const layer = Layer.effect(ProgramAgents, make);

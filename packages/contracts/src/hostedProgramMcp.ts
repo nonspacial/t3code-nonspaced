@@ -2,7 +2,13 @@ import * as Schema from "effect/Schema";
 
 import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { HostedBlenderRole } from "./hostedBlender.ts";
-import { HostedProgramHookMessage, HostedProgramProfileId } from "./hostedProgram.ts";
+import {
+  HostedProgramHookMessage,
+  HostedProgramProfile,
+  HostedProgramProfileDraft,
+  HostedProgramProfileId,
+  HostedProgramProfileOrigin,
+} from "./hostedProgram.ts";
 
 const Profile = HostedProgramProfileId.annotate({
   description: 'The program\'s profile id, such as "blender".',
@@ -197,3 +203,63 @@ export const HostedProgramToolScreenshotResult = Schema.Struct({
   }),
 });
 export type HostedProgramToolScreenshotResult = typeof HostedProgramToolScreenshotResult.Type;
+
+export const HostedProgramToolProfilesInput = Schema.Struct({
+  profile: Schema.optionalKey(
+    HostedProgramProfileId.annotate({
+      description: "A profile to return in full, as a model for one you write.",
+    }),
+  ),
+});
+export type HostedProgramToolProfilesInput = typeof HostedProgramToolProfilesInput.Type;
+
+export const HostedProgramToolProfilesResult = Schema.Struct({
+  profiles: Schema.Array(
+    Schema.Struct({
+      id: HostedProgramProfileId,
+      name: Schema.String,
+      /** `shipped` with T3, or made by the `user` or an `agent`. */
+      origin: HostedProgramProfileOrigin,
+      /** A person approved what it runs; below Full access you can open only confirmed ones. */
+      confirmed: Schema.Boolean,
+      /** The user's "Allow agents" for it. */
+      agentsAllowed: Schema.Boolean,
+      /** Its `find` names a program on this machine. */
+      installed: Schema.Boolean,
+      program: Schema.optionalKey(Schema.String),
+      /** What `path` opens: a file, a folder, or nothing. */
+      opens: Schema.Literals(["file", "folder", "none"]),
+      extensions: Schema.Array(Schema.String),
+      /** The MCP server T3 registers for it, if any. */
+      mcp: Schema.optionalKey(Schema.String),
+    }),
+  ),
+  /** The profile named in the input, in full. */
+  profile: Schema.optionalKey(HostedProgramProfile),
+});
+export type HostedProgramToolProfilesResult = typeof HostedProgramToolProfilesResult.Type;
+
+export const HostedProgramToolProfileSaveInput = Schema.Struct({
+  profile: Schema.optionalKey(
+    HostedProgramProfileDraft.annotate({
+      description:
+        "The whole profile, new or one you made before (same `id`). `launch.command` is an argv, never a shell line; its first element is replaced by the program `find` locates. `{file}`, `{folder}` and `{instanceId}` are filled per element.",
+    }),
+  ),
+  delete: Schema.optionalKey(
+    HostedProgramProfileId.annotate({
+      description: "The id of an unconfirmed profile an agent made, to delete instead.",
+    }),
+  ),
+});
+export type HostedProgramToolProfileSaveInput = typeof HostedProgramToolProfileSaveInput.Type;
+
+export const HostedProgramToolProfileSaveResult = Schema.Struct({
+  profile: HostedProgramProfileId,
+  status: Schema.Literals(["saved", "deleted"]),
+  /** Always false: only the user confirms a profile. */
+  confirmed: Schema.optionalKey(Schema.Boolean),
+  /** What the user must do before you can open it. */
+  help: Schema.optionalKey(Schema.String),
+});
+export type HostedProgramToolProfileSaveResult = typeof HostedProgramToolProfileSaveResult.Type;

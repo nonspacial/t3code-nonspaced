@@ -133,6 +133,13 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.hostedProgramMoveIntoT3]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedProgramCheckSetup]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedProgramInstallWithAgent]: AuthOrchestrationOperateScope,
+  // A profile is a command the host runs for agents and people: settings:write plus
+  // terminal:operate, below. Confirming one approves its exact command, as a terminal runs it.
+  [WS_METHODS.hostedProgramSaveProfile]: AuthTerminalOperateScope,
+  [WS_METHODS.hostedProgramOverrideProfile]: AuthTerminalOperateScope,
+  [WS_METHODS.hostedProgramResetProfile]: AuthTerminalOperateScope,
+  [WS_METHODS.hostedProgramDeleteProfile]: AuthTerminalOperateScope,
+  [WS_METHODS.hostedProgramConfirmProfile]: AuthTerminalOperateScope,
   // Moving a thread ends its work here and starts it on the linked environment.
   [WS_METHODS.threadHandoffStart]: AuthOrchestrationOperateScope,
   [WS_METHODS.threadHandoffCancel]: AuthOrchestrationOperateScope,
@@ -141,6 +148,14 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
+
+/** Saving, overriding, resetting or deleting a profile changes what the host runs. */
+const HOSTED_PROGRAM_PROFILE_WRITES: ReadonlySet<string> = new Set([
+  WS_METHODS.hostedProgramSaveProfile,
+  WS_METHODS.hostedProgramOverrideProfile,
+  WS_METHODS.hostedProgramResetProfile,
+  WS_METHODS.hostedProgramDeleteProfile,
+]);
 
 const decodePrepareThread = Schema.decodeUnknownSync(GitPreparePullRequestThreadInput);
 const decodeStackedAction = Schema.decodeUnknownSync(GitRunStackedActionInput);
@@ -174,6 +189,9 @@ export function clientRpcRequiredScopes(
   // Checking a secret source resolves a caller-named reference and applies it to providers.
   if (method === WS_METHODS.serverCheckSecretSource) {
     return [AuthSettingsWriteScope, AuthProvidersManageScope];
+  }
+  if (HOSTED_PROGRAM_PROFILE_WRITES.has(method)) {
+    return [AuthSettingsWriteScope, AuthTerminalOperateScope];
   }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]

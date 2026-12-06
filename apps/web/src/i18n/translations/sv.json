@@ -23618,5 +23618,29 @@
     ["name"],
     " med arbetskopian, och det som ändrats i den sedan dess går förlorat."
   ],
-  "fbf914272f5242ba": ["Ersätt ", ["name"]]
+  "fbf914272f5242ba": ["Ersätt ", ["name"]],
+  "424b5274fe009b79": "Det är inte giltig JSON.",
+  "9fe38ba45ff9c672": ["Det är ingen giltig ändring: ", ["detail"]],
+  "3bc9efb0c0d9dcde": ["Det är ingen giltig profil: ", ["detail"]],
+  "86045bd6fe1d5bc7": ["Behåll dess id, ", ["id"], "."],
+  "078d4e914a82a713": "Återställ",
+  "d5dd8a8ca0673c4b": "Gå tillbaka till T3 Codes egen profil?",
+  "fd71fd384f173baf": "Ta bort",
+  "959cd4009c677554": "Ta bort den här profilen? Efteråt kan varken du eller agenter öppna den.",
+  "66fe780bb4fa85a6": "Granska vad den här profilen kör",
+  "879825a190247b74": "Ingen har bekräftat den sedan den skapades eller senast ändrades. Kommandot och miljön nedan körs som du på den här servern varje gång den öppnas. Tills du bekräftar dem öppnar agenter den bara i trådar med full åtkomst.",
+  "bd9fb16e4cca29c6": "Bekräfta",
+  "4fe7dc71575846bd": "Att bekräfta kräver terminalåtkomst på den här servern.",
+  "fb793ea73d848696": "Att ändra profiler kräver åtkomst till inställningar och terminal på den här servern.",
+  "d2b42fb3c6f4c50e": [
+    "Dina ändringar av ",
+    { "i": 1, "v": "v" },
+    " som JSON. Fält du utelämnar följer T3 Codes uppdateringar."
+  ],
+  "cb5d16918aa62e4a": "Hela profilen som JSON.",
+  "3346b20d1acbac04": "Att spara bekräftar vad den kör, så som panelen visar det när den sparats.",
+  "96983ec35b970048": "Spara",
+  "01aae880a05d9548": "Redigera",
+  "cadcdc7c62ccd6e9": "Ändrad av dig",
+  "85735d42eb8fd461": "T3 Code bygger själv hur programmet startas, så dess profil kan inte ändras här."
 }

@@ -389,6 +389,25 @@ Blender's aliases until evals show agents use `program_open` as reliably. Constr
   call and back after; input calls take turns so one never restores the layout under another.
 - With "Allow agents" off for a profile, status names its programs and nothing an agent could use.
 
+## Profiles people and agents make
+
+Shipped profiles are server constants; the profiles people and agents make, and people's
+overrides of shipped ones, live in settings under `hostedPrograms.profiles` and `.overrides`. No
+settings patch carries them: only [`HostedProgramProfiles`](../../apps/server/src/hostedBlender/HostedProgramProfiles.ts)
+and the person-only `HostedProgramProfileConfirmations` write them (see
+[Environment authentication](./04_environment-auth.md)). Constraints:
+
+- An override is merged one group deep (`launch`, `window`, …): the fields it names replace the
+  shipped ones and the rest follow T3's updates. One a T3 update leaves invalid falls back to the
+  shipped profile and stays listed for Reset. It never names the id or the hook, which T3's
+  extension code reads; neither may a made profile name T3's `{plugin}` file or an `extension`.
+- A profile's revision hashes everything but its confirmation, so a change to `find`, a hook's
+  arguments or its MCP command unconfirms it as surely as its argv or environment would.
+- Only shipped profiles' `agent.instructions` reach agents' instructions: a made profile's text is
+  never put in front of another agent.
+- A shipped profile with T3's own extension (Blender) takes no override: the extension builds its
+  launch, so an override would only misstate what runs. Blender's path stays its setup's.
+
 ## The OS-account check, and why versions are pinned
 
 Blender Lab's listener is plain loopback TCP with no authentication, so any process on the machine

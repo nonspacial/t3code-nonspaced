@@ -6,6 +6,7 @@ import {
 import {
   blenderHosting,
   createHostedBlenderEnvironmentAtoms,
+  hostedProgramProfilesKey,
   hostedBlenderStreamPath,
   servesHostedPrograms,
 } from "@t3tools/client-runtime/state/hosted-blender";
@@ -37,7 +38,17 @@ import { useEnvironmentQuery } from "./query";
 import { environmentServerConfigsAtom } from "./server";
 import { environmentSession } from "./session";
 
-export const hostedBlenderEnvironment = createHostedBlenderEnvironmentAtoms(connectionAtomRuntime);
+const profilesKeyAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) =>
+    hostedProgramProfilesKey(
+      get(environmentServerConfigsAtom).get(environmentId)?.settings.hostedPrograms,
+    ),
+  ),
+);
+
+export const hostedBlenderEnvironment = createHostedBlenderEnvironmentAtoms(connectionAtomRuntime, {
+  profilesKey: profilesKeyAtom,
+});
 
 /** The thread's hosted Blender, or null until the server answers. */
 export function useHostedBlenderState(

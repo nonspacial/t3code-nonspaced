@@ -5,6 +5,7 @@ import {
   type EnvironmentId,
   type HostedBlenderKeptFile,
   type HostedBlenderSetupState,
+  type HostedProgramsSettings,
   type HostedBlenderSubscribeInput,
   type HostedBlenderThreadState,
   HostedProgramUnknownProfileError,
@@ -304,9 +305,24 @@ const blenderRequest = <A, E, R, A2, E2, R2>(
 export const setupResultKey = (state: HostedBlenderSetupState | null) =>
   state?.result == null ? "none" : JSON.stringify(state.result);
 
+/**
+ * What changes when anyone saves, overrides, resets, deletes or confirms a profile, which
+ * settings sync brings every client: the listing is read again on each new key.
+ */
+export const hostedProgramProfilesKey = (
+  hostedPrograms: Pick<HostedProgramsSettings, "profiles" | "overrides"> | undefined,
+) =>
+  hostedPrograms === undefined
+    ? "none"
+    : JSON.stringify([hostedPrograms.profiles, hostedPrograms.overrides]);
+
 /** Blender's atoms: inputs as before hosted programs, sent as the server it reaches takes them. */
 export function createHostedBlenderEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
+  options: {
+    /** The environment's `hostedProgramProfilesKey`, as the client's settings hold it. */
+    readonly profilesKey?: (environmentId: EnvironmentId) => Atom.Atom<string>;
+  } = {},
 ) {
   const scheduler = createAtomCommandScheduler();
   const concurrency = { mode: "serial" as const, key: hostedBlenderLane };
@@ -323,6 +339,14 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
       setupResultKey(
         AsyncResult.getOrElse(get(setupState({ environmentId, input: {} })), () => null),
       ),
+    ),
+  );
+  const profilesSignal = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make(
+      (get) =>
+        `${get(setupResultSignal(environmentId))}\n${
+          options.profilesKey === undefined ? "" : get(options.profilesKey(environmentId))
+        }`,
     ),
   );
   return {
@@ -506,7 +530,29 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
     profiles: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:hosted-program:profiles",
       tag: WS_METHODS.hostedProgramListProfiles,
-      refreshTrigger: ({ environmentId }) => setupResultSignal(environmentId),
+      refreshTrigger: ({ environmentId }) => profilesSignal(environmentId),
+    }),
+    /** A person saves a profile they or an agent made, which confirms it as saved. */
+    saveProfile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:save-profile",
+      tag: WS_METHODS.hostedProgramSaveProfile,
+    }),
+    overrideProfile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:override-profile",
+      tag: WS_METHODS.hostedProgramOverrideProfile,
+    }),
+    resetProfile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:reset-profile",
+      tag: WS_METHODS.hostedProgramResetProfile,
+    }),
+    deleteProfile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:delete-profile",
+      tag: WS_METHODS.hostedProgramDeleteProfile,
+    }),
+    /** Approves the profile as the person read it: the listing's `revision`. */
+    confirmProfile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:confirm-profile",
+      tag: WS_METHODS.hostedProgramConfirmProfile,
     }),
     installWithAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:install-with-agent",

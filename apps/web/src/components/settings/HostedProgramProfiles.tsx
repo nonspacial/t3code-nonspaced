@@ -11,6 +11,7 @@ import {
   type HostedProgramLaunchValue,
   type HostedProgramListing,
   type HostedProgramProfile,
+  hostedProgramListingConfirmed,
   hostedProgramMcpServers,
 } from "@t3tools/contracts";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
@@ -25,6 +26,7 @@ import {
   useRunningHostedBlenders,
 } from "~/state/hostedBlender";
 import { ProfileIcon as ProgramIcon } from "../programs/ProfileIcon";
+import { ProfileActions, ProfileReview } from "./HostedProgramProfileActions";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
@@ -132,12 +134,14 @@ export function HostedProgramProfiles(props: {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {profiles.listings.map(({ profile }) => {
+            {profiles.listings.map((listing) => {
+              const { profile } = listing;
               const own = profile.id === BLENDER_PROFILE_ID ? running : [];
               return (
                 <ProfileRow
                   key={profile.id}
                   profile={profile}
+                  confirmed={hostedProgramListingConfirmed(listing)}
                   installed={installedCheck(profile, setup)?.status ?? null}
                   agents={hostingOn && agentsAllowed(profile, settings)}
                   running={own.length > 0}
@@ -154,10 +158,13 @@ export function HostedProgramProfiles(props: {
         <SheetPopup side="right" layer="dialog" className="max-w-lg">
           {shown === null ? null : (
             <ProfileDetails
+              environmentId={props.environmentId}
               listing={shown}
               installed={installedCheck(shown.profile, setup)}
               hostingOn={hostingOn}
               setup={setup}
+              onChanged={profiles.refresh}
+              onDeleted={() => setShownId(null)}
             />
           )}
         </SheetPopup>
@@ -179,6 +186,7 @@ function OriginLabel(props: { readonly origin: HostedProgramProfile["origin"] })
 
 function ProfileRow(props: {
   readonly profile: HostedProgramProfile;
+  readonly confirmed: boolean;
   readonly installed: HostedBlenderSetupCheck["status"] | null;
   readonly agents: boolean;
   readonly running: boolean;
@@ -227,7 +235,7 @@ function ProfileRow(props: {
         )}
       </TableCell>
       <TableCell>
-        {profile.origin === "shipped" || profile.confirmed !== undefined ? (
+        {props.confirmed ? (
           <Badge variant="success">
             <T>Yes</T>
           </Badge>
@@ -536,7 +544,10 @@ function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
 
 /** Exactly what the profile runs and how T3 Code treats it. */
 function ProfileDetails(props: {
+  readonly environmentId: EnvironmentId;
   readonly listing: HostedProgramListing;
+  readonly onChanged: () => void;
+  readonly onDeleted: () => void;
   readonly installed: HostedBlenderSetupCheck | null;
   readonly hostingOn: boolean;
   readonly setup: HostedBlenderSetupState | null;
@@ -563,11 +574,16 @@ function ProfileDetails(props: {
                 <T>Not installed</T>
               </Badge>
             ) : null}
-            {profile.origin !== "shipped" && profile.confirmed === undefined ? (
+            {hostedProgramListingConfirmed(props.listing) ? null : (
               <Badge variant="warning">
                 <T>Unconfirmed</T>
               </Badge>
-            ) : null}
+            )}
+            {props.listing.override === undefined ? null : (
+              <Badge variant="outline">
+                <T context="a shipped program profile the person changed">Changed by you</T>
+              </Badge>
+            )}
             <Badge variant="outline">
               <T>Not tested yet</T>
             </Badge>
@@ -581,6 +597,11 @@ function ProfileDetails(props: {
           )}
         </SheetDescription>
       </SheetHeader>
+      <ProfileReview
+        environmentId={props.environmentId}
+        listing={props.listing}
+        onChanged={props.onChanged}
+      />
       <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-3 overflow-y-auto px-6 pb-6 text-sm">
         <Fact label={<T>Command</T>}>
           <LaunchCommand preview={launch} />
@@ -705,6 +726,12 @@ function ProfileDetails(props: {
           <T>Not tested yet</T>
         </Fact>
       </dl>
+      <ProfileActions
+        environmentId={props.environmentId}
+        listing={props.listing}
+        onChanged={props.onChanged}
+        onDeleted={props.onDeleted}
+      />
     </>
   );
 }

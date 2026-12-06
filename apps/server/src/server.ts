@@ -135,6 +135,8 @@ import * as HostedBlenderAgents from "./hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./hostedBlender/HostedBlenderMcpProxy.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
 import * as HostedBlenderStream from "./hostedBlender/HostedBlenderStream.ts";
+import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -632,6 +634,11 @@ const layerHostedBlenderAgents = HostedBlenderAgents.layer.pipe(
   Layer.provide(NetService.layer),
 );
 
+// Profiles live in settings; agents' tools and the client RPCs read and write the same ones.
+const layerHostedProgramProfiles = HostedProgramProfiles.layer.pipe(
+  Layer.provide(layerServerSettings),
+);
+
 const layerWorkspaceEntries = WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer));
 
 const layerWorkspaceFileSystem = WorkspaceFileSystem.layer.pipe(
@@ -877,7 +884,15 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
   Layer.provideMerge(MilestoneHub.layer),
-  Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
+  // A person's approvals: layout commands, and profile saves and confirmations. Only the client
+  // RPCs reach them.
+  Layer.provideMerge(
+    Layer.mergeAll(
+      layerTaskFolders,
+      LayoutCommandApprovalWrites.layer,
+      HostedProgramProfileConfirmations.layer,
+    ),
+  ),
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
   // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
   Layer.provideMerge(
@@ -920,7 +935,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
 const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(AcpRegistrySupport.layerFromHost.pipe(Layer.provide(ProviderHostLive.layer))),
-  Layer.provideMerge(layerHostedBlenderAgents),
+  Layer.provideMerge(Layer.merge(layerHostedBlenderAgents, layerHostedProgramProfiles)),
   Layer.provideMerge(
     Layer.mergeAll(
       layerProviderEventLoggers,

@@ -72,6 +72,15 @@ model.
   read. A command that waited for another one's turn is checked again, who asked, file and
   approval, before it starts; one refused then ran nothing, so the project's `remove` does not run
   for it either.
+- **A hosted program profile runs only as a person confirmed it, below Full access.** A profile is
+  a command T3 runs as the server's OS user, so saving, overriding, resetting or deleting one
+  needs `settings:write` plus `terminal:operate`, and confirming one is a client RPC behind
+  `terminal:operate` that approves the revision (a hash of everything the profile runs) the
+  person read; a person's save in Settings confirms what it saves. `t3code/no-profile-confirmation-writes`
+  keeps `HostedProgramProfileConfirmations` out of every module but the client RPC. An agent's
+  `program_profile_save` always saves unconfirmed and changes or deletes only unconfirmed
+  profiles agents made, and its `program_open` starts an unconfirmed profile only where
+  `projectCommandsForAgent` says `permitted`.
 - **`heavy_run` follows the same rule.** It runs an agent's command as the server's OS user with
   no approval prompt, so `projectCommandsForAgent` must say `permitted`: below Full access, in
   Plan mode, for work from a fenced link, or for an archived or deleted thread, it refuses and

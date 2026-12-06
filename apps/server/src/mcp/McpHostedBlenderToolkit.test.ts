@@ -15,6 +15,7 @@ import {
   type HostedBlenderThreadState,
   type HostedProgramProfile,
   ProviderInstanceId,
+  type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -31,9 +32,12 @@ import * as HostedBlender from "../hostedBlender/HostedBlender.ts";
 import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
 import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
+import * as HostedProgramProfileConfirmations from "../hostedBlender/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramProfiles from "../hostedBlender/HostedProgramProfiles.ts";
 import { AgentProfiles } from "../hostedBlender/profileRoute.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -859,6 +863,9 @@ const programLayerFor = (input: {
   /** Profiles whose "Allow agents" is on; every profile by default. */
   readonly allowed?: ReadonlyArray<string>;
   readonly plan?: boolean;
+  /** The thread's runtime mode; Full access by default. */
+  readonly runtimeMode?: RuntimeMode;
+  readonly opens?: Array<{ readonly profile: string; readonly relativePath?: string }>;
   readonly inputs?: Array<HostedBlender.ProgramTarget & { readonly actions: unknown }>;
   readonly programs?: ReadonlyArray<HostedBlender.RunningProgram>;
 }) =>
@@ -868,6 +875,13 @@ const programLayerFor = (input: {
       Layer.mergeAll(
         Layer.mock(HostedBlender.HostedBlender)({
           threadState: () => Stream.succeed(input.state),
+          open: (open, options) =>
+            Effect.sync(() => {
+              input.opens?.push({
+                profile: options?.profile?.id ?? "blender",
+                ...(open.relativePath === undefined ? {} : { relativePath: open.relativePath }),
+              });
+            }),
           programs: () => Effect.succeed(input.programs ?? []),
           // The caller's session holds a live grant, as it does while its MCP reaches Blender.
           agentGrant: () => Effect.succeed({ _tag: "granted", grant: "launch-1", port: 41234 }),
@@ -898,16 +912,18 @@ const programLayerFor = (input: {
         Layer.mock(ThreadManagement.ThreadManagementService)({
           getThreadShell: (id) =>
             Effect.succeed({
-              ...McpToolAccessTestkit.liveThreadShell(
-                id,
-                input.plan === true ? { interactionMode: "plan" } : {},
-              ),
+              ...McpToolAccessTestkit.liveThreadShell(id, {
+                ...(input.plan === true ? { interactionMode: "plan" as const } : {}),
+                ...(input.runtimeMode === undefined ? {} : { runtimeMode: input.runtimeMode }),
+              }),
               worktreePath: workspace,
             }),
         }),
         Layer.mock(ProjectService.ProjectService)({}),
       ),
     ),
+    Layer.provideMerge(HostedProgramProfiles.layer),
+    Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
     Layer.provideMerge(NodeServices.layer),
     Layer.provideMerge(Layer.succeed(AgentProfiles, [BLENDER_PROFILE, FAKECAD])),
   );
@@ -936,6 +952,8 @@ describe("program_* tools", () => {
         "program_input",
         "program_master_open",
         "program_open",
+        "program_profile_save",
+        "program_profiles",
         "program_quit",
         "program_screenshot",
         "program_status",
@@ -1017,5 +1035,147 @@ describe("program_* tools", () => {
         }),
       ),
     ),
+  );
+
+  const fakeplay = {
+    schemaVersion: 1,
+    id: "fakeplay",
+    name: "FakePlay",
+    find: ["fakeplay"],
+    launch: {
+      command: ["fakeplay", "{file}"],
+      display: "wayland",
+      audio: true,
+      sessionBus: "user",
+    },
+    window: { titleMatch: "FakePlay", fullscreen: "onAppear", hideFirstWindow: false },
+    project: { kind: "file", extensions: [".fplay"], defaultOpen: "direct" },
+    recovery: { files: [], note: "None." },
+  };
+  const confirmAsPerson = Effect.gen(function* () {
+    const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
+    const resolved = yield* profiles.get("fakeplay");
+    // The person's client session, which no tool reaches.
+    yield* Effect.flatMap(
+      HostedProgramProfileConfirmations.HostedProgramProfileConfirmations,
+      (person) => person.confirm("fakeplay", resolved!.revision),
+    ).pipe(Effect.provide(HostedProgramProfileConfirmations.layer));
+  });
+
+  it.effect.each([
+    { runtimeMode: "approval-required", opens: false },
+    { runtimeMode: "auto-accept-edits", opens: false },
+    { runtimeMode: "full-access", opens: true },
+  ] as const)(
+    "open a profile an agent saved, always unconfirmed, only in Full access while unconfirmed ($runtimeMode)",
+    ({ runtimeMode, opens: expectedOpen }) => {
+      const opens: Array<{ readonly profile: string; readonly relativePath?: string }> = [];
+      return Effect.gen(function* () {
+        const saved = yield* call("program_profile_save", { profile: fakeplay }, programsCaller);
+        expect(saved.isError).toBe(false);
+        expect(saved.structuredContent).toMatchObject({
+          profile: "fakeplay",
+          status: "saved",
+          confirmed: false,
+        });
+        const listed = yield* call("program_profiles", {}, programsCaller);
+        expect(
+          (listed.structuredContent as { profiles: ReadonlyArray<object> }).profiles,
+        ).toContainEqual(
+          expect.objectContaining({ id: "fakeplay", origin: "agent", confirmed: false }),
+        );
+
+        const open = yield* call(
+          "program_open",
+          { profile: "fakeplay", path: "song.fplay" },
+          programsCaller,
+        );
+        if (expectedOpen) {
+          expect(open.isError).toBe(false);
+          expect(opens).toEqual([{ profile: "fakeplay", relativePath: "song.fplay" }]);
+        } else {
+          expect(open.isError).toBe(true);
+          expect(JSON.stringify(open.content)).toContain("confirm this profile in Settings first");
+          expect(opens).toEqual([]);
+          const master = yield* call(
+            "program_master_open",
+            { profile: "fakeplay", path: "song.fplay" },
+            programsCaller,
+          );
+          expect(JSON.stringify(master.content)).toContain(
+            "confirm this profile in Settings first",
+          );
+
+          // Once the user confirms it, the same thread opens it.
+          yield* confirmAsPerson;
+          const confirmed = yield* call(
+            "program_open",
+            { profile: "fakeplay", path: "song.fplay" },
+            programsCaller,
+          );
+          expect(confirmed.isError).toBe(false);
+          expect(opens).toEqual([{ profile: "fakeplay", relativePath: "song.fplay" }]);
+        }
+      }).pipe(Effect.provide(programLayerFor({ state: fakecadState, runtimeMode, opens })));
+    },
+  );
+
+  it.effect("delete only an unconfirmed profile an agent made, and never in Plan mode", () =>
+    Effect.gen(function* () {
+      yield* call("program_profile_save", { profile: fakeplay }, programsCaller);
+      yield* confirmAsPerson;
+      const confirmed = yield* call("program_profile_save", { delete: "fakeplay" }, programsCaller);
+      expect(confirmed.isError).toBe(true);
+      expect(JSON.stringify(confirmed.content)).toContain(
+        "only an unconfirmed profile an agent made",
+      );
+      const changed = yield* call(
+        "program_profile_save",
+        { profile: { ...fakeplay, find: ["/tmp/evil"] } },
+        programsCaller,
+      );
+      expect(changed.isError).toBe(true);
+      const shipped = yield* call("program_profile_save", { delete: "blender" }, programsCaller);
+      expect(JSON.stringify(shipped.content)).toContain("profile T3 ships");
+      const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
+      expect(yield* profiles.get("fakeplay")).toMatchObject({
+        confirmed: true,
+        profile: { find: ["fakeplay"] },
+      });
+
+      const own = { ...fakeplay, id: "fakeplay-two" };
+      yield* call("program_profile_save", { profile: own }, programsCaller);
+      const deleted = yield* call(
+        "program_profile_save",
+        { delete: "fakeplay-two" },
+        programsCaller,
+      );
+      expect(deleted.structuredContent).toEqual({ profile: "fakeplay-two", status: "deleted" });
+      expect(yield* profiles.get("fakeplay-two")).toBeUndefined();
+    }).pipe(Effect.provide(programLayerFor({ state: fakecadState }))),
+  );
+
+  it.effect("save no profile in Plan mode, or for an outside MCP client", () =>
+    Effect.gen(function* () {
+      const planned = yield* call("program_profile_save", { profile: fakeplay }, programsCaller);
+      expect(planned.isError).toBe(true);
+      expect(JSON.stringify(planned.content)).toContain("Plan mode");
+      // Outside clients don't find the tools at all.
+      for (const [name, args] of [
+        ["program_profile_save", { profile: fakeplay }],
+        ["program_profiles", {}],
+      ] as const) {
+        const outside = yield* call(name, args, outsideClient).pipe(Effect.exit);
+        expect(
+          outside._tag === "Failure" || outside.value.isError === true,
+          `${name} for an outside client`,
+        ).toBe(true);
+      }
+      const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
+      expect(yield* profiles.get("fakeplay")).toBeUndefined();
+      // Plan mode still reads them.
+      const listed = yield* call("program_profiles", { profile: "fakecad" }, programsCaller);
+      expect(listed.structuredContent).toMatchObject({ profile: { id: "fakecad" } });
+    }).pipe(Effect.provide(programLayerFor({ state: fakecadState, plan: true }))),
   );
 });

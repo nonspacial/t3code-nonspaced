@@ -23779,5 +23779,29 @@
     ["name"],
     " pela cópia de trabalho, e o que mudou nele desde então se perde."
   ],
-  "fbf914272f5242ba": ["Substituir ", ["name"]]
+  "fbf914272f5242ba": ["Substituir ", ["name"]],
+  "424b5274fe009b79": "Isso não é um JSON válido.",
+  "9fe38ba45ff9c672": ["Isso não é uma alteração válida: ", ["detail"]],
+  "3bc9efb0c0d9dcde": ["Isso não é um perfil válido: ", ["detail"]],
+  "86045bd6fe1d5bc7": ["Mantenha o id, ", ["id"], "."],
+  "078d4e914a82a713": "Redefinir",
+  "d5dd8a8ca0673c4b": "Voltar ao perfil próprio do T3 Code?",
+  "fd71fd384f173baf": "Excluir",
+  "959cd4009c677554": "Excluir este perfil? Depois disso, nem você nem os agentes poderão abri-lo.",
+  "66fe780bb4fa85a6": "Revise o que este perfil executa",
+  "879825a190247b74": "Ninguém o confirmou desde que foi criado ou alterado pela última vez. O comando e o ambiente abaixo são executados como você neste servidor sempre que ele é aberto. Até você confirmá-los, os agentes só o abrem em threads com acesso total.",
+  "bd9fb16e4cca29c6": "Confirmar",
+  "4fe7dc71575846bd": "Confirmar exige acesso ao terminal neste servidor.",
+  "fb793ea73d848696": "Alterar perfis exige acesso às configurações e ao terminal neste servidor.",
+  "d2b42fb3c6f4c50e": [
+    "Suas alterações em ",
+    { "i": 1, "v": "v" },
+    ", em JSON. Os campos que você omitir seguem as atualizações do T3 Code."
+  ],
+  "cb5d16918aa62e4a": "O perfil completo, em JSON.",
+  "3346b20d1acbac04": "Salvar confirma o que ele executa, como o painel mostra depois de salvo.",
+  "96983ec35b970048": "Salvar",
+  "01aae880a05d9548": "Editar",
+  "cadcdc7c62ccd6e9": "Alterado por você",
+  "85735d42eb8fd461": "O T3 Code monta a inicialização deste programa por conta própria, então o perfil dele não pode ser alterado aqui."
 }
