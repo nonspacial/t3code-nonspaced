@@ -23867,5 +23867,8 @@
   "5ea28469ac6a211d": "Arrive avec la configuration des profils",
   "2ffa86fd5748d588": "Non enregistré : inconnu",
   "8ed195c2190a21ae": "Impossible de savoir s'il y a des modifications non enregistrées",
-  "22efd30d8d0c7f3e": "Arrive avec d'autres programmes"
+  "22efd30d8d0c7f3e": "Arrive avec d'autres programmes",
+  "79a6d392fcd082b7": ["Ouvrir ", ["program"], " directement…"],
+  "9da136cbb0d3062b": "Ouvre le fichier lui-même, pas une copie de travail",
+  "d6375d3122590f06": ["Ouvrir ", ["program"], " en copie de travail…"]
 }

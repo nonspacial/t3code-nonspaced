@@ -23818,5 +23818,8 @@
   "5ea28469ac6a211d": "Kommt mit der Profileinrichtung",
   "2ffa86fd5748d588": "Ungespeichert: unklar",
   "8ed195c2190a21ae": "Nicht erkennbar, ob ungespeichert",
-  "22efd30d8d0c7f3e": "Kommt mit weiteren Programmen"
+  "22efd30d8d0c7f3e": "Kommt mit weiteren Programmen",
+  "79a6d392fcd082b7": [["program"], " direkt öffnen…"],
+  "9da136cbb0d3062b": "Öffnet die Datei selbst, keine Arbeitskopie",
+  "d6375d3122590f06": [["program"], " als Arbeitskopie öffnen…"]
 }

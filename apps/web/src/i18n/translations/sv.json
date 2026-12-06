@@ -23605,5 +23605,8 @@
   "5ea28469ac6a211d": "Kommer med profilinställningen",
   "2ffa86fd5748d588": "Osparat: okänt",
   "8ed195c2190a21ae": "Okänt om något är osparat",
-  "22efd30d8d0c7f3e": "Kommer med fler program"
+  "22efd30d8d0c7f3e": "Kommer med fler program",
+  "79a6d392fcd082b7": ["Öppna ", ["program"], " direkt…"],
+  "9da136cbb0d3062b": "Öppnar själva filen, inte en arbetskopia",
+  "d6375d3122590f06": ["Öppna ", ["program"], " som arbetskopia…"]
 }

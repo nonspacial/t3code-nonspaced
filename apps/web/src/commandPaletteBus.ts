@@ -13,6 +13,8 @@ export interface CommandPaletteOpenDetail {
   readonly open?: "add-project" | "new-thread-in" | "blend-files";
   /** With blend-files: the project and thread to open in, such as the Programs pane's own. */
   readonly target?: ActiveProjectTarget | null;
+  /** With blend-files: how the picked file opens; without it, the profile's default. */
+  readonly workingCopy?: boolean;
   /** With add-project: the draft the new project is picked for. */
   readonly draftId?: DraftId | null;
   readonly query?: string;
@@ -29,6 +31,7 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
     dispatchCommandPalette({
       _tag: "OpenBlendFiles",
       ...(detail.target === undefined ? {} : { target: detail.target }),
+      ...(detail.workingCopy === undefined ? {} : { workingCopy: detail.workingCopy }),
     });
   } else if (detail.open === "add-project") {
     dispatchCommandPalette({

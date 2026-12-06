@@ -11,6 +11,8 @@ interface OpenRequest {
   readonly id: number;
   readonly threadRef: ScopedThreadRef;
   readonly relativePath: string;
+  /** How it opens; without it, the profile's default. */
+  readonly workingCopy: boolean | undefined;
   /** The thread on screen when it was picked; once another shows, a waiting pick is dropped. */
   readonly pickedOn: string | null;
   /** Sent already: a palette mounted again later must not open the file a second time. */
@@ -56,6 +58,7 @@ export function requestHostedBlenderOpen(
   threadRef: ScopedThreadRef,
   relativePath: string,
   shownThread: ScopedThreadRef | null,
+  workingCopy?: boolean,
 ): void {
   useOpenRequestStore.setState((state) =>
     // Picked again before the first pick was over: one open.
@@ -69,6 +72,7 @@ export function requestHostedBlenderOpen(
               id: state.next,
               threadRef,
               relativePath,
+              workingCopy,
               pickedOn: shownThread === null ? null : scopedThreadKey(shownThread),
               started: false,
             },
@@ -88,7 +92,7 @@ function PaletteOpen(props: OpenRequest) {
   const shown = useActiveProjectTarget()?.threadRef ?? null;
   const shownKey = shown === null ? null : scopedThreadKey(shown);
   const start = useEffectEvent(() => {
-    if (claim(props.id)) void opener.open(props.relativePath);
+    if (claim(props.id)) void opener.open(props.relativePath, props.workingCopy);
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the open the palette asked for once the thread's Blender state, which outlives the palette, is known
   useEffect(() => {

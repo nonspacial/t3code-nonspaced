@@ -25466,5 +25466,8 @@
   "5ea28469ac6a211d": "Pojawi się z konfiguracją profili",
   "2ffa86fd5748d588": "Niezapisane: nie wiadomo",
   "8ed195c2190a21ae": "Nie wiadomo, czy są niezapisane zmiany",
-  "22efd30d8d0c7f3e": "Pojawi się z kolejnymi programami"
+  "22efd30d8d0c7f3e": "Pojawi się z kolejnymi programami",
+  "79a6d392fcd082b7": ["Otwórz ", ["program"], " bezpośrednio…"],
+  "9da136cbb0d3062b": "Otwiera sam plik, nie kopię roboczą",
+  "d6375d3122590f06": ["Otwórz ", ["program"], " jako kopię roboczą…"]
 }

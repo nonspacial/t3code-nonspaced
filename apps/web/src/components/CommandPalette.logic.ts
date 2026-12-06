@@ -115,6 +115,8 @@ export interface CommandPaletteUiState {
   readonly restoredSearch?: CommandPaletteReturnContext;
   /** The project and thread the `.blend` picker opens for, when not the thread on screen. */
   readonly blendTarget?: ActiveProjectTarget | null;
+  /** How the `.blend` picker opens its file; without it, the profile's default. */
+  readonly blendWorkingCopy?: boolean;
 }
 
 export type CommandPaletteUiAction =
@@ -129,11 +131,17 @@ export type CommandPaletteUiAction =
   | { readonly _tag: "OpenNewThreadIn" }
   | { readonly _tag: "OpenWorkspaceFolder"; readonly target: WorkspaceFolderPickerTarget }
   | { readonly _tag: "OpenChangeTheme" }
-  | { readonly _tag: "OpenBlendFiles"; readonly target?: ActiveProjectTarget | null }
+  | {
+      readonly _tag: "OpenBlendFiles";
+      readonly target?: ActiveProjectTarget | null;
+      readonly workingCopy?: boolean;
+    }
   | {
       readonly _tag: "OpenChildSearch";
       readonly mode: ChildSearchMode;
       readonly context: CommandPaletteReturnContext;
+      /** With `blend-files`: how the picked file opens. */
+      readonly workingCopy?: boolean;
     }
   | { readonly _tag: "BackToCommand" };
 
@@ -144,6 +152,7 @@ const closing = (state: CommandPaletteUiState): CommandPaletteUiState => ({
   openIntent: null,
   session: state.session,
   ...(state.blendTarget === undefined ? {} : { blendTarget: state.blendTarget }),
+  ...(state.blendWorkingCopy === undefined ? {} : { blendWorkingCopy: state.blendWorkingCopy }),
 });
 
 export function reduceCommandPaletteUiState(
@@ -178,6 +187,7 @@ export function reduceCommandPaletteUiState(
         openIntent: null,
         session: state.open ? session : session + 1,
         parentSearch: action.context,
+        ...(action.workingCopy === undefined ? {} : { blendWorkingCopy: action.workingCopy }),
       };
     case "BackToCommand":
       return state.open && state.mode !== "command"
@@ -213,6 +223,7 @@ export function reduceCommandPaletteUiState(
         openIntent: null,
         session: session + 1,
         ...(action.target === undefined ? {} : { blendTarget: action.target }),
+        ...(action.workingCopy === undefined ? {} : { blendWorkingCopy: action.workingCopy }),
       };
   }
 }

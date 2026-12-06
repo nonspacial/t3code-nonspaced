@@ -4,7 +4,7 @@ import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/stat
 import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
 import { BotIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
 import type { ComposerThreadTarget } from "~/composerDraftStore";
@@ -128,24 +128,51 @@ function OpenProgramMenu(props: {
           </MenuGroupLabel>
           {profiles.map((profile) => {
             const blender = profile.id === BLENDER_PROFILE_ID;
+            // The mode the profile doesn't open in by default, offered beside it; only a host
+            // that lists profiles has open modes, and only a file is ever copied.
+            const other =
+              blender && "project" in profile && profile.project.kind === "file"
+                ? profile.project.defaultOpen === "workingCopy"
+                  ? { workingCopy: false, label: gt`Open ${{ program: profile.name }} directly…` }
+                  : {
+                      workingCopy: true,
+                      label: gt`Open ${{ program: profile.name }} as working copy…`,
+                    }
+                : null;
             return (
-              <MenuItem
-                key={profile.id}
-                disabled={!blender || unavailable}
-                onClick={() => openCommandPalette({ open: "blend-files", target: props.target })}
-              >
-                <ProfileIcon icon={profile.icon} />
-                {profile.name}
-                <MenuItemDetail>
-                  {!blender ? (
-                    messages(OPENS_LATER)
-                  ) : unavailable ? (
-                    <T>Not available on this host</T>
-                  ) : props.running ? (
-                    gt`Running`
-                  ) : null}
-                </MenuItemDetail>
-              </MenuItem>
+              <Fragment key={profile.id}>
+                <MenuItem
+                  disabled={!blender || unavailable}
+                  onClick={() => openCommandPalette({ open: "blend-files", target: props.target })}
+                >
+                  <ProfileIcon icon={profile.icon} />
+                  {profile.name}
+                  <MenuItemDetail>
+                    {!blender ? (
+                      messages(OPENS_LATER)
+                    ) : unavailable ? (
+                      <T>Not available on this host</T>
+                    ) : props.running ? (
+                      gt`Running`
+                    ) : null}
+                  </MenuItemDetail>
+                </MenuItem>
+                {other === null ? null : (
+                  <MenuItem
+                    disabled={unavailable}
+                    onClick={() =>
+                      openCommandPalette({
+                        open: "blend-files",
+                        target: props.target,
+                        workingCopy: other.workingCopy,
+                      })
+                    }
+                  >
+                    <ProfileIcon icon={profile.icon} />
+                    {other.label}
+                  </MenuItem>
+                )}
+              </Fragment>
             );
           })}
         </MenuGroup>

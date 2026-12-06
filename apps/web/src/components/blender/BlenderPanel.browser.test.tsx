@@ -346,6 +346,48 @@ it("shows one status row above the stream: program, which copy, unsaved and deta
   await expect.element(page.getByRole("alertdialog")).toBeVisible();
 });
 
+/** Blender's shipped project fields: it opens a working copy unless asked otherwise. */
+const BLENDER_PROJECT = { kind: "file", extensions: [".blend"], defaultOpen: "workingCopy" };
+
+it("+ at the rail's foot offers Blender's other open mode, which picks a file to open directly", async () => {
+  using _app = startup();
+  palette.opened = [];
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { Atom } = await import("effect/reactivity");
+  using _open = vi
+    .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  stream.state = { status: "stopped" };
+  stream.profiles = [
+    { profile: { id: "blender", name: "Blender", icon: "box", project: BLENDER_PROJECT } },
+  ];
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <ProgramsPanel
+        threadRef={threadRef}
+        visible
+        composerTarget={threadRef}
+        workspaceRoot="/work/acme"
+        projectName="Acme"
+      />
+    </div>,
+  );
+  await screen.getByRole("button", { name: "Open a program" }).click();
+  await page.getByRole("menuitem", { name: /^Open Blender directly/ }).click();
+  expect(palette.opened).toEqual([
+    {
+      open: "blend-files",
+      target: {
+        environmentId: threadRef.environmentId,
+        cwd: "/work/acme",
+        projectName: "Acme",
+        threadRef,
+      },
+      workingCopy: false,
+    },
+  ]);
+});
+
 it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread, and offers Create with agent as coming", async () => {
   using _app = startup();
   palette.opened = [];
@@ -356,7 +398,7 @@ it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "stopped" };
   stream.profiles = [
-    { profile: { id: "blender", name: "Blender", icon: "box" } },
+    { profile: { id: "blender", name: "Blender", icon: "box", project: BLENDER_PROJECT } },
     { profile: { id: "krita", name: "Krita", icon: "brush" } },
   ];
   await using screen = await render(
