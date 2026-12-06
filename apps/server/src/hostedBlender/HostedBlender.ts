@@ -807,13 +807,22 @@ const unkeepableError = (edits: UnkeepableEdits, images?: ReadonlyArray<string> 
  * or unsent it is in effect: a clean exit is this close, however long the person took.
  */
 interface Closing {
+  /** Its quit's id, which the helper's answer repeats: an answer to another close is never its. */
+  readonly id: number;
+  /** Its quit, whose hold on capture ends once the program shows a window again. */
+  readonly request: QuitRequest;
   /** The helper's answer: the window it asked, or null for none. */
   readonly ack: Deferred.Deferred<number | null>;
-  /** The window asked and those there then: a prompt is a new window it owns. */
-  asked: { readonly main: number; readonly before: ReadonlySet<number> } | null;
-  shown: "sent" | "prompt" | "noAnswer" | "finishing" | "cancelled" | "noWindow";
+  /** The windows there were as it was sent: a prompt is a new window the main one owns. */
+  readonly before: ReadonlySet<number>;
+  /** The window asked, once the helper said. */
+  main: number | null;
+  /** `dismissed`: its prompt went, which reads as cancelled only once it stays open a while. */
+  shown: "sent" | "prompt" | "dismissed" | "noAnswer" | "finishing" | "cancelled" | "noWindow";
   /** The prompt's window, while `shown` is `prompt`. */
   prompt: number | null;
+  /** The title's last word on the file as its windows went, which an exit it ends keeps by. */
+  cleanAsWindowsWent: Unsaved | null;
 }
 
 const closeInEffect = (closing: Closing | null) =>
@@ -2505,9 +2514,19 @@ const make = Effect.gen(function* () {
         instance.captureLive = false;
         if (instance.shownViewport?.shown === false) instance.shownViewport.captured = false;
         return;
-      case "closing":
-        if (instance.closing !== null) yield* Deferred.succeed(instance.closing.ack, event.window);
-        return;
+      case "closing": {
+        const closing = instance.closing;
+        if (closing === null || closing.id !== event.id) return;
+        closing.main = event.window;
+        yield* Deferred.succeed(closing.ack, event.window);
+        // Past the answer window: no close went out after all, or a prompt can be told now.
+        if (closing.shown === "sent") return;
+        if (event.window === null) {
+          closing.shown = "noWindow";
+          return yield* publishNow();
+        }
+        return yield* noteWindows(instance, yield* SubscriptionRef.get(instance.windows));
+      }
       case "windows":
         yield* SubscriptionRef.set(instance.windows, event.windows);
         return yield* noteWindows(instance, event.windows);
@@ -2527,40 +2546,56 @@ const make = Effect.gen(function* () {
     const waitedBefore = waitingAtPrompt(instance);
     const marker = instance.profile.window.unsavedTitleMarker;
     const main = namedMainWindowOf(instance.profile, windows);
-    // Only the window the profile names says anything; with others left and not it, unsaved is
-    // unknown again. No window at all says nothing new: the last reading stands as it exits.
+    const closing = instance.closing;
+    const inEffect = closeInEffect(closing) && closing !== null;
+    // Its windows going as it closes: the title's last word stands for how that close ends.
+    if (inEffect && windows.length === 0 && closing.cleanAsWindowsWent === null) {
+      closing.cleanAsWindowsWent = instance.clean;
+    }
+    // Only the window the profile names says anything; without it, unsaved is unknown.
     const clean: Unsaved =
-      windows.length === 0
-        ? instance.clean
-        : marker === undefined || main === undefined
-          ? "unknown"
-          : !main.title.includes(marker);
+      marker === undefined || main === undefined ? "unknown" : !main.title.includes(marker);
     if (instance.clean !== clean) {
       instance.clean = clean;
       instance.dirty = clean === false;
       // Edited since a confirmed save, which no longer has the last word.
-      if (clean !== true) instance.saved = false;
+      if (clean === false) instance.saved = false;
       changed = true;
     }
     if (windows.length > 0) instance.windowSeen = true;
-    const closing = instance.closing;
-    const asked = closing?.asked ?? null;
-    const prompt =
-      asked === null
-        ? undefined
-        : windows.find((window) => window.parent === asked.main && !asked.before.has(window.id));
-    if (closing !== null && closeInEffect(closing) && closing.shown !== "sent") {
+    if (inEffect && closing.shown !== "sent") {
+      const asked = closing.main;
+      const prompt =
+        asked === null
+          ? undefined
+          : windows.find((window) => window.parent === asked && !closing.before.has(window.id));
       if (windows.length === 0) {
         closing.shown = "finishing";
       } else if (prompt !== undefined) {
-        // Its prompt, however late it came, or a window back after its windows went.
+        // Its prompt, however late it came.
         closing.shown = "prompt";
         closing.prompt = prompt.id;
       } else if (closing.shown === "prompt") {
-        // The person answered its prompt in the pane, and it stays open.
-        closing.shown = "cancelled";
+        // Answered in the pane: a program exiting tears its windows down next; one that stays
+        // open cancelled.
+        closing.shown = "dismissed";
+        yield* Effect.sleep(hooklessTimings.answer).pipe(
+          Effect.andThen(
+            Effect.sync(() => {
+              if (instance.closing === closing && closing.shown === "dismissed") {
+                closing.shown = "cancelled";
+              }
+            }),
+          ),
+          Effect.forkIn(serviceScope),
+        );
       } else if (closing.shown === "finishing") {
-        closing.shown = "noAnswer";
+        // It shows a window again and stays: the close is over, so is its hold on capture, and a
+        // save made for it no longer has the last word.
+        closing.shown = "cancelled";
+        instance.saved = false;
+        if (closing.request.phase === "asking") closing.request.phase = "gaveUp";
+        yield* stayOpen(instance);
       }
     }
     if (changed || waitedBefore !== waitingAtPrompt(instance)) yield* publishNow();
@@ -3652,7 +3687,10 @@ const make = Effect.gen(function* () {
             cleanupOf({
               restore: instance.restore,
               saved: instance.saved,
-              clean: instance.clean,
+              clean:
+                closeInEffect(instance.closing) && instance.closing?.cleanAsWindowsWent != null
+                  ? instance.closing.cleanAsWindowsWent
+                  : instance.clean,
               discarded: intent.discarded,
               ending: hookless(instance)
                 ? hooklessEndingOf({
@@ -4565,6 +4603,13 @@ const make = Effect.gen(function* () {
     }
     // Saves go through a temporary file, so stopping Blender never damages the user's file.
     instance.stopNow = deadline.shutdown;
+    // A program without a hook says nothing as it dies: the record says T3 stopped it, whichever
+    // close it was waiting on.
+    if (hookless(instance)) {
+      yield* newQuit(instance, "stop", deadline.shutdown ? "shutdown" : "deleted", {
+        phase: "stopping",
+      });
+    }
     yield* forceQuit(instance, request);
   });
 
@@ -4776,7 +4821,7 @@ const make = Effect.gen(function* () {
         .pipe(Effect.ignore);
     }
     if (hookless(instance)) {
-      const answer = yield* askClose(instance, deadline);
+      const answer = yield* askClose(instance, request, deadline);
       if (answer === "ended") return;
       // A close is sent once and never on T3's clock: the person answers the program's own
       // prompt in the pane. One closing out of sight has the windowless grace to finish.
@@ -4798,12 +4843,8 @@ const make = Effect.gen(function* () {
             ? undefined
             : answer;
       }
-      // T3 stopping or a deleted thread: after the wait T3 stops it, recorded as its own stop.
-      if (Option.isSome(yield* within(Deferred.await(instance.ended), deadline))) return;
-      yield* newQuit(instance, "stop", request.by, { phase: "stopping" });
-      instance.stopNow = deadline.shutdown;
-      if (instance.fiber) yield* Fiber.interrupt(instance.fiber);
-      return;
+      // T3 stopping or a deleted thread: after the wait T3 stops it.
+      return yield* awaitEnded(instance, deadline, request);
     }
     // A Blender still starting has until the deadline to connect, so its session is kept.
     // One still loading by then is left to load, as a busy one is.
@@ -4850,7 +4891,11 @@ const make = Effect.gen(function* () {
    * its windows and its exit: it ended, opened its own prompt over its main window, lost its
    * windows while still running, or showed nothing within the answer window.
    */
-  const askClose = Effect.fnUntraced(function* (instance: Instance, given: Deadline) {
+  const askClose = Effect.fnUntraced(function* (
+    instance: Instance,
+    request: QuitRequest,
+    given: Deadline,
+  ) {
     const listed = yield* SubscriptionRef.get(instance.windows);
     const previous = instance.closing;
     // Its prompt from an earlier close is still up, which another close would only cancel.
@@ -4858,10 +4903,14 @@ const make = Effect.gen(function* () {
       return "prompt" as const;
     }
     const closing: Closing = {
+      id: request.id,
+      request,
       ack: yield* Deferred.make<number | null>(),
-      asked: null,
+      before: new Set(listed.map((window) => window.id)),
+      main: null,
       shown: "sent",
       prompt: null,
+      cleanAsWindowsWent: null,
     };
     instance.closing = closing;
     // One answer window for the helper's word and the program's, within the caller's deadline.
@@ -4872,7 +4921,7 @@ const make = Effect.gen(function* () {
     };
     const answered = yield* within(
       Effect.gen(function* () {
-        yield* instance.helper({ type: "close" });
+        yield* instance.helper({ type: "close", id: closing.id });
         const main = yield* Effect.raceFirst(
           Deferred.await(closing.ack).pipe(Effect.asSome),
           Deferred.await(instance.ended).pipe(Effect.as(Option.none<number | null>())),
@@ -4880,11 +4929,9 @@ const make = Effect.gen(function* () {
         if (Option.isNone(main)) return "ended" as const;
         const asked = main.value;
         if (asked === null) return "noWindow" as const;
-        const before = new Set(listed.map((window) => window.id));
-        closing.asked = { main: asked, before };
         const prompt = SubscriptionRef.changes(instance.windows).pipe(
           Stream.map((windows) =>
-            windows.find((window) => window.parent === asked && !before.has(window.id)),
+            windows.find((window) => window.parent === asked && !closing.before.has(window.id)),
           ),
           Stream.filter((window): window is HelperWindow => window !== undefined),
           Stream.runHead,

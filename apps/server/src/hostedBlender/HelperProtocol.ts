@@ -34,7 +34,11 @@ const HelperEvent = Schema.Union([
   Schema.Struct({ type: Schema.Literal("windowCaptured"), title: Schema.String }),
   Schema.Struct({ type: Schema.Literal("windowClosed") }),
   /** Answers a `close`: the window it went to, or null when there was no main window. */
-  Schema.Struct({ type: Schema.Literal("closing"), window: Schema.NullOr(Schema.Number) }),
+  Schema.Struct({
+    type: Schema.Literal("closing"),
+    id: Schema.Number,
+    window: Schema.NullOr(Schema.Number),
+  }),
   /** Every window the program has, oldest first, after any change. */
   Schema.Struct({ type: Schema.Literal("windows"), windows: Schema.Array(HelperWindow) }),
   /** The hidden display's output changed size. */
@@ -138,7 +142,7 @@ export type HelperCommand =
   | { readonly type: "keymap"; readonly layout: string; readonly variant: string }
   | { readonly type: "quit" }
   /** Asks the program's main window to close, as its ✕ does; the window list and exit answer. */
-  | { readonly type: "close" }
+  | { readonly type: "close"; readonly id: number }
   /** T3 is stopping while Blender writes its quit copy: the helper lets Blender finish. */
   | { readonly type: "detach" };
 
