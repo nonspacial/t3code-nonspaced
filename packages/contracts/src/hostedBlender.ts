@@ -600,6 +600,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "copyChanged",
       "inputUnsupported",
       "displayNotReady",
+      "masterInOtherProgram",
       "hookPluginUnwritten",
       "quitInProgress",
       "notEnoughMemory",
@@ -725,6 +726,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "This thread's working copy changed since you chose to copy it back. Check its copies menu and try again.";
       case "copyChanged":
         return "The working copy was saved while it was being copied back, so the master was left as it was. Try again.";
+      case "masterInOtherProgram":
+        return "This master is open in another program in T3 Code, and T3 Code never opens one file in two programs. Ask the user to quit it there first.";
       case "displayNotReady":
         return "The program's window doesn't fill its hidden display yet, so there is nothing to capture. Try again in a moment.";
       case "inputUnsupported":
