@@ -542,6 +542,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "heldCopyNotKept",
       "saveUnsupported",
       "saveNotConfirmed",
+      "noWindowToClose",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -634,6 +635,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "T3 Code has no way to save this program's file. Save it in the program's pane.";
       case "saveNotConfirmed":
         return "T3 Code sent the program's save shortcut but couldn't confirm the file was saved, so the program stays open. Check it in the pane.";
+      case "noWindowToClose":
+        return "The program has no main window T3 Code can ask to close. Quit it in its pane.";
       case "heldCopyInTheWay":
         return "T3 Code is holding this thread's working copy, but another file now has its name in the project, so T3 Code didn't put the copy back. Move that file aside, then try again.";
     }

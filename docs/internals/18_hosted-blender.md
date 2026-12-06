@@ -149,20 +149,18 @@ salvage keeps whatever copy or autosave it left.
 ## A program without a hook is closed as its ✕ closes it
 
 A program whose profile names no hook can't be told to quit, save or discard. T3 asks its main
-window to close through the helper's `close` (`zwlr_foreign_toplevel_handle_v1.close`, the same
-request labwc's ✕ makes), so the program's own save prompt appears in the pane and the person
-answers it there. The close only ever goes to the main window: one sent to a prompt would answer
-it. Nothing replies, so the quit record hears the answer from the helper's window list and the
-exit: its prompt opened as a window owned by the main one, nothing visible changed within 3 s, or
-no window is left while it runs. labwc reports a window closed when it unmaps, so only the exit
-says the program ended, and one left running with no window for 60 s is stopped as a crash.
+window to close through the helper's `close`, the request labwc's ✕ makes, so the program's own
+save prompt appears in the pane and the person answers it there. The close only ever goes to the
+main window: one sent to a prompt would answer it. Nothing replies but the helper saying which
+window it asked, so the quit record hears the rest from the window list and the exit. labwc
+reports a window closed when it unmaps, so only the exit says the program ended.
 
-Such a close is sent once and has no deadline: a settle or switch-off never resends it, and the
-thread says the program is waiting for the person until its prompt goes. Only T3 stopping and a
-deleted thread stop it after a wait. Without a hook, unsaved comes from the profile's title marker
-or is unknown, which never counts as clean; a save goes through the profile's shortcut and counts
-only once the marker clears or the file changes on disk. Blender keeps its hooked quit: its main
-window stays minimized, so its own prompt would never reach the stream.
+Such a close is sent once and runs on nobody's clock: a settle never resends it, and a program
+whose windows went as it closed is left to finish writing. A program with a window is never
+stopped, except by T3 stopping or a deleted thread, which record that T3 stopped it. Unsaved comes
+only from the title marker of the window the profile's rule names, or is unknown, which never
+counts as clean. Blender keeps its hooked quit: its main window stays minimized, so its own prompt
+would never reach the stream.
 
 ## The viewport window is found by its title
 

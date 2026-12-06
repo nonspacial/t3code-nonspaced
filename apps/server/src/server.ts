@@ -607,6 +607,8 @@ const layerHostedBlenderSetup = HostedBlenderSetup.layer.pipe(
 
 const layerHostedBlender = HostedBlender.layer.pipe(
   Layer.provideMerge(layerHostedBlenderSetup),
+  // Where a program other than Blender finds the helper while Blender isn't set up.
+  Layer.provide(HiddenDisplayBinary.layer),
   // Read when a master opens and asked to save and quit by Move into T3; never otherwise.
   Layer.provide(DesktopBlender.layer),
   // The open file's folder, so a change on disk the Blender didn't make reloads it.

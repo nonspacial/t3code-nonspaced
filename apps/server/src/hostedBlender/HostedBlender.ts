@@ -34,6 +34,7 @@ import {
   type HostedProgramProfile,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NetService from "@t3tools/shared/Net";
 import * as Cause from "effect/Cause";
@@ -80,6 +81,7 @@ import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
+import * as HiddenDisplayBinary from "./HiddenDisplayBinary.ts";
 import { isSameAccountPeer } from "./loopbackPeer.ts";
 import { forwardLoopbackPort } from "./portForward.ts";
 import { type ControlConnection, requestSave, type SaveReply } from "./ControlSave.ts";
@@ -728,11 +730,18 @@ type UnkeepableEdits = "images" | "catalogs";
 /**
  * What Blender said of a quit (`accepted`, `saving`, `saved`), or why it stays open (`held`,
  * `refused`, `expired`, `cancelled`). A program without a hook answers only through its windows:
- * its own prompt opened (`prompt`), nothing changed (`noAnswer`), or none left (`finishing`).
+ * its prompt (`prompt`), nothing (`noAnswer`), none left (`finishing`), or none to ask (`noWindow`).
  */
 type QuitHeard =
   | {
-      readonly _tag: "nothing" | "accepted" | "expired" | "cancelled" | "noAnswer" | "finishing";
+      readonly _tag:
+        | "nothing"
+        | "accepted"
+        | "expired"
+        | "cancelled"
+        | "noAnswer"
+        | "finishing"
+        | "noWindow";
     }
   | { readonly _tag: "prompt"; readonly window: number; readonly title: string }
   | { readonly _tag: "saving" | "saved"; readonly filepath: string | null }
@@ -826,11 +835,10 @@ interface Instance {
   readonly profile: HostedProgramProfile;
   /** The program's windows, as the helper last listed them. */
   readonly windows: SubscriptionRef.SubscriptionRef<ReadonlyArray<HelperWindow>>;
-  /**
-   * A close left it open at its own prompt: `window` is the prompt, or null when nothing visible
-   * changed. Shown in the pane until the person answers it.
-   */
-  waiting: { readonly window: number | null } | null;
+  /** The main window the last close asked, and the windows there were then: a prompt is new. */
+  closeAsked: { readonly main: number; readonly before: ReadonlySet<number> } | null;
+  /** The helper's answer to the close in flight: the window it asked, or null for none. */
+  closeAnswer: Deferred.Deferred<number | null> | null;
   /** T3 stopped it for running with no window left, which counts as a crash. */
   windowless: boolean;
   readonly ended: Deferred.Deferred<void>;
@@ -982,6 +990,31 @@ const hookless = (instance: Instance) => instance.profile.hook === undefined;
 const mainWindowOf = (windows: ReadonlyArray<HelperWindow>) =>
   windows.find((window) => window.main);
 
+/**
+ * The main window, only when it is the one the profile's rule names: without a rule the helper's
+ * main window is a guess (a splash, a palette), whose title says nothing of the file.
+ */
+const namedMainWindowOf = (profile: HostedProgramProfile, windows: ReadonlyArray<HelperWindow>) => {
+  const { titleMatch, appIdMatch } = profile.window;
+  const main = mainWindowOf(windows);
+  if (main === undefined || main.parent !== null) return undefined;
+  if (titleMatch === undefined && appIdMatch === undefined) return undefined;
+  const titled =
+    titleMatch === undefined || main.title.toLowerCase().includes(titleMatch.toLowerCase());
+  const named = appIdMatch === undefined || main.appId.toLowerCase() === appIdMatch.toLowerCase();
+  return titled && named ? main : undefined;
+};
+
+/**
+ * A close left it at its own prompt, or with no visible answer, while its file may be unsaved:
+ * the person decides there. A clean program slow to exit isn't waiting on anyone.
+ */
+const waitingAtPrompt = (instance: Instance) =>
+  hookless(instance) &&
+  instance.clean !== true &&
+  instance.quit?.kind === "close" &&
+  (instance.quit.heard._tag === "prompt" || instance.quit.heard._tag === "noAnswer");
+
 const masterKey = (blendPath: string) => `master:${blendPath}`;
 /**
  * A master Blender is one session its threads share, so its copy has one owner of its own,
@@ -1021,6 +1054,8 @@ const make = Effect.gen(function* () {
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const agents = yield* Effect.serviceOption(HostedBlenderAgents.HostedBlenderAgents);
   const desktop = yield* Effect.serviceOption(DesktopBlender.DesktopBlender);
+  // Where setup finds the helper, for a program other than Blender when Blender isn't set up.
+  const hiddenDisplay = yield* Effect.serviceOption(HiddenDisplayBinary.HiddenDisplayBinary);
   const lookupContext = yield* Effect.context<
     | FileSystem.FileSystem
     | Path.Path
@@ -1328,7 +1363,7 @@ const make = Effect.gen(function* () {
   /** What a program without a hook can't say of its file, and its prompt waiting for the person. */
   const unsavedOf = (instance: Instance) => ({
     ...(hookless(instance) && instance.clean === "unknown" ? { unsavedUnknown: true } : {}),
-    ...(instance.waiting === null ? {} : { waitingAtPrompt: { program: instance.profile.name } }),
+    ...(waitingAtPrompt(instance) ? { waitingAtPrompt: { program: instance.profile.name } } : {}),
   });
 
   const publishRunning = () =>
@@ -2332,14 +2367,6 @@ const make = Effect.gen(function* () {
         return yield* releaseControl(instance, viewer);
       default: {
         if (owner !== viewer.id) return;
-        // Answering a prompt T3 couldn't see means acting in the pane.
-        if (
-          instance.waiting?.window === null &&
-          (message.type === "button" || message.type === "key")
-        ) {
-          instance.waiting = null;
-          yield* publishNow();
-        }
         const command = helperCommandForInput(message);
         return yield* settle(instance.session.human(viewer.id, () => sendInput(instance, command)));
       }
@@ -2468,6 +2495,10 @@ const make = Effect.gen(function* () {
         instance.captureLive = false;
         if (instance.shownViewport?.shown === false) instance.shownViewport.captured = false;
         return;
+      case "closing":
+        if (instance.closeAnswer !== null)
+          yield* Deferred.succeed(instance.closeAnswer, event.window);
+        return;
       case "windows":
         yield* SubscriptionRef.set(instance.windows, event.windows);
         return yield* noteWindows(instance, event.windows);
@@ -2484,8 +2515,9 @@ const make = Effect.gen(function* () {
   ) {
     if (!hookless(instance)) return;
     let changed = false;
+    const waitedBefore = waitingAtPrompt(instance);
     const marker = instance.profile.window.unsavedTitleMarker;
-    const main = mainWindowOf(windows);
+    const main = namedMainWindowOf(instance.profile, windows);
     if (marker !== undefined && main !== undefined) {
       const dirty = main.title.includes(marker);
       if (instance.dirty !== dirty || instance.clean !== !dirty) {
@@ -2496,12 +2528,27 @@ const make = Effect.gen(function* () {
         changed = true;
       }
     }
-    const prompt = instance.waiting?.window;
-    if (prompt != null && !windows.some((window) => window.id === prompt)) {
-      instance.waiting = null;
-      changed = true;
+    // What it did since the last close, heard on that close's record.
+    const close = instance.quit?.kind === "close" ? instance.quit : null;
+    const asked = instance.closeAsked;
+    const heard = close?.heard;
+    if (close !== null && heard !== undefined) {
+      const pending =
+        heard._tag === "nothing" || heard._tag === "prompt" || heard._tag === "noAnswer";
+      if (windows.length === 0 && pending) {
+        close.heard = { _tag: "finishing" };
+      } else if (heard._tag === "prompt" && !windows.some((window) => window.id === heard.window)) {
+        // The person answered its prompt in the pane, and it stays open.
+        close.heard = { _tag: "cancelled" };
+      } else if (heard._tag === "noAnswer" && asked !== null) {
+        const late = windows.find(
+          (window) => window.parent === asked.main && !asked.before.has(window.id),
+        );
+        if (late !== undefined)
+          close.heard = { _tag: "prompt", window: late.id, title: late.title };
+      }
     }
-    if (changed) yield* publishNow();
+    if (changed || waitedBefore !== waitingAtPrompt(instance)) yield* publishNow();
   });
 
   /**
@@ -2874,6 +2921,8 @@ const make = Effect.gen(function* () {
       ending: closed || (saved && !instance.saved),
       quitting: stopped || saved,
       discarded,
+      /** T3 stopped it itself, so how it died is T3's doing, never a crash. */
+      stoppedByT3: exits.some(({ quit }) => quit.kind === "stop"),
     };
   };
 
@@ -3544,7 +3593,7 @@ const make = Effect.gen(function* () {
   );
 
   const run = Effect.fn("HostedBlender.run")(
-    function* (instance: Instance, tools: { readonly helper: string; readonly blender: string }) {
+    function* (instance: Instance, tools: { readonly helper: string; readonly program: string }) {
       yield* Effect.annotateCurrentSpan({ threadId: instance.threadId });
       // Everything a launch writes (labwc config, Blender's TMPDIR) goes when it ends, once
       // what it leaves to reopen is kept. Until then, the next start can still salvage it.
@@ -3591,7 +3640,7 @@ const make = Effect.gen(function* () {
                 ending: intent.ending,
                 quitting: intent.quitting,
                 blenderExit: instance.blenderExit,
-                exitDecides: hookless(instance),
+                exitDecides: hookless(instance) && !intent.stoppedByT3,
                 windowless: instance.windowless,
               }),
             }),
@@ -3664,7 +3713,7 @@ const make = Effect.gen(function* () {
             {
               stateDir,
               userResources,
-              blender: tools.blender,
+              blender: tools.program,
               addonPath,
               blendPath: instance.blendPath,
               controlSocket,
@@ -3686,7 +3735,7 @@ const make = Effect.gen(function* () {
           )
         : programHelperArguments(instance.profile, {
             stateDir,
-            program: tools.blender,
+            program: tools.program,
             file: instance.blendPath,
             ...INITIAL_SIZE,
           });
@@ -3791,6 +3840,10 @@ const make = Effect.gen(function* () {
           Stream.changes,
           Stream.switchMap((none) =>
             none ? Stream.fromEffect(Effect.sleep(hooklessTimings.windowless)) : Stream.empty,
+          ),
+          // Its windows went as it closed: it may still be writing the person's file.
+          Stream.filter(
+            () => !(instance.quit?.kind === "close" && instance.quit.heard._tag === "finishing"),
           ),
           Stream.runHead,
           Effect.andThen(Deferred.succeed(windowless, undefined)),
@@ -3897,20 +3950,43 @@ const make = Effect.gen(function* () {
 
   /** The first of a profile's `find` entries that is a file, by path or on PATH. */
   const findProgram = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
-    const dirs = (environment.PATH ?? "").split(":").filter((dir) => dir.length > 0);
+    const resolve = yield* SpawnExecutableResolution;
+    const platform = yield* HostProcess.Platform;
     for (const entry of profile.find) {
-      const candidates = path.isAbsolute(entry)
-        ? [entry]
-        : dirs.map((dir) => path.join(dir, entry));
-      for (const candidate of candidates) {
-        const found = yield* fileSystem.stat(candidate).pipe(
-          Effect.map((info) => info.type === "File"),
-          Effect.orElseSucceed(() => false),
-        );
-        if (found) return candidate;
-      }
+      const found = yield* Effect.promise(async () => resolve(entry, platform, environment));
+      if (found !== undefined) return found;
     }
     return yield* new HostedBlenderError({ reason: "notSetUp" });
+  });
+
+  /**
+   * The helper and the program a launch runs. Blender needs its own setup; another program needs
+   * only the hidden display, so setup missing nothing but Blender is enough for it.
+   */
+  const toolsFor = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
+    if (profile.hook?.extension === "blender") {
+      const ready = yield* launchTools();
+      return { helper: ready.helper, program: ready.blender };
+    }
+    yield* setup.ensureCheckedForOpen;
+    const readiness = yield* setup.readiness.pipe(Stream.runHead, Effect.map(Option.getOrNull));
+    if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
+    const onlyBlender =
+      readiness?.status === "notSetUp" &&
+      readiness.missing.length > 0 &&
+      readiness.missing.every((requirement) => requirement === "blender");
+    if (readiness?.status !== "ok" && !onlyBlender) {
+      return yield* new HostedBlenderError({ reason: readiness?.status ?? "notSetUp" });
+    }
+    const helper =
+      readiness?.status === "ok"
+        ? readiness.helper
+        : Option.isNone(hiddenDisplay)
+          ? yield* new HostedBlenderError({ reason: "notSetUp" })
+          : yield* hiddenDisplay.value.resolve.pipe(
+              Effect.mapError(() => new HostedBlenderError({ reason: "notSetUp" })),
+            );
+    return { helper, program: yield* findProgram(profile) };
   });
 
   // Runs inside open's or openMaster's span.
@@ -3919,14 +3995,9 @@ const make = Effect.gen(function* () {
     relativePath: string,
     profile: HostedProgramProfile,
   ) {
-    const ready = yield* launchTools();
+    const tools = yield* toolsFor(profile);
     if (!isProjectFile(profile, relativePath))
       return yield* new HostedBlenderError({ reason: "notBlendFile" });
-    // Blender is what setup found; any other program is what its profile finds.
-    const tools =
-      profile.hook?.extension === "blender"
-        ? ready
-        : { ...ready, blender: yield* findProgram(profile) };
     const root = yield* threadRoot(threadId);
     if (root === undefined) return yield* new HostedBlenderError({ reason: "threadNotFound" });
     // No cause on these: the error reaches the browser, and the reason says what was wrong.
@@ -4009,7 +4080,7 @@ const make = Effect.gen(function* () {
       /** A recovery copy or autosave to restore over the file. */
       readonly recover: string | null;
     },
-    tools: { readonly helper: string; readonly blender: string },
+    tools: { readonly helper: string; readonly program: string },
   ) {
     // Checked as the launch is reserved, with no wait since: a switch-off scan either sees it
     // or it never starts.
@@ -4030,7 +4101,8 @@ const make = Effect.gen(function* () {
       blendPath: input.blendPath,
       profile: input.profile,
       windows: yield* SubscriptionRef.make<ReadonlyArray<HelperWindow>>([]),
-      waiting: null,
+      closeAsked: null,
+      closeAnswer: null,
       windowless: false,
       ended: yield* Deferred.make<void>(),
       viewers: [],
@@ -4675,12 +4747,28 @@ const make = Effect.gen(function* () {
       const answer = yield* askClose(instance, request);
       if (answer === "ended") return;
       // A close is sent once and never on T3's clock: the person answers the program's own
-      // prompt in the pane. One closing out of sight ends on its own, or once it has no window.
+      // prompt in the pane. One closing out of sight is left to finish.
       if (holds) {
-        if (answer !== "finishing") request.phase = "gaveUp";
-        return answer === "noAnswer" ? ("noReply" as const) : undefined;
+        if (answer === "finishing") return;
+        request.phase = "gaveUp";
+        // It stays open, so a run that ends from here on never reads as this close.
+        if (instance.stateDir !== null) {
+          yield* fileSystem
+            .remove(path.join(instance.stateDir, "outcome"), { force: true })
+            .pipe(Effect.ignore);
+        }
+        return answer === "noAnswer"
+          ? ("noReply" as const)
+          : answer === "prompt"
+            ? undefined
+            : answer;
       }
-      return yield* awaitEnded(instance, deadline, request);
+      // T3 stopping or a deleted thread: after the wait T3 stops it, recorded as its own stop.
+      if (Option.isSome(yield* within(Deferred.await(instance.ended), deadline))) return;
+      yield* newQuit(instance, "stop", request.by, { phase: "stopping" });
+      instance.stopNow = deadline.shutdown;
+      if (instance.fiber) yield* Fiber.interrupt(instance.fiber);
+      return;
     }
     // A Blender still starting has until the deadline to connect, so its session is kept.
     // One still loading by then is left to load, as a busy one is.
@@ -4729,22 +4817,33 @@ const make = Effect.gen(function* () {
    */
   const askClose = Effect.fnUntraced(function* (instance: Instance, request: QuitRequest) {
     const listed = yield* SubscriptionRef.get(instance.windows);
-    const shown = instance.waiting?.window;
-    const up = shown == null ? undefined : listed.find((window) => window.id === shown);
-    // Its prompt from an earlier close is still up, which another close would only cancel.
-    if (up !== undefined) {
-      yield* hear(instance, request.id, { _tag: "prompt", window: up.id, title: up.title });
+    const promptOf = (asked: NonNullable<Instance["closeAsked"]>, windows: typeof listed) =>
+      windows.find((window) => window.parent === asked.main && !asked.before.has(window.id));
+    const heardPrompt = Effect.fnUntraced(function* (window: HelperWindow) {
+      request.heard = { _tag: "prompt", window: window.id, title: window.title };
+      yield* publishNow();
       return "prompt" as const;
-    }
-    const main = mainWindowOf(listed)?.id;
-    const before = new Set(listed.map((window) => window.id));
+    });
+    // Its prompt from an earlier close is still up, which another close would only cancel.
+    const up = instance.closeAsked === null ? undefined : promptOf(instance.closeAsked, listed);
+    if (up !== undefined) return yield* heardPrompt(up);
+    const answer = yield* Deferred.make<number | null>();
+    instance.closeAnswer = answer;
     yield* instance.helper({ type: "close" });
+    const sent = yield* Effect.raceFirst(
+      Deferred.await(answer).pipe(Effect.asSome),
+      Deferred.await(instance.ended).pipe(Effect.as(Option.none<number | null>())),
+    ).pipe(Effect.timeoutOption(hooklessTimings.answer), Effect.map(Option.flatten));
+    if (Option.isSome(sent) && sent.value === null) {
+      request.heard = { _tag: "noWindow" };
+      return "noWindow" as const;
+    }
+    const main = Option.getOrNull(sent) ?? mainWindowOf(listed)?.id;
+    const asked =
+      main === undefined ? null : { main, before: new Set(listed.map((window) => window.id)) };
+    instance.closeAsked = asked;
     const prompt = SubscriptionRef.changes(instance.windows).pipe(
-      Stream.map((windows) =>
-        windows.find(
-          (window) => main !== undefined && window.parent === main && !before.has(window.id),
-        ),
-      ),
+      Stream.map((windows) => (asked === null ? undefined : promptOf(asked, windows))),
       Stream.filter((window): window is HelperWindow => window !== undefined),
       Stream.runHead,
     );
@@ -4754,20 +4853,15 @@ const make = Effect.gen(function* () {
     ).pipe(Effect.timeoutOption(hooklessTimings.answer));
     if (Option.isSome(answered) && Option.isNone(answered.value)) return "ended" as const;
     if (Option.isSome(answered) && Option.isSome(answered.value)) {
-      const window = answered.value.value;
-      yield* hear(instance, request.id, { _tag: "prompt", window: window.id, title: window.title });
-      instance.waiting = { window: window.id };
-      yield* publishNow();
-      return "prompt" as const;
+      return yield* heardPrompt(answered.value.value);
     }
     if ((yield* SubscriptionRef.get(instance.windows)).length === 0) {
-      yield* hear(instance, request.id, { _tag: "finishing" });
+      request.heard = { _tag: "finishing" };
       return "finishing" as const;
     }
     // A prompt drawn inside the main window, a busy program, or a close it ignores: the pane
-    // shows which.
-    yield* hear(instance, request.id, { _tag: "noAnswer" });
-    instance.waiting = { window: null };
+    // shows which, and a prompt window that opens later still counts as the prompt.
+    request.heard = { _tag: "noAnswer" };
     yield* publishNow();
     return "noAnswer" as const;
   });
@@ -5034,7 +5128,9 @@ const make = Effect.gen(function* () {
     // Without a hook every quit is a close, after a save through the shortcut if asked: the
     // program's own prompt decides what a discard loses.
     if (hookless(instance)) {
-      if (instance.status === "starting") return yield* quitWithoutSaving(instance);
+      // A program with a window is never stopped: one T3 still counts as starting is closed too.
+      const windowed = (yield* SubscriptionRef.get(instance.windows)).length > 0;
+      if (instance.status === "starting" && !windowed) return yield* quitWithoutSaving(instance);
       if (save && !(yield* saveWithShortcut(instance))) {
         return yield* new HostedBlenderError({ reason: "saveNotConfirmed" });
       }
@@ -5042,6 +5138,8 @@ const make = Effect.gen(function* () {
       if (answer === "noReply" || answer === "expired") {
         return yield* new HostedBlenderError({ reason: "quitUnanswered" });
       }
+      if (answer === "noWindow")
+        return yield* new HostedBlenderError({ reason: "noWindowToClose" });
       return;
     }
     let filepath: string | undefined;
@@ -5063,6 +5161,7 @@ const make = Effect.gen(function* () {
       if (held === "noReply" || held === "expired") {
         return yield* new HostedBlenderError({ reason: "quitUnanswered" });
       }
+      if (held === "noWindow") return yield* new HostedBlenderError({ reason: "noWindowToClose" });
       if (typeof held === "string") return yield* unkeepableError(held);
       return;
     }

@@ -170,7 +170,10 @@ const keyCodeOf = (name: string): number | undefined => {
 export const shortcutKeys = (shortcut: string): ReadonlyArray<number> | null => {
   const names = shortcut.split("+").map((name) => name.trim().toLowerCase());
   const key = keyCodeOf(names.at(-1) ?? "");
-  const modifiers = names.slice(0, -1).map((name) => MODIFIER_KEYS[name]);
-  if (key === undefined || modifiers.some((code) => code === undefined)) return null;
-  return [...(modifiers as ReadonlyArray<number>), key];
+  const modifiers = names.slice(0, -1).flatMap((name) => {
+    const code = MODIFIER_KEYS[name];
+    return code === undefined ? [] : [code];
+  });
+  if (key === undefined || modifiers.length !== names.length - 1) return null;
+  return [...modifiers, key];
 };
