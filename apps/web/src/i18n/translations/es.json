@@ -23485,5 +23485,12 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Elementos de navegación: ", ["enabled"], " de ", ["total"], " activados"]
+  "4ffc7bec32e0b867": ["Elementos de navegación: ", ["enabled"], " de ", ["total"], " activados"],
+  "0e46665b786d66ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " está esperando a que guardes o descartes."
+  ]
 }

@@ -13573,5 +13573,6 @@
         "other": ["Tried to check MCP servers ", ["count"], " times"]
       }
     ]
-  ]
+  ],
+  "ba85d801732e90c2": [["program"], " is waiting for you to save or discard."]
 }

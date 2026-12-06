@@ -23602,5 +23602,12 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Éléments de navigation : ", ["enabled"], " sur ", ["total"], " activés"]
+  "4ffc7bec32e0b867": ["Éléments de navigation : ", ["enabled"], " sur ", ["total"], " activés"],
+  "0e46665b786d66ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " attend que vous enregistriez ou abandonniez les modifications."
+  ]
 }

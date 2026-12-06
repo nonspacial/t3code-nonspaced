@@ -13852,5 +13852,9 @@
         "other": ["Tentative de vérification des serveurs MCP ", ["count"], " fois"]
       }
     ]
+  ],
+  "ba85d801732e90c2": [
+    ["program"],
+    " attend que vous enregistriez ou abandonniez les modifications."
   ]
 }

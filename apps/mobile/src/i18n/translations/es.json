@@ -13801,5 +13801,6 @@
         "other": ["Intentó revisar los servidores MCP ", ["count"], " veces"]
       }
     ]
-  ]
+  ],
+  "ba85d801732e90c2": [["program"], " está esperando a que guardes o descartes."]
 }

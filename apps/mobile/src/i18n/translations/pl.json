@@ -14926,5 +14926,6 @@
         "other": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"]
       }
     ]
-  ]
+  ],
+  "ba85d801732e90c2": [["program"], " czeka, aż zapiszesz lub odrzucisz zmiany."]
 }
