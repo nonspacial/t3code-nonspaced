@@ -866,4 +866,11 @@ describe("shouldRenderPreviewMiniPlayer for the hosted Blender", () => {
       false,
     );
   });
+
+  it("floats a second program beside the one the Programs pane shows", () => {
+    const programs = { id: "programs", kind: "programs" } as const;
+    const fakecad = { kind: "blender", program: "fakecad" } as const;
+    expect(shouldRenderPreviewMiniPlayer(fakecad, programs, "blender")).toBe(true);
+    expect(shouldRenderPreviewMiniPlayer(fakecad, programs, "fakecad")).toBe(false);
+  });
 });

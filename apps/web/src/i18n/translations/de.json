@@ -23831,5 +23831,10 @@
     ["name"],
     " durch die Arbeitskopie ersetzt; was sich seitdem darin geändert hat, geht verloren."
   ],
-  "fbf914272f5242ba": [["name"], " ersetzen"]
+  "fbf914272f5242ba": [["name"], " ersetzen"],
+  "62f022aa4f95a2d6": ["Details zu ", ["program"]],
+  "940f3716f842de77": "Software-Kodierung: Der Encoder der GPU hat diesen Stream abgelehnt, daher kodiert ihn die CPU",
+  "83c6a510a3f5c830": "Im Mini-Player ansehen",
+  "0208f851369dd82c": [{ "i": 1, "v": "v" }, " wird gestartet…"],
+  "4f222bf28f382486": "Software-Kodierung"
 }

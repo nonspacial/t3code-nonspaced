@@ -1,6 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  BLENDER_NAME,
+  blenderStateOf,
+  servesHostedPrograms,
+  threadPrograms,
+} from "@t3tools/client-runtime/state/hosted-blender";
 import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
 import { BotIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -33,11 +38,11 @@ import { useBlenderRoleStore } from "../blender/blenderRole";
 import { ProfileIcon } from "./ProfileIcon";
 import { ProgramRail } from "./ProgramRail";
 import { useCopyBack } from "./useCopyBack";
-import { blenderRailProgram, CREATE_WITH_AGENT_COMING } from "./railProgram";
+import { blenderRailProgram, CREATE_WITH_AGENT_COMING, otherRailProgram } from "./railProgram";
 
 /**
  * The thread's hosted programs in one right-panel surface: a rail of programs beside the one
- * shown. Blender is the only program so far.
+ * shown, one stream at a time.
  */
 export function ProgramsPanel(props: {
   readonly threadRef: ScopedThreadRef;
@@ -48,16 +53,22 @@ export function ProgramsPanel(props: {
   readonly workspaceRoot?: string | undefined;
   readonly projectName?: string | null | undefined;
 }) {
-  const working = useHostedBlenderState(props.threadRef);
+  const thread = useHostedBlenderState(props.threadRef);
+  const working = blenderStateOf(thread);
   const master = useHostedBlenderMasterState(props.threadRef);
-  const role = useBlenderRoleStore(
-    (store) => store.roles[scopedThreadKey(props.threadRef)] ?? "working",
-  );
+  const threadKey = scopedThreadKey(props.threadRef);
+  const role = useBlenderRoleStore((store) => store.roles[threadKey] ?? "working");
   const blender = blenderRailProgram(working, master, role);
-  const programs = blender === null ? [] : [blender];
-  const [chosen, setChosen] = useState<string | null>(null);
+  const programs = [
+    ...(blender === null ? [] : [blender]),
+    ...threadPrograms(thread).flatMap((state) =>
+      state.program === undefined ? [] : [otherRailProgram({ ...state, program: state.program })],
+    ),
+  ];
+  // The program shown is the pane's own choice, kept outside so the mini-player can float another.
+  const chosen = useBlenderRoleStore((store) => store.programs[threadKey]);
   const activeId = programs.some((program) => program.id === chosen)
-    ? chosen
+    ? chosen!
     : (programs[0]?.id ?? null);
   // Only a host with hosted programs copies back, and only for those who may change files there.
   const serves = servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId));
@@ -72,7 +83,7 @@ export function ProgramsPanel(props: {
       <ProgramRail
         programs={programs}
         activeId={activeId}
-        onSwitch={setChosen}
+        onSwitch={(id) => useBlenderRoleStore.getState().setProgram(props.threadRef, id)}
         onShowCopy={(_id, next) => useBlenderRoleStore.getState().setRole(props.threadRef, next)}
         {...(serves && canCopyBack && target !== undefined
           ? { onCopyBack: () => void copyBack.copyBack(target) }
@@ -95,7 +106,12 @@ export function ProgramsPanel(props: {
         }
       />
       <div className="min-w-0 flex-1">
-        <BlenderPanel {...props} />
+        {/* One program's stream at a time: switching ends one and starts the other. */}
+        <BlenderPanel
+          key={activeId ?? BLENDER_PROFILE_ID}
+          {...props}
+          {...(activeId === null ? {} : { program: activeId })}
+        />
       </div>
     </div>
   );

@@ -13,7 +13,7 @@ import {
   type HostedBlenderViewerMessage,
   ThreadId,
 } from "@t3tools/contracts";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { Profiler, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { commands, page, userEvent } from "vite-plus/test/browser";
@@ -32,6 +32,8 @@ const stream = vi.hoisted(() => ({
   sizes: [] as Array<readonly [number, number]>,
   visible: [] as boolean[],
   clients: 0,
+  stopped: 0,
+  programAccess: {} as Record<string, unknown>,
   access: { httpBase: "https://t3", wsBase: "wss://t3/blender", credentials: false, query: {} },
   state: { status: "running", relativePath: "models/hero.blend", dirty: false } as unknown,
   master: { status: "none" } as unknown,
@@ -85,7 +87,9 @@ vi.mock(import("@t3tools/client-runtime/hosted-blender/stream"), async (original
         if (stream.visible.at(-1) !== visible) stream.visible.push(visible);
       },
       send: (message: HostedBlenderViewerMessage) => stream.sent.push(message),
-      stop: () => undefined,
+      stop: () => {
+        stream.stopped += 1;
+      },
     };
   }) as never,
 }));
@@ -160,7 +164,15 @@ vi.mock(import("~/state/hostedBlender"), async (original) => ({
   useHostedBlenderState: (() => stream.state) as never,
   useHostedBlenderMasterState: (() => stream.master) as never,
   useHostedBlenderSetupState: (() => stream.setup) as never,
-  useHostedBlenderStreamAccess: (() => stream.access) as never,
+  // Each program streams under its own profile's route; one access per program, as the atom keeps.
+  useHostedBlenderStreamAccess: ((_environmentId: unknown, profile = "blender") => {
+    if (profile === "blender") return stream.access;
+    const access = (stream.programAccess[String(profile)] ??= {
+      ...stream.access,
+      wsBase: `wss://t3/${String(profile)}`,
+    });
+    return access;
+  }) as never,
   useHostedProgramProfiles: ((environmentId: unknown) => {
     if (environmentId !== null) stream.profilesAsked += 1;
     return {
@@ -188,6 +200,7 @@ import { BlenderDetails } from "./BlenderDetails";
 import { BlenderPanel, FloatingBlender } from "./BlenderPanel";
 import { createStatsFeed } from "./streamStats";
 import { useBlenderRoleStore } from "./blenderRole";
+import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import { useKeptCopySelection } from "./keptCopies";
 
 const threadRef = {
@@ -229,13 +242,16 @@ const startup = (): Disposable => {
   stream.sizes = [];
   stream.visible = [];
   stream.clients = 0;
+  stream.stopped = 0;
+  stream.programAccess = {};
   stream.events = null;
   stream.targets = [];
   stream.commands = [];
   stream.imagesHold = false;
   stream.openFileChanged = false;
   stream.saveHangs = false;
-  useBlenderRoleStore.setState({ roles: {} });
+  useBlenderRoleStore.setState({ roles: {}, programs: {} });
+  usePreviewMiniPlayerStore.setState({ byThreadKey: {} });
   useKeptCopySelection.setState({ byThread: {}, dismissedReloads: {} });
   stream.master = { status: "none" };
   stream.state = { status: "running", relativePath: "models/hero.blend", dirty: false };
@@ -581,6 +597,7 @@ it("never re-renders a closed ⓘ for the stream's figures, and an open one only
         feed={feed}
         canQuit={false}
         quit={{ quitting: false, request: () => {}, dialog: null } as never}
+        program={{ id: "blender", name: "Blender" }}
       />
     </Profiler>,
   );
@@ -2047,4 +2064,109 @@ it("offers no copy-back while the server names no target for the thread", async 
   await screen.getByRole("button", { name: "Blender", exact: true }).click();
   await expect.element(page.getByRole("menuitemradio", { name: /^Master/ })).toBeVisible();
   expect(page.getByRole("menuitem", { name: /^Copy back/ }).elements()).toHaveLength(0);
+});
+
+/** Blender and FakeCAD, both running in the thread: Blender's state, with FakeCAD among others. */
+const twoPrograms = (fakecad: Partial<HostedBlenderRunningState> = {}) => {
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.blend",
+    dirty: false,
+    others: [
+      {
+        status: "running",
+        relativePath: "drawings/part.fcad",
+        dirty: true,
+        program: { id: "fakecad", name: "FakeCAD", icon: "ruler" },
+        ...fakecad,
+      },
+    ],
+  };
+};
+const streamedPrograms = () =>
+  stream.targets.map((target) =>
+    (target as { readonly access: { readonly wsBase: string } }).access.wsBase.split("/").at(-1),
+  );
+
+it("lists every program the thread runs on the rail, and streams only the one shown", async () => {
+  using _app = startup();
+  twoPrograms();
+  await using screen = await render(programsPane());
+  const rail = screen.getByRole("navigation", { name: "Hosted programs" });
+  await expect.element(rail.getByRole("button", { name: "Blender", exact: true })).toBeVisible();
+  await expect.element(rail.getByRole("button", { name: "FakeCAD" })).toBeVisible();
+  await vi.waitFor(() => expect(streamedPrograms()).toEqual(["blender"]));
+  // Switching streams the other program in place of the first: one stream at a time.
+  await rail.getByRole("button", { name: "FakeCAD" }).click();
+  await expect.element(screen.getByText("part.fcad")).toBeVisible();
+  await vi.waitFor(() => expect(streamedPrograms()).toEqual(["blender", "fakecad"]));
+  expect(stream.clients - stream.stopped).toBe(1);
+  await rail.getByRole("button", { name: "Blender", exact: true }).click();
+  await vi.waitFor(() => expect(streamedPrograms()).toEqual(["blender", "fakecad", "blender"]));
+  expect(stream.clients - stream.stopped).toBe(1);
+});
+
+it("quits the program the pane shows, by its profile", async () => {
+  using _app = startup();
+  twoPrograms({ dirty: false });
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { Atom } = await import("effect/reactivity");
+  using _quit = vi
+    .spyOn(hostedBlenderEnvironment.quit, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "FakeCAD" }).click();
+  await screen.getByRole("button", { name: "FakeCAD details" }).click();
+  await page.getByRole("button", { name: "Quit FakeCAD" }).click();
+  await vi.waitFor(() =>
+    expect(stream.commands.filter((command) => command.label.endsWith(":quit"))).toEqual([
+      expect.objectContaining({
+        value: expect.objectContaining({
+          input: { threadId: "thread-1", save: false, profile: "fakecad" },
+        }),
+      }),
+    ]),
+  );
+});
+
+it("watches the shown program in the mini-player, which another program in the pane leaves up", async () => {
+  using _app = startup();
+  twoPrograms();
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "FakeCAD" }).click();
+  await screen.getByRole("button", { name: "FakeCAD details" }).click();
+  await page.getByRole("button", { name: "Watch in mini-player" }).click();
+  expect(
+    usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(threadRef)]?.source,
+  ).toEqual({ kind: "blender", program: "fakecad" });
+  // The pane moves on to Blender: the mini-player keeps FakeCAD in view.
+  await screen.getByRole("button", { name: "Blender", exact: true }).click();
+  expect(useBlenderRoleStore.getState().programs[scopedThreadKey(threadRef)]).toBe("blender");
+});
+
+it("the mini-player streams the program it was given, beside the pane's", async () => {
+  using _app = startup();
+  twoPrograms();
+  await using _screen = await render(
+    <div style={{ height: 300, width: 400 }}>
+      <FloatingBlender threadRef={threadRef} program="fakecad" onFrameSize={() => {}} />
+    </div>,
+  );
+  await vi.waitFor(() => expect(streamedPrograms()).toEqual(["fakecad"]));
+});
+
+it("says software encode once the hardware encoder refused the stream", async () => {
+  using _app = startup();
+  await using screen = await render(programsPane());
+  await vi.waitFor(() => expect(stream.events).not.toBeNull());
+  act(() =>
+    stream.events?.onStats({
+      type: "stats",
+      encoder: "x264enc",
+      target: "window",
+      memoryBytes: null,
+      softwareEncode: true,
+    }),
+  );
+  await expect.element(screen.getByText("Software encode")).toBeVisible();
 });

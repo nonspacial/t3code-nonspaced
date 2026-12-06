@@ -23779,5 +23779,10 @@
     ["name"],
     " pela cópia de trabalho, e o que mudou nele desde então se perde."
   ],
-  "fbf914272f5242ba": ["Substituir ", ["name"]]
+  "fbf914272f5242ba": ["Substituir ", ["name"]],
+  "62f022aa4f95a2d6": ["Detalhes de ", ["program"]],
+  "940f3716f842de77": "Codificação por software: o codificador da GPU recusou este stream, então a CPU o codifica",
+  "83c6a510a3f5c830": "Assistir no miniplayer",
+  "0208f851369dd82c": ["Iniciando ", { "i": 1, "v": "v" }, "…"],
+  "4f222bf28f382486": "Codificação por software"
 }

@@ -3829,8 +3829,8 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) => hostedBlenderSetup.installWithAgent,
         [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
           forProfile(profile, hostedBlender.open(input)),
-        [WS_METHODS.hostedProgramQuit]: ({ profile, ...input }) =>
-          forProfile(profile, hostedBlender.quit(input)),
+        // Any of the thread's programs, by its profile; one not running has nothing to quit.
+        [WS_METHODS.hostedProgramQuit]: (input) => hostedBlender.quit(input),
         [WS_METHODS.hostedProgramSubscribeThread]: (input) =>
           streamForProfile(input.profile, hostedBlender.threadState(input.threadId)),
         [WS_METHODS.hostedProgramReopen]: ({ profile, ...input }) =>

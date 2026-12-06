@@ -25479,5 +25479,10 @@
     ["name"],
     " kopią roboczą, a zmiany wprowadzone w nim od tego czasu przepadną."
   ],
-  "fbf914272f5242ba": ["Zastąp ", ["name"]]
+  "fbf914272f5242ba": ["Zastąp ", ["name"]],
+  "62f022aa4f95a2d6": ["Szczegóły: ", ["program"]],
+  "940f3716f842de77": "Kodowanie programowe: koder GPU odrzucił ten strumień, więc koduje go procesor",
+  "83c6a510a3f5c830": "Oglądaj w miniodtwarzaczu",
+  "0208f851369dd82c": ["Uruchamianie: ", { "i": 1, "v": "v" }, "…"],
+  "4f222bf28f382486": "Kodowanie programowe"
 }

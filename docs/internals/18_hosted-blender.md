@@ -70,6 +70,21 @@ again (`otherFileOpen`); the
 target changes only once the open is accepted, under the claim lock copy-back's rename takes,
 which checks the target again.
 
+## One program of each profile per thread
+
+A thread runs at most one working program of each profile, several profiles at once (Blender and
+FreeCAD side by side); a second file in the same profile is `otherFileOpen`. The thread's state is
+its Blender while that runs, else the program it started first, with the rest under `others`, each
+naming its `program` when it isn't Blender; clients that predate this see the first as before.
+Each program streams on its own route, `/api/hosted-program-stream/<profile>/ws`; the older route
+attaches to the program the state shows. Quit takes a profile; settle and delete end every
+program the thread runs. The master and the copy-back target stay one per thread.
+
+When the hardware encoder refuses a session (before encoding a frame), the helper falls down its
+order (NVENC, VA-API, x264, openh264) and says `encoder` with `software`; the program's state and
+its stream's stats then carry `softwareEncode`. Every resume tries the first choice again, since a
+paused program gave its session back.
+
 ## A finished thread's working copy is held, never left
 
 `blender_start`, and any open asking for a working copy, records each copy it makes (its thread,

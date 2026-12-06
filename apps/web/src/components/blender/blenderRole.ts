@@ -4,14 +4,22 @@ import { create } from "zustand";
 
 import { useRightPanelStore } from "~/rightPanelStore";
 
-/** Which of a thread's Blenders its pane shows: a link to the master's file picks the master. */
+/**
+ * Which of a thread's programs its Programs pane shows, by profile, and which of its Blenders: a
+ * link to the master's file picks the master.
+ */
 export const useBlenderRoleStore = create<{
   readonly roles: Readonly<Record<string, HostedBlenderRole>>;
+  readonly programs: Readonly<Record<string, string>>;
   readonly setRole: (threadRef: ScopedThreadRef, role: HostedBlenderRole) => void;
+  readonly setProgram: (threadRef: ScopedThreadRef, program: string) => void;
 }>()((set) => ({
   roles: {},
+  programs: {},
   setRole: (threadRef, role) =>
     set((state) => ({ roles: { ...state.roles, [scopedThreadKey(threadRef)]: role } })),
+  setProgram: (threadRef, program) =>
+    set((state) => ({ programs: { ...state.programs, [scopedThreadKey(threadRef)]: program } })),
 }));
 
 /** Opens the thread's Blender pane on `role`'s Blender. */

@@ -14,25 +14,29 @@ import {
   type HostedBlenderStreamStatus,
   VIEW_ONLY,
 } from "@t3tools/client-runtime/hosted-blender/stream";
-import type {
-  EnvironmentId,
-  HostedBlenderKeptCopy,
-  HostedBlenderMasterState,
-  HostedBlenderRequirement,
-  HostedBlenderRunningState,
-  ProjectId,
-  HostedBlenderThreadState,
-  ScopedThreadRef,
+import {
+  BLENDER_PROFILE_ID,
+  type EnvironmentId,
+  type HostedBlenderKeptCopy,
+  type HostedBlenderMasterState,
+  type HostedBlenderRequirement,
+  type HostedBlenderRunningState,
+  type ProjectId,
+  type HostedBlenderThreadState,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   BLENDER_NAME,
+  blenderStateOf,
   blenderUnsaved,
   blendFileName,
   type ProgramUnsaved,
   blenderTimelineShown,
+  programIdOf,
   quitFileOf,
   stillSavingText,
+  threadPrograms,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
@@ -176,14 +180,42 @@ interface BlenderPanelProps {
   /** Where Screenshot & annotate puts what it captures. */
   readonly composerTarget: ComposerThreadTarget;
   readonly projectId?: ProjectId | undefined;
+  /** Which of the thread's programs, by profile; Blender's by default. */
+  readonly program?: string | undefined;
+}
+
+/** A program other than Blender: its name, and its profile, which its stream and quit name. */
+interface ShownProgram {
+  readonly id: string;
+  readonly name: string;
 }
 
 /**
  * The thread's working Blender, or, once the thread has a master, whichever of the two the
- * Programs rail's copies menu chose.
+ * Programs rail's copies menu chose. Another program the thread runs shows on its own.
  */
 export function BlenderPanel(props: BlenderPanelProps) {
-  const working = useHostedBlenderState(props.threadRef);
+  const thread = useHostedBlenderState(props.threadRef);
+  if (props.program !== undefined && props.program !== BLENDER_PROFILE_ID) {
+    const state = threadPrograms(thread).find((program) => programIdOf(program) === props.program);
+    return state?.program === undefined ? (
+      <StateCard title={<T>Nothing running</T>} />
+    ) : (
+      <RunningBlender
+        {...props}
+        state={state}
+        copy={null}
+        shownProgram={{ id: state.program.id, name: state.program.name }}
+      />
+    );
+  }
+  return <BlenderSide {...props} working={blenderStateOf(thread)} />;
+}
+
+function BlenderSide(
+  props: BlenderPanelProps & { readonly working: HostedBlenderThreadState | null },
+) {
+  const working = props.working;
   const master = useHostedBlenderMasterState(props.threadRef);
   // A link to the master's file picks the Master side, so the choice lives outside the pane.
   const role = useBlenderRoleStore(
@@ -328,21 +360,29 @@ function WorkingBlender(
 /** The pane floating over chat while the agent works: watch-only, scaled to fit. */
 export function FloatingBlender(props: {
   readonly threadRef: ScopedThreadRef;
+  /** Which of the thread's programs; without one, the one its state shows. */
+  readonly program?: string;
   readonly onFrameSize: (size: { readonly width: number; readonly height: number }) => void;
 }) {
-  const state = useHostedBlenderState(props.threadRef);
+  const thread = useHostedBlenderState(props.threadRef);
   const handleRef = useRef<BlenderStreamHandle | null>(null);
+  const state =
+    props.program === undefined
+      ? thread
+      : (threadPrograms(thread).find((program) => programIdOf(program) === props.program) ?? null);
   if (state?.status !== "running") {
     return (
       <div className="flex size-full items-center justify-center bg-black">
-        {state?.status === "starting" || state === null ? <Spinner /> : null}
+        {state?.status === "starting" || thread === null ? <Spinner /> : null}
       </div>
     );
   }
   return (
     <BlenderStream
+      key={programIdOf(state)}
       environmentId={props.threadRef.environmentId}
       threadId={props.threadRef.threadId}
+      program={programIdOf(state)}
       onStats={ignoreStats}
       onControl={ignoreControl}
       onFrameSize={props.onFrameSize}
@@ -868,10 +908,13 @@ function RunningBlender(
     readonly master?: boolean;
     /** Shown under the toolbar. */
     readonly notice?: ReactNode;
+    /** Another of the thread's programs than Blender. */
+    readonly shownProgram?: ShownProgram;
   },
 ) {
   const gt = useGT();
   const master = props.master === true;
+  const program = props.shownProgram;
   const [statsFeed] = useState(createStatsFeed);
   const hasFrame = useSyncExternalStore(statsFeed.subscribe, statsFeed.hasFrame);
   const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
@@ -890,7 +933,11 @@ function RunningBlender(
     (selection) => selection.dismissedReloads[reloadKey(props.threadRef, master)],
   );
   const reloadKept = props.state.reloadKept;
-  const quit = useQuitHostedBlender(props.threadRef, props.state, master ? { role: "master" } : {});
+  const quit = useQuitHostedBlender(
+    props.threadRef,
+    props.state,
+    master ? { role: "master" } : program === undefined ? {} : { profile: program.id },
+  );
   return (
     <div className="flex h-full min-h-0 flex-col">
       <BlenderToolbar
@@ -898,10 +945,12 @@ function RunningBlender(
         state={props.state}
         control={control}
         streamRef={streamRef}
-        onAnnotate={live ? annotation.start : null}
+        // Marks are cast into Blender's scene; other programs have none to cast into.
+        onAnnotate={live && program === undefined ? annotation.start : null}
         copy={props.copy}
         feed={statsFeed}
         quit={quit}
+        program={program ?? { id: BLENDER_PROFILE_ID, name: BLENDER_NAME }}
       />
       {props.notice}
       {props.state.quitHeld === undefined ? null : (
@@ -930,7 +979,15 @@ function RunningBlender(
       ) : null}
       {props.state.status === "starting" ? (
         <StateCard
-          title={<T>Starting Blender…</T>}
+          title={
+            program === undefined ? (
+              <T>Starting Blender…</T>
+            ) : (
+              <T>
+                Starting <Var>{program.name}</Var>…
+              </T>
+            )
+          }
           description={
             <T>
               Opening <Var>{fileName(props.state.relativePath)}</Var> on the hidden display.
@@ -940,11 +997,12 @@ function RunningBlender(
       ) : props.visible ? (
         // With nobody watching, the server stops capturing, so a hidden pane disconnects.
         <BlenderStream
-          // A new stream for the other Blender, not a reconnect of this one.
-          key={master ? "master" : "working"}
+          // A new stream for the other Blender or program, not a reconnect of this one.
+          key={master ? "master" : (program?.id ?? "working")}
           environmentId={props.threadRef.environmentId}
           threadId={props.threadRef.threadId}
           master={master}
+          {...(program === undefined ? {} : { program: program.id })}
           onStats={statsFeed.update}
           onControl={setControl}
           handleRef={streamRef}
@@ -1015,6 +1073,7 @@ function BlenderToolbar(props: {
   readonly copy: ShownCopy | null;
   readonly feed: StatsFeed;
   readonly quit: ReturnType<typeof useQuitHostedBlender>;
+  readonly program: ShownProgram;
 }) {
   const gt = useGT();
   const canQuit = useAtomValue(
@@ -1184,6 +1243,7 @@ function BlenderToolbar(props: {
         feed={props.feed}
         canQuit={canQuit}
         quit={quit}
+        program={props.program}
       />
       {quit.dialog}
     </StatusRow>
@@ -1339,9 +1399,12 @@ function BlenderStream(props: {
   readonly overlay?: ReactNode;
   /** An agent is acting in this Blender: the viewer's input waits until it lets go. */
   readonly blocked?: boolean;
+  /** Which of the thread's programs, by profile: each streams on its own route. */
+  readonly program?: string;
 }) {
   const gt = useGT();
-  const access = useHostedBlenderStreamAccess(props.environmentId);
+  const program = props.program ?? BLENDER_PROFILE_ID;
+  const access = useHostedBlenderStreamAccess(props.environmentId, program);
   const containerRef = useRef<HTMLDivElement>(null);
   const boundaryRef = useRef<HTMLDivElement>(null);
   const ownCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -1414,7 +1477,7 @@ function BlenderStream(props: {
         onStatus: setStatus,
         onStats: (server) => onStats((current) => ({ ...current, server })),
         onFrameRate: (rate) => onStats((current) => ({ ...current, rate })),
-        onUnauthorized: () => refreshHostedBlenderStreamAccess(environmentId),
+        onUnauthorized: () => refreshHostedBlenderStreamAccess(environmentId, program),
         onControl: changeControl,
         onCursor: (captured) => {
           capturedRef.current = captured;
@@ -1458,7 +1521,7 @@ function BlenderStream(props: {
       handleRef.current = null;
       changeControl(VIEW_ONLY);
     };
-  }, [access, environmentId, threadId, master, onStats, handleRef, floating, canvasRef]);
+  }, [access, environmentId, threadId, master, onStats, handleRef, floating, canvasRef, program]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the server when Settings or Usage cover or uncover the thread, without reconnecting
   useEffect(() => {
@@ -1709,6 +1772,13 @@ function BlenderStatusStrip(props: {
       {stats.server?.target === "output" ? (
         <span className="min-w-0 truncate text-warning-foreground">
           <T>Showing the whole display</T>
+        </span>
+      ) : null}
+      {stats.server?.softwareEncode === true ? (
+        <span className="min-w-0 truncate text-warning-foreground">
+          <T context="the stream is encoded on the CPU, the GPU encoder refused it">
+            Software encode
+          </T>
         </span>
       ) : null}
       {gpu === "warning" ? (

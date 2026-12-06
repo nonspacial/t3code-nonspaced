@@ -23618,5 +23618,10 @@
     ["name"],
     " med arbetskopian, och det som ändrats i den sedan dess går förlorat."
   ],
-  "fbf914272f5242ba": ["Ersätt ", ["name"]]
+  "fbf914272f5242ba": ["Ersätt ", ["name"]],
+  "62f022aa4f95a2d6": ["Detaljer om ", ["program"]],
+  "940f3716f842de77": "Programvarukodning: GPU:ns kodare avvisade den här strömmen, så processorn kodar den",
+  "83c6a510a3f5c830": "Titta i minispelaren",
+  "0208f851369dd82c": ["Startar ", { "i": 1, "v": "v" }, "…"],
+  "4f222bf28f382486": "Programvarukodning"
 }

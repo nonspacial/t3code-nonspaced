@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { HostedProgramProfileId } from "./hostedProgram.ts";
 import {
   PreviewAnnotationCameraViewSchema,
   PreviewAnnotationHitSchema,
@@ -184,6 +185,16 @@ export const HostedBlenderRunningState = Schema.Struct({
   reloadBlocked: Schema.optionalKey(HostedBlenderReloadBlocker),
   /** A quit was held by these unsaved edits outside the .blend, which are still unsaved. */
   quitHeld: Schema.optionalKey(Schema.Literals(["images", "catalogs"])),
+  /** The program, when it isn't Blender: what its stream route and its rail icon go by. */
+  program: Schema.optionalKey(
+    Schema.Struct({
+      id: HostedProgramProfileId,
+      name: TrimmedNonEmptyString,
+      icon: Schema.optionalKey(TrimmedNonEmptyString),
+    }),
+  ),
+  /** The hardware encoder refused its stream a session, so it encodes on the CPU. */
+  softwareEncode: Schema.optionalKey(Schema.Boolean),
 });
 export type HostedBlenderRunningState = typeof HostedBlenderRunningState.Type;
 
@@ -289,6 +300,11 @@ export type HostedProgramCopyTarget = typeof HostedProgramCopyTarget.Type;
 const heldBehind = {
   heldBehind: Schema.optionalKey(HostedBlenderHeldBehind),
   copyTarget: Schema.optionalKey(HostedProgramCopyTarget),
+  /**
+   * The thread's other running programs, one per profile, while it runs more than one. The state
+   * itself is its Blender while that runs, else the program it started first.
+   */
+  others: Schema.optionalKey(Schema.NonEmptyArray(HostedBlenderRunningState)),
 };
 
 /**
@@ -402,6 +418,8 @@ export const HostedBlenderQuitInput = Schema.Struct({
   role: Schema.optionalKey(HostedBlenderRole),
   /** A master Blender by its key from the Running Blenders list, which may have no thread. */
   master: Schema.optionalKey(Schema.String),
+  /** Which of the thread's programs; without it, the one its state shows. */
+  profile: Schema.optionalKey(HostedProgramProfileId),
 });
 export type HostedBlenderQuitInput = typeof HostedBlenderQuitInput.Type;
 
@@ -779,6 +797,8 @@ export const HostedBlenderStreamServerMessage = Schema.Union([
      */
     target: Schema.Literals(["window", "output"]),
     memoryBytes: Schema.NullOr(Schema.Number),
+    /** The hardware encoder refused a session, so this stream encodes on the CPU. */
+    softwareEncode: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 export type HostedBlenderStreamServerMessage = typeof HostedBlenderStreamServerMessage.Type;

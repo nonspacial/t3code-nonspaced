@@ -23763,5 +23763,10 @@
     ["name"],
     " con la copia de trabajo, y lo que cambió en él desde entonces se pierde."
   ],
-  "fbf914272f5242ba": ["Reemplazar ", ["name"]]
+  "fbf914272f5242ba": ["Reemplazar ", ["name"]],
+  "62f022aa4f95a2d6": ["Detalles de ", ["program"]],
+  "940f3716f842de77": "Codificación por software: el codificador de la GPU rechazó esta transmisión, así que la codifica la CPU",
+  "83c6a510a3f5c830": "Ver en el minirreproductor",
+  "0208f851369dd82c": ["Iniciando ", { "i": 1, "v": "v" }, "…"],
+  "4f222bf28f382486": "Codificación por software"
 }

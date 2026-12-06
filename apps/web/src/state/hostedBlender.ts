@@ -13,6 +13,7 @@ import {
   type EnvironmentId,
   type HostedBlenderHeldList,
   type HostedBlenderRunningList,
+  BLENDER_PROFILE_ID,
   HostedBlenderError,
   type HostedBlenderMasterState,
   type HostedBlenderRole,
@@ -124,9 +125,11 @@ export function useHostedProgramProfiles(environmentId: EnvironmentId | null): {
   return { listings: query.data, error: query.error, refresh: query.refresh };
 }
 
-const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
+/** One per program: each of a thread's programs streams under its own profile's route. */
+const streamAccessAtom = Atom.family((key: string) =>
   connectionAtomRuntime
     .atom((get) => {
+      const [environmentId, profile] = JSON.parse(key) as [EnvironmentId, string];
       const prepared = Option.getOrNull(
         get(environmentSession.preparedConnectionValueAtom(environmentId)),
       );
@@ -135,11 +138,14 @@ const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
         prepared, // Read once: a settings change must not mint a new ticket and reconnect the stream.
         hubBasePath: hostedBlenderStreamPath(
           get.once(environmentServerConfigsAtom).get(environmentId),
+          profile,
         ),
       });
     })
-    .pipe(Atom.setIdleTTL(60_000), Atom.withLabel(`hosted-blender-stream-access:${environmentId}`)),
+    .pipe(Atom.setIdleTTL(60_000), Atom.withLabel(`hosted-blender-stream-access:${key}`)),
 );
+const streamAccessKey = (environmentId: EnvironmentId, profile: string) =>
+  JSON.stringify([environmentId, profile]);
 
 /** Whether agents may use the environment's hosted Blenders: changes only with that setting. */
 const blenderAgentsAllowedAtom = Atom.family((environmentId: EnvironmentId) =>
@@ -155,14 +161,20 @@ export function useBlenderAgentsAllowed(environmentId: EnvironmentId): boolean {
   return useAtomValue(blenderAgentsAllowedAtom(environmentId));
 }
 
-export function useHostedBlenderStreamAccess(environmentId: EnvironmentId): DeviceHubAccess | null {
-  const result = useAtomValue(streamAccessAtom(environmentId));
+export function useHostedBlenderStreamAccess(
+  environmentId: EnvironmentId,
+  profile: string = BLENDER_PROFILE_ID,
+): DeviceHubAccess | null {
+  const result = useAtomValue(streamAccessAtom(streamAccessKey(environmentId, profile)));
   return AsyncResult.isSuccess(result) ? result.value : null;
 }
 
 /** A refused upgrade means the ticket expired; this mints a fresh one. */
-export function refreshHostedBlenderStreamAccess(environmentId: EnvironmentId): void {
-  appAtomRegistry.refresh(streamAccessAtom(environmentId));
+export function refreshHostedBlenderStreamAccess(
+  environmentId: EnvironmentId,
+  profile: string = BLENDER_PROFILE_ID,
+): void {
+  appAtomRegistry.refresh(streamAccessAtom(streamAccessKey(environmentId, profile)));
 }
 
 /** Reads the thread's hosted Blender once, for a click; null when the server doesn't answer. */

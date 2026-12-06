@@ -1,6 +1,7 @@
 import type {
   HostedBlenderMasterState,
   HostedBlenderRole,
+  HostedBlenderRunningState,
   HostedBlenderThreadState,
 } from "@t3tools/contracts";
 import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
@@ -10,6 +11,8 @@ import {
   type ProgramUnsaved,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { msg } from "gt-react";
+
+import { profileIconOf } from "./ProfileIcon";
 import { Box, type LucideIcon } from "lucide-react";
 
 /** Why Create with agent is off until profile setup lands. */
@@ -119,5 +122,22 @@ export function blenderRailProgram(
               : null,
         }
       : null,
+  };
+}
+
+/** Another program the thread runs, on the rail: no copies menu, since it opens as it is. */
+export function otherRailProgram(
+  state: HostedBlenderRunningState & {
+    readonly program: NonNullable<HostedBlenderRunningState["program"]>;
+  },
+): RailProgram {
+  return {
+    id: state.program.id,
+    name: state.program.name,
+    icon: profileIconOf(state.program.icon),
+    running: true,
+    unsaved: blenderUnsaved(state),
+    agentWorking: state.agentActing === true,
+    copies: null,
   };
 }

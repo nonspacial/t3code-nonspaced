@@ -30,13 +30,25 @@ import { useAtomCommand } from "~/state/use-atom-command";
 interface Asked {
   readonly openFile: HostedBlenderKeptFile | undefined;
   readonly relativePath: string;
-  readonly target: { readonly role?: "master"; readonly master?: string };
+  readonly target: QuitTarget;
   /** It changed while the dialog was open, or a choice found Blender had another file open. */
   readonly changed?: true;
 }
 
+/** Which program: its master Blender, a master by its key, or another of the thread's programs. */
+type QuitTarget = {
+  readonly role?: "master";
+  readonly master?: string;
+  readonly profile?: string;
+};
+
 const askedKey = (asked: Asked) =>
-  JSON.stringify([quitFileOf(asked), asked.target.role ?? null, asked.target.master ?? null]);
+  JSON.stringify([
+    quitFileOf(asked),
+    asked.target.role ?? null,
+    asked.target.master ?? null,
+    asked.target.profile ?? null,
+  ]);
 
 export const fileName = (relativePath: string) =>
   relativePath.slice(relativePath.lastIndexOf("/") + 1);
@@ -57,7 +69,7 @@ export interface QuitFile {
 export function useQuitHostedBlender(
   threadRef: ScopedThreadRef,
   file: QuitFile,
-  target: { readonly role?: "master"; readonly master?: string } = {},
+  target: QuitTarget = {},
 ) {
   const gt = useGT();
   const m = useMessages();

@@ -8701,11 +8701,22 @@ if behaviour.get("markAfter"):
     threading.Timer(behaviour["markAfter"],
                     lambda: open(os.path.join(folder, "marked"), "w").close()).start()
 ctrl = [False]
+def video(key):
+    # A SEMU header (magic, version, flags, pts) and one byte of "access unit".
+    data = struct.pack(">IBBHQ", 0x53454D55, 1, 1 if key else 0, 0, 0) + b"\x00"
+    with lock:
+        sys.stdout.buffer.write(struct.pack(">IB", len(data) + 1, 2) + data)
+        sys.stdout.buffer.flush()
 for line in sys.stdin:
     with open(os.environ["STANDIN_COMMANDS"], "a") as log:
         log.write(line)
     command = json.loads(line)
     kind = command["type"]
+    if kind == "keyframe":
+        video(True)
+    if kind == "resume" and behaviour.get("refusedOnResume"):
+        # Its hardware encoder is out of sessions: the helper fell back to x264.
+        event({"type": "encoder", "encoder": "x264enc", "software": True})
     if kind == "quit" and behaviour.get("stop") == "signal":
         # Dies by the helper's SIGTERM, as most programs do.
         exited(None, 15, "stopped")
@@ -8825,6 +8836,8 @@ const fakecad = Effect.fn(function* (
     readonly markAfter?: number;
     /** How it takes the helper's stop: dies by the signal. */
     readonly stop?: "signal";
+    /** The hardware encoder refuses its stream once a pane shows it: it falls back to x264. */
+    readonly refusedOnResume?: boolean;
   },
   profile: HostedProgramProfile = FAKECAD,
   host: Pick<Host, "readiness" | "fileSystem" | "launchRecordGate" | "threadSettled"> & {
@@ -10827,5 +10840,294 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         });
         expect(NodeFS.readFileSync(note, "utf8")).toBe("xhello\n");
       }).pipe(Effect.scoped),
+  );
+});
+
+/**
+ * One thread running Blender (the stand-in) and FakeCAD at once: one helper stand-in serves both,
+ * by the program it launches. FakeCAD's files are under `fakecad/`.
+ */
+const twoPrograms = Effect.fn(function* (
+  prefix: string,
+  behaviour: Parameters<typeof fakecad>[1] = {},
+) {
+  const dir = yield* tempDir(prefix);
+  const bin = fakeTools(dir);
+  const fakecadDir = NodePath.join(dir, "fakecad");
+  NodeFS.mkdirSync(fakecadDir);
+  NodeFS.writeFileSync(NodePath.join(bin, "standin-helper.py"), STANDIN_HELPER);
+  NodeFS.writeFileSync(NodePath.join(bin, "fakecad-helper.py"), FAKECAD_HELPER);
+  NodeFS.writeFileSync(
+    NodePath.join(bin, "helper"),
+    [
+      "#!/bin/sh",
+      'case " $* " in',
+      `  *"${NodePath.join(bin, "fakecad")} "*) STANDIN_COMMANDS="${NodePath.join(fakecadDir, "commands.log")}" exec ${python} "${NodePath.join(bin, "fakecad-helper.py")}" "$@";;`,
+      `  *) exec ${python} "${NodePath.join(bin, "standin-helper.py")}" "$@";;`,
+      "esac",
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  NodeFS.writeFileSync(NodePath.join(bin, "fakecad"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  const runtime = NodePath.join(dir, "run");
+  NodeFS.mkdirSync(runtime);
+  NodeFS.writeFileSync(NodePath.join(dir, "cube.blend"), "");
+  NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
+  NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+  const blenderCommands = NodePath.join(dir, "commands.log");
+  const layer = layerFor({
+    env: {
+      PATH: bin,
+      XDG_RUNTIME_DIR: runtime,
+      STANDIN_SCENARIO: "",
+      STANDIN_MARKER: NodePath.join(dir, "helper-quit"),
+      STANDIN_SAVES: NodePath.join(dir, "saves.log"),
+      STANDIN_INPUT: NodePath.join(dir, "input.log"),
+      STANDIN_COMMANDS: blenderCommands,
+      STANDIN_LAUNCHES: NodePath.join(dir, "launches.log"),
+      STANDIN_PID: NodePath.join(dir, "helper.pid"),
+      STANDIN_BIND: NodePath.join(dir, "bind"),
+      STANDIN_MATRIX: NodePath.join(dir, "matrix.json"),
+      STANDIN_PROGRAM: JSON.stringify(behaviour),
+    },
+    helper: NodePath.join(bin, "helper"),
+    workspaceRoot: dir,
+    baseDir: dir,
+    hooklessTimings: {
+      start: Duration.seconds(90),
+      answer: Duration.millis(400),
+      windowless: Duration.millis(400),
+      saveConfirm: Duration.seconds(2),
+    },
+  });
+  const service = yield* serviceFor(layer);
+  const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+  yield* service.threadState(threadId).pipe(
+    Stream.runForEach((state) => Queue.offer(states, state)),
+    Effect.forkScoped,
+  );
+  const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
+    Queue.take(states).pipe(Effect.repeat({ until }));
+  const readCommands = (log: string) =>
+    NodeFS.existsSync(log)
+      ? NodeFS.readFileSync(log, "utf8")
+          .split("\n")
+          .filter((line) => line.length > 0)
+          .map((line) => JSON.parse(line) as { readonly type: string })
+      : [];
+  const streamCommands = (program: "blender" | "fakecad") =>
+    readCommands(
+      program === "blender" ? blenderCommands : NodePath.join(fakecadDir, "commands.log"),
+    ).filter((command) => ["pause", "resume", "keyframe"].includes(command.type));
+  const capture = (program: "blender" | "fakecad") =>
+    streamCommands(program)
+      .filter((command) => command.type !== "keyframe")
+      .at(-1)?.type;
+  return {
+    dir,
+    service,
+    awaitState,
+    openBlender: service.open({ threadId, relativePath: "cube.blend", workingCopy: false }),
+    openFakecad: (relativePath = "drawing.fcad") =>
+      service.open({ threadId, relativePath }, { profile: FAKECAD }),
+    /** Every stream command each program's helper got: pause, resume and keyframe among them. */
+    streamCommands,
+    /** The last pause or resume each program's helper got. */
+    capture,
+    /** Once `program`'s helper has logged `type` as its last pause or resume. */
+    untilCapture: (program: "blender" | "fakecad", type: "pause" | "resume") =>
+      fileAppears(program === "blender" ? dir : fakecadDir, "", () => capture(program) === type),
+    fakecadEnded: () =>
+      NodeFS.existsSync(NodePath.join(fakecadDir, "ended"))
+        ? NodeFS.readFileSync(NodePath.join(fakecadDir, "ended"), "utf8")
+        : null,
+  };
+});
+
+/** The programs a thread's state says run: itself first, then the others. */
+const runningPrograms = (state: HostedBlenderThreadState) =>
+  state.status === "running" || state.status === "starting"
+    ? [state, ...(state.others ?? [])].map((program) => ({
+        program: program.program?.id ?? "blender",
+        status: program.status,
+        relativePath: program.relativePath,
+      }))
+    : [];
+
+const bothRunning = (state: HostedBlenderThreadState) =>
+  runningPrograms(state).filter((program) => program.status === "running").length === 2;
+
+const attachTo = (
+  service: HostedBlender.HostedBlender["Service"],
+  profile: string,
+  visible = true,
+) =>
+  service.attachViewer(threadId, { canOperate: false, profile, visible }).pipe(
+    Effect.map((attached) => {
+      assert.strictEqual(attached._tag, "attached");
+      return (attached as Extract<typeof attached, { _tag: "attached" }>).viewer;
+    }),
+  );
+
+describe("Several programs in one thread", () => {
+  it.live("runs one program of each profile at once, each with its own state", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, openBlender, openFakecad } = yield* twoPrograms("several");
+      yield* openBlender;
+      yield* openFakecad();
+      const shown = yield* awaitState(bothRunning);
+      // Blender's state is the thread's own, as before; FakeCAD is one of its others.
+      expect(runningPrograms(shown)).toEqual([
+        { program: "blender", status: "running", relativePath: "cube.blend" },
+        { program: "fakecad", status: "running", relativePath: "drawing.fcad" },
+      ]);
+      expect(shown.status === "running" && shown.others?.[0]?.program).toEqual({
+        id: "fakecad",
+        name: "FakeCAD",
+      });
+      // One instance of each profile: another FakeCAD file is refused, the same one is no-op.
+      const refused = yield* openFakecad("other.fcad").pipe(Effect.flip);
+      expect(refused.reason).toBe("otherFileOpen");
+      yield* openFakecad();
+      // Quitting one program leaves the other running.
+      yield* service.quit({ threadId, save: false, profile: "fakecad" });
+      const left = yield* awaitState((state) => runningPrograms(state).length === 1);
+      expect(runningPrograms(left)).toEqual([
+        { program: "blender", status: "running", relativePath: "cube.blend" },
+      ]);
+      expect(left.status === "running" && left.others).toBeUndefined();
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("shows the program it started first while Blender isn't running", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, openBlender, openFakecad } = yield* twoPrograms("several-first");
+      yield* openFakecad();
+      yield* openBlender;
+      yield* awaitState(bothRunning);
+      yield* service.quit({ threadId, save: false, profile: "blender" });
+      const left = yield* awaitState(
+        (state) => runningPrograms(state).length === 1 && state.status === "running",
+      );
+      expect(runningPrograms(left)).toEqual([
+        { program: "fakecad", status: "running", relativePath: "drawing.fcad" },
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("settling the thread closes every program it runs", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, openBlender, openFakecad, fakecadEnded } = yield* twoPrograms(
+        "several-settle",
+        { close: "exits" },
+      );
+      yield* openBlender;
+      yield* openFakecad();
+      yield* awaitState(bothRunning);
+      yield* service.closeOnSettle({ threadId });
+      yield* awaitState((state) => runningPrograms(state).length === 0);
+      expect(fakecadEnded()).toBe("closed");
+    }).pipe(Effect.scoped),
+  );
+
+  // The performance case for several programs (16_performance-regressions.md): a pane switching
+  // between two programs streams only the one it shows, and each switch costs one keyframe.
+  it.live("streams only the program a pane shows, one keyframe per switch", () =>
+    Effect.gen(function* () {
+      const {
+        service,
+        awaitState,
+        openBlender,
+        openFakecad,
+        streamCommands,
+        capture,
+        untilCapture,
+      } = yield* twoPrograms("several-switch");
+      yield* openBlender;
+      yield* openFakecad();
+      yield* awaitState(bothRunning);
+      // Nobody watches yet: neither captures.
+      yield* untilCapture("blender", "pause");
+      yield* untilCapture("fakecad", "pause");
+      const last = capture;
+      const keyframes = { blender: 0, fakecad: 0 };
+      const frames = { blender: 0, fakecad: 0 };
+      // The rail switches programs four times; the pane holds one viewer, of the shown one.
+      for (const program of ["blender", "fakecad", "blender", "fakecad"] as const) {
+        const before = {
+          blender: streamCommands("blender").length,
+          fakecad: streamCommands("fakecad").length,
+        };
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const viewer = yield* attachTo(service, program);
+            const first = yield* nextFrame(viewer);
+            expect(isKey(first), `${program} starts on a keyframe`).toBe(true);
+            frames[program] += 1;
+            yield* viewer.ack;
+            // Only the shown program captures.
+            const hidden = program === "blender" ? "fakecad" : "blender";
+            expect(last(program)).toBe("resume");
+            expect(last(hidden)).toBe("pause");
+            expect(yield* hasFrame(viewer)).toBe(false);
+          }),
+        );
+        // Left: it pauses again.
+        yield* untilCapture(program, "pause");
+        const added = (name: "blender" | "fakecad") => streamCommands(name).slice(before[name]);
+        keyframes.blender += added("blender").filter((c) => c.type === "keyframe").length;
+        keyframes.fakecad += added("fakecad").filter((c) => c.type === "keyframe").length;
+        expect(
+          added(program === "blender" ? "fakecad" : "blender"),
+          "the hidden program is never asked for anything",
+        ).toEqual([]);
+      }
+      expect({ keyframes, frames }).toEqual({
+        keyframes: { blender: 2, fakecad: 2 },
+        frames: { blender: 2, fakecad: 2 },
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a second viewer, as the mini-player, streams another program beside the pane", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, openBlender, openFakecad, capture, untilCapture } =
+        yield* twoPrograms("several-mini");
+      yield* openBlender;
+      yield* openFakecad();
+      yield* awaitState(bothRunning);
+      const pane = yield* attachTo(service, "blender");
+      const mini = yield* attachTo(service, "fakecad");
+      expect(isKey(yield* nextFrame(pane))).toBe(true);
+      expect(isKey(yield* nextFrame(mini))).toBe(true);
+      expect([capture("blender"), capture("fakecad")]).toEqual(["resume", "resume"]);
+      // A mini-player whose tab goes to the background costs nothing until it is shown again.
+      yield* mini.setVisible(false);
+      yield* untilCapture("fakecad", "pause");
+      expect(capture("blender")).toBe("resume");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("says software encode once the hardware encoder refuses a session", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, openBlender, openFakecad } = yield* twoPrograms(
+        "several-software",
+        { refusedOnResume: true },
+      );
+      yield* openBlender;
+      yield* openFakecad();
+      yield* awaitState(bothRunning);
+      const viewer = yield* attachTo(service, "fakecad");
+      const stats = yield* nextMessage(viewer, "stats").pipe(
+        Effect.repeat({ until: (message) => message.softwareEncode === true }),
+      );
+      expect(stats).toMatchObject({ encoder: "x264enc", softwareEncode: true });
+      const shown = yield* awaitState(
+        (state) => state.status === "running" && state.others?.[0]?.softwareEncode === true,
+      );
+      // Only the program whose encoder refused says so.
+      expect(shown.status === "running" && shown.softwareEncode).toBeFalsy();
+    }).pipe(Effect.scoped),
   );
 });

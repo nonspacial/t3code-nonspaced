@@ -23880,5 +23880,10 @@
     ["name"],
     " par la copie de travail, et ce qui y a changé depuis est perdu."
   ],
-  "fbf914272f5242ba": ["Remplacer ", ["name"]]
+  "fbf914272f5242ba": ["Remplacer ", ["name"]],
+  "62f022aa4f95a2d6": ["Détails de ", ["program"]],
+  "940f3716f842de77": "Encodage logiciel : l’encodeur du GPU a refusé ce flux, c’est donc le processeur qui l’encode",
+  "83c6a510a3f5c830": "Regarder dans le mini-lecteur",
+  "0208f851369dd82c": ["Démarrage de ", { "i": 1, "v": "v" }, "…"],
+  "4f222bf28f382486": "Encodage logiciel"
 }

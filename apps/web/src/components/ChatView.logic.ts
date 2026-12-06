@@ -165,9 +165,17 @@ export function agentControlledBrowserCloseConfirmation(
 export function shouldRenderPreviewMiniPlayer(
   source: PreviewMiniPlayerSource | null,
   renderedRightPanelSurface: RightPanelSurface | null,
+  /** The program the Programs pane shows, when the mini-player names one. */
+  programsPaneShows?: string,
 ): boolean {
   if (source === null) return false;
-  if (source.kind === "blender") return renderedRightPanelSurface?.kind !== "programs";
+  if (source.kind === "blender") {
+    // A second program floats beside the one the pane shows.
+    return (
+      renderedRightPanelSurface?.kind !== "programs" ||
+      (source.program !== undefined && source.program !== programsPaneShows)
+    );
+  }
   if (source.kind === "browser") {
     return !(
       renderedRightPanelSurface?.kind === "preview" &&

@@ -1,11 +1,17 @@
-import { blenderUnsaved, quitFileOf } from "@t3tools/client-runtime/state/hosted-blender";
-import type {
-  HostedBlenderRole,
-  HostedBlenderRunningState,
-  ScopedThreadRef,
+import {
+  blenderUnsaved,
+  programIdOf,
+  quitFileOf,
+  threadPrograms,
+} from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  BLENDER_PROFILE_ID,
+  type HostedBlenderRole,
+  type HostedBlenderRunningState,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { InfoIcon, PowerIcon } from "lucide-react";
+import { InfoIcon, PictureInPicture2Icon, PowerIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -13,7 +19,14 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { formatBytes } from "~/lib/formatBytes";
-import { useBlenderAgentsAllowed, useHostedBlenderSetupState } from "~/state/hostedBlender";
+import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
+import {
+  useBlenderAgentsAllowed,
+  useHostedBlenderSetupState,
+  useHostedBlenderState,
+} from "~/state/hostedBlender";
+
+import { useBlenderRoleStore } from "./blenderRole";
 
 import type { StatsFeed } from "./streamStats";
 import type { useQuitHostedBlender } from "./useQuitHostedBlender";
@@ -40,6 +53,8 @@ interface BlenderDetailsProps {
   readonly feed: StatsFeed;
   readonly canQuit: boolean;
   readonly quit: ReturnType<typeof useQuitHostedBlender>;
+  /** The program shown: Blender, or another of the thread's programs. */
+  readonly program: { readonly id: string; readonly name: string };
 }
 
 /**
@@ -48,16 +63,19 @@ interface BlenderDetailsProps {
  */
 export function BlenderDetails(props: BlenderDetailsProps) {
   const gt = useGT();
+  const blenderLabel = gt`Blender details`;
+  const label =
+    props.program.id === BLENDER_PROFILE_ID
+      ? blenderLabel
+      : gt`${{ program: props.program.name }} details`;
   return (
     <Popover>
       <PopoverTrigger
-        render={
-          <Button variant="ghost" size="icon-xs" type="button" aria-label={gt`Blender details`} />
-        }
+        render={<Button variant="ghost" size="icon-xs" type="button" aria-label={label} />}
       >
         <InfoIcon />
       </PopoverTrigger>
-      <PopoverPopup aria-label={gt`Blender details`} align="end" width="sm">
+      <PopoverPopup aria-label={label} align="end" width="sm">
         <BlenderDetailsContent {...props} />
       </PopoverPopup>
     </Popover>
@@ -71,6 +89,15 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
     props.feed.subscribe,
     () => props.feed.get().server?.memoryBytes ?? null,
   );
+  const softwareEncode = useSyncExternalStore(
+    props.feed.subscribe,
+    () => props.feed.get().server?.softwareEncode === true,
+  );
+  const blender = props.program.id === BLENDER_PROFILE_ID;
+  // Another program the thread runs, which the pane shows while this one floats.
+  const other = threadPrograms(useHostedBlenderState(props.threadRef))
+    .map(programIdOf)
+    .find((id) => id !== props.program.id);
   const setup = useHostedBlenderSetupState(props.threadRef.environmentId)?.result;
   const gpu =
     setup?.status === "checked"
@@ -132,7 +159,30 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
             <T>Uses the GPU</T>
           </span>
         ) : null}
+        {softwareEncode ? (
+          <span className="text-warning-foreground">
+            <T>Software encode: the GPU's encoder refused this stream, so the CPU encodes it</T>
+          </span>
+        ) : null}
       </div>
+      {other === undefined ? null : (
+        <div>
+          {/* Keeps this program in view while the pane shows the other. */}
+          <Button
+            variant="outline"
+            size="xs"
+            onClick={() => {
+              usePreviewMiniPlayerStore
+                .getState()
+                .open(props.threadRef, { kind: "blender", program: props.program.id });
+              useBlenderRoleStore.getState().setProgram(props.threadRef, other);
+            }}
+          >
+            <PictureInPicture2Icon />
+            <T>Watch in mini-player</T>
+          </Button>
+        </div>
+      )}
       <div className="flex flex-col gap-1">
         <p>{agentsAllowed ? <T>Agents can use Blender</T> : <T>Agents can't use Blender</T>}</p>
         <p className="text-muted-foreground">
@@ -165,7 +215,7 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
             onClick={() => props.quit.request(props.state.dirty)}
           >
             <PowerIcon />
-            <T>Quit Blender</T>
+            {blender ? <T>Quit Blender</T> : gt`Quit ${{ program: props.program.name }}`}
           </Button>
         </div>
       ) : null}

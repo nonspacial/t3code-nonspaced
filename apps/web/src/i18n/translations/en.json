@@ -23472,5 +23472,10 @@
     ["name"],
     " with the working copy, and what changed in it since is lost."
   ],
-  "fbf914272f5242ba": ["Replace ", ["name"]]
+  "fbf914272f5242ba": ["Replace ", ["name"]],
+  "62f022aa4f95a2d6": [["program"], " details"],
+  "940f3716f842de77": "Software encode: the GPU's encoder refused this stream, so the CPU encodes it",
+  "83c6a510a3f5c830": "Watch in mini-player",
+  "0208f851369dd82c": ["Starting ", { "i": 1, "v": "v" }, "…"],
+  "4f222bf28f382486": "Software encode"
 }

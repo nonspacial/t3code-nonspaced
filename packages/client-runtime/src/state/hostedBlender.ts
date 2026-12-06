@@ -4,6 +4,7 @@ import {
   HostedBlenderError,
   type EnvironmentId,
   type HostedBlenderKeptFile,
+  type HostedBlenderRunningState,
   type HostedBlenderSetupState,
   type HostedBlenderSubscribeInput,
   type HostedBlenderThreadState,
@@ -141,11 +142,41 @@ export const blenderHostingPatch = (
   return servesPrograms ? { hostedPrograms: hostedProgramsFromLegacy(legacy) } : legacy;
 };
 
-/** Where the server streams hosted Blenders. */
-export const hostedBlenderStreamPath = (config: Parameters<typeof servesHostedPrograms>[0]) =>
-  servesHostedPrograms(config)
-    ? hostedProgramStreamPath(BLENDER_PROFILE_ID)
-    : HOSTED_BLENDER_STREAM_PATH;
+/**
+ * Where the server streams a thread's `profile` program. A server from before hosted programs
+ * runs only Blender, on the old route.
+ */
+export const hostedBlenderStreamPath = (
+  config: Parameters<typeof servesHostedPrograms>[0],
+  profile: string = BLENDER_PROFILE_ID,
+) => (servesHostedPrograms(config) ? hostedProgramStreamPath(profile) : HOSTED_BLENDER_STREAM_PATH);
+
+/** A running program's profile: Blender's when the state names none. */
+export const programIdOf = (state: Pick<HostedBlenderRunningState, "program">) =>
+  state.program?.id ?? BLENDER_PROFILE_ID;
+
+/**
+ * The thread's Blender, for the pane's Blender side: stopped while the state shows another
+ * program, which it does only while Blender isn't running.
+ */
+export const blenderStateOf = (
+  state: HostedBlenderThreadState | null,
+): HostedBlenderThreadState | null =>
+  (state?.status === "running" || state?.status === "starting") && state.program !== undefined
+    ? {
+        status: "stopped",
+        ...(state.heldBehind === undefined ? {} : { heldBehind: state.heldBehind }),
+        ...(state.copyTarget === undefined ? {} : { copyTarget: state.copyTarget }),
+      }
+    : state;
+
+/** The programs a thread runs, one per profile: the one its state shows first, then the others. */
+export const threadPrograms = (
+  state: HostedBlenderThreadState | null,
+): ReadonlyArray<HostedBlenderRunningState> =>
+  state?.status === "running" || state?.status === "starting"
+    ? [state, ...(state.others ?? [])]
+    : [];
 
 /** Whether the connected server serves `hostedProgram.*`; the older names until it is known. */
 export const servesHostedProgramsNow = currentSession().pipe(
@@ -349,9 +380,11 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
     quit: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:quit",
       tag: WS_METHODS.hostedBlenderQuit,
-      execute: (input) =>
+      // Any of the thread's programs, by its profile; a server before hosted programs runs only
+      // Blender.
+      execute: ({ profile = BLENDER_PROFILE_ID, ...input }) =>
         blenderRequest(
-          () => requestGuarded(WS_METHODS.hostedProgramQuit, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedProgramQuit, { ...input, profile }),
           () => requestGuarded(WS_METHODS.hostedBlenderQuit, input),
         ),
       scheduler,
