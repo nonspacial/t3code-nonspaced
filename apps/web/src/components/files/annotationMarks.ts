@@ -90,7 +90,7 @@ function reachInside(start: Point, direction: Point, size: Size): number {
 }
 
 /** The drag's end moved onto the nearest 45° step from its start, kept inside the view. */
-export function snapToAngle(start: Point, end: Point, size: Size): Point {
+function snapToAngle(start: Point, end: Point, size: Size): Point {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
   const step = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
@@ -103,7 +103,7 @@ export function snapToAngle(start: Point, end: Point, size: Size): Point {
 }
 
 /** The far corner of the largest square the drag spans, kept inside the view. */
-export function squareCorner(start: Point, end: Point, size: Size): Point {
+function squareCorner(start: Point, end: Point, size: Size): Point {
   const signX = end.x < start.x ? -1 : 1;
   const signY = end.y < start.y ? -1 : 1;
   const side = Math.min(

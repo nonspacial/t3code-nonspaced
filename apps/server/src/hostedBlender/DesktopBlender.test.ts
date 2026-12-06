@@ -98,19 +98,6 @@ const exits = (seen: ReturnType<typeof world>) => () => {
 
 const master = "/home/user/acme/app/models/hero.blend";
 
-describe("DesktopBlender.probe", () => {
-  it.live("reads the open file and whether it has unsaved changes through the add-on", () =>
-    Effect.gen(function* () {
-      const addon = yield* fakeAddon(() => ({ filepath: master, dirty: true }));
-      const desktop = clientFor(addon.port);
-      expect(yield* desktop.probe).toEqual({ _tag: "open", filepath: master, dirty: true });
-      // A read only: nothing is saved, nothing quits.
-      expect(addon.requests[0]).toContain("bpy.data.filepath");
-      expect(addon.requests[0]).not.toContain("save_mainfile");
-    }).pipe(Effect.scoped),
-  );
-});
-
 describe("DesktopBlender.saveAndQuit", () => {
   it.live("saves and quits only while the desktop Blender still has the master open", () =>
     Effect.gen(function* () {

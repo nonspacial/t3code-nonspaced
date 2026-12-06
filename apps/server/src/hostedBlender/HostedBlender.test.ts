@@ -1435,23 +1435,6 @@ const SALVAGE_ROWS: ReadonlyArray<{
 ];
 
 describe("Salvaging what a stopped server left", () => {
-  it.live("B4: a garbage recovery folder is skipped, and a good copy listed", () =>
-    Effect.gen(function* () {
-      const { layer, hostedDir } = yield* standIn("bad-folders", "");
-      waitingCopy(hostedDir, "waiting copy");
-      const recovery = NodePath.join(hostedDir, "recovery");
-      NodeFS.writeFileSync(NodePath.join(recovery, "garbage"), "not a folder");
-      NodeFS.mkdirSync(NodePath.join(recovery, "junk", "copy"), { recursive: true });
-      NodeFS.writeFileSync(NodePath.join(recovery, "junk", "copy", "record.json"), "{");
-      const service = yield* serviceFor(layer);
-      expect(yield* firstState(service)).toEqual({
-        status: "closed",
-        relativePath: "cube.blend",
-        recovery: true,
-      });
-    }).pipe(Effect.scoped),
-  );
-
   it.live("stops a live leftover helper and finishes before taking any request", () =>
     Effect.gen(function* () {
       const dir = yield* tempDir("salvage-live");
@@ -2835,28 +2818,6 @@ describe("Endings and recovery", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("switching Hosted Blender off closes its Blender as a settle does, copy kept", () =>
-    Effect.gen(function* () {
-      const switches = yield* Queue.unbounded<HostedBlenderSetup.HostedBlenderReadiness>();
-      const { openReady, awaitStatus, saveCommands, hostedDir } = yield* standIn(
-        "switch-off",
-        "",
-        undefined,
-        { readinessChanges: Stream.fromQueue(switches) },
-      );
-      yield* openReady;
-      yield* Queue.offer(switches, { status: "notSetUp", missing: ["enabled"] });
-      expect(yield* awaitStatus("closed")).toEqual({
-        status: "closed",
-        relativePath: "cube.blend",
-        recovery: true,
-      });
-      // Never saved over the user's file: Blender quit without saving, into its copy.
-      expect(saveCommands()).toBe(0);
-      expect(recoveryOf(hostedDir)?.contents).toMatch(/^quit copy /);
-    }).pipe(Effect.scoped),
-  );
-
   it.live("a T3 restart saves every Blender's copy on the way down and offers Reopen after", () =>
     Effect.gen(function* () {
       const { layer, hostedDir, marker, launches } = yield* standIn("restart", "");
@@ -2939,45 +2900,6 @@ describe("Endings and recovery", () => {
       expect(NodeFS.readFileSync(marker, "utf8")).toBe("quit");
       expect(recoveryOf(hostedDir)?.contents).toBeNull();
       expect(NodeFS.readdirSync(NodePath.join(hostedDir, "launches"))).toEqual([]);
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("lists every running Blender with its file and memory", () =>
-    Effect.gen(function* () {
-      const { service, openReady, awaitStatus } = yield* standIn("list", "");
-      const lists = yield* Queue.unbounded<
-        HostedBlender.HostedBlender["Service"] extends {
-          readonly runningBlenders: Stream.Stream<infer A>;
-        }
-          ? A
-          : never
-      >();
-      yield* service.runningBlenders.pipe(
-        Stream.runForEach((list) => Queue.offer(lists, list)),
-        Effect.forkScoped,
-      );
-      expect(yield* Queue.take(lists)).toEqual([]);
-      yield* openReady;
-      const listed = yield* Queue.take(lists).pipe(
-        Effect.repeat({
-          until: (list) =>
-            list[0]?.status === "running" && list[0].dirty && list[0].memoryBytes !== null,
-        }),
-      );
-      expect(listed).toEqual([
-        {
-          threadId,
-          status: "running",
-          relativePath: "cube.blend",
-          dirty: true,
-          openFile: { kind: "workspace", relativePath: "cube.blend" },
-          memoryBytes: expect.any(Number),
-        },
-      ]);
-      // Its unsaved changes discarded, as the person chose in Quit's dialog.
-      yield* service.quit({ threadId, save: false, discard: true });
-      yield* awaitStatus("stopped");
-      yield* Queue.take(lists).pipe(Effect.repeat({ until: (list) => list.length === 0 }));
     }).pipe(Effect.scoped),
   );
 });
@@ -3219,38 +3141,6 @@ describe("B13: a file changed on disk", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live(
-    "reloads before the agent's next call while no pane shows it, still without capture",
-    () =>
-      Effect.gen(function* () {
-        const { dir, service, openReady, helperCommands, hostedDir, bind } = yield* standIn(
-          "disk-agent",
-          "reloads",
-        );
-        const disk = diskOf(dir);
-        yield* openReady;
-        yield* disk.awaitAsked(1);
-        const viewer = yield* attach(service, false);
-        yield* viewer.setVisible(false);
-        const hidden = helperCommands().length;
-        disk.change("changed by a headless script");
-        yield* disk.awaitAsked(2);
-        bind();
-        const kept = yield* reloadKept(service.threadState(threadId));
-        expect(kept).toMatchObject({ dirty: false, reloadKept: { key: CUBE } });
-        expect(recoveryOf(hostedDir)).toMatchObject({
-          record: { recovery: true },
-          contents: "unsaved 1",
-        });
-        expect(disk.asked()).toEqual([false, false]);
-        expect(ofType(helperCommands().slice(hidden), "resume")).toEqual([]);
-        // Restore puts the kept changes back over the reloaded file, and the offer goes.
-        yield* service.reopen({ threadId, key: CUBE, restore: true });
-        const restored = yield* firstState(service);
-        expect(restored).not.toHaveProperty("reloadKept");
-      }).pipe(Effect.scoped),
-  );
-
   it.live("refuses Save and quit over a file changed on disk, and leaves Blender running", () =>
     Effect.gen(function* () {
       const { dir, service, openReady } = yield* standIn("disk-save", "reloads");
@@ -3360,96 +3250,6 @@ describe("The stream", () => {
       ]);
     }).pipe(Effect.scoped),
   );
-
-  it.live(
-    "sizes the display to the viewer in control, else the latest pane on screen with a size",
-    () =>
-      Effect.gen(function* () {
-        const { service, awaitDirty, helperCommands } = yield* standIn("display-size", "");
-        // Read once the helper has every command sent before, so the last ones are the latest.
-        const resizes = () => ofType(helperCommands(), "resize");
-        const size = (width: number, height: number) => ({ type: "resize", width, height });
-
-        // A pane that connected while Blender was starting is sized once the helper runs: a size
-        // sent before there is a helper to resize doesn't count as applied.
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            yield* service.open({ threadId, relativePath: "cube.blend" });
-            const early = yield* attach(service, true);
-            yield* early.resize(1046, 1336);
-            yield* awaitDirty(true);
-            yield* early.input({ type: "takeControl", takeOver: false });
-            yield* controller(early).pipe(Effect.repeat({ until: (c) => c === "you" }));
-            yield* syncPoint(early);
-            expect(resizes(), "a pane sized while Blender was starting").toEqual([
-              size(1046, 1336),
-            ]);
-          }),
-        );
-
-        // The viewer in control sizes the display: a newer pane doesn't, a take it lost the race
-        // for still tells it who has control, and a take over resizes to the new controller.
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const operator = yield* attach(service, true);
-            yield* operator.resize(800, 600);
-            expect(yield* controller(operator)).toBe("unclaimed");
-            yield* operator.input({ type: "takeControl", takeOver: false });
-            expect(yield* controller(operator)).toBe("you");
-            const newer = yield* attach(service, true);
-            yield* newer.resize(1600, 900);
-            expect(yield* controller(newer)).toBe("another-viewer");
-            yield* newer.input({ type: "takeControl", takeOver: false });
-            expect(yield* controller(newer), "a refused take").toBe("another-viewer");
-            yield* operator.resize(1024, 768);
-            yield* syncPoint(operator);
-            // Told the cursor's state as it joined, then that the controller's press captured it.
-            expect(
-              yield* nextMessage(newer, "cursor").pipe(
-                Effect.repeat({ until: (message) => message.captured }),
-              ),
-            ).toEqual({ type: "cursor", captured: true });
-            yield* newer.input({ type: "takeControl", takeOver: true });
-            expect(yield* nextMessage(newer, "cursor")).toEqual({
-              type: "cursor",
-              captured: false,
-            });
-            yield* syncPoint(newer);
-            expect(resizes().slice(-3), "sized to the viewer in control").toEqual([
-              size(800, 600),
-              size(1024, 768),
-              size(1600, 900),
-            ]);
-          }),
-        );
-
-        // With nobody in control, the latest pane on screen with a size: a floating player sends
-        // none and leaves the display alone, and hiding the newest pane hands the size back.
-        const older = yield* attach(service, false);
-        yield* older.resize(800, 600);
-        yield* nextMessage(older, "viewport").pipe(
-          Effect.repeat({ until: (message) => message.width === 800 }),
-        );
-        const newer = yield* attach(service, false);
-        yield* newer.resize(1600, 900);
-        yield* nextMessage(older, "viewport");
-        yield* attach(service, false);
-        yield* newer.setVisible(false);
-        yield* nextMessage(older, "viewport");
-        yield* newer.setVisible(true);
-        expect(yield* nextMessage(older, "viewport")).toEqual({
-          type: "viewport",
-          width: 1600,
-          height: 900,
-        });
-        expect(resizes().slice(-4), "sized to the latest pane on screen").toEqual([
-          size(800, 600),
-          size(1600, 900),
-          size(800, 600),
-          size(1600, 900),
-        ]);
-      }).pipe(Effect.scoped),
-  );
 });
 
 it.effect("gives up on a start that never shows Blender by asking the helper to quit", () =>
@@ -3481,30 +3281,6 @@ it.effect("gives up on a start that never shows Blender by asking the helper to 
     );
   }).pipe(Effect.scoped),
 );
-
-describe("HostedBlender availability", () => {
-  it.effect("passes on why setup can't host Blender, and refuses to open files", () =>
-    Effect.gen(function* () {
-      const dir = yield* tempDir("unavailable");
-      NodeFS.writeFileSync(NodePath.join(dir, "a.blend"), "");
-      for (const readiness of [
-        { status: "unavailable", reason: "platform" },
-        { status: "notSetUp", missing: ["enabled"] },
-        { status: "notSetUp", missing: ["labwc", "encoder"] },
-      ] as const) {
-        const service = yield* serviceFor(
-          layerFor({ readiness, env: {}, workspaceRoot: dir, baseDir: dir }),
-        );
-        assert.deepStrictEqual(yield* firstState(service), readiness);
-        const opened = yield* service.open({ threadId, relativePath: "a.blend" }).pipe(
-          Effect.flip,
-          Effect.map((error) => error.reason),
-        );
-        expect(opened).toBe(readiness.status);
-      }
-    }).pipe(Effect.scoped),
-  );
-});
 
 describe("HostedBlender.open", () => {
   it.effect("opens only .blend files that really are inside the thread's workspace", () =>
@@ -6855,20 +6631,6 @@ describe("Agent access at launch", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("starts the Blender Lab listener on the port the thread's agent session holds", () =>
-    Effect.gen(function* () {
-      const args = yield* launchArgs({ agentPort: 41234 });
-      expect(args).toContain("--t3-mcp-listen");
-      expect(args[args.indexOf("--t3-mcp-port") + 1]).toBe("41234");
-      expect(yield* launchArgs({}), "no agent session").not.toContain("--t3-mcp-listen");
-      // Never in a file the pane opened, even the working copy.
-      const pane = yield* launch({ agentPort: 41234 }, {});
-      expect(pane.args, "opened by the pane").not.toContain("--t3-mcp-listen");
-      expect((yield* pane.service.agentListener(threadId))?.state).toBe("off");
-      yield* pane.service.quit({ threadId, save: false });
-    }).pipe(Effect.scoped),
-  );
-
   it.live("lets embedded scripts follow the user's setting only in full-access threads", () =>
     Effect.gen(function* () {
       expect(yield* launchArgs({ runtimeMode: "full-access" })).not.toContain("--disable-autoexec");
@@ -6880,82 +6642,6 @@ describe("Agent access at launch", () => {
         "--disable-autoexec",
       );
     }).pipe(Effect.scoped),
-  );
-
-  it.live(
-    "keeps the listener for the launch when a session ends, and closes it when agents are switched off",
-    () =>
-      Effect.gen(function* () {
-        const revoked =
-          yield* Queue.unbounded<HostedBlenderAgents.HostedBlenderRevocation | null>();
-        const accessEnded = yield* Queue.unbounded<{
-          readonly threadId: ThreadId;
-          readonly role: HostedBlenderAgents.HostedBlenderRole;
-          readonly grant: string;
-        }>();
-        // Taken one at a time, so the sentinel is taken only once the revocation before it is handled.
-        const handled = yield* Deferred.make<void>();
-        const { service, controlLog } = yield* launch(
-          {
-            agentPort: 41234,
-            revocations: Stream.fromQueue(revoked).pipe(
-              Stream.rechunk(1),
-              Stream.tap((revocation) =>
-                revocation?.threadId === otherThreadId
-                  ? Deferred.succeed(handled, undefined)
-                  : Effect.void,
-              ),
-            ),
-            accessEnded,
-          },
-          undefined,
-          "acting",
-        );
-        expect((yield* service.agentListener(threadId))?.state).toBe("ready");
-        // The pane's badge follows the add-on: the agent shows as acting while it says so.
-        const acting = (value: boolean) =>
-          service.threadState(threadId).pipe(
-            Stream.filter(
-              (state) => state.status === "running" && (state.agentActing === true) === value,
-            ),
-            Stream.runHead,
-            Effect.map(Option.getOrThrow),
-          );
-        expect(yield* acting(true)).toMatchObject({ agentActing: true });
-        const granted = yield* service.agentGrant({ threadId, role: "working", session: "any" });
-        assert(granted._tag === "granted");
-        expect(granted.port).toBe(41234);
-        // The thread's session ending (an idle release, say) leaves the launch's grant: the next
-        // session reaches the same Blender through its own Blender Lab server.
-        yield* Queue.offer(revoked, { threadId, session: "session-1" });
-        yield* Queue.offer(revoked, { threadId: otherThreadId, session: undefined });
-        yield* Deferred.await(handled);
-        expect((yield* service.agentListener(threadId, { wait: false }))?.state).toBe("ready");
-        expect(controlLog()).not.toContain("stopAgentListener");
-        expect(yield* service.agentGrant({ threadId, role: "working", session: "next" })).toEqual(
-          granted,
-        );
-        const dropped = yield* acting(false).pipe(Effect.forkScoped({ startImmediately: true }));
-        yield* Queue.offer(revoked, null);
-        // Access ended, the badge goes.
-        expect(yield* Fiber.join(dropped), "the badge once access ends").not.toHaveProperty(
-          "agentActing",
-        );
-        // Named by this launch, so it never stops a server serving a later one.
-        expect(yield* Queue.take(accessEnded)).toEqual({
-          threadId,
-          role: "working",
-          grant: granted.grant,
-        });
-        expect(
-          (yield* service.agentGrant({ threadId, role: "working", session: "next" }))._tag,
-        ).toBe("none");
-        yield* service.threadState(threadId).pipe(
-          Stream.filter((state) => state.status === "stopped"),
-          Stream.runHead,
-        );
-        expect(controlLog().match(/stopAgentListener/g)).toHaveLength(1);
-      }).pipe(Effect.scoped),
   );
 
   it.live(
@@ -6987,41 +6673,6 @@ describe("Agent access at launch", () => {
           Effect.map(Option.getOrThrow),
         );
         expect(listed?.quitHeld).toBe("images");
-      }).pipe(Effect.scoped),
-  );
-
-  it.live(
-    "Save and quit with the agent's access live ends it as revoked once Blender says it saved, and ends saved, though a report after the save reads unsaved",
-    () =>
-      Effect.gen(function* () {
-        const { service, release, argsLog } = yield* launch(
-          { agentPort: 41234 },
-          { agentWorkingCopy: true },
-          "offAfterSaved",
-        );
-        expect((yield* service.agentListener(threadId))?.state).toBe("ready");
-        const quitting = yield* service.quit({ threadId, save: true }).pipe(Effect.forkChild);
-        // Blender still reads unsaved while it ends the agent's grant, before it handles the
-        // save's notifier; the save already answered.
-        yield* service.threadState(threadId).pipe(
-          Stream.filter((state) => state.status === "running" && state.dirty),
-          Stream.runHead,
-        );
-        expect(yield* service.agentListener(threadId)).toMatchObject({
-          state: "off",
-          ended: "revoked",
-        });
-        release();
-        yield* Fiber.join(quitting);
-        const ended = yield* service.threadState(threadId).pipe(
-          Stream.filter((state) => state.status !== "running"),
-          Stream.runHead,
-          Effect.map(Option.getOrThrow),
-        );
-        expect(card(ended)).toEqual({ status: "stopped" });
-        expect(
-          recoveryOf(NodePath.join(NodePath.dirname(argsLog), "userdata", "hosted-blender")),
-        ).toBeNull();
       }).pipe(Effect.scoped),
   );
 

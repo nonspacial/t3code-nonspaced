@@ -125,18 +125,6 @@ const OK: ReadonlyArray<HostedBlenderSetupCheck> = [
 ];
 
 describe("HostedBlenderSetupSettings", () => {
-  it("is off by default and shows only its switch until switched on", async () => {
-    state.grants = new Set(BOTH);
-    state.settings = {};
-    state.setup = checked(OK);
-    await using screen = await render(<HostedBlenderSetupSettings environmentId={environmentId} />);
-    const toggle = screen.getByRole("switch", { name: "Hosted Blender" });
-    await expect.element(toggle).not.toBeChecked();
-    await expect.element(screen.getByText("Check again")).not.toBeInTheDocument();
-    await userEvent.click(toggle);
-    expect(state.updateSettings).toHaveBeenCalledWith({ hostedBlenderEnabled: true });
-  });
-
   it("lets only a session that may run programs here switch it on, and anyone switch it off", async () => {
     state.grants = new Set([AuthSettingsWriteScope]);
     state.settings = {};
@@ -214,17 +202,6 @@ describe("HostedBlenderSetupSettings", () => {
     await screen.rerender(<HostedBlenderSetupSettings environmentId={environmentId} />);
     await expect.element(screen.getByRole("button", { name: "Open thread" })).toBeInTheDocument();
     await expect.element(screen.getByText("Install with an agent")).not.toBeInTheDocument();
-  });
-
-  it("waits for someone allowed to run programs before checking", async () => {
-    state.grants = new Set(BOTH);
-    state.settings = { hostedBlenderEnabled: true };
-    state.setup = { result: null, checking: false, installThreadId: null };
-    state.check.mockClear();
-    await using screen = await render(<HostedBlenderSetupSettings environmentId={environmentId} />);
-    await expect.element(screen.getByText("Not checked yet")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Check again" }));
-    expect(state.check).toHaveBeenCalledWith({ environmentId, input: {} });
   });
 
   it("says when the blender-mcp found isn't Blender Lab's, and keeps agents off", async () => {

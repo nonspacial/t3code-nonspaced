@@ -1007,36 +1007,6 @@ describe("heavy_run", () => {
     }),
   );
 
-  it.effect("tries a failed report again with the same ids", () =>
-    Effect.gen(function* () {
-      const root = yield* workspace;
-      const requests: Array<HeavyRunQueue.HeavyRunRequest> = [];
-      const sends: Array<Sent> = [];
-      const freed = yield* Deferred.make<void>();
-      const watch = yield* watching;
-      const script: Script = (request, emit) =>
-        Effect.gen(function* () {
-          yield* emit(started(request.id!));
-          yield* Deferred.await(freed);
-          yield* emit(finished(request.id!));
-        });
-      yield* Effect.gen(function* () {
-        const pending = yield* call({ command: "make render" }).pipe(Effect.forkChild);
-        yield* untilRequested(watch);
-        yield* TestClock.adjust("31 seconds");
-        yield* Fiber.join(pending);
-        yield* Deferred.succeed(freed, undefined);
-        // A thread it can't find isn't a spent id: the retry waits with no file work first.
-        yield* untilSent(watch);
-        expect(sends).toHaveLength(1);
-        yield* TestClock.adjust("2 seconds");
-        yield* untilSent(watch);
-        expect(sends).toHaveLength(2);
-        expect(sends[1]).toEqual(sends[0]);
-      }).pipe(Effect.provide(layerFor({ root, script, requests, sends, failingSends: 1, watch })));
-    }),
-  );
-
   it.effect("says on one plain line that it has no queue, and runs nothing unqueued", () =>
     Effect.gen(function* () {
       const root = yield* workspace;

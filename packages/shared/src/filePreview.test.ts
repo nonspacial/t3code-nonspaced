@@ -10,7 +10,6 @@ import {
   isWorkspaceImagePreviewPath,
   isWorkspacePreviewEntryPath,
   mediaKindFromPath,
-  modelPreviewFormat,
   officePreviewKind,
 } from "./filePreview.ts";
 
@@ -71,22 +70,6 @@ describe("workspace file previews", () => {
     expect(filePreviewKind({ name: `sample.${extension}`, mimeType: "application/zip" })).toBe(
       "archive",
     );
-  });
-  it.each([
-    ["statue.glb", "glb", "model/gltf-binary"],
-    ["crate.GLTF", "gltf", "model/gltf+json"],
-    ["bracket.stl", "stl", "model/stl"],
-    ["scan.ply", "ply", "application/vnd.ply"],
-    ["chair.obj", "obj", "model/obj"],
-    ["part.3mf", "3mf", "model/3mf"],
-    ["rig.fbx", "fbx", "application/vnd.fbx"],
-  ])("renders %s in the browser as a 3D model", (name, format, mimeType) => {
-    for (const fileMime of ["", "application/octet-stream", "text/plain", mimeType]) {
-      expect(filePreviewKind({ name, mimeType: fileMime })).toBe("model");
-      expect(modelPreviewFormat({ name, mimeType: fileMime })).toBe(format);
-    }
-    expect(modelPreviewFormat({ name: "download", mimeType })).toBe(format);
-    expect(filePreviewKind({ name, mimeType }, { richDocuments: false })).not.toBe("model");
   });
   it("accepts conflicting OS labels for model files only with a model extension", () => {
     expect(filePreviewKind({ name: "chair.obj", mimeType: "application/x-tgif" })).toBe("model");

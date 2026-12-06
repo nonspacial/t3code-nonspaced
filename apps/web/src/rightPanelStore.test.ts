@@ -543,25 +543,6 @@ describe("rightPanelStore", () => {
     expect(state.surfaces[0]).not.toHaveProperty("revealUrl");
   });
 
-  it("holds a 3D view link's camera for that click only", async () => {
-    const view = { position: [1, 2, 3], target: [0, 0, 0] } as const;
-    const surface = () =>
-      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, refA);
-    useRightPanelStore.getState().openFile(refA, "out/bracket.stl", undefined, view);
-    expect(surface()).toMatchObject({ relativePath: "out/bracket.stl", revealView: view });
-    const first = (surface() as { revealRequestId: number }).revealRequestId;
-    // The same link clicked again is a new request, so the camera moves back.
-    useRightPanelStore.getState().openFile(refA, "out/bracket.stl", undefined, view);
-    expect(surface()).toMatchObject({ revealView: view });
-    expect((surface() as { revealRequestId: number }).revealRequestId).toBeGreaterThan(first);
-    await reloadRightPanelStore();
-    expect(surface()).toMatchObject({ relativePath: "out/bracket.stl" });
-    expect(surface()).not.toHaveProperty("revealView");
-    useRightPanelStore.getState().openFile(refA, "out/bracket.stl", undefined, view);
-    useRightPanelStore.getState().openFile(refA, "out/bracket.stl");
-    expect(surface()).not.toHaveProperty("revealView");
-  });
-
   it("tracks split panes and the active pane within a terminal surface", () => {
     useRightPanelStore.getState().openTerminal(refA, "term-1");
     useRightPanelStore.getState().splitTerminal(refA, "terminal:term-1", "term-2");

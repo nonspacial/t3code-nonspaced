@@ -343,7 +343,7 @@ export type { AgentListenerState };
 export type AgentAccessEnded = "revoked" | "connectionLost" | "otherFile";
 
 /** A lost connection decides what the agent is told: nothing can save through it. */
-export const agentAccessEndedFor = (
+const agentAccessEndedFor = (
   controlLost: boolean,
   ended: AgentAccessEnded | null,
 ): AgentAccessEnded | null => (controlLost ? "connectionLost" : ended);

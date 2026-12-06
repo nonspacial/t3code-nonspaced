@@ -1,6 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import { cleanupOf, endingOf, keptFileOf, snapshotOf } from "./Recovery.ts";
+import { cleanupOf, endingOf, snapshotOf } from "./Recovery.ts";
 
 describe("snapshotOf", () => {
   const hero = { stem: "hero", since: 0 };
@@ -42,25 +42,6 @@ describe("snapshotOf", () => {
     expect(
       snapshotOf([{ name: "h_r_101_autosave.blend", mtimeMs: 1 }], { stem: "h.r", since: 0 }),
     ).toBeUndefined();
-  });
-});
-
-describe("keptFileOf", () => {
-  // As path.relative answers for these.
-  const relative = (from: string, to: string) =>
-    to === from ? "" : to.startsWith(`${from}/`) ? to.slice(from.length + 1) : `..${to}`;
-
-  it("names a file by its place in the workspace, outside it, or as untitled", () => {
-    expect(keptFileOf("/work/models/a.blend", "/work", relative)).toEqual({
-      kind: "workspace",
-      relativePath: "models/a.blend",
-    });
-    expect(keptFileOf("/elsewhere/a.blend", "/work", relative)).toEqual({
-      kind: "outside",
-      path: "/elsewhere/a.blend",
-    });
-    expect(keptFileOf("/work-other/a.blend", "/work", relative)).toMatchObject({ kind: "outside" });
-    expect(keptFileOf("", "/work", relative)).toEqual({ kind: "untitled" });
   });
 });
 

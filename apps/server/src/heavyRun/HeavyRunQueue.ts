@@ -388,7 +388,7 @@ export const briefly = (run: HeavyRun): HeavyRun => ({
  * Who holds the memory, how much, and roughly until when. `brief`, for an agent's context,
  * names the first few holders with clipped names and counts the rest.
  */
-export function describeHolders(
+function describeHolders(
   holders: ReadonlyArray<HeavyRun>,
   nowMs: number,
   options?: { readonly brief?: boolean },

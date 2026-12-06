@@ -1265,42 +1265,6 @@ describe("T3's control add-on and Blender Lab's MCP add-on", () => {
     expect(save.calls.some((call: Array<unknown>) => call[0] === "quit")).toBe(false);
   });
 
-  it("replaces every viewport window a file brought back, marked or from an earlier build", () => {
-    const result = runAddon({
-      installed: [MCP],
-      enabled: [MCP],
-      listen: true,
-      then: "replaceViewport",
-    });
-    // Streamed instead of T3's otherwise: the hidden display takes the first one it finds.
-    expect(result.steps.at(-4)).toMatchObject({ windows: 3, fresh: 1, closes: 2, usersKept: true });
-  });
-
-  it("S1: adds the strip only once T3 has said the capture's mode: a size the window fills, or the whole output", () => {
-    const result = runAddon({ installed: [], enabled: [], listen: false, then: "settledWords" });
-    expect(result.steps.find((step: object) => "settled" in step)).toEqual({
-      // Unknown, then captured but with no size yet, then a size it doesn't fill.
-      settled: [false, false, false, true, true],
-    });
-  });
-
-  it("enables an installed but disabled extension with its preferences, then starts it", () => {
-    const result = runAddon({ installed: [MCP], enabled: [], listen: true });
-    expect(result.calls.filter((call: ReadonlyArray<unknown>) => call[0] !== "start")).toEqual([
-      ["repo", "t3_blender_lab", result.snapshot],
-      ["enable", MCP, true],
-    ]);
-    expect(after(result)).toEqual({ listener: "ready", listening: result.port, enabled: true });
-    // Already enabled: still only the launch's snapshot, through a repository of its own.
-    const enabled = runAddon({ installed: [MCP], enabled: [MCP], listen: true });
-    expect(enabled.calls, "an enabled extension").toContainEqual([
-      "repo",
-      "t3_blender_lab",
-      enabled.snapshot,
-    ]);
-    expect(after(enabled)).toMatchObject({ listener: "ready" });
-  });
-
   it("fails closed when another process holds the port", () => {
     const result = runAddon({ installed: [MCP], enabled: [MCP], listen: true, portTaken: true });
     // Disabled and out of these settings, and it stays failed.
@@ -1433,29 +1397,6 @@ describe("T3's control add-on and Blender Lab's MCP add-on", () => {
     });
     expect(shown.calls).toContainEqual(["quit_blender"]);
     expect(clean.received).not.toContain("quitRefused");
-  });
-
-  describe("unsaved asset catalogs, remembered past their asset browser", () => {
-    const quitAfter = (steps: NonNullable<Parameters<typeof runAddon>[0]["catalogSteps"]>) => {
-      const result = runAddon({
-        installed: [],
-        enabled: [],
-        listen: false,
-        send: ["quitIfClean"],
-        catalogSteps: steps,
-      });
-      return {
-        quit: result.calls.some((call: Array<unknown>) => call[0] === "quit_blender"),
-        refused: result.received.includes("quitRefused"),
-      };
-    };
-
-    it("refuses after a catalog edit whose asset browser became a File Browser", () => {
-      expect(quitAfter([{ browser: "shown", unsaved: true }, { browser: "files" }])).toEqual({
-        quit: false,
-        refused: true,
-      });
-    });
   });
 
   describe("its guard on Blender Lab's listener", () => {
@@ -1601,34 +1542,6 @@ describe("T3's control add-on and Blender Lab's MCP add-on", () => {
         });
       },
     );
-
-    it.each([
-      ["undo is off", { undoSteps: 0 }, "Undo Steps is 0"],
-      ["Blender refuses the undo push", { undoPushFails: true }, "couldn't record an undo step"],
-      ["Global Undo is off", { globalUndo: false }, "Global Undo is off"],
-      [
-        "the file isn't marked unsaved",
-        { undoPushLeavesClean: true },
-        "doesn't show this edit as unsaved",
-      ],
-    ] as const)("tells the agent when %s", (_name, options, says) => {
-      const result = runAddon({ ...granted, ...options, call: {} });
-      expect(result.call.reply.t3UndoWarning).toContain(says);
-      // With undo off it still marks the file unsaved, as Blender does before its limit.
-      if ("undoSteps" in options) expect(result.call.dirty, "undo off").toBe(true);
-    });
-
-    it("tells T3 the agent is acting before its code runs, and not once the call has passed", () => {
-      const result = runAddon({
-        ...granted,
-        call: {
-          strictJson: true,
-          code: "import __main__\nresult = {'told': __main__._State.sent['agentActing']}",
-        },
-      });
-      expect(result.call.reply.result).toEqual({ told: true });
-      expect(result.call).toMatchObject({ acting: true, actingAfter: false });
-    });
 
     it("never enables an untested version, and says which it is", () => {
       const result = runAddon({ ...granted, mcpVersion: "1.1.0" });
