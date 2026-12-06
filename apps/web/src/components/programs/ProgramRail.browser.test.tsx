@@ -22,6 +22,7 @@ const blender: RailProgram = {
     workingStatus: "running",
     master: "models/hero.blend",
     masterStatus: "failed",
+    copyBackTo: "models/hero.blend",
   },
 };
 const krita: RailProgram = {
@@ -178,4 +179,24 @@ it("marks running, unsaved (filled yes, hollow unknown) and an agent at work", a
   await expect
     .element(screen.getByRole("button", { name: "Krita", exact: true }))
     .toHaveAccessibleDescription("Running, can't tell if unsaved, agent working");
+});
+
+it("offers copying the working copy back to its master from the copies menu, when it can", async () => {
+  const copied: Array<string> = [];
+  await using screen = await render(
+    <div style={{ height: 320, display: "flex" }}>
+      <ProgramRail
+        programs={[blender]}
+        activeId="blender"
+        onSwitch={() => {}}
+        onShowCopy={() => {}}
+        onCopyBack={(id) => copied.push(id)}
+        foot={null}
+      />
+    </div>,
+  );
+  await screen.getByRole("button", { name: "Blender", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Copy back to hero.blend" }).click();
+  expect(copied).toEqual(["blender"]);
+  await expect.element(copiesMenu()).not.toBeInTheDocument();
 });

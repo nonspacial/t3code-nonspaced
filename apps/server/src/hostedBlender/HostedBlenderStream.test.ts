@@ -33,6 +33,7 @@ const serve = (
   Effect.gen(function* () {
     const blender = HostedBlender.HostedBlender.of({
       open: () => Effect.void,
+      copyBack: () => Effect.die("unused"),
       quit: () => Effect.void,
       reopen: () => Effect.void,
       agentGrant: () => Effect.die("unused"),
@@ -54,7 +55,7 @@ const serve = (
       releaseMaster: () => Effect.void,
       moveIntoT3: () => Effect.die("unused"),
       masterState: () => Stream.empty,
-      recordWorkingCopy: () => Effect.void,
+      makeWorkingCopy: () => Effect.die("unused"),
       putBackHeld: () => Effect.succeed(null),
       heldWorkingCopies: () => Effect.succeed([]),
       heldCopies: Stream.empty,

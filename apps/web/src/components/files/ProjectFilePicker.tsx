@@ -32,6 +32,8 @@ interface ProjectFilePickerProps {
    * has no project. Absent picks for the thread on screen.
    */
   readonly target?: ActiveProjectTarget | null;
+  /** With `opensIn`: how the picked file opens; without it, the profile's default. */
+  readonly workingCopy?: boolean;
 }
 
 function HighlightedFuzzyText(props: {
@@ -152,8 +154,14 @@ function OpenProjectFilePicker(
     ),
     icon: <PierreEntryIcon pathValue={match.path} kind="file" theme={resolvedTheme} />,
     run: async () => {
-      if (blendOnly) requestHostedBlenderOpen(target.threadRef, match.path, props.shownThread);
-      else useRightPanelStore.getState().openFile(target.threadRef, match.path);
+      if (blendOnly) {
+        requestHostedBlenderOpen(
+          target.threadRef,
+          match.path,
+          props.shownThread,
+          props.workingCopy,
+        );
+      } else useRightPanelStore.getState().openFile(target.threadRef, match.path);
     },
   }));
 
@@ -220,6 +228,7 @@ export function ProjectFilePicker(props: ProjectFilePickerProps) {
     <OpenProjectFilePicker
       setOpen={props.setOpen}
       {...(props.opensIn ? { opensIn: props.opensIn } : {})}
+      {...(props.workingCopy === undefined ? {} : { workingCopy: props.workingCopy })}
       target={target}
       shownThread={active?.threadRef ?? null}
     />

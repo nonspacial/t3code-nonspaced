@@ -23750,5 +23750,18 @@
   "5ea28469ac6a211d": "Llegará con la configuración de perfiles",
   "2ffa86fd5748d588": "Sin guardar: no se sabe",
   "8ed195c2190a21ae": "No se sabe si hay cambios sin guardar",
-  "22efd30d8d0c7f3e": "Llegará con más programas"
+  "22efd30d8d0c7f3e": "Llegará con más programas",
+  "79a6d392fcd082b7": ["Abrir ", ["program"], " directamente…"],
+  "9da136cbb0d3062b": "Abre el propio archivo, no una copia de trabajo",
+  "d6375d3122590f06": ["Abrir ", ["program"], " como copia de trabajo…"],
+  "f3efd55d5f2aa383": ["Copiar de vuelta a ", ["master"]],
+  "e3bbf8cfc388e3fb": ["No se pudo copiar de vuelta a ", ["master"]],
+  "f8e39902f216fd4d": ["Copiado de vuelta a ", ["master"]],
+  "fe5447fbfcc0e4aa": [["name"], " cambió desde que se hizo esta copia de trabajo"],
+  "7f94c94667de2eb1": [
+    "Copiar de vuelta reemplaza ",
+    ["name"],
+    " con la copia de trabajo, y lo que cambió en él desde entonces se pierde."
+  ],
+  "fbf914272f5242ba": ["Reemplazar ", ["name"]]
 }

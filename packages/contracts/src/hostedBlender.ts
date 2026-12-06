@@ -168,6 +168,8 @@ export const HostedBlenderRunningState = Schema.Struct({
   waitingAtPrompt: Schema.optionalKey(Schema.Struct({ program: TrimmedNonEmptyString })),
   /** The agent is acting in this Blender through Blender Lab's MCP, as T3's add-on reports. */
   agentActing: Schema.optionalKey(Schema.Boolean),
+  /** A folder project, opened as it is: T3 never copies one, so this is the original. */
+  workingOnOriginal: Schema.optionalKey(Schema.Boolean),
   /**
    * The file Blender has open now, once it has said: after File > Open, not `relativePath`.
    * Quitting names this file, and both choices of the save/discard dialog send it back.
@@ -274,11 +276,24 @@ export const HostedBlenderHeldInput = Schema.Struct({
 });
 export type HostedBlenderHeldInput = typeof HostedBlenderHeldInput.Type;
 
-const heldBehind = { heldBehind: Schema.optionalKey(HostedBlenderHeldBehind) };
+/**
+ * The working copy the thread opened last, which copy-back takes: its id, which the request
+ * names, and its master relative to the workspace, which the menu names.
+ */
+export const HostedProgramCopyTarget = Schema.Struct({
+  copy: Schema.String,
+  master: TrimmedNonEmptyString,
+});
+export type HostedProgramCopyTarget = typeof HostedProgramCopyTarget.Type;
+
+const heldBehind = {
+  heldBehind: Schema.optionalKey(HostedBlenderHeldBehind),
+  copyTarget: Schema.optionalKey(HostedProgramCopyTarget),
+};
 
 /**
  * A thread's hosted Blender. `unavailable` is a host that can never run one (not Linux);
- * `notSetUp` is a Linux host missing `missing`. `heldBehind`, in any state: see its type.
+ * `notSetUp` is a Linux host missing `missing`. `heldBehind` and `copyTarget`, in any state: see their types.
  */
 export const HostedBlenderThreadState = Schema.Union([
   Schema.Struct({
@@ -356,8 +371,16 @@ export type HostedBlenderOpenInput = typeof HostedBlenderOpenInput.Type;
  * one, that open is refused with `desktopOpen` or `desktopUnsaved` so the person can choose.
  */
 export const HostedBlenderOpenFileInput = Schema.Struct({
-  ...HostedBlenderOpenInput.fields,
+  threadId: ThreadId,
+  /** Relative to the thread's workspace or worktree; a profile with no project takes none. */
+  relativePath: Schema.optionalKey(TrimmedNonEmptyString),
   desktop: Schema.optionalKey(Schema.Literals(["openHere", "move"])),
+  /**
+   * Opens a working copy beside the file, whatever the profile's default. Without it the person's
+   * open opens the file itself, and an agent's follows the profile's default. A folder project or
+   * one with none is never copied.
+   */
+  workingCopy: Schema.optionalKey(Schema.Boolean),
 });
 export type HostedBlenderOpenFileInput = typeof HostedBlenderOpenFileInput.Type;
 
@@ -546,11 +569,23 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "saveUnsupported",
       "saveNotConfirmed",
       "noWindowToClose",
+      "workingCopyUnsupported",
+      "copyNotSeparate",
+      "copyFailed",
+      "noWorkingCopy",
+      "copyUnsaved",
+      "copyUnsavedUnknown",
+      "masterOpen",
+      "restoreUnavailable",
+      "copyNotCurrent",
+      "copyChanged",
       "hookPluginUnwritten",
       "quitInProgress",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** With `restoreUnavailable`: where the kept copy is on the server. */
+    copyPath: Schema.optionalKey(Schema.String),
   },
 ) {
   override get message(): string {
@@ -646,6 +681,28 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "The program said it is quitting but hasn't finished, so T3 Code leaves it running. Check it in the pane.";
       case "noWindowToClose":
         return "The program has no main window T3 Code can ask to close. Quit it in its pane.";
+      case "workingCopyUnsupported":
+        return "This program opens its folder or starts empty, so T3 Code makes no working copy of it.";
+      case "copyNotSeparate":
+        return "Another file already has the working copy's name and isn't a separate copy. Move it aside, then try again.";
+      case "copyFailed":
+        return "T3 Code couldn't copy the file.";
+      case "noWorkingCopy":
+        return "This thread has no working copy T3 Code made to copy back.";
+      case "copyUnsaved":
+        return "The working copy has unsaved changes. Save it first, then copy it back.";
+      case "copyUnsavedUnknown":
+        return "T3 Code can't tell whether the working copy has unsaved changes. Save it in its pane, or quit it, then copy it back.";
+      case "copyNotCurrent":
+        return "This thread's working copy changed since you chose to copy it back. Check its copies menu and try again.";
+      case "copyChanged":
+        return "The working copy was saved while it was being copied back, so the master was left as it was. Try again.";
+      case "restoreUnavailable":
+        return this.copyPath === undefined
+          ? "This program can't restore kept changes in T3 Code. Reopen the file as saved."
+          : `This program can't restore kept changes in T3 Code. The kept copy is at ${this.copyPath}: open it in the program yourself, or reopen the file as saved.`;
+      case "masterOpen":
+        return "The master is open in a hosted program, whose next save would undo the copy-back. Save and quit it first.";
       case "heldCopyInTheWay":
         return "T3 Code is holding this thread's working copy, but another file now has its name in the project, so T3 Code didn't put the copy back. Move that file aside, then try again.";
     }

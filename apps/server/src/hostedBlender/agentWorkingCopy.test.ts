@@ -8,6 +8,7 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import {
   HostedBlenderError,
   type HostedBlenderKeptCopy,
+  type HostedBlenderOpenFileInput,
   type HostedBlenderOpenInput,
   type HostedBlenderReopenInput,
   type HostedBlenderThreadState,
@@ -16,6 +17,7 @@ import {
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Stream from "effect/Stream";
 
@@ -24,6 +26,7 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { startAgentWorkingCopy } from "./agentWorkingCopy.ts";
 import * as HostedBlender from "./HostedBlender.ts";
+import * as WorkingCopies from "./workingCopies.ts";
 import { workingCopyName } from "./workingCopies.ts";
 
 const threadId = ThreadId.make("thread-6f1c2a9e-0b7d-4c55-9e1a-1a2b3c4d5e6f");
@@ -41,42 +44,66 @@ const layerFor = (input: {
   readonly listener?: HostedBlender.AgentListenerState;
   readonly ended?: HostedBlender.AgentAccessEnded;
   readonly openFile?: string;
-  readonly opened: Array<HostedBlenderOpenInput & { readonly agentWorkingCopy?: boolean }>;
+  readonly opened: Array<HostedBlenderOpenFileInput & { readonly agentWorkingCopy?: boolean }>;
   readonly openError?: HostedBlenderError;
   /** The masters `blender_start` made known to the thread. */
   readonly known?: Array<HostedBlenderOpenInput>;
   /** The copies the thread keeps, and the reopens `blender_start` asked for. */
   readonly kept?: ReadonlyArray<HostedBlenderKeptCopy>;
   readonly reopened?: Array<HostedBlenderReopenInput>;
+  /** The files every part sees, the service's copy included, such as a drive with no links. */
+  readonly fileSystem?: (base: FileSystem.FileSystem) => FileSystem.FileSystem;
 }) =>
   Layer.mergeAll(
-    Layer.mock(HostedBlender.HostedBlender)({
-      open: (open, options) =>
-        input.openError === undefined
-          ? Effect.sync(() => {
-              input.opened.push({ ...open, ...options });
-            })
-          : Effect.fail(input.openError),
-      threadState: () => Stream.succeed(input.state ?? { status: "stopped" }),
-      keptCopies: () => Effect.succeed(input.kept ?? []),
-      reopen: (reopen) => Effect.sync(() => void input.reopened?.push(reopen)),
-      knowMaster: (master) => Effect.sync(() => void input.known?.push(master)),
-      putBackHeld: () => Effect.succeed(null),
-      recordWorkingCopy: () => Effect.void,
-      agentListener: () =>
-        Effect.succeed({
-          state: input.listener ?? "ready",
-          ended: input.ended ?? null,
-          openFile: input.openFile ?? null,
-          mcpVersion: "1.0.3",
+    Layer.unwrap(
+      Effect.map(Effect.context<FileSystem.FileSystem | Path.Path>(), (files) =>
+        Layer.mock(HostedBlender.HostedBlender)({
+          open: (open, options) =>
+            input.openError === undefined
+              ? Effect.sync(() => {
+                  input.opened.push({ ...open, ...options });
+                })
+              : Effect.fail(input.openError),
+          threadState: () => Stream.succeed(input.state ?? { status: "stopped" }),
+          keptCopies: () => Effect.succeed(input.kept ?? []),
+          reopen: (reopen) => Effect.sync(() => void input.reopened?.push(reopen)),
+          knowMaster: (master) => Effect.sync(() => void input.known?.push(master)),
+          putBackHeld: () => Effect.succeed(null),
+          // The service's own copy, made on the test's files.
+          makeWorkingCopy: ({ master, path }) =>
+            WorkingCopies.createWorkingCopy(master, path).pipe(
+              Effect.mapError(
+                (failure) =>
+                  new HostedBlenderError({
+                    reason: failure.reason === "notSeparate" ? "copyNotSeparate" : "copyFailed",
+                  }),
+              ),
+              Effect.provideContext(files),
+            ),
+          agentListener: () =>
+            Effect.succeed({
+              state: input.listener ?? "ready",
+              ended: input.ended ?? null,
+              openFile: input.openFile ?? null,
+              mcpVersion: "1.0.3",
+            }),
         }),
-    }),
+      ),
+    ),
     Layer.mock(ThreadManagementService.ThreadManagementService)({
       getThreadShell: () => Effect.succeed({ worktreePath: input.root, projectId: "p" } as never),
     }),
     Layer.mock(ProjectService.ProjectService)({}),
     WorkspacePaths.layer,
-  ).pipe(Layer.provideMerge(NodeServices.layer));
+  ).pipe(
+    Layer.provideMerge(
+      Layer.effect(
+        FileSystem.FileSystem,
+        Effect.map(Effect.service(FileSystem.FileSystem), input.fileSystem ?? ((base) => base)),
+      ),
+    ),
+    Layer.provideMerge(NodeServices.layer),
+  );
 
 const writeMaster = (root: string, relative: string, body = "master") => {
   const file = NodePath.join(root, relative);
@@ -276,25 +303,22 @@ describe("startAgentWorkingCopy", () => {
       const root = yield* tempWorkspace;
       writeMaster(root, "hero.blend");
       // exFAT, FAT32 and many SMB mounts refuse every hard link.
-      const noHardLinks = Layer.effect(
-        FileSystem.FileSystem,
-        Effect.map(Effect.service(FileSystem.FileSystem), (base) => ({
-          ...base,
-          link: (from: string) =>
-            Effect.fail(
-              PlatformError.systemError({
-                _tag: "Unknown",
-                module: "FileSystem",
-                method: "link",
-                pathOrDescriptor: from,
-                syscall: "link",
-                cause: Object.assign(new Error("EPERM"), { code: "EPERM" }),
-              }),
-            ),
-        })),
-      );
+      const noHardLinks = (base: FileSystem.FileSystem): FileSystem.FileSystem => ({
+        ...base,
+        link: (from: string) =>
+          Effect.fail(
+            PlatformError.systemError({
+              _tag: "Unknown",
+              module: "FileSystem",
+              method: "link",
+              pathOrDescriptor: from,
+              syscall: "link",
+              cause: Object.assign(new Error("EPERM"), { code: "EPERM" }),
+            }),
+          ),
+      });
       const start = startAgentWorkingCopy({ threadId, path: "hero.blend" }).pipe(
-        Effect.provide(noHardLinks.pipe(Layer.provideMerge(layerFor({ root, opened: [] })))),
+        Effect.provide(layerFor({ root, opened: [], fileSystem: noHardLinks })),
       );
       assert.equal((yield* start).created, true);
       assert.equal(

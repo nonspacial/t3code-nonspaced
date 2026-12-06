@@ -4,7 +4,7 @@ import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/stat
 import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
 import { BotIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
 import type { ComposerThreadTarget } from "~/composerDraftStore";
@@ -32,6 +32,7 @@ import { BlenderPanel } from "../blender/BlenderPanel";
 import { useBlenderRoleStore } from "../blender/blenderRole";
 import { ProfileIcon } from "./ProfileIcon";
 import { ProgramRail } from "./ProgramRail";
+import { useCopyBack } from "./useCopyBack";
 import { blenderRailProgram, CREATE_WITH_AGENT_COMING } from "./railProgram";
 
 /**
@@ -58,13 +59,24 @@ export function ProgramsPanel(props: {
   const activeId = programs.some((program) => program.id === chosen)
     ? chosen
     : (programs[0]?.id ?? null);
+  // Only a host with hosted programs copies back, and only for those who may change files there.
+  const serves = servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId));
+  const canCopyBack = useAtomValue(
+    hostedBlenderEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
+  );
+  const copyBack = useCopyBack(props.threadRef);
+  const target = working !== null && "copyTarget" in working ? working.copyTarget : undefined;
   return (
     <div className="flex h-full min-h-0">
+      {copyBack.dialog}
       <ProgramRail
         programs={programs}
         activeId={activeId}
         onSwitch={setChosen}
         onShowCopy={(_id, next) => useBlenderRoleStore.getState().setRole(props.threadRef, next)}
+        {...(serves && canCopyBack && target !== undefined
+          ? { onCopyBack: () => void copyBack.copyBack(target) }
+          : {})}
         foot={
           <OpenProgramMenu
             threadRef={props.threadRef}
@@ -128,24 +140,51 @@ function OpenProgramMenu(props: {
           </MenuGroupLabel>
           {profiles.map((profile) => {
             const blender = profile.id === BLENDER_PROFILE_ID;
+            // The mode the profile doesn't open in by default, offered beside it; only a host
+            // that lists profiles has open modes, and only a file is ever copied.
+            const other =
+              blender && "project" in profile && profile.project.kind === "file"
+                ? profile.project.defaultOpen === "workingCopy"
+                  ? { workingCopy: false, label: gt`Open ${{ program: profile.name }} directly…` }
+                  : {
+                      workingCopy: true,
+                      label: gt`Open ${{ program: profile.name }} as working copy…`,
+                    }
+                : null;
             return (
-              <MenuItem
-                key={profile.id}
-                disabled={!blender || unavailable}
-                onClick={() => openCommandPalette({ open: "blend-files", target: props.target })}
-              >
-                <ProfileIcon icon={profile.icon} />
-                {profile.name}
-                <MenuItemDetail>
-                  {!blender ? (
-                    messages(OPENS_LATER)
-                  ) : unavailable ? (
-                    <T>Not available on this host</T>
-                  ) : props.running ? (
-                    gt`Running`
-                  ) : null}
-                </MenuItemDetail>
-              </MenuItem>
+              <Fragment key={profile.id}>
+                <MenuItem
+                  disabled={!blender || unavailable}
+                  onClick={() => openCommandPalette({ open: "blend-files", target: props.target })}
+                >
+                  <ProfileIcon icon={profile.icon} />
+                  {profile.name}
+                  <MenuItemDetail>
+                    {!blender ? (
+                      messages(OPENS_LATER)
+                    ) : unavailable ? (
+                      <T>Not available on this host</T>
+                    ) : props.running ? (
+                      gt`Running`
+                    ) : null}
+                  </MenuItemDetail>
+                </MenuItem>
+                {other === null ? null : (
+                  <MenuItem
+                    disabled={unavailable}
+                    onClick={() =>
+                      openCommandPalette({
+                        open: "blend-files",
+                        target: props.target,
+                        workingCopy: other.workingCopy,
+                      })
+                    }
+                  >
+                    <ProfileIcon icon={profile.icon} />
+                    {other.label}
+                  </MenuItem>
+                )}
+              </Fragment>
             );
           })}
         </MenuGroup>

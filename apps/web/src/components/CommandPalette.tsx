@@ -109,6 +109,7 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   BLENDER_NAME,
+  servesHostedPrograms,
   blendFileName,
   chatHostedBlenderThread,
   quitFileOf,
@@ -364,8 +365,17 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
   const state = useCommandPaletteStore();
   const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
-  const openChildSearch = (mode: ChildSearchMode, context: CommandPaletteReturnContext) =>
-    dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
+  const openChildSearch = (
+    mode: ChildSearchMode,
+    context: CommandPaletteReturnContext,
+    workingCopy?: boolean,
+  ) =>
+    dispatchCommandPalette({
+      _tag: "OpenChildSearch",
+      mode,
+      context,
+      ...(workingCopy === undefined ? {} : { workingCopy }),
+    });
   const composerHandleRef = useRef<ChatComposerHandle | null>(null);
 
   return (
@@ -398,6 +408,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           openChildSearch={openChildSearch}
           initialContext={state.restoredSearch}
           blendTarget={state.blendTarget}
+          blendWorkingCopy={state.blendWorkingCopy}
         />
       </CommandDialog>
       <HostedBlenderQuitRequests />
@@ -411,9 +422,14 @@ function CommandPaletteDialog(props: {
   readonly session: number;
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
-  readonly openChildSearch: (mode: ChildSearchMode, context: CommandPaletteReturnContext) => void;
+  readonly openChildSearch: (
+    mode: ChildSearchMode,
+    context: CommandPaletteReturnContext,
+    workingCopy?: boolean,
+  ) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
   readonly blendTarget: ActiveProjectTarget | null | undefined;
+  readonly blendWorkingCopy: boolean | undefined;
 }) {
   const gt = useGT();
   const composerHandleRef = useComposerHandleContext();
@@ -454,6 +470,7 @@ function CommandPaletteDialog(props: {
           setOpen={props.setOpen}
           opensIn="blender"
           {...(props.blendTarget === undefined ? {} : { target: props.blendTarget })}
+          {...(props.blendWorkingCopy === undefined ? {} : { workingCopy: props.blendWorkingCopy })}
         />
       ) : props.mode === "content" ? (
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />
@@ -473,7 +490,11 @@ function CommandPaletteDialog(props: {
 function OpenCommandPaletteDialog(props: {
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
-  readonly openChildSearch: (mode: ChildSearchMode, context: CommandPaletteReturnContext) => void;
+  readonly openChildSearch: (
+    mode: ChildSearchMode,
+    context: CommandPaletteReturnContext,
+    workingCopy?: boolean,
+  ) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
   const gt = useGT();
@@ -1732,6 +1753,22 @@ function OpenCommandPaletteDialog(props: {
         openChildSearch("blend-files", { query, linkedThreadSearch });
       },
     });
+    // Blender opens a working copy by default; a host from before open modes opens files as
+    // they are, so it has no other way to offer.
+    if (servesHostedPrograms(activeThreadServerConfig)) {
+      actionItems.push({
+        kind: "action",
+        value: "action:open-program-directly:blender",
+        searchTerms: ["blender", "hosted", "program", "open", "directly", "original", ".blend"],
+        title: gt`Open ${{ program: BLENDER_NAME }} directly…`,
+        description: gt`Opens the file itself, not a working copy`,
+        icon: <BoxIcon className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        run: async () => {
+          openChildSearch("blend-files", { query, linkedThreadSearch }, false);
+        },
+      });
+    }
     actionItems.push({
       kind: "action",
       value: "action:create-program-profile",

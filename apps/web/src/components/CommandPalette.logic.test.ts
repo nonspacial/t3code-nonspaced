@@ -34,6 +34,39 @@ describe("reduceCommandPaletteUiState", () => {
   });
 });
 
+describe("the .blend picker's open mode", () => {
+  it("keeps the mode it was opened with until the picker closes", () => {
+    const closed: CommandPaletteUiState = {
+      open: false,
+      mode: "command",
+      openIntent: null,
+      session: 0,
+    };
+    const direct = reduceCommandPaletteUiState(closed, {
+      _tag: "OpenBlendFiles",
+      workingCopy: false,
+    });
+    expect(direct).toMatchObject({ mode: "blend-files", blendWorkingCopy: false });
+    expect(reduceCommandPaletteUiState(direct, { _tag: "SetOpen", open: false })).toMatchObject({
+      blendWorkingCopy: false,
+    });
+    const fromCommand = reduceCommandPaletteUiState(
+      { ...closed, open: true },
+      {
+        _tag: "OpenChildSearch",
+        mode: "blend-files",
+        context: { query: "", linkedThreadSearch: null },
+        workingCopy: false,
+      },
+    );
+    expect(fromCommand).toMatchObject({ mode: "blend-files", blendWorkingCopy: false });
+    // Opened with no mode, the profile's default applies.
+    expect(
+      reduceCommandPaletteUiState(closed, { _tag: "OpenBlendFiles" }).blendWorkingCopy,
+    ).toBeUndefined();
+  });
+});
+
 describe("resolveAddProjectEntry", () => {
   const local = EnvironmentId.make("local");
   const remote = EnvironmentId.make("remote");

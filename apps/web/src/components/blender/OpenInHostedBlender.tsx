@@ -1,5 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
-import { stillSavingText } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  servesHostedPrograms,
+  stillSavingText,
+} from "@t3tools/client-runtime/state/hosted-blender";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { HostedBlenderError, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -26,6 +29,7 @@ import {
   useHostedBlenderState,
 } from "~/state/hostedBlender";
 import { keptCopyOf, showKeptCopy } from "./keptCopies";
+import { useServerConfigs } from "~/state/entities";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -84,7 +88,11 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
   const [onDesktop, setOnDesktop] = useState<{
     readonly relativePath: string;
     readonly dirty: boolean;
+    readonly workingCopy: boolean | undefined;
   } | null>(null);
+  // A host from before open modes opens files as they are; a newer one opens Blender's as a
+  // working copy unless told otherwise.
+  const serves = servesHostedPrograms(useServerConfigs().get(threadRef.environmentId));
   const available = canOpen && state !== null && state.status !== "unavailable";
 
   const showPane = () => useRightPanelStore.getState().open(threadRef, "programs");
@@ -120,8 +128,14 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     }
     showPane();
   };
-  const openFile = async (relativePath: string, desktop?: DesktopChoice, desktopDirty = false) => {
-    const asked = await attempt(relativePath, desktop, desktopDirty);
+  /** `workingCopy`: how it opens; without it, the profile's default. */
+  const openFile = async (
+    relativePath: string,
+    workingCopy?: boolean,
+    desktop?: DesktopChoice,
+    desktopDirty = false,
+  ) => {
+    const asked = await attempt(relativePath, workingCopy, desktop, desktopDirty);
     if (asked !== true) onSettled?.();
   };
   /**
@@ -130,13 +144,21 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
    */
   const attempt = async (
     relativePath: string,
+    workingCopy: boolean | undefined,
     desktop: DesktopChoice | undefined,
     desktopDirty: boolean,
   ): Promise<boolean | void> => {
     if (state === null || state.status === "unavailable") return;
     const name = fileName(relativePath);
-    // The thread's master file belongs to its master Blender, as a chat link to it shows.
-    if (master !== null && master.status !== "none" && master.relativePath === relativePath) {
+    // Opened as it is, the thread's master file belongs to its master Blender, as a chat link to
+    // it shows; opened as a working copy, it opens the thread's copy of it.
+    const direct = workingCopy === false || !serves;
+    if (
+      direct &&
+      master !== null &&
+      master.status !== "none" &&
+      master.relativePath === relativePath
+    ) {
       return showMaster(relativePath);
     }
     // Switched off, the pane says so. Otherwise opening checks the server, the first time or
@@ -155,6 +177,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
         threadId: threadRef.threadId,
         relativePath: relativePath,
         ...(desktop === undefined ? {} : { desktop }),
+        ...(workingCopy === undefined ? {} : { workingCopy }),
       },
     });
     setPending(false);
@@ -178,7 +201,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
       isHostedBlenderError(error) &&
       (error.reason === "desktopOpen" || error.reason === "desktopUnsaved")
     ) {
-      setOnDesktop({ relativePath, dirty: error.reason === "desktopUnsaved" });
+      setOnDesktop({ relativePath, dirty: error.reason === "desktopUnsaved", workingCopy });
       return true;
     }
     // The first open checked the server and found something missing: the pane shows what.
@@ -209,7 +232,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
   const choose = (desktop: DesktopChoice) => {
     if (onDesktop === null) return;
     setOnDesktop(null);
-    void openFile(onDesktop.relativePath, desktop, onDesktop.dirty);
+    void openFile(onDesktop.relativePath, onDesktop.workingCopy, desktop, onDesktop.dirty);
   };
   const name = fileName(onDesktop?.relativePath ?? "");
   const dialog = (

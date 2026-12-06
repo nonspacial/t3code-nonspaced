@@ -3,7 +3,14 @@ import { BotIcon, ChevronRightIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { type ReactNode, useId, useState } from "react";
 
-import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem } from "~/components/ui/menu";
+import {
+  Menu,
+  MenuItem,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuSeparator,
+} from "~/components/ui/menu";
 import { cn } from "~/lib/utils";
 
 import type { CopyStatus, RailProgram } from "./railProgram";
@@ -18,6 +25,8 @@ export function ProgramRail(props: {
   readonly activeId: string | null;
   readonly onSwitch: (id: string) => void;
   readonly onShowCopy: (id: string, role: HostedBlenderRole) => void;
+  /** Copies the program's working copy back to its master; absent where the host can't. */
+  readonly onCopyBack?: (id: string) => void;
   /** Under the programs, at the rail's foot. */
   readonly foot: ReactNode;
 }) {
@@ -174,6 +183,19 @@ export function ProgramRail(props: {
                 />
               </MenuRadioItem>
             </MenuRadioGroup>
+            {props.onCopyBack === undefined || menuProgram.copies.copyBackTo === null ? null : (
+              <>
+                <MenuSeparator />
+                <MenuItem
+                  onClick={() => {
+                    setMenu(null);
+                    props.onCopyBack?.(menuProgram.id);
+                  }}
+                >
+                  {gt`Copy back to ${{ master: baseName(menuProgram.copies.copyBackTo) }}`}
+                </MenuItem>
+              </>
+            )}
           </MenuPopup>
         </Menu>
       ) : null}
@@ -221,3 +243,5 @@ function CopyRow(props: {
     </span>
   );
 }
+
+const baseName = (relativePath: string) => relativePath.split("/").at(-1) ?? relativePath;

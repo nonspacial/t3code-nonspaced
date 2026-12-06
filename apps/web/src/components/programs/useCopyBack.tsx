@@ -1,0 +1,111 @@
+import {
+  BLENDER_PROFILE_ID,
+  type HostedProgramCopyBackResult,
+  type HostedProgramCopyTarget,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
+import { T, useGT, useMessages } from "gt-react";
+import { useState } from "react";
+
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "~/components/ui/alert-dialog";
+import { Button } from "~/components/ui/button";
+import { stackedThreadToast, toastManager } from "~/components/ui/toast";
+import { hostedBlenderEnvironment } from "~/state/hostedBlender";
+import { formatEnvironmentQueryError } from "~/state/query";
+import { useAtomCommand } from "~/state/use-atom-command";
+
+import { fileName } from "../blender/useQuitHostedBlender";
+
+type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChanged" }>;
+
+/**
+ * Copying the thread's copy-back target, as the server names it, back over its master, whole.
+ * Once the master has changed since the copy was made, the person is asked first, and agreeing
+ * replaces only the version they were asked about, for that same copy.
+ */
+export function useCopyBack(threadRef: ScopedThreadRef) {
+  const gt = useGT();
+  const m = useMessages();
+  const run = useAtomCommand(hostedBlenderEnvironment.copyBack, { reportFailure: false });
+  const [asked, setAsked] = useState<Asked | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const attempt = async (target: HostedProgramCopyTarget, answer: Asked | null) => {
+    const master = target.master;
+    setPending(true);
+    const result = await run({
+      environmentId: threadRef.environmentId,
+      input: {
+        threadId: threadRef.threadId,
+        profile: BLENDER_PROFILE_ID,
+        copy: target.copy,
+        ...(answer === null ? {} : { masterRevision: answer.masterRevision }),
+      },
+    });
+    setPending(false);
+    setAsked(null);
+    if (result._tag === "Failure") {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Couldn't copy back to ${{ master: fileName(master) }}`,
+          description: formatEnvironmentQueryError(result.cause, m),
+        }),
+      );
+      return;
+    }
+    if (result.value.status === "masterChanged") {
+      setAsked(result.value);
+      return;
+    }
+    toastManager.add(
+      stackedThreadToast({
+        type: "success",
+        title: gt`Copied back to ${{ master: fileName(master) }}`,
+      }),
+    );
+  };
+
+  const name = fileName(asked?.master ?? "");
+  const dialog = (
+    <AlertDialog
+      open={asked !== null}
+      onOpenChange={(open) => {
+        if (!open) setAsked(null);
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{gt`${{ name }} changed since this working copy was made`}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {gt`Copying back replaces ${{ name }} with the working copy, and what changed in it since is lost.`}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" size="sm" />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={pending || asked === null}
+            onClick={() =>
+              asked !== null && void attempt({ copy: asked.copy, master: asked.master }, asked)
+            }
+          >
+            {gt`Replace ${{ name }}`}
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
+  );
+  return { copyBack: (target: HostedProgramCopyTarget) => attempt(target, null), dialog };
+}
