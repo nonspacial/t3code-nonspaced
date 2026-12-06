@@ -3235,7 +3235,10 @@ type ResultRow = Pick<McpToolUseCase, "id" | "kind" | "pattern"> & {
  * stay until agents use the former as reliably.
  */
 const blenderToolNames = (rows: ReadonlyArray<ResultRow>) => {
-  const calls = rows.flatMap((row) => row.calls ?? []);
+  // Status takes no profile, so neither name of it counts.
+  const calls = rows
+    .flatMap((row) => row.calls ?? [])
+    .filter((call) => call.tool !== "program_status" && call.tool !== "blender_status");
   const generic = calls.filter((call) => blenderAlias(call.tool, call.input) !== undefined).length;
   const aliases = calls.filter((call) => Object.values(BLENDER_ALIASES).includes(call.tool)).length;
   return generic + aliases === 0

@@ -988,7 +988,7 @@ it("counts which name agents used for Blender's tools", () => {
     ],
     { header: "run", shellModel: "claude-haiku-5-5", model: "claude-sonnet-5-5" },
   );
-  assert.include(summary, "- Blender tools by name: program_* 2 calls, blender_* 1 calls.");
+  assert.include(summary, "- Blender tools by name: program_* 1 calls, blender_* 1 calls.");
 });
 
 it.effect("fleet case worlds survive decoding and reach the product-backed runner", () =>
