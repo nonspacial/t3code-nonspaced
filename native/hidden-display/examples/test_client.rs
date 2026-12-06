@@ -34,6 +34,8 @@ const BTN_LEFT: u32 = 272;
 const KEY_F9: u32 = 67;
 const KEY_F10: u32 = 68;
 const KEY_F11: u32 = 87;
+/// The window under test's app id; the others have none.
+const APP_ID: &str = "t3-test-client";
 const COLOURS: [u32; 4] = [0xff20_4080, 0xff80_2040, 0xff40_8020, 0xffc0_c0c0];
 
 struct Client {
@@ -118,6 +120,7 @@ impl Client {
         self.xdg = self.wm.get_xdg_surface(&self.surface, qh, ());
         self.toplevel = self.xdg.get_toplevel(qh, ());
         self.toplevel.set_title(self.title.clone());
+        self.toplevel.set_app_id(APP_ID.into());
         self.toplevel.set_fullscreen(None);
         self.size = (320, 240);
         self.drawn = (0, 0);
@@ -191,6 +194,7 @@ fn main() {
         queue.blocking_dispatch(&mut client).unwrap();
     }
     client.toplevel.set_title(client.title.clone());
+    client.toplevel.set_app_id(APP_ID.into());
     client.surface.commit();
     let cursor = client.buffer(8, 8, 0xffff_ffff, &qh);
     client.cursor_surface.attach(Some(&cursor), 0, 0);

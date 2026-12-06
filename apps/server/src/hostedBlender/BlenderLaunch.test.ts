@@ -47,6 +47,7 @@ describe("helperArguments", () => {
       "/state/user-resources",
       "--window-title",
       "3D Viewport",
+      "--hide-first-window",
       "--width",
       "1280",
       "--height",

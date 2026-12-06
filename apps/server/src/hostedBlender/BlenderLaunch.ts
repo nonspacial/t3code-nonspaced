@@ -37,6 +37,9 @@ export const helperArguments = (launch: BlenderLaunch): ReadonlyArray<string> =>
   launch.userResources,
   "--window-title",
   VIEWPORT_WINDOW_TITLE,
+  // Blender's main window, the first it maps, never shows; Wayland only and no audio, as the
+  // helper does by default.
+  "--hide-first-window",
   "--width",
   String(launch.width),
   "--height",

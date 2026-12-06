@@ -48,6 +48,7 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
 };
 
 use crate::control::{Axis, AxisSource, CaptureBackend, CaptureTarget, Command, Event};
+use crate::display::{WindowFacts, WindowRule};
 use crate::encoder::{Encoder, Frame, SETTLE_DELAY, SETTLE_FRAMES, Settle};
 use crate::gbm;
 use crate::keyboard::Keyboard;
@@ -255,7 +256,7 @@ pub struct State {
     /// The program's windows, through wlr-foreign-toplevel-management, which can set them
     /// fullscreen or minimized.
     managed: Vec<ManagedToplevel>,
-    window_title: Option<String>,
+    rule: Option<WindowRule>,
     /// The program's first window has been listed.
     first_seen: bool,
     target: Option<Target>,
@@ -274,12 +275,25 @@ pub struct State {
     cursor_entered: bool,
     paused: bool,
     capture_waiting: bool,
+    /// The single-frame capture in flight, then those asked for meanwhile, each copied after it
+    /// was asked for.
+    snapshot: Option<Snapshot>,
+    snapshots_waiting: std::collections::VecDeque<std::path::PathBuf>,
     t0: Instant,
 }
 
 pub struct Options {
-    pub window_title: Option<String>,
+    pub rule: Option<WindowRule>,
     pub force_screencopy: bool,
+}
+
+/// One wlr-screencopy copy of the output, apart from the stream, written to `path` as a PNG.
+struct Snapshot {
+    frame: screencopy_frame::ZwlrScreencopyFrameV1,
+    path: std::path::PathBuf,
+    offer: Option<(u32, u32, u32, u32)>,
+    buffer: Option<Buffer>,
+    y_invert: bool,
 }
 
 impl State {
@@ -323,7 +337,7 @@ impl State {
         }
         // Bound before the program starts, so the first window it lists is the program's first:
         // Blender's main window.
-        let toplevels_wanted = options.window_title.is_some()
+        let toplevels_wanted = options.rule.is_some()
             && globals
                 .bind::<wlr_toplevel_manager::ZwlrForeignToplevelManagerV1, _, _>(qh, 1..=3, ())
                 .is_ok();
@@ -359,11 +373,7 @@ impl State {
             dmabuf: globals.bind(qh, 3..=4, ()).ok(),
             gbm: None,
             managed: Vec::new(),
-            window_title: if toplevels_wanted {
-                options.window_title
-            } else {
-                None
-            },
+            rule: if toplevels_wanted { options.rule } else { None },
             first_seen: false,
             target: None,
             ext_capture: None,
@@ -375,10 +385,12 @@ impl State {
             cursor_entered: false,
             paused: false,
             capture_waiting: false,
+            snapshot: None,
+            snapshots_waiting: std::collections::VecDeque::new(),
             t0: Instant::now(),
         };
         state.send_keymap()?;
-        if state.window_title.is_none() {
+        if state.rule.is_none() {
             state.target = Some(Target::Output);
         }
         Ok(state)
@@ -392,10 +404,10 @@ impl State {
         }
     }
 
-    /// `window_title` survives only when the compositor can list and manage its windows, whichever
-    /// capture backend it offers.
+    /// The window rule survives only when the compositor can list and manage its windows,
+    /// whichever capture backend it offers.
     pub fn capture_target(&self) -> CaptureTarget {
-        if self.window_title.is_some() {
+        if self.rule.is_some() {
             CaptureTarget::Window
         } else {
             CaptureTarget::Output
@@ -525,8 +537,55 @@ impl State {
                 }
                 Err(message) => self.events.push(Event::Error { message }),
             },
+            Command::CaptureFrame { path } => {
+                self.snapshots_waiting.push_back(path);
+                self.next_snapshot(qh);
+            }
             Command::Quit | Command::Detach => {}
         }
+    }
+
+    /// Starts the next single-frame capture unless one is in flight. It copies the output as it
+    /// is now, damaged or not, and never touches the stream.
+    fn next_snapshot(&mut self, qh: &QueueHandle<State>) {
+        if self.snapshot.is_some() {
+            return;
+        }
+        let Some(path) = self.snapshots_waiting.pop_front() else {
+            return;
+        };
+        let Some(manager) = self.screencopy_manager.as_ref() else {
+            self.events.push(Event::FrameCaptureFailed {
+                path,
+                message: "the compositor does not offer wlr-screencopy".into(),
+            });
+            return self.next_snapshot(qh);
+        };
+        let frame = manager.capture_output(0, &self.output, qh, ());
+        self.snapshot = Some(Snapshot {
+            frame,
+            path,
+            offer: None,
+            buffer: None,
+            y_invert: false,
+        });
+    }
+
+    fn finish_snapshot(&mut self, result: Result<(u32, u32), String>, qh: &QueueHandle<State>) {
+        let Some(snapshot) = self.snapshot.take() else {
+            return;
+        };
+        snapshot.frame.destroy();
+        let path = snapshot.path;
+        self.events.push(match result {
+            Ok((width, height)) => Event::FrameCaptured {
+                path,
+                width,
+                height,
+            },
+            Err(message) => Event::FrameCaptureFailed { path, message },
+        });
+        self.next_snapshot(qh);
     }
 
     pub fn resize(&mut self, width: u32, height: u32, qh: &QueueHandle<State>) {
@@ -804,9 +863,10 @@ impl State {
         self.settle.on_frame(Instant::now());
     }
 
-    /// The whole output is streamed, so other windows show where they float. With a window title,
-    /// only while that window fills the output and the program's first window (Blender's main
-    /// window, with its menu bar) is minimized: it never reaches a frame, even for an instant.
+    /// The whole output is streamed, so other windows show where they float. With a window rule,
+    /// only while its window fills the output, and with `hide_first_window` only while the
+    /// program's first window (Blender's main window, with its menu bar) is minimized: it never
+    /// reaches a frame, even for an instant.
     fn streamable(&self) -> bool {
         match &self.target {
             Some(Target::Output) => true,
@@ -815,11 +875,16 @@ impl State {
                     .managed
                     .iter()
                     .find(|managed| &managed.handle == handle);
+                let hide_first = self
+                    .rule
+                    .as_ref()
+                    .is_some_and(|rule| rule.hide_first_window);
                 viewport.is_some_and(|viewport| viewport.fullscreen)
-                    && self
-                        .managed
-                        .iter()
-                        .all(|managed| !managed.first || managed.minimized)
+                    && (!hide_first
+                        || self
+                            .managed
+                            .iter()
+                            .all(|managed| !managed.first || managed.minimized))
             }
             None => false,
         }
@@ -847,18 +912,19 @@ impl State {
         if self.target.is_some() {
             return;
         }
-        let Some(title) = self.window_title.as_deref() else {
+        let Some(rule) = self.rule.as_ref() else {
             return;
         };
         let Some(viewport) = self
             .managed
             .iter()
-            .find(|managed| !managed.first && managed.title.contains(title))
+            .find(|managed| rule.matches(&managed.facts()))
         else {
             return;
         };
         self.events.push(Event::WindowCaptured {
             title: viewport.title.clone(),
+            app_id: viewport.app_id.clone(),
         });
         self.target = Some(Target::Viewport(viewport.handle.clone()));
     }
@@ -1057,6 +1123,13 @@ impl Dispatch<screencopy_frame::ZwlrScreencopyFrameV1, ()> for State {
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
+        if state
+            .snapshot
+            .as_ref()
+            .is_some_and(|snapshot| &snapshot.frame == frame)
+        {
+            return state.snapshot_event(event, qh);
+        }
         let Some(copy) = state
             .screencopy
             .as_mut()
@@ -1195,10 +1268,133 @@ impl Dispatch<configuration::ZwlrOutputConfigurationV1, ()> for State {
 struct ManagedToplevel {
     handle: wlr_toplevel::ZwlrForeignToplevelHandleV1,
     title: String,
+    app_id: String,
+    /// A dialog or other window owned by another (X11: `WM_TRANSIENT_FOR`).
+    parent: bool,
     fullscreen: bool,
     minimized: bool,
     /// The program's first window.
     first: bool,
+}
+
+impl ManagedToplevel {
+    fn facts(&self) -> WindowFacts<'_> {
+        WindowFacts {
+            title: &self.title,
+            app_id: &self.app_id,
+            first: self.first,
+            parent: self.parent,
+        }
+    }
+}
+
+impl State {
+    fn snapshot_event(&mut self, event: screencopy_frame::Event, qh: &QueueHandle<State>) {
+        let snapshot = self.snapshot.as_mut().unwrap();
+        match event {
+            screencopy_frame::Event::Buffer {
+                format: WEnum::Value(format),
+                width,
+                height,
+                stride,
+            } => {
+                let format = format as u32;
+                if shm_gst_format(format).is_some()
+                    && (snapshot.offer.is_none() || format == wl_shm::Format::Xrgb8888 as u32)
+                {
+                    snapshot.offer = Some((format, width, height, stride));
+                }
+            }
+            screencopy_frame::Event::Flags {
+                flags: WEnum::Value(flags),
+            } => snapshot.y_invert = flags.contains(screencopy_frame::Flags::YInvert),
+            screencopy_frame::Event::BufferDone => {
+                let Some((format, width, height, stride)) = snapshot.offer else {
+                    return self.finish_snapshot(Err("no usable screencopy format".into()), qh);
+                };
+                let Some(buffer) = self.shm_buffer(width, height, stride, format, qh) else {
+                    return self.finish_snapshot(Err("could not allocate a buffer".into()), qh);
+                };
+                let snapshot = self.snapshot.as_mut().unwrap();
+                snapshot.frame.copy(&buffer.wl);
+                snapshot.buffer = Some(buffer);
+            }
+            screencopy_frame::Event::Ready { .. } => {
+                let buffer = snapshot.buffer.take();
+                let result = match buffer.as_ref().map(|buffer| &buffer.memory) {
+                    Some(Memory::Shm { map, format, .. }) => {
+                        let buffer = buffer.as_ref().unwrap();
+                        write_png(
+                            &snapshot.path,
+                            map,
+                            *format,
+                            (buffer.width, buffer.height, buffer.stride),
+                            snapshot.y_invert,
+                        )
+                        .map(|()| (buffer.width, buffer.height))
+                        .map_err(|error| format!("could not write the frame: {error}"))
+                    }
+                    _ => Err("the frame was not copied".into()),
+                };
+                self.finish_snapshot(result, qh);
+            }
+            screencopy_frame::Event::Failed => {
+                self.finish_snapshot(Err("the compositor could not copy the display".into()), qh)
+            }
+            _ => {}
+        }
+    }
+}
+
+/// One shm frame as 8-bit RGB rows, top row first.
+fn rgb_rows(
+    data: &[u8],
+    format: u32,
+    (width, height, stride): (u32, u32, u32),
+    y_invert: bool,
+) -> Option<Vec<u8>> {
+    // Byte offsets of red, green and blue in one pixel, as GStreamer names the layout.
+    let (bytes, [r, g, b]) = match shm_gst_format(format)? {
+        "BGRx" | "BGRA" => (4, [2, 1, 0]),
+        "RGBx" | "RGBA" => (4, [0, 1, 2]),
+        "RGB" => (3, [0, 1, 2]),
+        "BGR" => (3, [2, 1, 0]),
+        _ => return None,
+    };
+    let (width, height, stride) = (width as usize, height as usize, stride as usize);
+    if stride < width * bytes || data.len() < stride * height {
+        return None;
+    }
+    let mut rgb = Vec::with_capacity(width * height * 3);
+    for row in 0..height {
+        let source = if y_invert { height - 1 - row } else { row };
+        let line = &data[source * stride..source * stride + width * bytes];
+        for pixel in line.chunks_exact(bytes) {
+            rgb.extend_from_slice(&[pixel[r], pixel[g], pixel[b]]);
+        }
+    }
+    Some(rgb)
+}
+
+fn write_png(
+    path: &std::path::Path,
+    data: &[u8],
+    format: u32,
+    size: (u32, u32, u32),
+    y_invert: bool,
+) -> std::io::Result<()> {
+    let rgb = rgb_rows(data, format, size, y_invert)
+        .ok_or_else(|| std::io::Error::other("unsupported pixel format"))?;
+    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut encoder = png::Encoder::new(file, size.0, size.1);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_depth(png::BitDepth::Eight);
+    encoder.set_compression(png::Compression::Fast);
+    let mut writer = encoder.write_header().map_err(std::io::Error::other)?;
+    writer
+        .write_image_data(&rgb)
+        .map_err(std::io::Error::other)?;
+    writer.finish().map_err(std::io::Error::other)
 }
 
 impl Dispatch<wlr_toplevel_manager::ZwlrForeignToplevelManagerV1, ()> for State {
@@ -1216,6 +1412,8 @@ impl Dispatch<wlr_toplevel_manager::ZwlrForeignToplevelManagerV1, ()> for State 
             state.managed.push(ManagedToplevel {
                 handle: toplevel,
                 title: String::new(),
+                app_id: String::new(),
+                parent: false,
                 fullscreen: false,
                 minimized: false,
                 first,
@@ -1243,6 +1441,10 @@ impl Dispatch<wlr_toplevel::ZwlrForeignToplevelHandleV1, ()> for State {
         };
         match event {
             wlr_toplevel::Event::Title { title } => state.managed[index].title = title,
+            wlr_toplevel::Event::AppId { app_id } => state.managed[index].app_id = app_id,
+            wlr_toplevel::Event::Parent { parent } => {
+                state.managed[index].parent = parent.is_some()
+            }
             wlr_toplevel::Event::State { state: states } => {
                 let has = |wanted: wlr_toplevel::State| {
                     states
@@ -1261,17 +1463,17 @@ impl Dispatch<wlr_toplevel::ZwlrForeignToplevelHandleV1, ()> for State {
             }
             wlr_toplevel::Event::Done => {
                 let managed = &state.managed[index];
+                let Some(rule) = state.rule.as_ref() else {
+                    return;
+                };
                 // Blender's main window stays minimized however it is brought back.
-                if managed.first && !managed.minimized {
+                if rule.hide_first_window && managed.first && !managed.minimized {
                     managed.handle.set_minimized();
                 }
                 // Every window the capture would match fills the display, whatever state it
-                // mapped in: labwc's rule only toggles fullscreen as a window maps.
-                let wanted = !managed.first
-                    && state
-                        .window_title
-                        .as_deref()
-                        .is_some_and(|title| managed.title.contains(title));
+                // mapped in: labwc's rule only toggles fullscreen as a window maps, and with
+                // `AfterAppear` there is no such rule.
+                let wanted = rule.matches(&managed.facts());
                 if wanted && !managed.fullscreen {
                     managed.handle.set_fullscreen(None);
                 }
@@ -1321,6 +1523,45 @@ mod tests {
         assert_eq!(next_free(3, 4, |index| busy[index]), Some(3));
         assert_eq!(next_free(0, 4, |_| true), None, "all busy: wait");
         assert_eq!(next_free(0, 0, |_| false), None);
+    }
+
+    #[test]
+    fn a_captured_frame_is_rgb_top_row_first_in_any_shm_layout() {
+        // 2x2, stride padded to 12 bytes: red, green / blue, white, in XRGB8888 (BGRx in memory).
+        let xrgb: Vec<u8> = [
+            [0, 0, 255, 0, 0, 255, 0, 0, 9, 9, 9, 9],
+            [255, 0, 0, 0, 255, 255, 255, 0, 9, 9, 9, 9],
+        ]
+        .concat();
+        let format = wl_shm::Format::Xrgb8888 as u32;
+        assert_eq!(
+            rgb_rows(&xrgb, format, (2, 2, 12), false).unwrap(),
+            [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]
+        );
+        assert_eq!(
+            rgb_rows(&xrgb, format, (2, 2, 12), true).unwrap(),
+            [0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0],
+            "y-inverted copies are flipped back"
+        );
+        let xbgr = [10, 20, 30, 0];
+        assert_eq!(
+            rgb_rows(&xbgr, wl_shm::Format::Xbgr8888 as u32, (1, 1, 4), false).unwrap(),
+            [10, 20, 30]
+        );
+        assert_eq!(
+            rgb_rows(&xrgb, format, (2, 2, 4), false),
+            None,
+            "stride too short"
+        );
+        assert_eq!(
+            rgb_rows(&xrgb, format, (2, 3, 12), false),
+            None,
+            "too few rows"
+        );
+        assert_eq!(
+            rgb_rows(&xbgr, wl_shm::Format::Nv12 as u32, (1, 1, 4), false),
+            None
+        );
     }
 
     #[test]
