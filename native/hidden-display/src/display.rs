@@ -89,9 +89,16 @@ impl Paths {
 
     /// Creates the directories (private to this user) and writes labwc's `rc.xml`,
     /// `themerc-override` and `autostart`.
+    /// An X11-only program's runtime directory: inside the private one, but without labwc's
+    /// socket, which libwayland would otherwise find as `wayland-0` with `WAYLAND_DISPLAY` unset.
+    pub fn x11_only_runtime(&self) -> PathBuf {
+        self.runtime.join("x11-only")
+    }
+
     pub fn prepare(&self, rule: Option<&WindowRule>) -> io::Result<()> {
         for directory in [
             &self.runtime,
+            &self.x11_only_runtime(),
             &self.tmp,
             &self.labwc_config,
             &self.user_resources,
@@ -198,8 +205,16 @@ pub fn labwc_config(rule: Option<&WindowRule>) -> String {
                 .as_deref()
                 .map(|app_id| format!(" identifier=\"{}\"", xml_escape(app_id)))
                 .unwrap_or_default();
+            // labwc's "normal" leaves out what `WindowRule::matches` does: a Wayland window with
+            // a parent (or a fixed size, which the helper still fills once it is listed), and an
+            // X11 dialog by its window type.
+            let kind = if rule.hide_first_window {
+                ""
+            } else {
+                " type=\"normal\""
+            };
             format!(
-                "\n  <windowRules>\n    <windowRule{app_id}{title} serverDecoration=\"no\">\n      \
+                "\n  <windowRules>\n    <windowRule{app_id}{title}{kind} serverDecoration=\"no\">\n      \
                  <action name=\"ToggleFullscreen\"/>\n    </windowRule>\n  </windowRules>"
             )
         })
@@ -345,16 +360,25 @@ pub fn program_env(
     paths: &Paths,
     display: ProgramDisplay,
 ) -> Env {
+    let runtime = match display.wayland {
+        Some(_) => paths.runtime.clone(),
+        None => paths.x11_only_runtime(),
+    };
     let mut env = with(
         isolated(parent),
         &[
-            ("XDG_RUNTIME_DIR", &paths.runtime),
+            ("XDG_RUNTIME_DIR", &runtime),
             ("TMPDIR", &paths.tmp),
             ("BLENDER_USER_RESOURCES", &paths.user_resources),
         ],
     );
-    if let Some(socket) = display.wayland {
-        env.push(("WAYLAND_DISPLAY".into(), socket.as_os_str().to_owned()));
+    match display.wayland {
+        Some(socket) => env.push(("WAYLAND_DISPLAY".into(), socket.as_os_str().to_owned())),
+        // Toolkits choose Wayland for a Wayland session even without a socket to find.
+        None => {
+            env.retain(|(key, _)| key != "XDG_SESSION_TYPE");
+            env.push(("XDG_SESSION_TYPE".into(), "x11".into()));
+        }
     }
     if let Some(x11) = display.x11 {
         env.push(("DISPLAY".into(), x11.into()));
@@ -460,33 +484,28 @@ pub fn spawn(program: &OsString, args: &[OsString], env: Env, cwd: &Path) -> io:
 
 /// Waits for labwc to create its Wayland socket in the private runtime directory.
 pub fn wait_for_socket(runtime: &Path, labwc: &mut Child) -> io::Result<PathBuf> {
-    let started = Instant::now();
-    loop {
-        if let Some(socket) = find_socket(runtime) {
-            return Ok(socket);
-        }
-        if let Some(status) = labwc.try_wait()? {
-            return Err(io::Error::other(format!(
-                "labwc exited before it was ready: {status}"
-            )));
-        }
-        if started.elapsed() > SOCKET_TIMEOUT {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "labwc did not create a Wayland socket",
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+    wait_for(labwc, "create a Wayland socket", || find_socket(runtime))
 }
 
 /// Waits for labwc's `autostart` to record XWayland's `DISPLAY`: `Some` with it, `None` when
 /// XWayland failed and labwc runs without it.
 pub fn wait_for_x11_display(runtime: &Path, labwc: &mut Child) -> io::Result<Option<String>> {
+    wait_for(labwc, "report its X11 display", || {
+        read_x11_display(runtime)
+    })
+}
+
+/// Polls `ready` until it has an answer, labwc exits or `SOCKET_TIMEOUT` passes: labwc reports
+/// neither its socket nor its display any other way.
+fn wait_for<T>(
+    labwc: &mut Child,
+    what: &str,
+    mut ready: impl FnMut() -> Option<T>,
+) -> io::Result<T> {
     let started = Instant::now();
     loop {
-        if let Some(display) = read_x11_display(runtime) {
-            return Ok(display);
+        if let Some(answer) = ready() {
+            return Ok(answer);
         }
         if let Some(status) = labwc.try_wait()? {
             return Err(io::Error::other(format!(
@@ -496,7 +515,7 @@ pub fn wait_for_x11_display(runtime: &Path, labwc: &mut Child) -> io::Result<Opt
         if started.elapsed() > SOCKET_TIMEOUT {
             return Err(io::Error::new(
                 io::ErrorKind::TimedOut,
-                "labwc did not report its X11 display",
+                format!("labwc did not {what}"),
             ));
         }
         std::thread::sleep(Duration::from_millis(10));
@@ -535,6 +554,7 @@ mod tests {
             ("WAYLAND_SOCKET", "5"),
             ("DISPLAY", ":0"),
             ("XDG_RUNTIME_DIR", "/run/user/1000"),
+            ("XDG_SESSION_TYPE", "wayland"),
         ]
         .into_iter()
         .map(|(key, value)| (key.into(), value.into()))
@@ -630,6 +650,10 @@ mod tests {
         assert_eq!(get(&x11, "DISPLAY"), [":4"]);
         assert!(get(&x11, "WAYLAND_DISPLAY").is_empty(), "X11 only");
         assert!(get(&x11, "XAUTHORITY").is_empty());
+        // Without WAYLAND_DISPLAY, libwayland still tries `wayland-0` in the runtime directory,
+        // and toolkits pick Wayland for a Wayland session: neither may find labwc.
+        assert_eq!(get(&x11, "XDG_RUNTIME_DIR"), ["/state/run/x11-only"]);
+        assert_eq!(get(&x11, "XDG_SESSION_TYPE"), ["x11"]);
         let both = program_env(
             parent(),
             &paths(),
@@ -640,6 +664,7 @@ mod tests {
             },
         );
         assert_eq!(get(&both, "DISPLAY"), [":4"]);
+        assert_eq!(get(&both, "XDG_RUNTIME_DIR"), ["/state/run"]);
         assert_eq!(get(&both, "WAYLAND_DISPLAY"), ["/state/run/wayland-0"]);
         let wayland_only = program_env(parent(), &paths(), wayland(socket));
         assert!(get(&wayland_only, "DISPLAY").is_empty());
@@ -817,17 +842,16 @@ mod tests {
             Fullscreen::OnAppear,
         )));
         assert!(both.contains(
-            r#"<windowRule identifier="steam_proton" title="*TouchDesigner 2025*" serverDecoration="no">"#
+            r#"<windowRule identifier="steam_proton" title="*TouchDesigner 2025*" type="normal" serverDecoration="no">"#
         ));
         let app_id = labwc_config(Some(&rule(
             None,
             Some("org.freecad.FreeCAD"),
             Fullscreen::OnAppear,
         )));
-        assert!(
-            app_id
-                .contains(r#"<windowRule identifier="org.freecad.FreeCAD" serverDecoration="no">"#)
-        );
+        assert!(app_id.contains(
+            r#"<windowRule identifier="org.freecad.FreeCAD" type="normal" serverDecoration="no">"#
+        ));
         let after = labwc_config(Some(&rule(
             Some("TouchDesigner"),
             Some("steam_proton"),

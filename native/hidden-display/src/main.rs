@@ -7,6 +7,7 @@ mod display;
 mod encoder;
 mod gbm;
 mod keyboard;
+mod snapshot;
 mod wayland;
 
 use std::ffi::OsString;
@@ -283,6 +284,7 @@ impl Emitter {
 
 fn run(args: RunArgs) -> ExitCode {
     let parent_env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    // The user's runtime directory: the parent of the private one, and where their sound server is.
     let user_runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     init_gstreamer();
     let emitter = Emitter {
@@ -303,11 +305,11 @@ fn run(args: RunArgs) -> ExitCode {
         });
     };
 
-    let runtime = match display::RuntimeDir::create(std::env::var_os("XDG_RUNTIME_DIR").as_deref())
-    {
-        Ok(runtime) => runtime,
-        Err(error) => return fail(format!("could not create a runtime directory: {error}")),
-    };
+    let runtime =
+        match display::RuntimeDir::create(user_runtime.as_deref().map(|dir| dir.as_os_str())) {
+            Ok(runtime) => runtime,
+            Err(error) => return fail(format!("could not create a runtime directory: {error}")),
+        };
     let paths = display::Paths::new(
         &args.state_dir,
         runtime.path(),
@@ -369,6 +371,13 @@ fn run(args: RunArgs) -> ExitCode {
     } else {
         Vec::new()
     };
+    if args.audio && audio.is_empty() {
+        emitter.emit(&Event::Error {
+            message: "audio is on, but neither PipeWire's nor PulseAudio's socket is in the \
+                      user's runtime directory; the program has no sound"
+                .into(),
+        });
+    }
     let program_display = display::ProgramDisplay {
         wayland: (args.display != DisplayMode::X11).then_some(socket.as_path()),
         x11: x11.as_deref(),
@@ -463,9 +472,14 @@ fn session(
         emitter.closed.clone(),
         move |message| error_output.emit(&Event::Error { message }),
     )?;
+    let frame_events = Emitter {
+        output: emitter.output.clone(),
+        closed: emitter.closed.clone(),
+    };
     let options = wayland::Options {
         rule: args.rule.clone(),
         force_screencopy: args.force_screencopy,
+        events: Arc::new(move |event| frame_events.emit(&event)),
     };
     let mut state = wayland::State::new(&globals, &qh, encoder, options)?;
     queue

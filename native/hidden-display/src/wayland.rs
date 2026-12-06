@@ -52,9 +52,12 @@ use crate::display::{WindowFacts, WindowRule};
 use crate::encoder::{Encoder, Frame, SETTLE_DELAY, SETTLE_FRAMES, Settle};
 use crate::gbm;
 use crate::keyboard::Keyboard;
+use crate::snapshot::{EventSink, FrameWriter, Pixels};
 
 const DRM_FORMAT_XRGB8888: u32 = 0x3432_5258;
 const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
+const NOTHING_TO_SHOW: &str =
+    "the display shows nothing yet: the stream waits for the window rule's window to fill it";
 /// Enough for GStreamer to hold three (queued in `appsrc`, encoding, kept for settle frames)
 /// while the compositor fills a fourth; `capture_next` skips any it still holds.
 const CAPTURE_BUFFERS: usize = 4;
@@ -81,6 +84,19 @@ pub fn shm_gst_format(format: u32) -> Option<&'static str> {
         Format::Rgb888 => "BGR",
         _ => return None,
     })
+}
+
+/// A screencopy buffer offer: format, width, height, stride.
+type Offer = (u32, u32, u32, u32);
+
+/// The offer to take, given one more: the first GStreamer can read, or XRGB8888 when offered.
+fn better_offer(current: Option<Offer>, offer: Offer) -> Option<Offer> {
+    let usable = shm_gst_format(offer.0).is_some();
+    if usable && (current.is_none() || offer.0 == wl_shm::Format::Xrgb8888 as u32) {
+        Some(offer)
+    } else {
+        current
+    }
 }
 
 /// The display size to use for a requested one: 4:2:0 encoders need even dimensions, so odd
@@ -279,21 +295,33 @@ pub struct State {
     /// was asked for.
     snapshot: Option<Snapshot>,
     snapshots_waiting: std::collections::VecDeque<std::path::PathBuf>,
+    frames: FrameWriter,
     t0: Instant,
 }
 
 pub struct Options {
     pub rule: Option<WindowRule>,
     pub force_screencopy: bool,
+    /// Where frames written off this thread report.
+    pub events: EventSink,
 }
 
 /// One wlr-screencopy copy of the output, apart from the stream, written to `path` as a PNG.
 struct Snapshot {
     frame: screencopy_frame::ZwlrScreencopyFrameV1,
     path: std::path::PathBuf,
-    offer: Option<(u32, u32, u32, u32)>,
-    buffer: Option<Buffer>,
+    offer: Option<Offer>,
+    buffer: Option<(wl_buffer::WlBuffer, memmap2::MmapMut)>,
     y_invert: bool,
+}
+
+impl Drop for Snapshot {
+    fn drop(&mut self) {
+        self.frame.destroy();
+        if let Some((buffer, _)) = self.buffer.take() {
+            buffer.destroy();
+        }
+    }
 }
 
 impl State {
@@ -387,6 +415,7 @@ impl State {
             capture_waiting: false,
             snapshot: None,
             snapshots_waiting: std::collections::VecDeque::new(),
+            frames: FrameWriter::new(options.events),
             t0: Instant::now(),
         };
         state.send_keymap()?;
@@ -546,10 +575,14 @@ impl State {
     }
 
     /// Starts the next single-frame capture unless one is in flight. It copies the output as it
-    /// is now, damaged or not, and never touches the stream.
+    /// is now, damaged or not, and never touches the stream; but only what the stream would show,
+    /// which with a window rule is nothing until its window fills the display.
     fn next_snapshot(&mut self, qh: &QueueHandle<State>) {
         if self.snapshot.is_some() {
             return;
+        }
+        if !self.streamable() {
+            return self.cancel_snapshots(NOTHING_TO_SHOW);
         }
         let Some(path) = self.snapshots_waiting.pop_front() else {
             return;
@@ -571,21 +604,28 @@ impl State {
         });
     }
 
-    fn finish_snapshot(&mut self, result: Result<(u32, u32), String>, qh: &QueueHandle<State>) {
-        let Some(snapshot) = self.snapshot.take() else {
-            return;
-        };
-        snapshot.frame.destroy();
-        let path = snapshot.path;
-        self.events.push(match result {
-            Ok((width, height)) => Event::FrameCaptured {
-                path,
-                width,
-                height,
-            },
-            Err(message) => Event::FrameCaptureFailed { path, message },
-        });
+    fn fail_snapshot(&mut self, message: &str, qh: &QueueHandle<State>) {
+        if let Some(snapshot) = self.snapshot.take() {
+            self.events.push(Event::FrameCaptureFailed {
+                path: snapshot.path.clone(),
+                message: message.into(),
+            });
+        }
         self.next_snapshot(qh);
+    }
+
+    /// Answers the capture in flight and every one waiting: the stream stopped showing anything.
+    fn cancel_snapshots(&mut self, message: &str) {
+        let in_flight = self.snapshot.take().map(|snapshot| snapshot.path.clone());
+        for path in in_flight
+            .into_iter()
+            .chain(self.snapshots_waiting.drain(..))
+        {
+            self.events.push(Event::FrameCaptureFailed {
+                path,
+                message: message.into(),
+            });
+        }
     }
 
     pub fn resize(&mut self, width: u32, height: u32, qh: &QueueHandle<State>) {
@@ -774,6 +814,28 @@ impl State {
         format: u32,
         qh: &QueueHandle<State>,
     ) -> Option<Buffer> {
+        let (wl, map, fd) = self.shm_memory(width, height, stride, format, qh)?;
+        Some(Buffer {
+            wl,
+            memory: Memory::Shm {
+                map,
+                format,
+                _fd: fd,
+            },
+            width,
+            height,
+            stride,
+        })
+    }
+
+    fn shm_memory(
+        &self,
+        width: u32,
+        height: u32,
+        stride: u32,
+        format: u32,
+        qh: &QueueHandle<State>,
+    ) -> Option<(wl_buffer::WlBuffer, memmap2::MmapMut, OwnedFd)> {
         let size = (stride * height) as usize;
         let fd = memfd(c"t3-capture", size).ok()?;
         let map = unsafe { memmap2::MmapMut::map_mut(&std::fs::File::from(fd.try_clone().ok()?)) }
@@ -789,17 +851,7 @@ impl State {
             (),
         );
         pool.destroy();
-        Some(Buffer {
-            wl,
-            memory: Memory::Shm {
-                map,
-                format,
-                _fd: fd,
-            },
-            width,
-            height,
-            stride,
-        })
+        Some((wl, map, fd))
     }
 
     fn capture_next(&mut self, qh: &QueueHandle<State>) {
@@ -901,6 +953,7 @@ impl State {
     }
 
     fn stop_capture(&mut self) {
+        self.cancel_snapshots(NOTHING_TO_SHOW);
         self.ext_capture = None;
         if let Some(copy) = self.screencopy.take() {
             copy.frame.destroy();
@@ -1144,12 +1197,7 @@ impl Dispatch<screencopy_frame::ZwlrScreencopyFrameV1, ()> for State {
                 height,
                 stride,
             } => {
-                let format = format as u32;
-                if shm_gst_format(format).is_some()
-                    && (copy.offer.is_none() || format == wl_shm::Format::Xrgb8888 as u32)
-                {
-                    copy.offer = Some((format, width, height, stride));
-                }
+                copy.offer = better_offer(copy.offer, (format as u32, width, height, stride));
             }
             screencopy_frame::Event::BufferDone => {
                 let Some((format, width, height, stride)) = copy.offer else {
@@ -1298,103 +1346,47 @@ impl State {
                 height,
                 stride,
             } => {
-                let format = format as u32;
-                if shm_gst_format(format).is_some()
-                    && (snapshot.offer.is_none() || format == wl_shm::Format::Xrgb8888 as u32)
-                {
-                    snapshot.offer = Some((format, width, height, stride));
-                }
+                snapshot.offer =
+                    better_offer(snapshot.offer, (format as u32, width, height, stride))
             }
             screencopy_frame::Event::Flags {
                 flags: WEnum::Value(flags),
             } => snapshot.y_invert = flags.contains(screencopy_frame::Flags::YInvert),
             screencopy_frame::Event::BufferDone => {
                 let Some((format, width, height, stride)) = snapshot.offer else {
-                    return self.finish_snapshot(Err("no usable screencopy format".into()), qh);
+                    return self.fail_snapshot("no usable screencopy format", qh);
                 };
-                let Some(buffer) = self.shm_buffer(width, height, stride, format, qh) else {
-                    return self.finish_snapshot(Err("could not allocate a buffer".into()), qh);
+                let Some((wl, map, _)) = self.shm_memory(width, height, stride, format, qh) else {
+                    return self.fail_snapshot("could not allocate a buffer", qh);
                 };
                 let snapshot = self.snapshot.as_mut().unwrap();
-                snapshot.frame.copy(&buffer.wl);
-                snapshot.buffer = Some(buffer);
+                snapshot.frame.copy(&wl);
+                snapshot.buffer = Some((wl, map));
             }
             screencopy_frame::Event::Ready { .. } => {
-                let buffer = snapshot.buffer.take();
-                let result = match buffer.as_ref().map(|buffer| &buffer.memory) {
-                    Some(Memory::Shm { map, format, .. }) => {
-                        let buffer = buffer.as_ref().unwrap();
-                        write_png(
-                            &snapshot.path,
-                            map,
-                            *format,
-                            (buffer.width, buffer.height, buffer.stride),
-                            snapshot.y_invert,
-                        )
-                        .map(|()| (buffer.width, buffer.height))
-                        .map_err(|error| format!("could not write the frame: {error}"))
-                    }
-                    _ => Err("the frame was not copied".into()),
-                };
-                self.finish_snapshot(result, qh);
+                let mut snapshot = self.snapshot.take().unwrap();
+                if let Some((wl, data)) = snapshot.buffer.take() {
+                    wl.destroy();
+                    let (format, width, height, stride) = snapshot.offer.unwrap();
+                    let pixels = Pixels {
+                        data,
+                        format,
+                        width,
+                        height,
+                        stride,
+                        y_invert: snapshot.y_invert,
+                    };
+                    self.frames.write(snapshot.path.clone(), pixels);
+                }
+                drop(snapshot);
+                self.next_snapshot(qh);
             }
             screencopy_frame::Event::Failed => {
-                self.finish_snapshot(Err("the compositor could not copy the display".into()), qh)
+                self.fail_snapshot("the compositor could not copy the display", qh)
             }
             _ => {}
         }
     }
-}
-
-/// One shm frame as 8-bit RGB rows, top row first.
-fn rgb_rows(
-    data: &[u8],
-    format: u32,
-    (width, height, stride): (u32, u32, u32),
-    y_invert: bool,
-) -> Option<Vec<u8>> {
-    // Byte offsets of red, green and blue in one pixel, as GStreamer names the layout.
-    let (bytes, [r, g, b]) = match shm_gst_format(format)? {
-        "BGRx" | "BGRA" => (4, [2, 1, 0]),
-        "RGBx" | "RGBA" => (4, [0, 1, 2]),
-        "RGB" => (3, [0, 1, 2]),
-        "BGR" => (3, [2, 1, 0]),
-        _ => return None,
-    };
-    let (width, height, stride) = (width as usize, height as usize, stride as usize);
-    if stride < width * bytes || data.len() < stride * height {
-        return None;
-    }
-    let mut rgb = Vec::with_capacity(width * height * 3);
-    for row in 0..height {
-        let source = if y_invert { height - 1 - row } else { row };
-        let line = &data[source * stride..source * stride + width * bytes];
-        for pixel in line.chunks_exact(bytes) {
-            rgb.extend_from_slice(&[pixel[r], pixel[g], pixel[b]]);
-        }
-    }
-    Some(rgb)
-}
-
-fn write_png(
-    path: &std::path::Path,
-    data: &[u8],
-    format: u32,
-    size: (u32, u32, u32),
-    y_invert: bool,
-) -> std::io::Result<()> {
-    let rgb = rgb_rows(data, format, size, y_invert)
-        .ok_or_else(|| std::io::Error::other("unsupported pixel format"))?;
-    let file = std::io::BufWriter::new(std::fs::File::create(path)?);
-    let mut encoder = png::Encoder::new(file, size.0, size.1);
-    encoder.set_color(png::ColorType::Rgb);
-    encoder.set_depth(png::BitDepth::Eight);
-    encoder.set_compression(png::Compression::Fast);
-    let mut writer = encoder.write_header().map_err(std::io::Error::other)?;
-    writer
-        .write_image_data(&rgb)
-        .map_err(std::io::Error::other)?;
-    writer.finish().map_err(std::io::Error::other)
 }
 
 impl Dispatch<wlr_toplevel_manager::ZwlrForeignToplevelManagerV1, ()> for State {
@@ -1526,42 +1518,18 @@ mod tests {
     }
 
     #[test]
-    fn a_captured_frame_is_rgb_top_row_first_in_any_shm_layout() {
-        // 2x2, stride padded to 12 bytes: red, green / blue, white, in XRGB8888 (BGRx in memory).
-        let xrgb: Vec<u8> = [
-            [0, 0, 255, 0, 0, 255, 0, 0, 9, 9, 9, 9],
-            [255, 0, 0, 0, 255, 255, 255, 0, 9, 9, 9, 9],
-        ]
-        .concat();
-        let format = wl_shm::Format::Xrgb8888 as u32;
+    fn screencopy_takes_the_first_readable_offer_or_xrgb8888() {
+        let xrgb = wl_shm::Format::Xrgb8888 as u32;
+        let abgr = wl_shm::Format::Abgr8888 as u32;
+        let nv12 = wl_shm::Format::Nv12 as u32;
+        assert_eq!(better_offer(None, (nv12, 1, 1, 1)), None);
+        let first = better_offer(None, (abgr, 2, 2, 8));
+        assert_eq!(first, Some((abgr, 2, 2, 8)));
         assert_eq!(
-            rgb_rows(&xrgb, format, (2, 2, 12), false).unwrap(),
-            [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]
+            better_offer(first, (wl_shm::Format::Argb8888 as u32, 2, 2, 8)),
+            first
         );
-        assert_eq!(
-            rgb_rows(&xrgb, format, (2, 2, 12), true).unwrap(),
-            [0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0],
-            "y-inverted copies are flipped back"
-        );
-        let xbgr = [10, 20, 30, 0];
-        assert_eq!(
-            rgb_rows(&xbgr, wl_shm::Format::Xbgr8888 as u32, (1, 1, 4), false).unwrap(),
-            [10, 20, 30]
-        );
-        assert_eq!(
-            rgb_rows(&xrgb, format, (2, 2, 4), false),
-            None,
-            "stride too short"
-        );
-        assert_eq!(
-            rgb_rows(&xrgb, format, (2, 3, 12), false),
-            None,
-            "too few rows"
-        );
-        assert_eq!(
-            rgb_rows(&xbgr, wl_shm::Format::Nv12 as u32, (1, 1, 4), false),
-            None
-        );
+        assert_eq!(better_offer(first, (xrgb, 2, 2, 8)), Some((xrgb, 2, 2, 8)));
     }
 
     #[test]

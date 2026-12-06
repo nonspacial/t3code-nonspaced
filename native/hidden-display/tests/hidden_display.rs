@@ -790,6 +790,15 @@ fn fullscreens_the_window_matched_by_app_id_after_it_appears() {
 
 /// Runs `sh -c SCRIPT` as the program and returns the helper's events once it exits.
 fn run_program(options: &[&str], script: &str, out: &std::path::Path) -> Vec<Value> {
+    run_program_in(options, script, out, &[])
+}
+
+fn run_program_in(
+    options: &[&str],
+    script: &str,
+    out: &std::path::Path,
+    env: &[(&str, &std::path::Path)],
+) -> Vec<Value> {
     let state = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_t3-hidden-display"))
         .args([
@@ -805,6 +814,7 @@ fn run_program(options: &[&str], script: &str, out: &std::path::Path) -> Vec<Val
         .env("XAUTHORITY", "/home/u/.Xauthority")
         .env("LABWC_UPDATE_ACTIVATION_ENV", "1")
         .env("PULSE_SERVER", "unix:/elsewhere")
+        .envs(env.iter().copied())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -838,8 +848,10 @@ fn hands_an_x11_program_xwaylands_display_and_the_users_audio() {
     let out = tempfile::tempdir().unwrap();
     let env_path = out.path().join("env");
     // The program sees XWayland's socket, which wlroots binds before any X client connects.
-    let script =
-        r#"test -S "/tmp/.X11-unix/X${DISPLAY#:}" || exit 9; cat /proc/self/environ > "$0""#;
+    // ... and no Wayland socket where libwayland looks by default.
+    let script = r#"test -S "/tmp/.X11-unix/X${DISPLAY#:}" || exit 9
+        ls "$XDG_RUNTIME_DIR" | grep -q wayland && exit 8
+        cat /proc/self/environ > "$0""#;
     let events = run_program(&["--display", "x11", "--audio"], script, &env_path);
     let ready = events
         .iter()
@@ -855,6 +867,7 @@ fn hands_an_x11_program_xwaylands_display_and_the_users_audio() {
     assert!(display.starts_with(':'), "{display}");
     assert_eq!(ready["x11Display"], json!(display));
     assert!(!env.contains_key("WAYLAND_DISPLAY"), "X11 only");
+    assert_eq!(env["XDG_SESSION_TYPE"], "x11");
     assert!(!env.contains_key("XAUTHORITY"));
     assert_eq!(env["LABWC_UPDATE_ACTIVATION_ENV"], "0");
     let user = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap());
@@ -940,8 +953,8 @@ fn filled(frame: &(u32, u32, Vec<u8>)) -> bool {
     .all(|(x, y)| pixel(frame, x, y) != [0, 0, 0])
 }
 
-/// ffplay paints black until its first video frame: captures until the picture is up, copying
-/// the last one to `out` either way.
+/// ffplay paints black until its first video frame: captures again each time the stream says
+/// the picture changed, until it is up, copying the last one to `out` either way.
 fn capture_filled(helper: &mut Helper, name: &str, out: &std::path::Path) -> (u32, u32, Vec<u8>) {
     let deadline = Instant::now() + HANG_GUARD;
     loop {
@@ -950,7 +963,8 @@ fn capture_filled(helper: &mut Helper, name: &str, out: &std::path::Path) -> (u3
         if filled(&frame) || Instant::now() > deadline {
             return frame;
         }
-        std::thread::sleep(Duration::from_millis(100));
+        helper.mark();
+        helper.video();
     }
 }
 
@@ -1087,4 +1101,105 @@ fn x11_program_fills_the_display_follows_a_resize_and_plays_through_pipewire() {
     )
     .unwrap();
     eprintln!("scenario output: {}", out.display());
+}
+
+/// FreeCAD gives its prompts the main window's app id; a prompt must float in front, never be
+/// made fullscreen, whichever way the main window is.
+fn dialogs_with_the_same_app_id_float(fullscreen: &str) {
+    let mut helper = Helper::start_with_rule(
+        "auto",
+        "x264enc",
+        false,
+        &["--app-id", "t3-test-client", "--fullscreen", fullscreen],
+    );
+    helper.event("ready");
+    helper.event("windowCaptured");
+    helper.frame_size(640, 480);
+    helper.key(66, true);
+    helper.key(66, false);
+    helper.client_logs("shown ffffff00");
+    helper.video();
+    let frame = helper.capture_frame("dialog.png");
+    assert_eq!(
+        pixel(&frame, 320, 240),
+        [0xff, 0xff, 0x00],
+        "the dialog is in front"
+    );
+    assert_eq!(pixel(&frame, 2, 2), TEST_WINDOW_RGB, "and not fullscreen");
+    assert_eq!(pixel(&frame, 637, 477), TEST_WINDOW_RGB);
+    helper.send(json!({"type": "quit"}));
+    assert!(helper.child.wait().unwrap().success());
+}
+
+#[test]
+fn a_dialog_with_the_same_app_id_is_never_fullscreened_on_appear() {
+    if skip_without_labwc_and_x264() {
+        return;
+    }
+    dialogs_with_the_same_app_id_float("on-appear");
+}
+
+#[test]
+fn a_dialog_with_the_same_app_id_is_never_fullscreened_after_appear() {
+    if skip_without_labwc_and_x264() {
+        return;
+    }
+    dialogs_with_the_same_app_id_float("after-appear");
+}
+
+/// The stream never shows the display until the rule's window fills it (Blender's main window,
+/// a splash), and neither does a captured frame.
+#[test]
+fn captures_no_frame_while_the_stream_would_show_nothing() {
+    if skip_without_labwc_and_x264() {
+        return;
+    }
+    let mut helper = Helper::start_with_rule(
+        "auto",
+        "x264enc",
+        false,
+        &["--window-title", "no-such-window"],
+    );
+    helper.event("ready");
+    helper.client_logs("draw 320x240");
+    let path = frame_path(&helper, "hidden.png");
+    helper.send(json!({"type": "captureFrame", "path": path}));
+    let failed = helper.wait(
+        "frameCaptureFailed",
+        |packet| matches!(packet, Packet::Event(event) if event["path"] == json!(path)),
+    );
+    let Packet::Event(failed) = failed else {
+        unreachable!()
+    };
+    assert_eq!(failed["type"], "frameCaptureFailed", "{failed}");
+    assert!(!path.exists());
+    helper.send(json!({"type": "quit"}));
+    assert!(helper.child.wait().unwrap().success());
+}
+
+/// Audio asked for but no sound server to reach: the program starts, and T3 is told why it is
+/// silent.
+#[test]
+fn reports_audio_it_cannot_reach() {
+    if skip_without_labwc_and_x264() {
+        return;
+    }
+    let user = tempfile::tempdir().unwrap();
+    let out = user.path().join("env");
+    let events = run_program_in(
+        &["--audio"],
+        r#"cat /proc/self/environ > "$0""#,
+        &out,
+        &[("XDG_RUNTIME_DIR", user.path())],
+    );
+    let warning = events
+        .iter()
+        .find(|event| event["type"] == "error")
+        .unwrap_or_else(|| panic!("no warning in {events:?}"));
+    assert!(
+        warning["message"].as_str().unwrap().contains("audio"),
+        "{warning}"
+    );
+    let env = env_file(&out);
+    assert!(!env.contains_key("PIPEWIRE_REMOTE") && !env.contains_key("PULSE_SERVER"));
 }

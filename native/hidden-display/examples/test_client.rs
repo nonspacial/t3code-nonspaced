@@ -5,7 +5,8 @@
 //! F9 replaces its window with a new one that asks for fullscreen, as Blender replaces its
 //! windows when it loads a file; labwc's rule then takes it out of fullscreen, at another size.
 //! F10 opens another window in front of it, as Blender's render view does, leaving it unpainted;
-//! F11 repaints that window alone.
+//! F11 repaints that window alone. F8 opens a dialog: a window with the same app id whose parent
+//! is the window under test.
 //!
 //! Like Blender, it first maps a main window, titled "main", before the window under test.
 //!
@@ -31,6 +32,7 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 use xkbcommon::xkb;
 
 const BTN_LEFT: u32 = 272;
+const KEY_F8: u32 = 66;
 const KEY_F9: u32 = 67;
 const KEY_F10: u32 = 68;
 const KEY_F11: u32 = 87;
@@ -130,6 +132,10 @@ impl Client {
     }
 
     fn open_other(&mut self, title: &str, colour: u32, qh: &QueueHandle<Client>) {
+        self.open_window(title, colour, false, qh);
+    }
+
+    fn open_window(&mut self, title: &str, colour: u32, dialog: bool, qh: &QueueHandle<Client>) {
         let surface = self.compositor.create_surface(qh, ());
         let other = Other {
             surface: surface.clone(),
@@ -138,6 +144,10 @@ impl Client {
         let xdg = self.wm.get_xdg_surface(&surface, qh, other);
         let toplevel = xdg.get_toplevel(qh, colour);
         toplevel.set_title(title.into());
+        if dialog {
+            toplevel.set_parent(Some(&self.toplevel));
+            toplevel.set_app_id(APP_ID.into());
+        }
         surface.commit();
         self.others.push((surface, toplevel));
     }
@@ -267,6 +277,7 @@ impl Dispatch<xdg_surface::XdgSurface, Other> for Client {
             other.surface.damage_buffer(0, 0, 240, 180);
             other.surface.commit();
             client.main_shown = true;
+            client.log(format!("shown {:08x}", other.colour));
         }
     }
 }
@@ -462,7 +473,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
                     .map(|xkb| xkb::keysym_get_name(xkb.key_get_one_sym((key + 8).into())))
                     .unwrap_or_default();
                 client.log(format!("key {key} {} {name}", u8::from(pressed)));
-                if pressed && key == KEY_F9 {
+                if pressed && key == KEY_F8 {
+                    client.open_window("dialog", 0xffff_ff00, true, qh);
+                } else if pressed && key == KEY_F9 {
                     client.replace_window(qh);
                 } else if pressed && key == KEY_F10 {
                     client.open_other("render", 0xffff_00ff, qh);
