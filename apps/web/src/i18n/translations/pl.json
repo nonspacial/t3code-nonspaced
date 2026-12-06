@@ -24312,7 +24312,20 @@
     "."
   ],
   "77e2ba01461cdf5f": "Usuń",
-  "5fe4d5fdcc17393a": "Agenci w wątkach Claude i Codex mogą uruchamiać hostowane Blendery tego serwera, począwszy od następnej sesji. Inni dostawcy nie są jeszcze obsługiwani.",
+  "336e5c9edf1df96a": "Agenci mogą uruchamiać hostowane Blendery tego serwera, począwszy od następnej sesji.",
+  "45134e96f3dbce61": "Wyłączenie odcina od niego narzędzia programów T3 Code.",
+  "415041323c5dd4a8": [
+    "Wyłączenie odcina od niego narzędzia programów T3 Code i jego serwery MCP ",
+    { "i": 1, "v": "v" },
+    " i",
+    " ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "17e7cfe4ec41200d": "Jego wtyczka też przestaje nasłuchiwać agentów, więc MCP, które agent sam do niego podłączył, również zostaje odcięte.",
+  "25d7cfe716aa029d": "MCP, które agent sam podłączył do programu, pozostaje połączone, dopóki program działa.",
+  "b174e201969f24fa": "Własny port programu pozostaje otwarty, dopóki program działa, więc MCP, które agent sam do niego podłączył, nadal do niego dociera.",
+  "9c4fb0225656e3d1": "Inne konta na tym komputerze również mogłyby dotrzeć do tego portu.",
   "1080b323fab83a76": "Najpierw dokończ konfigurację, w tym oficjalny serwer Blender MCP. Agenci używają go do pracy w hostowanych Blenderach.",
   "bccecfaa56647670": "Pozwól agentom uruchamiać hostowane Blendery",
   "51e0d2928ad5ed38": "Pokazuj Oś czasu Blendera pod widokiem 3D w panelu Blendera, dla każdego hostowanego Blendera na tym serwerze.",

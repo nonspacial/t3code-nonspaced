@@ -268,8 +268,10 @@ What a plugin author needs, Blender's add-on aside (it gets `--t3-control` and o
   `copy` naming the work it displaced, staged as a reload stages it with the note
   `{"filepath":...,"op":"restore","id":n}`, only when `replace` was true), or `otherFile`,
   `unsaved` or `failed`, leaving the program as it was.
-- **`agentAccess`** is Blender's alone for now, whatever another hook declares: agents reach only
-  Blender until registered MCP (#149).
+- **`agentAccess`.** Blender's add-on is granted its listener by its own rules (an agent's working
+  copy, a master's relays). Any other hook that declares it is told `grantAgentListener` or
+  `stopAgentListener` as it connects and whenever its profile's "Allow agents" changes; a program
+  without one keeps its own port open, which the switch's text says.
 
 ## A program without a hook is closed as its ✕ closes it
 
@@ -371,6 +373,22 @@ Blender's profile) and never run
 Blender code. T3 does not ship its own code-running bridge: Blender Lab's tools, docs and sandbox
 are what agents are tuned against, and a second bridge would be a second port to secure. The user's
 own `blender` entry and their desktop Blender are never touched.
+
+## Any profile's MCP is served the same way
+
+A profile's MCP command ([`programMcp.ts`](../../apps/server/src/hostedBlender/programMcp.ts)) is
+served through the same proxy as `<profile>-hosted` and `<profile>-master`. What differs from
+Blender's:
+
+- The capture is taken on first use, when the profile is tested or confirmed
+  (`captureProgramMcp`), and again whenever the command, its variables, the MCP path setting or
+  the program it runs changes; a new capture ends the servers running the old one. It lives in
+  memory, so a restart captures again on first use.
+- The program's launch fills `{port}` with a loopback port T3 reserves, and the MCP command gets
+  the same port, folder, file and instance id. There is no relay: the grant is the program
+  running for the thread (its owner for a working copy, any thread using a master), and it ends
+  when the program does.
+- Only shipped or confirmed profiles register one, while their "Allow agents" is on.
 
 ## Agents drive programs without an MCP through T3
 

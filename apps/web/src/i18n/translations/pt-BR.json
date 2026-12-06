@@ -22635,7 +22635,20 @@
     "."
   ],
   "77e2ba01461cdf5f": "Excluir",
-  "5fe4d5fdcc17393a": "Agentes em threads do Claude e do Codex podem iniciar os Hosted Blender deste servidor, a partir da próxima sessão. Outros provedores ainda não são compatíveis.",
+  "336e5c9edf1df96a": "Agentes podem iniciar os Hosted Blender deste servidor, a partir da próxima sessão.",
+  "45134e96f3dbce61": "Desligado, ele perde as ferramentas de programa do T3 Code.",
+  "415041323c5dd4a8": [
+    "Desligado, ele perde as ferramentas de programa do T3 Code e seus servidores MCP ",
+    { "i": 1, "v": "v" },
+    " e",
+    " ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "17e7cfe4ec41200d": "O plugin também deixa de escutar agentes, então um MCP que um agente conectou por conta própria também é cortado.",
+  "25d7cfe716aa029d": "Um MCP que um agente conectou ao programa por conta própria continua conectado enquanto o programa roda.",
+  "b174e201969f24fa": "A porta do próprio programa continua aberta enquanto ele roda, então um MCP que um agente conectou por conta própria ainda o alcança.",
+  "9c4fb0225656e3d1": "Outras contas deste computador também poderiam alcançar essa porta.",
   "1080b323fab83a76": "Conclua a configuração primeiro, incluindo o servidor MCP oficial do Blender. Os agentes o usam para trabalhar no Hosted Blender.",
   "bccecfaa56647670": "Permitir que agentes iniciem o Hosted Blender",
   "51e0d2928ad5ed38": "Mostra a linha do tempo do Blender abaixo da visão 3D no painel do Blender, para cada Blender hospedado neste servidor.",

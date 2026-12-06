@@ -2698,8 +2698,10 @@ const subagentDeviceInstructions: HookCallback = () =>
     },
   });
 
-const PROGRAM_PLAN_DENIAL =
-  "Plan mode offers only a hosted program's read-only MCP tools, such as Blender's scene summaries, screenshots and doc search.";
+const programPlanDenial = (toolName: string) =>
+  /^mcp__blender-(hosted|master)__/.test(toolName)
+    ? "Plan mode offers only read-only Blender tools: scene summaries, screenshots and doc search."
+    : "Plan mode offers only the read-only tools this hosted program's profile lists.";
 
 // PreToolUse hooks run before Claude's permission rules and modes, so no allow rule or mode can
 // let a hosted program's tool off its read-only list through in Plan, a tool added later included.
@@ -2719,7 +2721,7 @@ const denyHostedProgramWritesInPlan =
             hookSpecificOutput: {
               hookEventName: "PreToolUse" as const,
               permissionDecision: "deny" as const,
-              permissionDecisionReason: PROGRAM_PLAN_DENIAL,
+              permissionDecisionReason: programPlanDenial(hookInput.tool_name),
             },
           }
         : {},
@@ -14069,7 +14071,7 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           if (blenderDecision === "deny") {
             return {
               behavior: "deny",
-              message: PROGRAM_PLAN_DENIAL,
+              message: programPlanDenial(toolName),
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
           }

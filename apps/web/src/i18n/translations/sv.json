@@ -22476,7 +22476,20 @@
     "."
   ],
   "77e2ba01461cdf5f": "Radera",
-  "5fe4d5fdcc17393a": "Agenter i Claude- och Codex-trådar får starta den här serverns Hosted Blender, från nästa session. Andra leverantörer stöds inte än.",
+  "336e5c9edf1df96a": "Agenter får starta den här serverns Hosted Blender, från nästa session.",
+  "45134e96f3dbce61": "Av stänger av T3 Codes programverktyg för det.",
+  "415041323c5dd4a8": [
+    "Av stänger av T3 Codes programverktyg för det och dess MCP-servrar ",
+    { "i": 1, "v": "v" },
+    " och",
+    " ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "17e7cfe4ec41200d": "Dess plugin slutar också lyssna efter agenter, så en MCP som en agent själv kopplat till det stängs också av.",
+  "25d7cfe716aa029d": "En MCP som en agent själv kopplat till programmet förblir ansluten medan programmet körs.",
+  "b174e201969f24fa": "Programmets egen port förblir öppen medan det körs, så en MCP som en agent själv kopplat till det når det fortfarande.",
+  "9c4fb0225656e3d1": "Andra konton på den här datorn kan också nå den porten.",
   "1080b323fab83a76": "Slutför konfigurationen först, inklusive den officiella Blender-MCP-servern. Agenter använder den för att arbeta i Hosted Blender.",
   "bccecfaa56647670": "Tillåt agenter att starta Hosted Blender",
   "51e0d2928ad5ed38": "Visar Blenders tidslinje under 3D-vyn i Blender-panelen, för varje värdad Blender på den här servern.",

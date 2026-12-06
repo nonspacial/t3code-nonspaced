@@ -9322,6 +9322,7 @@ const fakecad = Effect.fn(function* (
     layer,
     service,
     programs,
+    settings: Context.get(built, ServerSettings.ServerSettingsService),
     /** The person's "Allow agents" for a profile. */
     allowAgents: (id: string, on: boolean) => (on ? allowed.add(id) : allowed.delete(id)),
     awaitState,
@@ -10110,6 +10111,39 @@ describe("A program without a hook", () => {
         readiness: { status: "notSetUp", missing: ["blender"] },
       });
       yield* openRunning;
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("A program whose hook speaks agentAccess", () => {
+  it.live("opens its own listener only while Allow agents is on for its profile", () =>
+    Effect.gen(function* () {
+      const { dir, openRunning, hookCommands, settings } = yield* fakecad(
+        "hook-agent-access",
+        { hook: {} },
+        { ...HOOKED, hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] } },
+      );
+      yield* openRunning;
+      const access = () =>
+        hookCommands()
+          .map((command) => command.type)
+          .filter((type) => type.endsWith("AgentListener"));
+      const told = (expected: ReadonlyArray<string>) =>
+        fileAppears(
+          dir,
+          NodePath.join(dir, "hook.log"),
+          () =>
+            NodeFS.existsSync(NodePath.join(dir, "hook.log")) && access().length >= expected.length,
+        ).pipe(Effect.map(() => expect(access()).toEqual(expected)));
+      yield* told(["stopAgentListener"]);
+      yield* settings.updateSettings({
+        hostedPrograms: { enabled: true, programs: { fakecad: { allowAgents: true } } },
+      });
+      yield* told(["stopAgentListener", "grantAgentListener"]);
+      yield* settings.updateSettings({
+        hostedPrograms: { programs: { fakecad: { allowAgents: false } } },
+      });
+      yield* told(["stopAgentListener", "grantAgentListener", "stopAgentListener"]);
     }).pipe(Effect.scoped),
   );
 });

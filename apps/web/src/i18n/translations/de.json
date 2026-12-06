@@ -22689,7 +22689,20 @@
     "."
   ],
   "77e2ba01461cdf5f": "Löschen",
-  "5fe4d5fdcc17393a": "Agenten in Claude- und Codex-Threads dürfen die Hosted Blender dieses Servers starten, ab ihrer nächsten Sitzung. Andere Anbieter werden noch nicht unterstützt.",
+  "336e5c9edf1df96a": "Agenten dürfen die Hosted Blender dieses Servers starten, ab ihrer nächsten Sitzung.",
+  "45134e96f3dbce61": "Aus trennt es von den Programm-Tools von T3 Code.",
+  "415041323c5dd4a8": [
+    "Aus trennt es von den Programm-Tools von T3 Code und seinen MCP-Servern ",
+    { "i": 1, "v": "v" },
+    " und",
+    " ",
+    { "i": 2, "v": "v" },
+    "."
+  ],
+  "17e7cfe4ec41200d": "Sein Plugin hört dann auch nicht mehr auf Agenten, also wird auch ein MCP getrennt, das ein Agent selbst damit verbunden hat.",
+  "25d7cfe716aa029d": "Ein MCP, das ein Agent selbst mit dem Programm verbunden hat, bleibt verbunden, solange das Programm läuft.",
+  "b174e201969f24fa": "Der eigene Port des Programms bleibt offen, solange es läuft, also erreicht ein MCP, das ein Agent selbst damit verbunden hat, es weiterhin.",
+  "9c4fb0225656e3d1": "Auch andere Konten auf diesem Computer könnten diesen Port erreichen.",
   "1080b323fab83a76": "Schließe zuerst die Einrichtung ab, einschließlich des offiziellen Blender-MCP-Servers. Agenten arbeiten damit in Hosted Blender.",
   "bccecfaa56647670": "Agenten erlauben, Hosted Blender zu starten",
   "51e0d2928ad5ed38": "Zeigt die Zeitleiste von Blender unter der 3D-Ansicht im Blender-Bereich, für jeden gehosteten Blender auf diesem Server.",

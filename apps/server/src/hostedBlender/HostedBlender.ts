@@ -30,6 +30,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   HostedBlenderViewCapture,
+  hostedProgramAllowsAgents,
   type HostedProgramCopyBackInput,
   type HostedProgramInputAction,
   type HostedProgramProfileId,
@@ -989,6 +990,8 @@ interface Instance {
   mcpVersion: string | null;
   /** The agent is acting through Blender Lab, as the add-on reports it; for the pane's badge. */
   agentActing: boolean;
+  /** What another program's hook was last told of its agent listener, on this connection. */
+  programAgentAccess: boolean | null;
   /** This run's id, also in the program's `T3_PROGRAM_INSTANCE_ID`. */
   readonly instanceId: string;
   /** Agent calls driving it now, which lock viewers out as `agentActing` does. */
@@ -3058,6 +3061,28 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  /**
+   * Another program's hook opens its own agent listener only while its profile's "Allow agents"
+   * is on: told on connecting, and again each time the switch changes.
+   */
+  const syncProgramAgentAccess = Effect.fnUntraced(function* (instance: Instance) {
+    const control = instance.control;
+    if (
+      control === null ||
+      hasBlenderExtension(instance.profile) ||
+      !hookSupports(instance.profile, "agentAccess")
+    ) {
+      return;
+    }
+    const allowed = yield* settings.getSettings.pipe(
+      Effect.map((value) => hostedProgramAllowsAgents(value, instance.profile.id)),
+      Effect.orElseSucceed(() => false),
+    );
+    if (instance.programAgentAccess === allowed) return;
+    instance.programAgentAccess = allowed;
+    yield* control.write(allowed ? GRANT_AGENT_LISTENER : STOP_AGENT_LISTENER);
+  });
+
   /** The agent session that asked for the thread's master is still the thread's. */
   const sessionCurrent = Effect.fnUntraced(function* (threadId: ThreadId) {
     const session = threadMasters.get(threadId)?.agentSession ?? null;
@@ -3791,6 +3816,7 @@ const make = Effect.gen(function* () {
       if (instance.agentListenerRevoked && hookSupports(instance.profile, "agentAccess")) {
         yield* instance.control.write(STOP_AGENT_LISTENER);
       }
+      yield* syncProgramAgentAccess(instance);
       const decoder = new TextDecoder();
       let buffer = "";
       return yield* Effect.forever(
@@ -3820,6 +3846,7 @@ const make = Effect.gen(function* () {
             // Nothing more will answer the requests still waiting.
             instance.requests.clear();
             instance.control = null;
+            instance.programAgentAccess = null;
             // A Blender T3 is closing drops this connection as it goes; that isn't a loss the
             // agent should work around, and its access already ended with the close.
             const closing = closingByT3(instance);
@@ -4667,6 +4694,7 @@ const make = Effect.gen(function* () {
       workspaceRoot: input.workspaceRoot,
       mcpVersion: null,
       agentActing: false,
+      programAgentAccess: null,
       instanceId: NodeCrypto.randomUUID(),
       agentCalls: 0,
       inputLock: yield* Semaphore.make(1),
@@ -6025,6 +6053,15 @@ const make = Effect.gen(function* () {
     const owed = instance.quit;
     if (owed?.phase === "owed" && (by === undefined || owed.by === by)) owed.phase = "gaveUp";
   };
+
+  // Another program's own listener follows its profile's "Allow agents", as the switch says.
+  const programAccessChanges = yield* settings.subscribeChanges;
+  yield* programAccessChanges.pipe(
+    Stream.runForEach(() =>
+      Effect.forEach([...instances.values()], syncProgramAgentAccess, { discard: true }),
+    ),
+    Effect.forkIn(serviceScope),
+  );
 
   // The Timeline switch reaches every running Blender at once, without a restart.
   const settingsChanges = yield* settings.subscribeChanges;
