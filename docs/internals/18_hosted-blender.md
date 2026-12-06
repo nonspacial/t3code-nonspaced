@@ -161,20 +161,47 @@ salvage keeps whatever copy or autosave it left.
 
 ## A control hook speaks a core protocol; T3 falls back for the rest
 
-A profile's hook is a plugin inside the program that listens on a private Unix socket T3 names
-in `T3_CONTROL_SOCKET` and speaks JSON lines ([`controlHook.ts`](../../apps/server/src/hostedBlender/controlHook.ts)).
-Blender's add-on is the first and keeps its `--t3-control` argument, so nothing about how Blender
-launches changed. The core messages are what the baseline can't learn alone: `state` (the open
-file, unsaved, what holds a close), `save` and `quit` with request ids (quit's kinds are close,
-save and quit, discard and quit if clean, with a deadline), `reload` (T3's revision of the file on
-disk; the plugin compares it with its own and stages unsaved work before it loads), `restore`
-and `agentAccess`. A hook lists the ones it speaks in `hook.supports`, and T3 never sends it
-another: whatever it doesn't speak runs as for a program without a hook, so a hook with only
-`state` and `save` is saved through its hook and closed by its window's close request. Every quit
-path asks `supports` for `quit`, never whether a hook exists, since a hook that can't quit still
-ends the way a close request does. Blender's viewport handshake, Timeline, view links and hits,
-agent grant and guard, and Move into T3 are its extension (`hook.extension`), which only shipped
-profiles have; nothing reaches another program's hook for them.
+A profile's hook is a plugin inside the program, loaded by the profile's `hook.plugin.arguments`
+(only a shipped profile's may name `{plugin}`, the file T3 writes for it; any other names its own
+path, and T3 refuses one that doesn't). Its profile lists in `hook.supports` the core messages it
+speaks; T3 sends it nothing else, and does the rest as for a program without a hook, so a hook
+with only `state` and `save` is saved through its hook and closed by its window's close request.
+Every quit path asks `supports` for `quit`, never whether a hook exists. Blender's add-on is the
+first hook; its viewport handshake, Timeline, view links and hits, agent grant and guard and Move
+into T3 are its extension, which only shipped profiles have
+([`controlHook.ts`](../../apps/server/src/hostedBlender/controlHook.ts)).
+
+What a plugin author needs, Blender's add-on aside (it gets `--t3-control` and older quit fields):
+
+- **The socket.** `T3_CONTROL_SOCKET` in the program's environment names a Unix socket path; the
+  plugin listens there and T3 connects once. The variable reaches every process the program
+  starts. Each side sends one JSON object per line. The plugin's first line is
+  `{"type":"hello","pid":<its pid>}`.
+- **`state`.** Sent whenever it changes: `{"type":"state","filepath":<open file, "" for none>,
+  "dirty":<unsaved>}`, with `quitHeld` (`images` or `catalogs`, what holds a close) and `loadedAt`
+  (epoch ms of the last load) when known. Other fields are Blender's and ignored from anyone else.
+- **`save`.** T3 sends `{"type":"save","id":n}`. The plugin saves the open file in place and
+  answers `{"type":"saved","id":n,"filepath":...,"dirty":...,"quit":false}`, or
+  `{"type":"saveFailed","id":n,"reason":"saveFailed"|"changedOnDisk"|"openFileChanged"}`. A save
+  made in the program is the same `saved` without an id. No answer within 20 seconds, or the
+  connection gone, is reported as a save not confirmed.
+- **`quit`.** T3 sends `{"type":"quit","id":n,"kind":k,"deadline":<epoch ms>}`, with `filepath`
+  (refuse it if another file is open: `discardRefused` for a discard, `quitFailed` with
+  `openFileChanged` otherwise) and `hold` (stay open while what holds a close is unsaved, answering
+  `quitFailed` with `images` or `catalogs`). One read after its deadline is refused with
+  `quitExpired`, since T3 has told the person the program stays open. Kinds: `close` and `discard`
+  are answered `quitAccepted` at once, then `quitting` with the file and its unsaved bit as it
+  begins to quit; `saveAndQuit` with `saving`, then `saved` (it then quits) or `quitFailed`;
+  `quitIfClean` with `quitRefused` when anything is unsaved, otherwise as a close.
+  `{"type":"cancelQuit","id":n}` withdraws one not yet carried out: answer `quitCancelled`. Every
+  answer carries the quit's `id`. Unanswered, T3 leaves a program with a window open and says so;
+  only T3 stopping or a deleted thread stops it.
+- **`restore`.** T3 sends `{"type":"restore","id":n,"path":<copy>,"filepath":<file it is of>,
+  "replace":false}` and waits for `{"type":"reply","id":n,"result":{"outcome":...}}`: `restored`
+  (with `loadedAt`), or `otherFile`, `unsaved` or `failed`, leaving the program as it was.
+- **`reload` and `agentAccess`** are Blender's alone for now, whatever another hook declares: a
+  reload's staged copy is kept only as Blender's, and agents reach only Blender until registered
+  MCP (#149).
 
 ## A program without a hook is closed as its ✕ closes it
 

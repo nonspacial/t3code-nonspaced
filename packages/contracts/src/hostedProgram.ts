@@ -102,7 +102,7 @@ export const hostedProgramAllowsAgents = (
 
 /**
  * An argv element, never a shell line. `{file}`, `{folder}`, `{port}` and `{instanceId}` are
- * filled in per element at launch, and `{plugin}` in a hook's loader arguments.
+ * filled in per element at launch, and `{plugin}` in a shipped profile's hook arguments.
  */
 const Argv = Schema.NonEmptyArray(Schema.String);
 const Environment = Schema.Record(Schema.String, Schema.String);
@@ -198,7 +198,10 @@ export const HostedProgramProfile = closed({
   /** A plugin inside the program that tells T3 its state and saves, quits and reloads for it. */
   hook: Schema.optionalKey(
     closed({
-      /** Added after the launch command to load it; `{plugin}` is the file T3 writes. */
+      /**
+       * Added after the launch command to load it. `{plugin}` is the plugin file T3 writes for a
+       * shipped profile; any other profile names its plugin's own path.
+       */
       plugin: closed({ arguments: Argv }),
       supports: Schema.Array(HostedProgramHookMessage),
       /** T3's own code for this program's hook; shipped profiles only. */
@@ -223,8 +226,20 @@ export const HostedProgramProfile = closed({
     }),
   ),
   agent: Schema.optionalKey(closed({ instructions: TrimmedNonEmptyString })),
-});
+}).check(
+  Schema.makeFilter((profile) => !namesUnwrittenPlugin(profile), {
+    message: "Only a shipped profile's hook can name {plugin}; name your plugin's own path",
+  }),
+);
 export type HostedProgramProfile = typeof HostedProgramProfile.Type;
+
+/** A user or agent profile's hook names `{plugin}`, a file T3 writes only for shipped ones. */
+export const namesUnwrittenPlugin = (profile: {
+  readonly origin: HostedProgramProfile["origin"];
+  readonly hook?: { readonly plugin: { readonly arguments: ReadonlyArray<string> } } | undefined;
+}) =>
+  profile.origin !== "shipped" &&
+  profile.hook?.plugin.arguments.some((argument) => argument.includes("{plugin}")) === true;
 
 /** The MCP servers a profile registers: one for a thread's program, one for its master. */
 export const hostedProgramMcpServers = <Profile extends string>(profile: Profile) => ({

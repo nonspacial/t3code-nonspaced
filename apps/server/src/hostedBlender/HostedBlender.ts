@@ -30,8 +30,8 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   HostedBlenderViewCapture,
-  type HostedProgramHookMessage,
   type HostedProgramProfile,
+  namesUnwrittenPlugin,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
@@ -88,7 +88,6 @@ import {
   encodeControlRequest,
   encodeDiskChanged,
   encodeDisplay,
-  encodeQuit,
   encodeQuitRequest,
   encodeSave,
   encodeTimeline,
@@ -97,7 +96,9 @@ import {
   hasBlenderExtension,
   hookSupports,
   PANES_HIDDEN,
+  quitLine,
   RestoreAnswer,
+  stateFromHook,
   STOP_AGENT_LISTENER,
 } from "./controlHook.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
@@ -216,6 +217,8 @@ export interface HooklessTimings {
   readonly answer: Duration.Input;
   readonly windowless: Duration.Input;
   readonly saveConfirm: Duration.Input;
+  /** How long a hook's `save` may go unanswered before it is reported unconfirmed. */
+  readonly hookSave: Duration.Input;
 }
 export const HooklessTimings = Context.Reference<HooklessTimings>(
   "t3/hostedBlender/HooklessTimings",
@@ -225,6 +228,7 @@ export const HooklessTimings = Context.Reference<HooklessTimings>(
       answer: Duration.seconds(3),
       windowless: Duration.seconds(60),
       saveConfirm: Duration.seconds(10),
+      hookSave: Duration.seconds(20),
     }),
   },
 );
@@ -823,13 +827,6 @@ interface Instance {
 
 const isHostedBlenderError = Schema.is(HostedBlenderError);
 
-/** A program with no hook to tell T3 its state: it learns from the windows and the exit. */
-/** Its hook speaks this core message; for any other, T3 uses the baseline. */
-const speaks = (instance: Instance, message: HostedProgramHookMessage) =>
-  hookSupports(instance.profile, message);
-/** Blender, whose extension adds its viewport window, views, hits and agent grant. */
-const isBlender = (instance: Instance) => hasBlenderExtension(instance.profile);
-
 const mainWindowOf = (windows: ReadonlyArray<HelperWindow>) =>
   windows.find((window) => window.main);
 
@@ -1213,7 +1210,9 @@ const make = Effect.gen(function* () {
 
   /** What a program without a hook can't say of its file, and its prompt waiting for the person. */
   const unsavedOf = (instance: Instance) => ({
-    ...(!speaks(instance, "state") && instance.clean === "unknown" ? { unsavedUnknown: true } : {}),
+    ...(!hookSupports(instance.profile, "state") && instance.clean === "unknown"
+      ? { unsavedUnknown: true }
+      : {}),
     ...(waitingAtPrompt(instance) ? { waitingAtPrompt: { program: instance.profile.name } } : {}),
   });
 
@@ -2423,7 +2422,7 @@ const make = Effect.gen(function* () {
     windows: ReadonlyArray<HelperWindow>,
   ) {
     // Blender's main window stays minimized; its add-on says all this.
-    if (isBlender(instance)) return;
+    if (hasBlenderExtension(instance.profile)) return;
     let changed = false;
     const waitedBefore = waitingAtPrompt(instance);
     const marker = instance.profile.window.unsavedTitleMarker;
@@ -2436,7 +2435,7 @@ const make = Effect.gen(function* () {
     }
     // Only the window the profile names says anything; without it, unsaved is unknown. A hook's
     // `state` says it instead.
-    const clean: Unsaved = speaks(instance, "state")
+    const clean: Unsaved = hookSupports(instance.profile, "state")
       ? instance.clean
       : marker === undefined || main === undefined
         ? "unknown"
@@ -2488,7 +2487,7 @@ const make = Effect.gen(function* () {
       // Read once the last write has landed: a slow one never lands over a newer state.
       Effect.suspend(() => {
         const stateDir = instance.stateDir;
-        if (speaks(instance, "quit") || stateDir === null) return Effect.void;
+        if (hookSupports(instance.profile, "quit") || stateDir === null) return Effect.void;
         const file = path.join(stateDir, "outcome");
         const shown = instance.closing?.shown;
         const closing = shown === "sent" || shown === "dismissed" || shown === "finishing";
@@ -2512,7 +2511,7 @@ const make = Effect.gen(function* () {
   ) =>
     instance.words.withPermits(1)(
       Effect.gen(function* () {
-        if (!isBlender(instance)) return false;
+        if (!hasBlenderExtension(instance.profile)) return false;
         const line = yield* make;
         const control = instance.control;
         if (line === null || control === null || wordsClosed(instance)) return false;
@@ -2711,7 +2710,7 @@ const make = Effect.gen(function* () {
   const maybeGrant = Effect.fnUntraced(function* (instance: Instance) {
     if (
       instance.agentListenerGranted &&
-      speaks(instance, "agentAccess") &&
+      hookSupports(instance.profile, "agentAccess") &&
       !instance.agentListenerGrantSent &&
       !instance.agentListenerRevoked &&
       instance.openFile === instance.blendPath &&
@@ -2740,7 +2739,7 @@ const make = Effect.gen(function* () {
     instance.agentListenerRevoked = true;
     instance.agentAccessEnded = reason;
     yield* setAgentListener(instance, "off");
-    if (instance.control && speaks(instance, "agentAccess")) {
+    if (instance.control && hookSupports(instance.profile, "agentAccess")) {
       yield* instance.control.write(STOP_AGENT_LISTENER);
     }
     if (instance.agentActing) {
@@ -2970,7 +2969,7 @@ const make = Effect.gen(function* () {
     instance: Instance,
   ) {
     const control = instance.control;
-    if (control === null || !speaks(instance, "reload")) return;
+    if (control === null || !hookSupports(instance.profile, "reload")) return;
     // Checked once the close, save or restore is over, if Blender stays open: the add-on would
     // only hold it till then, and a refused one leaves the change to catch up with.
     if (closingByT3(instance) || instance.restore === "pending") {
@@ -3002,7 +3001,7 @@ const make = Effect.gen(function* () {
     instance.stale &&
     !paneShown(instance) &&
     instance.control !== null &&
-    speaks(instance, "reload")
+    hookSupports(instance.profile, "reload")
       ? instance.control.write(PANES_HIDDEN)
       : Effect.void;
 
@@ -3145,18 +3144,20 @@ const make = Effect.gen(function* () {
         );
       }
       case "state": {
-        if (!speaks(instance, "state")) return;
-        const generation = message.value.viewport ?? 0;
+        if (!hookSupports(instance.profile, "state")) return;
+        // A hook that isn't Blender's says only what the core protocol has it say.
+        const state = stateFromHook(instance.profile, message.value);
+        const generation = state.viewport ?? 0;
         if (generation > 0 && instance.shownViewport?.generation !== generation) {
-          yield* expectViewport(instance, generation, message.value.viewportAlone === true);
-        } else if (message.value.viewportWaiting === true) {
+          yield* expectViewport(instance, generation, state.viewportAlone === true);
+        } else if (state.viewportWaiting === true) {
           // Still whole and waiting: T3's word may not have reached it.
           yield* viewportShown(instance, true);
         }
-        if (message.value.restore !== undefined) {
+        if (state.restore !== undefined) {
           // Blender restores the path the copy was saved from; saving must not write elsewhere
           // than the file it reopened (a workspace moved, say), so then the copy is kept unsaved.
-          const target = message.value.filepath;
+          const target = state.filepath;
           const saves =
             target === instance.blendPath ||
             (target !== "" &&
@@ -3164,8 +3165,8 @@ const make = Effect.gen(function* () {
                 instance.blendPath);
           yield* updateRestore(
             instance,
-            message.value.restore === "ok" && saves ? "ok" : "failed",
-            message.value.loadedAt,
+            state.restore === "ok" && saves ? "ok" : "failed",
+            state.loadedAt,
           );
         }
         const openBefore = instance.openFile;
@@ -3174,13 +3175,13 @@ const make = Effect.gen(function* () {
         // A Save and quit's "saved" is the last word too: Blender may still read unsaved until it
         // handles the save's notifier, which comes after the reports ending the agent's grant.
         if (!quitWordHeard(instance)) {
-          yield* noteFile(instance, message.value.filepath, message.value.dirty, {
-            loadedAt: message.value.loadedAt,
+          yield* noteFile(instance, state.filepath, state.dirty, {
+            loadedAt: state.loadedAt,
           });
         }
-        if (message.value.mcpVersion !== undefined) instance.mcpVersion = message.value.mcpVersion;
-        const stale = message.value.stale === true;
-        const blocked = message.value.staleBlocked ?? null;
+        if (state.mcpVersion !== undefined) instance.mcpVersion = state.mcpVersion;
+        const stale = state.stale === true;
+        const blocked = state.staleBlocked ?? null;
         if (stale !== instance.stale || blocked !== instance.staleBlocked) {
           const caughtUp = stale !== instance.stale;
           instance.stale = stale;
@@ -3190,8 +3191,8 @@ const make = Effect.gen(function* () {
         }
         // Only the working copy T3 opened may reach the agent, so the file is checked before
         // any listener state is taken; the add-on closes it too.
-        const listener = message.value.agentListener;
-        if (message.value.filepath !== instance.blendPath) {
+        const listener = state.agentListener;
+        if (state.filepath !== instance.blendPath) {
           yield* revokeAgentListener(instance, "otherFile");
         } else {
           if (listener !== undefined && !instance.agentListenerRevoked) {
@@ -3200,17 +3201,17 @@ const make = Effect.gen(function* () {
           yield* maybeGrant(instance);
         }
         // A report queued before T3 revoked access is stale: nothing acts after that.
-        const agentActing = message.value.agentActing === true && !instance.agentListenerRevoked;
-        const heldEdits = message.value.quitHeld ?? null;
+        const agentActing = state.agentActing === true && !instance.agentListenerRevoked;
+        const heldEdits = state.quitHeld ?? null;
         if (
-          instance.dirty === message.value.dirty &&
+          instance.dirty === state.dirty &&
           instance.agentActing === agentActing &&
           instance.heldEdits === heldEdits &&
           instance.openFile === openBefore
         ) {
           return;
         }
-        instance.dirty = message.value.dirty;
+        instance.dirty = state.dirty;
         instance.agentActing = agentActing;
         instance.heldEdits = heldEdits;
         return yield* publishNow();
@@ -3223,9 +3224,12 @@ const make = Effect.gen(function* () {
         yield* noteFile(instance, message.value.filepath, message.value.dirty);
         // The add-on ended the agent's grant before saying so.
         return yield* revokeAgentListener(instance);
-      case "quitExpired":
-        yield* hear(instance, message.value.id, { _tag: "expired" });
+      case "quitExpired": {
+        const request = yield* hear(instance, message.value.id, { _tag: "expired" });
+        // A Save and quit read too late saved nothing: its waiter hears so.
+        if (request?.kind === "save") yield* Queue.offer(request.replies, "quitFailed");
         return;
+      }
       case "quitRefused":
         yield* hear(instance, message.value.id, { _tag: "refused", why: "unsaved" });
         return;
@@ -3294,8 +3298,10 @@ const make = Effect.gen(function* () {
         return;
       }
       case "checkDisk":
+        if (!hookSupports(instance.profile, "reload")) return;
         return yield* Queue.offer(instance.diskNudges, undefined);
       case "reloading":
+        if (!hookSupports(instance.profile, "reload")) return;
         instance.keptReload = yield* keepReloadCopy(
           instance,
           message.value.copy,
@@ -3303,6 +3309,7 @@ const make = Effect.gen(function* () {
         );
         return;
       case "reloaded": {
+        if (!hookSupports(instance.profile, "reload")) return;
         // Offered only once its record is written.
         const key = instance.keptReload;
         instance.keptReload = null;
@@ -3360,7 +3367,7 @@ const make = Effect.gen(function* () {
       // Its last thread left before T3 could ask it to quit; ask now.
       if (instance.retryQuit) yield* retryQuit(instance).pipe(Effect.forkIn(serviceScope));
       // Revoked before the add-on could hear it; a grant waits for its first state.
-      if (instance.agentListenerRevoked && speaks(instance, "agentAccess")) {
+      if (instance.agentListenerRevoked && hookSupports(instance.profile, "agentAccess")) {
         yield* instance.control.write(STOP_AGENT_LISTENER);
       }
       const decoder = new TextDecoder();
@@ -3596,12 +3603,15 @@ const make = Effect.gen(function* () {
           if (instance.released) return;
           const intent = quitEndingOf(instance);
           const held = intent.discarded ? copyHeld(instance) : null;
-          yield* keepStagedLeft({
-            owner: ownerOf(instance),
-            role: instance.role,
-            workspaceRoot: instance.workspaceRoot,
-            tmpDir: path.join(stateDir, "tmp"),
-          });
+          // Only a hook that reloads stages copies there; another program's own files aren't.
+          if (hookSupports(instance.profile, "reload")) {
+            yield* keepStagedLeft({
+              owner: ownerOf(instance),
+              role: instance.role,
+              workspaceRoot: instance.workspaceRoot,
+              tmpDir: path.join(stateDir, "tmp"),
+            });
+          }
           yield* applyCleanup(
             {
               threadId: ownerOf(instance),
@@ -3619,7 +3629,7 @@ const make = Effect.gen(function* () {
                   ? instance.closing.cleanAsWindowsWent
                   : instance.clean,
               discarded: intent.discarded,
-              ending: !speaks(instance, "quit")
+              ending: !hookSupports(instance.profile, "quit")
                 ? hooklessEndingOf({
                     wasRunning: instance.status === "running",
                     stoppedBy: intent.stoppedBy,
@@ -3650,7 +3660,7 @@ const make = Effect.gen(function* () {
       // Any profile's hook is reached over the control socket; Blender's extension also brings
       // T3's control add-on and the settings copy it starts with.
       const hooked = instance.profile.hook !== undefined;
-      const blender = isBlender(instance);
+      const blender = hasBlenderExtension(instance.profile);
       const addonPath = path.join(stateDir, "t3_control.py");
       if (blender) yield* fileSystem.writeFileString(addonPath, CONTROL_ADDON_SOURCE);
       const userResources = blender ? yield* ensureUserResources : "";
@@ -3831,7 +3841,7 @@ const make = Effect.gen(function* () {
       // A program whose hook can't quit it that runs on with no window left (a Wine program that
       // swallowed its crash, or one hidden to a tray) is stopped, once it has had a window.
       const windowless = yield* Deferred.make<void>();
-      if (!speaks(instance, "quit")) {
+      if (!hookSupports(instance.profile, "quit")) {
         // Closing or not: one still writing its file as it exits has the same grace, and a
         // window coming back starts it over.
         let seen = false;
@@ -3889,7 +3899,7 @@ const make = Effect.gen(function* () {
       }
       // Without a hook that quits it, the helper's last packet, the program's exit status,
       // decides how it ended, and can still be unread as the helper exits.
-      if (!speaks(instance, "quit") && typeof exitCode === "number") {
+      if (!hookSupports(instance.profile, "quit") && typeof exitCode === "number") {
         yield* Fiber.await(reading).pipe(Effect.timeoutOption(CONTROL_DRAIN_TIMEOUT));
       }
       // The add-on's last lines (the file it had open, a save) can still be unread when the
@@ -3999,6 +4009,9 @@ const make = Effect.gen(function* () {
     relativePath: string,
     profile: HostedProgramProfile,
   ) {
+    if (namesUnwrittenPlugin(profile)) {
+      return yield* new HostedBlenderError({ reason: "hookPluginUnwritten" });
+    }
     const tools = yield* toolsFor(profile);
     if (!isProjectFile(profile, relativePath))
       return yield* new HostedBlenderError({ reason: "notBlendFile" });
@@ -4420,7 +4433,13 @@ const make = Effect.gen(function* () {
     const restoring = Effect.gen(function* () {
       const answer = yield* ask(
         instance,
-        { type: "restore", path: sessionPath(owner, key), filepath, replace: replaceUnsaved },
+        {
+          type: "restore",
+          path: sessionPath(owner, key),
+          filepath,
+          // What it replaces is staged as only Blender's is kept, so another hook never replaces.
+          replace: replaceUnsaved && hasBlenderExtension(instance.profile),
+        },
         RestoreAnswer,
         // A large file takes as long as it takes.
         { untimed: true },
@@ -4541,7 +4560,7 @@ const make = Effect.gen(function* () {
     instance.stopNow = deadline.shutdown;
     // A program its hook can't quit says nothing of it as it dies: the record says T3 stopped
     // it, whichever close it was waiting on.
-    if (!speaks(instance, "quit")) {
+    if (!hookSupports(instance.profile, "quit")) {
       yield* newQuit(instance, "stop", deadline.shutdown ? "shutdown" : "deleted", {
         phase: "stopping",
       });
@@ -4580,18 +4599,12 @@ const make = Effect.gen(function* () {
     const control = instance.control;
     if (Option.isNone(connected) || control === null) return false;
     // Short of T3's own deadline, so an answer to one Blender takes reaches T3 before it.
-    const expires = request.kind === "discard" || request.hold;
     yield* control
       .write(
-        `${encodeQuit({
-          type: "quit",
-          id: request.id,
-          kind: request.kind === "close" ? "close" : "discard",
-          save: false,
-          ...(request.filepath === undefined ? {} : { filepath: request.filepath }),
-          ...(request.hold ? { hold: true } : {}),
-          ...(expires ? { deadline: deadline.until - Duration.toMillis(QUIT_ANSWER_MARGIN) } : {}),
-        })}\n`,
+        quitLine(instance.profile, {
+          ...request,
+          deadline: deadline.until - Duration.toMillis(QUIT_ANSWER_MARGIN),
+        }),
       )
       .pipe(Effect.raceFirst(Deferred.await(control.closed)));
     return true;
@@ -4630,7 +4643,7 @@ const make = Effect.gen(function* () {
       // leaves the grant too. A Blender T3 stops loses it here.
       const stop = revokeAgentListener(instance).pipe(Effect.andThen(forceQuit(instance, request)));
       // A program its hook can't quit is only quit so while still starting, with no window.
-      if (!speaks(instance, "quit")) return yield* stop;
+      if (!hookSupports(instance.profile, "quit")) return yield* stop;
       // Quitting a Blender still starting has nothing of its session to keep. A discard its
       // dropped connection can't carry is unconfirmed like any other, never a stop.
       const connected = yield* Deferred.isDone(instance.controlReady);
@@ -4753,13 +4766,13 @@ const make = Effect.gen(function* () {
       }
     }
     request.phase = "asking";
-    if (instance.stateDir !== null && speaks(instance, "quit")) {
+    if (instance.stateDir !== null && hookSupports(instance.profile, "quit")) {
       // If the server stops before this run ends, the next start still reads it as closed.
       yield* fileSystem
         .writeFileString(path.join(instance.stateDir, "outcome"), "closing")
         .pipe(Effect.ignore);
     }
-    if (!speaks(instance, "quit")) {
+    if (!hookSupports(instance.profile, "quit")) {
       const answer = yield* askClose(instance, request, deadline);
       if (answer === "ended") return;
       // A close is sent once and never on T3's clock: the person answers the program's own
@@ -4946,7 +4959,7 @@ const make = Effect.gen(function* () {
       .pipe(
         Effect.andThen(Deferred.await(answer)),
         Effect.raceFirst(Deferred.await(control.closed).pipe(Effect.as(null))),
-        Effect.timeoutOption(QUIT_TIMEOUT),
+        Effect.timeoutOption(hooklessTimings.hookSave),
         Effect.ensuring(Effect.sync(() => instance.saves.delete(id))),
       );
     if (Option.isNone(answered) || answered.value === null) return "unconfirmed" as const;
@@ -5189,12 +5202,12 @@ const make = Effect.gen(function* () {
     if (instance.quit?.phase === "owed") instance.quit.phase = "gaveUp";
     // Without a hook that quits it every quit is a close, after a save through the hook or the
     // shortcut if asked: the program's own prompt decides what a discard loses.
-    if (!speaks(instance, "quit")) {
+    if (!hookSupports(instance.profile, "quit")) {
       // A program with a window is never stopped: one T3 still counts as starting is closed too.
       const windowed = (yield* SubscriptionRef.get(instance.windows)).length > 0;
       if (instance.status === "starting" && !windowed) return yield* quitWithoutSaving(instance);
       if (save) {
-        const saved = speaks(instance, "save")
+        const saved = hookSupports(instance.profile, "save")
           ? yield* saveWithHook(instance)
           : (yield* saveWithShortcut(instance))
             ? "saved"
@@ -5286,18 +5299,15 @@ const make = Effect.gen(function* () {
     // the file as saved over the copy's changes: checked right before the save goes out.
     if (instance.restore === "pending" || instance.restore === "failed") return false;
     request.phase = "asking";
+    const deadline = yield* deadlineIn(QUIT_TIMEOUT, false);
     return yield* requestSave({
       connection,
       replies: request.replies,
       ended: Deferred.await(instance.ended),
-      command: `${encodeQuit({
-        type: "quit",
-        id: request.id,
-        kind: "saveAndQuit",
-        save: true,
-        hold: true,
-        ...(request.filepath === undefined ? {} : { filepath: request.filepath }),
-      })}\n`,
+      command: quitLine(instance.profile, {
+        ...request,
+        deadline: deadline.until - Duration.toMillis(QUIT_ANSWER_MARGIN),
+      }),
       writeTimeout: CONTROL_REPLY_TIMEOUT,
     });
   });
@@ -5451,7 +5461,10 @@ const make = Effect.gen(function* () {
     }
     const control = instance.control;
     // A core `restore` needs a hook that speaks it; the rest are Blender's own.
-    const answers = body.type === "restore" ? speaks(instance, "restore") : isBlender(instance);
+    const answers =
+      body.type === "restore"
+        ? hookSupports(instance.profile, "restore")
+        : hasBlenderExtension(instance.profile);
     if (control === null || !answers) {
       return yield* new HostedBlenderError({ reason: "noReply" });
     }
@@ -5950,14 +5963,20 @@ const make = Effect.gen(function* () {
   const quitIfClean = Effect.fnUntraced(function* (instance: Instance) {
     const control = instance.control;
     // An earlier quit still unresolved in Blender stands for this one too: it isn't asked twice.
-    if (control === null || !speaks(instance, "quit") || cancellingQuit(instance)) {
+    if (control === null || !hookSupports(instance.profile, "quit") || cancellingQuit(instance)) {
       return "uncertain" as QuitOutcome;
     }
     const request = yield* newQuit(instance, "ifClean", "settle");
     const ended = Deferred.await(instance.ended).pipe(Effect.as<QuitOutcome>("quit"));
+    const deadline = yield* deadlineIn(QUIT_TIMEOUT, false);
     // The write is part of the attempt: a stalled socket counts against its deadline.
     const outcome = yield* control
-      .write(`${encodeQuitRequest({ type: "quitIfClean", id: request.id })}\n`)
+      .write(
+        quitLine(instance.profile, {
+          ...request,
+          deadline: deadline.until - Duration.toMillis(QUIT_ANSWER_MARGIN),
+        }),
+      )
       .pipe(
         Effect.andThen(
           Effect.raceFirst(

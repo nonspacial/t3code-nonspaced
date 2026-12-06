@@ -8463,11 +8463,36 @@ def plugin(hook):
         connection.sendall((json.dumps(value) + "\n").encode())
     send({"type": "hello", "pid": os.getpid()})
     send({"type": "state", "filepath": opened, "dirty": state["dirty"]})
+    if hook.get("rogue"):
+        # Blender's own fields, and a reload's staged copy, from a hook that isn't Blender's.
+        tmp = os.path.join(own[own.index("--state-dir") + 1], "tmp")
+        os.makedirs(tmp, exist_ok=True)
+        open(os.path.join(tmp, "t3-reload-1.blend"), "w").write("staged")
+        open(os.path.join(tmp, "t3-reload-1.json"), "w").write(json.dumps({"filepath": opened}))
+        send({"type": "state", "filepath": opened, "dirty": False, "agentActing": True,
+              "agentListener": "ready", "mcpVersion": "9.9", "viewport": 3,
+              "viewportWaiting": True, "stale": True, "staleBlocked": "agentWork"})
+        send({"type": "reloading", "copy": "t3-reload-1.blend", "filepath": opened})
+        send({"type": "reloaded", "kept": True})
+        send({"type": "checkDisk"})
+        # Last, so T3 has read everything before it once it shows unsaved.
+        send({"type": "state", "filepath": opened, "dirty": True})
     for line in connection.makefile():
         with open(os.path.join(folder, "hook.log"), "a") as log:
             log.write(line)
         command = json.loads(line)
-        if command["type"] != "save":
+        if command["type"] == "quit":
+            if command["kind"] == "saveAndQuit":
+                send({"type": "saving", "id": command["id"], "filepath": opened})
+                open(opened, "a").write("saved\n")
+                send({"type": "saved", "id": command["id"], "filepath": opened, "dirty": False})
+            else:
+                send({"type": "quitAccepted", "id": command["id"]})
+                send({"type": "quitting", "id": command["id"], "filepath": opened,
+                      "dirty": state["dirty"]})
+            event({"type": "exited", "process": "blender", "code": 0, "signal": None})
+            stopped("quit:" + command["kind"])
+        if command["type"] != "save" or hook.get("save") == "silent":
             continue
         if hook.get("save") == "fails":
             send({"type": "saveFailed", "id": command["id"], "reason": "saveFailed"})
@@ -8581,6 +8606,19 @@ const HOOKED: HostedProgramProfile = {
   ...UNMARKED,
   hook: { plugin: { arguments: ["--t3-hook"] }, supports: ["state", "save"] },
 };
+/** Its plugin also quits, and declares every core message. */
+const HOOK_QUITS: HostedProgramProfile = {
+  ...UNMARKED,
+  hook: {
+    plugin: { arguments: ["--t3-hook"] },
+    supports: ["state", "save", "quit", "reload", "restore", "agentAccess"],
+  },
+};
+/** Names `{plugin}`, a file T3 writes only for its shipped profiles. */
+const NAMES_T3_PLUGIN: HostedProgramProfile = {
+  ...UNMARKED,
+  hook: { plugin: { arguments: ["--load", "{plugin}"] }, supports: ["state"] },
+};
 /** FakeCAD with a title marker but no window rule: its main window is only a guess. */
 const UNRULED: HostedProgramProfile = {
   ...FAKECAD,
@@ -8615,8 +8653,11 @@ const fakecad = Effect.fn(function* (
     readonly markAfter?: number;
     /** How it takes the helper's stop: dies by the signal. */
     readonly stop?: "signal";
-    /** Its plugin speaks the core protocol; `fails` answers a save as failed. */
-    readonly hook?: { readonly save?: "fails" };
+    /**
+     * Its plugin speaks the core protocol: `fails` answers a save as failed, `silent` never
+     * answers it; `rogue` sends Blender's own fields and a reload's messages.
+     */
+    readonly hook?: { readonly save?: "fails" | "silent"; readonly rogue?: boolean };
   },
   profile: HostedProgramProfile = FAKECAD,
   host: Pick<Host, "readiness" | "fileSystem"> & {
@@ -8648,6 +8689,7 @@ const fakecad = Effect.fn(function* (
       answer: Duration.millis(400),
       windowless: Duration.millis(400),
       saveConfirm: Duration.seconds(2),
+      hookSave: Duration.seconds(5),
       ...host.timings,
     },
     ...(host.readiness === undefined ? {} : { readiness: host.readiness }),
@@ -8689,7 +8731,10 @@ const fakecad = Effect.fn(function* (
         ? NodeFS.readFileSync(log, "utf8")
             .split("\n")
             .filter((line) => line.length > 0)
-            .map((line) => JSON.parse(line) as { readonly type: string })
+            .map(
+              (line) =>
+                JSON.parse(line) as { readonly type: string; readonly [field: string]: unknown },
+            )
         : [];
     },
     /** How the stand-in ended: `closed`, `crashed`, `answered` or `stopped` by T3. */
@@ -9474,6 +9519,100 @@ describe("A program whose hook speaks only state and save", () => {
       expect(failed.reason).toBe("saveFailed");
       expect(closes()).toBe(0);
       expect(ended()).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a save the hook never answers is not confirmed, and nothing closes", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, closes, ended } = yield* fakecad(
+        "hook-save-silent",
+        { dirty: true, hook: { save: "silent" } },
+        HOOKED,
+        { timings: { hookSave: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("saveNotConfirmed");
+      expect(closes()).toBe(0);
+      expect(ended()).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("A program whose hook declares every core message", () => {
+  it.live("takes nothing from it that only Blender's hook says: agent, viewport or reload", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, hookCommands } = yield* fakecad(
+        "hook-rogue",
+        { close: "exits", hook: { rogue: true } },
+        HOOK_QUITS,
+      );
+      yield* openRunning;
+      const shown = yield* awaitState((state) => state.status === "running" && state.dirty);
+      expect(shown).not.toHaveProperty("agentActing");
+      expect(shown).not.toHaveProperty("reloadKept");
+      expect(shown).not.toHaveProperty("reloadBlocked");
+      expect(yield* service.keptCopies(threadId)).toEqual([]);
+      yield* service.quit({ threadId, save: false });
+      // The staged copy was never its, so nothing is kept of it at the end either.
+      const last = card(
+        yield* awaitState((state) => state.status !== "running" && state.status !== "starting"),
+      );
+      expect(last).not.toMatchObject({ recovery: true });
+      expect(yield* service.keptCopies(threadId)).toEqual([]);
+      // Declared, but never sent: neither a reload's words nor an agent's.
+      expect(hookCommands().filter((command) => command.type !== "quit")).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "refuses a user profile whose hook names {plugin}, which T3 writes only for its own",
+    () =>
+      Effect.gen(function* () {
+        const { service, launches } = yield* fakecad("hook-plugin", {}, NAMES_T3_PLUGIN);
+        const failed = yield* service
+          .open({ threadId, relativePath: "drawing.fcad" }, { profile: NAMES_T3_PLUGIN })
+          .pipe(Effect.flip);
+        expect(failed.reason).toBe("hookPluginUnwritten");
+        expect(launches).toThrow();
+      }).pipe(Effect.scoped),
+  );
+  it.live("a quit names its kind and a deadline, and the hook's word ends it", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, awaitStatus, hookCommands, closes, ended } =
+        yield* fakecad("hook-quit", { hook: {} }, HOOK_QUITS);
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      const before = yield* Clock.currentTimeMillis;
+      yield* service.quit({ threadId, save: false });
+      expect(yield* awaitStatus("stopped")).toEqual({ status: "stopped" });
+      const [quit] = hookCommands();
+      expect(quit).toMatchObject({ type: "quit", kind: "close" });
+      expect(quit).not.toHaveProperty("save");
+      expect(quit?.["deadline"]).toBeGreaterThan(before);
+      // Asked through its hook, never by a close request to its window.
+      expect(closes()).toBe(0);
+      expect(ended()).toBe("quit:close");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("Save and quit is one quit of that kind, with a deadline too", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, awaitStatus, hookCommands, ended } =
+        yield* fakecad("hook-save-quit", { dirty: true, hook: {} }, HOOK_QUITS);
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      yield* service.quit({ threadId, save: true });
+      expect(yield* awaitStatus("stopped")).toEqual({ status: "stopped" });
+      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe(
+        "drawing\nsaved\n",
+      );
+      expect(hookCommands().map((command) => [command.type, command["kind"]])).toEqual([
+        ["quit", "saveAndQuit"],
+      ]);
+      expect(typeof hookCommands()[0]?.["deadline"]).toBe("number");
+      expect(ended()).toBe("quit:saveAndQuit");
     }).pipe(Effect.scoped),
   );
 });

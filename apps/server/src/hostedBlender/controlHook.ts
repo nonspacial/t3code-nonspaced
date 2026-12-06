@@ -14,10 +14,6 @@ import * as Schema from "effect/Schema";
  */
 export const CONTROL_SOCKET_ENV = "T3_CONTROL_SOCKET";
 
-/** The profile's hook speaks this core message. */
-export const hookSupports = (profile: HostedProgramProfile, message: HostedProgramHookMessage) =>
-  profile.hook?.supports.includes(message) === true;
-
 /**
  * Blender's own extension: its viewport window, Timeline, views and hits, agent grant and guard.
  * Only shipped profiles have extensions; one a user or agent profile names runs as a plain hook.
@@ -25,9 +21,32 @@ export const hookSupports = (profile: HostedProgramProfile, message: HostedProgr
 export const hasBlenderExtension = (profile: HostedProgramProfile) =>
   profile.origin === "shipped" && profile.hook?.extension === "blender";
 
+/**
+ * Only Blender gets these, whatever another hook declares: a reload's staged copy is kept only as
+ * Blender's, and agents reach only Blender until other profiles have a registered MCP.
+ */
+const BLENDER_ONLY: ReadonlySet<HostedProgramHookMessage> = new Set(["reload", "agentAccess"]);
+
+/** The profile's hook speaks this core message, and T3 sends it. */
+export const hookSupports = (profile: HostedProgramProfile, message: HostedProgramHookMessage) =>
+  profile.hook?.supports.includes(message) === true &&
+  (!BLENDER_ONLY.has(message) || hasBlenderExtension(profile));
+
+/** What a hook that isn't Blender's may say in `state`; Blender's extension says more. */
+export const stateFromHook = (profile: HostedProgramProfile, state: State): State =>
+  hasBlenderExtension(profile)
+    ? state
+    : {
+        type: state.type,
+        filepath: state.filepath,
+        dirty: state.dirty,
+        ...(state.quitHeld === undefined ? {} : { quitHeld: state.quitHeld }),
+        ...(state.loadedAt === undefined ? {} : { loadedAt: state.loadedAt }),
+      };
+
 const QuitHeldEdits = Schema.Literals(["images", "catalogs"]);
 
-const State = Schema.Struct({
+const StateMessage = Schema.Struct({
   type: Schema.Literal("state"),
   // Core `state`: the open file ("" for none), whether it is unsaved, and what holds a close.
   filepath: Schema.String,
@@ -65,7 +84,7 @@ const State = Schema.Struct({
 export const ControlMessage = Schema.Union([
   /** The first line on every connection. */
   Schema.Struct({ type: Schema.Literal("hello"), pid: Schema.Int }),
-  State,
+  StateMessage,
   // Core `reload`.
   /**
    * Unsaved changes of `filepath` kept before a reload, in the program's TMPDIR as `copy`,
@@ -141,22 +160,35 @@ export const ControlMessage = Schema.Union([
   /** The answer to the request with this `id`: a core `restore`, or Blender's view requests. */
   Schema.Struct({ type: Schema.Literal("reply"), id: Schema.Int, result: Schema.Unknown }),
 ]);
+type State = typeof StateMessage.Type;
+
 export const decodeControlMessage = Schema.decodeUnknownOption(
   Schema.fromJsonString(ControlMessage),
 );
 
 /**
- * Core `quit`, named by its `kind`; `save` and `hold` say the same for Blender's add-on, which
- * reads those. `filepath`: a quit of this open file only, refused once another is open. `hold`:
- * the program stays open while edits outside the file are unsaved, which no copy keeps.
- * `deadline` (epoch ms): T3 has stopped waiting by then, so the program refuses it after.
+ * Core `quit`. `filepath`: a quit of this open file only, refused once another is open. `hold`:
+ * the program stays open while what holds a close is unsaved. `deadline` (epoch ms): T3 has
+ * stopped waiting by then, so the program refuses it after.
  */
-export const encodeQuit = Schema.encodeSync(
+const encodeHookQuit = Schema.encodeSync(
   Schema.fromJsonString(
     Schema.Struct({
       type: Schema.Literal("quit"),
       id: Schema.Int,
-      kind: Schema.Literals(["close", "saveAndQuit", "discard"]),
+      kind: Schema.Literals(["close", "saveAndQuit", "discard", "quitIfClean"]),
+      filepath: Schema.optionalKey(Schema.String),
+      hold: Schema.optionalKey(Schema.Boolean),
+      deadline: Schema.Number,
+    }),
+  ),
+);
+/** Blender's add-on reads a quit's kind from `save`, and only a quit that may leave it open expires. */
+const encodeBlenderQuit = Schema.encodeSync(
+  Schema.fromJsonString(
+    Schema.Struct({
+      type: Schema.Literal("quit"),
+      id: Schema.Int,
       save: Schema.Boolean,
       filepath: Schema.optionalKey(Schema.String),
       hold: Schema.optionalKey(Schema.Boolean),
@@ -164,17 +196,59 @@ export const encodeQuit = Schema.encodeSync(
     }),
   ),
 );
-
-/**
- * Core `quit` of the kind quit if clean: the program quits only if, asked at that moment, it has
- * nothing unsaved. A quit T3 gave up on is cancelled by its id, so a late one never closes a
- * master someone has joined since.
- */
+/** A quit T3 gave up on is cancelled by its id, so a late one never closes a master joined since. */
 export const encodeQuitRequest = Schema.encodeSync(
   Schema.fromJsonString(
     Schema.Struct({ type: Schema.Literals(["quitIfClean", "cancelQuit"]), id: Schema.Int }),
   ),
 );
+
+/**
+ * A quit T3 asks of the program's hook, as one line. `close` keeps what the program keeps as it
+ * quits; a `stop` of one still starting is a close to its hook, since T3 decides what is kept.
+ */
+export const quitLine = (
+  profile: HostedProgramProfile,
+  quit: {
+    readonly id: number;
+    readonly kind: "close" | "discard" | "stop" | "save" | "ifClean";
+    readonly filepath?: string | undefined;
+    readonly hold: boolean;
+    readonly deadline: number;
+  },
+) => {
+  const filepath = quit.filepath === undefined ? {} : { filepath: quit.filepath };
+  if (!hasBlenderExtension(profile)) {
+    const kinds = {
+      close: "close",
+      stop: "close",
+      discard: "discard",
+      save: "saveAndQuit",
+      ifClean: "quitIfClean",
+    } as const;
+    return `${encodeHookQuit({
+      type: "quit",
+      id: quit.id,
+      kind: kinds[quit.kind],
+      ...filepath,
+      ...(quit.hold ? { hold: true } : {}),
+      deadline: quit.deadline,
+    })}\n`;
+  }
+  if (quit.kind === "ifClean")
+    return `${encodeQuitRequest({ type: "quitIfClean", id: quit.id })}\n`;
+  if (quit.kind === "save") {
+    return `${encodeBlenderQuit({ type: "quit", id: quit.id, save: true, ...filepath, hold: true })}\n`;
+  }
+  return `${encodeBlenderQuit({
+    type: "quit",
+    id: quit.id,
+    save: false,
+    ...filepath,
+    ...(quit.hold ? { hold: true } : {}),
+    ...(quit.kind === "discard" || quit.hold ? { deadline: quit.deadline } : {}),
+  })}\n`;
+};
 
 /** Core `save`: saves the open file in place, answered `saved` or `saveFailed` by its id. */
 export const encodeSave = Schema.encodeSync(
