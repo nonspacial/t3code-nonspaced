@@ -1879,6 +1879,39 @@ describe("HeavyRunQueue hosted programs", () => {
     ),
   );
 
+  it.effect("hands an admitted open's place to the program's own hold: counted once, no gap", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const admission = yield* Scope.make();
+        expect(
+          yield* queue
+            .admitProgram(blender("p7", "thread-7", 6 * GiB), () => Effect.void)
+            .pipe(Scope.provide(admission)),
+        ).toBe("admitted");
+        // Admitted, it counts at once, before the program has started.
+        expect((yield* queue.status).programs?.map((program) => program.id)).toEqual(["p7"]);
+        const run = yield* Scope.make();
+        const hold = yield* queue
+          .holdProgram(blender("p7", "thread-7", 6 * GiB))
+          .pipe(Scope.provide(run));
+        yield* hold.report({ usedBytes: GiB });
+        // The admission ends; the program's hold keeps the one place.
+        yield* Scope.close(admission, Exit.void);
+        expect((yield* queue.status).programs).toMatchObject([{ id: "p7", usedBytes: GiB }]);
+        yield* Scope.close(run, Exit.void);
+        expect((yield* queue.status).programs).toEqual([]);
+
+        // An admission nothing took over goes with its scope.
+        yield* queue
+          .admitProgram(blender("p8", "thread-8", 6 * GiB), () => Effect.void)
+          .pipe(Effect.scoped);
+        expect((yield* queue.status).programs).toEqual([]);
+      }),
+    ),
+  );
+
   it.effect("keeps a program's open waiting while the GPU has no room, saying why", () =>
     withState((stateDir) =>
       Effect.gen(function* () {

@@ -10,7 +10,11 @@ import { useOpenAnyway } from "./OpenAnyway";
 /** An open refused for memory, as the server says it: who holds how much. */
 const refused = new HostedBlenderError({
   reason: "notEnoughMemory",
-  memoryHolders: ["thread-9 (Blender (city.blend)) is a hosted program using 30.0 GB"],
+  memoryShort: "memory",
+  memoryHolders: [
+    { kind: "program", name: "Blender (city.blend)", holder: "thread-9", bytes: 30 * 1024 ** 3 },
+    { kind: "heavyRun", name: "render.py", holder: "thread-4", bytes: 12 * 1024 ** 3 },
+  ],
 });
 
 function Opener(props: {
@@ -46,7 +50,7 @@ it("asks the person who holds the memory, and opens anyway only on their yes", a
   await expect
     .element(dialog)
     .toMatchTextContent(
-      "Not enough memory: thread-9 (Blender (city.blend)) is a hosted program using 30.0 GB. Open anyway?",
+      "Not enough memory: Blender (city.blend) holds 30.0 GB and render.py holds 12.0 GB. Open anyway?",
     );
   await dialog.getByRole("button", { name: "Cancel" }).click();
   await expect.element(dialog).not.toBeInTheDocument();
@@ -57,6 +61,38 @@ it("asks the person who holds the memory, and opens anyway only on their yes", a
   await page.getByRole("alertdialog").getByRole("button", { name: "Open anyway" }).click();
   expect(openAnyway).toHaveBeenCalledOnce();
   await expect.element(page.getByRole("alertdialog")).not.toBeInTheDocument();
+});
+
+it("says when it is GPU memory that is short, and who holds it", async () => {
+  const asked = vi.fn();
+  await using screen = await render(
+    <Opener
+      error={
+        new HostedBlenderError({
+          reason: "notEnoughMemory",
+          memoryShort: "gpuMemory",
+          memoryHolders: [
+            {
+              kind: "program",
+              name: "Blender (city.blend)",
+              holder: "thread-9",
+              bytes: 4 * 1024 ** 3,
+              gpuBytes: 3 * 1024 ** 3,
+            },
+          ],
+        })
+      }
+      openAnyway={vi.fn()}
+      onCancel={vi.fn()}
+      asked={asked}
+    />,
+  );
+  await screen.getByRole("button", { name: "Open" }).click();
+  await expect
+    .element(page.getByRole("alertdialog"))
+    .toMatchTextContent(
+      "Not enough GPU memory: Blender (city.blend) holds 3.00 GB of GPU memory. Open anyway?",
+    );
 });
 
 it("leaves every other refusal to its caller", async () => {

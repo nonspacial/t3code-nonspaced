@@ -1,6 +1,5 @@
-import { HostedBlenderError } from "@t3tools/contracts";
-import * as Schema from "effect/Schema";
-import { T, useGT, Var } from "gt-react";
+import { notEnoughMemoryQuestion } from "@t3tools/client-runtime/state/hosted-blender";
+import { T, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -13,11 +12,10 @@ import {
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
-
-const isHostedBlenderError = Schema.is(HostedBlenderError);
+import { formatBytes } from "~/lib/formatBytes";
 
 interface Asked {
-  readonly holders: ReadonlyArray<string>;
+  readonly error: unknown;
   readonly openAnyway: () => void;
   readonly onCancel: (() => void) | undefined;
 }
@@ -27,15 +25,20 @@ interface Asked {
  * queued. `ask` takes an open's failure and is true when it asked, running `openAnyway` on yes.
  */
 export function useOpenAnyway() {
-  const gt = useGT();
+  const messages = useMessages();
+  const locale = useLocale();
   const [asked, setAsked] = useState<Asked | null>(null);
   const ask = (error: unknown, openAnyway: () => void, onCancel?: () => void) => {
-    if (!isHostedBlenderError(error) || error.reason !== "notEnoughMemory") return false;
-    setAsked({ holders: error.memoryHolders ?? [], openAnyway, onCancel });
+    if (notEnoughMemoryQuestion(error, formatBytes) === null) return false;
+    setAsked({ error, openAnyway, onCancel });
     return true;
   };
-  // The server's own words for each holder: who, what and how much.
-  const holders = asked === null ? "" : asked.holders.join("; ") || gt`other programs`;
+  const list = new Intl.ListFormat(locale, { type: "conjunction" });
+  // Worded here, so it follows the language on screen.
+  const question =
+    asked === null
+      ? null
+      : notEnoughMemoryQuestion(asked.error, formatBytes, messages, (items) => list.format(items));
   const dialog = (
     <AlertDialog
       open={asked !== null}
@@ -51,9 +54,7 @@ export function useOpenAnyway() {
             <T>Open anyway?</T>
           </AlertDialogTitle>
           <AlertDialogDescription>
-            <T>
-              Not enough memory: <Var>{holders}</Var>. Open anyway?
-            </T>{" "}
+            {question}{" "}
             <T>
               Opening it may slow the computer down. T3 Code never stops a running program to free
               memory: quit one to make room.

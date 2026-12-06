@@ -23884,14 +23884,6 @@
   "2697aa88cbd3254b": ["Mémoire GPU ", ["size"]],
   "4b671857d16e9b4c": "d'autres programmes",
   "343f99f40870463d": "Ouvrir quand même ?",
-  "d66fec392b46ab7c": [
-    "Mémoire insuffisante : ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Ouvrir quand même ?"
-  ],
   "aa72bc1e339bcd88": "Cela peut ralentir l'ordinateur. T3 Code n'arrête jamais un programme en cours pour libérer de la mémoire : quittez-en un pour faire de la place.",
   "e87f189d912286c8": "Ouvrir quand même",
   "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
@@ -23913,9 +23905,6 @@
   ],
   "8d007b29329d4d97": "L'ouverture attend ou demande quand l'ordinateur ne peut pas l'accueillir. T3 Code n'arrête jamais un programme en cours pour libérer de la mémoire.",
   "c394f1fcbb9ca055": "Intégré : sa mémoire est la mémoire système, comptée là",
-  "e18b567193945295": "Lue via NVML de NVIDIA",
-  "231f3ef0968f8564": "Lue via nvidia-smi",
-  "d989dc5b50882f26": "Lue depuis le DRM fdinfo du noyau",
   "e02f0888611a89f2": "Illisible : seule la mémoire système compte",
   "c6129d1782ea8b0b": "Mémoire GPU",
   "7a25612a41e31e01": "Ce serveur n'a pas de file d'exécutions lourdes : l'ouverture d'un programme n'est donc pas vérifiée par rapport à sa mémoire.",
@@ -23932,5 +23921,34 @@
       "v": "v"
     },
     " utilisés"
+  ],
+  "11de6c63caf4db34": [["name"], " occupe ", ["size"], " de mémoire GPU"],
+  "d5536e98e28776fb": [["name"], " occupe ", ["size"]],
+  "49413c98411cc711": ["Mémoire GPU insuffisante : ", ["holders"], ". Ouvrir quand même ?"],
+  "7ed7658fb45e1d05": ["Mémoire insuffisante : ", ["holders"], ". Ouvrir quand même ?"],
+  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
+  "9e55463a3cb05793": "Noyau (DRM fdinfo)",
+  "b4720fa307ac2528": "nvidia-smi n'a pas répondu : seule la mémoire système compte.",
+  "3c09ff93712fe71b": [
+    "T3 Code ne peut pas lire la mémoire de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " : seule la mémoire système compte."
+  ],
+  "c131277156b1638a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ne donne pas la taille mémoire de la carte : l'ouverture n'est pas vérifiée par rapport à elle."
+  ],
+  "b8c5c15ba9cee8e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ne donne pas l'utilisation totale de la carte : l'ouverture n'est pas vérifiée par rapport à elle."
   ]
 }

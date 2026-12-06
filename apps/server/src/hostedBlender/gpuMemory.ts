@@ -7,35 +7,11 @@ import * as Path from "effect/Path";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
-import { loadNvml } from "./nvml.ts";
-
-/** One NVIDIA GPU, as NVML reports it. */
-export interface NvmlDevice {
-  readonly name: string;
-  readonly totalBytes: number;
-  readonly usedBytes: number;
-  /** Compute and graphics processes, a process in both listed twice. */
-  readonly processes: ReadonlyArray<{ readonly pid: number; readonly usedBytes: number }>;
-}
-
-/** NVIDIA's management library, loaded. `devices` throws when the driver can't answer. */
-export interface Nvml {
-  readonly devices: () => ReadonlyArray<NvmlDevice>;
-}
-
 export interface GpuSettings {
   readonly procRoot: string;
   readonly sysRoot: string;
-  /** Fails with why it can't be loaded. */
-  readonly loadNvml: Effect.Effect<Nvml, string>;
   /** nvidia-smi's output for `args`; fails when it can't run. */
   readonly nvidiaSmi: (args: ReadonlyArray<string>) => Effect.Effect<string, string>;
-}
-
-export interface GpuReading {
-  readonly gpus: ReadonlyArray<HostedProgramGpu>;
-  /** Dedicated GPU memory each asked-for process holds; integrated GPUs' use is system memory. */
-  readonly byPid: ReadonlyMap<number, number>;
 }
 
 /** Every GPU's memory on the machine, and what given processes hold of it. */
@@ -43,13 +19,15 @@ export class GpuMemory extends Context.Service<
   GpuMemory,
   {
     /**
-     * `cardUse` also sums every process's use of cards that don't report their own (Intel xe):
-     * a scan of the whole machine, for an admission or Settings, never for sampling.
+     * Dedicated GPU memory each asked process holds, from one reading: one nvidia-smi call, and
+     * fdinfo of those processes only. Nothing where no GPU can be read; an integrated GPU's use
+     * is system memory, so it is never read here.
      */
-    readonly read: (
+    readonly processes: (
       pids: ReadonlyArray<number>,
-      options?: { readonly cardUse?: boolean },
-    ) => Effect.Effect<GpuReading>;
+    ) => Effect.Effect<ReadonlyMap<number, number> | undefined>;
+    /** Every GPU with its size and use where they can be read, for an admission or Settings. */
+    readonly cards: Effect.Effect<ReadonlyArray<HostedProgramGpu>>;
   }
 >()("t3/hostedBlender/gpuMemory") {}
 
@@ -111,10 +89,16 @@ const cardName = (card: DrmCard) =>
     ? `${card.card} (${card.driver})`
     : `${VENDOR_NAMES[card.driver]} GPU (${card.card})`;
 
-interface NvidiaReading {
-  readonly gpus: ReadonlyArray<HostedProgramGpu>;
-  readonly byPid: ReadonlyMap<number, number>;
-}
+// nvidia-smi is NVML underneath, run as its own process: nothing it does can crash the server.
+const COMPUTE_APPS = ["--query-compute-apps=pid,used_memory", "--format=csv,noheader,nounits"];
+const CARD_TOTALS = ["--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"];
+
+/** `a, b, c` lines of nvidia-smi's CSV. */
+const csvRows = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.split(",").map((field) => field.trim()))
+    .filter((fields) => fields.length > 1 && fields[0] !== "");
 
 export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -130,125 +114,102 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       }),
     );
 
-  // NVML is loaded once: a failed load says why for the server's life.
-  let nvml: { readonly loaded: Nvml } | { readonly why: string } | undefined;
-  const nvmlLoaded = Effect.gen(function* () {
-    if (nvml === undefined) {
-      nvml = yield* settings.loadNvml.pipe(
-        Effect.map((loaded) => ({ loaded })),
-        Effect.catch((why) => Effect.succeed({ why })),
-      );
-    }
-    return nvml;
-  });
+  // The machine's cards and whether it has NVIDIA's driver, read once: they don't change while
+  // the server runs.
+  const drm = path.join(sysRoot, "class", "drm");
+  const entries = yield* fileSystem.readDirectory(drm).pipe(Effect.orElseSucceed(() => []));
+  const found = yield* Effect.forEach(
+    entries.filter((entry) => /^card\d+$/.test(entry)).toSorted(),
+    Effect.fnUntraced(function* (card) {
+      const device = path.join(drm, card, "device");
+      // Only a PCI GPU has a vendor; a virtual display's card doesn't.
+      if ((yield* readText(path.join(device, "vendor"))) === undefined) return undefined;
+      const driver = yield* fileSystem
+        .readLink(path.join(device, "driver"))
+        .pipe(Effect.orElseSucceed(() => undefined));
+      const pdev = yield* fileSystem.readLink(device).pipe(Effect.orElseSucceed(() => undefined));
+      if (driver === undefined || pdev === undefined) return undefined;
+      return { card, pdev: path.basename(pdev), driver: path.basename(driver) } satisfies DrmCard;
+    }),
+  );
+  const cardsFound = found.filter((card) => card !== undefined);
+  const nvidia =
+    cardsFound.some((card) => card.driver === "nvidia") ||
+    (yield* fileSystem
+      .exists(path.join(procRoot, "driver", "nvidia", "version"))
+      .pipe(Effect.orElseSucceed(() => false)));
 
-  const drmCards = Effect.gen(function* () {
-    const drm = path.join(sysRoot, "class", "drm");
-    const entries = yield* fileSystem.readDirectory(drm).pipe(Effect.orElseSucceed(() => []));
-    const cards = yield* Effect.forEach(
-      entries.filter((entry) => /^card\d+$/.test(entry)).toSorted(),
-      (card) =>
-        Effect.gen(function* () {
-          const device = path.join(drm, card, "device");
-          // Only a PCI GPU has a vendor; a virtual display's card doesn't.
-          if ((yield* readText(path.join(device, "vendor"))) === undefined) return undefined;
-          const driver = yield* fileSystem
-            .readLink(path.join(device, "driver"))
-            .pipe(Effect.orElseSucceed(() => undefined));
-          const pdev = yield* fileSystem
-            .readLink(device)
-            .pipe(Effect.orElseSucceed(() => undefined));
-          if (driver === undefined || pdev === undefined) return undefined;
-          return { card, pdev: path.basename(pdev), driver: path.basename(driver) };
-        }),
-    );
-    return cards.filter((card) => card !== undefined);
-  });
-
-  const nvidiaPresent = (cards: ReadonlyArray<DrmCard>) =>
-    cards.some((card) => card.driver === "nvidia")
-      ? Effect.succeed(true)
-      : fileSystem
-          .exists(path.join(procRoot, "driver", "nvidia", "version"))
-          .pipe(Effect.orElseSucceed(() => false));
-
-  const fromNvml = (loaded: Nvml): NvidiaReading | string => {
-    let devices: ReadonlyArray<NvmlDevice>;
-    try {
-      devices = loaded.devices();
-    } catch (cause) {
-      return cause instanceof Error ? cause.message : String(cause);
-    }
-    const byPid = new Map<number, number>();
-    for (const device of devices) {
-      // Each device lists a process once per kind; its use on different devices adds up.
-      const onDevice = new Map<number, number>();
-      for (const process of device.processes) {
-        onDevice.set(process.pid, Math.max(onDevice.get(process.pid) ?? 0, process.usedBytes));
+  /** A non-NVIDIA card: what sysfs says of its size and use, or what can't be read. */
+  const drmCard = Effect.fnUntraced(function* (card: DrmCard) {
+    const device = path.join(drm, card.card, "device");
+    const named = { name: cardName(card), driver: card.driver };
+    switch (card.driver) {
+      case "amdgpu": {
+        const total = yield* readNumber(path.join(device, "mem_info_vram_total"));
+        const used = yield* readNumber(path.join(device, "mem_info_vram_used"));
+        if (total !== undefined && total < APU_CARVE_OUT_BYTES) {
+          return { ...named, source: "drmFdinfo" as const, integrated: true };
+        }
+        return {
+          ...named,
+          source: "drmFdinfo" as const,
+          integrated: false,
+          ...(total === undefined
+            ? { unreadable: "cardSizeUnknown" as const }
+            : { totalBytes: total }),
+          ...(used === undefined ? {} : { usedBytes: used }),
+        };
       }
-      for (const [pid, bytes] of onDevice) byPid.set(pid, (byPid.get(pid) ?? 0) + bytes);
+      case "i915":
+      case "xe": {
+        if (INTEL_INTEGRATED_PDEV.test(card.pdev)) {
+          return { ...named, source: "drmFdinfo" as const, integrated: true };
+        }
+        if (card.driver === "i915") {
+          return {
+            ...named,
+            source: "drmFdinfo" as const,
+            integrated: false,
+            unreadable: "cardSizeUnknown" as const,
+          };
+        }
+        const tiles = (yield* fileSystem
+          .readDirectory(device)
+          .pipe(Effect.orElseSucceed(() => []))).filter((entry) => /^tile\d+$/.test(entry));
+        const sizes = yield* Effect.forEach(tiles, (tile) =>
+          readNumber(path.join(device, tile, "physical_vram_size_bytes")),
+        );
+        const known = sizes.filter((size) => size !== undefined);
+        // xe reports no card-wide use; summing every process's fdinfo is too costly to repeat.
+        return known.length === 0
+          ? {
+              ...named,
+              source: "drmFdinfo" as const,
+              integrated: false,
+              unreadable: "cardSizeUnknown" as const,
+            }
+          : {
+              ...named,
+              source: "drmFdinfo" as const,
+              integrated: false,
+              totalBytes: known.reduce((sum, size) => sum + size, 0),
+              unreadable: "cardUseUnknown" as const,
+            };
+      }
+      default:
+        return { ...named, integrated: false, unreadable: "driverUnsupported" as const };
     }
-    return {
-      gpus: devices.map((device) => ({
-        name: device.name,
-        source: "nvml" as const,
-        integrated: false,
-        totalBytes: device.totalBytes,
-        usedBytes: device.usedBytes,
-      })),
-      byPid,
-    };
-  };
-
-  const fromNvidiaSmi = Effect.fn("GpuMemory.nvidiaSmi")(function* (why: string) {
-    const cards = yield* settings.nvidiaSmi([
-      "--query-gpu=name,memory.total,memory.used",
-      "--format=csv,noheader,nounits",
-    ]);
-    const apps = yield* settings.nvidiaSmi([
-      "--query-compute-apps=pid,used_memory",
-      "--format=csv,noheader,nounits",
-    ]);
-    const byPid = new Map<number, number>();
-    for (const line of apps.split("\n")) {
-      const [pid, used] = line.split(",").map((field) => Number(field.trim()));
-      if (pid === undefined || used === undefined || !Number.isSafeInteger(pid)) continue;
-      if (!Number.isFinite(used)) continue;
-      byPid.set(pid, (byPid.get(pid) ?? 0) + used * MiB);
-    }
-    const gpus = cards
-      .split("\n")
-      .map((line) => line.split(",").map((field) => field.trim()))
-      .filter((fields) => fields.length === 3 && fields[0] !== "")
-      .map(([name, total, used]) => ({
-        name: name!,
-        source: "nvidiaSmi" as const,
-        integrated: false,
-        totalBytes: Number(total) * MiB,
-        usedBytes: Number(used) * MiB,
-        unreadable: `NVML couldn't be loaded (${why}): read through nvidia-smi, which lists compute processes only.`,
-      }));
-    return { gpus, byPid } satisfies NvidiaReading;
   });
 
-  const readNvidia = Effect.fnUntraced(function* (cards: ReadonlyArray<DrmCard>) {
-    const loaded = yield* nvmlLoaded;
-    const viaNvml = "loaded" in loaded ? fromNvml(loaded.loaded) : undefined;
-    if (viaNvml !== undefined && typeof viaNvml !== "string") return viaNvml;
-    const why = viaNvml ?? ("why" in loaded ? loaded.why : "");
-    const viaSmi = yield* fromNvidiaSmi(why).pipe(Effect.option);
-    if (viaSmi._tag === "Some") return viaSmi.value;
-    const unreadable = `NVML couldn't be loaded (${why}) and nvidia-smi didn't answer: only system memory counts.`;
-    const named = cards.filter((card) => card.driver === "nvidia");
-    return {
-      gpus: (named.length === 0 ? [undefined] : named).map((card) => ({
-        name: card === undefined ? "NVIDIA GPU" : cardName(card),
-        integrated: false,
-        unreadable,
-      })),
-      byPid: new Map<number, number>(),
-    } satisfies NvidiaReading;
-  });
+  const others = cardsFound.filter((card) => card.driver !== "nvidia");
+  // Discrete cards whose processes fdinfo reads, by PCI address; settled at start.
+  const counted = new Map(
+    (yield* Effect.forEach(others, (card) =>
+      drmCard(card).pipe(Effect.map((gpu) => ({ card, gpu }))),
+    ))
+      .filter(({ gpu }) => "source" in gpu && !gpu.integrated)
+      .map(({ card }) => [card.pdev, card] as const),
+  );
 
   /** The DRM clients a process has open: every file under /dev/dri, with its fdinfo. */
   const drmClientsOf = Effect.fn("GpuMemory.drmClientsOf")(function* (pid: number) {
@@ -267,148 +228,78 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
     return clients.filter((client) => client !== undefined);
   });
 
-  /** Each process's dedicated memory on `cards`, a client shared by several files counted once. */
-  const drmUse = Effect.fnUntraced(function* (
-    pids: ReadonlyArray<number>,
-    cards: ReadonlyMap<string, DrmCard>,
-  ) {
-    const seen = new Set<string>();
-    const byPid = new Map<number, number>();
-    const byCard = new Map<string, number>();
-    for (const pid of pids) {
-      for (const client of yield* drmClientsOf(pid)) {
-        const pdev = client.get("drm-pdev");
-        if (pdev === undefined || !cards.has(pdev)) continue;
-        const id = `${pdev}#${client.get("drm-client-id") ?? `${pid}`}`;
-        if (seen.has(id)) continue;
-        seen.add(id);
-        const bytes = dedicatedBytes(client);
-        byPid.set(pid, (byPid.get(pid) ?? 0) + bytes);
-        byCard.set(pdev, (byCard.get(pdev) ?? 0) + bytes);
+  const processes: GpuMemory["Service"]["processes"] = Effect.fn("GpuMemory.processes")(
+    function* (pids) {
+      const asked = new Set(pids);
+      const byPid = new Map<number, number>();
+      const add = (pid: number, bytes: number) => byPid.set(pid, (byPid.get(pid) ?? 0) + bytes);
+      const fromNvidia = nvidia
+        ? yield* settings.nvidiaSmi(COMPUTE_APPS).pipe(Effect.option)
+        : undefined;
+      if (fromNvidia?._tag === "Some") {
+        for (const [pid, used] of csvRows(fromNvidia.value).map((row) => row.map(Number))) {
+          if (pid !== undefined && used !== undefined && asked.has(pid) && Number.isFinite(used)) {
+            add(pid, used * MiB);
+          }
+        }
       }
-    }
-    return { byPid, byCard };
-  });
-
-  const allPids = fileSystem.readDirectory(procRoot).pipe(
-    Effect.map((entries) => entries.filter((entry) => /^\d+$/.test(entry)).map(Number)),
-    Effect.orElseSucceed(() => []),
+      if (counted.size > 0) {
+        const seen = new Set<string>();
+        for (const pid of pids) {
+          for (const client of yield* drmClientsOf(pid)) {
+            const pdev = client.get("drm-pdev");
+            if (pdev === undefined || !counted.has(pdev)) continue;
+            // Files sharing one client hold its memory once.
+            const id = `${pdev}#${client.get("drm-client-id") ?? `${pid}`}`;
+            if (seen.has(id)) continue;
+            seen.add(id);
+            add(pid, dedicatedBytes(client));
+          }
+        }
+      }
+      return fromNvidia?._tag === "Some" || counted.size > 0 ? byPid : undefined;
+    },
   );
 
-  /** A non-NVIDIA card: what sysfs says of its size and use, or why it can't be read. */
-  const drmCard = Effect.fnUntraced(function* (card: DrmCard) {
-    const device = path.join(sysRoot, "class", "drm", card.card, "device");
-    const name = cardName(card);
-    switch (card.driver) {
-      case "amdgpu": {
-        const total = yield* readNumber(path.join(device, "mem_info_vram_total"));
-        const used = yield* readNumber(path.join(device, "mem_info_vram_used"));
-        if (total !== undefined && total < APU_CARVE_OUT_BYTES) {
-          return { name, source: "drmFdinfo" as const, integrated: true };
-        }
-        return {
-          name,
-          source: "drmFdinfo" as const,
-          integrated: false,
-          ...(total === undefined ? {} : { totalBytes: total }),
-          ...(used === undefined ? {} : { usedBytes: used }),
-          ...(total === undefined
-            ? {
-                unreadable:
-                  "amdgpu didn't report the card's memory size: only each program's use is read.",
-              }
-            : {}),
-        };
-      }
-      case "i915":
-      case "xe": {
-        if (INTEL_INTEGRATED_PDEV.test(card.pdev)) {
-          return { name, source: "drmFdinfo" as const, integrated: true };
-        }
-        if (card.driver === "i915") {
-          return {
-            name,
-            source: "drmFdinfo" as const,
-            integrated: false,
-            unreadable:
-              "i915 doesn't report the card's memory size: only each program's use is read.",
-          };
-        }
-        const tiles = (yield* fileSystem
-          .readDirectory(device)
-          .pipe(Effect.orElseSucceed(() => []))).filter((entry) => /^tile\d+$/.test(entry));
-        const sizes = yield* Effect.forEach(tiles, (tile) =>
-          readNumber(path.join(device, tile, "physical_vram_size_bytes")),
-        );
-        const known = sizes.filter((size) => size !== undefined);
-        return known.length === 0
-          ? {
-              name,
-              source: "drmFdinfo" as const,
-              integrated: false,
-              unreadable: "xe didn't report the card's VRAM size: only each program's use is read.",
-            }
-          : {
-              name,
-              source: "drmFdinfo" as const,
-              integrated: false,
-              totalBytes: known.reduce((sum, size) => sum + size, 0),
-            };
-      }
-      default:
-        return {
-          name,
-          integrated: false,
-          unreadable: `T3 can't read ${card.driver}'s memory: only system memory counts.`,
-        };
+  const nvidiaCards = Effect.gen(function* () {
+    const totals = yield* settings.nvidiaSmi(CARD_TOTALS).pipe(Effect.option);
+    if (totals._tag === "Some") {
+      return csvRows(totals.value).map(([name, total, used]) => ({
+        name: name!,
+        driver: "nvidia",
+        source: "nvidiaSmi" as const,
+        integrated: false,
+        totalBytes: Number(total) * MiB,
+        usedBytes: Number(used) * MiB,
+      }));
     }
+    const named = cardsFound.filter((card) => card.driver === "nvidia");
+    return (named.length === 0 ? [undefined] : named).map((card) => ({
+      name: card === undefined ? "NVIDIA GPU" : cardName(card),
+      driver: "nvidia",
+      integrated: false,
+      unreadable: "nvidiaSmiFailed" as const,
+    }));
   });
 
-  const read: GpuMemory["Service"]["read"] = Effect.fn("GpuMemory.read")(function* (pids, options) {
-    const cards = yield* drmCards;
-    const nvidia = (yield* nvidiaPresent(cards)) ? yield* readNvidia(cards) : undefined;
-    const others = cards.filter((card) => card.driver !== "nvidia");
-    const described = yield* Effect.forEach(others, (card) =>
-      drmCard(card).pipe(Effect.map((gpu) => ({ card, gpu }))),
-    );
-    // Only discrete cards T3 reads count; an integrated one's use is system memory.
-    const counted = new Map(
-      described
-        .filter(({ gpu }) => "source" in gpu && !gpu.integrated)
-        .map(({ card }) => [card.pdev, card] as const),
-    );
-    const own = counted.size === 0 ? undefined : yield* drmUse(pids, counted);
-    // Cards without their own use figure (xe) sum every client on the machine, when asked.
-    const needsScan = described.some(
-      ({ card, gpu }) => counted.has(card.pdev) && !("usedBytes" in gpu) && "totalBytes" in gpu,
-    );
-    const machine =
-      options?.cardUse === true && needsScan ? yield* drmUse(yield* allPids, counted) : undefined;
-    const byPid = new Map(nvidia?.byPid ?? []);
-    const asked = new Set(pids);
-    for (const pid of byPid.keys()) if (!asked.has(pid)) byPid.delete(pid);
-    for (const [pid, bytes] of own?.byPid ?? []) byPid.set(pid, (byPid.get(pid) ?? 0) + bytes);
-    const gpus = [
-      ...(nvidia?.gpus ?? []),
-      ...described.map(({ card, gpu }) => {
-        const summed = machine?.byCard.get(card.pdev);
-        return summed === undefined || "usedBytes" in gpu ? gpu : { ...gpu, usedBytes: summed };
-      }),
+  const cards: GpuMemory["Service"]["cards"] = Effect.gen(function* () {
+    const all = [
+      ...(nvidia ? yield* nvidiaCards : []),
+      ...(yield* Effect.forEach(others, drmCard)),
     ];
     // Two of one model share a name; Settings tells them apart by it.
     const seen = new Map<string, number>();
-    const named = gpus.map((gpu) => {
+    return all.map((gpu) => {
       const count = (seen.get(gpu.name) ?? 0) + 1;
       seen.set(gpu.name, count);
       return count === 1 ? gpu : { ...gpu, name: `${gpu.name} #${count}` };
     });
-    return { gpus: named, byPid } satisfies GpuReading;
-  });
+  }).pipe(Effect.withSpan("GpuMemory.cards"));
 
-  return GpuMemory.of({ read });
+  return GpuMemory.of({ processes, cards });
 });
 
-/** The machine's own /proc and /sys, NVML through Node's FFI, else nvidia-smi. */
+/** The machine's own /proc and /sys, and its nvidia-smi. */
 export const layer = Layer.effect(
   GpuMemory,
   Effect.gen(function* () {
@@ -416,7 +307,6 @@ export const layer = Layer.effect(
     return yield* make({
       procRoot: "/proc",
       sysRoot: "/sys",
-      loadNvml,
       nvidiaSmi: (args) =>
         spawner
           .string(ChildProcess.make("nvidia-smi", [...args], { stdin: "ignore", stderr: "ignore" }))

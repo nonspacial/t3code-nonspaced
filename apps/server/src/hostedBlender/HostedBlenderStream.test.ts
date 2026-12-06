@@ -33,6 +33,7 @@ const serve = (
   Effect.gen(function* () {
     const blender = HostedBlender.HostedBlender.of({
       open: () => Effect.void,
+      joinsRunning: () => Effect.succeed(false),
       copyBack: () => Effect.die("unused"),
       quit: () => Effect.void,
       reopen: () => Effect.void,

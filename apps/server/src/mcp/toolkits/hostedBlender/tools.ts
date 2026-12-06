@@ -67,7 +67,7 @@ const BlenderMasterOpenTool = Tool.make("blender_master_open", {
   parameters: HostedBlenderToolMasterOpenInput,
   success: HostedBlenderToolMasterOpenResult,
   failure: HostedBlenderToolFailure,
-  dependencies,
+  dependencies: openingDependencies,
 })
   .annotate(Tool.Title, "Open master in Blender")
   .annotate(Tool.Readonly, false)

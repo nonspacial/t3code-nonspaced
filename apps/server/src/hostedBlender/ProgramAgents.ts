@@ -6,6 +6,8 @@ import {
   HostedBlenderToolError,
   HostedProgramHookMessage,
   type HostedProgramInputAction,
+  type HostedBlenderToolMasterOpenResult,
+  type HostedBlenderToolStartResult,
   type HostedProgramProfile,
   type HostedProgramProfileId,
   type HostedProgramToolMasterOpenResult,
@@ -266,6 +268,37 @@ export const quitRefusal = (error: HostedBlenderError, tool = "blender_quit") =>
   }
 };
 
+/** An open's result, or, still waiting for memory, who holds it. */
+export type Opening<A> =
+  | { readonly _tag: "opened"; readonly value: A }
+  | { readonly _tag: "waiting"; readonly waiting: string };
+
+/** What an agent's open starts: the program, in which role, for which file. */
+interface OpenTarget {
+  readonly threadId: ThreadId;
+  readonly session: string;
+  readonly profile: HostedProgramProfile;
+  readonly role: HostedBlenderRole;
+  /** As the agent named it, for the queue to show. */
+  readonly file?: string | undefined;
+  /** Under the thread's workspace, to tell whether it joins a program already running. */
+  readonly relativePath?: string | undefined;
+  /** The tool that asked, for a refusal's words. */
+  readonly tool: string;
+}
+
+/**
+ * How long an agent's call waits for its open before answering `waiting`, and how often a waiting
+ * open checks that its thread, session and permissions still stand; tests shorten them.
+ */
+export const AgentWaitTimings = Context.Reference<{
+  readonly callBudget: Duration.Input;
+  readonly recheck: Duration.Input;
+}>("t3/hostedBlender/ProgramAgents/AgentWaitTimings", {
+  // Returns before common MCP client timeouts, as heavy_run does.
+  defaultValue: () => ({ callBudget: Duration.seconds(30), recheck: Duration.seconds(10) }),
+});
+
 /** A call from an agent's session: its thread, its provider session, and the profile it named. */
 export interface AgentCall {
   readonly threadId: ThreadId;
@@ -304,37 +337,25 @@ export class ProgramAgents extends Context.Service<
         readonly actions: ReadonlyArray<HostedProgramInputAction>;
       },
     ) => Effect.Effect<HostedProgramToolScreenshotResult, HostedBlenderToolError>;
-    /**
-     * Runs an agent's open once the machine has room for the program, waiting in the heavy-run
-     * queue; a program already open for the thread opens at once. Still waiting after the call's
-     * budget, it keeps its place and opens when admitted: `waiting` says who holds the memory.
-     */
     /** Cancels the thread's open of a program still waiting for memory: true when there was one. */
     readonly cancelWaiting: (
       threadId: ThreadId,
       profile: HostedProgramProfileId,
     ) => Effect.Effect<boolean>;
-    readonly whenRoom: <A>(
-      call: {
-        readonly threadId: ThreadId;
-        readonly profile: HostedProgramProfile;
-        readonly role: HostedBlenderRole;
-        readonly file?: string | undefined;
-      },
-      open: Effect.Effect<A, HostedBlenderToolError>,
-    ) => Effect.Effect<
-      | { readonly _tag: "opened"; readonly value: A }
-      | { readonly _tag: "waiting"; readonly waiting: string },
-      HostedBlenderToolError
-    >;
+    /** `blender_start`: the agent's working copy, once the machine has room for Blender. */
+    readonly startBlender: (call: {
+      readonly threadId: ThreadId;
+      readonly session: string;
+      readonly path: string;
+    }) => Effect.Effect<Opening<HostedBlenderToolStartResult>, HostedBlenderToolError>;
+    /** `blender_master_open`: the thread's master, once the machine has room for it. */
+    readonly openBlenderMaster: (call: {
+      readonly threadId: ThreadId;
+      readonly session: string;
+      readonly path: string;
+    }) => Effect.Effect<Opening<HostedBlenderToolMasterOpenResult>, HostedBlenderToolError>;
   }
 >()("t3/hostedBlender/ProgramAgents") {}
-
-// Returns before common MCP client timeouts, as heavy_run does.
-const CALL_BUDGET = Duration.seconds(30);
-// The admitted open keeps its place this long after it starts, by which time the program's own
-// hold counts it.
-const HANDOVER = Duration.seconds(5);
 
 const agentsOff = (profile: HostedProgramProfile) =>
   `The user switched off "Allow agents" for ${profile.name} in Settings › Hosted programs.`;
@@ -359,6 +380,31 @@ const programError = (profile: HostedProgramProfile, tool: string) => (error: Ho
                 : error.message,
   });
 
+/** An open still waiting in the queue: what it will open, and who holds the memory. */
+const waitingOpen = (
+  profile: HostedProgramProfile,
+  opened: HostedProgramToolOpenResult["opened"],
+  master: string | undefined,
+  waiting: string,
+): HostedProgramToolOpenResult => ({
+  profile: profile.id,
+  opened,
+  ...(master === undefined ? {} : { master }),
+  status: "waiting",
+  waiting,
+});
+
+const waitingMaster = (
+  profile: HostedProgramProfile,
+  master: string,
+  waiting: string,
+): HostedProgramToolMasterOpenResult => ({
+  profile: profile.id,
+  master,
+  status: "waiting",
+  waiting,
+});
+
 const screenshotResult = (profile: HostedProgramProfile, frame: HostedBlender.ProgramFrame) => ({
   profile: profile.id,
   screenshot: {
@@ -377,19 +423,18 @@ const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const queue = yield* Effect.serviceOption(HeavyRunQueue.HeavyRunQueue);
   const budgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
+  const threads = yield* ThreadManagementService.ThreadManagementService;
+  const timings = yield* AgentWaitTimings;
   const layerScope = yield* Effect.scope;
   /** Opens waiting in the queue, by thread, profile and role. */
-  const waits = new Map<
-    string,
-    {
-      readonly id: string;
-      readonly threadId: ThreadId;
-      readonly profile: HostedProgramProfileId;
-      readonly role: HostedBlenderRole;
-      readonly fiber: Fiber.Fiber<unknown, unknown>;
-      readonly opened: Deferred.Deferred<unknown, HostedBlenderToolError>;
-    }
-  >();
+  interface Wait {
+    readonly id: string;
+    readonly threadId: ThreadId;
+    readonly profile: HostedProgramProfileId;
+    readonly role: HostedBlenderRole;
+    fiber: Fiber.Fiber<unknown, unknown> | undefined;
+  }
+  const waits = new Map<string, Wait>();
   let opens = 0;
   const waitKey = (threadId: ThreadId, profile: string, role: HostedBlenderRole) =>
     `${threadId}\u0000${profile}\u0000${role}`;
@@ -460,17 +505,43 @@ const make = Effect.gen(function* () {
     return { root, relativePath: path.relative(root, path.resolve(root, requested)) };
   });
 
-  const whenRoom: ProgramAgents["Service"]["whenRoom"] = Effect.fnUntraced(function* <A>(
-    call: {
-      readonly threadId: ThreadId;
-      readonly profile: HostedProgramProfile;
-      readonly role: HostedBlenderRole;
-      readonly file?: string | undefined;
-    },
+  /**
+   * Whether the agent may still open the program: its profile and "Allow agents", Plan mode, its
+   * thread (not archived or deleted) and its session, which a waiting open checks again before
+   * it opens anything.
+   */
+  const stillMay = Effect.fn("ProgramAgents.stillMay")(function* (target: OpenTarget) {
+    yield* changing(
+      { threadId: target.threadId, session: target.session, profile: target.profile.id },
+      target.tool,
+    );
+    const shell = yield* threads
+      .getThreadShell(target.threadId)
+      .pipe(Effect.orElseSucceed(() => null));
+    if (shell === null || shell.archivedAt != null || shell.deletedAt != null) {
+      return yield* new HostedBlenderToolError({
+        reason: "This thread is archived or deleted, so it opens no programs.",
+      });
+    }
+    if ((yield* agents.currentSession(target.threadId)) !== target.session) {
+      return yield* new HostedBlenderToolError({
+        reason: `The agent session that asked for ${target.profile.name} has ended, so T3 opens nothing for it.`,
+      });
+    }
+  }, Effect.provideContext(context));
+
+  /**
+   * Runs an agent's open once the machine has room for the program, waiting in the heavy-run
+   * queue. One that takes no more memory opens at once: the thread's own program again, or one
+   * it joins. Still waiting past the call's budget, it keeps its place and opens once admitted,
+   * after checking again that the agent still may; one that may not opens nothing.
+   */
+  const whenRoom = Effect.fn("ProgramAgents.whenRoom")(function* <A>(
+    target: OpenTarget,
     open: Effect.Effect<A, HostedBlenderToolError>,
   ) {
     if (Option.isNone(budgets)) return { _tag: "opened" as const, value: yield* open };
-    const key = waitKey(call.threadId, call.profile.id, call.role);
+    const key = waitKey(target.threadId, target.profile.id, target.role);
     const known = waits.get(key);
     if (known !== undefined) {
       return {
@@ -478,56 +549,79 @@ const make = Effect.gen(function* () {
         waiting: budgets.value.waiting(known.id) ?? "waiting for memory",
       };
     }
-    // Already open for the thread: the open joins or reloads it, which takes no more memory.
-    const running = (yield* hostedBlender.programs(call.threadId)).some(
-      (program) => program.role === call.role && program.profile.id === call.profile.id,
+    const own = (yield* hostedBlender.programs(target.threadId)).some(
+      (program) => program.role === target.role && program.profile.id === target.profile.id,
     );
-    if (running) return { _tag: "opened" as const, value: yield* open };
+    const joins =
+      !own &&
+      target.relativePath !== undefined &&
+      (yield* hostedBlender.joinsRunning({
+        threadId: target.threadId,
+        profile: target.profile,
+        role: target.role,
+        relativePath: target.relativePath,
+      }));
+    if (own || joins) return { _tag: "opened" as const, value: yield* open };
     // Unique in the machine's queue: this server's process, and its count of opens.
     const id = `open-${process.pid}-${++opens}`;
     const opened = yield* Deferred.make<A, HostedBlenderToolError>();
-    const firstWait = yield* Deferred.make<string>();
-    const waiting = Effect.scoped(
+    const waited = yield* Deferred.make<string>();
+    const admitted = Effect.scoped(
       Effect.gen(function* () {
-        const admitted = yield* budgets.value.admit(
+        const answer = yield* budgets.value.admit(
           {
             id,
-            profile: call.profile,
-            program: ProgramBudgets.programLabel(call.profile, call.file ?? null),
-            holder: call.threadId,
+            profile: target.profile,
+            program: ProgramBudgets.programLabel(target.profile, target.file ?? null),
+            holder: target.threadId,
           },
-          (text) => Deferred.succeed(firstWait, text).pipe(Effect.asVoid),
+          (text) => Deferred.succeed(waited, text).pipe(Effect.asVoid),
         );
-        if (admitted === "cancelled") return;
-        yield* Deferred.complete(opened, open);
-        // Opened: no longer waiting, though its place is kept until its own hold counts it.
+        if (answer === "cancelled") return;
+        // Admitted after the call answered: what it was allowed then may have changed since.
+        yield* stillMay(target);
         waits.delete(key);
-        yield* Effect.sleep(HANDOVER);
+        // The program's own hold takes this place over as it starts; the scope's end lets go
+        // of it only if nothing did.
+        yield* Deferred.complete(
+          opened,
+          open.pipe(Effect.provideService(HostedBlender.AdmittedHold, id)),
+        );
       }),
-    ).pipe(
-      // Cancelled however it ends unopened: by program_quit, the queue, or the server stopping.
+    );
+    // Its thread archived or deleted, its session ended, or the person's permission withdrawn
+    // while it waits: the wait goes.
+    const watched = stillMay(target).pipe(
+      Effect.andThen(Effect.sleep(timings.recheck)),
+      Effect.forever,
+    );
+    const waiting = Effect.raceFirst(admitted, watched).pipe(
+      Effect.tapError((refusal) => Deferred.fail(opened, refusal)),
+      Effect.ignore,
+      // However it ends unopened (program_quit, the queue, the server stopping), the call hears.
       Effect.ensuring(
         Deferred.fail(
           opened,
           new HostedBlenderToolError({
-            reason: `The open of ${call.profile.name} waiting for memory was cancelled.`,
+            reason: `The open of ${target.profile.name} waiting for memory was cancelled.`,
           }),
         ).pipe(Effect.andThen(Effect.sync(() => waits.delete(key)))),
       ),
     );
-    const fiber = yield* waiting.pipe(Effect.forkIn(layerScope, { startImmediately: true }));
-    waits.set(key, {
+    // Listed before it starts: a wait refused at once removes itself, and must find itself.
+    const wait: Wait = {
       id,
-      threadId: call.threadId,
-      profile: call.profile.id,
-      role: call.role,
-      fiber,
-      opened: opened as Deferred.Deferred<unknown, HostedBlenderToolError>,
-    });
+      threadId: target.threadId,
+      profile: target.profile.id,
+      role: target.role,
+      fiber: undefined,
+    };
+    waits.set(key, wait);
+    wait.fiber = yield* waiting.pipe(Effect.forkIn(layerScope, { startImmediately: true }));
     // An open admitted within the call answers as any open does; a wait past it says why.
-    const answer = yield* Deferred.await(opened).pipe(Effect.timeoutOption(CALL_BUDGET));
+    const answer = yield* Deferred.await(opened).pipe(Effect.timeoutOption(timings.callBudget));
     if (Option.isSome(answer)) return { _tag: "opened" as const, value: answer.value };
-    const told = yield* Deferred.poll(firstWait);
+    const told = yield* Deferred.poll(waited);
     return {
       _tag: "waiting" as const,
       waiting:
@@ -536,18 +630,63 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const cancelWaiting: ProgramAgents["Service"]["cancelWaiting"] = Effect.fnUntraced(
-    function* (threadId, profile) {
-      const found = (["working", "master"] as const)
-        .map((role) => waits.get(waitKey(threadId, profile, role)))
-        .filter((wait) => wait !== undefined);
-      for (const wait of found) {
-        if (Option.isSome(budgets)) yield* budgets.value.cancel(wait.id);
-        yield* Fiber.interrupt(wait.fiber);
-      }
-      return found.length > 0;
-    },
-  );
+  const cancelWaiting: ProgramAgents["Service"]["cancelWaiting"] = Effect.fn(
+    "ProgramAgents.cancelWaiting",
+  )(function* (threadId, profile) {
+    const found = (["working", "master"] as const)
+      .map((role) => waits.get(waitKey(threadId, profile, role)))
+      .filter((wait) => wait !== undefined);
+    for (const wait of found) {
+      if (Option.isSome(budgets)) yield* budgets.value.cancel(wait.id);
+      if (wait.fiber !== undefined) yield* Fiber.interrupt(wait.fiber);
+    }
+    return found.length > 0;
+  });
+
+  /** Blender's profile as agents may use it now, refused as `blender_*` refuse. */
+  const blenderTarget = Effect.fnUntraced(function* (
+    call: { readonly threadId: ThreadId; readonly session: string; readonly path: string },
+    role: HostedBlenderRole,
+    tool: string,
+  ) {
+    const profile = yield* changing({ ...call, profile: BLENDER_PROFILE_ID }, tool);
+    const at = yield* inWorkspace(call.threadId, call.path).pipe(Effect.option);
+    return {
+      threadId: call.threadId,
+      session: call.session,
+      profile,
+      role,
+      file: call.path,
+      ...(Option.isSome(at) ? { relativePath: at.value.relativePath } : {}),
+      tool,
+    } satisfies OpenTarget;
+  });
+
+  const startBlender: ProgramAgents["Service"]["startBlender"] = Effect.fn(
+    "ProgramAgents.startBlender",
+  )(function* (call) {
+    const target = yield* blenderTarget(call, "working", "blender_start");
+    return yield* whenRoom(
+      target,
+      startAgentWorkingCopy({ threadId: call.threadId, path: call.path }).pipe(
+        Effect.provideContext(context),
+      ),
+    );
+  }, Effect.provideContext(context));
+
+  const openBlenderMaster: ProgramAgents["Service"]["openBlenderMaster"] = Effect.fn(
+    "ProgramAgents.openBlenderMaster",
+  )(function* (call) {
+    const target = yield* blenderTarget(call, "master", "blender_master_open");
+    return yield* whenRoom(
+      target,
+      openAgentMaster({
+        threadId: call.threadId,
+        path: call.path,
+        agentSession: call.session,
+      }).pipe(Effect.provideContext(context)),
+    );
+  }, Effect.provideContext(context));
 
   const open: ProgramAgents["Service"]["open"] = Effect.fn("ProgramAgents.open")(function* (call) {
     const profile = yield* changing(call, "program_open");
@@ -564,19 +703,13 @@ const make = Effect.gen(function* () {
             "An agent's Blender always opens a working copy of the .blend. To change the master itself, copy proven changes back with program_master_open.",
         });
       }
-      const room = yield* whenRoom(
-        { threadId: call.threadId, profile, role: "working", file: call.path },
-        startAgentWorkingCopy({ threadId: call.threadId, path: call.path! }).pipe(
-          Effect.provideContext(context),
-        ),
-      );
+      const room = yield* startBlender({
+        threadId: call.threadId,
+        session: call.session,
+        path: call.path!,
+      });
       if (room._tag === "waiting") {
-        return {
-          profile: profile.id,
-          opened: "workingCopy",
-          status: "waiting",
-          waiting: room.waiting,
-        } satisfies HostedProgramToolOpenResult;
+        return waitingOpen(profile, "workingCopy", undefined, room.waiting);
       }
       const started = room.value;
       return {
@@ -603,7 +736,16 @@ const make = Effect.gen(function* () {
       at !== undefined &&
       (call.workingCopy ?? profile.project.defaultOpen === "workingCopy");
     const room = yield* whenRoom(
-      { threadId: call.threadId, profile, role: "working", file: call.path },
+      {
+        threadId: call.threadId,
+        session: call.session,
+        profile,
+        role: "working",
+        file: call.path,
+        // Only an open of the file itself can join another thread's program.
+        ...(at === undefined || workingCopy ? {} : { relativePath: at.relativePath }),
+        tool: "program_open",
+      },
       hostedBlender
         .open(
           {
@@ -616,13 +758,12 @@ const make = Effect.gen(function* () {
         .pipe(Effect.mapError(programError(profile, "program_open"))),
     );
     if (room._tag === "waiting") {
-      return {
-        profile: profile.id,
-        opened: at === undefined ? "empty" : workingCopy ? "workingCopy" : "direct",
-        ...(workingCopy && at !== undefined ? { master: path.join(at.root, at.relativePath) } : {}),
-        status: "waiting",
-        waiting: room.waiting,
-      } satisfies HostedProgramToolOpenResult;
+      return waitingOpen(
+        profile,
+        at === undefined ? "empty" : workingCopy ? "workingCopy" : "direct",
+        workingCopy && at !== undefined ? path.join(at.root, at.relativePath) : undefined,
+        room.waiting,
+      );
     }
     const state = Option.getOrUndefined(
       yield* Stream.runHead(hostedBlender.threadState(call.threadId)),
@@ -643,39 +784,29 @@ const make = Effect.gen(function* () {
   const masterOpen: ProgramAgents["Service"]["masterOpen"] = Effect.fn("ProgramAgents.masterOpen")(
     function* (call) {
       const profile = yield* changing(call, "program_master_open");
-      const masterRoom = <A>(opening: Effect.Effect<A, HostedBlenderToolError>) =>
-        whenRoom({ threadId: call.threadId, profile, role: "master", file: call.path }, opening);
       if (profile.id === BLENDER_PROFILE_ID) {
-        const room = yield* masterRoom(
-          openAgentMaster({
-            threadId: call.threadId,
-            path: call.path,
-            agentSession: call.session,
-          }).pipe(Effect.provideContext(context)),
-        );
-        if (room._tag === "waiting") {
-          return {
-            profile: profile.id,
-            master: call.path,
-            status: "waiting",
-            waiting: room.waiting,
-          } satisfies HostedProgramToolMasterOpenResult;
-        }
-        return { profile: profile.id, ...room.value };
+        const room = yield* openBlenderMaster(call);
+        return room._tag === "waiting"
+          ? waitingMaster(profile, call.path, room.waiting)
+          : { profile: profile.id, ...room.value };
       }
       const at = yield* inWorkspace(call.threadId, call.path);
-      const room = yield* masterRoom(
+      const room = yield* whenRoom(
+        {
+          threadId: call.threadId,
+          session: call.session,
+          profile,
+          role: "master",
+          file: call.path,
+          relativePath: at.relativePath,
+          tool: "program_master_open",
+        },
         hostedBlender
           .openMaster({ threadId: call.threadId, relativePath: at.relativePath }, { profile })
           .pipe(Effect.mapError(programError(profile, "program_master_open"))),
       );
       if (room._tag === "waiting") {
-        return {
-          profile: profile.id,
-          master: path.join(at.root, at.relativePath),
-          status: "waiting",
-          waiting: room.waiting,
-        } satisfies HostedProgramToolMasterOpenResult;
+        return waitingMaster(profile, path.join(at.root, at.relativePath), room.waiting);
       }
       const opened = room.value;
       const state = Option.getOrUndefined(
@@ -908,8 +1039,9 @@ const make = Effect.gen(function* () {
     quit,
     screenshot,
     input,
-    whenRoom,
     cancelWaiting,
+    startBlender,
+    openBlenderMaster,
   });
 });
 

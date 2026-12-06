@@ -6,7 +6,7 @@ import {
   PreviewAnnotationHitSchema,
   PreviewAnnotationVectorSchema,
 } from "./ipc.ts";
-import { HostedProgramProfileId } from "./hostedProgram.ts";
+import { HostedProgramMemoryHolder, HostedProgramProfileId } from "./hostedProgram.ts";
 
 export const HOSTED_BLENDER_STREAM_PATH = "/api/hosted-blender-stream";
 /** The thread has no hosted Blender running, or it stopped while being watched. */
@@ -612,7 +612,9 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
     /** With `inputUnsupported`: the key or character T3 can't send. */
     key: Schema.optionalKey(Schema.String),
     /** With `notEnoughMemory`: who holds the memory, each with how much. */
-    memoryHolders: Schema.optionalKey(Schema.Array(Schema.String)),
+    memoryHolders: Schema.optionalKey(Schema.Array(HostedProgramMemoryHolder)),
+    /** With `notEnoughMemory`: whether system memory or the GPU's is short. */
+    memoryShort: Schema.optionalKey(Schema.Literals(["memory", "gpuMemory"])),
   },
 ) {
   override get message(): string {
@@ -707,7 +709,9 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       case "quitInProgress":
         return "The program said it is quitting but hasn't finished, so T3 Code leaves it running. Check it in the pane.";
       case "notEnoughMemory":
-        return `Not enough memory: ${(this.memoryHolders ?? []).join("; ") || "other programs on this computer"}.`;
+        return this.memoryShort === "gpuMemory"
+          ? "Not enough GPU memory to open this program."
+          : "Not enough memory to open this program.";
       case "noWindowToClose":
         return "The program has no main window T3 Code can ask to close. Quit it in its pane.";
       case "workingCopyUnsupported":

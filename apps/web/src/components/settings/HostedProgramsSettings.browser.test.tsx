@@ -288,16 +288,18 @@ describe("Settings › Hosted programs", () => {
       gpus: [
         {
           name: "NVIDIA GeForce RTX 4090",
-          source: "nvml",
+          driver: "nvidia",
+          source: "nvidiaSmi",
           integrated: false,
           totalBytes: 24 * 1024 ** 3,
           usedBytes: 6 * 1024 ** 3,
         },
-        { name: "Intel GPU (card1)", source: "drmFdinfo", integrated: true },
+        { name: "Intel GPU (card1)", driver: "i915", source: "drmFdinfo", integrated: true },
         {
           name: "card2 (nouveau)",
+          driver: "nouveau",
           integrated: false,
-          unreadable: "T3 can't read nouveau's memory: only system memory counts.",
+          unreadable: "driverUnsupported",
         },
       ],
       profiles: [
@@ -313,7 +315,7 @@ describe("Settings › Hosted programs", () => {
       await using screen = await render(<HostedProgramsSettingsPanel />);
       const row = screen.getByRole("row").filter({ hasText: "Blender" });
       await expect.element(row.getByRole("cell").nth(5)).toHaveTextContent("2.00 GB · GPU 512 MB");
-      await expect.element(screen.getByText("Read through NVIDIA's NVML")).toBeVisible();
+      await expect.element(screen.getByText("NVIDIA (nvidia-smi)")).toBeVisible();
       await expect.element(screen.getByText("6.00 GB of 24.0 GB used")).toBeVisible();
       await expect
         .element(screen.getByText("Integrated: its memory is system memory, counted there"))
@@ -322,7 +324,9 @@ describe("Settings › Hosted programs", () => {
         .element(screen.getByText("Can't be read: only system memory counts"))
         .toBeVisible();
       await expect
-        .element(screen.getByText("T3 can't read nouveau's memory: only system memory counts."))
+        .element(
+          screen.getByText("T3 Code can't read nouveau's memory, so only system memory counts."),
+        )
         .toBeVisible();
     }
     // Quit, it shows the budget learned from its runs, here and in its details.

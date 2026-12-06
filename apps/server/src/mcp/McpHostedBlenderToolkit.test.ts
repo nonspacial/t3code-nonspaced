@@ -223,6 +223,8 @@ const layerFor = (input: {
         }),
         Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
           agentsAllowed: Effect.succeed(input.allowed ?? true),
+          // blender_start and blender_master_open go through the program tools' checks.
+          programAllowsAgents: () => Effect.succeed(input.allowed ?? true),
           revocations: Stream.never,
         }),
         Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({

@@ -774,14 +774,43 @@ function GpuSource(props: { readonly gpu: HostedProgramGpu }) {
     return <T>Integrated: its memory is system memory, counted there</T>;
   }
   switch (gpu.source) {
-    case "nvml":
-      return <T>Read through NVIDIA's NVML</T>;
     case "nvidiaSmi":
-      return <T>Read through nvidia-smi</T>;
+      return <T>NVIDIA (nvidia-smi)</T>;
     case "drmFdinfo":
-      return <T>Read from the kernel's DRM fdinfo</T>;
+      return <T>Kernel (DRM fdinfo)</T>;
     case undefined:
       return <T>Can't be read: only system memory counts</T>;
+  }
+}
+
+/** What T3 Code can't read of a GPU, and what that means for opening programs. */
+function GpuUnreadable(props: {
+  readonly reason: NonNullable<HostedProgramGpu["unreadable"]>;
+  readonly driver: string;
+}) {
+  switch (props.reason) {
+    case "nvidiaSmiFailed":
+      return <T>nvidia-smi didn't answer, so only system memory counts.</T>;
+    case "driverUnsupported":
+      return (
+        <T>
+          T3 Code can't read <Var>{props.driver}</Var>'s memory, so only system memory counts.
+        </T>
+      );
+    case "cardSizeUnknown":
+      return (
+        <T>
+          <Var>{props.driver}</Var> doesn't report the card's memory size, so opening isn't checked
+          against this card.
+        </T>
+      );
+    case "cardUseUnknown":
+      return (
+        <T>
+          <Var>{props.driver}</Var> doesn't report the card's total use, so opening isn't checked
+          against this card.
+        </T>
+      );
   }
 }
 
@@ -827,9 +856,10 @@ function GpuMemory(props: { readonly report: HostedProgramMemoryReport }) {
               <span className="text-muted-foreground">
                 <GpuSource gpu={gpu} />
               </span>
-              {/* The server's own words for what it can't read, which name its driver's files. */}
               {gpu.unreadable === undefined ? null : (
-                <span className="text-warning-foreground">{gpu.unreadable}</span>
+                <span className="text-warning-foreground">
+                  <GpuUnreadable reason={gpu.unreadable} driver={gpu.driver} />
+                </span>
               )}
             </li>
           ))}

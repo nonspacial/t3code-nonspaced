@@ -363,23 +363,53 @@ export const HostedProgramCopyBackResult = Schema.Union([
 ]);
 export type HostedProgramCopyBackResult = typeof HostedProgramCopyBackResult.Type;
 
-/** How T3 reads a GPU's memory: NVIDIA's library or tool, or the kernel's DRM fdinfo. */
-export const HostedProgramGpuSource = Schema.Literals(["nvml", "nvidiaSmi", "drmFdinfo"]);
+/** How T3 reads a GPU's memory: NVIDIA's `nvidia-smi`, or the kernel's DRM fdinfo. */
+export const HostedProgramGpuSource = Schema.Literals(["nvidiaSmi", "drmFdinfo"]);
 export type HostedProgramGpuSource = typeof HostedProgramGpuSource.Type;
+
+/**
+ * What T3 can't read of a GPU, for the client to say in its own words. `nvidiaSmiFailed` and
+ * `driverUnsupported`: only system memory counts. `cardSizeUnknown` and `cardUseUnknown`: each
+ * program's use is read, but not the card's size or its total use, so opening isn't checked
+ * against that card.
+ */
+export const HostedProgramGpuUnreadable = Schema.Literals([
+  "nvidiaSmiFailed",
+  "driverUnsupported",
+  "cardSizeUnknown",
+  "cardUseUnknown",
+]);
+export type HostedProgramGpuUnreadable = typeof HostedProgramGpuUnreadable.Type;
 
 /** A GPU on the server, as memory budgets see it. */
 export const HostedProgramGpu = Schema.Struct({
   name: Schema.String,
+  /** The kernel driver, such as `amdgpu`, `xe` or `nvidia`. */
+  driver: Schema.String,
   /** Absent when T3 can't read it; then only system memory counts. */
   source: Schema.optionalKey(HostedProgramGpuSource),
   /** Its memory is system memory, counted there. */
   integrated: Schema.Boolean,
   totalBytes: Schema.optionalKey(NonNegativeInt),
   usedBytes: Schema.optionalKey(NonNegativeInt),
-  /** Why T3 can't read it, or can read only part of it. */
-  unreadable: Schema.optionalKey(Schema.String),
+  unreadable: Schema.optionalKey(HostedProgramGpuUnreadable),
 });
 export type HostedProgramGpu = typeof HostedProgramGpu.Type;
+
+/**
+ * Who holds the memory an open needs: a hosted program or a heavy run, with what it holds now
+ * (or, unmeasured, what it may grow to). Clients word the sentence; `name` is the program and its
+ * file, or the run's job, as written.
+ */
+export const HostedProgramMemoryHolder = Schema.Struct({
+  kind: Schema.Literals(["program", "heavyRun"]),
+  name: Schema.String,
+  /** The threads, or the CLI's label, it is for. */
+  holder: Schema.String,
+  bytes: Schema.optionalKey(NonNegativeInt),
+  gpuBytes: Schema.optionalKey(NonNegativeInt),
+});
+export type HostedProgramMemoryHolder = typeof HostedProgramMemoryHolder.Type;
 
 /** What opening a program is checked against, for Settings. */
 export const HostedProgramMemoryReport = Schema.Struct({

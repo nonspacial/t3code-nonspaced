@@ -4,12 +4,7 @@ import {
   type HostedBlenderToolStatusResult,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 
-import { openAgentMaster } from "../../../hostedBlender/agentMaster.ts";
-import { startAgentWorkingCopy } from "../../../hostedBlender/agentWorkingCopy.ts";
-import { BLENDER_PROFILE } from "../../../hostedBlender/blenderProfile.ts";
 import * as HostedBlender from "../../../hostedBlender/HostedBlender.ts";
 import * as HostedBlenderAgents from "../../../hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "../../../hostedBlender/HostedBlenderMcpProxy.ts";
@@ -20,8 +15,6 @@ import {
   quitRefusal,
   refuseInPlanMode,
 } from "../../../hostedBlender/ProgramAgents.ts";
-import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
-import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { HostedBlenderToolkit, HostedProgramImageToolkit, HostedProgramToolkit } from "./tools.ts";
@@ -55,40 +48,35 @@ const callerSession = McpInvocationContext.requireThreadMcpCapability("hosted-pr
   ),
 );
 
+/** Blender's tools answer only once it opens: a wait past the call keeps its place. */
+const stillWaiting = (waiting: string) =>
+  new HostedBlenderToolError({
+    reason: `Blender is ${waiting}. T3 opens it once there is room; blender_status shows it, and blender_quit cancels the wait.`,
+  });
+
 const handlers = {
   blender_start: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const threadId = yield* requireHostedBlender;
-      yield* refuseInPlanMode(threadId, "blender_start");
       const programs = yield* ProgramAgents;
-      // The open may run later, once admitted, outside this call.
-      const context = yield* Effect.context<
-        | HostedBlender.HostedBlender
-        | ThreadManagementService.ThreadManagementService
-        | ProjectService.ProjectService
-        | FileSystem.FileSystem
-        | Path.Path
-      >();
-      const room = yield* programs.whenRoom(
-        { threadId, profile: BLENDER_PROFILE, role: "working", file: input.path },
-        startAgentWorkingCopy({ threadId, path: input.path }).pipe(Effect.provideContext(context)),
-      );
-      if (room._tag === "opened") return room.value;
-      // Its place in the queue is kept: Blender opens once there is room.
-      return yield* new HostedBlenderToolError({
-        reason: `Blender is ${room.waiting}. T3 opens it once there is room; blender_status shows it, and blender_quit cancels the wait.`,
+      const room = yield* programs.startBlender({
+        threadId,
+        session: yield* callerSession,
+        path: input.path,
       });
+      return room._tag === "opened" ? room.value : yield* stillWaiting(room.waiting);
     }),
   ),
   blender_master_open: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const threadId = yield* requireHostedBlender;
-      yield* refuseInPlanMode(threadId, "blender_master_open");
-      return yield* openAgentMaster({
+      const programs = yield* ProgramAgents;
+      const room = yield* programs.openBlenderMaster({
         threadId,
+        session: yield* callerSession,
         path: input.path,
-        agentSession: yield* callerSession,
       });
+      return room._tag === "opened" ? room.value : yield* stillWaiting(room.waiting);
     }),
   ),
   blender_status: McpToolAccess.readsAsCaller(() =>

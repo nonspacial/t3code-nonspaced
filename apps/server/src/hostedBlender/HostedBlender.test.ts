@@ -122,8 +122,11 @@ interface Host {
   readonly hooklessTimings?: HostedBlender.HooklessTimings;
   /** Holds a launch before it writes the helper's pid into its launch record. */
   readonly launchRecordGate?: () => Effect.Effect<void>;
-  /** Memory and GPU budgets; none by default, so nothing is checked or queued. */
-  readonly budgets?: ProgramBudgets.ProgramBudgets["Service"];
+  /**
+   * Memory and GPU budgets: by default ones that always fit and report a fixed use, as the
+   * server's own always sample; `null` for none at all.
+   */
+  readonly budgets?: ProgramBudgets.ProgramBudgets["Service"] | null;
 }
 
 const systemError = (method: string, path: string, code: string) =>
@@ -186,6 +189,17 @@ const changingSettings = (afterRead: Effect.Effect<void> = Effect.void) =>
       };
     }),
   ).pipe(Layer.provide(ServerSettings.ServerSettingsService.layerTest()));
+
+/** Budgets that always fit, each program using 64 MB from its start. */
+const roomyBudgets = ProgramBudgets.ProgramBudgets.of({
+  budgetOf: () => Effect.succeed({ memoryBytes: 1024 ** 3, gpuMemoryBytes: 0, measured: false }),
+  check: () => Effect.undefined,
+  admit: () => Effect.succeed("admitted" as const),
+  waiting: () => undefined,
+  cancel: () => Effect.succeed(false),
+  track: (program) => program.onSample({ memoryBytes: 64 * 1024 ** 2 }),
+  report: () => Effect.die("not used"),
+});
 
 const layerFor = (host: Host) =>
   HostedBlender.layer.pipe(
@@ -264,9 +278,9 @@ const layerFor = (host: Host) =>
     // Kept in the built context, so a test can switch settings as Settings would.
     Layer.provideMerge(changingSettings(host.afterSettingsRead)),
     Layer.provideMerge(
-      host.budgets === undefined
+      host.budgets === null
         ? Layer.empty
-        : Layer.succeed(ProgramBudgets.ProgramBudgets, host.budgets),
+        : Layer.succeed(ProgramBudgets.ProgramBudgets, host.budgets ?? roomyBudgets),
     ),
     Layer.provide(
       Layer.mergeAll(
@@ -9242,6 +9256,11 @@ const fakecad = Effect.fn(function* (
     "readiness" | "fileSystem" | "launchRecordGate" | "threadSettled" | "budgets"
   > & {
     readonly timings?: Partial<HostedBlender.HooklessTimings>;
+    /** How long an agent's open waits within its call, and how often a wait checks again. */
+    readonly waitTimings?: {
+      readonly callBudget: Duration.Input;
+      readonly recheck: Duration.Input;
+    };
   } = {},
 ) {
   const dir = yield* tempDir(prefix);
@@ -9280,6 +9299,8 @@ const fakecad = Effect.fn(function* (
   });
   // The agent tools' service over the same hosted program service, as the MCP server builds it.
   const allowed = new Set<string>([profile.id, BLENDER_PROFILE.id]);
+  // The thread's current agent session; null once it has ended.
+  let session: string | null = "session-1";
   // Each read of "Allow agents", by profile, in order.
   const allowChecks = yield* Queue.unbounded<string>();
   const built = yield* Layer.build(
@@ -9290,7 +9311,7 @@ const fakecad = Effect.fn(function* (
           Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
             programAllowsAgents: (id) =>
               Queue.offer(allowChecks, id).pipe(Effect.map(() => allowed.has(id))),
-            currentSession: () => Effect.succeed("session-1"),
+            currentSession: () => Effect.sync(() => session),
           }),
           Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
             unavailable: () => Effect.succeed(null),
@@ -9309,6 +9330,9 @@ const fakecad = Effect.fn(function* (
           }),
           Layer.mock(ProjectService.ProjectService)({}),
           Layer.succeed(AgentProfiles, [BLENDER_PROFILE, profile]),
+          host.waitTimings === undefined
+            ? Layer.empty
+            : Layer.succeed(ProgramAgents.AgentWaitTimings, host.waitTimings),
         ),
       ),
     ),
@@ -9347,6 +9371,10 @@ const fakecad = Effect.fn(function* (
     allowChecks,
     /** The person's "Allow agents" for a profile. */
     allowAgents: (id: string, on: boolean) => (on ? allowed.add(id) : allowed.delete(id)),
+    /** The thread's agent session ends. */
+    endSession: () => {
+      session = null;
+    },
     awaitState,
     awaitStatus: (status: HostedBlenderThreadState["status"]) =>
       awaitState((state) => state.status === status).pipe(Effect.map(card)),
@@ -12372,22 +12400,30 @@ describe("An agent's program tools", () => {
 });
 
 /**
- * Budgets as told: whether a person's open fits, an agent's open admitted when the test says,
- * and each program tracked with what it reports.
+ * Budgets as told: whether a person's open fits, an agent's open admitted at once or when the
+ * test says, and each program tracked with what it reports.
  */
-const fakeBudgets = Effect.fn(function* (options: { readonly short?: ReadonlyArray<string> }) {
+const fakeBudgets = Effect.fn(function* (options: {
+  readonly short?: ProgramBudgets.ProgramShortfall;
+  readonly admitAtOnce?: boolean;
+}) {
   const admitGate = yield* Deferred.make<"admitted" | "cancelled">();
   const tracked: Array<ProgramBudgets.TrackedProgram> = [];
+  const admitted: Array<string> = [];
   const waitingTexts = new Map<string, string>();
   const cancelled: Array<string> = [];
+  const waitingSeen = yield* Deferred.make<string>();
   const service = ProgramBudgets.ProgramBudgets.of({
     budgetOf: () => Effect.succeed({ memoryBytes: 1024 ** 3, gpuMemoryBytes: 0, measured: false }),
     check: () => Effect.succeed(options.short),
     admit: (input, onWaiting) =>
       Effect.gen(function* () {
-        const text = "waiting for memory: thread-9 (Blender (city.blend)) is a hosted program";
+        admitted.push(input.id);
+        if (options.admitAtOnce === true) return "admitted" as const;
+        const text = "waiting for memory: thread-9 (Blender (city.blend)) holds 30.0 GB";
         waitingTexts.set(input.id, text);
         yield* onWaiting(text);
+        yield* Deferred.succeed(waitingSeen, input.id);
         return yield* Deferred.await(admitGate).pipe(
           Effect.ensuring(Effect.sync(() => waitingTexts.delete(input.id))),
         );
@@ -12408,15 +12444,27 @@ const fakeBudgets = Effect.fn(function* (options: { readonly short?: ReadonlyArr
   return {
     service,
     tracked,
+    admitted,
     cancelled,
+    /** Told the id of the first open that waits. */
+    waitingSeen: Deferred.await(waitingSeen),
     admit: Deferred.succeed(admitGate, "admitted" as const),
   };
 });
 
+const SHORT: ProgramBudgets.ProgramShortfall = {
+  short: "memory",
+  holders: [
+    { kind: "program", name: "Blender (city.blend)", holder: "thread-9", bytes: 30 * 1024 ** 3 },
+  ],
+};
+const budgetCall = { threadId, session: "session-1", profile: "fakecad", path: "drawing.fcad" };
+const WAIT = { callBudget: Duration.seconds(30), recheck: Duration.seconds(10) };
+
 describe("Memory budgets", () => {
   it.live("asks the person before an open that doesn't fit, and opens when told to anyway", () =>
     Effect.gen(function* () {
-      const budgets = yield* fakeBudgets({ short: ["thread-9 (Blender) uses 30.0 GB"] });
+      const budgets = yield* fakeBudgets({ short: SHORT });
       const { service, awaitState } = yield* fakecad("budget-person", {}, FAKECAD, {
         budgets: budgets.service,
       });
@@ -12425,7 +12473,8 @@ describe("Memory budgets", () => {
         .pipe(Effect.provideService(HostedBlender.MemoryCheck, "ask"), Effect.flip);
       expect(refused).toMatchObject({
         reason: "notEnoughMemory",
-        memoryHolders: ["thread-9 (Blender) uses 30.0 GB"],
+        memoryShort: "memory",
+        memoryHolders: SHORT.holders,
       });
       expect(budgets.tracked).toEqual([]);
 
@@ -12451,43 +12500,21 @@ describe("Memory budgets", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("never checks a person's open where no budgets run, as before them", () =>
+  it.live("an agent's admitted open holds its admitted place, so it counts once", () =>
     Effect.gen(function* () {
-      const { service, awaitState } = yield* fakecad("budget-none", {});
-      yield* service
-        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
-        .pipe(Effect.provideService(HostedBlender.MemoryCheck, "ask"));
-      yield* awaitState((state) => state.status === "running");
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("an agent's open waits in the queue, shows in program_status, then opens", () =>
-    Effect.gen(function* () {
-      const budgets = yield* fakeBudgets({});
+      const budgets = yield* fakeBudgets({ admitAtOnce: true });
       const { programs, awaitState } = yield* fakecad("budget-agent", {}, FAKECAD, {
         budgets: budgets.service,
       });
-      const opening = yield* programs
-        .open({ threadId, session: "session-1", profile: FAKECAD.id, path: "drawing.fcad" })
-        .pipe(Effect.forkScoped);
-      const waitingStatus = yield* programs.status({ threadId, session: "session-1" }).pipe(
-        Effect.repeat({
-          until: (status) => status.programs.some((program) => program.status === "waiting"),
-        }),
-      );
-      expect(waitingStatus.programs).toEqual([
-        {
-          profile: "fakecad",
-          role: "working",
-          status: "waiting",
-          waiting: "waiting for memory: thread-9 (Blender (city.blend)) is a hosted program",
-        },
-      ]);
-      yield* budgets.admit;
-      expect(yield* Fiber.join(opening)).toMatchObject({ profile: "fakecad", opened: "direct" });
+      expect(yield* programs.open(budgetCall)).toMatchObject({
+        profile: "fakecad",
+        opened: "direct",
+      });
       yield* awaitState((state) => state.status === "running");
-      const running = yield* programs.status({ threadId, session: "session-1" });
-      expect(running.programs).toMatchObject([
+      // The program's own hold takes over the place its open was admitted under.
+      expect(budgets.tracked.map((program) => program.id)).toEqual(budgets.admitted);
+      const status = yield* programs.status({ threadId, session: "session-1" });
+      expect(status.programs).toMatchObject([
         {
           profile: "fakecad",
           status: "running",
@@ -12498,27 +12525,99 @@ describe("Memory budgets", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("program_quit cancels an open still waiting for memory", () =>
+  it.effect(
+    "an agent's open past its call's budget says who holds the memory; quit cancels it",
+    () =>
+      Effect.gen(function* () {
+        const budgets = yield* fakeBudgets({});
+        const { programs } = yield* fakecad("budget-wait", {}, FAKECAD, {
+          budgets: budgets.service,
+          waitTimings: WAIT,
+        });
+        const opening = yield* programs.open(budgetCall).pipe(Effect.forkScoped);
+        yield* budgets.waitingSeen;
+        expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([
+          {
+            profile: "fakecad",
+            role: "working",
+            status: "waiting",
+            waiting: "waiting for memory: thread-9 (Blender (city.blend)) holds 30.0 GB",
+          },
+        ]);
+        yield* TestClock.adjust(WAIT.callBudget);
+        expect(yield* Fiber.join(opening)).toEqual({
+          profile: "fakecad",
+          opened: "direct",
+          status: "waiting",
+          waiting: "waiting for memory: thread-9 (Blender (city.blend)) holds 30.0 GB",
+        });
+        expect(
+          yield* programs.quit({
+            threadId,
+            session: "session-1",
+            profile: FAKECAD.id,
+            save: false,
+          }),
+        ).toEqual({});
+        expect(budgets.cancelled).toEqual(budgets.admitted);
+        expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+        yield* budgets.admit;
+        expect(budgets.tracked).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect("an admitted open checks again: with Allow agents off meanwhile, nothing opens", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({});
-      const { programs } = yield* fakecad("budget-cancel", {}, FAKECAD, {
+      const { programs, allowAgents, dir } = yield* fakecad("budget-revoked", {}, FAKECAD, {
         budgets: budgets.service,
+        waitTimings: WAIT,
       });
-      const opening = yield* programs
-        .open({ threadId, session: "session-1", profile: FAKECAD.id, path: "drawing.fcad" })
-        .pipe(Effect.forkScoped);
-      yield* programs.status({ threadId, session: "session-1" }).pipe(
-        Effect.repeat({
-          until: (status) => status.programs.some((program) => program.status === "waiting"),
-        }),
-      );
-      expect(
-        yield* programs.quit({ threadId, session: "session-1", profile: FAKECAD.id, save: false }),
-      ).toEqual({});
-      expect(budgets.cancelled).toHaveLength(1);
-      expect(Exit.isSuccess(yield* Fiber.await(opening))).toBe(false);
-      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+      const opening = yield* programs.open(budgetCall).pipe(Effect.forkScoped);
+      yield* budgets.waitingSeen;
+      yield* TestClock.adjust(WAIT.callBudget);
+      expect(yield* Fiber.join(opening)).toMatchObject({ status: "waiting" });
+      allowAgents(FAKECAD.id, false);
+      yield* budgets.admit;
+      yield* TestClock.adjust("1 millis");
       expect(budgets.tracked).toEqual([]);
+      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
+      allowAgents(FAKECAD.id, true);
+      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a wait goes when the session that asked ends, and nothing opens for it", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      const { programs, endSession, dir } = yield* fakecad("budget-session", {}, FAKECAD, {
+        budgets: budgets.service,
+        waitTimings: WAIT,
+      });
+      yield* programs.open(budgetCall).pipe(Effect.forkScoped);
+      yield* budgets.waitingSeen;
+      endSession();
+      yield* TestClock.adjust(WAIT.recheck);
+      yield* TestClock.adjust("1 millis");
+      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+      yield* budgets.admit;
+      yield* TestClock.adjust("1 millis");
+      expect(budgets.tracked).toEqual([]);
+      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("an open of a file another thread's program has open joins it, at no cost", () =>
+    Effect.gen(function* () {
+      const { service, awaitState } = yield* fakecad("budget-join", {});
+      const target = { profile: FAKECAD, role: "working", relativePath: "drawing.fcad" } as const;
+      expect(yield* service.joinsRunning({ threadId: otherThreadId, ...target })).toBe(false);
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* awaitState((state) => state.status === "running");
+      expect(yield* service.joinsRunning({ threadId: otherThreadId, ...target })).toBe(true);
+      expect(
+        yield* service.joinsRunning({ threadId: otherThreadId, ...target, role: "master" }),
+      ).toBe(false);
     }).pipe(Effect.scoped),
   );
 });

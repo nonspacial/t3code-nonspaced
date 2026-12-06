@@ -62,7 +62,9 @@ Opening a program is checked against the computer's memory, and its GPU memory w
 - **An agent's open** waits in the queue like a heavy run, and says who holds the memory. It opens once there's room. Quitting the program cancels an open that is still waiting.
 - **Your own open** never waits. When it doesn't fit, you're asked "Not enough memory: … Open anyway?"
 
-GPU memory counts as its own budget: an open waits or asks when it would take the GPU past about 90%. T3 Code reads NVIDIA cards through NVIDIA's NVML library, or `nvidia-smi` where NVML can't be loaded, and AMD and Intel cards from the kernel. An integrated GPU's memory is system memory, so it's counted there. Settings › Hosted programs lists each GPU, how it's read, and what T3 Code can't read; where a GPU can't be read, only system memory counts.
+GPU memory counts as its own budget: an open waits or asks when it would take a GPU past about 90%. T3 Code reads NVIDIA cards with `nvidia-smi`, and AMD and Intel cards from the kernel. An integrated GPU's memory is system memory, so it's counted there. Settings › Hosted programs lists each GPU, how it's read, and what T3 Code can't read; where a GPU can't be read, only system memory counts.
+
+An agent's open that waits keeps its place, and opens once there's room, if the agent may still open it then. Its wait ends if its thread is archived or deleted, or its session ends. Opening a file another thread already has open in a program, or a master already open, never waits.
 
 While a run waits, it says why and who holds the memory: each running run's holder, how much it uses of its budget, and roughly how long it has left, going by how long its last run took.
 

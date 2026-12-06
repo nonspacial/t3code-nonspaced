@@ -126,6 +126,8 @@ export interface ProgramRow {
   /** The program's own process, once known: it can outlive its server. */
   readonly pid: number | null;
   readonly pidStart: string | null;
+  /** 1 once the program's own hold has it; 0 while only an admitted open keeps its place. */
+  readonly held: number;
 }
 
 export interface ProgramPeaks {
@@ -174,7 +176,8 @@ CREATE TABLE IF NOT EXISTS programs (
   ownerPid INTEGER NOT NULL,
   ownerStart TEXT NOT NULL,
   pid INTEGER,
-  pidStart TEXT
+  pidStart TEXT,
+  held INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS programPeaks (
   profile TEXT NOT NULL,
@@ -368,9 +371,9 @@ export class HeavyRunState {
     this.db
       .prepare(
         `INSERT OR REPLACE INTO programs (id, holder, program, profile, budget, gpuBudget, used,
-          gpuUsed, startedAt, ownerPid, ownerStart, pid, pidStart)
+          gpuUsed, startedAt, ownerPid, ownerStart, pid, pidStart, held)
          VALUES (:id, :holder, :program, :profile, :budget, :gpuBudget, :used, :gpuUsed,
-          :startedAt, :ownerPid, :ownerStart, :pid, :pidStart)`,
+          :startedAt, :ownerPid, :ownerStart, :pid, :pidStart, :held)`,
       )
       .run({ ...row });
   }
@@ -389,6 +392,11 @@ export class HeavyRunState {
 
   releaseProgram(id: string): void {
     this.db.prepare("DELETE FROM programs WHERE id = ?").run(id);
+  }
+
+  /** An admitted open's place, unless the program's own hold has taken it over. */
+  releaseAdmission(id: string): void {
+    this.db.prepare("DELETE FROM programs WHERE id = ? AND held = 0").run(id);
   }
 
   /** The largest of a profile's recent peaks, as for a job. */

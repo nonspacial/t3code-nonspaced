@@ -23476,14 +23476,6 @@
   "2697aa88cbd3254b": ["GPU memory ", ["size"]],
   "4b671857d16e9b4c": "other programs",
   "343f99f40870463d": "Open anyway?",
-  "d66fec392b46ab7c": [
-    "Not enough memory: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Open anyway?"
-  ],
   "aa72bc1e339bcd88": "Opening it may slow the computer down. T3 Code never stops a running program to free memory: quit one to make room.",
   "e87f189d912286c8": "Open anyway",
   "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
@@ -23505,9 +23497,6 @@
   ],
   "8d007b29329d4d97": "Opening it waits or asks when the computer can't fit that. T3 Code never stops a running program to free memory.",
   "c394f1fcbb9ca055": "Integrated: its memory is system memory, counted there",
-  "e18b567193945295": "Read through NVIDIA's NVML",
-  "231f3ef0968f8564": "Read through nvidia-smi",
-  "d989dc5b50882f26": "Read from the kernel's DRM fdinfo",
   "e02f0888611a89f2": "Can't be read: only system memory counts",
   "c6129d1782ea8b0b": "GPU memory",
   "7a25612a41e31e01": "This server has no heavy-run queue, so opening a program isn't checked against its memory.",
@@ -23524,5 +23513,34 @@
       "v": "v"
     },
     " used"
+  ],
+  "11de6c63caf4db34": [["name"], " holds ", ["size"], " of GPU memory"],
+  "d5536e98e28776fb": [["name"], " holds ", ["size"]],
+  "49413c98411cc711": ["Not enough GPU memory: ", ["holders"], ". Open anyway?"],
+  "7ed7658fb45e1d05": ["Not enough memory: ", ["holders"], ". Open anyway?"],
+  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
+  "9e55463a3cb05793": "Kernel (DRM fdinfo)",
+  "b4720fa307ac2528": "nvidia-smi didn't answer, so only system memory counts.",
+  "3c09ff93712fe71b": [
+    "T3 Code can't read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "'s memory, so only system memory counts."
+  ],
+  "c131277156b1638a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " doesn't report the card's memory size, so opening isn't checked against this card."
+  ],
+  "b8c5c15ba9cee8e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " doesn't report the card's total use, so opening isn't checked against this card."
   ]
 }

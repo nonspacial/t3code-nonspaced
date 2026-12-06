@@ -44,25 +44,28 @@ class FakeHost {
   }
 }
 
-/** The GPU as told: its cards, and what each process holds. */
+/** The GPU as told: its cards, what each process holds, and how often it is read. */
 class FakeGpus {
-  gpus: ReadonlyArray<HostedProgramGpu> = [
+  cards: ReadonlyArray<HostedProgramGpu> = [
     {
       name: "NVIDIA GeForce RTX 4090",
-      source: "nvml",
+      driver: "nvidia",
+      source: "nvidiaSmi",
       integrated: false,
       totalBytes: 24 * GiB,
       usedBytes: 4 * GiB,
     },
   ];
   byPid = new Map<number, number>();
+  readings = 0;
   service(): GpuMemory.GpuMemory["Service"] {
     return GpuMemory.GpuMemory.of({
-      read: (pids) =>
-        Effect.sync(() => ({
-          gpus: this.gpus,
-          byPid: new Map([...this.byPid].filter(([pid]) => pids.includes(pid))),
-        })),
+      processes: (pids) =>
+        Effect.sync(() => {
+          this.readings += 1;
+          return new Map([...this.byPid].filter(([pid]) => pids.includes(pid)));
+        }),
+      cards: Effect.sync(() => this.cards),
     });
   }
 }
@@ -73,6 +76,13 @@ const TOUCHDESIGNER: HostedProgramProfile = {
   name: "TouchDesigner",
   origin: "user",
   resources: { expectedMemory: 3 * GiB, expectedGpuMemory: 800 * MiB },
+};
+const { resources: _seeded, ...UNSEEDED_BASE } = BLENDER_PROFILE;
+const UNSEEDED: HostedProgramProfile = {
+  ...UNSEEDED_BASE,
+  id: "unseeded",
+  name: "Unseeded",
+  origin: "user",
 };
 
 const setup = Effect.fnUntraced(function* () {
@@ -111,7 +121,28 @@ const setup = Effect.fnUntraced(function* () {
         `${pid} (program) S 1 ${pid} ${pid} 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4242 0`,
       );
     });
-  return { host, gpus, queue, budgets, process };
+  /** Tracks a program until the returned scope closes, its samples in a queue. */
+  const track = Effect.fnUntraced(function* (
+    id: string,
+    profile: HostedProgramProfile,
+    root: number,
+    holder = "thread-1",
+  ) {
+    const scope = yield* Scope.make();
+    const samples = yield* Queue.unbounded<ProgramBudgets.ProgramSample>();
+    yield* budgets
+      .track({
+        id,
+        profile,
+        program: `${profile.name} (show)`,
+        holder: () => holder,
+        root: () => root,
+        onSample: (sample) => Queue.offer(samples, sample).pipe(Effect.asVoid),
+      })
+      .pipe(Scope.provide(scope));
+    return { scope, samples };
+  });
+  return { host, gpus, queue, budgets, process, track };
 });
 
 const run = <A, E>(body: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
@@ -123,14 +154,14 @@ describe("ProgramBudgets", () => {
     () =>
       run(
         Effect.gen(function* () {
-          const { budgets, process, gpus } = yield* setup();
+          const { budgets, process, gpus, track } = yield* setup();
           expect(yield* budgets.budgetOf(TOUCHDESIGNER)).toEqual({
             memoryBytes: 3 * GiB,
             gpuMemoryBytes: 800 * MiB,
             measured: false,
           });
-          // Blender expects nothing: a modest default, and no GPU reservation.
-          expect(yield* budgets.budgetOf(BLENDER_PROFILE)).toEqual({
+          // Nothing expected: a modest default, and no GPU reservation.
+          expect(yield* budgets.budgetOf(UNSEEDED)).toEqual({
             memoryBytes: 2 * GiB,
             gpuMemoryBytes: 0,
             measured: false,
@@ -139,20 +170,9 @@ describe("ProgramBudgets", () => {
           yield* process(100, [101], 1024 * 1024);
           yield* process(101, [], 3 * 1024 * 1024, 1024 * 1024);
           gpus.byPid.set(101, 2 * GiB);
-          const scope = yield* Scope.make();
-          const sampled = yield* Queue.unbounded<ProgramBudgets.ProgramSample>();
-          yield* budgets
-            .track({
-              id: "td-1",
-              profile: TOUCHDESIGNER,
-              program: "TouchDesigner (show.toe)",
-              holder: () => "thread-1",
-              root: () => 100,
-              onSample: (sample) => Queue.offer(sampled, sample).pipe(Effect.asVoid),
-            })
-            .pipe(Scope.provide(scope));
-          yield* Queue.take(sampled);
-          yield* Scope.close(scope, Exit.void);
+          const tracked = yield* track("td-1", TOUCHDESIGNER, 100);
+          yield* Queue.take(tracked.samples);
+          yield* Scope.close(tracked.scope, Exit.void);
 
           // 1 + 3 + 1 GB measured, with a tenth more to spare.
           expect(yield* budgets.budgetOf(TOUCHDESIGNER)).toEqual({
@@ -164,80 +184,120 @@ describe("ProgramBudgets", () => {
       ),
   );
 
-  it.effect("samples a program's whole process tree and GPU use while it runs, as a holder", () =>
+  it.effect("samples every program's process tree once per tick, from one GPU reading", () =>
     run(
       Effect.gen(function* () {
-        const { budgets, process, gpus, queue } = yield* setup();
+        const { process, gpus, queue, track } = yield* setup();
         yield* process(200, [201, 202], 100 * 1024);
         yield* process(201, [], 1024 * 1024);
         yield* process(202, [], 512 * 1024, 512 * 1024);
+        yield* process(300, [], 256 * 1024);
         gpus.byPid.set(201, 600 * MiB);
+        gpus.byPid.set(300, 100 * MiB);
         gpus.byPid.set(999, 5 * GiB);
-        const samples = yield* Queue.unbounded<ProgramBudgets.ProgramSample>();
-        yield* budgets.track({
-          id: "blender-1",
-          profile: BLENDER_PROFILE,
-          program: "Blender (scene.blend)",
-          holder: () => "thread-2, thread-3",
-          root: () => 200,
-          onSample: (sample) => Queue.offer(samples, sample).pipe(Effect.asVoid),
-        });
-        expect(yield* Queue.take(samples)).toEqual({
+        const blender = yield* track("blender-1", BLENDER_PROFILE, 200, "thread-2, thread-3");
+        expect(yield* Queue.take(blender.samples)).toEqual({
           memoryBytes: 2 * GiB + 100 * MiB,
           gpuMemoryBytes: 600 * MiB,
         });
-        expect((yield* queue.status).programs).toMatchObject([
-          {
-            id: "blender-1",
-            holder: "thread-2, thread-3",
-            program: "Blender (scene.blend)",
-            usedBytes: 2 * GiB + 100 * MiB,
-            gpuUsedBytes: 600 * MiB,
-          },
-        ]);
-        // Sampled again on its interval, never per frame.
+        const other = yield* track("td-2", TOUCHDESIGNER, 300);
+        // A program joining waits for the next tick, which reads both at once.
+        expect(Option.isNone(yield* Queue.poll(other.samples))).toBe(true);
+        const before = gpus.readings;
         yield* process(201, [], 2 * 1024 * 1024);
-        expect(Option.isNone(yield* Queue.poll(samples))).toBe(true);
         yield* TestClock.adjust("5 seconds");
-        expect((yield* Queue.take(samples)).memoryBytes).toBe(3 * GiB + 100 * MiB);
+        expect((yield* Queue.take(blender.samples)).memoryBytes).toBe(3 * GiB + 100 * MiB);
+        expect(yield* Queue.take(other.samples)).toEqual({
+          memoryBytes: 256 * MiB,
+          gpuMemoryBytes: 100 * MiB,
+        });
+        expect(gpus.readings - before).toBe(1);
+        expect((yield* queue.status).programs).toMatchObject([
+          { id: "blender-1", holder: "thread-2, thread-3", usedBytes: 3 * GiB + 100 * MiB },
+          { id: "td-2", holder: "thread-1", usedBytes: 256 * MiB },
+        ]);
+        // Nothing tracked, nothing read.
+        yield* Scope.close(blender.scope, Exit.void);
+        yield* Scope.close(other.scope, Exit.void);
+        const idle = gpus.readings;
+        yield* TestClock.adjust("20 seconds");
+        expect(gpus.readings).toBe(idle);
       }),
     ),
   );
 
-  it.effect("tells a person's open who holds the memory, or the GPU, when it doesn't fit", () =>
+  it.effect("tells a person's open who holds the memory, as figures the client words", () =>
     run(
       Effect.gen(function* () {
-        const { budgets, queue, host, gpus } = yield* setup();
+        const { budgets, queue, host } = yield* setup();
         expect(yield* budgets.check(TOUCHDESIGNER)).toBeUndefined();
-
-        yield* queue.holdProgram({
+        const hold = yield* queue.holdProgram({
           id: "big",
           holder: "thread-9",
           program: "Blender (city.blend)",
           profile: "blender",
           budgetBytes: 60 * GiB,
-          gpuBudgetBytes: 10 * GiB,
         });
-        // 100 free - 60 Blender may take - 3 = 37: above the 20 floor.
+        yield* hold.report({ usedBytes: 30 * GiB });
+        // 100 free - 30 Blender may still take - 3 = 67: above the 20 floor.
         expect(yield* budgets.check(TOUCHDESIGNER)).toBeUndefined();
-        host.available = 80 * GiB;
-        const short = yield* budgets.check(TOUCHDESIGNER);
-        expect(short).toHaveLength(1);
-        expect(short?.[0]).toContain("thread-9 (Blender (city.blend)) is a hosted program");
-
-        // 90% of 24 GB, less 11 used and the 10 Blender may still take, leaves 0.6 GB.
-        host.available = 100 * GiB;
-        gpus.gpus = [{ ...gpus.gpus[0]!, usedBytes: 11 * GiB }];
-        const gpuShort = yield* budgets.check(TOUCHDESIGNER);
-        expect(gpuShort?.[0]).toContain("thread-9 (Blender (city.blend))");
-        expect(gpuShort?.at(-1)).toBe(
-          "GPU memory: needs 800 MB, and 614 MB is spare below 90% of the GPU",
-        );
+        host.available = 50 * GiB;
+        expect(yield* budgets.check(TOUCHDESIGNER)).toEqual({
+          short: "memory",
+          holders: [
+            { kind: "program", name: "Blender (city.blend)", holder: "thread-9", bytes: 30 * GiB },
+          ],
+        });
       }),
     ),
   );
 
-  it.effect("has an agent's open wait in the queue, saying who holds the memory", () =>
+  it.effect("checks GPU memory against one card's room, naming who holds GPU memory", () =>
+    run(
+      Effect.gen(function* () {
+        const { budgets, queue, gpus } = yield* setup();
+        const BIG_GPU = { ...TOUCHDESIGNER, resources: { expectedGpuMemory: 12 * GiB } };
+        // Two cards with 10.4 GB of room each: 20.8 together, but no one card fits 12 GB.
+        gpus.cards = [0, 1].map((index) => ({
+          name: `NVIDIA GeForce RTX 4090${index === 0 ? "" : " #2"}`,
+          driver: "nvidia",
+          source: "nvidiaSmi" as const,
+          integrated: false,
+          totalBytes: 16 * GiB,
+          usedBytes: 4 * GiB,
+        }));
+        const hold = yield* queue.holdProgram({
+          id: "gpu",
+          holder: "thread-9",
+          program: "Blender (city.blend)",
+          profile: "blender",
+          budgetBytes: 4 * GiB,
+          gpuBudgetBytes: 3 * GiB,
+        });
+        yield* hold.report({ usedBytes: 4 * GiB, gpuUsedBytes: 3 * GiB });
+        expect(yield* budgets.check(BIG_GPU)).toEqual({
+          short: "gpuMemory",
+          holders: [
+            {
+              kind: "program",
+              name: "Blender (city.blend)",
+              holder: "thread-9",
+              bytes: 4 * GiB,
+              gpuBytes: 3 * GiB,
+            },
+          ],
+        });
+        expect(yield* budgets.check(TOUCHDESIGNER)).toBeUndefined();
+        // A card whose use can't be read isn't checked against, once the cards are read again.
+        const { usedBytes: _used, ...unknownUse } = gpus.cards[0]!;
+        gpus.cards = [{ ...unknownUse, unreadable: "cardUseUnknown" }];
+        yield* TestClock.adjust("10 seconds");
+        expect(yield* budgets.check(BIG_GPU)).toBeUndefined();
+      }),
+    ),
+  );
+
+  it.effect("has an agent's open wait in the queue, saying who holds how much", () =>
     run(
       Effect.gen(function* () {
         const { budgets, queue, host } = yield* setup();
@@ -258,10 +318,12 @@ describe("ProgramBudgets", () => {
             (text) => Queue.offer(said, text).pipe(Effect.asVoid),
           )
           .pipe(Effect.scoped, Effect.forkScoped);
-        expect(yield* Queue.take(said)).toMatch(
-          /^waiting for memory: thread-9 \(Blender \(city\.blend\)\) is a hosted program/,
+        expect(yield* Queue.take(said)).toBe(
+          "waiting for memory: thread-9 (Blender (city.blend)) holds 78.0 GB",
         );
-        expect(budgets.waiting("td-2")).toMatch(/^waiting for memory: /);
+        expect(budgets.waiting("td-2")).toBe(
+          "waiting for memory: thread-9 (Blender (city.blend)) holds 78.0 GB",
+        );
         yield* Scope.close(scope, Exit.void);
         host.available = 100 * GiB;
         yield* TestClock.adjust("2 seconds");
@@ -271,23 +333,52 @@ describe("ProgramBudgets", () => {
     ),
   );
 
+  it.effect("says an agent's open waits for GPU memory, and who holds it", () =>
+    run(
+      Effect.gen(function* () {
+        const { budgets, queue, gpus } = yield* setup();
+        gpus.cards = [{ ...gpus.cards[0]!, usedBytes: 21 * GiB }];
+        const hold = yield* queue.holdProgram({
+          id: "gpu",
+          holder: "thread-9",
+          program: "Blender (city.blend)",
+          profile: "blender",
+          budgetBytes: 4 * GiB,
+          gpuBudgetBytes: 2 * GiB,
+        });
+        yield* hold.report({ usedBytes: 4 * GiB, gpuUsedBytes: 2 * GiB });
+        const said = yield* Queue.unbounded<string>();
+        yield* budgets
+          .admit(
+            { id: "td-3", profile: TOUCHDESIGNER, program: "TouchDesigner", holder: "thread-1" },
+            (text) => Queue.offer(said, text).pipe(Effect.asVoid),
+          )
+          .pipe(Effect.scoped, Effect.forkScoped);
+        expect(yield* Queue.take(said)).toBe(
+          "waiting for GPU memory: thread-9 (Blender (city.blend)) holds 2.0 GB of GPU memory",
+        );
+      }),
+    ),
+  );
+
   it.effect("reports each GPU's source and every profile's budget for Settings", () =>
     run(
       Effect.gen(function* () {
         const { budgets, gpus } = yield* setup();
-        gpus.gpus = [
-          ...gpus.gpus,
+        gpus.cards = [
+          ...gpus.cards,
           {
             name: "card1 (nouveau)",
+            driver: "nouveau",
             integrated: false,
-            unreadable: "T3 can't read nouveau's memory: only system memory counts.",
+            unreadable: "driverUnsupported",
           },
         ];
-        expect(yield* budgets.report([BLENDER_PROFILE, TOUCHDESIGNER])).toEqual({
+        expect(yield* budgets.report([UNSEEDED, TOUCHDESIGNER])).toEqual({
           budgets: true,
-          gpus: gpus.gpus,
+          gpus: gpus.cards,
           profiles: [
-            { profile: "blender", memoryBytes: 2 * GiB, gpuMemoryBytes: 0, measured: false },
+            { profile: "unseeded", memoryBytes: 2 * GiB, gpuMemoryBytes: 0, measured: false },
             {
               profile: "touchdesigner",
               memoryBytes: 3 * GiB,

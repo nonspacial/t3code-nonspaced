@@ -277,8 +277,8 @@ export class HeavyRunQueue extends Context.Service<
     ) => Effect.Effect<ProgramHold, HeavyRunStateError, Scope.Scope>;
     /**
      * An agent's open of a program, waiting in the queue as a run does, and, with `gpuFits`, for
-     * its GPU (the reason it can't fit, or nothing). Admitted, the program is held under its id
-     * until the scope closes, by which time its own hold has it.
+     * its GPU (the reason it can't fit, or nothing). Admitted, its place is kept under its id
+     * until the scope closes, or for as long as the program's own hold under that id has it.
      */
     readonly admitProgram: (
       input: ProgramHoldInput & {
@@ -305,6 +305,10 @@ const LEARNED_MARGIN = 1.1;
 // A rise in a run's peak worth passing on: a twentieth of it, or 256 MB, whichever is less.
 const PEAK_STEP = 0.05;
 const PEAK_STEP_BYTES = 256 * 1024 ** 2;
+
+/** A change in a held amount worth passing on: a twentieth of it, or 256 MB, whichever is less. */
+export const worthReporting = (now: number, before: number) =>
+  now !== before && Math.abs(now - before) >= Math.min(before * PEAK_STEP, PEAK_STEP_BYTES);
 // A detached run's output file past this is cut to its last part: a run that prints without end
 // must not fill the disk.
 const OUTPUT_CAP_BYTES = 64 * 1024 ** 2;
@@ -1627,7 +1631,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     );
   });
 
-  const programRowOf = (input: ProgramHoldInput, startedAt: number): ProgramRow => ({
+  const programRowOf = (input: ProgramHoldInput, startedAt: number, held: 0 | 1): ProgramRow => ({
     id: input.id,
     holder: input.holder,
     program: input.program,
@@ -1641,6 +1645,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     ownerStart: host.self.startTime,
     pid: null,
     pidStart: null,
+    held,
   });
 
   const holdProgram: HeavyRunQueue["Service"]["holdProgram"] = Effect.fn(
@@ -1652,7 +1657,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     let peak = 0;
     let gpuPeak = 0;
     let written = { holder: input.holder, used: 0, gpuUsed: 0, pid: null as number | null };
-    let row = programRowOf(input, startedAt);
+    // Takes over the place an admitted open under the same id kept, in one write: no gap.
+    let row = programRowOf(input, startedAt, 1);
     yield* Effect.acquireRelease(
       use((opened) => opened.transaction(() => opened.holdProgram(row))),
       () =>
@@ -1667,8 +1673,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           ),
         ),
     );
-    const worth = (now: number, before: number) =>
-      now !== before && Math.abs(now - before) >= Math.min(before * PEAK_STEP, PEAK_STEP_BYTES);
     const report: ProgramHold["report"] = (sample) =>
       Effect.suspend(() => {
         peak = Math.max(peak, sample.usedBytes ?? 0);
@@ -1685,8 +1689,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         if (
           row.holder === written.holder &&
           row.pid === written.pid &&
-          !worth(row.used ?? 0, written.used) &&
-          !worth(row.gpuUsed ?? 0, written.gpuUsed)
+          !worthReporting(row.used ?? 0, written.used) &&
+          !worthReporting(row.gpuUsed ?? 0, written.gpuUsed)
         ) {
           return Effect.void;
         }
@@ -1747,7 +1751,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         Effect.sync(() => localCancels.delete(id)).pipe(
           Effect.andThen(
             use((opened) =>
-              opened.transaction(() => (admitted ? opened.releaseProgram(id) : opened.delete(id))),
+              opened.transaction(() =>
+                admitted ? opened.releaseAdmission(id) : opened.delete(id),
+              ),
             ),
           ),
           Effect.ignore,
@@ -1768,7 +1774,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
             now,
             (held, at) => {
               held.delete(id);
-              held.holdProgram(programRowOf(input, at));
+              held.holdProgram(programRowOf(input, at, 0));
             },
             gpuBlocked,
           ),

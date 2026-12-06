@@ -23783,14 +23783,6 @@
   "2697aa88cbd3254b": ["Memória de GPU ", ["size"]],
   "4b671857d16e9b4c": "outros programas",
   "343f99f40870463d": "Abrir mesmo assim?",
-  "d66fec392b46ab7c": [
-    "Memória insuficiente: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Abrir mesmo assim?"
-  ],
   "aa72bc1e339bcd88": "Isso pode deixar o computador lento. O T3 Code nunca para um programa em execução para liberar memória: feche um para abrir espaço.",
   "e87f189d912286c8": "Abrir mesmo assim",
   "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
@@ -23812,9 +23804,6 @@
   ],
   "8d007b29329d4d97": "Ao abrir, ele espera ou pergunta quando o computador não comporta isso. O T3 Code nunca para um programa em execução para liberar memória.",
   "c394f1fcbb9ca055": "Integrada: sua memória é memória do sistema, contada lá",
-  "e18b567193945295": "Lida pelo NVML da NVIDIA",
-  "231f3ef0968f8564": "Lida pelo nvidia-smi",
-  "d989dc5b50882f26": "Lida do DRM fdinfo do kernel",
   "e02f0888611a89f2": "Não pode ser lida: só a memória do sistema conta",
   "c6129d1782ea8b0b": "Memória de GPU",
   "7a25612a41e31e01": "Este servidor não tem fila de execuções pesadas, então abrir um programa não é verificado contra a memória dele.",
@@ -23831,5 +23820,36 @@
       "v": "v"
     },
     " usados"
+  ],
+  "11de6c63caf4db34": [["name"], " ocupa ", ["size"], " de memória de GPU"],
+  "d5536e98e28776fb": [["name"], " ocupa ", ["size"]],
+  "49413c98411cc711": ["Memória de GPU insuficiente: ", ["holders"], ". Abrir mesmo assim?"],
+  "7ed7658fb45e1d05": ["Memória insuficiente: ", ["holders"], ". Abrir mesmo assim?"],
+  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
+  "9e55463a3cb05793": "Kernel (DRM fdinfo)",
+  "b4720fa307ac2528": "O nvidia-smi não respondeu, então só a memória do sistema conta.",
+  "3c09ff93712fe71b": [
+    "O T3 Code não consegue ler a memória de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", então só a memória do sistema conta."
+  ],
+  "c131277156b1638a": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não informa o tamanho da memória da placa, então abrir não é verificado contra ela."
+  ],
+  "b8c5c15ba9cee8e3": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não informa o uso total da placa, então abrir não é verificado contra ela."
   ]
 }
