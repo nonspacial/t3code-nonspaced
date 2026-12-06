@@ -404,7 +404,12 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
       idleTtlMs: STATE_IDLE_TTL_MS,
       subscribe: (input: NoInput) =>
         blenderStream(
-          () => subscribe(WS_METHODS.hostedProgramSubscribeRunning, asBlender(input)),
+          // Every program's, each row naming its own; a server from before runs only Blender.
+          () =>
+            subscribe(WS_METHODS.hostedProgramSubscribeRunning, {
+              ...asBlender(input),
+              every: true,
+            }),
           () => subscribe(WS_METHODS.hostedBlenderSubscribeRunning, input),
         ),
     }),

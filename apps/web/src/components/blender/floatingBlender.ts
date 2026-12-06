@@ -1,3 +1,4 @@
+import { programOfThread } from "@t3tools/client-runtime/state/hosted-blender";
 import type { HostedBlenderThreadState } from "@t3tools/contracts";
 
 import type { PreviewMiniPlayerSource } from "../../previewMiniPlayerStore";
@@ -15,20 +16,30 @@ export interface FloatingBlenderInput {
   readonly panelShown: boolean;
 }
 
-const isUp = (state: HostedBlenderThreadState | null) =>
+const isUp = (state: { readonly status: string } | null) =>
   state?.status === "starting" || state?.status === "running";
+
+/** The program a floating source shows: its own, else Blender, whose state the thread's is. */
+const floatedState = (
+  state: HostedBlenderThreadState,
+  floating: Extract<PreviewMiniPlayerSource, { kind: "blender" }>,
+) => (floating.program === undefined ? state : programOfThread(state, floating.program));
 
 /**
  * While an agent works in a thread with a hosted Blender, the Blender pane floats over chat,
  * as an agent-opened device does. Each turn decides once, so a pane the user closed stays closed
  * until the next turn, and a browser or device already floating keeps its place. A floating pane
- * whose Blender stopped closes.
+ * whose program stopped closes, whichever program it shows.
  */
 export function floatingBlenderAction(input: FloatingBlenderInput): {
   readonly action: "float" | "close" | "none";
   readonly decidedTurnId: string | null;
 } {
-  if (input.floating?.kind === "blender" && input.state !== null && !isUp(input.state)) {
+  if (
+    input.floating?.kind === "blender" &&
+    input.state !== null &&
+    !isUp(floatedState(input.state, input.floating))
+  ) {
     return { action: "close", decidedTurnId: input.decidedTurnId };
   }
   if (

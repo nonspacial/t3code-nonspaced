@@ -11,6 +11,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
   type HostedBlenderHeldList,
+  type HostedBlenderRunningList,
   type HostedBlenderThreadState,
   type HostedProgramProfile,
   type RuntimeMode,
@@ -46,6 +47,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { startAgentWorkingCopy } from "./agentWorkingCopy.ts";
+import { runningOf } from "./profileRoute.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { WorkingCopyRecord, workingCopyName } from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
@@ -892,12 +894,15 @@ const recoveryOf = (hostedDir: string, key = CUBE, thread: string = threadId) =>
     if (!NodeFS.existsSync(recordPath)) continue;
     const record = JSON.parse(NodeFS.readFileSync(recordPath, "utf8"));
     const file = record.file;
-    const recordKey =
+    const fileKey =
       file.kind === "workspace"
         ? `workspace:${file.relativePath}`
         : file.kind === "outside"
           ? `outside:${file.path}`
           : "untitled";
+    // Another program's copy names its profile too.
+    const profile = record.profile ?? "blender";
+    const recordKey = profile === "blender" ? fileKey : `${profile}|${fileKey}`;
     if (recordKey !== key) continue;
     const session = NodePath.join(root, folder, "session.blend");
     return {
@@ -3705,8 +3710,8 @@ describe("B13: a file changed on disk", () => {
         const disk = diskOf(dir);
         yield* openReady;
         yield* disk.awaitAsked(1);
-        const viewer = yield* attach(service, false);
-        yield* viewer.setVisible(false);
+        // A pane in a background tab: attached, never on screen.
+        yield* service.attachViewer(threadId, { canOperate: false, visible: false });
         const hidden = helperCommands().length;
         disk.change("changed by a headless script");
         yield* disk.awaitAsked(2);
@@ -3844,10 +3849,9 @@ describe("The stream", () => {
       // Showing the first pane again resumes capture, starting on a keyframe.
       yield* first.setVisible(true);
       expect(isKey(yield* nextFrame(first))).toBe(true);
-      // Nobody watched while Blender started, so it started paused; each pane coming back on
-      // screen resumed it, and nothing else did.
+      // The helper starts paused, and nobody watched while Blender started: only each pane
+      // coming on screen resumed it, and nothing else did.
       expect(ofType(helperCommands(), "pause", "resume").map((command) => command.type)).toEqual([
-        "pause",
         "resume",
         "pause",
         "resume",
@@ -10351,7 +10355,7 @@ describe("A program whose hook reloads", () => {
   const recoveryOfDrawing = (dir: string) =>
     recoveryOf(
       NodePath.join(dir, "userdata", "hosted-programs", "blender"),
-      "workspace:drawing.fcad",
+      "fakecad|workspace:drawing.fcad",
     );
 
   it.live("checks its revision after a change on disk, and keeps its staged work as its own", () =>
@@ -10367,7 +10371,7 @@ describe("A program whose hook reloads", () => {
       const kept = yield* awaitState(
         (state) => state.status === "running" && "reloadKept" in state,
       );
-      expect(kept).toMatchObject({ reloadKept: { key: "workspace:drawing.fcad" } });
+      expect(kept).toMatchObject({ reloadKept: { key: "fakecad|workspace:drawing.fcad" } });
       expect(recoveryOfDrawing(dir)).toMatchObject({
         record: { profile: "fakecad", recovery: true, reloaded: true },
         contents: "unsaved work",
@@ -10408,7 +10412,7 @@ describe("A program whose hook reloads", () => {
       yield* awaitState((state) => state.status === "running" && !state.dirty);
       NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
       yield* awaitState((state) => state.status === "running" && state.dirty);
-      yield* service.reopen({ threadId, key: "workspace:drawing.fcad", restore: true });
+      yield* service.reopen({ threadId, key: "fakecad|workspace:drawing.fcad", restore: true });
       expect(yield* firstState(service)).not.toHaveProperty("reloadKept");
       expect(recoveryOfDrawing(dir)?.contents).toBe("unsaved work");
       // Nor at the end of the run, which finds what the restore staged.
@@ -10453,7 +10457,7 @@ describe("A program whose hook reloads", () => {
       NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
       yield* awaitState((state) => state.status === "running" && "reloadKept" in state);
       // The kept copy is the scene again, so a real save of it would retire it.
-      yield* service.reopen({ threadId, key: "workspace:drawing.fcad", restore: true });
+      yield* service.reopen({ threadId, key: "fakecad|workspace:drawing.fcad", restore: true });
       const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
       expect(failed.reason).toBe("saveNotConfirmed");
       yield* awaitState((state) => state.status === "running" && "quitHeld" in state);
@@ -10475,7 +10479,7 @@ describe("A program whose hook reloads", () => {
       yield* awaitState((state) => state.status === "running" && !state.dirty);
       NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
       yield* awaitState((state) => state.status === "running" && "reloadKept" in state);
-      yield* service.reopen({ threadId, key: "workspace:drawing.fcad", restore: true });
+      yield* service.reopen({ threadId, key: "fakecad|workspace:drawing.fcad", restore: true });
     });
   const recoveries = (service: HostedBlender.HostedBlender["Service"]) =>
     service
@@ -10548,7 +10552,7 @@ describe("A program whose hook reloads", () => {
       const failed = yield* service
         .reopen({
           threadId,
-          key: "workspace:drawing.fcad",
+          key: "fakecad|workspace:drawing.fcad",
           restore: true,
           replaceUnsaved: true,
         })
@@ -11468,7 +11472,7 @@ describe("Open modes and working copies for any program", () => {
     Effect.gen(function* () {
       const { dir, layer } = yield* fakecad("restore-master-hookless", {});
       const master = NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad");
-      const key = `outside:${master}`;
+      const key = `fakecad|outside:${master}`;
       const copy = NodePath.join(
         dir,
         "userdata",
@@ -11671,7 +11675,7 @@ describe("Open modes and working copies for any program", () => {
       const { dir, layer, ended } = yield* fakecad("copy-recovery-pending", { close: "exits" });
       NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
       const otherCopy = workingCopyName("other.fcad", threadId, FAKECAD);
-      const key = `workspace:${otherCopy}`;
+      const key = `fakecad|workspace:${otherCopy}`;
       const kept = NodePath.join(
         dir,
         "userdata",
@@ -11752,7 +11756,7 @@ describe("Open modes and working copies for any program", () => {
   it.live("a program with no hook can't restore kept changes, and says where they are", () =>
     Effect.gen(function* () {
       const { dir, layer } = yield* fakecad("restore-hookless", {});
-      const key = "workspace:drawing.fcad";
+      const key = "fakecad|workspace:drawing.fcad";
       const copy = NodePath.join(
         dir,
         "userdata",
@@ -11952,6 +11956,8 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
 const twoPrograms = Effect.fn(function* (
   prefix: string,
   behaviour: Parameters<typeof fakecad>[1] = {},
+  /** The Blender stand-in's scenario, and its matrix for `matrix`. */
+  blender: { readonly scenario?: string; readonly matrix?: Partial<Cell> } = {},
 ) {
   const dir = yield* tempDir(prefix);
   const bin = fakeTools(dir);
@@ -11978,11 +11984,14 @@ const twoPrograms = Effect.fn(function* (
   NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
   NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
   const blenderCommands = NodePath.join(dir, "commands.log");
+  if (blender.matrix !== undefined) {
+    NodeFS.writeFileSync(NodePath.join(dir, "matrix.json"), JSON.stringify(blender.matrix));
+  }
   const layer = layerFor({
     env: {
       PATH: bin,
       XDG_RUNTIME_DIR: runtime,
-      STANDIN_SCENARIO: "",
+      STANDIN_SCENARIO: blender.scenario ?? "",
       STANDIN_MARKER: NodePath.join(dir, "helper-quit"),
       STANDIN_SAVES: NodePath.join(dir, "saves.log"),
       STANDIN_INPUT: NodePath.join(dir, "input.log"),
@@ -12032,12 +12041,17 @@ const twoPrograms = Effect.fn(function* (
     service,
     awaitState,
     openBlender: service.open({ threadId, relativePath: "cube.blend", workingCopy: false }),
-    openFakecad: (relativePath = "drawing.fcad") =>
-      service.open({ threadId, relativePath }, { profile: FAKECAD }),
+    openFakecad: (relativePath = "drawing.fcad", profile: HostedProgramProfile = FAKECAD) =>
+      service.open(
+        { threadId, ...(profile.project.kind === "none" ? {} : { relativePath }) },
+        { profile },
+      ),
     /** Every stream command each program's helper got: pause, resume and keyframe among them. */
     streamCommands,
     /** The last pause or resume each program's helper got. */
     capture,
+    /** Every command Blender's helper got, in order. */
+    blenderCommands: () => readCommands(blenderCommands),
     /** Once `program`'s helper has logged `type` as its last pause or resume. */
     untilCapture: (program: "blender" | "fakecad", type: "pause" | "resume") =>
       fileAppears(program === "blender" ? dir : fakecadDir, "", () => capture(program) === type),
@@ -12083,8 +12097,9 @@ const attachTo = (
   service: HostedBlender.HostedBlender["Service"],
   profile: string,
   visible = true,
+  canOperate = false,
 ) =>
-  service.attachViewer(threadId, { canOperate: false, profile, visible }).pipe(
+  service.attachViewer(threadId, { canOperate, profile, visible }).pipe(
     Effect.map((attached) => {
       assert.strictEqual(attached._tag, "attached");
       return (attached as Extract<typeof attached, { _tag: "attached" }>).viewer;
@@ -12164,6 +12179,46 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("two programs crashing on untitled documents each keep their own card and copy", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, openBlender, openFakecad, crashBlender, answer } =
+        yield* twoPrograms(
+          "several-untitled",
+          { dirty: true },
+          { scenario: "matrix", matrix: { end: "untitled", dirty: true } },
+        );
+      yield* openBlender;
+      yield* openFakecad("", FAKECAD_EMPTY);
+      // Blender has moved on to an untitled scene; FakeCAD started with nothing open.
+      yield* awaitState(
+        (state) =>
+          bothRunning(state) && state.status === "running" && state.openFile?.kind === "untitled",
+      );
+      crashBlender();
+      answer("crash");
+      const both = yield* awaitState(
+        (state) =>
+          state.status === "crashed" && othersOf(state).some((other) => other.status === "crashed"),
+      );
+      assert.strictEqual(both.status, "crashed");
+      if (both.status !== "crashed") return;
+      const fakecad = othersOf(both)[0];
+      assert.strictEqual(fakecad?.status, "crashed");
+      if (fakecad?.status !== "crashed") return;
+      // Each keeps its own card: Blender's with its autosave, FakeCAD's of its own untitled.
+      expect(both.copies.map((copy) => [copy.file, copy.recovery])).toEqual([
+        [{ kind: "untitled" }, true],
+      ]);
+      expect(fakecad.copies.map((copy) => copy.file)).toEqual([{ kind: "untitled" }]);
+      expect(fakecad.copies[0].key).not.toBe(both.copies[0].key);
+      // Discarding FakeCAD's leaves Blender's, and a key named for the other program does nothing.
+      yield* service.dismiss({ threadId, key: both.copies[0].key, profile: "fakecad" });
+      yield* service.dismiss({ threadId, key: fakecad.copies[0].key, profile: "fakecad" });
+      const left = yield* awaitState((state) => othersOf(state).length === 0);
+      expect(card(left)).toMatchObject({ status: "crashed", untitled: true, recovery: true });
+    }).pipe(Effect.scoped),
+  );
+
   it.live("FakeCAD crashing beside Blender leaves its card among the others, which discards", () =>
     Effect.gen(function* () {
       const { service, awaitState, openBlender, openFakecad, answer } = yield* twoPrograms(
@@ -12187,6 +12242,32 @@ describe("Several programs in one thread", () => {
       yield* service.dismiss({ threadId, key: fakecad.copies[0].key, profile: "fakecad" });
       const left = yield* awaitState((state) => othersOf(state).length === 0);
       expect(left.status).toBe("running");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("lists each program with its own row, and older clients' lists only Blender's", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, openBlender, openFakecad } =
+        yield* twoPrograms("several-running");
+      yield* openBlender;
+      yield* openFakecad();
+      yield* awaitState(bothRunning);
+      const rows = (list: HostedBlenderRunningList) =>
+        list.map((row) => [row.program?.id ?? "blender", row.relativePath]);
+      const every = yield* service.runningBlenders.pipe(
+        Stream.filter((list) => list.length === 2),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(rows(every)).toEqual([
+        ["blender", "cube.blend"],
+        ["fakecad", "drawing.fcad"],
+      ]);
+      const blenderOnly = yield* runningOf(service.runningBlenders, "blender").pipe(
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(rows(blenderOnly)).toEqual([["blender", "cube.blend"]]);
     }).pipe(Effect.scoped),
   );
 
@@ -12221,9 +12302,8 @@ describe("Several programs in one thread", () => {
       yield* openBlender;
       yield* openFakecad();
       yield* awaitState(bothRunning);
-      // Nobody watches yet: neither captures.
-      yield* untilCapture("blender", "pause");
-      yield* untilCapture("fakecad", "pause");
+      // Nobody watches yet: the helpers start paused, and neither was resumed.
+      expect([capture("blender"), capture("fakecad")]).toEqual([undefined, undefined]);
       const last = capture;
       const keyframes = { blender: 0, fakecad: 0 };
       const frames = { blender: 0, fakecad: 0 };
@@ -12243,7 +12323,7 @@ describe("Several programs in one thread", () => {
             // Only the shown program captures.
             const hidden = program === "blender" ? "fakecad" : "blender";
             expect(last(program)).toBe("resume");
-            expect(last(hidden)).toBe("pause");
+            expect(last(hidden)).not.toBe("resume");
             expect(yield* hasFrame(viewer)).toBe(false);
           }),
         );
@@ -12261,6 +12341,37 @@ describe("Several programs in one thread", () => {
         keyframes: { blender: 2, fakecad: 2 },
         frames: { blender: 2, fakecad: 2 },
       });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a viewer leaving pauses its program before it lets go of what it held", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, openBlender, openFakecad, untilCapture, blenderCommands } =
+        yield* twoPrograms("several-leave");
+      yield* openBlender;
+      yield* openFakecad();
+      yield* awaitState(bothRunning);
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const viewer = yield* attachTo(service, "blender", true, true);
+          yield* viewer.input({ type: "takeControl", takeOver: false });
+          yield* controller(viewer).pipe(Effect.repeat({ until: (c) => c === "you" }));
+          // Holds a key as the pane switches away.
+          yield* viewer.input({ type: "key", code: 30, pressed: true });
+          yield* untilCapture("blender", "resume");
+        }),
+      );
+      const steps = () =>
+        blenderCommands().flatMap((command) =>
+          command.type === "pause"
+            ? ["pause"]
+            : "pressed" in command && command.type === "key" && command.pressed === false
+              ? ["released"]
+              : [],
+        );
+      yield* fileAppears(dir, "", () => steps().includes("released"));
+      // The switch's next program can take the encoder at once: Blender let it go first.
+      expect(steps().slice(-2)).toEqual(["pause", "released"]);
     }).pipe(Effect.scoped),
   );
 

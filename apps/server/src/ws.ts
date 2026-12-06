@@ -227,7 +227,12 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
-import { forProfile, shippedProfiles, streamForProfile } from "./hostedBlender/profileRoute.ts";
+import {
+  forProfile,
+  runningOf,
+  shippedProfiles,
+  streamForProfile,
+} from "./hostedBlender/profileRoute.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -3812,10 +3817,12 @@ export const layerWsRpc = (
           hostedBlender.quit({ ...input, profile: BLENDER_PROFILE_ID }),
         [WS_METHODS.hostedBlenderSubscribeThread]: (input) =>
           hostedBlender.threadState(input.threadId),
-        [WS_METHODS.hostedBlenderReopen]: (input) => hostedBlender.reopen(input),
+        [WS_METHODS.hostedBlenderReopen]: (input) =>
+          hostedBlender.reopen({ ...input, profile: BLENDER_PROFILE_ID }),
         [WS_METHODS.hostedBlenderDismiss]: (input) =>
           hostedBlender.dismiss({ ...input, profile: BLENDER_PROFILE_ID }),
-        [WS_METHODS.hostedBlenderSubscribeRunning]: () => hostedBlender.runningBlenders,
+        [WS_METHODS.hostedBlenderSubscribeRunning]: () =>
+          runningOf(hostedBlender.runningBlenders, BLENDER_PROFILE_ID),
         [WS_METHODS.hostedBlenderSubscribeHeld]: () => hostedBlender.heldCopies,
         [WS_METHODS.hostedBlenderDeleteHeld]: (input) => hostedBlender.deleteHeld(input.copies),
         [WS_METHODS.hostedBlenderKeepHeld]: (input) => hostedBlender.keepHeld(input.copies),
@@ -3838,12 +3845,12 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramQuit]: (input) => hostedBlender.quit(input),
         [WS_METHODS.hostedProgramSubscribeThread]: (input) =>
           streamForProfile(input.profile, hostedBlender.threadState(input.threadId)),
-        // A kept copy names its own program, so Reopen goes by the copy.
-        [WS_METHODS.hostedProgramReopen]: ({ profile: _profile, ...input }) =>
-          hostedBlender.reopen(input),
+        [WS_METHODS.hostedProgramReopen]: (input) => hostedBlender.reopen(input),
         [WS_METHODS.hostedProgramDismiss]: (input) => hostedBlender.dismiss(input),
         [WS_METHODS.hostedProgramSubscribeRunning]: (input) =>
-          streamForProfile(input.profile, hostedBlender.runningBlenders),
+          input.every === true
+            ? hostedBlender.runningBlenders
+            : runningOf(hostedBlender.runningBlenders, input.profile),
         [WS_METHODS.hostedProgramSubscribeHeld]: (input) =>
           streamForProfile(input.profile, hostedBlender.heldCopies),
         [WS_METHODS.hostedProgramDeleteHeld]: (input) =>

@@ -296,14 +296,20 @@ fn run(args: RunArgs) -> ExitCode {
         ExitCode::FAILURE
     };
 
-    let Some(kind) = pick_encoder(args.encoder) else {
+    // Nothing is opened yet: the stream takes an encoder once a viewer shows it, fastest first,
+    // so a hardware encoder busy now is tried again then. A forced one has nothing after it.
+    let kinds = encoder::installed(match &args.encoder {
+        Some(kind) => std::slice::from_ref(kind),
+        None => &ENCODER_ORDER,
+    });
+    if kinds.is_empty() {
         return fail(match args.encoder {
-            Some(kind) => format!("{} does not work on this machine", kind.element()),
+            Some(kind) => format!("{} is not installed", kind.element()),
             None => {
-                "no working H.264 encoder (tried nvh264enc, vah264enc, x264enc, openh264enc)".into()
+                "no H.264 encoder installed (nvh264enc, vah264enc, x264enc or openh264enc)".into()
             }
         });
-    };
+    }
 
     let runtime =
         match display::RuntimeDir::create(user_runtime.as_deref().map(|dir| dir.as_os_str())) {
@@ -387,7 +393,7 @@ fn run(args: RunArgs) -> ExitCode {
     };
     let result = session(
         args,
-        kind,
+        kinds,
         &socket,
         display::program_env(parent_env, &paths, program_display),
         x11.clone(),
@@ -449,7 +455,7 @@ fn exited(process: ChildProcess, child: &mut Child) -> Event {
 
 fn session(
     args: RunArgs,
-    kind: EncoderKind,
+    kinds: Vec<EncoderKind>,
     socket: &std::path::Path,
     program_env: Vec<(OsString, OsString)>,
     x11_display: Option<String>,
@@ -467,14 +473,8 @@ fn session(
         output: emitter.output.clone(),
         closed: emitter.closed.clone(),
     };
-    // A forced encoder has nothing to fall back to.
-    let order: &[EncoderKind] = if args.encoder.is_some() {
-        &[kind]
-    } else {
-        &ENCODER_ORDER
-    };
     let encoder = Encoder::new(
-        &encoder::fallbacks(order, kind),
+        &kinds,
         args.bitrate,
         emitter.output.clone(),
         emitter.closed.clone(),

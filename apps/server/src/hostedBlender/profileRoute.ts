@@ -1,4 +1,8 @@
-import { BLENDER_PROFILE_ID, HostedProgramUnknownProfileError } from "@t3tools/contracts";
+import {
+  BLENDER_PROFILE_ID,
+  type HostedBlenderRunningList,
+  HostedProgramUnknownProfileError,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 
@@ -33,6 +37,16 @@ export const forProfile = <A, E, R>(profile: string, effect: Effect.Effect<A, E,
   profile === BLENDER_PROFILE_ID
     ? effect
     : Effect.fail(new HostedProgramUnknownProfileError({ profile }));
+
+/** Running programs of one profile: a row with no program is Blender's. */
+export const runningOf = <E, R>(
+  running: Stream.Stream<HostedBlenderRunningList, E, R>,
+  profile: string,
+) =>
+  running.pipe(
+    Stream.map((rows) => rows.filter((row) => (row.program?.id ?? BLENDER_PROFILE_ID) === profile)),
+    Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+  );
 
 export const streamForProfile = <A, E, R>(profile: string, stream: Stream.Stream<A, E, R>) =>
   profile === BLENDER_PROFILE_ID

@@ -419,7 +419,8 @@ impl State {
             _cursor: cursor,
             cursor_position: (0, 0),
             cursor_entered: false,
-            paused: false,
+            // Until a viewer shows the stream: no capture, and no encoder session held.
+            paused: true,
             capture_waiting: false,
             snapshot: None,
             snapshots_waiting: std::collections::VecDeque::new(),
@@ -671,7 +672,10 @@ impl State {
         if !self.paused && self.encoder.needs_tick() {
             self.encoder.recover();
         }
-        self.say_encoder(qh);
+        if self.encoder.take_capture_stale() && !self.paused {
+            self.restart_stream(qh);
+        }
+        self.say_encoder();
         if !self.paused && self.settle.poll(now) {
             self.encoder.repeat_last();
         }
@@ -931,9 +935,8 @@ impl State {
         self.settle.on_frame(Instant::now());
     }
 
-    /// Says when the encoder changed. Capture starts again, since another encoder may take
-    /// other buffers (only NVENC takes DMABufs), and its first frame is the new keyframe.
-    fn say_encoder(&mut self, qh: &QueueHandle<State>) {
+    /// Says when the encoder changed from the one last said.
+    fn say_encoder(&mut self) {
         let Some(kind) = self.encoder.take_changed() else {
             return;
         };
@@ -941,6 +944,10 @@ impl State {
             encoder: kind.element().into(),
             software: kind.software(),
         });
+    }
+
+    /// Capture starts again, with buffers the current encoder takes; its first frame is new.
+    fn restart_stream(&mut self, qh: &QueueHandle<State>) {
         self.ext_capture = None;
         if let Some(copy) = self.screencopy.take() {
             copy.frame.destroy();

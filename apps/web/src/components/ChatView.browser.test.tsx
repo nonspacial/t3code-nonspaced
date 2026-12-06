@@ -1,11 +1,16 @@
 import { createMemoryHistory } from "@tanstack/react-router";
-import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  scopedThreadKey,
+  scopeProjectRef,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import { ORCHESTRATION_V2_WS_METHODS, RunId, ThreadId, WS_METHODS } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -18,6 +23,7 @@ import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { selectActiveRightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
+import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import { environmentThreadDetails } from "~/state/threads";
 import {
   ENVIRONMENT_ID,
@@ -689,6 +695,50 @@ it("offers the hosted Blender its agent works in above the composer while the tu
     )?.kind,
   ).toBe("programs");
   await expect.element(view.pill).not.toBeInTheDocument();
+});
+
+it("a mini-player floating another program follows that program, not Blender", async () => {
+  // Wide enough that the plan sidebar docks and the mini-player floats over chat.
+  await page.viewport(1400, 900);
+  await using stack = new AsyncDisposableStack();
+  const thread = threadWithHistory("blender-float-other", 1);
+  stack.use(installFakeEnvironment([thread], { settings: { hostedBlenderEnabled: true } }));
+  const fakecad = {
+    status: "running",
+    relativePath: "drawings/part.fcad",
+    dirty: false,
+    program: { id: "fakecad", name: "FakeCAD" },
+  } as const;
+  const blender = { status: "running", relativePath: "models/cube.blend", dirty: false } as const;
+  const state = Effect.runSync(SubscriptionRef.make<unknown>({ ...blender, others: [fakecad] }));
+  stack.use(
+    answerRpc(WS_METHODS.hostedBlenderSubscribeThread, () => SubscriptionRef.changes(state)),
+  );
+  const set = (next: unknown) => act(() => Effect.runSync(SubscriptionRef.set(state, next)));
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    browserAutoShowFloatingPreview: false,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  stack.use(await render(<AppRoot router={router} />, { router: false }));
+  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
+  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  const floating = () =>
+    usePreviewMiniPlayerStore.getState().byThreadKey[scopedThreadKey(threadRef)]?.source;
+  await act(() =>
+    usePreviewMiniPlayerStore.getState().open(threadRef, { kind: "blender", program: "fakecad" }),
+  );
+  // Blender quits: FakeCAD runs on, and so does its mini-player.
+  await set({ status: "stopped", others: [fakecad] });
+  await act(() => {});
+  expect(floating()).toEqual({ kind: "blender", program: "fakecad" });
+  // FakeCAD quits while Blender runs: its mini-player closes rather than going black.
+  await set(blender);
+  await vi.waitFor(() => expect(floating()).toBeUndefined());
 });
 
 it("offers no hosted Blender pill where Hosted Blender is off", async () => {

@@ -145,6 +145,7 @@ import {
   encodeRunFacts,
   type EndFile,
   endingOf,
+  copyKeyOf,
   fileKeyOf,
   hooklessEndingOf,
   type KeptFile,
@@ -467,7 +468,7 @@ export class HostedBlender extends Context.Service<
      * place.
      */
     readonly reopen: (
-      input: HostedBlenderReopenInput,
+      input: HostedBlenderReopenInput & { readonly profile?: HostedProgramProfileId },
       options?: {
         readonly agentWorkingCopy?: boolean;
         /** The program it reopens in, when its record names one this server hasn't seen yet. */
@@ -912,7 +913,7 @@ interface Instance {
   cursorCaptured: boolean;
   /** The display size last asked of the helper. */
   displaySize: string;
-  /** Whether the helper captures and encodes; it does from the start until told to pause. */
+  /** Whether the helper captures and encodes; it starts paused until a viewer shows it. */
   capturing: boolean;
   readonly bitrate: BitrateControl;
   /** The viewer whose acks the bitrate follows. */
@@ -1267,7 +1268,7 @@ const make = Effect.gen(function* () {
   const heldCardOf = (record: WorkingCopyRecord): HostedBlenderKeptCopy | null =>
     record.state === "held" && record.relativePath !== undefined
       ? {
-          key: fileKeyOf({ kind: "workspace", relativePath: record.relativePath }),
+          key: copyKeyOf(record.profile, { kind: "workspace", relativePath: record.relativePath }),
           kind: "closed",
           file: { kind: "workspace", relativePath: record.relativePath },
           recovery: false,
@@ -1391,7 +1392,7 @@ const make = Effect.gen(function* () {
     Array.from(records.get(threadId)?.values() ?? [])
       .toSorted((a, b) => b.keptAt - a.keptAt)
       .map((record) => {
-        const key = fileKeyOf(record.file);
+        const key = copyKeyOf(record.profile, record.file);
         return {
           key,
           kind: record.kind,
@@ -1420,7 +1421,7 @@ const make = Effect.gen(function* () {
     const kept = instance.reloadKept;
     return {
       ...(kept !== null &&
-      kept.key === fileKeyOf(instance.endFile.file) &&
+      kept.key === copyKeyOf(instance.profile.id, instance.endFile.file) &&
       records.get(ownerOf(instance))?.get(kept.key)?.recovery === true
         ? { reloadKept: kept }
         : {}),
@@ -1483,7 +1484,7 @@ const make = Effect.gen(function* () {
   const masterCopyOf = (threadId: ThreadId) => {
     const known = threadMasters.get(threadId);
     if (known === undefined) return undefined;
-    const ownKey = fileKeyOf(masterFileOf(known.blendPath));
+    const ownKey = copyKeyOf(known.profile.id, masterFileOf(known.blendPath));
     const [newest] = Array.from(records.get(MASTER_OWNER) ?? [])
       .filter(([key, record]) => key === ownKey || record.master === known.blendPath)
       .toSorted(([, a], [, b]) => b.keptAt - a.keptAt);
@@ -1557,7 +1558,7 @@ const make = Effect.gen(function* () {
       (record) =>
         record.threadId === threadId &&
         record.relativePath !== undefined &&
-        fileKeyOf({ kind: "workspace", relativePath: record.relativePath }) === key,
+        copyKeyOf(record.profile, { kind: "workspace", relativePath: record.relativePath }) === key,
     )?.profile ??
     BLENDER_PROFILE_ID;
 
@@ -1652,12 +1653,12 @@ const make = Effect.gen(function* () {
   const recordLock = yield* Semaphore.make(1);
   const writeRecordFile = (record: RecoveryRecord) =>
     writeAtomically(
-      path.join(copyDir(record.threadId, fileKeyOf(record.file)), "record.json"),
+      path.join(copyDir(record.threadId, copyKeyOf(record.profile, record.file)), "record.json"),
       (to) => fileSystem.writeFileString(to, encodeRecoveryRecord(record)),
     );
   const rememberRecord = (record: RecoveryRecord) => {
     const kept = records.get(record.threadId) ?? new Map<string, RecoveryRecord>();
-    kept.set(fileKeyOf(record.file), record);
+    kept.set(copyKeyOf(record.profile, record.file), record);
     records.set(record.threadId, kept);
   };
   const writeRecord = Effect.fnUntraced(function* (record: RecoveryRecord) {
@@ -1671,7 +1672,7 @@ const make = Effect.gen(function* () {
    */
   const copyRetiredBySave = (instance: Instance, key: string, loadedAt: number | undefined) => {
     // Saved under another name, the scene came from no copy of that file.
-    if (key !== fileKeyOf(instance.endFile.file)) return null;
+    if (key !== copyKeyOf(instance.profile.id, instance.endFile.file)) return null;
     const record = records.get(ownerOf(instance))?.get(key);
     if (record === undefined) return null;
     if (record.reloaded !== true) return record.keptAt;
@@ -1709,9 +1710,9 @@ const make = Effect.gen(function* () {
     readonly master?: string | undefined;
   }) {
     const { file, since } = input.endFile;
-    const key = fileKeyOf(file);
+    const key = copyKeyOf(input.profile.id, file);
     const master =
-      input.master !== undefined && key !== fileKeyOf(masterFileOf(input.master))
+      input.master !== undefined && fileKeyOf(file) !== fileKeyOf(masterFileOf(input.master))
         ? { master: input.master }
         : {};
     const names = yield* fileSystem
@@ -1854,7 +1855,7 @@ const make = Effect.gen(function* () {
     },
     cleanup: ReturnType<typeof cleanupOf>,
   ) {
-    const key = fileKeyOf(run.endFile.file);
+    const key = copyKeyOf(run.profile.id, run.endFile.file);
     if (cleanup.action === "keep") {
       yield* keepCopy({ ...run, kind: cleanup.kind });
     } else if (cleanup.action === "forget" && run.retires !== null) {
@@ -2079,7 +2080,7 @@ const make = Effect.gen(function* () {
           // over one without, then the newer; neither is removed.
           const folder = path.join("recovery", entry, copy);
           const known = Option.isSome(record)
-            ? records.get(record.value.threadId)?.get(fileKeyOf(record.value.file))
+            ? records.get(record.value.threadId)?.get(copyKeyOf(record.value.profile, record.value.file))
             : undefined;
           const legacy =
             earlier &&
@@ -2092,7 +2093,7 @@ const make = Effect.gen(function* () {
           // A record whose copy never arrived is offered only once salvage brings it.
           if (
             Option.isSome(record) &&
-            copyDir(record.value.threadId, fileKeyOf(record.value.file)) ===
+            copyDir(record.value.threadId, copyKeyOf(record.value.profile, record.value.file)) ===
               path.join(threadDir, copy) &&
             (!record.value.recovery ||
               (yield* fileSystem
@@ -2100,7 +2101,7 @@ const make = Effect.gen(function* () {
                 .pipe(Effect.orElseSucceed(() => false))))
           ) {
             const kept = records.get(record.value.threadId) ?? new Map<string, RecoveryRecord>();
-            kept.set(fileKeyOf(record.value.file), record.value);
+            kept.set(copyKeyOf(record.value.profile, record.value.file), record.value);
             records.set(record.value.threadId, kept);
           } else if (legacy) {
             legacyFolders.delete(folder);
@@ -2318,7 +2319,7 @@ const make = Effect.gen(function* () {
     const file: KeptFile = Option.isSome(facts)
       ? facts.value.endFile.file
       : { kind: "workspace", relativePath: launch.value.relativePath };
-    return copyId(launch.value.threadId, fileKeyOf(file));
+    return copyId(launch.value.threadId, copyKeyOf(launch.value.profile ?? BLENDER_PROFILE_ID, file));
   });
 
   /** The file a leftover launch has open, by its real path: its run's last word, or its launch's. */
@@ -2614,8 +2615,8 @@ const make = Effect.gen(function* () {
   const setBitrate = (instance: Instance, kbps: number | null) =>
     kbps === null ? Effect.void : instance.helper({ type: "bitrate", kbps });
 
-  // With no viewer on screen, capture and encoding stop entirely; the helper resumes on a
-  // keyframe.
+  // With no viewer on screen, capture and encoding stop entirely, and the helper gives its encoder
+  // back; it resumes on a keyframe.
   const applyCapture = (instance: Instance) =>
     Effect.suspend(() => {
       const wanted = instance.viewers.some((viewer) => viewer.visible);
@@ -2662,7 +2663,8 @@ const make = Effect.gen(function* () {
         // Sizes asked for before the helper ran went nowhere; ask for the wanted one now.
         instance.displaySize = `${event.width}x${event.height}`;
         yield* applySize(instance);
-        instance.capturing = true;
+        // The helper starts paused, holding no encoder: resumed only for a viewer on screen.
+        instance.capturing = false;
         yield* applyCapture(instance);
         const stats = statsMessage(instance);
         if (stats) yield* broadcast(instance, stats);
@@ -2945,13 +2947,13 @@ const make = Effect.gen(function* () {
     instance.restore = result;
     yield* writeRunFacts(instance);
     if (result === "ok") {
-      const restored = records.get(ownerOf(instance))?.get(fileKeyOf(instance.endFile.file));
+      const restored = records.get(ownerOf(instance))?.get(copyKeyOf(instance.profile.id, instance.endFile.file));
       instance.contained = { keptAt: restored?.keptAt, loadedAt };
       if (instance.shown) yield* markRunning(instance);
       return yield* checkWaitingDisk(instance);
     }
     // The file as saved is open instead; quitting it keeps the copy for another try.
-    failedRestores.add(copyId(ownerOf(instance), fileKeyOf(instance.endFile.file)));
+    failedRestores.add(copyId(ownerOf(instance), copyKeyOf(instance.profile.id, instance.endFile.file)));
     yield* quitWithoutSaving(instance).pipe(Effect.forkIn(serviceScope));
   });
 
@@ -3205,7 +3207,7 @@ const make = Effect.gen(function* () {
    * file. A discard of the scene discards that copy too.
    */
   const copyHeld = (instance: Instance) => {
-    const record = records.get(ownerOf(instance))?.get(fileKeyOf(instance.endFile.file));
+    const record = records.get(ownerOf(instance))?.get(copyKeyOf(instance.profile.id, instance.endFile.file));
     const contained = instance.contained;
     return record !== undefined &&
       contained !== null &&
@@ -3234,7 +3236,7 @@ const make = Effect.gen(function* () {
   ) {
     const openFile = filepath === "" ? null : filepath;
     const facts = () =>
-      `${fileKeyOf(instance.endFile.file)}:${instance.endFile.since}:${instance.saved}:${instance.retires}:${instance.clean}`;
+      `${copyKeyOf(instance.profile.id, instance.endFile.file)}:${instance.endFile.since}:${instance.saved}:${instance.retires}:${instance.clean}`;
     const before = facts();
     // Before anything that waits, so the run's end always sees the file this names.
     const switched = openFile !== instance.openFile;
@@ -3362,7 +3364,7 @@ const make = Effect.gen(function* () {
     const info = yield* fileSystem.lstat(from).pipe(Effect.option);
     if (Option.isNone(info) || info.value.type !== "File") return null;
     const file = yield* keptFileFor(input.role, input.workspaceRoot, input.filepath);
-    const key = fileKeyOf(file);
+    const key = copyKeyOf(input.staging.profile, file);
     const record: RecoveryRecord = {
       profile: input.staging.profile,
       threadId: input.owner,
@@ -3625,7 +3627,8 @@ const make = Effect.gen(function* () {
         // A save retires the copy whose work it held, judged against the load it was saved from
         // (a revert saved at once holds none); a restore that never succeeded held none.
         // The file it names is the one saved, which a Save As makes another than the open one.
-        const savedKey = fileKeyOf(
+        const savedKey = copyKeyOf(
+          instance.profile.id,
           instance.role === "master"
             ? masterFileOf(message.value.filepath)
             : keptFileOf(message.value.filepath, instance.workspaceRoot, path.relative),
@@ -4614,15 +4617,15 @@ const make = Effect.gen(function* () {
       held: new HeldInput(),
       cursorCaptured: false,
       displaySize: "",
-      capturing: true,
+      capturing: false,
       bitrate: new BitrateControl(),
       bitrateLead: null,
     };
     // A copy a reload kept waits for the person, offered while this Blender runs the file as on
     // disk.
-    const waiting = records.get(ownerOf(instance))?.get(fileKeyOf(launchFile));
+    const waiting = records.get(ownerOf(instance))?.get(copyKeyOf(input.profile.id, launchFile));
     if (input.recover === null && waiting?.reloaded === true && waiting.recovery) {
-      instance.reloadKept = { key: fileKeyOf(launchFile), at: waiting.keptAt };
+      instance.reloadKept = { key: copyKeyOf(input.profile.id, launchFile), at: waiting.keptAt };
     }
     instances.set(instance.key, instance);
     yield* publishNow();
@@ -4667,7 +4670,7 @@ const make = Effect.gen(function* () {
       target ?? "",
       Effect.gen(function* () {
         const file = yield* checkedBlend(threadId, target, profile);
-        if (releasedHolds(threadId, fileKeyOf(workingFileOf(file)))) {
+        if (releasedHolds(threadId, copyKeyOf(file.profile.id, workingFileOf(file)))) {
           return yield* new HostedBlenderError({ reason: "stillSaving" });
         }
         // A working copy is its own file, which no desktop Blender has open.
@@ -4709,7 +4712,7 @@ const make = Effect.gen(function* () {
       return yield* new HostedBlenderError({ reason: "otherFileOpen" });
     }
     if (existing === undefined) {
-      const key = fileKeyOf(workingFileOf(file));
+      const key = copyKeyOf(record.profile, workingFileOf(file));
       if (!allowPendingRecovery && records.get(threadId)?.get(key)?.recovery === true) {
         return yield* new HostedBlenderError({ reason: "recoveryPending" });
       }
@@ -4991,7 +4994,7 @@ const make = Effect.gen(function* () {
       return yield* new HostedBlenderError({ reason: "otherFileOpen" });
     }
     // Its end would keep a newer copy of the same file; other files' copies are never touched.
-    const key = fileKeyOf(workingFileOf(file));
+    const key = copyKeyOf(file.profile.id, workingFileOf(file));
     if (!allowPendingRecovery && records.get(threadId)?.get(key)?.recovery === true) {
       return yield* new HostedBlenderError({ reason: "recoveryPending" });
     }
@@ -5041,10 +5044,14 @@ const make = Effect.gen(function* () {
   });
 
   const reopen: HostedBlender["Service"]["reopen"] = Effect.fn("HostedBlender.reopen")(function* (
-    { threadId, key, restore, role, replaceUnsaved },
+    { threadId, key, restore, role, replaceUnsaved, profile: named },
     options,
   ) {
-    yield* Effect.annotateCurrentSpan({ threadId, restore, role });
+    yield* Effect.annotateCurrentSpan({ threadId, restore, role, profile: named });
+    // A copy belongs to the program that kept it: one named for another is not this one's.
+    if (named !== undefined && role !== "master" && cardProfileOf(threadId, key) !== named) {
+      return yield* new HostedBlenderError({ reason: "nothingToReopen" });
+    }
     yield* afterSalvage;
     if (releasedHolds(role === "master" ? MASTER_OWNER : threadId, key)) {
       return yield* new HostedBlenderError({ reason: "stillSaving" });
@@ -5163,7 +5170,7 @@ const make = Effect.gen(function* () {
     if (
       !restore ||
       typeof filepath !== "string" ||
-      key !== fileKeyOf(instance.endFile.file) ||
+      key !== copyKeyOf(instance.profile.id, instance.endFile.file) ||
       record?.recovery !== true
     ) {
       return;
@@ -5246,7 +5253,11 @@ const make = Effect.gen(function* () {
         if (yield* forgetCopy(MASTER_OWNER, copy.key, keptAt)) yield* publishNow();
         return;
       }
-      // A copy is its program's; a failed start is the named program's, else the one shown first.
+      // A copy is its program's, and Discard named for another leaves it; a failed start is the
+      // named program's, else the one shown first.
+      if (key !== undefined && profile !== undefined && cardProfileOf(threadId, key) !== profile) {
+        return;
+      }
       const profileId =
         key === undefined ? (profile ?? shownProfileOf(threadId)) : cardProfileOf(threadId, key);
       if (instanceFor(threadId, undefined, profileId) !== undefined) return;
@@ -6321,9 +6332,11 @@ const make = Effect.gen(function* () {
     const index = instance.viewers.indexOf(entry);
     if (index >= 0) instance.viewers.splice(index, 1);
     yield* Queue.shutdown(entry.queue);
+    // Its pause (and the encoder it gives back) goes first: the program a rail switch shows next
+    // may be asking for an encoder now, before this one's input is let go.
+    yield* applyCapture(instance);
     yield* releaseControl(instance, entry);
     yield* applySize(instance);
-    yield* applyCapture(instance);
     yield* panesGone(instance);
   });
 
@@ -6770,7 +6783,7 @@ const make = Effect.gen(function* () {
       (known?.relativePath === relativePath ? known.profile : undefined) ??
       BLENDER_PROFILE;
     const file = yield* checkedBlend(threadId, relativePath, profile);
-    if (releasedHolds(MASTER_OWNER, fileKeyOf(masterFileOf(file.blendPath)))) {
+    if (releasedHolds(MASTER_OWNER, copyKeyOf(profile.id, masterFileOf(file.blendPath)))) {
       return yield* new HostedBlenderError({ reason: "stillSaving" });
     }
     return yield* inThreadQueue(threadId)(
@@ -6827,7 +6840,7 @@ const make = Effect.gen(function* () {
     if (
       existing === undefined &&
       recover === undefined &&
-      records.get(MASTER_OWNER)?.get(fileKeyOf(masterFileOf(file.blendPath)))?.recovery === true
+      records.get(MASTER_OWNER)?.get(copyKeyOf(file.profile.id, masterFileOf(file.blendPath)))?.recovery === true
     ) {
       // The thread's Master side now shows that card.
       yield* publishNow();

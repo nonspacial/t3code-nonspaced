@@ -1,9 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type {
-  EnvironmentId,
-  HostedBlenderHeldCopy,
-  HostedBlenderRunningBlender,
+import {
+  BLENDER_PROFILE_ID,
+  type EnvironmentId,
+  type HostedBlenderHeldCopy,
+  type HostedBlenderRunningBlender,
 } from "@t3tools/contracts";
 import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
 import { Link } from "@tanstack/react-router";
@@ -88,7 +89,10 @@ function RunningPrograms(props: { readonly environmentId: EnvironmentId | null }
       ) : (
         blenders.map((blender) => (
           <RunningBlenderRow
-            key={blender.master ?? blender.threadId}
+            // A master by its key; a working program by its thread and profile.
+            key={
+              blender.master ?? `${blender.threadId}:${blender.program?.id ?? BLENDER_PROFILE_ID}`
+            }
             environmentId={environmentId}
             blender={blender}
           />
