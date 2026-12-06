@@ -618,7 +618,7 @@ async function renderBlenderThread(name: string, hostedBlenderEnabled: boolean) 
   stack.use(installFakeEnvironment([thread], { settings: { hostedBlenderEnabled } }));
   const watched = { count: 0 };
   stack.use(
-    answerRpc(WS_METHODS.hostedBlenderSubscribeThread, () => {
+    answerRpc(WS_METHODS.hostedProgramSubscribeThread, () => {
       watched.count += 1;
       return Stream.concat(
         Stream.make({

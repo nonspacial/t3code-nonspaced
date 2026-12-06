@@ -462,6 +462,67 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect(
+    "reads Blender's settings from before hosted programs and writes them under the new keys",
+    () =>
+      Effect.gen(function* () {
+        const config = yield* ServerConfig.ServerConfig;
+        const fs = yield* FileSystem.FileSystem;
+        const service = yield* ServerSettingsModule.ServerSettingsService;
+        yield* fs.writeFileString(
+          config.settingsPath,
+          JSON.stringify({
+            blenderPath: "/opt/blender/blender",
+            hostedBlenderEnabled: true,
+            hostedBlenderAllowAgents: true,
+            hostedBlenderTimeline: false,
+            blenderMcpPath: "/opt/blender-mcp",
+          }),
+        );
+
+        const settings = yield* service.getSettings;
+        assert.deepEqual(settings.hostedPrograms, {
+          enabled: true,
+          programs: { blender: { allowAgents: true, mcpPath: "/opt/blender-mcp" } },
+          extensions: { blender: { timeline: false } },
+        });
+        assert.equal(settings.blenderPath, "/opt/blender/blender");
+        // Clients from before hosted programs still read them by their old names.
+        assert.isTrue(settings.hostedBlenderEnabled);
+        assert.isTrue(settings.hostedBlenderAllowAgents);
+        assert.isFalse(settings.hostedBlenderTimeline);
+        assert.equal(settings.blenderMcpPath, "/opt/blender-mcp");
+
+        const rewritten = JSON.parse(yield* fs.readFileString(config.settingsPath));
+        assert.equal(rewritten.blenderPath, "/opt/blender/blender");
+        assert.deepEqual(rewritten.hostedPrograms, settings.hostedPrograms);
+        for (const old of [
+          "hostedBlenderEnabled",
+          "hostedBlenderAllowAgents",
+          "hostedBlenderTimeline",
+          "blenderMcpPath",
+        ]) {
+          assert.notProperty(rewritten, old);
+        }
+
+        // Those clients' patches land under the new keys; the new keys' own patches win.
+        yield* service.updateSettings({ hostedBlenderTimeline: true, hostedBlenderEnabled: false });
+        yield* service.updateSettings({
+          hostedBlenderAllowAgents: true,
+          hostedPrograms: { programs: { blender: { allowAgents: false } } },
+        });
+        const patched = JSON.parse(yield* fs.readFileString(config.settingsPath));
+        assert.deepEqual(patched.hostedPrograms, {
+          programs: { blender: { allowAgents: false, mcpPath: "/opt/blender-mcp" } },
+        });
+        assert.isUndefined(patched.hostedBlenderEnabled);
+        const after = yield* service.getSettings;
+        assert.isFalse(after.hostedBlenderEnabled);
+        assert.isFalse(after.hostedBlenderAllowAgents);
+        assert.isTrue(after.hostedBlenderTimeline);
+      }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("moves customized legacy provider settings into default instances on load", () =>
     Effect.gen(function* () {
       const serverConfig = yield* ServerConfig.ServerConfig;

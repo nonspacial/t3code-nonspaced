@@ -1,10 +1,12 @@
 import type { ModelPreferences } from "@t3tools/contracts/settings";
 import {
+  BLENDER_PROFILE_ID,
   DEFAULT_MODEL_BY_PROVIDER,
   DEFAULT_TEXT_GENERATION_MODEL,
   DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   defaultInstanceIdForDriver,
   globalIdleCompaction,
+  type HostedProgramsSettingsPatch,
   type IdleCompactionMode,
   isProviderAvailable,
   isUnconfiguredDefaultInstanceEnabled,
@@ -317,6 +319,65 @@ export function deriveLegacyProjectOverrides(
   return { projectAgentBrowserAccessOverrides, projectAutoPullOverrides, projectScriptOverrides };
 }
 
+interface LegacyHostedBlenderKeys {
+  readonly hostedBlenderEnabled?: boolean | undefined;
+  readonly hostedBlenderAllowAgents?: boolean | undefined;
+  readonly hostedBlenderTimeline?: boolean | undefined;
+  readonly blenderMcpPath?: string | undefined;
+}
+
+/** Blender's settings as builds before hosted programs kept them, under `hostedPrograms`. */
+export function hostedProgramsFromLegacy(
+  legacy: LegacyHostedBlenderKeys,
+): HostedProgramsSettingsPatch {
+  const blender = {
+    ...(legacy.hostedBlenderAllowAgents === undefined
+      ? {}
+      : { allowAgents: legacy.hostedBlenderAllowAgents }),
+    ...(legacy.blenderMcpPath === undefined ? {} : { mcpPath: legacy.blenderMcpPath }),
+  };
+  return {
+    ...(legacy.hostedBlenderEnabled === undefined ? {} : { enabled: legacy.hostedBlenderEnabled }),
+    ...(Object.keys(blender).length === 0 ? {} : { programs: { [BLENDER_PROFILE_ID]: blender } }),
+    ...(legacy.hostedBlenderTimeline === undefined
+      ? {}
+      : { extensions: { blender: { timeline: legacy.hostedBlenderTimeline } } }),
+  };
+}
+
+/** `hostedPrograms` under the names clients from before hosted programs read. */
+export function withLegacyHostedBlenderKeys<S extends Pick<ServerSettings, "hostedPrograms">>(
+  settings: S,
+): S & { [K in keyof LegacyHostedBlenderKeys]-?: Exclude<LegacyHostedBlenderKeys[K], undefined> } {
+  const blender = settings.hostedPrograms.programs[BLENDER_PROFILE_ID];
+  return {
+    ...settings,
+    hostedBlenderEnabled: settings.hostedPrograms.enabled,
+    hostedBlenderAllowAgents: blender?.allowAgents ?? false,
+    hostedBlenderTimeline: settings.hostedPrograms.extensions.blender.timeline,
+    blenderMcpPath: blender?.mcpPath ?? "",
+  };
+}
+
+/** A patch's old Blender keys moved under `hostedPrograms`; its own `hostedPrograms` wins. */
+function translateLegacyHostedBlenderPatch(patch: ServerSettingsPatch): ServerSettingsPatch {
+  const {
+    hostedBlenderEnabled,
+    hostedBlenderAllowAgents,
+    hostedBlenderTimeline,
+    blenderMcpPath,
+    ...rest
+  } = patch;
+  const legacy = hostedProgramsFromLegacy({
+    hostedBlenderEnabled,
+    hostedBlenderAllowAgents,
+    hostedBlenderTimeline,
+    blenderMcpPath,
+  });
+  if (Object.keys(legacy).length === 0) return rest;
+  return { ...rest, hostedPrograms: deepMerge(legacy, rest.hostedPrograms ?? {}) };
+}
+
 function translateLegacyProjectOverridePatch(
   current: Pick<ServerSettings, "projectSettingsOverrides">,
   patch: ServerSettingsPatch,
@@ -388,7 +449,9 @@ export function applyServerSettingsPatch(
   current: ServerSettings,
   rawPatch: ServerSettingsPatch,
 ): ServerSettings {
-  const patch = translateLegacyProjectOverridePatch(current, rawPatch);
+  const patch = translateLegacyHostedBlenderPatch(
+    translateLegacyProjectOverridePatch(current, rawPatch),
+  );
   const selectionPatch = patch.textGenerationModelSelection;
   const {
     migrateModelPreferences,
@@ -666,7 +729,9 @@ export function applyServerSettingsPatch(
     normalizedBackgroundActivity,
   );
   const nextWithReplacements = {
-    ...withIdleCompaction(nextWithReplacementsBase, patchedIdleCompaction(current, patch)),
+    ...withLegacyHostedBlenderKeys(
+      withIdleCompaction(nextWithReplacementsBase, patchedIdleCompaction(current, patch)),
+    ),
     ...deriveLegacyProjectOverrides(nextWithReplacementsBase),
     backgroundActivity: normalizedBackgroundActivity,
     automaticGitFetchInterval: resolvedBackgroundActivity.automaticGitFetchInterval,

@@ -1,6 +1,11 @@
 import { resolveDeviceHubAccess } from "@t3tools/client-runtime/state/deviceHubAccess";
 import { createHostedBlenderEnvironmentAtoms } from "@t3tools/client-runtime/state/hosted-blender";
-import { type EnvironmentId, HOSTED_BLENDER_STREAM_PATH, type ThreadId } from "@t3tools/contracts";
+import {
+  BLENDER_PROFILE_ID,
+  type EnvironmentId,
+  hostedProgramStreamPath,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
@@ -36,7 +41,10 @@ const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
         );
         return prepared === null
           ? Effect.never
-          : resolveDeviceHubAccess({ prepared, hubBasePath: HOSTED_BLENDER_STREAM_PATH });
+          : resolveDeviceHubAccess({
+              prepared,
+              hubBasePath: hostedProgramStreamPath(BLENDER_PROFILE_ID),
+            });
       })
       .pipe(Atom.withLabel(`mobile-hosted-blender-stream-access:${environmentId}`)),
   ),

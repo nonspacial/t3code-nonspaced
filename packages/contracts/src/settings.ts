@@ -37,6 +37,7 @@ import {
 } from "./model.ts";
 import { ModelSelection } from "./modelSelection.ts";
 import { ProjectScript, type ProjectMutation } from "./project.ts";
+import { HostedProgramsSettings, HostedProgramsSettingsPatch } from "./hostedProgram.ts";
 import { DEFAULT_RUNTIME_MODE, RuntimeMode } from "./providerPolicy.ts";
 import { BrowserProfile, BrowserProfileId, DEFAULT_BROWSER_PROFILE_ID } from "./browserProfile.ts";
 import {
@@ -1447,13 +1448,14 @@ export const ServerSettings = Schema.Struct({
   worktreesDirectory: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** Converts `.blend` previews. Empty finds Blender on PATH and in its usual install folders. */
   blenderPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
-  /** Linux only: T3 may run hosted Blenders here. Off until the user switches it on. */
+  hostedPrograms: HostedProgramsSettings.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  /**
+   * `hostedPrograms` as builds before hosted programs named it, Blender's alone: the server
+   * derives them for older clients and never stores them.
+   */
   hostedBlenderEnabled: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Agents may start hosted Blenders, through the official Blender Lab MCP. */
   hostedBlenderAllowAgents: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
-  /** Hosted Blenders show Blender's Timeline in a strip under the pane's 3D view. */
   hostedBlenderTimeline: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
-  /** The official `blender-mcp` server. Empty finds it on PATH and in `~/.local/bin`. */
   blenderMcpPath: TrimmedString.pipe(Schema.withDecodingDefault(Effect.succeed(""))),
   /** macOS only, Labs beta: clone new worktrees from a cached checkout instead of writing every file. */
   fastWorktreeCheckout: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
@@ -1956,6 +1958,8 @@ export const ServerSettingsPatch = Schema.Struct({
   ),
   worktreesDirectory: Schema.optionalKey(TrimmedString),
   blenderPath: Schema.optionalKey(TrimmedString),
+  hostedPrograms: Schema.optionalKey(HostedProgramsSettingsPatch),
+  /** From clients before hosted programs: applied to `hostedPrograms` as Blender's. */
   hostedBlenderEnabled: Schema.optionalKey(Schema.Boolean),
   hostedBlenderAllowAgents: Schema.optionalKey(Schema.Boolean),
   hostedBlenderTimeline: Schema.optionalKey(Schema.Boolean),
@@ -2172,14 +2176,19 @@ export function requiredScopesForServerSettingsPatch(
     ...(changesSettings || (!changesProviders && !changesAccess) ? [AuthSettingsWriteScope] : []),
     ...(changesProviders ? [AuthProvidersManageScope] : []),
     ...(changesAccess ? [AuthAccessWriteScope] : []),
-    // Saving a script or a Blender or Blender MCP path is choosing a command for the host to run;
-    // switching Hosted Blender on runs its setup check, as Check again does. Off runs nothing.
+    // Saving a script or a Blender or MCP path is choosing a command for the host to run;
+    // switching hosted programs on runs their setup check, as Check again does. Off runs nothing.
     // The Timeline strip changes every running Blender's window, as operating one does.
     ...(carriesProjectScripts(patch) ||
     patch.blenderPath !== undefined ||
     patch.blenderMcpPath !== undefined ||
     patch.hostedBlenderEnabled === true ||
-    patch.hostedBlenderTimeline !== undefined
+    patch.hostedBlenderTimeline !== undefined ||
+    patch.hostedPrograms?.enabled === true ||
+    patch.hostedPrograms?.extensions?.blender?.timeline !== undefined ||
+    Object.values(patch.hostedPrograms?.programs ?? {}).some(
+      (program) => program.mcpPath !== undefined,
+    )
       ? [AuthOrchestrationOperateScope]
       : []),
   ];

@@ -1,4 +1,9 @@
-import type { ProviderDriverKind, ThreadId } from "@t3tools/contracts";
+import {
+  BLENDER_PROFILE_ID,
+  hostedProgramAllowsAgents,
+  type ProviderDriverKind,
+  type ThreadId,
+} from "@t3tools/contracts";
 import type { HostedBlenderMcpLaunch } from "@t3tools/provider-core/server/mcpSession";
 import { type BlenderMcpBuild, type BlenderMcpCapture, sameBuild } from "./blenderMcpStdio.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -20,6 +25,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
+import { stateRootOf } from "./stateDirs.ts";
 
 export class HostedBlenderPortError extends Schema.TaggedError<HostedBlenderPortError>()(
   "HostedBlenderPortError",
@@ -152,11 +158,11 @@ const make = Effect.gen(function* () {
   // Set after `readiness`, so a session that sees a check end reads that check's answer.
   const checking = yield* SubscriptionRef.make(false);
   const portLock = yield* Semaphore.make(1);
-  const tmpDir = path.join(config.stateDir, "hosted-blender", "mcp-tmp");
+  const tmpDir = path.join(stateRootOf(path, config.stateDir, BLENDER_PROFILE_ID), "mcp-tmp");
 
   // Unreadable settings count as switched off.
   const agentsAllowed = settings.getSettings.pipe(
-    Effect.map((value) => value.hostedBlenderEnabled && value.hostedBlenderAllowAgents),
+    Effect.map((value) => hostedProgramAllowsAgents(value, BLENDER_PROFILE_ID)),
     Effect.orElseSucceed(() => false),
   );
 
@@ -273,7 +279,7 @@ const make = Effect.gen(function* () {
   // Switching "Allow agents" off revokes every thread's listener at once.
   const changes = yield* settings.subscribeChanges;
   yield* changes.pipe(
-    Stream.map((value) => value.hostedBlenderEnabled && value.hostedBlenderAllowAgents),
+    Stream.map((value) => hostedProgramAllowsAgents(value, BLENDER_PROFILE_ID)),
     Stream.changes,
     Stream.filter((allowed) => !allowed),
     Stream.runForEach(() =>

@@ -56,6 +56,8 @@ import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJso
 import {
   applyServerSettingsPatch,
   deriveLegacyProjectOverrides,
+  hostedProgramsFromLegacy,
+  withLegacyHostedBlenderKeys,
   fallbackTextGenerationModelSelection,
   isModelSelectionProviderEnabled,
 } from "@t3tools/shared/serverSettings";
@@ -162,6 +164,7 @@ const normalizeServerSettings = (
     Effect.map(normalizeProviderInstances),
     Effect.map((next) => withIdleCompaction(next, globalIdleCompaction(next))),
     Effect.map((next) => ({ ...next, ...deriveLegacyProjectOverrides(next) })),
+    Effect.map(withLegacyHostedBlenderKeys),
     Effect.mapError(
       (cause) =>
         new ServerSettingsError({
@@ -406,7 +409,10 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 ) {
   const { automaticGitFetchInterval, providerHealthRefreshInterval, ...overridesForMerge } =
     overrides;
-  const merged = deepMerge(DEFAULT_SERVER_SETTINGS, overridesForMerge);
+  const merged = deepMerge(
+    DEFAULT_SERVER_SETTINGS,
+    readLegacyHostedBlenderKeys(overridesForMerge) as typeof overridesForMerge,
+  );
   const initialSettings = yield* normalizeServerSettings({
     ...merged,
     ...(automaticGitFetchInterval !== undefined
@@ -607,6 +613,49 @@ function readInstanceBinaryPaths(file: unknown): unknown {
   return { ...file, providerInstances };
 }
 
+const LEGACY_HOSTED_BLENDER_KEYS = [
+  "hostedBlenderEnabled",
+  "hostedBlenderAllowAgents",
+  "hostedBlenderTimeline",
+  "blenderMcpPath",
+] as const;
+
+/**
+ * Builds before hosted programs kept Blender's settings at the top level; they move under
+ * `hostedPrograms`, where a key already there wins.
+ */
+function readLegacyHostedBlenderKeys(file: unknown): unknown {
+  if (!Predicate.isObject(file) || !LEGACY_HOSTED_BLENDER_KEYS.some((key) => key in file)) {
+    return file;
+  }
+  const rest: Record<string, unknown> = { ...file };
+  const legacy: Record<string, unknown> = {};
+  for (const key of LEGACY_HOSTED_BLENDER_KEYS) {
+    legacy[key] = rest[key];
+    delete rest[key];
+  }
+  const kept = Predicate.isObject(file.hostedPrograms) ? file.hostedPrograms : {};
+  return {
+    ...rest,
+    hostedPrograms: deepMerge(
+      hostedProgramsFromLegacy(legacy as Parameters<typeof hostedProgramsFromLegacy>[0]),
+      kept,
+    ),
+  };
+}
+
+/** Never stored: derived from `hostedPrograms` for older clients. */
+const withoutLegacyHostedBlenderKeys = (settings: ServerSettings) => {
+  const {
+    hostedBlenderEnabled: _enabled,
+    hostedBlenderAllowAgents: _allowAgents,
+    hostedBlenderTimeline: _timeline,
+    blenderMcpPath: _mcpPath,
+    ...stored
+  } = settings;
+  return stored;
+};
+
 /**
  * A settings file as the server reads it: its settings, or the defaults when the file or its
  * legacy fields are rejected, with the cause. Pure, so the CLI reads files as the server does.
@@ -619,7 +668,9 @@ function decodeSettingsFile(
   const decoded = Exit.isFailure(parsed)
     ? parsed
     : decodePersistedServerSettingsExit(
-        managed.withDefaults(readInstanceBinaryPaths(readMcpServerSnippets(parsed.value))),
+        managed.withDefaults(
+          readLegacyHostedBlenderKeys(readInstanceBinaryPaths(readMcpServerSnippets(parsed.value))),
+        ),
       );
   const legacy = decodeLegacyProviderSettingsJsonExit(raw);
   const failure = Exit.isFailure(decoded)
@@ -642,7 +693,15 @@ function decodeSettingsFile(
           sidebarAutoSettleAfterDays: null,
           sidebarAutoSettleOnMerge: false,
         };
-  return { settings, legacy: Exit.isSuccess(legacy) ? legacy.value : undefined, failure };
+  return {
+    settings: withLegacyHostedBlenderKeys(settings),
+    legacy: Exit.isSuccess(legacy) ? legacy.value : undefined,
+    hostedBlenderKeys:
+      Exit.isSuccess(parsed) &&
+      Predicate.isObject(parsed.value) &&
+      LEGACY_HOSTED_BLENDER_KEYS.some((key) => key in parsed.value),
+    failure,
+  };
 }
 
 const LEGACY_BITBUCKET_SECRET_NAMES: Readonly<Record<string, string>> = {
@@ -983,7 +1042,9 @@ const make = Effect.gen(function* () {
 
   const writeSettingsAtomically = Effect.fnUntraced(
     function* (settings: ServerSettings) {
-      const stripped = stripDefaultServerSettings(settings, managed.defaults) ?? {};
+      const stripped =
+        stripDefaultServerSettings(withoutLegacyHostedBlenderKeys(settings), managed.defaults) ??
+        {};
       const sparseSettingsJson = yield* encodeServerSettingsJson(
         managed.keepStored === undefined
           ? stripped
@@ -1062,9 +1123,11 @@ const make = Effect.gen(function* () {
     let legacyProviders: Readonly<Record<string, unknown>> | undefined;
     let legacySourceControl: Parameters<typeof migrateLegacySourceControlSettings>[1] = {};
     let parseFailure = Option.none<unknown>();
+    let hostedBlenderKeys = false;
 
     if (yield* readConfigExists) {
       const file = decodeSettingsFile(yield* readRawConfig, managed);
+      hostedBlenderKeys = file.hostedBlenderKeys;
       if (file.legacy !== undefined) {
         legacyProviders = file.legacy.providers;
         legacySourceControl = { bitbucket: file.legacy.bitbucket, github: file.legacy.github };
@@ -1082,7 +1145,9 @@ const make = Effect.gen(function* () {
     // Settings saved by a server that kept the mode in `compactIdleThreads` move
     // it to `idleCompaction`, so that switch goes to clients as a boolean. The
     // defaults gain the field too, which tells clients this server reads modes.
-    settings = withIdleCompaction(settings, globalIdleCompaction(settings));
+    settings = withLegacyHostedBlenderKeys(
+      withIdleCompaction(settings, globalIdleCompaction(settings)),
+    );
 
     // A file that failed to decode must stay on disk for the user to repair.
     const settingsFileTrusted = Option.isNone(parseFailure);
@@ -1178,6 +1243,7 @@ const make = Effect.gen(function* () {
     if (
       migrated !== loaded ||
       (settingsFileTrusted && legacyProviders !== undefined) ||
+      (settingsFileTrusted && hostedBlenderKeys) ||
       hasLegacySourceControl
     ) {
       yield* writeSettingsAtomically(migrated);

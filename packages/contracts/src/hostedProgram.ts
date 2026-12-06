@@ -1,6 +1,7 @@
+import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, PositiveInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { IsoDateTime, PositiveInt, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
 
 /**
  * A profile comes from people and agents as well as T3, so a field this build doesn't know is
@@ -22,6 +23,82 @@ export const HostedProgramProfileId = TrimmedNonEmptyString.check(
   Schema.isPattern(/^[a-z][a-z0-9-]*$/),
 );
 export type HostedProgramProfileId = typeof HostedProgramProfileId.Type;
+
+/** Blender's shipped profile: what `hostedBlender.*`, the old stream route and old records mean. */
+export const BLENDER_PROFILE_ID = "blender";
+
+/** Viewers of every profile's program, under `<profile>/`. */
+export const HOSTED_PROGRAM_STREAM_PATH = "/api/hosted-program-stream";
+export const hostedProgramStreamPath = (profile: HostedProgramProfileId) =>
+  `${HOSTED_PROGRAM_STREAM_PATH}/${profile}`;
+
+export class HostedProgramUnknownProfileError extends Schema.TaggedError<HostedProgramUnknownProfileError>()(
+  "HostedProgramUnknownProfileError",
+  { profile: Schema.String },
+) {
+  override get message(): string {
+    return `This host has no hosted program profile "${this.profile}".`;
+  }
+}
+
+/** A person's settings for one program, by its profile id; absent fields take the default. */
+export const HostedProgramSettings = Schema.Struct({
+  /** Agents may start and drive it. Off until the person switches it on. */
+  allowAgents: Schema.optionalKey(Schema.Boolean),
+  /** Replaces the program its profile's MCP command runs. Empty runs the profile's own. */
+  mcpPath: Schema.optionalKey(TrimmedString),
+});
+export type HostedProgramSettings = typeof HostedProgramSettings.Type;
+
+/** Settings of shipped profiles' extensions, which no profile field holds. */
+const HostedProgramExtensionSettings = Schema.Struct({
+  blender: Schema.Struct({
+    /** Hosted Blenders show Blender's Timeline in a strip under the pane's 3D view. */
+    timeline: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+});
+
+/**
+ * `hostedPrograms` in server settings. Builds before hosted programs kept these as
+ * `hostedBlenderEnabled`, `hostedBlenderAllowAgents`, `hostedBlenderTimeline` and
+ * `blenderMcpPath`; the server reads those as Blender's and writes them here.
+ */
+export const HostedProgramsSettings = Schema.Struct({
+  /** Linux only: T3 may host programs here. Off until the person switches it on. */
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  programs: Schema.Record(HostedProgramProfileId, HostedProgramSettings).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
+  extensions: HostedProgramExtensionSettings.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
+});
+export type HostedProgramsSettings = typeof HostedProgramsSettings.Type;
+
+export const HostedProgramsSettingsPatch = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  programs: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramSettings)),
+  extensions: Schema.optionalKey(
+    Schema.Struct({
+      blender: Schema.optionalKey(Schema.Struct({ timeline: Schema.optionalKey(Schema.Boolean) })),
+    }),
+  ),
+});
+export type HostedProgramsSettingsPatch = typeof HostedProgramsSettingsPatch.Type;
+
+/** Whether a server's settings switch hosted programs on; one from before them sends only the old key. */
+export const hostedProgramsOn = (settings: {
+  readonly hostedPrograms?: { readonly enabled: boolean };
+  readonly hostedBlenderEnabled?: boolean | undefined;
+}) => settings.hostedPrograms?.enabled === true || settings.hostedBlenderEnabled === true;
+
+/** Whether agents may use the profile's program, which needs hosted programs on as well. */
+export const hostedProgramAllowsAgents = (
+  settings: { readonly hostedPrograms: HostedProgramsSettings },
+  profile: HostedProgramProfileId,
+) =>
+  settings.hostedPrograms.enabled &&
+  settings.hostedPrograms.programs[profile]?.allowAgents === true;
 
 /**
  * An argv element, never a shell line. `{file}`, `{folder}`, `{port}` and `{instanceId}` are

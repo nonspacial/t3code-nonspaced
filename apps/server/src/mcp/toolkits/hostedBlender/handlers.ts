@@ -30,7 +30,7 @@ import { HostedBlenderToolkit } from "./tools.ts";
 
 // The session's capability is fixed when it starts; the switch is read on every call.
 const requireHostedBlender = Effect.gen(function* () {
-  const scope = yield* McpInvocationContext.requireThreadMcpCapability("hosted-blender").pipe(
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("hosted-programs").pipe(
     Effect.mapError(
       () =>
         new HostedBlenderToolError({
@@ -50,7 +50,7 @@ const requireHostedBlender = Effect.gen(function* () {
 });
 
 /** The provider session calling, which an agent's access to a master is tied to. */
-const callerSession = McpInvocationContext.requireThreadMcpCapability("hosted-blender").pipe(
+const callerSession = McpInvocationContext.requireThreadMcpCapability("hosted-programs").pipe(
   Effect.map((scope) => scope.thread.providerSessionId),
   Effect.mapError(
     () => new HostedBlenderToolError({ reason: "Hosted Blender is not available to this agent." }),

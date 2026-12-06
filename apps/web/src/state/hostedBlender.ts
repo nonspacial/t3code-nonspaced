@@ -6,7 +6,8 @@ import {
 import { createHostedBlenderEnvironmentAtoms } from "@t3tools/client-runtime/state/hosted-blender";
 import {
   type EnvironmentId,
-  HOSTED_BLENDER_STREAM_PATH,
+  BLENDER_PROFILE_ID,
+  hostedProgramStreamPath,
   type HostedBlenderHeldList,
   type HostedBlenderRunningList,
   HostedBlenderError,
@@ -111,7 +112,10 @@ const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
         get(environmentSession.preparedConnectionValueAtom(environmentId)),
       );
       if (prepared === null) return Effect.never;
-      return resolveDeviceHubAccess({ prepared, hubBasePath: HOSTED_BLENDER_STREAM_PATH });
+      return resolveDeviceHubAccess({
+        prepared,
+        hubBasePath: hostedProgramStreamPath(BLENDER_PROFILE_ID),
+      });
     })
     .pipe(Atom.setIdleTTL(60_000), Atom.withLabel(`hosted-blender-stream-access:${environmentId}`)),
 );

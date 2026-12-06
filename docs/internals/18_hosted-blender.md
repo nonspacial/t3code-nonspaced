@@ -10,6 +10,15 @@ shipped Blender profile in [`blenderProfile.ts`](../../apps/server/src/hostedBle
 checked by `HostedProgramProfile` in contracts. Change them there, never as a second copy in the
 service.
 
+Hosted Blender is moving onto hosted programs, Blender first, with nothing moved at upgrade.
+Its state is written under `hosted-programs/blender/` in T3's state folder; what builds before
+that kept under `hosted-blender/` (recovery copies, held-copy records, the settings copy, launch
+folders) is read where it is and changed there until removed, so a recovery copy's file and its
+record never end up in different folders. Workspace names (`.wip-<tag>.blend`,
+`.t3/held-working-copies/`) don't change. Older apps still call `hostedBlender.*`, watch
+`/api/hosted-blender-stream` and read `hostedBlenderEnabled` and its siblings in settings; the
+server keeps those as Blender's while it stores and serves the hosted-program names.
+
 ## Threads own them
 
 A working Blender belongs to one thread: it quits when that thread settles or is archived, when T3

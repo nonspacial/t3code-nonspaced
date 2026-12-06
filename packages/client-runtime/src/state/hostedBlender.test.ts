@@ -12,6 +12,12 @@ describe("chatHostedBlenderThread", () => {
     expect(chatHostedBlenderThread({ settings: { hostedBlenderEnabled: true } }, thread)).toBe(
       thread,
     );
+    expect(
+      chatHostedBlenderThread({ settings: { hostedPrograms: { enabled: false } } }, thread),
+    ).toBeNull();
+    expect(
+      chatHostedBlenderThread({ settings: { hostedPrograms: { enabled: true } } }, thread),
+    ).toBe(thread);
   });
 });
 

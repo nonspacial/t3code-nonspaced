@@ -1040,7 +1040,7 @@ function BlenderToolbar(props: {
   // A server setting, not this device's: the strip is part of the window every viewer sees.
   const timeline =
     useAtomValue(environmentServerConfigsAtom).get(props.threadRef.environmentId)?.settings
-      .hostedBlenderTimeline ?? true;
+      .hostedPrograms.extensions.blender.timeline ?? true;
   const setTimeline = useAtomCommand(hostedBlenderEnvironment.setTimeline);
   const m = useMessages();
   const [keyboardLayout, setKeyboardLayout] = useLocalStorage<KeyboardLayoutSetting, string>(

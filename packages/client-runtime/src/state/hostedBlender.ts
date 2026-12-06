@@ -1,7 +1,20 @@
 import {
+  BLENDER_PROFILE_ID,
+  type HostedBlenderDismissInput,
   HostedBlenderError,
+  type HostedBlenderFindHitsInput,
+  type HostedBlenderHeldInput,
   type HostedBlenderKeptFile,
+  type HostedBlenderOpenFileInput,
+  type HostedBlenderOpenInput,
+  type HostedBlenderQuitInput,
+  type HostedBlenderReopenInput,
+  type HostedBlenderSetTimelineInput,
+  type HostedBlenderSetViewInput,
+  type HostedBlenderSubscribeInput,
+  type HostedBlenderThreadInput,
   type HostedBlenderThreadState,
+  hostedProgramsOn,
   WS_METHODS,
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -11,10 +24,11 @@ import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
+import { subscribe } from "../rpc/client.ts";
 import {
   createAtomCommandScheduler,
-  createEnvironmentRpcCommand,
-  createEnvironmentRpcSubscriptionAtomFamily,
+  createEnvironmentRpcCommandWithPayload,
+  createEnvironmentSubscriptionAtomFamily,
 } from "./runtime.ts";
 
 // Unwatched Blender state lets go at once, as a conversion's does: a thread opened and left
@@ -23,16 +37,16 @@ const STATE_IDLE_TTL_MS = 1_000;
 
 /**
  * The thread a chat view watches for a hosted Blender: none where the environment hasn't
- * switched Hosted Blender on, or before its settings are known, so nobody who never uses
+ * switched hosted programs on, or before its settings are known, so nobody who never uses
  * Blender pays for a stream per thread opened.
  */
 export const chatHostedBlenderThread = <T>(
-  serverConfig:
-    | { readonly settings: { readonly hostedBlenderEnabled: boolean } }
-    | null
-    | undefined,
+  serverConfig: { readonly settings: Parameters<typeof hostedProgramsOn>[0] } | null | undefined,
   thread: T | null,
-): T | null => (serverConfig?.settings.hostedBlenderEnabled === true ? thread : null);
+): T | null =>
+  serverConfig !== null && serverConfig !== undefined && hostedProgramsOn(serverConfig.settings)
+    ? thread
+    : null;
 
 /** The thread's hosted Blender, when there is one to watch; watching needs only read access. */
 export function watchableHostedBlender(
@@ -127,103 +141,130 @@ export const hostedBlenderLane = ({
 }) =>
   JSON.stringify([environmentId, input.threadId, ...(input.discard === true ? ["discard"] : [])]);
 
+/** Blender's profile on an input of the `hostedBlender.*` shape, as `hostedProgram.*` takes it. */
+const asBlender = <Input extends object>(input: Input) => ({
+  ...input,
+  profile: BLENDER_PROFILE_ID,
+});
+type NoInput = Readonly<Record<never, never>>;
+
+/** Blender's atoms: inputs as before hosted programs, sent as `hostedProgram.*` for its profile. */
 export function createHostedBlenderEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   const scheduler = createAtomCommandScheduler();
   const concurrency = { mode: "serial" as const, key: hostedBlenderLane };
   return {
-    threadState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    threadState: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:thread-state",
       idleTtlMs: STATE_IDLE_TTL_MS,
-      tag: WS_METHODS.hostedBlenderSubscribeThread,
+      subscribe: (input: HostedBlenderSubscribeInput) =>
+        subscribe(WS_METHODS.hostedProgramSubscribeThread, asBlender(input)),
     }),
-    open: createEnvironmentRpcCommand(runtime, {
+    open: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:open",
-      tag: WS_METHODS.hostedBlenderOpen,
+      tag: WS_METHODS.hostedProgramOpen,
+      payload: (input: HostedBlenderOpenFileInput) => asBlender(input),
       scheduler,
       concurrency,
     }),
-    quit: createEnvironmentRpcCommand(runtime, {
+    quit: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:quit",
-      tag: WS_METHODS.hostedBlenderQuit,
+      tag: WS_METHODS.hostedProgramQuit,
+      payload: (input: HostedBlenderQuitInput) => asBlender(input),
       scheduler,
       concurrency,
     }),
-    reopen: createEnvironmentRpcCommand(runtime, {
+    reopen: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:reopen",
-      tag: WS_METHODS.hostedBlenderReopen,
+      tag: WS_METHODS.hostedProgramReopen,
+      payload: (input: HostedBlenderReopenInput) => asBlender(input),
       scheduler,
       concurrency,
     }),
-    dismiss: createEnvironmentRpcCommand(runtime, {
+    dismiss: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:dismiss",
-      tag: WS_METHODS.hostedBlenderDismiss,
+      tag: WS_METHODS.hostedProgramDismiss,
+      payload: (input: HostedBlenderDismissInput) => asBlender(input),
       scheduler,
       concurrency,
     }),
-    runningBlenders: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    runningBlenders: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:running",
       idleTtlMs: STATE_IDLE_TTL_MS,
-      tag: WS_METHODS.hostedBlenderSubscribeRunning,
+      subscribe: (input: NoInput) =>
+        subscribe(WS_METHODS.hostedProgramSubscribeRunning, asBlender(input)),
     }),
-    heldCopies: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    heldCopies: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:held",
       idleTtlMs: STATE_IDLE_TTL_MS,
-      tag: WS_METHODS.hostedBlenderSubscribeHeld,
+      subscribe: (input: NoInput) =>
+        subscribe(WS_METHODS.hostedProgramSubscribeHeld, asBlender(input)),
     }),
-    deleteHeld: createEnvironmentRpcCommand(runtime, {
+    deleteHeld: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:delete-held",
-      tag: WS_METHODS.hostedBlenderDeleteHeld,
+      tag: WS_METHODS.hostedProgramDeleteHeld,
+      payload: (input: HostedBlenderHeldInput) => asBlender(input),
     }),
-    keepHeld: createEnvironmentRpcCommand(runtime, {
+    keepHeld: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:keep-held",
-      tag: WS_METHODS.hostedBlenderKeepHeld,
+      tag: WS_METHODS.hostedProgramKeepHeld,
+      payload: (input: HostedBlenderHeldInput) => asBlender(input),
     }),
-    masterState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    masterState: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:master-state",
       idleTtlMs: STATE_IDLE_TTL_MS,
-      tag: WS_METHODS.hostedBlenderSubscribeMaster,
+      subscribe: (input: HostedBlenderSubscribeInput) =>
+        subscribe(WS_METHODS.hostedProgramSubscribeMaster, asBlender(input)),
     }),
-    openMaster: createEnvironmentRpcCommand(runtime, {
+    openMaster: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:open-master",
-      tag: WS_METHODS.hostedBlenderOpenMaster,
+      tag: WS_METHODS.hostedProgramOpenMaster,
+      payload: (input: HostedBlenderSubscribeInput) => asBlender(input),
       scheduler,
       concurrency,
     }),
-    moveIntoT3: createEnvironmentRpcCommand(runtime, {
+    moveIntoT3: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:move-into-t3",
-      tag: WS_METHODS.hostedBlenderMoveIntoT3,
+      tag: WS_METHODS.hostedProgramMoveIntoT3,
+      payload: (input: HostedBlenderOpenInput) => asBlender(input),
       scheduler,
       concurrency,
     }),
-    captureView: createEnvironmentRpcCommand(runtime, {
+    captureView: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:capture-view",
-      tag: WS_METHODS.hostedBlenderCaptureView,
+      tag: WS_METHODS.hostedProgramCaptureView,
+      payload: (input: HostedBlenderThreadInput) => asBlender(input),
     }),
-    findHits: createEnvironmentRpcCommand(runtime, {
+    findHits: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:find-hits",
-      tag: WS_METHODS.hostedBlenderFindHits,
+      tag: WS_METHODS.hostedProgramFindHits,
+      payload: (input: HostedBlenderFindHitsInput) => asBlender(input),
     }),
-    setView: createEnvironmentRpcCommand(runtime, {
+    setView: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:set-view",
-      tag: WS_METHODS.hostedBlenderSetView,
+      tag: WS_METHODS.hostedProgramSetView,
+      payload: (input: HostedBlenderSetViewInput) => asBlender(input),
     }),
-    setTimeline: createEnvironmentRpcCommand(runtime, {
+    setTimeline: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:set-timeline",
-      tag: WS_METHODS.hostedBlenderSetTimeline,
+      tag: WS_METHODS.hostedProgramSetTimeline,
+      payload: (input: HostedBlenderSetTimelineInput) => asBlender(input),
     }),
-    setupState: createEnvironmentRpcSubscriptionAtomFamily(runtime, {
+    setupState: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:setup-state",
-      tag: WS_METHODS.hostedBlenderSubscribeSetup,
+      subscribe: (input: NoInput) =>
+        subscribe(WS_METHODS.hostedProgramSubscribeSetup, asBlender(input)),
     }),
-    checkSetup: createEnvironmentRpcCommand(runtime, {
+    checkSetup: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:check-setup",
-      tag: WS_METHODS.hostedBlenderCheckSetup,
+      tag: WS_METHODS.hostedProgramCheckSetup,
+      payload: (input: NoInput) => asBlender(input),
     }),
-    installWithAgent: createEnvironmentRpcCommand(runtime, {
+    installWithAgent: createEnvironmentRpcCommandWithPayload(runtime, {
       label: "environment-data:hosted-blender:install-with-agent",
-      tag: WS_METHODS.hostedBlenderInstallWithAgent,
+      tag: WS_METHODS.hostedProgramInstallWithAgent,
+      payload: (input: NoInput) => asBlender(input),
     }),
   };
 }

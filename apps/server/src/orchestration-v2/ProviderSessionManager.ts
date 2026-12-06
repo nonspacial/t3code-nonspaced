@@ -799,7 +799,10 @@ export const layerWithOptions = (
                       ),
                       Effect.orElseSucceed(() => undefined),
                     );
-                if (hostedBlender !== undefined) capabilities.add("hosted-blender");
+                if (hostedBlender !== undefined) {
+                  capabilities.add("hosted-programs");
+                  capabilities.add("hosted-blender");
+                }
                 const subagent = yield* projectionStore.getThread(threadId).pipe(
                   Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
                   Effect.orElseSucceed(() => false),
@@ -825,7 +828,8 @@ export const layerWithOptions = (
                     resolved.thread.providerInstanceId === providerInstanceId &&
                     resolved.capabilities.has("preview") === browserToolsAvailable &&
                     resolved.capabilities.has("device") === deviceToolsAvailable &&
-                    resolved.capabilities.has("hosted-blender") === (hostedBlender !== undefined) &&
+                    resolved.capabilities.has("hosted-programs") ===
+                      (hostedBlender !== undefined) &&
                     sameHostedBlenderLaunch(existing.hostedBlender, hostedBlender) &&
                     // A failed capability read cannot tell that the live credential is wrong.
                     (Option.isNone(backgroundWait) ||

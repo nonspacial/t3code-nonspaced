@@ -17,6 +17,7 @@ import {
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -756,7 +757,7 @@ const standIn = Effect.fn(function* (
           .split("\n")
           .map((line) => JSON.parse(line))
       : [];
-  const hostedDir = NodePath.join(dir, "userdata", "hosted-blender");
+  const hostedDir = NodePath.join(dir, "userdata", "hosted-programs", "blender");
   const helperInput = (): unknown[] => readLog(inputLog);
   /** Every command the helper got but quit, in order. */
   const helperCommands = () => readLog(commandLog);
@@ -888,7 +889,7 @@ const leftover = (
     readonly owner?: string;
   },
 ) => {
-  const hostedDir = NodePath.join(dir, "userdata", "hosted-blender");
+  const hostedDir = NodePath.join(dir, "userdata", "hosted-programs", "blender");
   const launchDir = NodePath.join(hostedDir, "launches", input.name ?? "left");
   NodeFS.mkdirSync(NodePath.join(launchDir, "tmp"), { recursive: true });
   NodeFS.writeFileSync(
@@ -1611,10 +1612,153 @@ describe("Salvaging what a stopped server left", () => {
   it.effect.each(SALVAGE_ROWS)("salvage at start: $name", (row) =>
     Effect.gen(function* () {
       const dir = yield* tempDir("salvage");
-      const hostedDir = NodePath.join(dir, "userdata", "hosted-blender");
+      const hostedDir = NodePath.join(dir, "userdata", "hosted-programs", "blender");
       row.left(dir, hostedDir);
       yield* row.check(yield* idleService(dir), dir, hostedDir);
     }).pipe(Effect.scoped),
+  );
+});
+
+/** Every file under `root`, by its path there, with what it holds. */
+const filesUnder = (root: string): Record<string, string> =>
+  NodeFS.existsSync(root)
+    ? Object.fromEntries(
+        (NodeFS.readdirSync(root, { recursive: true }) as Array<string>)
+          .filter((name) => NodeFS.statSync(NodePath.join(root, name)).isFile())
+          .map((name) => [name, NodeFS.readFileSync(NodePath.join(root, name), "utf8")]),
+      )
+    : {};
+
+describe("An upgrade from hosted Blender", () => {
+  it.live(
+    "opens the recovery and held copies the old build kept, where it kept them, and writes new state under hosted-programs",
+    () =>
+      Effect.gen(function* () {
+        const { dir: madeDir, layer, launches } = yield* standIn("upgrade", "");
+        const dir = NodeFS.realpathSync(madeDir);
+        const oldState = NodePath.join(dir, "userdata", "hosted-blender");
+        const newState = NodePath.join(dir, "userdata", "hosted-programs", "blender");
+        const at = (name: string) => NodePath.join(dir, name);
+        const idOf = (path: string) =>
+          NodeCrypto.createHash("sha256").update(`${threadId}\n${path}`).digest("hex");
+        const recordIn = (state: string, id: string) =>
+          JSON.parse(
+            NodeFS.readFileSync(NodePath.join(state, "working-copies", id, "record.json"), "utf8"),
+          );
+
+        // As the old build left them: records with no profile, all under `hosted-blender/`.
+        const now = yield* Clock.currentTimeMillis;
+        waitingCopy(oldState, "recovery copy");
+        const held = (name: string, master: string, inWorkspace: boolean, contents: string) => {
+          NodeFS.writeFileSync(at(master), "master");
+          const id = idOf(at(name));
+          const recordDir = NodePath.join(oldState, "working-copies", id);
+          const heldFile = inWorkspace
+            ? at(NodePath.join(".t3", "held-working-copies", id, "copy.blend"))
+            : NodePath.join(recordDir, "copy.blend");
+          NodeFS.mkdirSync(recordDir, { recursive: true });
+          NodeFS.mkdirSync(NodePath.dirname(heldFile), { recursive: true });
+          NodeFS.writeFileSync(heldFile, contents);
+          NodeFS.writeFileSync(
+            NodePath.join(recordDir, "record.json"),
+            JSON.stringify({
+              threadId,
+              master: at(master),
+              path: at(name),
+              relativePath: name,
+              state: "held",
+              heldAt: now,
+              bytes: contents.length,
+              threadTitle: "Hero pass",
+              ...(inWorkspace ? { heldFile } : {}),
+            }),
+          );
+          return id;
+        };
+        const workspaceCopy = workingCopyName("other.blend", threadId);
+        const stateCopy = workingCopyName("third.blend", threadId);
+        const workspaceHeld = held(workspaceCopy, "other.blend", true, "held in the workspace");
+        const stateHeld = held(stateCopy, "third.blend", false, "held in T3's state");
+        // T3's copy of the person's Blender settings, made on the old build's first launch.
+        NodeFS.mkdirSync(NodePath.join(oldState, "user-resources", "config"), { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(oldState, "user-resources", "config", "userpref.blend"),
+          "the person's preferences",
+        );
+        const before = filesUnder(oldState);
+
+        const service = yield* serviceFor(layer);
+        const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+        yield* service.threadState(threadId).pipe(
+          Stream.runForEach((state) => Queue.offer(states, state)),
+          Effect.forkScoped,
+        );
+        const next = (until: (state: HostedBlenderThreadState) => boolean) =>
+          Queue.take(states).pipe(Effect.repeat({ until }));
+
+        // Each is offered as it was, and nothing is moved or copied to the new place.
+        const list = yield* service.heldCopies.pipe(
+          Stream.filter((copies) => copies.length === 2),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        expect(list.map((copy) => copy.path).toSorted()).toEqual(
+          [at(workspaceCopy), at(stateCopy)].toSorted(),
+        );
+        const closed = yield* next((state) => "copies" in state);
+        expect("copies" in closed && closed.copies.map((copy) => copy.key).toSorted()).toEqual(
+          [CUBE, `workspace:${stateCopy}`, `workspace:${workspaceCopy}`].toSorted(),
+        );
+        expect(filesUnder(oldState)).toEqual(before);
+        expect(filesUnder(newState)).toEqual({});
+
+        // The recovery copy restores from where the old build kept it, with its settings copy.
+        const session = recoveryOf(oldState)!.session;
+        yield* service.reopen({ threadId, key: CUBE, restore: true });
+        yield* next((state) => state.status === "running" && state.dirty);
+        const reopened = launches().at(-1)!;
+        expect(reopened[reopened.indexOf("--t3-recover") + 1]).toBe(session);
+        expect(
+          NodeFS.existsSync(
+            NodePath.join(oldState, "user-resources", "scripts", "startup", "t3_hosted_gate.py"),
+          ),
+          "the old settings copy is the one used",
+        ).toBe(true);
+        expect(NodeFS.existsSync(NodePath.join(newState, "user-resources"))).toBe(false);
+        // Discarded, it goes from there.
+        yield* service.quit({ threadId, save: false, discard: true });
+        yield* next((state) => state.status === "stopped" || state.status === "closed");
+        expect(recoveryOf(oldState)).toBeNull();
+
+        // Both held copies go back into the project, and their records, still where the old
+        // build wrote them, are now written as Blender's.
+        yield* service.putBackHeld({ threadId, path: at(workspaceCopy) });
+        yield* service.putBackHeld({ threadId, path: at(stateCopy) });
+        expect(NodeFS.readFileSync(at(workspaceCopy), "utf8")).toBe("held in the workspace");
+        expect(NodeFS.readFileSync(at(stateCopy), "utf8")).toBe("held in T3's state");
+        expect(recordIn(oldState, workspaceHeld)).toMatchObject({
+          profile: "blender",
+          state: "live",
+        });
+        expect(recordIn(oldState, stateHeld)).toMatchObject({ profile: "blender", state: "live" });
+
+        // A copy made on the new build is recorded under hosted-programs, as Blender's.
+        const newCopy = workingCopyName("cube.blend", threadId);
+        NodeFS.writeFileSync(at(newCopy), "new copy");
+        yield* service.recordWorkingCopy({
+          threadId,
+          master: at("cube.blend"),
+          path: at(newCopy),
+          relativePath: newCopy,
+        });
+        expect(recordIn(newState, idOf(at(newCopy)))).toMatchObject({
+          profile: "blender",
+          state: "live",
+        });
+        expect(
+          NodeFS.existsSync(NodePath.join(oldState, "working-copies", idOf(at(newCopy)))),
+        ).toBe(false);
+      }).pipe(Effect.scoped),
   );
 });
 
@@ -1672,10 +1816,10 @@ describe("B19: a finished thread's working copy is held", () => {
     const heldFile = (id: string) =>
       NodePath.join(workspace, ".t3", "held-working-copies", id, "copy.blend");
     const recordDir = (id: string) =>
-      NodePath.join(dir, "userdata", "hosted-blender", "working-copies", id);
+      NodePath.join(dir, "userdata", "hosted-programs", "blender", "working-copies", id);
     const stateFile = (id: string) => NodePath.join(recordDir(id), "copy.blend");
     const recordOf = (name = COPY) => {
-      const root = NodePath.join(dir, "userdata", "hosted-blender", "working-copies");
+      const root = NodePath.join(dir, "userdata", "hosted-programs", "blender", "working-copies");
       for (const id of NodeFS.existsSync(root) ? NodeFS.readdirSync(root) : []) {
         const written = JSON.parse(
           NodeFS.readFileSync(NodePath.join(root, id, "record.json"), "utf8"),
@@ -2640,7 +2784,7 @@ describe("Endings and recovery", () => {
   it.live("a discard released at shutdown brings nothing back after the restart", () =>
     Effect.gen(function* () {
       const { dir, layer, marker } = yield* standIn("slow-discard", "");
-      const hostedDir = NodePath.join(dir, "userdata", "hosted-blender");
+      const hostedDir = NodePath.join(dir, "userdata", "hosted-programs", "blender");
       yield* Effect.gen(function* () {
         const first = yield* serviceFor(layer);
         const states = yield* Queue.unbounded<HostedBlenderThreadState>();
@@ -3587,7 +3731,7 @@ describe("HostedBlender.open", () => {
       yield* awaitStatus("stopped");
 
       // Each launch's runtime, temporary and control folders go with it.
-      const launches = NodePath.join(dir, "userdata", "hosted-blender", "launches");
+      const launches = NodePath.join(dir, "userdata", "hosted-programs", "blender", "launches");
       expect(NodeFS.readdirSync(runtime)).toEqual([]);
       expect(NodeFS.existsSync(launches) ? NodeFS.readdirSync(launches) : []).toEqual([]);
 
@@ -3948,7 +4092,13 @@ print("T3-RESULT", json.dumps({
       yield* awaitStatus("stopped");
       yield* service.open({ threadId, relativePath: "models/cube.blend" });
       const running = yield* awaitStatus("running");
-      const userResources = NodePath.join(dir, "userdata", "hosted-blender", "user-resources");
+      const userResources = NodePath.join(
+        dir,
+        "userdata",
+        "hosted-programs",
+        "blender",
+        "user-resources",
+      );
       expect(
         NodeFS.readFileSync(NodePath.join(userResources, "config", "nested", "note.txt"), "utf8"),
       ).toBe("kept");
@@ -4049,7 +4199,7 @@ print("T3-RESULT", json.dumps({
       expect(variable("T3CODE_THREAD_ID")).toBeUndefined();
       expect(variable("TMPDIR")).toContain(NodePath.join(dir, "userdata"));
       expect(variable("BLENDER_USER_RESOURCES")).toBe(
-        NodePath.join(dir, "userdata", "hosted-blender", "user-resources"),
+        NodePath.join(dir, "userdata", "hosted-programs", "blender", "user-resources"),
       );
       const argv = NodeFS.readFileSync(`/proc/${blenderPid}/cmdline`, "utf8").split("\0");
       expect(argv).toContain("--online-mode");
@@ -4401,7 +4551,7 @@ describe.skipIf(!canHostBlender)("B13: a real hosted Blender whose file changes 
         probe,
         loads,
         awaitLoads: (count: number) => fileAppears(dir, loadsPath, () => loads() >= count),
-        hostedDir: NodePath.join(dir, "userdata", "hosted-blender"),
+        hostedDir: NodePath.join(dir, "userdata", "hosted-programs", "blender"),
       };
     });
 
@@ -6102,7 +6252,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's endings", () => {
             Queue.take(states).pipe(Effect.repeat({ until: matches }), Effect.map(card));
         });
 
-        const hostedDir = NodePath.join(dir, "userdata", "hosted-blender");
+        const hostedDir = NodePath.join(dir, "userdata", "hosted-programs", "blender");
         const before = NodeFS.readFileSync(blendPath);
 
         // N2: T3 stops while Blender is still writing its quit copy, the only copy of the edit.
@@ -6454,7 +6604,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
       Effect.gen(function* () {
         const { dir, workspace, host, agentPort } = yield* realHost("real-agent-save-quit");
         const service = yield* serviceFor(layerFor(host));
-        const hostedDir = NodePath.join(dir, "userdata", "hosted-blender");
+        const hostedDir = NodePath.join(dir, "userdata", "hosted-programs", "blender");
 
         // The agent's edit, finished: Save and quit writes it and keeps nothing.
         yield* agentBlender(service);
@@ -6566,7 +6716,7 @@ describe.skipIf(!canHostBlender)("a real hosted Blender's agent access and its e
       const { dir, workspace, host } = yield* realHost("real-restore-moved", {
         "t3_test_edit.py": EDITING_STARTUP_SCRIPT,
       });
-      const hostedDir = NodePath.join(dir, "userdata", "hosted-blender");
+      const hostedDir = NodePath.join(dir, "userdata", "hosted-programs", "blender");
       yield* Effect.gen(function* () {
         const service = yield* serviceFor(layerFor(host));
         yield* service.open({ threadId, relativePath: "cube.blend" });
@@ -7020,7 +7170,9 @@ describe("Agent access at launch", () => {
         );
         expect(card(ended)).toEqual({ status: "stopped" });
         expect(
-          recoveryOf(NodePath.join(NodePath.dirname(argsLog), "userdata", "hosted-blender")),
+          recoveryOf(
+            NodePath.join(NodePath.dirname(argsLog), "userdata", "hosted-programs", "blender"),
+          ),
         ).toBeNull();
       }).pipe(Effect.scoped),
   );
@@ -7118,7 +7270,7 @@ describe("Agent access at launch", () => {
     Effect.gen(function* () {
       const granted = yield* launch({ agentPort: 41234 }, undefined, undefined, withBlenderLab());
       const snapshot = snapshotArg(granted.args);
-      expect(snapshot).toContain(NodePath.join("hosted-blender", "launches"));
+      expect(snapshot).toContain(NodePath.join("hosted-programs", "blender", "launches"));
       expect(
         NodeFS.readFileSync(NodePath.join(snapshot!, "mcp", "tools", "execute.py"), "utf8"),
       ).toBe("# tool\n");
@@ -7757,7 +7909,11 @@ const desktopHost = Effect.fn(function* (
 
 /** The master's one copy of cube.blend, under the master owner, and what it holds. */
 const masterCopyIn = (dir: string, blendPath: string) =>
-  recoveryOf(NodePath.join(dir, "userdata", "hosted-blender"), `outside:${blendPath}`, "t3:master");
+  recoveryOf(
+    NodePath.join(dir, "userdata", "hosted-programs", "blender"),
+    `outside:${blendPath}`,
+    "t3:master",
+  );
 
 describe("Master Blenders' endings", () => {
   const openRunning = Effect.fn(function* (
@@ -7795,7 +7951,7 @@ describe("Master Blenders' endings", () => {
         expect(yield* host.masterStatus(otherThreadId, "closed")).toEqual(closed);
         expect(masterCopyIn(dir, blendPath)?.contents).toMatch(/^quit copy /);
         // One copy, kept once: neither thread holds one of its own.
-        expect(recoveryOf(NodePath.join(dir, "userdata", "hosted-blender"))).toBeNull();
+        expect(recoveryOf(NodePath.join(dir, "userdata", "hosted-programs", "blender"))).toBeNull();
         // The working side lists only working files' copies.
         expect(yield* service.keptCopies(threadId)).toEqual([]);
 

@@ -20,7 +20,7 @@ import {
   parseThreadKey,
   threadKey,
 } from "@t3tools/client-runtime/state/entities";
-import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
+import { hostedProgramsOn, type ScopedProjectRef, type ScopedThreadRef } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   OrchestrationV2ProjectedTurnItem,
@@ -403,10 +403,8 @@ export function readEnvironmentSupportsServerBrowser(environmentId: EnvironmentI
 }
 
 export function readEnvironmentHostedBlenderEnabled(environmentId: EnvironmentId): boolean {
-  return (
-    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings
-      .hostedBlenderEnabled === true
-  );
+  const settings = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings;
+  return settings !== undefined && hostedProgramsOn(settings);
 }
 
 export function readEnvironmentServerConfigLoaded(environmentId: EnvironmentId): boolean {
