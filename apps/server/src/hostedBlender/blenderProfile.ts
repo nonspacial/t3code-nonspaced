@@ -20,9 +20,7 @@ To copy proven changes back, call \`program_master_open\` with \`profile: "blend
 7. Redraw every window; reload its library in any open Blender linking it.
 8. Say what you copied back.
 
-After you edit a file open in the user's desktop Blender, run \`bpy.ops.ed.undo_push(message="…")\` so the change can be undone and counts as unsaved.
-
-\`blender_start\`, \`blender_master_open\`, \`blender_status\` and \`blender_quit\` are older names for the same Blender tools.`;
+After you edit a file open in the user's desktop Blender, run \`bpy.ops.ed.undo_push(message="…")\` so the change can be undone and counts as unsaved.`;
 
 /**
  * Blender, the first shipped profile. Its extension (`BlenderLaunch.ts`, the control add-on)

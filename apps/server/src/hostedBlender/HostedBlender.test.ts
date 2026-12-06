@@ -8709,6 +8709,7 @@ with open(os.path.join(folder, "launches.log"), "a") as log:
 # A 1x1 PNG, written for every captured frame; the size reported is the display's.
 FRAME = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
 frames = [0]
+refused = [False]
 lock = threading.Lock()
 def event(value):
     data = json.dumps(value).encode()
@@ -9008,7 +9009,10 @@ for line in sys.stdin:
     if kind == "key" and command["code"] == 29:
         ctrl[0] = command["pressed"]
     if kind == "captureFrame":
-        if behaviour.get("capture") == "fails":
+        # failsFirst: its window is still filling the display at the first capture.
+        if behaviour.get("capture") == "fails" or (
+                behaviour.get("capture") == "failsFirst" and frames[0] == 0 and not refused[0]):
+            refused[0] = True
             event({"type": "frameCaptureFailed", "path": command["path"],
                    "message": "nothing to show"})
             continue
@@ -9186,7 +9190,7 @@ const fakecad = Effect.fn(function* (
     readonly stop?: "signal";
     /** How it answers `captureFrame`: the frame size it reports, or a failure. */
     readonly frame?: readonly [number, number];
-    readonly capture?: "fails";
+    readonly capture?: "fails" | "failsFirst";
     /**
      * Its plugin speaks the core protocol: `fails` answers a save as failed, `silent` never
      * answers it; `rogue` sends Blender's own fields and staging; `quit` never answers or never
@@ -11965,6 +11969,17 @@ describe("An agent's screenshots and input", () => {
       expect(other.reason).toBe("notRunning");
       const failed = yield* service.screenshot(target).pipe(Effect.flip);
       expect(failed.reason).toBe("noScreenshot");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("tries a capture again while the program's window is still filling the display", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning } = yield* fakecad("agent-screenshot-retry", {
+        capture: "failsFirst",
+      });
+      yield* openRunning;
+      expect(yield* service.screenshot(target)).toMatchObject({ width: 1280, height: 720 });
+      expect(frameFiles(dir)).toHaveLength(1);
     }).pipe(Effect.scoped),
   );
 

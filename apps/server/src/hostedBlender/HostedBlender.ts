@@ -271,6 +271,9 @@ const CONTROL_DRAIN_TIMEOUT = Duration.seconds(1);
 const timelineCommand = (shown: boolean) => `${encodeTimeline({ type: "timeline", shown })}\n`;
 /** How long the helper gets to write a frame of the display. */
 const FRAME_TIMEOUT = Duration.seconds(10);
+/** How long a capture the helper refuses is tried again: a window filling the display, about 3 s. */
+const FRAME_RETRY_SPACING = Duration.millis(250);
+const FRAME_RETRIES = 12;
 /** Larger than a 4K frame's PNG; anything larger is not read. */
 const MAX_FRAME_BYTES = 64 * 1024 * 1024;
 /** How long a program gets to draw what the agent's input did before its screenshot. */
@@ -6444,14 +6447,10 @@ const make = Effect.gen(function* () {
   let frameCaptures = 0;
   /**
    * Has the helper write the display as it is now into the private control folder and reads it.
-   * The file goes once read, or once the helper is done with it if T3 stopped waiting.
+   * The file goes once read, or once the helper is done with it if T3 stopped waiting. `refused`:
+   * the helper had nothing to capture, as while a window rule's window is still filling the display.
    */
-  const captureFrame = Effect.fnUntraced(function* (instance: Instance) {
-    const dir = instance.controlDir;
-    // Only a helper that has said it is ready can capture.
-    if (dir === null || instance.stats === null) {
-      return yield* new HostedBlenderError({ reason: "notRunning" });
-    }
+  const captureOnce = Effect.fnUntraced(function* (instance: Instance, dir: string) {
     const file = path.join(dir, `frame-${++frameCaptures}.png`);
     const noScreenshot = new HostedBlenderError({ reason: "noScreenshot" });
     const written = yield* Deferred.make<
@@ -6462,10 +6461,7 @@ const make = Effect.gen(function* () {
     return yield* Effect.gen(function* () {
       yield* instance.helper({ type: "captureFrame", path: file });
       const size = yield* Deferred.await(written).pipe(
-        Effect.tapError((message) =>
-          Effect.logWarning("the hidden display helper couldn't capture a frame", { message }),
-        ),
-        Effect.mapError(() => noScreenshot),
+        Effect.mapError((message) => ({ refused: message }) as const),
         Effect.raceFirst(
           Deferred.await(instance.ended).pipe(Effect.andThen(Effect.fail(noScreenshot))),
         ),
@@ -6488,6 +6484,30 @@ const make = Effect.gen(function* () {
           instance.frames.delete(file);
           return fileSystem.remove(file, { force: true }).pipe(Effect.ignore);
         }),
+      ),
+    );
+  });
+
+  const captureFrame = Effect.fnUntraced(function* (instance: Instance) {
+    const dir = instance.controlDir;
+    // Only a helper that has said it is ready can capture.
+    if (dir === null || instance.stats === null) {
+      return yield* new HostedBlenderError({ reason: "notRunning" });
+    }
+    // A program counts as running as its window appears, a moment before a window made
+    // fullscreen after appearing fills the display; until then the helper has nothing to copy.
+    return yield* captureOnce(instance, dir).pipe(
+      Effect.retry({
+        while: (error) => "refused" in error,
+        schedule: Schedule.spaced(FRAME_RETRY_SPACING),
+        times: FRAME_RETRIES,
+      }),
+      Effect.catchIf(
+        (error) => "refused" in error,
+        (error) =>
+          Effect.logWarning("the hidden display helper couldn't capture a frame", {
+            message: error.refused,
+          }).pipe(Effect.andThen(Effect.fail(new HostedBlenderError({ reason: "noScreenshot" })))),
       ),
     );
   });
