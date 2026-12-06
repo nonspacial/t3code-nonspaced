@@ -18,7 +18,7 @@ import {
   type UnknownUnionMember,
 } from "./baseSchemas.ts";
 
-const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
+export const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
 const PROJECT_SEARCH_CONTENTS_MAX_LIMIT = 500;
 export const PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH = 256;
 const PROJECT_FILE_PATH_MAX_LENGTH = 4096;

@@ -3103,6 +3103,18 @@ const make = Effect.gen(function* () {
         );
       }
       case "state": {
+        // The agent's call locks viewers out from the moment Blender says it runs, before any
+        // file or relay bookkeeping below can wait: what a viewer holds lets go, after the
+        // input queued before it, and later input and takeovers are refused.
+        const wasActing = instance.agentActing;
+        if (message.value.agentActing === true && !instance.agentListenerRevoked && !wasActing) {
+          instance.agentActing = true;
+          if (instance.session.controller !== null) {
+            yield* settle(instance.session.system(() => releaseHeld(instance))).pipe(
+              Effect.forkIn(serviceScope),
+            );
+          }
+        }
         const generation = message.value.viewport ?? 0;
         if (generation > 0 && instance.shownViewport?.generation !== generation) {
           yield* expectViewport(instance, generation, message.value.viewportAlone === true);
@@ -3161,26 +3173,19 @@ const make = Effect.gen(function* () {
         const heldEdits = message.value.quitHeld ?? null;
         const firstReport = !instance.stateReported;
         instance.stateReported = true;
+        // Set early above, and right whichever way the bookkeeping went.
+        instance.agentActing = agentActing;
         if (
           !firstReport &&
           instance.dirty === message.value.dirty &&
-          instance.agentActing === agentActing &&
+          wasActing === agentActing &&
           instance.heldEdits === heldEdits &&
           instance.openFile === openBefore
         ) {
           return;
         }
-        const callStarted = agentActing && !instance.agentActing;
         instance.dirty = message.value.dirty;
-        instance.agentActing = agentActing;
         instance.heldEdits = heldEdits;
-        // The viewer's keys and buttons let go, after the input queued before them, so nothing
-        // stays pressed in Blender under the agent's call.
-        if (callStarted && instance.session.controller !== null) {
-          yield* settle(instance.session.system(() => releaseHeld(instance))).pipe(
-            Effect.forkIn(serviceScope),
-          );
-        }
         return yield* publishNow();
       }
       case "quitAccepted":

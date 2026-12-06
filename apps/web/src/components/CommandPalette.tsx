@@ -109,7 +109,9 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   BLENDER_NAME,
+  blendFileName,
   chatHostedBlenderThread,
+  quitFileOf,
 } from "@t3tools/client-runtime/state/hosted-blender";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
@@ -279,7 +281,6 @@ import {
 } from "~/state/hostedBlender";
 import { useBlenderRoleStore } from "./blender/blenderRole";
 import { quittableBlender } from "./programs/railProgram";
-import { fileName } from "./blender/useQuitHostedBlender";
 import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
@@ -1757,13 +1758,14 @@ function OpenCommandPaletteDialog(props: {
   if (blenderThreadRef !== null && canQuitBlender && blenderToQuit !== null) {
     const threadRef = blenderThreadRef;
     const { state: quitFile, role } = blenderToQuit;
-    const { relativePath, dirty } = quitFile;
+    const { dirty } = quitFile;
     actionItems.push({
       kind: "action",
       value: "action:quit-program:blender",
       searchTerms: ["blender", "hosted", "program", "quit", "close", "stop"],
       title: gt`Quit ${{ program: BLENDER_NAME }}`,
-      description: fileName(relativePath),
+      // The file Blender has open now, which File > Open can have changed since it started.
+      description: blendFileName(quitFileOf(quitFile), gt`Untitled scene`),
       icon: <PowerIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
         requestHostedBlenderQuit(threadRef, quitFile, dirty, role);

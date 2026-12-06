@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { PROJECT_SEARCH_ENTRIES_MAX_LIMIT } from "@t3tools/contracts";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { useState, type ReactNode } from "react";
 
@@ -19,6 +20,7 @@ import {
   PROJECT_FILE_PICKER_RESULT_LIMIT,
 } from "./ProjectFilePicker.logic";
 import { useProjectFilePickerQuery } from "./projectFilesQueryState";
+import { useServerConfigs } from "~/state/entities";
 import { requestHostedBlenderOpen } from "../blender/paletteOpen";
 
 interface ProjectFilePickerProps {
@@ -107,19 +109,29 @@ function OpenProjectFilePicker(
   const [query, setQuery] = useState("");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
   const blendOnly = props.opensIn === "blender";
+  // Decided once per host: a host from before `extension` ignores it, so it gets the old ".blend"
+  // query, as many results as one search returns, and the check below.
+  const byExtension =
+    useServerConfigs().get(target.environmentId)?.environment?.capabilities.searchByExtension ===
+    true;
   const result = useProjectFilePickerQuery(
     target.environmentId,
     target.cwd,
-    query,
-    PROJECT_FILE_PICKER_RESULT_LIMIT,
-    // The server keeps to the extension before it limits the page.
-    blendOnly ? { extension: ".blend" } : undefined,
+    blendOnly && !byExtension && query.trim() === "" ? ".blend" : query,
+    blendOnly && !byExtension ? PROJECT_SEARCH_ENTRIES_MAX_LIMIT : PROJECT_FILE_PICKER_RESULT_LIMIT,
+    blendOnly && byExtension ? { extension: ".blend" } : undefined,
     messages,
   );
   const { resolvedTheme } = useTheme();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const matches = getProjectFilePickerMatches(result.entries, result.matchedQuery);
-  const hasMatchedQuery = /\S/.test(result.matchedQuery);
+  const matches = getProjectFilePickerMatches(
+    blendOnly
+      ? result.entries.filter((entry) => entry.path.toLowerCase().endsWith(".blend"))
+      : result.entries,
+    result.matchedQuery,
+  );
+  // The old ".blend" query highlights nothing the person typed.
+  const hasMatchedQuery = /\S/.test(result.matchedQuery) && (!blendOnly || /\S/.test(query));
   const items: CommandPaletteActionItem[] = matches.map((match) => ({
     kind: "action",
     value: `file:${match.path}`,

@@ -40,6 +40,8 @@ const stream = vi.hoisted(() => ({
   setup: null as unknown,
   /** The host's profiles, as `hostedProgram.listProfiles` answers; null until it has. */
   profiles: null as unknown,
+  profilesAsked: 0,
+  servesPrograms: true,
   /** Unsaved image edits hold any quit that isn't a discard. */
   imagesHold: false,
   /** Blender has another file open than the quit named, so the next quit is refused. */
@@ -156,11 +158,25 @@ vi.mock(import("~/state/hostedBlender"), async (original) => ({
   useHostedBlenderMasterState: (() => stream.master) as never,
   useHostedBlenderSetupState: (() => stream.setup) as never,
   useHostedBlenderStreamAccess: (() => stream.access) as never,
-  useHostedProgramProfiles: (() => ({
-    listings: stream.profiles,
-    error: null,
-    refresh: () => {},
-  })) as never,
+  useHostedProgramProfiles: ((environmentId: unknown) => {
+    if (environmentId !== null) stream.profilesAsked += 1;
+    return {
+      listings: environmentId === null ? null : stream.profiles,
+      error: null,
+      refresh: () => {},
+    };
+  }) as never,
+}));
+// Whether the host serves hosted programs, and so `hostedProgram.listProfiles`.
+vi.mock(import("~/state/entities"), async (original) => ({
+  ...(await original()),
+  useServerConfigs: (() =>
+    new Map([
+      [
+        "environment-1",
+        { environment: { capabilities: stream.servesPrograms ? { hostedPrograms: true } : {} } },
+      ],
+    ])) as never,
 }));
 
 import { attachBlenderInput } from "./blenderInput";
@@ -222,6 +238,8 @@ const startup = (): Disposable => {
   stream.state = { status: "running", relativePath: "models/hero.blend", dirty: false };
   stream.annotating = false;
   stream.profiles = null;
+  stream.profilesAsked = 0;
+  stream.servesPrograms = true;
   stream.access = {
     httpBase: "https://t3",
     wsBase: "wss://t3/blender",
@@ -410,6 +428,21 @@ it("says unsaved is unknown, on the rail, in the row and in ⓘ, until Blender h
   await screen.rerender(programsPane());
   await expect.poll(marks).toEqual(["running"]);
   await expect.element(row.getByLabelText("Can't tell if unsaved")).not.toBeInTheDocument();
+});
+
+it("never asks a host from before hosted programs for its profiles, offering Blender", async () => {
+  using _app = startup();
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { Atom } = await import("effect/reactivity");
+  using _open = vi
+    .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  stream.state = { status: "stopped" };
+  stream.servesPrograms = false;
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "Open a program" }).click();
+  await expect.element(page.getByRole("menuitem", { name: /^Blender/ })).toBeVisible();
+  expect(stream.profilesAsked).toBe(0);
 });
 
 it("keeps the status row, naming the program and the copy, over every card", async () => {

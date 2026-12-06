@@ -20,6 +20,8 @@ const entities = vi.hoisted(() => ({
   handleNewThread: vi.fn(async () => undefined),
   /** The active thread's environment has Hosted Blender switched on. */
   hostedBlender: false,
+  /** The host keeps project searches to an extension; older ones ignore it. */
+  searchByExtension: true,
   blenderState: null as unknown,
   masterState: null as unknown,
   commands: [] as Array<{ readonly label: string; readonly value: unknown }>,
@@ -57,10 +59,12 @@ vi.mock("../state/queries", async (original) => {
       };
       entities.fileQueries.push(input.query);
       if (input.extension === ".blend") entities.blendSearches.push(input.cwd);
-      // As the server does: an extension is kept to before the page is limited.
+      // As the server does: an extension is kept to before the page is limited. An older host
+      // ignores it.
       const entries = entities.files.filter(
         (entry) =>
           input.extension === undefined ||
+          !entities.searchByExtension ||
           entry.path.toLowerCase().endsWith(input.extension.toLowerCase()),
       );
       return valid(input)
@@ -129,7 +133,9 @@ vi.mock("../state/entities", async (original) => ({
               entities.activeThread.environmentId,
               {
                 settings: { hostedBlenderEnabled: entities.hostedBlender },
-                environment: { capabilities: {} },
+                environment: {
+                  capabilities: entities.searchByExtension ? { searchByExtension: true } : {},
+                },
               } as never,
             ],
           ]
@@ -153,6 +159,7 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.files = state.files ?? [];
   entities.fileQueries = [];
   entities.blendSearches = [];
+  entities.searchByExtension = state.searchByExtension ?? true;
 }
 
 function makeProject(title: string): Project {
@@ -286,48 +293,56 @@ describe("CommandPalette open intents", () => {
 });
 
 describe("S1: Hosted Blender in the command palette", () => {
-  it("Open Blender… lists the project's .blend files and opens the one picked in the thread's hosted Blender", async () => {
-    const project = makeProject("acme");
-    const thread = makeThreadFixture({
-      environmentId: project.environmentId,
-      id: ThreadId.make("blender-thread"),
-      projectId: project.id,
-      title: "Blender thread",
-    });
-    setup({
-      projects: [project],
-      activeThread: thread,
-      hostedBlender: true,
-      blenderState: { status: "stopped" },
-      files: [
-        { path: "models/hero.blend", kind: "file" },
-        { path: "models/hero.blend1", kind: "file" },
-        { path: "notes/blend-notes.md", kind: "file" },
-      ],
-    });
-    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
-    openCommandPalette({ query: "Open Blender" });
-    await page.getByRole("option", { name: /Open Blender…/ }).click();
-    const picker = page.getByRole("dialog", { name: "Open in Blender" });
-    await expect.element(picker).toBeVisible();
-    // With nothing typed it asks the project for its .blend files, and lists only those.
-    expect(entities.fileQueries.at(-1)).toBe("");
-    expect(entities.blendSearches).not.toHaveLength(0);
-    await expect.element(page.getByRole("option", { name: /hero\.blend/ })).toBeVisible();
-    expect(page.getByRole("option").elements()).toHaveLength(1);
-    await page.getByRole("option", { name: /hero\.blend/ }).click();
-    await vi.waitFor(() =>
-      expect(entities.commands).toEqual([
-        {
-          label: "environment-data:hosted-blender:open",
-          value: {
-            environmentId: thread.environmentId,
-            input: { threadId: thread.id, relativePath: "models/hero.blend" },
+  it.each([
+    { host: "a host that searches by extension", searchByExtension: true },
+    { host: "an older host", searchByExtension: false },
+  ])(
+    "Open Blender… lists the project's .blend files on $host and opens the one picked",
+    async ({ searchByExtension }) => {
+      const project = makeProject("acme");
+      const thread = makeThreadFixture({
+        environmentId: project.environmentId,
+        id: ThreadId.make("blender-thread"),
+        projectId: project.id,
+        title: "Blender thread",
+      });
+      setup({
+        projects: [project],
+        activeThread: thread,
+        hostedBlender: true,
+        blenderState: { status: "stopped" },
+        searchByExtension,
+        files: [
+          { path: "models/hero.blend", kind: "file" },
+          { path: "models/hero.blend1", kind: "file" },
+          { path: "notes/blend-notes.md", kind: "file" },
+        ],
+      });
+      await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+      openCommandPalette({ query: "Open Blender" });
+      await page.getByRole("option", { name: /Open Blender…/ }).click();
+      const picker = page.getByRole("dialog", { name: "Open in Blender" });
+      await expect.element(picker).toBeVisible();
+      // With nothing typed it asks for .blend files: by extension where the host can, by the
+      // old ".blend" query where it can't, and lists only .blend files either way.
+      expect(entities.fileQueries.at(-1)).toBe(searchByExtension ? "" : ".blend");
+      expect(entities.blendSearches.length > 0).toBe(searchByExtension);
+      await expect.element(page.getByRole("option", { name: /hero\.blend/ })).toBeVisible();
+      expect(page.getByRole("option").elements()).toHaveLength(1);
+      await page.getByRole("option", { name: /hero\.blend/ }).click();
+      await vi.waitFor(() =>
+        expect(entities.commands).toEqual([
+          {
+            label: "environment-data:hosted-blender:open",
+            value: {
+              environmentId: thread.environmentId,
+              input: { threadId: thread.id, relativePath: "models/hero.blend" },
+            },
           },
-        },
-      ]),
-    );
-  });
+        ]),
+      );
+    },
+  );
 
   const blenderThread = makeThreadFixture({
     environmentId: EnvironmentId.make("local"),
@@ -424,6 +439,26 @@ describe("S1: Hosted Blender in the command palette", () => {
       ]),
     );
     useBlenderRoleStore.setState({ roles: {} });
+  });
+
+  it("names the file Blender has open now in Quit Blender, after File > Open switched it", async () => {
+    setup({
+      activeThread: blenderThread,
+      hostedBlender: true,
+      blenderState: { status: "stopped" },
+      masterState: {
+        status: "running",
+        relativePath: "models/hero.blend",
+        dirty: false,
+        openFile: { kind: "workspace", relativePath: "models/other.blend" },
+      },
+    });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({ query: "Quit Blender" });
+    const option = page.getByRole("option", { name: /Quit Blender/ });
+    await expect.element(option).toBeVisible();
+    expect(option.element().textContent).toContain("other.blend");
+    expect(option.element().textContent).not.toContain("hero.blend");
   });
 
   it("quits the thread's hosted Blender, asking first, through the pane's own dialog", async () => {

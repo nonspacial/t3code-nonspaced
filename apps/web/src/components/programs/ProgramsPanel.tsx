@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { BLENDER_NAME } from "@t3tools/client-runtime/state/hosted-blender";
+import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
 import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
 import { BotIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -20,6 +20,7 @@ import {
   MenuTrigger,
 } from "~/components/ui/menu";
 import type { ActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
+import { useServerConfigs } from "~/state/entities";
 import {
   hostedBlenderEnvironment,
   useHostedBlenderMasterState,
@@ -102,8 +103,12 @@ function OpenProgramMenu(props: {
     hostedBlenderEnvironment.open.permissionAtom(props.threadRef.environmentId),
   );
   const state = useHostedBlenderState(props.threadRef);
-  // Asked only while the menu is open; a server from before profiles has only Blender.
-  const listings = useHostedProgramProfiles(open ? props.threadRef.environmentId : null).listings;
+  // Asked only while the menu is open, and only of a host that serves hosted programs; one from
+  // before them has only Blender.
+  const serves = servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId));
+  const listings = useHostedProgramProfiles(
+    open && serves ? props.threadRef.environmentId : null,
+  ).listings;
   if (!canOpen) return null;
   const unavailable = state?.status === "unavailable";
   const profiles = listings?.map((listing) => listing.profile) ?? [

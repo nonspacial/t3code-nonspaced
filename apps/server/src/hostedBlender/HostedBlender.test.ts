@@ -80,6 +80,8 @@ interface Host {
   }>;
   /** Each thread's `blender-master` port, held by its agent session. */
   readonly masterPorts?: ReadonlyMap<ThreadId, number>;
+  /** Runs before a master's relay looks up a thread's port, to make that bookkeeping slow. */
+  readonly beforeMasterPort?: () => Effect.Effect<void>;
   /** "Allow agents to start hosted Blenders"; on by default. */
   readonly agentsAllowed?: boolean;
   /** Threads whose agent session has ended since it asked. */
@@ -211,7 +213,10 @@ const layerFor = (host: Host) =>
         Layer.mock(ProjectService.ProjectService)({}),
         Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
           listenerPort: () => Effect.succeed(host.agentPort ?? null),
-          masterListenerPort: (id) => Effect.succeed(host.masterPorts?.get(id) ?? null),
+          masterListenerPort: (id) =>
+            Effect.suspend(() => host.beforeMasterPort?.() ?? Effect.void).pipe(
+              Effect.as(host.masterPorts?.get(id) ?? null),
+            ),
           // Every thread's agent session is the one that asked, unless a test ends it.
           currentSession: (id) =>
             Effect.sync(() =>
@@ -7485,6 +7490,7 @@ const masterHost = Effect.fn(function* (
   host: Pick<
     Host,
     | "masterPorts"
+    | "beforeMasterPort"
     | "revocations"
     | "accessEnded"
     | "agentsAllowed"
@@ -7506,6 +7512,8 @@ const masterHost = Effect.fn(function* (
     readonly home?: (dir: string) => void;
     /** Blender stays open when its agent's access ends, as the add-on does. */
     readonly stayOnStop?: boolean;
+    /** Blender says its agent is acting as soon as it is granted access. */
+    readonly acting?: boolean;
   } = {},
 ) {
   const dir = yield* tempDir("master");
@@ -7533,6 +7541,7 @@ const masterHost = Effect.fn(function* (
       ...(host.dirty ? { STANDIN_DIRTY: "1" } : {}),
       ...(host.unsaved ? { STANDIN_UNSAVED: "1" } : {}),
       ...(host.stayOnStop ? { STANDIN_STAY_ON_STOP: "1" } : {}),
+      ...(host.acting ? { STANDIN_AFTER: "acting" } : {}),
     },
     helper: NodePath.join(bin, "helper"),
     workspaceRoot: dir,
@@ -7698,6 +7707,41 @@ describe("Master Blenders", () => {
       yield* host.masterStatus(threadId, "closed");
       expect(masterCopyIn(host.dir, host.blendPath)?.contents).toMatch(/^quit copy /);
     }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
+  );
+
+  it.live(
+    "locks viewers out from the moment Blender says the agent acts, while the master's relays are still being set up",
+    () =>
+      Effect.gen(function* () {
+        const net = yield* NetService.NetService;
+        const relaying = yield* Deferred.make<void>();
+        const relayed = yield* Deferred.make<void>();
+        const host = yield* masterHost({
+          masterPorts: new Map([[threadId, yield* net.reserveLoopbackPort()]]),
+          acting: true,
+          // The report saying the agent acts waits here, behind its relay bookkeeping.
+          beforeMasterPort: () =>
+            Deferred.succeed(relaying, undefined).pipe(Effect.andThen(Deferred.await(relayed))),
+        });
+        const { service } = host;
+        const opening = yield* service
+          .openMaster({ threadId, relativePath: "cube.blend" }, { agentSession: "session-1" })
+          .pipe(Effect.forkScoped({ startImmediately: true }));
+        yield* Deferred.await(relaying);
+        const attached = yield* service.attachViewer(threadId, {
+          canOperate: true,
+          role: "master",
+        });
+        assert(attached._tag === "attached");
+        const viewer = attached.viewer;
+        expect(yield* controller(viewer)).toBe("unclaimed");
+        yield* viewer.input({ type: "takeControl", takeOver: false });
+        const answered = yield* controller(viewer);
+        // The report goes on before anything is checked, so a failure never leaves it stuck.
+        yield* Deferred.succeed(relayed, undefined);
+        yield* Fiber.join(opening);
+        expect(answered, "refused while the report waits").toBe("unclaimed");
+      }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
   );
 
   it.live("never shares its file with a working Blender", () =>
