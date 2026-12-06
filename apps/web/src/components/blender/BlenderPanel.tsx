@@ -30,13 +30,22 @@ import type {
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   blendFileName,
+  blenderAgentsAllowed,
   blenderTimelineShown,
   quitFileOf,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
-import { BotIcon, CameraIcon, HandIcon, MaximizeIcon, MoreVertical } from "lucide-react";
+import {
+  CameraIcon,
+  HandIcon,
+  InfoIcon,
+  LockIcon,
+  MaximizeIcon,
+  MoreVertical,
+  PowerIcon,
+} from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
 import {
   type MouseEvent as ReactMouseEvent,
@@ -71,7 +80,6 @@ import {
 import {
   Menu,
   MenuCheckboxItem,
-  MenuItem,
   MenuPopup,
   MenuRadioGroup,
   MenuRadioItem,
@@ -81,6 +89,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "~/components/ui/menu";
+import { Popover, PopoverPopup, PopoverTrigger } from "~/components/ui/popover";
 import { Spinner } from "~/components/ui/spinner";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -111,7 +120,6 @@ import { HiddenThreadContext } from "../chat/backgroundThread";
 
 import { useBlenderAnnotation } from "./BlenderAnnotationEditor";
 import {
-  BlenderRoleSwitch,
   DesktopUncheckedNotice,
   MasterCard,
   ReloadBlockedNotice,
@@ -125,6 +133,7 @@ import {
   type TakeScroll,
   wheelScroll,
 } from "./blenderInput";
+import { BLENDER_NAME } from "../programs/railProgram";
 import { HeldCopiesNotice } from "./HeldCopiesNotice";
 import { reloadKey, useKeptCopySelection } from "./keptCopies";
 import { fileName, useQuitHostedBlender } from "./useQuitHostedBlender";
@@ -209,9 +218,15 @@ interface BlenderPanelProps {
   readonly projectId?: ProjectId | undefined;
 }
 
+/** Which copy the pane shows, once the thread has a working copy and a master. */
+interface ShownCopy {
+  readonly shown: HostedBlenderRole;
+  readonly masterPath: string;
+}
+
 /**
- * The pane: the thread's working Blender, or, once the thread has a master, either one through
- * the Working copy / Master switch.
+ * The thread's working Blender, or, once the thread has a master, whichever of the two the
+ * Programs rail's copies menu chose.
  */
 export function BlenderPanel(props: BlenderPanelProps) {
   const working = useHostedBlenderState(props.threadRef);
@@ -220,23 +235,19 @@ export function BlenderPanel(props: BlenderPanelProps) {
   const role = useBlenderRoleStore(
     (store) => store.roles[scopedThreadKey(props.threadRef)] ?? "working",
   );
-  const setRole = (next: HostedBlenderRole) =>
-    useBlenderRoleStore.getState().setRole(props.threadRef, next);
-  const hasMaster = master !== null && master.status !== "none";
-  const switcher = hasMaster ? (
-    <BlenderRoleSwitch role={role} onRole={setRole} working={working} master={master} />
-  ) : null;
-  const shown = hasMaster ? role : "working";
-  const live = shown === "master" ? master : working;
-  const running = live?.status === "running" || live?.status === "starting";
-  const body =
+  const copy: ShownCopy | null =
+    master !== null && master.status !== "none"
+      ? { shown: role, masterPath: master.relativePath }
+      : null;
+  const shown = copy?.shown ?? "working";
+  const content =
     shown === "working" ? (
-      <WorkingBlender {...props} state={working} switcher={switcher} />
+      <WorkingBlender {...props} state={working} copy={copy} />
     ) : master?.status === "running" || master?.status === "starting" ? (
       <RunningBlender
         {...props}
         state={master}
-        switcher={switcher}
+        copy={copy}
         master
         notice={master.desktopUnchecked === true ? <DesktopUncheckedNotice /> : null}
       />
@@ -253,16 +264,6 @@ export function BlenderPanel(props: BlenderPanelProps) {
     heldBehind === undefined ? null : (
       <HeldCopiesNotice threadRef={props.threadRef} behind={heldBehind} />
     );
-  const content =
-    switcher === null || running ? (
-      body
-    ) : (
-      // A card has no toolbar, so the switch sits above it.
-      <div className="flex h-full min-h-0 flex-col">
-        <div className="flex h-9 shrink-0 items-center border-b border-border px-3">{switcher}</div>
-        <div className="min-h-0 flex-1">{body}</div>
-      </div>
-    );
   if (notice === null) return content;
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -275,7 +276,7 @@ export function BlenderPanel(props: BlenderPanelProps) {
 function WorkingBlender(
   props: BlenderPanelProps & {
     readonly state: HostedBlenderThreadState | null;
-    readonly switcher: ReactNode;
+    readonly copy: ShownCopy | null;
   },
 ) {
   const state = props.state;
@@ -312,9 +313,12 @@ function WorkingBlender(
     case "stopped":
       return (
         <StateCard
-          title={<T>No hosted Blender running</T>}
+          title={<T>Nothing running</T>}
           description={
-            <T>Open a .blend file in the file preview and choose Open in hosted Blender.</T>
+            <T>
+              Use + at the foot of the rail to open a program, or open a .blend file in the file
+              preview and choose Open in hosted Blender.
+            </T>
           }
           action={
             props.projectId === undefined ? null : (
@@ -346,7 +350,7 @@ function WorkingBlender(
       return <ReopenCard threadRef={props.threadRef} state={state} />;
     case "starting":
     case "running":
-      return <RunningBlender {...props} state={state} switcher={props.switcher} />;
+      return <RunningBlender {...props} state={state} copy={props.copy} />;
   }
 }
 
@@ -884,7 +888,7 @@ function MissingRequirements(props: {
 function RunningBlender(
   props: BlenderPanelProps & {
     readonly state: HostedBlenderRunningState;
-    readonly switcher: ReactNode;
+    readonly copy: ShownCopy | null;
     /** The thread's master Blender rather than its working Blender. */
     readonly master?: boolean;
     /** Shown under the toolbar. */
@@ -920,7 +924,8 @@ function RunningBlender(
         control={control}
         streamRef={streamRef}
         onAnnotate={live ? annotation.start : null}
-        switcher={props.switcher}
+        copy={props.copy}
+        feed={statsFeed}
         quit={quit}
       />
       {props.notice}
@@ -1021,6 +1026,10 @@ function QuitHeldNotice(props: {
   );
 }
 
+/**
+ * The one status row above the stream: the program, which copy shows, unsaved, the agent's lock
+ * with Screenshot, and the rest behind details. Nothing about the program lies over the stream.
+ */
 function BlenderToolbar(props: {
   readonly threadRef: ScopedThreadRef;
   readonly state: HostedBlenderRunningState;
@@ -1028,7 +1037,8 @@ function BlenderToolbar(props: {
   readonly streamRef: RefObject<BlenderStreamHandle | null>;
   /** Null while there's no live frame to freeze. */
   readonly onAnnotate: (() => void) | null;
-  readonly switcher: ReactNode;
+  readonly copy: ShownCopy | null;
+  readonly feed: StatsFeed;
   readonly quit: ReturnType<typeof useQuitHostedBlender>;
 }) {
   const gt = useGT();
@@ -1057,38 +1067,61 @@ function BlenderToolbar(props: {
   // The file Blender has open, which File > Open can have changed since it started.
   const name = blendFileName(quitFileOf(props.state), gt`Untitled scene`);
   const { canOperate, controller } = props.control;
+  const locked = props.state.agentActing === true;
   const quit = props.quit;
   return (
     // A container, so a narrow pane drops the buttons' words before anything leaves its edge,
     // and wraps the row: the file's name takes a line of its own under the buttons, rather than
     // being squeezed between them.
-    <div className="@container/blender-toolbar shrink-0 border-b border-border">
+    <div
+      role="toolbar"
+      aria-label={gt`Blender status`}
+      className="@container/blender-toolbar shrink-0 border-b border-border"
+    >
       <div className="flex h-9 items-center gap-2 px-3 @max-[30rem]/blender-toolbar:h-auto @max-[30rem]/blender-toolbar:flex-wrap @max-[30rem]/blender-toolbar:gap-x-1.5 @max-[30rem]/blender-toolbar:gap-y-0.5 @max-[30rem]/blender-toolbar:px-2 @max-[30rem]/blender-toolbar:py-1.5">
-        {props.switcher}
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <span className="min-w-14 flex-1 truncate font-mono text-xs font-semibold @max-[30rem]/blender-toolbar:order-last @max-[30rem]/blender-toolbar:basis-full" />
-            }
+        <span className="shrink-0 font-semibold text-xs">{BLENDER_NAME}</span>
+        {props.copy === null ? null : (
+          <span className="shrink-0 text-muted-foreground text-xs">
+            {props.copy.shown === "master" ? (
+              <T context="the master .blend file">Master</T>
+            ) : (
+              <T>Working copy</T>
+            )}
+          </span>
+        )}
+        <span className="flex min-w-14 flex-1 items-center gap-1.5 @max-[30rem]/blender-toolbar:order-last @max-[30rem]/blender-toolbar:basis-full">
+          <Tooltip>
+            <TooltipTrigger render={<span className="min-w-0 truncate font-mono text-xs" />}>
+              {name}
+            </TooltipTrigger>
+            <TooltipPopup side="bottom">{name}</TooltipPopup>
+          </Tooltip>
+          {props.state.dirty ? (
+            <span
+              role="img"
+              aria-label={gt`Unsaved changes`}
+              className="size-1.5 shrink-0 rounded-full bg-warning"
+            />
+          ) : null}
+        </span>
+        {locked ? (
+          <span
+            role="status"
+            className="flex min-w-0 items-center gap-1 text-info-foreground text-xs"
           >
-            {name}
-          </TooltipTrigger>
-          <TooltipPopup side="bottom">{name}</TooltipPopup>
-        </Tooltip>
-        {/* Up here, where the eye goes, and after the name so nothing shifts when it comes and goes. */}
-        {props.state.agentActing === true ? (
-          <Badge variant="default" size="lg">
-            <BotIcon />
-            <T context="hosted Blender pane status badge">Agent editing</T>
-          </Badge>
+            <LockIcon className="size-3 shrink-0" />
+            <span className="truncate">
+              <T>Agent is working: input refused</T>
+            </span>
+          </span>
         ) : null}
         <span className="hidden flex-1 @max-[30rem]/blender-toolbar:block" />
         <Tooltip>
           <TooltipTrigger
             render={
               <Button
-                variant="ghost"
-                size="icon-xs"
+                variant={locked ? "outline" : "ghost"}
+                size={locked ? "xs" : "icon-xs"}
                 type="button"
                 aria-label={gt`Screenshot & annotate`}
                 disabled={props.onAnnotate === null}
@@ -1099,10 +1132,15 @@ function BlenderToolbar(props: {
             }
           >
             <CameraIcon />
+            {locked ? (
+              <span className="@max-[30rem]/blender-toolbar:hidden">
+                <T context="button, freezes the stream to mark it up">Screenshot</T>
+              </span>
+            ) : null}
           </TooltipTrigger>
           <TooltipPopup side="bottom">{gt`Screenshot & annotate`}</TooltipPopup>
         </Tooltip>
-        {!canOperate ? null : controller !== "you" ? (
+        {!canOperate || locked ? null : controller !== "you" ? (
           <ToolbarAction
             label={controller === "another-viewer" ? gt`Take over` : gt`Take control`}
             icon={<HandIcon />}
@@ -1117,7 +1155,7 @@ function BlenderToolbar(props: {
             onClick={() => props.streamRef.current?.fullscreen()}
           />
         ) : null}
-        {canQuit || canOperate || canSetTimeline ? (
+        {canOperate || canSetTimeline ? (
           <Menu>
             <MenuTrigger
               render={
@@ -1193,18 +1231,139 @@ function BlenderToolbar(props: {
                   </MenuSub>
                 </>
               ) : null}
-              {canQuit && (canOperate || canSetTimeline) ? <MenuSeparator /> : null}
-              {canQuit ? (
-                <MenuItem disabled={quit.quitting} onClick={() => quit.request(props.state.dirty)}>
-                  <T>Quit Blender</T>
-                </MenuItem>
-              ) : null}
             </MenuPopup>
           </Menu>
         ) : null}
+        <BlenderDetails
+          threadRef={props.threadRef}
+          state={props.state}
+          copy={props.copy}
+          feed={props.feed}
+          canQuit={canQuit}
+          quit={quit}
+        />
         {quit.dialog}
       </div>
     </div>
+  );
+}
+
+/** Behind ⓘ: what the row has no room for, and Quit. */
+function BlenderDetails(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly state: HostedBlenderRunningState;
+  readonly copy: ShownCopy | null;
+  readonly feed: StatsFeed;
+  readonly canQuit: boolean;
+  readonly quit: ReturnType<typeof useQuitHostedBlender>;
+}) {
+  const gt = useGT();
+  const navigate = useNavigate();
+  const stats = useSyncExternalStore(props.feed.subscribe, props.feed.get);
+  const setup = useHostedBlenderSetupState(props.threadRef.environmentId)?.result;
+  const gpu =
+    setup?.status === "checked"
+      ? setup.checks.find((check) => check.item === "gpu")?.status
+      : undefined;
+  const agentsAllowed = blenderAgentsAllowed(
+    useAtomValue(environmentServerConfigsAtom).get(props.threadRef.environmentId),
+  );
+  const file = quitFileOf(props.state);
+  const path =
+    file.kind === "workspace"
+      ? file.relativePath
+      : file.kind === "outside"
+        ? file.path
+        : gt`Untitled scene`;
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button variant="ghost" size="icon-xs" type="button" aria-label={gt`Blender details`} />
+        }
+      >
+        <InfoIcon />
+      </PopoverTrigger>
+      <PopoverPopup aria-label={gt`Blender details`} align="end" width="sm">
+        <div className="flex flex-col gap-3 text-xs">
+          <div className="flex flex-col gap-1">
+            <p className="font-mono wrap-anywhere">{path}</p>
+            <p className="text-muted-foreground">
+              {props.copy === null ? (
+                <T>Working on the original</T>
+              ) : props.copy.shown === "master" ? (
+                <T>The master, shared with the threads working on it</T>
+              ) : (
+                <T>
+                  Working copy of <Var>{props.copy.masterPath}</Var>
+                </T>
+              )}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            {props.state.dirty ? (
+              <Badge variant="warning">{gt`Unsaved changes`}</Badge>
+            ) : (
+              <Badge variant="success">{gt`Saved`}</Badge>
+            )}
+            <span className="font-mono text-muted-foreground">
+              {stats.server?.memoryBytes != null
+                ? gt`Blender memory ${{ size: formatBytes(stats.server.memoryBytes) }}`
+                : null}
+            </span>
+            {gpu === "warning" || gpu === "missing" ? (
+              <span className="text-warning-foreground">
+                {gpu === "warning" ? (
+                  <T>No GPU: Blender will be slow</T>
+                ) : (
+                  <T>No GPU access: Blender will be slow</T>
+                )}
+              </span>
+            ) : gpu === "ok" ? (
+              <span className="text-muted-foreground">
+                <T>Uses the GPU</T>
+              </span>
+            ) : null}
+          </div>
+          <div className="flex flex-col gap-1">
+            <p>{agentsAllowed ? <T>Agents can use Blender</T> : <T>Agents can't use Blender</T>}</p>
+            <p className="text-muted-foreground">
+              <T>
+                Allow agents covers T3 Code's Blender tools. An MCP an agent wired up itself isn't
+                covered.
+              </T>
+            </p>
+            <div>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() =>
+                  void navigate({
+                    to: "/settings/blender",
+                    search: { machine: props.threadRef.environmentId },
+                  })
+                }
+              >
+                <T>Change in Settings</T>
+              </Button>
+            </div>
+          </div>
+          {props.canQuit ? (
+            <div>
+              <Button
+                variant="outline"
+                size="xs"
+                disabled={props.quit.quitting}
+                onClick={() => props.quit.request(props.state.dirty)}
+              >
+                <PowerIcon />
+                <T>Quit Blender</T>
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      </PopoverPopup>
+    </Popover>
   );
 }
 
@@ -1576,41 +1735,27 @@ function BlenderStream(props: {
 }
 
 /**
- * Over the stream while an agent acts: the viewer's clicks, scrolls and right clicks stop here, and
- * the first one says why. Mounted only while the agent acts, so each time starts quiet.
+ * Over the stream while an agent acts: the viewer's clicks, scrolls and right clicks stop here.
+ * The status row says why, so nothing is drawn over the stream.
  */
 function AgentBlockedLayer() {
-  const [attempted, setAttempted] = useState(false);
-  const attempt = (event: { preventDefault: () => void }) => {
-    event.preventDefault();
-    setAttempted(true);
-  };
+  const refuse = (event: { preventDefault: () => void }) => event.preventDefault();
   // React's wheel listener is passive, so it can't keep the page from scrolling.
   const blockWheel = (node: HTMLDivElement | null) => {
     if (node === null) return;
-    const onWheel = (event: WheelEvent) => attempt(event);
-    node.addEventListener("wheel", onWheel, { passive: false });
-    return () => node.removeEventListener("wheel", onWheel);
+    node.addEventListener("wheel", refuse, { passive: false });
+    return () => node.removeEventListener("wheel", refuse);
   };
   return (
     <div
       ref={blockWheel}
       data-testid="agent-blocked"
-      className="absolute inset-0 z-10 flex items-center justify-center p-4"
-      onPointerDown={attempt}
-      onMouseDown={attempt}
-      onAuxClick={attempt}
-      onContextMenu={attempt}
-    >
-      {attempted ? (
-        <p
-          role="status"
-          className="rounded-lg bg-black/75 px-5 py-3 text-center font-bold text-lg tracking-wide text-white uppercase"
-        >
-          <T>Agent working: interaction blocked</T>
-        </p>
-      ) : null}
-    </div>
+      className="absolute inset-0 z-10 cursor-not-allowed"
+      onPointerDown={refuse}
+      onMouseDown={refuse}
+      onAuxClick={refuse}
+      onContextMenu={refuse}
+    />
   );
 }
 

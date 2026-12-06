@@ -39,8 +39,8 @@ const DevicePanel = lazy(() =>
   import("../device/DevicePanel").then((module) => ({ default: module.DevicePanel })),
 );
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
-const BlenderPanel = lazy(() =>
-  import("../blender/BlenderPanel").then((module) => ({ default: module.BlenderPanel })),
+const ProgramsPanel = lazy(() =>
+  import("../programs/ProgramsPanel").then((module) => ({ default: module.ProgramsPanel })),
 );
 
 type RightPanelTerminalProps = Omit<
@@ -274,10 +274,10 @@ export function RightPanelSurfaceContent(props: {
           />
         </Suspense>
       );
-    case "blender":
+    case "programs":
       return (
         <Suspense fallback={null}>
-          <BlenderPanel
+          <ProgramsPanel
             threadRef={threadRef}
             visible={visible}
             composerTarget={props.composerDraftTarget}

@@ -80,7 +80,9 @@ export function browseInputEndPaddingClass(input: {
   return "*:data-[slot=autocomplete-input]:pe-24!";
 }
 
-export type SearchOverlayMode = "command" | "files" | "content";
+/** A picker the palette swaps to; `blend-files` opens a `.blend` in the thread's hosted Blender. */
+export type ChildSearchMode = "files" | "content" | "blend-files";
+export type SearchOverlayMode = "command" | ChildSearchMode;
 
 export interface WorkspaceFolderPickerTarget {
   readonly thread: ScopedThreadRef;
@@ -124,9 +126,10 @@ export type CommandPaletteUiAction =
   | { readonly _tag: "OpenNewThreadIn" }
   | { readonly _tag: "OpenWorkspaceFolder"; readonly target: WorkspaceFolderPickerTarget }
   | { readonly _tag: "OpenChangeTheme" }
+  | { readonly _tag: "OpenBlendFiles" }
   | {
       readonly _tag: "OpenChildSearch";
-      readonly mode: "files" | "content";
+      readonly mode: ChildSearchMode;
       readonly context: CommandPaletteReturnContext;
     }
   | { readonly _tag: "BackToCommand" };
@@ -191,6 +194,8 @@ export function reduceCommandPaletteUiState(
       return openWithIntent({ kind: "new-thread-in" });
     case "OpenChangeTheme":
       return openWithIntent({ kind: "change-theme" });
+    case "OpenBlendFiles":
+      return { open: true, mode: "blend-files", openIntent: null, session: session + 1 };
   }
 }
 

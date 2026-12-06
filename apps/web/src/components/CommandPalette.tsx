@@ -65,6 +65,7 @@ import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
   BoxIcon,
+  LayoutGridIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -240,6 +241,7 @@ import {
   getEnvironmentBrowsePlatform,
   remoteProjectInputPlaceholder,
   reduceCommandPaletteSearchState,
+  type ChildSearchMode,
   type SearchOverlayMode,
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
@@ -264,6 +266,7 @@ import {
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
+import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
 import { hostedBlenderEnvironment, useHostedBlenderState } from "~/state/hostedBlender";
 import { fileName } from "./blender/useQuitHostedBlender";
 import {
@@ -348,7 +351,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
   const state = useCommandPaletteStore();
   const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
-  const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
+  const openChildSearch = (mode: ChildSearchMode, context: CommandPaletteReturnContext) =>
     dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
   const composerHandleRef = useRef<ChatComposerHandle | null>(null);
 
@@ -384,6 +387,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
         />
       </CommandDialog>
       <HostedBlenderQuitRequests />
+      <HostedBlenderOpenRequests />
     </ComposerHandleContext>
   );
 }
@@ -393,10 +397,7 @@ function CommandPaletteDialog(props: {
   readonly session: number;
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
-  readonly openChildSearch: (
-    mode: "files" | "content",
-    context: CommandPaletteReturnContext,
-  ) => void;
+  readonly openChildSearch: (mode: ChildSearchMode, context: CommandPaletteReturnContext) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
   const gt = useGT();
@@ -407,9 +408,11 @@ function CommandPaletteDialog(props: {
       aria-label={
         props.mode === "files"
           ? gt`File picker`
-          : props.mode === "content"
-            ? gt`Search project contents`
-            : gt`Command palette`
+          : props.mode === "blend-files"
+            ? gt`Open in Blender`
+            : props.mode === "content"
+              ? gt`Search project contents`
+              : gt`Command palette`
       }
       className={cn("overflow-hidden", props.mode === "content" && "h-105")}
       data-command-palette="true"
@@ -431,6 +434,8 @@ function CommandPaletteDialog(props: {
     >
       {props.mode === "files" ? (
         <ProjectFilePicker setOpen={props.setOpen} />
+      ) : props.mode === "blend-files" ? (
+        <ProjectFilePicker setOpen={props.setOpen} opensIn="blender" />
       ) : props.mode === "content" ? (
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />
       ) : (
@@ -449,10 +454,7 @@ function CommandPaletteDialog(props: {
 function OpenCommandPaletteDialog(props: {
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
-  readonly openChildSearch: (
-    mode: "files" | "content",
-    context: CommandPaletteReturnContext,
-  ) => void;
+  readonly openChildSearch: (mode: ChildSearchMode, context: CommandPaletteReturnContext) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
   const gt = useGT();
@@ -1696,12 +1698,23 @@ function OpenCommandPaletteDialog(props: {
     const threadRef = blenderThreadRef;
     actionItems.push({
       kind: "action",
-      value: "action:open-hosted-blender",
-      searchTerms: ["blender", "hosted", "3d", "viewport", "pane"],
-      title: gt`Open hosted Blender`,
+      value: "action:open-program:blender",
+      searchTerms: ["blender", "hosted", "program", "open", "3d", ".blend"],
+      title: gt`Open ${{ program: "Blender" }}…`,
       icon: <BoxIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
       run: async () => {
-        useRightPanelStore.getState().open(threadRef, "blender");
+        openChildSearch("blend-files", { query, linkedThreadSearch });
+      },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:show-programs",
+      searchTerms: ["programs", "hosted", "blender", "pane", "show"],
+      title: gt`Show Programs`,
+      icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "programs");
       },
     });
   }
@@ -1715,9 +1728,9 @@ function OpenCommandPaletteDialog(props: {
     const quitFile = blenderState;
     actionItems.push({
       kind: "action",
-      value: "action:quit-hosted-blender",
-      searchTerms: ["blender", "hosted", "quit", "close", "stop"],
-      title: gt`Quit hosted Blender`,
+      value: "action:quit-program:blender",
+      searchTerms: ["blender", "hosted", "program", "quit", "close", "stop"],
+      title: gt`Quit ${{ program: "Blender" }}`,
       description: fileName(relativePath),
       icon: <PowerIcon className={ITEM_ICON_CLASS} />,
       run: async () => {

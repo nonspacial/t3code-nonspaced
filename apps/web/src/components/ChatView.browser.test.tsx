@@ -687,7 +687,7 @@ it("offers the hosted Blender its agent works in above the composer while the tu
       useRightPanelStore.getState().byThreadKey,
       scopeThreadRef(ENVIRONMENT_ID, view.thread.id),
     )?.kind,
-  ).toBe("blender");
+  ).toBe("programs");
   await expect.element(view.pill).not.toBeInTheDocument();
 });
 

@@ -19,10 +19,16 @@ import {
   PROJECT_FILE_PICKER_RESULT_LIMIT,
 } from "./ProjectFilePicker.logic";
 import { useProjectFilePickerQuery } from "./projectFilesQueryState";
+import { requestHostedBlenderOpen } from "../blender/paletteOpen";
 
 interface ProjectFilePickerProps {
   readonly setOpen: (open: boolean) => void;
+  /** Lists only that program's files and opens the one picked in the thread's hosted program. */
+  readonly opensIn?: "blender";
 }
+
+// Enough that a project's `.blend` files survive the filter that drops its other matches.
+const BLEND_FILE_SEARCH_LIMIT = 500;
 
 function HighlightedFuzzyText(props: {
   readonly active: boolean;
@@ -52,6 +58,7 @@ function getEmptyStateMessage(
   error: string | null,
   isPending: boolean,
   resolve: MessageResolver,
+  blendOnly: boolean,
 ): string {
   if (error) return error;
   const isSearching = query.trim().length > 0;
@@ -59,6 +66,11 @@ function getEmptyStateMessage(
     return isSearching
       ? resolve(msg("Searching workspace files…"))
       : resolve(msg("Indexing workspace files…"));
+  if (blendOnly) {
+    return isSearching
+      ? resolve(msg("No matching .blend files."))
+      : resolve(msg("No .blend files in this project."));
+  }
   return isSearching ? resolve(msg("No matching files.")) : resolve(msg("No files found."));
 }
 
@@ -87,18 +99,25 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
   const messages = useMessages();
   const [query, setQuery] = useState("");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
+  const blendOnly = props.opensIn === "blender";
   const result = useProjectFilePickerQuery(
     target.environmentId,
     target.cwd,
-    query,
-    PROJECT_FILE_PICKER_RESULT_LIMIT,
+    blendOnly && query.trim() === "" ? ".blend" : query,
+    blendOnly ? BLEND_FILE_SEARCH_LIMIT : PROJECT_FILE_PICKER_RESULT_LIMIT,
     undefined,
     messages,
   );
   const { resolvedTheme } = useTheme();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  const matches = getProjectFilePickerMatches(result.entries, result.matchedQuery);
-  const hasMatchedQuery = /\S/.test(result.matchedQuery);
+  const matches = getProjectFilePickerMatches(
+    blendOnly
+      ? result.entries.filter((entry) => entry.path.toLowerCase().endsWith(".blend"))
+      : result.entries,
+    result.matchedQuery,
+  );
+  // The blend picker's own ".blend" search highlights nothing the person typed.
+  const hasMatchedQuery = /\S/.test(result.matchedQuery) && (!blendOnly || /\S/.test(query));
   const items: CommandPaletteActionItem[] = matches.map((match) => ({
     kind: "action",
     value: `file:${match.path}`,
@@ -119,7 +138,8 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
     ),
     icon: <PierreEntryIcon pathValue={match.path} kind="file" theme={resolvedTheme} />,
     run: async () => {
-      useRightPanelStore.getState().openFile(target.threadRef, match.path);
+      if (blendOnly) requestHostedBlenderOpen(target.threadRef, match.path);
+      else useRightPanelStore.getState().openFile(target.threadRef, match.path);
     },
   }));
 
@@ -128,15 +148,21 @@ function OpenProjectFilePicker(props: ProjectFilePickerProps & { target: ActiveP
     ? highlightedItemValue
     : (items[0]?.value ?? null);
 
-  const emptyStateMessage = getEmptyStateMessage(query, result.error, result.isPending, messages);
+  const emptyStateMessage = getEmptyStateMessage(
+    query,
+    result.error,
+    result.isPending,
+    messages,
+    blendOnly,
+  );
 
   return (
     <CommandPaletteContent
-      aria-label={gt`File picker`}
+      aria-label={blendOnly ? gt`Open in Blender` : gt`File picker`}
       autoHighlight="always"
       escapeLabel={gt({ context: "button, leaves the file picker" })`Back`}
-      footerActionLabel={gt`Open file`}
-      inputProps={{ placeholder: gt`Search files…` }}
+      footerActionLabel={blendOnly ? gt`Open in Blender` : gt`Open file`}
+      inputProps={{ placeholder: blendOnly ? gt`Search .blend files…` : gt`Search files…` }}
       mode="none"
       items={items.map((item) => item.value)}
       onItemHighlighted={(value) => {
@@ -175,5 +201,5 @@ export function ProjectFilePicker(props: ProjectFilePickerProps) {
     return <EmptyProjectFilePicker />;
   }
 
-  return <OpenProjectFilePicker setOpen={props.setOpen} target={target} />;
+  return <OpenProjectFilePicker {...props} target={target} />;
 }

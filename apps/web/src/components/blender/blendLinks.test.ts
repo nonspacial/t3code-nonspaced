@@ -123,7 +123,7 @@ describe("openBlendLink", () => {
     useRightPanelStore.getState().openFile(looking, "notes.md");
     lookup.resolve(running);
     await opening;
-    expect(surfaces(looking), "while it looked up the state").not.toContain("blender");
+    expect(surfaces(looking), "while it looked up the state").not.toContain("programs");
 
     const moving = scopeThreadRef("env-1" as EnvironmentId, ThreadId.make("thread-blend-6"));
     const moved = Promise.withResolvers<"moved" | "otherFile" | "failed">();
@@ -146,7 +146,7 @@ describe("openBlendLink", () => {
     useRightPanelStore.getState().openFile(moving, "notes.md");
     moved.resolve("otherFile");
     await movingOpen;
-    expect(surfaces(moving), "while the view was moving").not.toContain("blender");
+    expect(surfaces(moving), "while the view was moving").not.toContain("programs");
     expect(openFile).not.toHaveBeenCalled();
   });
 
@@ -185,7 +185,7 @@ describe("openBlendLink", () => {
       readMasterState: async () => null,
       setView,
     });
-    expect(surfaces(threadRef).includes("blender"), "the Blender pane").toBe(pane);
+    expect(surfaces(threadRef).includes("programs"), "the Blender pane").toBe(pane);
     expect(openFile.mock.calls.length > 0, "the 3D preview").toBe(!pane);
     expect(setView.mock.calls, "the viewport window moved").toEqual(
       path === "models/other.blend" ? [] : [[threadRef, path, view, "working"]],
@@ -219,7 +219,7 @@ describe("openBlendLink to a master", () => {
         useRightPanelStore.getState().byThreadKey,
         threadRef,
       ).surfaces.map((surface) => surface.kind),
-    ).toContain("blender");
+    ).toContain("programs");
     expect(blenderRoleFor(threadRef)).toBe("master");
     // The person's viewport window in the master Blender moves, not the working one's.
     expect(setView).toHaveBeenCalledWith(threadRef, "models/hero.blend", view, "master");

@@ -20,6 +20,16 @@ const entities = vi.hoisted(() => ({
   hostedBlender: false,
   blenderState: null as unknown,
   commands: [] as Array<{ readonly label: string; readonly value: unknown }>,
+  /** What a project file search answers, and what it was asked. */
+  files: [] as Array<{ readonly path: string; readonly kind: "file" }>,
+  fileQueries: [] as string[],
+}));
+vi.mock("./files/projectFilesQueryState", async (original) => ({
+  ...(await original<typeof import("./files/projectFilesQueryState")>()),
+  useProjectFilePickerQuery: ((_environmentId: unknown, _cwd: unknown, query: string) => {
+    entities.fileQueries.push(query);
+    return { entries: entities.files, error: null, isPending: false, matchedQuery: "" };
+  }) as never,
 }));
 vi.mock("../state/hostedBlender", async (original) => {
   const actual = await original<typeof import("../state/hostedBlender")>();
@@ -99,6 +109,8 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.hostedBlender = state.hostedBlender ?? false;
   entities.blenderState = state.blenderState ?? null;
   entities.commands = [];
+  entities.files = state.files ?? [];
+  entities.fileQueries = [];
 }
 
 function makeProject(title: string): Project {
@@ -232,6 +244,48 @@ describe("CommandPalette open intents", () => {
 });
 
 describe("S1: Hosted Blender in the command palette", () => {
+  it("Open Blender… lists the project's .blend files and opens the one picked in the thread's hosted Blender", async () => {
+    const project = makeProject("acme");
+    const thread = makeThreadFixture({
+      environmentId: project.environmentId,
+      id: ThreadId.make("blender-thread"),
+      projectId: project.id,
+      title: "Blender thread",
+    });
+    setup({
+      projects: [project],
+      activeThread: thread,
+      hostedBlender: true,
+      blenderState: { status: "stopped" },
+      files: [
+        { path: "models/hero.blend", kind: "file" },
+        { path: "models/hero.blend1", kind: "file" },
+        { path: "notes/blend-notes.md", kind: "file" },
+      ],
+    });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({ query: "Open Blender" });
+    await page.getByRole("option", { name: /Open Blender…/ }).click();
+    const picker = page.getByRole("dialog", { name: "Open in Blender" });
+    await expect.element(picker).toBeVisible();
+    // With nothing typed it searches for .blend files, and lists only those.
+    expect(entities.fileQueries.at(-1)).toBe(".blend");
+    await expect.element(page.getByRole("option", { name: /hero\.blend/ })).toBeVisible();
+    expect(page.getByRole("option").elements()).toHaveLength(1);
+    await page.getByRole("option", { name: /hero\.blend/ }).click();
+    await vi.waitFor(() =>
+      expect(entities.commands).toEqual([
+        {
+          label: "environment-data:hosted-blender:open",
+          value: {
+            environmentId: thread.environmentId,
+            input: { threadId: thread.id, relativePath: "models/hero.blend" },
+          },
+        },
+      ]),
+    );
+  });
+
   const blenderThread = makeThreadFixture({
     environmentId: EnvironmentId.make("local"),
     id: ThreadId.make("blender-thread"),
@@ -242,9 +296,10 @@ describe("S1: Hosted Blender in the command palette", () => {
   it("quits the thread's hosted Blender, asking first, through the pane's own dialog", async () => {
     setup({ activeThread: blenderThread, hostedBlender: true, blenderState: unsaved });
     await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
-    openCommandPalette({ query: "hosted Blender" });
-    await expect.element(page.getByRole("option", { name: /Open hosted Blender/ })).toBeVisible();
-    await page.getByRole("option", { name: /Quit hosted Blender/ }).click();
+    openCommandPalette({ query: "Blender" });
+    await expect.element(page.getByRole("option", { name: /Open Blender…/ })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: /Show Programs/ })).toBeVisible();
+    await page.getByRole("option", { name: /Quit Blender/ }).click();
     // The palette closed; the dialog outlives it, and only its choice discards.
     await expect.element(page.getByRole("button", { name: "Quit without saving" })).toBeVisible();
     // Without the app's stylesheet the dialog's own backdrop stacks over it, so a DOM click.

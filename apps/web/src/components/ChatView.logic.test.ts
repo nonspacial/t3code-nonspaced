@@ -862,6 +862,8 @@ describe("shouldRenderPreviewMiniPlayer for the hosted Blender", () => {
     const blender = { kind: "blender" } as const;
     expect(shouldRenderPreviewMiniPlayer(blender, null)).toBe(true);
     expect(shouldRenderPreviewMiniPlayer(blender, { id: "files", kind: "files" })).toBe(true);
-    expect(shouldRenderPreviewMiniPlayer(blender, { id: "blender", kind: "blender" })).toBe(false);
+    expect(shouldRenderPreviewMiniPlayer(blender, { id: "programs", kind: "programs" })).toBe(
+      false,
+    );
   });
 });

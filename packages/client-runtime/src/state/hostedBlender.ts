@@ -75,6 +75,21 @@ export const blenderTimelineShown = (
       ? config.settings.hostedPrograms.extensions.blender.timeline
       : config.settings.hostedBlenderTimeline;
 
+/** Whether agents may start and drive hosted Blenders; not until the server says so. */
+export const blenderAgentsAllowed = (
+  config:
+    | (Parameters<typeof servesHostedPrograms>[0] & {
+        readonly settings: Pick<ServerSettings, "hostedPrograms" | "hostedBlenderAllowAgents">;
+      })
+    | null
+    | undefined,
+) =>
+  config !== null &&
+  config !== undefined &&
+  (servesHostedPrograms(config)
+    ? config.settings.hostedPrograms.programs[BLENDER_PROFILE_ID]?.allowAgents === true
+    : config.settings.hostedBlenderAllowAgents);
+
 /** Where the server streams hosted Blenders. */
 export const hostedBlenderStreamPath = (config: Parameters<typeof servesHostedPrograms>[0]) =>
   servesHostedPrograms(config)

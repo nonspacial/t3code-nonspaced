@@ -50,7 +50,7 @@ import {
   Bot,
   CircleDotIcon,
   Smartphone,
-  Box,
+  LayoutGrid,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -83,7 +83,13 @@ import { isElectron } from "~/env";
 import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
 import { type RightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
-import { hostedBlenderEnvironment, useHostedBlenderState } from "~/state/hostedBlender";
+import {
+  hostedBlenderEnvironment,
+  useHostedBlenderMasterState,
+  useHostedBlenderState,
+} from "~/state/hostedBlender";
+import { blenderRailProgram } from "./programs/railProgram";
+import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";
 import { issueStatePresentation } from "~/components/issue/issuePresentation";
 import { issueEnvironment } from "~/state/issues";
@@ -182,7 +188,7 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Absent where side chats are not offered. */
   onAddSideChat?: (() => void) | undefined;
-  /** The thread whose hosted Blender the menu offers; null where Hosted Blender is off. */
+  /** The thread whose hosted programs the menu offers; null where hosted programs are off. */
   blenderThreadRef?: ScopedThreadRef | null;
   browserAvailable: boolean;
   terminalAvailable: boolean;
@@ -220,7 +226,7 @@ const SURFACE_DISABLED_REASONS = {
   pullRequest: msg("This thread's branch has no pull request yet."),
   pullRequests: msg("This thread has no linked items."),
   device: msg("Devices are only available from a thread."),
-  blender: msg("Hosted Blender isn't available on this host."),
+  programs: msg("Hosted programs aren't available on this host."),
   sideChat: msg("Side chats start after the first message."),
 } as const;
 
@@ -649,8 +655,8 @@ function surfaceTitle(
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
     case "device":
       return surface.title ?? surface.target?.name ?? resolve(msg("Device"));
-    case "blender":
-      return resolve(msg("Blender"));
+    case "programs":
+      return resolve(msg("Programs"));
     case "thread":
       // Until the thread's own title loads.
       return resolve(msg("Thread"));
@@ -752,8 +758,8 @@ function SurfaceIcon({
       return <SideChatTabIcon environmentId={environmentId} threadId={surface.threadId} />;
     case "linked-thread":
       return <MessagesSquare className="size-3 shrink-0" />;
-    case "blender":
-      return <Box className="size-3 shrink-0" />;
+    case "programs":
+      return <LayoutGrid className="size-3 shrink-0" />;
     case "workflow-run":
       return <WorkflowIcon className="size-3 shrink-0" />;
     case "device":
@@ -1035,10 +1041,16 @@ function RightPanelTab(
     renaming: boolean;
     canRename: boolean;
     ownsDesktopTitleBar: boolean;
+    /** The thread whose programs a Programs tab counts; null where hosted programs are off. */
+    programsThreadRef: ScopedThreadRef | null;
   },
 ) {
   const gt = useGT();
   const messages = useMessages();
+  const programsWorking = useHostedBlenderState(props.programsThreadRef);
+  const programsMaster = useHostedBlenderMasterState(props.programsThreadRef);
+  const runningPrograms =
+    blenderRailProgram(programsWorking, programsMaster, "working")?.running === true ? 1 : 0;
   const {
     surface,
     audio,
@@ -1153,16 +1165,23 @@ function RightPanelTab(
                   onStartRename(surface.id);
                 }
               }}
-              className="cursor-pointer flex min-w-0 items-center before:absolute before:inset-0 before:-z-10 before:rounded-md"
+              className="cursor-pointer flex min-w-0 items-center gap-1 before:absolute before:inset-0 before:-z-10 before:rounded-md"
               aria-pressed={props.active || props.selected}
               aria-label={
-                sideChatState === null
-                  ? undefined
-                  : gt`${{ title }}, ${{ state: messages(SIDE_CHAT_STATE_LABELS[sideChatState]) }}`
+                surface.kind === "programs"
+                  ? gt`${{ title }}, ${{ count: runningPrograms }} running`
+                  : sideChatState === null
+                    ? undefined
+                    : gt`${{ title }}, ${{ state: messages(SIDE_CHAT_STATE_LABELS[sideChatState]) }}`
               }
               onClick={(event) => onActivate(surface, event.shiftKey)}
             >
               <span className="truncate">{title}</span>
+              {surface.kind === "programs" ? (
+                <Badge variant="secondary" size="sm">
+                  {runningPrograms}
+                </Badge>
+              ) : null}
             </button>
           }
           label={
@@ -1360,13 +1379,13 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     ...(blenderThreadRef !== null && canOpenBlender
       ? [
           {
-            label: msg("Blender"),
-            icon: Box,
+            label: msg("Programs"),
+            icon: LayoutGrid,
             shortcut: "K",
             // Only a host known to lack it disables this; opening reports anything else missing.
             available: blenderState?.status !== "unavailable",
-            disabledReason: messages(SURFACE_DISABLED_REASONS.blender),
-            onClick: () => useRightPanelStore.getState().open(blenderThreadRef, "blender"),
+            disabledReason: messages(SURFACE_DISABLED_REASONS.programs),
+            onClick: () => useRightPanelStore.getState().open(blenderThreadRef, "programs"),
           },
         ]
       : []),
@@ -1726,6 +1745,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       renaming={renamingDevice === surface.id}
                       canRename={props.onRenameDevice !== undefined}
                       ownsDesktopTitleBar={ownsDesktopTitleBar}
+                      programsThreadRef={surface.kind === "programs" ? blenderThreadRef : null}
                       onActivate={onActivateTab}
                       onClose={onCloseTab}
                       onAuxClick={onTabAuxClick}
