@@ -1360,3 +1360,235 @@ fn lists_windows_without_a_rule() {
     helper.send(json!({"type": "quit"}));
     assert!(helper.child.wait().unwrap().success());
 }
+
+/// The main window's title in the latest windows event, and the windows themselves.
+fn latest_windows(helper: &Helper) -> Vec<Value> {
+    helper
+        .seen
+        .iter()
+        .rev()
+        .find_map(|packet| match packet {
+            Packet::Event(event) if event["type"] == "windows" => {
+                Some(event["windows"].as_array().unwrap().clone())
+            }
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// A windows event after the mark that `matches`, waited for.
+fn windows_where(
+    helper: &mut Helper,
+    what: &str,
+    matches: impl Fn(&[Value]) -> bool,
+) -> Vec<Value> {
+    let packet = helper.wait(what, |packet| {
+        matches!(packet, Packet::Event(event) if event["type"] == "windows"
+            && matches(event["windows"].as_array().unwrap()))
+    });
+    let Packet::Event(event) = packet else {
+        unreachable!()
+    };
+    event["windows"].as_array().unwrap().clone()
+}
+
+fn press(helper: &mut Helper, keys: &[u32]) {
+    for &code in keys {
+        helper.key(code, true);
+    }
+    for &code in keys.iter().rev() {
+        helper.key(code, false);
+    }
+}
+
+/// A real program with its own save prompt: KWrite (Qt, native Wayland), closed the way T3 closes
+/// a program without a hook. Edited, a close brings up its prompt as a window owned by its main
+/// window; a second close changes nothing; Escape cancels it; Ctrl+S saves, which clears the
+/// title's unsaved mark and writes the file; then a close ends it cleanly. KWrite's settings go
+/// to a scratch folder. Opt-in: `cargo test --test hidden_display -- --ignored real_editor`.
+/// Frames, events and timings go to `$T3_SCENARIO_OUT` (default: a folder under the target dir).
+#[test]
+#[ignore = "launches KWrite"]
+fn a_real_editor_asks_to_save_when_closed() {
+    if skip_without_labwc_and_x264() || !which("kwrite") {
+        panic!("needs labwc, x264enc and kwrite");
+    }
+    const KEY_ESC: u32 = 1;
+    const KEY_CTRL: u32 = 29;
+    const KEY_S: u32 = 31;
+    const KEY_X: u32 = 45;
+    let out = std::env::var_os("T3_SCENARIO_OUT")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("editor-scenario"));
+    std::fs::create_dir_all(&out).unwrap();
+    let state = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let file = home.path().join("note.txt");
+    std::fs::write(&file, "hello\n").unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_t3-hidden-display"));
+    command
+        .args(["--state-dir", state.path().to_str().unwrap()])
+        .args(["--window-title", "KWrite", "--fullscreen", "after-appear"])
+        .args([
+            "--width",
+            "1024",
+            "--height",
+            "640",
+            "--encoder",
+            "x264enc",
+            "--",
+        ])
+        .arg("kwrite")
+        .arg(&file)
+        .env("WLR_RENDERER", "pixman")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped());
+    for (variable, folder) in [
+        ("XDG_CONFIG_HOME", "config"),
+        ("XDG_DATA_HOME", "data"),
+        ("XDG_CACHE_HOME", "cache"),
+        ("XDG_STATE_HOME", "state"),
+    ] {
+        let path = home.path().join(folder);
+        std::fs::create_dir_all(&path).unwrap();
+        command.env(variable, path);
+    }
+    let mut child = command.spawn().unwrap();
+    let stdin = child.stdin.take().unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    let (sender, packets) = channel();
+    std::thread::spawn(move || {
+        while let Some(packet) = read_packet(&mut stdout) {
+            if sender.send(packet).is_err() {
+                break;
+            }
+        }
+    });
+    let (_log_sender, log) = channel();
+    let mut helper = Helper {
+        child,
+        stdin,
+        packets,
+        log,
+        seen: Vec::new(),
+        mark: 0,
+        _state: state,
+    };
+    let started = Instant::now();
+    let mut timings = serde_json::Map::new();
+    let frame = |helper: &mut Helper, name: &str| {
+        helper.capture_frame(name);
+        std::fs::copy(frame_path(helper, name), out.join(name)).unwrap();
+    };
+
+    helper.event("windowCaptured");
+    let opened = windows_where(&mut helper, "KWrite's main window", |windows| {
+        windows.iter().any(|window| {
+            window["main"] == true && window["title"].as_str().unwrap().contains("note.txt")
+        })
+    });
+    let main = main_of(&opened).clone();
+    let clean_title = main["title"].as_str().unwrap().to_string();
+    timings.insert("mainWindowMs".into(), json!(started.elapsed().as_millis()));
+    helper.frame_size(1024, 640);
+
+    // Edited: the title says so.
+    helper.mark();
+    press(&mut helper, &[KEY_X]);
+    let edited = windows_where(&mut helper, "an unsaved title", |windows| {
+        windows
+            .iter()
+            .any(|window| window["main"] == true && window["title"] != json!(clean_title))
+    });
+    let unsaved_title = main_of(&edited)["title"].as_str().unwrap().to_string();
+    frame(&mut helper, "1-edited.png");
+
+    // Closed as its ✕ would be: its own prompt, owned by the main window.
+    helper.mark();
+    let asked = Instant::now();
+    helper.send(json!({"type": "close"}));
+    let prompted = windows_where(&mut helper, "the save prompt", |windows| {
+        windows.iter().any(|window| window["parent"] == main["id"])
+    });
+    timings.insert("promptMs".into(), json!(asked.elapsed().as_millis()));
+    let prompt = prompted
+        .iter()
+        .find(|window| window["parent"] == main["id"])
+        .unwrap()
+        .clone();
+    assert_eq!(
+        main_of(&prompted)["id"],
+        main["id"],
+        "the close named the main window"
+    );
+    frame(&mut helper, "2-prompt.png");
+
+    // Another close while the prompt is up still goes to the main window, which ignores it.
+    helper.mark();
+    helper.send(json!({"type": "close"}));
+    std::thread::sleep(Duration::from_secs(1));
+    while helper.receive(Duration::from_millis(50)).is_some() {}
+    assert!(helper.child.try_wait().unwrap().is_none(), "still running");
+    assert!(
+        latest_windows(&helper)
+            .iter()
+            .any(|window| window["id"] == prompt["id"]),
+        "the prompt is still up"
+    );
+
+    // Escape cancels it: the program stays, unsaved.
+    helper.mark();
+    press(&mut helper, &[KEY_ESC]);
+    let cancelled = windows_where(&mut helper, "the prompt gone", |windows| {
+        !windows.iter().any(|window| window["id"] == prompt["id"])
+    });
+    assert_eq!(main_of(&cancelled)["id"], main["id"]);
+    assert!(helper.child.try_wait().unwrap().is_none(), "still running");
+    frame(&mut helper, "3-cancelled.png");
+
+    // Its save shortcut saves: the title is clean again and the file holds the edit.
+    helper.mark();
+    let saving = Instant::now();
+    press(&mut helper, &[KEY_CTRL, KEY_S]);
+    windows_where(&mut helper, "a saved title", |windows| {
+        windows
+            .iter()
+            .any(|window| window["main"] == true && window["title"] == json!(clean_title))
+    });
+    timings.insert("saveMs".into(), json!(saving.elapsed().as_millis()));
+    let saved = std::fs::read_to_string(&file).unwrap();
+    assert!(saved.contains('x'), "{saved:?}");
+
+    // Clean, a close ends it on its own.
+    helper.mark();
+    let closing = Instant::now();
+    helper.send(json!({"type": "close"}));
+    let exited = helper.event("exited");
+    timings.insert("cleanExitMs".into(), json!(closing.elapsed().as_millis()));
+    assert_eq!(exited["code"], 0, "{exited}");
+    assert_eq!(exited["signal"], Value::Null);
+    assert!(helper.child.wait().unwrap().success());
+
+    let events: Vec<&Value> = helper
+        .seen
+        .iter()
+        .filter_map(|packet| match packet {
+            Packet::Event(event) => Some(event),
+            Packet::Video { .. } => None,
+        })
+        .collect();
+    let report = json!({
+        "program": "KWrite (Qt, Wayland)",
+        "cleanTitle": clean_title,
+        "unsavedTitle": unsaved_title,
+        "prompt": prompt,
+        "timings": timings,
+        "events": events,
+    });
+    std::fs::write(
+        out.join("report.json"),
+        serde_json::to_vec_pretty(&report).unwrap(),
+    )
+    .unwrap();
+    eprintln!("scenario output: {}", out.display());
+}
