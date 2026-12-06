@@ -8433,19 +8433,19 @@ def answers():
         if given == "crash":
             exited(None, 11, "crashed")
         if given == "dismiss-then-exit":
-            # Discard: its prompt goes, then its main window, then it exits.
+            # Save: its prompt goes, it writes its file a while, then its main window goes and
+            # it exits.
             state["prompt"] = False
             windows()
-            time.sleep(0.1)
+            time.sleep(behaviour.get("saveFor", 0.1))
             event({"type": "windows", "windows": []})
             time.sleep(0.1)
             exited(0, None, "answered")
         if given == "cancel-then-quit":
-            # Cancel, then well after, File > Quit of its own.
+            # Cancel; the person's next key in the pane is File > Quit of its own.
             state["prompt"] = False
+            state["quitOnKey"] = True
             windows()
-            time.sleep(1.0)
-            exited(0, None, "quit")
         if given == "retitle":
             # Its main window shows something else, no longer named as the profile names it.
             state["retitled"] = True
@@ -8469,6 +8469,8 @@ for line in sys.stdin:
         exited(None, 15, "stopped")
     if kind == "quit":
         stopped("stopped")
+    if kind == "key" and state.get("quitOnKey") and command["pressed"]:
+        exited(0, None, "quit")
     if kind == "key" and command["code"] == 29:
         ctrl[0] = command["pressed"]
     if kind == "key" and command["code"] == 31 and command["pressed"] and ctrl[0]:
@@ -8575,6 +8577,8 @@ const fakecad = Effect.fn(function* (
     readonly save?: "marker" | "revision" | "delete" | "nothing";
     /** Its window never matches the profile's rule, so it never runs as far as T3 knows. */
     readonly captured?: boolean;
+    /** Seconds it writes its file after its prompt is answered, before it exits. */
+    readonly saveFor?: number;
     /** Seconds after it starts that it writes `marked`. */
     readonly markAfter?: number;
     /** How it takes the helper's stop: dies by the signal. */
@@ -9142,6 +9146,40 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("a prompt answered by saving a while before exiting is still the close", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, awaitStatus, answer } = yield* fakecad(
+        "hookless-slow-save",
+        { close: "prompts", dirty: true, saveFor: 5 },
+      );
+      yield* openRunning;
+      yield* service.closeOnSettle({ threadId });
+      yield* awaitState(waiting);
+      answer("dismiss-then-exit");
+      // Its prompt answered, nothing waits on the person while it saves.
+      yield* awaitState((state) => state.status === "running" && !waiting(state));
+      expect((yield* awaitStatus("closed")).status).toBe("closed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a window back during a close leaves no closing outcome for the next start", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, outcomes } = yield* fakecad(
+        "hookless-returns-outcome",
+        { close: "returns", dirty: true },
+        FAKECAD,
+        { timings: { windowless: Duration.seconds(5) } },
+      );
+      yield* openRunning;
+      yield* service.closeOnSettle({ threadId });
+      yield* fileAppears(dir, NodePath.join(dir, "returned"));
+      // Open again, a crash of T3 now must read as a crash, never as this close.
+      const launches = NodePath.join(dir, "userdata", "hosted-programs", "blender", "launches");
+      const launch = NodePath.join(launches, NodeFS.readdirSync(launches)[0]!);
+      yield* fileAppears(launch, NodePath.join(launch, "outcome"), () => outcomes().length === 0);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("a prompt cancelled for good ends the close: a later quit of its own is no close", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState, awaitStatus, answer } = yield* fakecad(
@@ -9152,6 +9190,12 @@ describe("A program without a hook", () => {
       yield* service.closeOnSettle({ threadId });
       yield* awaitState(waiting);
       answer("cancel-then-quit");
+      yield* awaitState((state) => state.status === "running" && !waiting(state));
+      // The person acts in the pane again, which is what ends the close: quitting there is theirs.
+      const viewer = yield* attach(service, true);
+      yield* viewer.input({ type: "takeControl", takeOver: false });
+      yield* controller(viewer);
+      yield* viewer.input({ type: "key", code: 16, pressed: true });
       expect(yield* awaitStatus("stopped")).toEqual({ status: "stopped" });
     }).pipe(Effect.scoped),
   );

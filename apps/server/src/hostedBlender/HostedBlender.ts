@@ -2436,6 +2436,16 @@ const make = Effect.gen(function* () {
         return yield* releaseControl(instance, viewer);
       default: {
         if (owner !== viewer.id) return;
+        // Acting in the pane after its prompt went is what says the person cancelled the close.
+        const closing = instance.closing;
+        if (
+          closing?.shown === "dismissed" &&
+          (message.type === "key" || message.type === "button") &&
+          message.pressed
+        ) {
+          closing.shown = "cancelled";
+          yield* syncOutcome(instance);
+        }
         const command = helperCommandForInput(message);
         return yield* settle(instance.session.human(viewer.id, () => sendInput(instance, command)));
       }
@@ -2573,6 +2583,7 @@ const make = Effect.gen(function* () {
         if (closing.shown === "sent") return;
         if (event.window === null) {
           closing.shown = "noWindow";
+          yield* syncOutcome(instance);
           return yield* publishNow();
         }
         return yield* noteWindows(instance, yield* SubscriptionRef.get(instance.windows));
@@ -2626,19 +2637,9 @@ const make = Effect.gen(function* () {
         closing.shown = "prompt";
         closing.prompt = prompt.id;
       } else if (closing.shown === "prompt") {
-        // Answered in the pane: a program exiting tears its windows down next; one that stays
-        // open cancelled.
+        // Answered in the pane, however long it then takes to save and exit. Only the person
+        // acting in it again says the answer was cancel.
         closing.shown = "dismissed";
-        yield* Effect.sleep(hooklessTimings.answer).pipe(
-          Effect.andThen(
-            Effect.sync(() => {
-              if (instance.closing === closing && closing.shown === "dismissed") {
-                closing.shown = "cancelled";
-              }
-            }),
-          ),
-          Effect.forkIn(serviceScope),
-        );
       } else if (closing.shown === "finishing") {
         // It shows a window again and stays: the close is over, so is its hold on capture, and a
         // save made for it no longer has the last word.
@@ -2648,8 +2649,28 @@ const make = Effect.gen(function* () {
         yield* stayOpen(instance);
       }
     }
+    yield* syncOutcome(instance);
     if (changed || waitedBefore !== waitingAtPrompt(instance)) yield* publishNow();
   });
+
+  /**
+   * The launch folder's word on how this run is ending, from its close, rewritten on every change
+   * so a start after T3 dies reads what T3 knew: closing while the close is sent, answered or
+   * finishing, and nothing while the program waits at its prompt or stays open.
+   */
+  const syncOutcome = (instance: Instance) =>
+    Effect.suspend(() => {
+      const stateDir = instance.stateDir;
+      if (!hookless(instance) || stateDir === null) return Effect.void;
+      const file = path.join(stateDir, "outcome");
+      const shown = instance.closing?.shown;
+      const closing = shown === "sent" || shown === "dismissed" || shown === "finishing";
+      return (
+        closing
+          ? fileSystem.writeFileString(file, "closing")
+          : fileSystem.remove(file, { force: true })
+      ).pipe(Effect.ignore);
+    });
 
   /**
    * A word that shapes Blender's window (Timeline, display, viewport), made when it is written.
@@ -4871,7 +4892,7 @@ const make = Effect.gen(function* () {
       }
     }
     request.phase = "asking";
-    if (instance.stateDir !== null) {
+    if (instance.stateDir !== null && !hookless(instance)) {
       // If the server stops before this run ends, the next start still reads it as closed.
       yield* fileSystem
         .writeFileString(path.join(instance.stateDir, "outcome"), "closing")
@@ -4885,14 +4906,8 @@ const make = Effect.gen(function* () {
       if (holds) {
         if (answer === "finishing") return;
         request.phase = "gaveUp";
-        // It stays open: a save confirmed for this close no longer has the last word, and a run
-        // that ends from here on never reads as a close left in the launch folder.
+        // It stays open: a save confirmed for this close no longer has the last word.
         instance.saved = false;
-        if (instance.stateDir !== null) {
-          yield* fileSystem
-            .remove(path.join(instance.stateDir, "outcome"), { force: true })
-            .pipe(Effect.ignore);
-        }
         yield* stayOpen(instance);
         return answer === "noAnswer"
           ? ("noReply" as const)
@@ -4970,6 +4985,7 @@ const make = Effect.gen(function* () {
       cleanAsWindowsWent: null,
     };
     instance.closing = closing;
+    yield* syncOutcome(instance);
     // One answer window for the helper's word and the program's, within the caller's deadline.
     const now = yield* Clock.currentTimeMillis;
     const deadline = {
@@ -5011,6 +5027,7 @@ const make = Effect.gen(function* () {
           // pane shows which, and a prompt window that opens later still counts as the prompt.
           ("noAnswer" as const);
     if (answer !== "ended") closing.shown = answer;
+    yield* syncOutcome(instance);
     yield* publishNow();
     return answer;
   });
