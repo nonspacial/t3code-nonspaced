@@ -6245,13 +6245,19 @@ const make = Effect.gen(function* () {
     return yield* Effect.gen(function* () {
       yield* instance.helper({ type: "captureFrame", path: file });
       const size = yield* Deferred.await(written).pipe(
+        Effect.tapError((message) =>
+          Effect.logWarning("the hidden display helper couldn't capture a frame", { message }),
+        ),
         Effect.mapError(() => noScreenshot),
         Effect.raceFirst(
           Deferred.await(instance.ended).pipe(Effect.andThen(Effect.fail(noScreenshot))),
         ),
         Effect.timeoutOption(FRAME_TIMEOUT),
       );
-      if (Option.isNone(size)) return yield* noScreenshot;
+      if (Option.isNone(size)) {
+        yield* Effect.logWarning("the hidden display helper didn't answer a frame capture");
+        return yield* noScreenshot;
+      }
       // Only the helper writes in that folder; a link or anything odd there is refused.
       const info = yield* fileSystem.lstat(file).pipe(Effect.mapError(() => noScreenshot));
       if (info.type !== "File" || Number(info.size) > MAX_FRAME_BYTES) return yield* noScreenshot;
