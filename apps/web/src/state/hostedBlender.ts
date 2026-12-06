@@ -3,10 +3,12 @@ import {
   type DeviceHubAccess,
   resolveDeviceHubAccess,
 } from "@t3tools/client-runtime/state/deviceHubAccess";
-import { createHostedBlenderEnvironmentAtoms } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  createHostedBlenderEnvironmentAtoms,
+  hostedBlenderStreamPath,
+} from "@t3tools/client-runtime/state/hosted-blender";
 import {
   type EnvironmentId,
-  HOSTED_BLENDER_STREAM_PATH,
   type HostedBlenderHeldList,
   type HostedBlenderRunningList,
   HostedBlenderError,
@@ -29,6 +31,7 @@ import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironmentQuery } from "./query";
+import { environmentServerConfigsAtom } from "./server";
 import { environmentSession } from "./session";
 
 export const hostedBlenderEnvironment = createHostedBlenderEnvironmentAtoms(connectionAtomRuntime);
@@ -111,7 +114,12 @@ const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
         get(environmentSession.preparedConnectionValueAtom(environmentId)),
       );
       if (prepared === null) return Effect.never;
-      return resolveDeviceHubAccess({ prepared, hubBasePath: HOSTED_BLENDER_STREAM_PATH });
+      return resolveDeviceHubAccess({
+        prepared, // Read once: a settings change must not mint a new ticket and reconnect the stream.
+        hubBasePath: hostedBlenderStreamPath(
+          get.once(environmentServerConfigsAtom).get(environmentId),
+        ),
+      });
     })
     .pipe(Atom.setIdleTTL(60_000), Atom.withLabel(`hosted-blender-stream-access:${environmentId}`)),
 );

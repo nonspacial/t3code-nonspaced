@@ -9,6 +9,7 @@ import {
 import type { HostedBlenderMcpLaunch } from "@t3tools/provider-core/server/mcpSession";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as NetService from "@t3tools/shared/Net";
+import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -46,13 +47,13 @@ const changingSettings = (initial: {
     Effect.gen(function* () {
       const base = yield* ServerSettings.ServerSettingsService;
       const changes = yield* PubSub.unbounded<Effect.Success<typeof base.getSettings>>();
-      let current = { ...(yield* base.getSettings), ...initial };
+      let current = applyServerSettingsPatch(yield* base.getSettings, initial);
       return {
         ...base,
         getSettings: Effect.sync(() => current),
         updateSettings: (patch) =>
           Effect.gen(function* () {
-            current = { ...current, ...patch } as typeof current;
+            current = applyServerSettingsPatch(current, patch);
             yield* PubSub.publish(changes, current);
             return current;
           }),

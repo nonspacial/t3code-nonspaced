@@ -1962,7 +1962,7 @@ const blenderMcpRoute = (
       if (request.method !== "POST") {
         return HttpServerResponse.empty({ status: 405, headers: { allow: "POST" } });
       }
-      const scope = yield* McpInvocationContext.requireThreadMcpCapability("hosted-blender").pipe(
+      const scope = yield* McpInvocationContext.requireThreadMcpCapability("hosted-programs").pipe(
         Effect.option,
       );
       if (Option.isNone(scope)) {

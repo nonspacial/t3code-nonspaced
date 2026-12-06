@@ -5198,7 +5198,11 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
       hostedBlenderAgentsLayer: agentsLayer(launch),
     });
     assert.deepEqual(withBlender?.hostedBlender, launch);
-    assert.isTrue(withBlender?.capabilities?.has("hosted-blender"));
+    // One name is granted; checks still accept the name it had before hosted programs.
+    assert.deepEqual(
+      [...(withBlender?.capabilities ?? [])].filter((name) => name.startsWith("hosted-")),
+      ["hosted-programs"],
+    );
     assert.deepEqual(asked, ["codex"]);
     // Releasing the session takes its hosted Blender's agent listener back.
     assert.deepEqual(ended, ["thread-provider-session-manager-browser-access"]);
@@ -5210,6 +5214,7 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
     });
     assert.isUndefined(without?.hostedBlender);
     assert.isFalse(without?.capabilities?.has("hosted-blender"));
+    assert.isFalse(without?.capabilities?.has("hosted-programs"));
   }),
 );
 

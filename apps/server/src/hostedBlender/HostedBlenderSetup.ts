@@ -1,4 +1,5 @@
 import {
+  BLENDER_PROFILE_ID,
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   type HostedBlenderInstallResult,
@@ -49,6 +50,7 @@ import {
   usableCapture,
 } from "./blenderMcpStdio.ts";
 import * as HiddenDisplayBinary from "./HiddenDisplayBinary.ts";
+import { legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
 import {
   type CheckedSetup,
   evaluateSetup,
@@ -301,8 +303,14 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
   });
 
   // Kept across restarts, so a check of an unchanged install starts no Python.
-  const capturePath = path.join(config.stateDir, "hosted-blender", "blender-mcp-capture.json");
-  const mcpTmpDir = path.join(config.stateDir, "hosted-blender", "mcp-tmp");
+  const stateRoot = stateRootOf(path, config.stateDir, BLENDER_PROFILE_ID);
+  const capturePath = path.join(stateRoot, "blender-mcp-capture.json");
+  // An earlier build's capture still saves a check its Python, until one is written here.
+  const legacyCapturePath = path.join(
+    legacyStateRootOf(path, config.stateDir, BLENDER_PROFILE_ID) ?? stateRoot,
+    "blender-mcp-capture.json",
+  );
+  const mcpTmpDir = path.join(stateRoot, "mcp-tmp");
   const decodeCapture = Schema.decodeUnknownOption(Schema.fromJsonString(BlenderMcpCapture));
   const encodeCapture = Schema.encodeEffect(Schema.fromJsonString(BlenderMcpCapture));
 
@@ -315,6 +323,7 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
       );
       if (Option.isNone(build)) return null;
       const kept = yield* fileSystem.readFileString(capturePath).pipe(
+        Effect.catch(() => fileSystem.readFileString(legacyCapturePath)),
         Effect.map(decodeCapture),
         Effect.orElseSucceed(() => Option.none<BlenderMcpCapture>()),
       );
@@ -383,8 +392,9 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
     if (platform !== "linux" || helper === "unsupported") {
       return { facts: base, helper: null, blenderMcpCapture: null };
     }
-    const current = yield* settings.getSettings.pipe(
-      Effect.orElseSucceed(() => ({ blenderMcpPath: "" })),
+    const mcpPath = yield* settings.getSettings.pipe(
+      Effect.map((value) => value.hostedPrograms.programs[BLENDER_PROFILE_ID]?.mcpPath ?? ""),
+      Effect.orElseSucceed(() => ""),
     );
     const [osRelease, detected, labwcVersion, gstreamerVersion, gpu, nvidia, foundMcp] =
       yield* Effect.all(
@@ -397,7 +407,7 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
           fileSystem
             .exists(system("proc", "driver", "nvidia", "version"))
             .pipe(Effect.orElseSucceed(() => false)),
-          findBlenderMcp(current.blenderMcpPath),
+          findBlenderMcp(mcpPath),
         ],
         { concurrency: "unbounded" },
       );
@@ -550,12 +560,12 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
       const changes = yield* settings.subscribeChanges;
       // Unreadable settings count as switched off, so `open` answers instead of waiting.
       const current = yield* settings.getSettings.pipe(
-        Effect.map((value) => value.hostedBlenderEnabled),
+        Effect.map((value) => value.hostedPrograms.enabled),
         Effect.orElseSucceed(() => false),
       );
       return Stream.concat(
         Stream.succeed(current),
-        changes.pipe(Stream.map((value: ServerSettingsValue) => value.hostedBlenderEnabled)),
+        changes.pipe(Stream.map((value: ServerSettingsValue) => value.hostedPrograms.enabled)),
       );
     }),
   ).pipe(Stream.changes);

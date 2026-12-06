@@ -4,6 +4,25 @@ A hosted Blender is a Blender the server runs on a hidden display for one thread
 Blender pane and reachable by that thread's agent. Three decisions span the server, the provider
 adapters and the Blender process, and are easy to undo by accident.
 
+Blender's launch command, window title, file extension, working-copy and backup names, recovery
+files, minimum version, registered MCP environment and Codex instruction text are read from the
+shipped Blender profile in [`blenderProfile.ts`](../../apps/server/src/hostedBlender/blenderProfile.ts),
+checked by `HostedProgramProfile` in contracts. Change them there, never as a second copy in the
+service.
+
+Hosted Blender is moving onto hosted programs, Blender first. No file is moved at upgrade: new
+recovery copies and launch folders go under `hosted-programs/blender/` in T3's state folder, while
+what builds before that kept under `hosted-blender/` is read where it is and changed there until
+removed, so a copy's file and its record never end up in different folders. Where both folders
+hold a copy of one file (a downgrade and upgrade between them), the newer is offered and neither
+is removed until it is discarded. Held-copy records stay in `hosted-blender/working-copies/` while
+an older build may still run: both builds hold a copy at the same `.t3/held-working-copies/<id>/`
+path, and one that couldn't see the other's record would hold over it. Workspace names don't
+change. Settings are stored under `hostedPrograms` and, kept in step, under Blender's old keys,
+so a downgraded build reads the same choices; a policy naming an old key manages the new one. A
+server keeps `hostedBlender.*` and `/api/hosted-blender-stream` for older apps; clients use the
+hosted-program names only on a server whose `hostedPrograms` capability says it serves them.
+
 ## Threads own them
 
 A working Blender belongs to one thread: it quits when that thread settles or is archived, when T3
@@ -143,7 +162,7 @@ salvage keeps whatever copy or autosave it left.
 ## The viewport window is found by its title
 
 The hidden display helper makes fullscreen every window whose title contains "3D Viewport"
-([`BlenderLaunch.ts`](../../apps/server/src/hostedBlender/BlenderLaunch.ts)) and streams the
+(the Blender profile's window rule, [`blenderProfile.ts`](../../apps/server/src/hostedBlender/blenderProfile.ts)) and streams the
 display while the first of them fills it. It streams the display, not that window, so Blender's
 own windows (render view, file browser, Preferences) float centred in front of the viewport and
 take input, as on a desktop: labwc's config gives them a close button, fits them inside the

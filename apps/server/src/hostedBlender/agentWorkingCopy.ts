@@ -14,6 +14,8 @@ import { BLENDER_HOSTED_MCP_SERVER } from "../provider/hostedBlenderMcp.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as HostedBlender from "./HostedBlender.ts";
 import { untestedBlenderLabReason } from "./agentGuard.ts";
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { isProjectFile, workingCopySuffixOf } from "./programProfile.ts";
 import { HELD_FOLDER, publishAt, threadTag, workingCopyName } from "./workingCopies.ts";
 
 /**
@@ -139,7 +141,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
         reason: `T3 opens only files in this thread's workspace, ${root}.`,
       });
     }
-    if (!requested.toLowerCase().endsWith(".blend")) {
+    if (!isProjectFile(BLENDER_PROFILE, requested)) {
       return yield* new HostedBlenderToolError({
         reason: "Only .blend files can be opened in a hosted Blender.",
       });
@@ -159,7 +161,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
       );
     // Named directly, the working copy is opened as it is: classified and checked as named,
     // before any link is followed, against its master whatever that one's extension casing.
-    const copySuffix = `.wip-${threadTag(input.threadId)}.blend`;
+    const copySuffix = workingCopySuffixOf(BLENDER_PROFILE, threadTag(input.threadId));
     const isCopy = path.basename(requested).endsWith(copySuffix);
     let heldBack: { readonly masterChanged: boolean } | null = null;
     if (isCopy) {
@@ -179,7 +181,10 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
         siblings
           .filter(
             (entry) =>
-              entry.startsWith(stem) && entry.slice(stem.length).toLowerCase() === ".blend",
+              entry.startsWith(stem) &&
+              BLENDER_PROFILE.project.extensions.some(
+                (extension) => entry.slice(stem.length).toLowerCase() === extension.toLowerCase(),
+              ),
           )
           .map((entry) => path.join(path.dirname(requested), entry)),
         input.path,
@@ -213,7 +218,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
     if (info.type !== "File")
       return yield* new HostedBlenderToolError({ reason: `${input.path} was not found.` });
 
-    const name = workingCopyName(path.basename(master), input.threadId);
+    const name = workingCopyName(path.basename(master), input.threadId, BLENDER_PROFILE);
     const workingCopy = isCopy ? master : path.join(path.dirname(master), name);
     if (!isCopy) heldBack = yield* putBack(workingCopy);
     const created = isCopy ? false : yield* createWorkingCopy(master, workingCopy, input.path);

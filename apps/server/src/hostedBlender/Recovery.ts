@@ -1,3 +1,9 @@
+import { type HostedProgramProfile, HostedBlenderKeptFile } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
+
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { namePattern } from "./programProfile.ts";
+
 /** How a hosted Blender's run ended, which decides what its thread shows next. */
 export type Ending = "closed" | "crashed" | "stopped" | "failed";
 
@@ -50,25 +56,32 @@ export const keptFileOf = (
     : { kind: "workspace", relativePath: inside };
 };
 
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
 /**
- * Blender's snapshot of the file it ended on: its quit copy, or an autosave named for that file
- * (`<stem>_<pid>_autosave.blend`, `<pid>_autosave.blend` untitled) since it opened it.
+ * The program's snapshot of the file it ended on: the newest of the files its profile names, such
+ * as Blender's quit copy, or an autosave named for that file (`<stem>_<pid>_autosave.blend`,
+ * `<pid>_autosave.blend` untitled) since it opened it.
  */
 export const snapshotOf = (
   files: ReadonlyArray<{ readonly name: string; readonly mtimeMs: number }>,
   file: { readonly stem: string | null; readonly since: number },
+  profile: HostedProgramProfile = BLENDER_PROFILE,
 ): string | undefined => {
-  const autosave =
-    file.stem === null
-      ? /^\d+_autosave\.blend$/
-      : new RegExp(`^${escapeRegExp(file.stem)}_\\d+_autosave\\.blend$`);
+  const sources = profile.recovery.files.flatMap((source) => {
+    const pattern =
+      !source.name.includes("{stem}") || file.stem !== null ? source.name : source.untitled;
+    return pattern === undefined
+      ? []
+      : [{ match: namePattern(pattern, { stem: file.stem ?? "" }), sinceOpen: source.sinceOpen }];
+  });
   const newest = files
     .filter(
       (entry) =>
         entry.mtimeMs >= 0 &&
-        (entry.name === "quit.blend" || (autosave.test(entry.name) && entry.mtimeMs >= file.since)),
+        sources.some(
+          (source) =>
+            source.match.test(entry.name) &&
+            (source.sinceOpen !== true || entry.mtimeMs >= file.since),
+        ),
     )
     .toSorted((a, b) => b.mtimeMs - a.mtimeMs)[0];
   return newest?.name;
@@ -90,8 +103,8 @@ export const cleanupOf = (run: {
   /** A confirmed save of the file it ended on was its last word on that file. */
   readonly saved: boolean;
   readonly ending: Ending;
-  /** Blender's last report for that file, before it began quitting, was clean. */
-  readonly clean: boolean;
+  /** The program's last report for that file, before it began quitting, was clean. */
+  readonly clean: Unsaved;
   /** The person's discard ended it: the copy whose work the scene held goes with that work. */
   readonly discarded?: boolean;
 }): Cleanup => {
@@ -105,6 +118,41 @@ export const cleanupOf = (run: {
   // Closed clean: nothing new is kept, and a waiting copy of the file stays as it was. Every
   // agent call marks the file unsaved, so what this gives up is a person's own script that
   // bypasses undo. A crash keeps an autosave of the file newer than its opening, if any.
-  if (run.clean && run.ending === "closed") return { action: "leave" };
+  if (run.clean === true && run.ending === "closed") return { action: "leave" };
   return { action: "keep", kind: run.ending };
 };
+
+/**
+ * Whether the open file was last reported clean; `unknown` for a program with nothing to report
+ * it, which never counts as clean.
+ */
+export type Unsaved = boolean | "unknown";
+
+export const EndFile = Schema.Struct({
+  file: HostedBlenderKeptFile,
+  /** Its absolute path; null for an untitled scene. */
+  path: Schema.NullOr(Schema.String),
+  /** When the program opened it, epoch ms (0 for the file it launched with). */
+  since: Schema.Number,
+});
+export type EndFile = typeof EndFile.Type;
+
+/** What salvage needs to apply the same cleanup a run's own end would. */
+const RunFactsJson = Schema.fromJsonString(
+  Schema.Struct({
+    restore: Schema.Literals(["none", "pending", "ok", "failed"]),
+    /** The file the program has open, which its end keeps a copy of. */
+    endFile: EndFile,
+    /** The program's last word on that file was a confirmed save. */
+    saved: Schema.Boolean,
+    /** The one copy that save retires, by when it was kept; none when it held no copy's work. */
+    retires: Schema.optional(Schema.NullOr(Schema.Number)),
+    /** The program last reported that file clean. */
+    clean: Schema.Union([Schema.Boolean, Schema.Literal("unknown")]),
+    /** Released at shutdown after taking the person's discard, which `retires` names the copy of. */
+    discarded: Schema.optional(Schema.Boolean),
+  }),
+);
+export type RunFacts = typeof RunFactsJson.Type;
+export const decodeRunFacts = Schema.decodeUnknownOption(RunFactsJson);
+export const encodeRunFacts = Schema.encodeSync(RunFactsJson);

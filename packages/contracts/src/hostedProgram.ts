@@ -1,0 +1,227 @@
+import * as Effect from "effect/Effect";
+import * as Schema from "effect/Schema";
+
+import { IsoDateTime, PositiveInt, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
+
+/**
+ * A profile comes from people and agents as well as T3, so a field this build doesn't know is
+ * refused rather than dropped: it may be a setting the person expects to take effect. Refused by
+ * the schema itself, whatever parse options a caller decodes with.
+ */
+const closed = <Fields extends Schema.Struct.Fields>(fields: Fields) => {
+  const known = new Set(Object.keys(fields));
+  return Schema.StructWithRest(Schema.Struct(fields), [
+    Schema.Record(
+      Schema.String.check(Schema.makeFilter((key: string) => !known.has(key))),
+      Schema.Unknown.check(Schema.makeFilter(() => false, { message: "Unknown field" })),
+    ),
+  ]);
+};
+
+/** Also names its registered MCP servers, `<id>-hosted` and `<id>-master`. */
+export const HostedProgramProfileId = TrimmedNonEmptyString.check(
+  Schema.isPattern(/^[a-z][a-z0-9-]*$/),
+);
+export type HostedProgramProfileId = typeof HostedProgramProfileId.Type;
+
+/** Blender's shipped profile: what `hostedBlender.*`, the old stream route and old records mean. */
+export const BLENDER_PROFILE_ID = "blender";
+
+/** Viewers of every profile's program, under `<profile>/`. */
+export const HOSTED_PROGRAM_STREAM_PATH = "/api/hosted-program-stream";
+export const hostedProgramStreamPath = (profile: HostedProgramProfileId) =>
+  `${HOSTED_PROGRAM_STREAM_PATH}/${profile}`;
+
+export class HostedProgramUnknownProfileError extends Schema.TaggedError<HostedProgramUnknownProfileError>()(
+  "HostedProgramUnknownProfileError",
+  { profile: Schema.String },
+) {
+  override get message(): string {
+    return `This host has no hosted program profile "${this.profile}".`;
+  }
+}
+
+/** A person's settings for one program, by its profile id. */
+export const HostedProgramSettings = Schema.Struct({
+  /** Agents may start and drive it. Off until the person switches it on. */
+  allowAgents: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** Replaces the program its profile's MCP command runs. Empty runs the profile's own. */
+  mcpPath: TrimmedString.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
+});
+export type HostedProgramSettings = typeof HostedProgramSettings.Type;
+
+const HostedProgramSettingsPatch = Schema.Struct({
+  allowAgents: Schema.optionalKey(Schema.Boolean),
+  mcpPath: Schema.optionalKey(TrimmedString),
+});
+
+/** Settings of shipped profiles' extensions, which no profile field holds. */
+const HostedProgramExtensionSettings = Schema.Struct({
+  blender: Schema.Struct({
+    /** Hosted Blenders show Blender's Timeline in a strip under the pane's 3D view. */
+    timeline: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
+  }).pipe(Schema.withDecodingDefaultKey(Effect.succeed({}))),
+});
+
+/**
+ * `hostedPrograms` in server settings. Builds before hosted programs kept these as
+ * `hostedBlenderEnabled`, `hostedBlenderAllowAgents`, `hostedBlenderTimeline` and
+ * `blenderMcpPath`; the server reads those as Blender's and writes them here.
+ */
+export const HostedProgramsSettings = Schema.Struct({
+  /** Linux only: T3 may host programs here. Off until the person switches it on. */
+  enabled: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
+  /** Blender's is always there, so a policy can manage its fields. */
+  programs: Schema.Record(HostedProgramProfileId, HostedProgramSettings).pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({ [BLENDER_PROFILE_ID]: {} })),
+  ),
+  extensions: HostedProgramExtensionSettings.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed({})),
+  ),
+});
+export type HostedProgramsSettings = typeof HostedProgramsSettings.Type;
+
+export const HostedProgramsSettingsPatch = Schema.Struct({
+  enabled: Schema.optionalKey(Schema.Boolean),
+  programs: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramSettingsPatch)),
+  extensions: Schema.optionalKey(
+    Schema.Struct({
+      blender: Schema.optionalKey(Schema.Struct({ timeline: Schema.optionalKey(Schema.Boolean) })),
+    }),
+  ),
+});
+export type HostedProgramsSettingsPatch = typeof HostedProgramsSettingsPatch.Type;
+
+/** Whether agents may use the profile's program, which needs hosted programs on as well. */
+export const hostedProgramAllowsAgents = (
+  settings: { readonly hostedPrograms: HostedProgramsSettings },
+  profile: HostedProgramProfileId,
+) =>
+  settings.hostedPrograms.enabled &&
+  settings.hostedPrograms.programs[profile]?.allowAgents === true;
+
+/**
+ * An argv element, never a shell line. `{file}`, `{folder}`, `{port}` and `{instanceId}` are
+ * filled in per element at launch, and `{plugin}` in a hook's loader arguments.
+ */
+const Argv = Schema.NonEmptyArray(Schema.String);
+const Environment = Schema.Record(Schema.String, Schema.String);
+
+export const HostedProgramHookMessage = Schema.Literals([
+  "state",
+  "save",
+  "quit",
+  "reload",
+  "restore",
+  "agentAccess",
+]);
+export type HostedProgramHookMessage = typeof HostedProgramHookMessage.Type;
+
+/**
+ * How to find, install, launch, show, quit and reach one desktop program that T3 hosts on a
+ * hidden display for a thread. Shipped profiles are server constants.
+ */
+export const HostedProgramProfile = closed({
+  schemaVersion: Schema.Literal(1),
+  id: HostedProgramProfileId,
+  name: TrimmedNonEmptyString,
+  icon: Schema.optionalKey(TrimmedNonEmptyString),
+  origin: Schema.Literals(["shipped", "user", "agent"]),
+  /** The exact argv and environment a person approved; any change makes it unconfirmed. */
+  confirmed: Schema.optionalKey(closed({ command: Argv, env: Environment, at: IsoDateTime })),
+  /** Paths or commands to try, in order. */
+  find: Schema.Array(TrimmedNonEmptyString),
+  minVersion: Schema.optionalKey(TrimmedNonEmptyString),
+  install: Schema.optionalKey(
+    closed({
+      link: Schema.optionalKey(TrimmedNonEmptyString),
+      /** Shell steps keyed by distro id. */
+      steps: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+    }),
+  ),
+  launch: closed({
+    /** The first element is replaced by the program `find` located. */
+    command: Argv,
+    env: Schema.optionalKey(Environment),
+    display: Schema.Literals(["wayland", "x11", "both"]),
+    /** Sound reaches the person's PipeWire. */
+    audio: Schema.Boolean,
+    sessionBus: Schema.Literals(["private", "user"]),
+    /** Variables pointed at the instance's private temp folder, such as `FREECAD_USER_TEMP`. */
+    tempDirEnv: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  }),
+  window: closed({
+    titleMatch: Schema.optionalKey(TrimmedNonEmptyString),
+    appIdMatch: Schema.optionalKey(TrimmedNonEmptyString),
+    /** Wine programs hang when made fullscreen as they map, so they wait for `afterAppear`. */
+    fullscreen: Schema.Literals(["onAppear", "afterAppear"]),
+    /** The first window stays minimized and is never streamed. */
+    hideFirstWindow: Schema.Boolean,
+    /** Text in the main window's title while the file has unsaved changes, such as `*`. */
+    unsavedTitleMarker: Schema.optionalKey(TrimmedNonEmptyString),
+  }),
+  project: closed({
+    kind: Schema.Literals(["file", "folder", "none"]),
+    /** With the dot, matched without regard to case. */
+    extensions: Schema.Array(TrimmedNonEmptyString),
+    defaultOpen: Schema.Literals(["direct", "workingCopy"]),
+    /**
+     * The working copy's name beside its master: `{stem}` is the master's name without its
+     * extension, `{tag}` the thread's.
+     */
+    workingCopyName: Schema.optionalKey(
+      TrimmedNonEmptyString.check(Schema.isPattern(/^\{stem\}.*\{tag\}/)),
+    ),
+    /**
+     * Files a save leaves beside a copy, removed with it: `{name}` is the copy's file name, `#`
+     * a save number from 1 to 32.
+     */
+    backups: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  }),
+  /** Where the program leaves its autosaves and crash files, and what Settings says of them. */
+  recovery: closed({
+    /**
+     * Names in the instance's private temp folder, the newest kept: `{stem}` is the open file's
+     * name without its extension, `#` one or more digits. `untitled` stands in for a `{stem}`
+     * name while no file is open; `sinceOpen` takes only files newer than the open file.
+     */
+    files: Schema.Array(
+      closed({
+        name: TrimmedNonEmptyString,
+        untitled: Schema.optionalKey(TrimmedNonEmptyString),
+        sinceOpen: Schema.optionalKey(Schema.Boolean),
+      }),
+    ),
+    note: Schema.String,
+  }),
+  quit: Schema.optionalKey(closed({ saveShortcut: Schema.optionalKey(TrimmedNonEmptyString) })),
+  /** A plugin inside the program that tells T3 its state and saves, quits and reloads for it. */
+  hook: Schema.optionalKey(
+    closed({
+      /** Added after the launch command to load it; `{plugin}` is the file T3 writes. */
+      plugin: closed({ arguments: Argv }),
+      supports: Schema.Array(HostedProgramHookMessage),
+      /** T3's own code for this program's hook; shipped profiles only. */
+      extension: Schema.optionalKey(TrimmedNonEmptyString),
+    }),
+  ),
+  mcp: Schema.optionalKey(
+    closed({
+      command: Argv,
+      env: Schema.optionalKey(Environment),
+      /** Allowed in plan mode; every other tool counts as writing. */
+      readOnlyTools: Schema.Array(TrimmedNonEmptyString),
+      /** The program's own port stays open to local processes when agents are cut off. */
+      portStaysOpenWarning: Schema.Boolean,
+    }),
+  ),
+  /** Seeds until T3 measures the program's peaks, in bytes. */
+  resources: Schema.optionalKey(
+    closed({
+      expectedMemory: Schema.optionalKey(PositiveInt),
+      expectedGpuMemory: Schema.optionalKey(PositiveInt),
+    }),
+  ),
+  agent: Schema.optionalKey(closed({ instructions: TrimmedNonEmptyString })),
+});
+export type HostedProgramProfile = typeof HostedProgramProfile.Type;

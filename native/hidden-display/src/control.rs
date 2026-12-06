@@ -5,6 +5,8 @@
 
 use std::io::{self, Read, Write};
 
+use std::path::PathBuf;
+
 use serde::{Deserialize, Serialize};
 
 pub const PACKET_EVENT: u8 = 1;
@@ -85,6 +87,11 @@ pub enum Command {
         options: String,
     },
     Quit,
+    /// Copies the display as it is now into a PNG at `path`, whether or not it streams; answered
+    /// by `frameCaptured` or `frameCaptureFailed` naming the same path.
+    CaptureFrame {
+        path: PathBuf,
+    },
     /// T3 is stopping while Blender writes its quit copy: capture stops, and the helper lets
     /// Blender finish and exit on its own, ignoring a later quit and T3 going away.
     Detach,
@@ -137,6 +144,8 @@ pub enum Event {
         height: u32,
         /// Whether `cursorEnter`/`cursorLeave` will be reported.
         cursor_tracking: bool,
+        /// The program's X11 `DISPLAY`, when it was given one.
+        x11_display: Option<String>,
     },
     /// The hidden display's output mode changed.
     Resized {
@@ -151,6 +160,7 @@ pub enum Event {
     },
     WindowCaptured {
         title: String,
+        app_id: String,
     },
     WindowClosed,
     /// The cursor disappeared from the display: Blender captured the mouse.
@@ -164,6 +174,15 @@ pub enum Event {
         process: ChildProcess,
         code: Option<i32>,
         signal: Option<i32>,
+    },
+    FrameCaptured {
+        path: PathBuf,
+        width: u32,
+        height: u32,
+    },
+    FrameCaptureFailed {
+        path: PathBuf,
+        message: String,
     },
     Error {
         message: String,
@@ -321,6 +340,12 @@ mod tests {
                 },
             ),
             (r#"{"type":"quit"}"#, Command::Quit),
+            (
+                r#"{"type":"captureFrame","path":"/state/frame.png"}"#,
+                Command::CaptureFrame {
+                    path: "/state/frame.png".into(),
+                },
+            ),
         ];
         for (line, expected) in cases {
             assert_eq!(Command::parse(line), Ok(expected), "{line}");
@@ -336,6 +361,7 @@ mod tests {
             r#"{"type":"resize","width":-1,"height":2}"#,
             r#"{"type":"key","code":30}"#,
             r#"{"type":"bitrate","kbps":1,"extra":true}"#,
+            r#"{"type":"captureFrame"}"#,
         ] {
             assert!(Command::parse(line).is_err(), "{line}");
         }
@@ -350,6 +376,7 @@ mod tests {
             width: 640,
             height: 480,
             cursor_tracking: true,
+            x11_display: Some(":4".into()),
         })
         .unwrap();
         assert_eq!(
@@ -362,7 +389,33 @@ mod tests {
                 "width": 640,
                 "height": 480,
                 "cursorTracking": true,
+                "x11Display": ":4",
             })
+        );
+        assert_eq!(
+            serde_json::to_value(Event::FrameCaptured {
+                path: "/s/f.png".into(),
+                width: 800,
+                height: 600
+            })
+            .unwrap(),
+            serde_json::json!({"type": "frameCaptured", "path": "/s/f.png", "width": 800, "height": 600})
+        );
+        assert_eq!(
+            serde_json::to_value(Event::FrameCaptureFailed {
+                path: "/s/f.png".into(),
+                message: "no".into()
+            })
+            .unwrap(),
+            serde_json::json!({"type": "frameCaptureFailed", "path": "/s/f.png", "message": "no"})
+        );
+        assert_eq!(
+            serde_json::to_value(Event::WindowCaptured {
+                title: "td".into(),
+                app_id: "steam_proton".into()
+            })
+            .unwrap(),
+            serde_json::json!({"type": "windowCaptured", "title": "td", "appId": "steam_proton"})
         );
         assert_eq!(
             serde_json::to_value(Event::Exited {

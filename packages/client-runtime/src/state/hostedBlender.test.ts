@@ -1,6 +1,19 @@
+import { it as effectIt } from "@effect/vitest";
+import type { ServerConfig } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 import { describe, expect, it } from "vite-plus/test";
 
-import { chatHostedBlenderThread, hostedBlenderLane } from "./hostedBlender.ts";
+import * as EnvironmentSupervisor from "../connection/supervisor.ts";
+import type * as RpcSession from "../rpc/session.ts";
+import {
+  blenderTimelineShown,
+  chatHostedBlenderThread,
+  hostedBlenderLane,
+  hostedBlenderStreamPath,
+  servesHostedProgramsNow,
+} from "./hostedBlender.ts";
 
 describe("chatHostedBlenderThread", () => {
   it("P2: watches no thread's Blender until the environment has Hosted Blender on", () => {
@@ -13,6 +26,77 @@ describe("chatHostedBlenderThread", () => {
       thread,
     );
   });
+});
+
+const OLDER = { environment: { capabilities: {} } };
+const NEWER = { environment: { capabilities: { hostedPrograms: true } } };
+const hostedPrograms = (enabled: boolean, timeline: boolean) => ({
+  enabled,
+  programs: {},
+  extensions: { blender: { timeline } },
+});
+
+describe("each server generation's Blender", () => {
+  it("reads the switch and the Timeline under the keys the server keeps, and watches its route", () => {
+    const thread = { environmentId: "environment-1", threadId: "thread-1" };
+    // A newer server's own keys decide; the old ones it also sends are for older clients.
+    const newer = {
+      ...NEWER,
+      settings: {
+        hostedPrograms: hostedPrograms(true, false),
+        hostedBlenderEnabled: false,
+        hostedBlenderTimeline: true,
+      },
+    };
+    expect(chatHostedBlenderThread(newer, thread)).toBe(thread);
+    expect(blenderTimelineShown(newer)).toBe(false);
+    expect(hostedBlenderStreamPath(newer)).toBe("/api/hosted-program-stream/blender");
+    // An older server has only the old keys; the new ones decode to their defaults.
+    const older = {
+      ...OLDER,
+      settings: {
+        hostedPrograms: hostedPrograms(false, true),
+        hostedBlenderEnabled: true,
+        hostedBlenderTimeline: false,
+      },
+    };
+    expect(chatHostedBlenderThread(older, thread)).toBe(thread);
+    expect(blenderTimelineShown(older)).toBe(false);
+    expect(hostedBlenderStreamPath(older)).toBe("/api/hosted-blender-stream");
+    // Before the config is known: the route every server serves, and the strip's default.
+    expect(hostedBlenderStreamPath(undefined)).toBe("/api/hosted-blender-stream");
+    expect(blenderTimelineShown(undefined)).toBe(true);
+  });
+
+  const harness = Effect.fn(function* (config: Effect.Effect<ServerConfig, never> | null) {
+    const session = yield* SubscriptionRef.make<Option.Option<RpcSession.RpcSession>>(
+      config === null
+        ? Option.none()
+        : Option.some({ initialConfig: config } as unknown as RpcSession.RpcSession),
+    );
+    return EnvironmentSupervisor.EnvironmentSupervisor.of({
+      target: { environmentId: "environment-1", label: "Test environment" },
+      session,
+    } as unknown as EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
+  });
+  const asked = (config: Effect.Effect<ServerConfig, never> | null) =>
+    harness(config).pipe(
+      Effect.flatMap((supervisor) =>
+        servesHostedProgramsNow.pipe(
+          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        ),
+      ),
+    );
+
+  effectIt.effect(
+    "asks the connected server which names it serves, taking the older ones until it knows",
+    () =>
+      Effect.gen(function* () {
+        expect(yield* asked(Effect.succeed(NEWER as unknown as ServerConfig))).toBe(true);
+        expect(yield* asked(Effect.succeed(OLDER as unknown as ServerConfig))).toBe(false);
+        expect(yield* asked(null), "not connected").toBe(false);
+      }),
+  );
 });
 
 describe("hostedBlenderLane", () => {

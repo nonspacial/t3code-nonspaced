@@ -85,6 +85,11 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.hostedBlenderSubscribeHeld
   | typeof WS_METHODS.hostedBlenderSubscribeMaster
   | typeof WS_METHODS.hostedBlenderSubscribeSetup
+  | typeof WS_METHODS.hostedProgramSubscribeThread
+  | typeof WS_METHODS.hostedProgramSubscribeRunning
+  | typeof WS_METHODS.hostedProgramSubscribeHeld
+  | typeof WS_METHODS.hostedProgramSubscribeMaster
+  | typeof WS_METHODS.hostedProgramSubscribeSetup
   | typeof WS_METHODS.projectsSubscribeBlendConversion
   | typeof WS_METHODS.subscribeResourceTelemetry
   | typeof WS_METHODS.pullRequestsSubscribeRefreshes
