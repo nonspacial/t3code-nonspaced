@@ -44,6 +44,32 @@ describe("closedViewStore", () => {
     expect(useClosedViewStore.getState().entries.map((entry) => entry.id)).toEqual([publicId]);
   });
 
+  it("reopens a Blender tab closed before hosted programs as the Programs tab", async () => {
+    const { storage, name } = useClosedViewStore.persist.getOptions();
+    await storage!.setItem(name!, {
+      version: 3,
+      state: {
+        entries: [
+          {
+            id: "closed-blender",
+            kind: "panel-tab",
+            threadRef: refA,
+            surface: { id: "blender", kind: "blender" },
+          },
+        ],
+      },
+    });
+    await useClosedViewStore.persist.rehydrate();
+    expect(useClosedViewStore.getState().entries).toEqual([
+      {
+        id: "closed-blender",
+        kind: "panel-tab",
+        threadRef: refA,
+        surface: { id: "programs", kind: "programs" },
+      },
+    ]);
+  });
+
   it("removes private metadata and malformed entries from history saved by earlier versions", async () => {
     const store = useClosedViewStore.getState();
     const sideChatId = store.remember({

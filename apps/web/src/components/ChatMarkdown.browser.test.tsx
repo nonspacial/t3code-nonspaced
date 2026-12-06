@@ -446,7 +446,7 @@ describe("ChatMarkdown 3D view links", () => {
     );
     expect(
       selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
-    ).toMatchObject({ kind: "blender" });
+    ).toMatchObject({ kind: "programs" });
   });
 });
 

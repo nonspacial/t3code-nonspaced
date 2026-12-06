@@ -686,7 +686,7 @@ it.each([
         ]
       : [],
   );
-  if (fails) await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "blender"));
+  if (fails) await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "programs"));
 });
 
 const workingOnCopy: HostedBlenderThreadState = {
@@ -724,7 +724,7 @@ it.each([
       <OpenInHostedBlender threadRef={threadRef} relativePath="models/hero.blend" />,
     );
     await userEvent.click(page.getByRole("button", { name: "Open in hosted Blender" }));
-    await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "blender"));
+    await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "programs"));
     expect(blenderRoleFor(threadRef)).toBe("master");
     expect(hosted.open.mock.calls).toEqual(opened);
   },
@@ -754,7 +754,7 @@ it.each([
       .toBeInTheDocument();
     expect(showPane, "nothing opens before the person chooses").not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("button", { name: button }));
-    await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "blender"));
+    await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "programs"));
     expect(hosted.open.mock.calls.at(-1)).toEqual([
       {
         environmentId: threadRef.environmentId,

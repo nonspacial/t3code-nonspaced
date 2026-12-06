@@ -23651,18 +23651,13 @@
     ["name"],
     " sprzed ponownego uruchomienia T3 Code. Spróbuj ponownie za chwilę."
   ],
-  "fcaa3214dc2dc609": "Otwórz hostowanego Blendera",
-  "705fa96a7b61df34": "Zamknij hostowanego Blendera",
-  "6d33327a44c18728": "Hostowany Blender nie jest dostępny na tym hoście.",
   "a06f81df2ed0a5ca": "Blender",
   "2893ba93daef25e4": "Scena zmieniła się od zrobienia zrzutu, więc oznaczenia nie wskażą nazw obiektów.",
-  "f31f7b2c14b40563": "Którego Blendera pokazać",
   "7ba8b4e91b621320": "Nie udało się przywrócić zmian",
   "ab03f1ebb486c2b5": ["Zastąpić niezapisane zmiany w ", ["name"], "?"],
   "13b826832e3d2943": "Nie udało się otworzyć pliku głównego",
   "208242a967273119": "Nie udało się przenieść do T3 Code",
   "d5da364f3ffb7fa7": "Kopia robocza",
-  "28452db4fe718141": "Robocza",
   "d3b2dad809961953": "Główny",
   "8fc9ef73a784da09": "Ten plik może być też otwarty w desktopowym Blenderze, którego T3 Code nie mógł sprawdzić. Zapisz go i zamknij tam, aby oba Blendery nie nadpisywały się nawzajem.",
   "3dea95770909898c": [
@@ -23797,8 +23792,6 @@
   "9e8876ae75bebc29": ["Pamięć Blendera: ", ["size"]],
   "2151790bc5e65b31": "Niedostępne na tym hoście",
   "b94f5fc6d71bc852": "Wymagana konfiguracja",
-  "7050870331ac8b9a": "Brak działającego hostowanego Blendera",
-  "fb2c65328a8a2e17": "Otwórz plik .blend w podglądzie pliku i wybierz Otwórz w hostowanym Blenderze.",
   "61363df2a96b100b": "Otwórz pliki",
   "3f25b97ec987231e": "Blender nie zdołał otworzyć pliku na ukrytym ekranie. Sprawdź, czy Blender go otwiera i czy GStreamer ma koder H.264, a potem ponownie otwórz plik w hostowanym Blenderze.",
   "c9d23ccb15073177": "Blender uległ awarii",
@@ -23954,7 +23947,6 @@
   "527860d766ec9a61": "Blender pozostał otwarty: zamknięcie spowodowałoby utratę niezapisanych edycji obrazów, których kopia odzyskiwania nie może zachować. Zapisz je lub spakuj w Blenderze (Image › Save All Images albo Image › Pack) albo zamknij bez zapisywania.",
   "5ac36f75a4037031": "Blender pozostał otwarty: zamknięcie spowodowałoby utratę niezapisanych edycji katalogu zasobów, których kopia odzyskiwania nie może zachować. Zapisz je w przeglądarce zasobów Blendera albo zamknij bez zapisywania.",
   "7cf2c0b26c6d7f23": "Zamknij…",
-  "b41e3eeb664df523": "Agent edytuje",
   "0b7950be09ae6c3f": "Oś czasu",
   "2026a467bc778ad9": "Układ klawiatury",
   "1d9b37b42f1216c8": "Automatyczny",
@@ -23963,7 +23955,6 @@
   "8884c1281f2a2db4": "Kółko myszy",
   "295182c176fc7bd0": "Gładzik",
   "8b290ab856b8f02b": "Zamknij Blendera",
-  "1a60de2a89a767d4": "Agent pracuje: interakcja zablokowana",
   "6b30f7f4ebd659d7": "Zbyt wiele osób ogląda tego Blendera. Spróbuj ponownie później.",
   "1681e6f089782b9d": "Ta przeglądarka nie może odtworzyć strumienia Blendera.",
   "7579927020ad5107": "Masz kontrolę",
@@ -25417,5 +25408,63 @@
       "v": "v"
     },
     " czeka, aż zapiszesz lub odrzucisz zmiany."
-  ]
+  ],
+  "b184a19a85d3f181": "Otwórz w Blenderze",
+  "e8a5faf95f2c080a": ["Otwórz ", ["program"], "…"],
+  "abb7a84a908b76ad": "Pokaż programy",
+  "cefb0f560771dc8b": ["Zamknij ", ["program"]],
+  "402ce4ed6f3a8b47": "Hostowane programy nie są dostępne na tym hoście.",
+  "4b31d93e30e2b7f8": "Programy",
+  "ffc86b764868bbd7": "Stan Blendera",
+  "2c5102e714104f27": "Szczegóły Blendera",
+  "80dfb3287e18cb1f": "Nic nie jest uruchomione",
+  "c54da0ae00065824": "Użyj + u dołu paska, aby otworzyć program, albo otwórz plik .blend w podglądzie plików i wybierz Otwórz w hostowanym Blenderze.",
+  "da110b25dada6087": "Agent pracuje: dane wejściowe odrzucone",
+  "34d1addd3b13b834": "Zrzut ekranu",
+  "1bcc2e62f18d1cb6": "Praca na oryginale",
+  "d4707f1481f8e9e8": "Plik główny, współdzielony z wątkami, które nad nim pracują",
+  "e6d490c0a69ca071": [
+    "Kopia robocza pliku ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27f3cda02607c690": "Używa GPU",
+  "00603393c426aee6": "Agenci mogą używać Blendera",
+  "a381f928a62c52a0": "Agenci nie mogą używać Blendera",
+  "b32ae9d5f1fee368": "Zezwolenie agentom obejmuje narzędzia Blendera w T3 Code. MCP, które agent podłączył sam, nie jest objęte.",
+  "443f5bebd629aa63": "Zmień w ustawieniach",
+  "c37f829c3d80a3fa": "Brak pasujących plików .blend.",
+  "419e2eb9277fd73c": "Brak plików .blend w tym projekcie.",
+  "2de7c2ddafb96fd6": "Szukaj plików .blend…",
+  "9954c1c910b45117": "niezapisane zmiany",
+  "d64484531a5bf4d1": "nie wiadomo, czy są niezapisane zmiany",
+  "7d9ae5f8b20b842a": "agent pracuje",
+  "3bc5519665b8498a": ["Kopie programu ", ["program"]],
+  "4fcb0b52495d93a4": "Nieotwarty",
+  "e24ee0e2576b5e62": "Współdzielony z wątkami, które nad nim pracują",
+  "fd066bdc6899069f": "Otwórz program",
+  "1541a8cad1944332": "Otwórz",
+  "d0f250037df982f9": "Utwórz profil programu z agentem",
+  "677e5b21b9a8a2a1": [
+    ["title"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " uruchomiony"],
+        "few": [["count"], " uruchomione"],
+        "many": [["count"], " uruchomionych"],
+        "other": [["count"], " uruchomionego"]
+      }
+    ]
+  ],
+  "1268bdc70c233005": "Nie uruchomił się",
+  "5f14529bf58c5504": "Utwórz z agentem…",
+  "5ea28469ac6a211d": "Pojawi się z konfiguracją profili",
+  "2ffa86fd5748d588": "Niezapisane: nie wiadomo",
+  "8ed195c2190a21ae": "Nie wiadomo, czy są niezapisane zmiany",
+  "22efd30d8d0c7f3e": "Pojawi się z kolejnymi programami"
 }

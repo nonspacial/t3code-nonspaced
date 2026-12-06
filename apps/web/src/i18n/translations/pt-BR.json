@@ -22051,18 +22051,13 @@
     ["name"],
     " de antes de o T3 Code reiniciar. Tente novamente em instantes."
   ],
-  "fcaa3214dc2dc609": "Abrir o Hosted Blender",
-  "705fa96a7b61df34": "Sair do Hosted Blender",
-  "6d33327a44c18728": "O Hosted Blender não está disponível neste host.",
   "a06f81df2ed0a5ca": "Blender",
   "2893ba93daef25e4": "A cena mudou desde a imagem, então as marcações não vão indicar objetos.",
-  "f31f7b2c14b40563": "Qual Blender mostrar",
   "7ba8b4e91b621320": "Não foi possível restaurar as alterações",
   "ab03f1ebb486c2b5": ["Substituir as alterações não salvas de ", ["name"], "?"],
   "13b826832e3d2943": "Não foi possível abrir o arquivo mestre",
   "208242a967273119": "Não foi possível mover para o T3 Code",
   "d5da364f3ffb7fa7": "Cópia de trabalho",
-  "28452db4fe718141": "Trabalho",
   "d3b2dad809961953": "Mestre",
   "8fc9ef73a784da09": "Um Blender de desktop que o T3 Code não conseguiu verificar também pode estar com este arquivo aberto. Salve e feche-o lá para que um não sobrescreva o outro.",
   "3dea95770909898c": [
@@ -22189,8 +22184,6 @@
   "9e8876ae75bebc29": ["Memória do Blender ", ["size"]],
   "2151790bc5e65b31": "Indisponível neste host",
   "b94f5fc6d71bc852": "Configuração necessária",
-  "7050870331ac8b9a": "Nenhum Hosted Blender em execução",
-  "fb2c65328a8a2e17": "Abra um arquivo .blend na pré-visualização de arquivos e escolha Abrir no Hosted Blender.",
   "61363df2a96b100b": "Abrir Arquivos",
   "3f25b97ec987231e": "O Blender não conseguiu abrir o arquivo na tela oculta. Verifique se o Blender o abre e se o GStreamer tem um codificador H.264 e abra-o de novo no Hosted Blender.",
   "c9d23ccb15073177": "O Blender travou",
@@ -22340,7 +22333,6 @@
   "527860d766ec9a61": "O Blender continuou aberto: sair perderia as edições de imagem não salvas, que uma cópia de recuperação não consegue guardar. Salve-as ou empacote-as no Blender (Image › Save All Images ou Image › Pack) ou saia sem salvar.",
   "5ac36f75a4037031": "O Blender continuou aberto: sair perderia as edições de catálogos de assets não salvas, que uma cópia de recuperação não consegue guardar. Salve-as no navegador de assets do Blender ou saia sem salvar.",
   "7cf2c0b26c6d7f23": "Sair…",
-  "b41e3eeb664df523": "Agente editando",
   "0b7950be09ae6c3f": "Linha do tempo",
   "2026a467bc778ad9": "Layout do teclado",
   "1d9b37b42f1216c8": "Automático",
@@ -22349,7 +22341,6 @@
   "8884c1281f2a2db4": "Roda do mouse",
   "295182c176fc7bd0": "Trackpad",
   "8b290ab856b8f02b": "Sair do Blender",
-  "1a60de2a89a767d4": "Agente trabalhando: interação bloqueada",
   "6b30f7f4ebd659d7": "Há pessoas demais assistindo a este Blender. Tente novamente mais tarde.",
   "1681e6f089782b9d": "Este navegador não consegue reproduzir o stream do Blender.",
   "7579927020ad5107": "Você tem o controle",
@@ -23719,5 +23710,61 @@
       "v": "v"
     },
     " está esperando você salvar ou descartar."
-  ]
+  ],
+  "b184a19a85d3f181": "Abrir no Blender",
+  "e8a5faf95f2c080a": ["Abrir ", ["program"], "…"],
+  "abb7a84a908b76ad": "Mostrar programas",
+  "cefb0f560771dc8b": ["Sair do ", ["program"]],
+  "402ce4ed6f3a8b47": "Programas hospedados não estão disponíveis neste host.",
+  "4b31d93e30e2b7f8": "Programas",
+  "ffc86b764868bbd7": "Status do Blender",
+  "2c5102e714104f27": "Detalhes do Blender",
+  "80dfb3287e18cb1f": "Nada em execução",
+  "c54da0ae00065824": "Use + no pé da barra para abrir um programa, ou abra um arquivo .blend na pré-visualização de arquivos e escolha Abrir no Hosted Blender.",
+  "da110b25dada6087": "O agente está trabalhando: entrada recusada",
+  "34d1addd3b13b834": "Captura de tela",
+  "1bcc2e62f18d1cb6": "Trabalhando no original",
+  "d4707f1481f8e9e8": "O mestre, compartilhado com as conversas que trabalham nele",
+  "e6d490c0a69ca071": [
+    "Cópia de trabalho de ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27f3cda02607c690": "Usa a GPU",
+  "00603393c426aee6": "Agentes podem usar o Blender",
+  "a381f928a62c52a0": "Agentes não podem usar o Blender",
+  "b32ae9d5f1fee368": "Permitir agentes cobre as ferramentas do Blender do T3 Code. Um MCP que um agente conectou por conta própria não é coberto.",
+  "443f5bebd629aa63": "Alterar nas configurações",
+  "c37f829c3d80a3fa": "Nenhum arquivo .blend correspondente.",
+  "419e2eb9277fd73c": "Nenhum arquivo .blend neste projeto.",
+  "2de7c2ddafb96fd6": "Pesquisar arquivos .blend…",
+  "9954c1c910b45117": "alterações não salvas",
+  "d64484531a5bf4d1": "não é possível saber se há alterações não salvas",
+  "7d9ae5f8b20b842a": "agente trabalhando",
+  "3bc5519665b8498a": ["Cópias do ", ["program"]],
+  "4fcb0b52495d93a4": "Não aberto",
+  "e24ee0e2576b5e62": "Compartilhado com as conversas que trabalham nele",
+  "fd066bdc6899069f": "Abrir um programa",
+  "1541a8cad1944332": "Abrir",
+  "d0f250037df982f9": "Criar um perfil de programa com um agente",
+  "677e5b21b9a8a2a1": [
+    ["title"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " em execução"],
+        "other": [["count"], " em execução"]
+      }
+    ]
+  ],
+  "1268bdc70c233005": "Não iniciou",
+  "5f14529bf58c5504": "Criar com um agente…",
+  "5ea28469ac6a211d": "Chega com a configuração de perfis",
+  "2ffa86fd5748d588": "Não salvo: não se sabe",
+  "8ed195c2190a21ae": "Não é possível saber se há alterações não salvas",
+  "22efd30d8d0c7f3e": "Chega com mais programas"
 }

@@ -2348,7 +2348,7 @@ export default function ChatView(props: ChatViewProps) {
       ? chatBlenderThreadRef
       : null,
   );
-  const blenderPanelShown = renderedRightPanelSurface?.kind === "blender";
+  const blenderPanelShown = renderedRightPanelSurface?.kind === "programs";
   // As on mobile, only while a turn runs; hidden once the pane shows, docked or floating.
   const watchableBlender =
     chatBlenderThreadRef &&

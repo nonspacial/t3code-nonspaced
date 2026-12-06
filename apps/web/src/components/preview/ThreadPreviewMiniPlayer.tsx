@@ -259,7 +259,7 @@ function BlenderMiniPlayer({ threadRef, miniPlayer }: Props) {
   );
   const openInPanel = () => {
     usePreviewMiniPlayerStore.getState().close(threadRef);
-    useRightPanelStore.getState().open(threadRef, "blender");
+    useRightPanelStore.getState().open(threadRef, "programs");
   };
   return (
     <MiniPlayerShell

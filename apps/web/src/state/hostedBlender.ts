@@ -4,8 +4,10 @@ import {
   resolveDeviceHubAccess,
 } from "@t3tools/client-runtime/state/deviceHubAccess";
 import {
+  blenderHosting,
   createHostedBlenderEnvironmentAtoms,
   hostedBlenderStreamPath,
+  servesHostedPrograms,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import {
   type EnvironmentId,
@@ -138,6 +140,20 @@ const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
     })
     .pipe(Atom.setIdleTTL(60_000), Atom.withLabel(`hosted-blender-stream-access:${environmentId}`)),
 );
+
+/** Whether agents may use the environment's hosted Blenders: changes only with that setting. */
+const blenderAgentsAllowedAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    const config = get(environmentServerConfigsAtom).get(environmentId);
+    return config === undefined
+      ? false
+      : blenderHosting(config.settings, servesHostedPrograms(config)).allowAgents;
+  }),
+);
+
+export function useBlenderAgentsAllowed(environmentId: EnvironmentId): boolean {
+  return useAtomValue(blenderAgentsAllowedAtom(environmentId));
+}
 
 export function useHostedBlenderStreamAccess(environmentId: EnvironmentId): DeviceHubAccess | null {
   const result = useAtomValue(streamAccessAtom(environmentId));
