@@ -16,7 +16,15 @@ export const PROTOTYPES_ENABLED = import.meta.env.MODE !== "production";
 export function usePrototypeVariant(): PrototypeVariant | null {
   const searchStr = useLocation({ select: (location) => location.searchStr });
   if (!PROTOTYPES_ENABLED) return null;
-  const value = new URLSearchParams(searchStr).get("variant");
+  // PROTOTYPE: the choice sticks for the browser session so in-app navigation keeps it;
+  // `?variant=off` turns it off again.
+  const fromUrl = new URLSearchParams(searchStr).get("variant");
+  let value = fromUrl;
+  try {
+    if (fromUrl === "off") sessionStorage.removeItem("t3-prototype-variant");
+    else if (fromUrl !== null) sessionStorage.setItem("t3-prototype-variant", fromUrl);
+    else value = sessionStorage.getItem("t3-prototype-variant");
+  } catch {}
   return value === "A" || value === "B" || value === "C" ? value : null;
 }
 
