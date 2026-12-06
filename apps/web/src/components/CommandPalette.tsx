@@ -265,6 +265,7 @@ import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
 import { hostedBlenderEnvironment, useHostedBlenderState } from "~/state/hostedBlender";
 import { fileName } from "./blender/useQuitHostedBlender";
+import { useHostedProgramsPrototypePaletteItems } from "./hostedPrograms/hostedProgramsPrototypePalette";
 import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
@@ -550,6 +551,10 @@ function OpenCommandPaletteDialog(props: {
     activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
   );
   const blenderState = useHostedBlenderState(blenderThreadRef);
+  // PROTOTYPE, throwaway: hosted program entries while `?variant=` is set.
+  const prototypeProgramItems = useHostedProgramsPrototypePaletteItems(
+    activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
+  );
   const canOpenBlender = useAtomValue(
     hostedBlenderEnvironment.open.permissionAtom(
       activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -1690,6 +1695,8 @@ function OpenCommandPaletteDialog(props: {
       },
     });
   }
+
+  actionItems.push(...prototypeProgramItems);
 
   if (activeThread !== null && canShareActiveThreadWithGuest) {
     const threadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);

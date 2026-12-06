@@ -117,6 +117,16 @@ import {
 } from "~/state/pullRequests";
 import { useEnvironmentQuery } from "~/state/query";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
+import {
+  HostedProgramsPrototypeAddMenuItems,
+  HostedProgramsPrototypePane,
+  HostedProgramsPrototypeStripTabs,
+} from "~/components/hostedPrograms/HostedProgramsPrototypePane";
+import {
+  leavePane as leavePrototypePane,
+  useHostedProgramsPrototype,
+  usePrototypeVariant,
+} from "~/components/hostedPrograms/hostedProgramsPrototypeStore";
 
 import { PreviewPanelShell, type PreviewPanelMode } from "./preview/PreviewPanelShell";
 import { FaviconImage } from "./preview/PreviewFaviconIcon";
@@ -1218,6 +1228,10 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     endId: string;
   } | null>(null);
   const [addSurfaceMenuOpen, setAddSurfaceMenuOpen] = useState(false);
+  // PROTOTYPE, throwaway: hosted program tabs beside the real ones while `?variant=` is set.
+  const prototypeVariant = usePrototypeVariant();
+  const prototypePaneOn = useHostedProgramsPrototype((state) => state.paneActive);
+  const prototypePaneActive = prototypeVariant !== null && prototypePaneOn;
   // As the command palette's Open hosted Blender: watched only while the menu is open.
   const blenderThreadRef = props.blenderThreadRef ?? null;
   const canOpenBlender = useAtomValue(
@@ -1345,7 +1359,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
-    ...(blenderThreadRef !== null && canOpenBlender
+    ...(blenderThreadRef !== null && canOpenBlender && prototypeVariant === null
       ? [
           {
             label: msg("Blender"),
@@ -1664,58 +1678,69 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
           }}
         >
           <div className="flex h-full w-max min-w-full items-center gap-1 in-data-dragging-selection:overflow-x-clip">
-            <SortableTabList
-              surfaces={props.surfaces}
-              selectedIds={selectedIds}
-              onClearSelection={clearSelection}
-              onMove={props.onMoveSurfaces}
+            <div
+              className="contents"
+              onClickCapture={prototypePaneActive ? leavePrototypePane : undefined}
             >
-              {props.surfaces.map((surface) => {
-                const previewTabId = previewTabIdOf(surface, props.previewSessions);
-                const favicon = previewFaviconOf(
-                  surface,
-                  props.previewSessions,
-                  props.desktopByTabId,
-                );
-                return (
-                  <RightPanelTab
-                    key={surface.id}
-                    surface={surface}
-                    dragDisabled={!props.onMoveSurfaces || renamingDevice === surface.id}
-                    active={surface.id === props.activeSurfaceId}
-                    selected={selectedIds.includes(surface.id)}
-                    tabListRef={tabListRef}
-                    pending={props.pendingSurfaceIds.has(surface.id)}
-                    title={surfaceTitle(
-                      surface,
-                      props.previewSessions,
-                      props.terminalLabelsById,
-                      messages,
-                    )}
-                    audio={tabAudioState(
-                      previewTabId ? (props.desktopByTabId[previewTabId] ?? null) : null,
-                    )}
-                    audioRuntimeTabId={
-                      previewTabId ? (props.previewRuntimeTabId?.(previewTabId) ?? null) : null
-                    }
-                    previewUrl={favicon.url}
-                    previewCapturedUrl={favicon.capturedUrl}
-                    theme={resolvedTheme}
-                    environmentId={props.environmentId}
-                    pullRequestStatusSeed={props.pullRequestStatusSeeds?.[surface.id]}
-                    renaming={renamingDevice === surface.id}
-                    canRename={props.onRenameDevice !== undefined}
-                    ownsDesktopTitleBar={ownsDesktopTitleBar}
-                    onActivate={onActivateTab}
-                    onClose={onCloseTab}
-                    onAuxClick={onTabAuxClick}
-                    onContextMenu={onTabContextMenu}
-                    onStartRename={onStartRenameTab}
-                    onFinishRename={onFinishRenameTab}
-                  />
-                );
-              })}
-            </SortableTabList>
+              <SortableTabList
+                surfaces={props.surfaces}
+                selectedIds={selectedIds}
+                onClearSelection={clearSelection}
+                onMove={props.onMoveSurfaces}
+              >
+                {props.surfaces.map((surface) => {
+                  const previewTabId = previewTabIdOf(surface, props.previewSessions);
+                  const favicon = previewFaviconOf(
+                    surface,
+                    props.previewSessions,
+                    props.desktopByTabId,
+                  );
+                  return (
+                    <RightPanelTab
+                      key={surface.id}
+                      surface={surface}
+                      dragDisabled={!props.onMoveSurfaces || renamingDevice === surface.id}
+                      active={surface.id === props.activeSurfaceId && !prototypePaneActive}
+                      selected={selectedIds.includes(surface.id)}
+                      tabListRef={tabListRef}
+                      pending={props.pendingSurfaceIds.has(surface.id)}
+                      title={surfaceTitle(
+                        surface,
+                        props.previewSessions,
+                        props.terminalLabelsById,
+                        messages,
+                      )}
+                      audio={tabAudioState(
+                        previewTabId ? (props.desktopByTabId[previewTabId] ?? null) : null,
+                      )}
+                      audioRuntimeTabId={
+                        previewTabId ? (props.previewRuntimeTabId?.(previewTabId) ?? null) : null
+                      }
+                      previewUrl={favicon.url}
+                      previewCapturedUrl={favicon.capturedUrl}
+                      theme={resolvedTheme}
+                      environmentId={props.environmentId}
+                      pullRequestStatusSeed={props.pullRequestStatusSeeds?.[surface.id]}
+                      renaming={renamingDevice === surface.id}
+                      canRename={props.onRenameDevice !== undefined}
+                      ownsDesktopTitleBar={ownsDesktopTitleBar}
+                      onActivate={onActivateTab}
+                      onClose={onCloseTab}
+                      onAuxClick={onTabAuxClick}
+                      onContextMenu={onTabContextMenu}
+                      onStartRename={onStartRenameTab}
+                      onFinishRename={onFinishRenameTab}
+                    />
+                  );
+                })}
+              </SortableTabList>
+            </div>
+            {prototypeVariant !== null ? (
+              <HostedProgramsPrototypeStripTabs
+                variant={prototypeVariant}
+                ownsDesktopTitleBar={ownsDesktopTitleBar}
+              />
+            ) : null}
             {props.open !== false && canAddSurface ? (
               <Menu open={addSurfaceMenuOpen} onOpenChange={setAddSurfaceMenuOpen}>
                 <MenuTrigger
@@ -1787,6 +1812,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                       </SurfaceMenuItem>
                     );
                   })}
+                  {prototypeVariant !== null ? (
+                    <HostedProgramsPrototypeAddMenuItems variant={prototypeVariant} />
+                  ) : null}
                 </MenuPopup>
               </Menu>
             ) : null}
@@ -1852,7 +1880,9 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
         ) : null}
       </div>
       <div className="flex min-h-0 flex-1 flex-col" data-right-panel-surface-content>
-        {props.activeSurfaceId === null ? (
+        {prototypePaneActive ? (
+          <HostedProgramsPrototypePane variant={prototypeVariant} />
+        ) : props.activeSurfaceId === null ? (
           <RightPanelEmptyState
             onAddBrowser={props.onAddBrowser}
             onAddBrowserInProfile={props.onAddBrowserInProfile}

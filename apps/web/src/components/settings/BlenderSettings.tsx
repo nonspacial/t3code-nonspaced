@@ -29,10 +29,20 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
 import { HostedBlenderSetupSettings } from "./HostedBlenderSetupSettings";
+import { HostedProgramsPrototypeSettings } from "./HostedProgramsPrototypeSettings";
+import { usePrototypeVariant } from "~/components/hostedPrograms/hostedProgramsPrototypeStore";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 
 export function BlenderSettingsPanel() {
+  // PROTOTYPE, throwaway: `?variant=A|B|C` swaps this page for the hosted programs variants.
+  const prototypeVariant = usePrototypeVariant();
+  if (prototypeVariant !== null)
+    return <HostedProgramsPrototypeSettings variant={prototypeVariant} />;
+  return <RealBlenderSettingsPanel />;
+}
+
+function RealBlenderSettingsPanel() {
   const gt = useGT();
   const { environment } = useSettingsScope();
   const connected = environment?.connection.phase === "connected" ? environment : null;
