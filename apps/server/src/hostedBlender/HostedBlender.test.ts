@@ -10841,6 +10841,71 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         expect(NodeFS.readFileSync(note, "utf8")).toBe("xhello\n");
       }).pipe(Effect.scoped),
   );
+
+  it.live(
+    "Blender and KWrite run in one thread, and a pane switching between them starts each on a keyframe",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* tempDir("real-two");
+        const workspace = NodePath.join(dir, "work");
+        NodeFS.mkdirSync(workspace, { recursive: true });
+        NodeChildProcess.execFileSync("blender", [
+          "--background",
+          "--factory-startup",
+          "--python-expr",
+          `import bpy\nbpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(NodePath.join(workspace, "cube.blend"))})`,
+        ]);
+        NodeFS.writeFileSync(NodePath.join(workspace, "note.txt"), "hello\n");
+        // Both programs' settings stay in the test's folder.
+        const xdg = Object.fromEntries(
+          ["CONFIG", "DATA", "CACHE", "STATE"].map((kind) => {
+            const folder = NodePath.join(dir, kind.toLowerCase());
+            NodeFS.mkdirSync(folder);
+            return [`XDG_${kind}_HOME`, folder];
+          }),
+        );
+        const service = yield* serviceFor(
+          layerFor({
+            env: {
+              PATH: hostEnvironment.PATH,
+              XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR,
+              ...xdg,
+            },
+            helper: helperBuild,
+            workspaceRoot: workspace,
+            baseDir: dir,
+          }),
+        );
+        const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+        yield* service.threadState(threadId).pipe(
+          Stream.runForEach((state) => Queue.offer(states, state)),
+          Effect.forkScoped,
+        );
+        const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
+          Queue.take(states).pipe(Effect.repeat({ until }));
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: false });
+        yield* service.open({ threadId, relativePath: "note.txt" }, { profile: KWRITE });
+        const both = yield* awaitState(bothRunning);
+        expect(runningPrograms(both).map((program) => program.program)).toEqual([
+          "blender",
+          "kwrite",
+        ]);
+        // Each switch ends one program's viewer, which pauses it and lets its encoder go, and
+        // starts the other's, whose helper starts a new encoder on a keyframe.
+        for (const program of ["blender", "kwrite", "blender", "kwrite"]) {
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const viewer = yield* attachTo(service, program);
+              const first = yield* nextFrame(viewer).pipe(Effect.timeout("30 seconds"));
+              expect(isKey(first), `${program} starts on a keyframe`).toBe(true);
+            }),
+          );
+        }
+        yield* service.quit({ threadId, save: false, profile: "kwrite" });
+        yield* service.quit({ threadId, save: false, profile: "blender" });
+        yield* awaitState((state) => runningPrograms(state).length === 0);
+      }).pipe(Effect.scoped),
+  );
 });
 
 /**
