@@ -605,8 +605,10 @@ if _scenario.get("diskChanges") is not None:
                 heard += chunk
         except BlockingIOError:
             pass
+        # A save's answer to T3 names its request; Blender's own saves name none.
         return [message for message in map(_j.loads, heard.decode().splitlines())
-                if message["type"] in ("reloading", "reloaded", "quitFailed", "saving", "reply")]
+                if message["type"] in ("reloading", "reloaded", "quitFailed", "saving", "reply")
+                or (message["type"] in ("saved", "saveFailed") and "id" in message)]
     def _notice(reload, path=None):
         # T3's word once the file settled: its real path and the revision it settled at.
         _t3.sendall((_j.dumps({
@@ -658,6 +660,8 @@ if _scenario.get("diskChanges") is not None:
             sys.modules["${MCP}.deferred_tool"]._deferred_clients.clear()
         elif _step == "saveAndQuit":
             _t3.sendall(b'{"type": "quit", "save": true, "hold": true}\n')
+        elif _step == "save":
+            _t3.sendall(b'{"type": "save", "id": 5}\n')
         elif _step == "discard":
             _t3.sendall((_j.dumps({"type": "quit", "save": False, "filepath": _path}) + "\n").encode())
         elif _step.startswith("restore"):
@@ -945,7 +949,8 @@ const runAddon = (input: {
   readonly globalUndo?: boolean;
   /**
    * With the open file a real one on disk: each step changes it or Blender, and T3 then says the
-   * file settled (a pane on screen only for "shown"); "saveAndQuit" is T3's Save and quit.
+   * file settled (a pane on screen only for "shown"); "saveAndQuit" is T3's Save and quit, and
+   * "save" its save in place.
    */
   readonly diskChanges?: ReadonlyArray<
     | "ownSave"
@@ -964,6 +969,7 @@ const runAddon = (input: {
     | "agentWork"
     | "agentWorkDone"
     | "saveAndQuit"
+    | "save"
     | "discard"
     | "restore"
     | "restoreReplacing"
@@ -1148,6 +1154,20 @@ describe("B13: a file changed on disk", () => {
     // A discard writes nothing, so an out-of-date Blender still quits.
     const discarded = runAddon({ ...granted, diskChanges: ["outsideChange", "discard"] });
     expect(names(discarded)).toContain("quit_blender");
+  });
+
+  it("answers T3's save in place by its id, and refuses one over a file changed on disk", () => {
+    const saved = runAddon({ ...granted, diskChanges: ["edit", "save"] });
+    expect(changes(saved, 1)[0]!.heard).toEqual([
+      expect.objectContaining({ type: "saved", id: 5, quit: false }),
+    ]);
+    expect(names(saved)).toContain("save_mainfile");
+    expect(names(saved)).not.toContain("quit_blender");
+    const refused = runAddon({ ...granted, diskChanges: ["outsideChange", "save"] });
+    expect(changes(refused, 1)[0]!.heard).toEqual([
+      { type: "saveFailed", id: 5, reason: "changedOnDisk" },
+    ]);
+    expect(names(refused)).not.toContain("save_mainfile");
   });
 
   it("S1: restores a kept copy only over the file T3 named, and over unsaved work only when asked, keeping it", () => {

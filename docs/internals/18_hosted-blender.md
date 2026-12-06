@@ -215,10 +215,82 @@ writing, fails at once saying Blender is still saving, rather than waiting or st
 Blender on the file. One still running after two hours is stuck: it is stopped then, and its
 salvage keeps whatever copy or autosave it left.
 
+## A control hook speaks a core protocol; T3 falls back for the rest
+
+A profile's hook is a plugin inside the program, loaded by the profile's `hook.plugin.arguments`
+(only a shipped profile's may name `{plugin}`, the file T3 writes for it; any other names its own
+path, and T3 refuses one that doesn't). Its profile lists in `hook.supports` the core messages it
+speaks; T3 sends it nothing else, and does the rest as for a program without a hook, so a hook
+with only `state` and `save` is saved through its hook and closed by its window's close request.
+Every quit path asks `supports` for `quit`, never whether a hook exists. Blender's add-on is the
+first hook; its viewport handshake, Timeline, view links and hits, agent grant and guard and Move
+into T3 are its extension, which only shipped profiles have
+([`controlHook.ts`](../../apps/server/src/hostedBlender/controlHook.ts)).
+
+What a plugin author needs, Blender's add-on aside (it gets `--t3-control` and older quit fields):
+
+- **The socket.** `T3_CONTROL_SOCKET` in the program's environment names a Unix socket path; the
+  plugin listens there and T3 connects once. The variable reaches every process the program
+  starts. Each side sends one JSON object per line. The plugin's first line is
+  `{"type":"hello","pid":<its pid>}`.
+- **Answers.** T3 keeps what it asked the hook by id and kind while it still waits on it; an
+  answer to anything else (an id it never sent the hook, one it has stopped waiting on because it
+  was answered, timed out or given up on, or one of another kind) is dropped. Each wait is T3's own and bounded (20 seconds): past it T3 reports
+  what it can't confirm and leaves the program running. T3 never stops a program on its hook's
+  word alone: one that said it is quitting and doesn't exit is reported as still quitting.
+- **`state`.** Sent whenever it changes: `{"type":"state","filepath":<open file, "" for none>,
+  "dirty":<unsaved>}`, with `quitHeld` (`images` or `catalogs`, what holds a close) and `loadedAt`
+  (epoch ms of the last load) when known; with `reload`, `stale` and `staleBlocked` too. Other
+  fields are Blender's and ignored from anyone else. Until the first report on a connection, and
+  once the connection is lost and the program stays open, unsaved is the title marker's word or
+  unknown, and nothing is said to hold a close.
+- **`save`.** T3 sends `{"type":"save","id":n}`. The plugin saves the open file in place and
+  answers `{"type":"saved","id":n,"filepath":...,"dirty":...,"quit":false}` (a `saved` without
+  `quit:false` answers only a Save and quit), or
+  `{"type":"saveFailed","id":n,"reason":"saveFailed"|"changedOnDisk"|"openFileChanged"}`. A save
+  made in the program is the same `saved` without an id, taken only from a hook that declares
+  `save`. No answer in time, or the connection gone, is reported as a save not confirmed.
+- **`quit`.** T3 sends `{"type":"quit","id":n,"kind":k,"deadline":<epoch ms>}`, with `filepath`
+  (refuse it if another file is open: `discardRefused` for a discard, `quitFailed` with
+  `openFileChanged` otherwise) and `hold` (stay open while what holds a close is unsaved, answering
+  `quitFailed` with `images` or `catalogs`). One read after its deadline is refused with
+  `quitExpired`, since T3 has told the person the program stays open. Kinds: `close` and `discard`
+  are answered `quitAccepted` at once, then `quitting` with the file and its unsaved bit as it
+  begins to quit; `saveAndQuit` with `saving`, then `saved` (it then quits) or `quitFailed`;
+  `quitIfClean` with `quitRefused` when anything is unsaved, otherwise as a close. A discard
+  counts as confirmed only by `quitAccepted` for that discard.
+  `{"type":"cancelQuit","id":n}` withdraws one not yet carried out: answer `quitCancelled`. Every
+  answer carries the quit's `id`. Unanswered, or taken and never finished, T3 says so and leaves
+  the program running; a discard it never confirmed never stops it, however often it is asked.
+  Only T3 stopping or a deleted thread stops it.
+- **`reload`.** When the open file settles on disk T3 sends
+  `{"type":"diskChanged","path":<its real path>,"revision":<"dev:ino:size:mtimeNs:ctimeNs" of a
+  stat, or null>,"reload":<a pane shows it>}`. The plugin compares that with the revision it
+  recorded as it read the file and after its own saves; a different one is a change it didn't
+  make. Before reloading it stages unsaved work in its TMPDIR as `t3-reload-<n><extension>` (one
+  of the profile's extensions) beside its note `t3-reload-<n>.t3-note.json` holding
+  `{"filepath":...,"op":"reload"}`, sends
+  `{"type":"reloading","copy":<that name>,"filepath":...}`, reloads, then sends
+  `{"type":"reloaded","kept":<it staged work>}`. T3 keeps the staged work as the file's copy,
+  as that program's; the end of the run, and the next start's salvage, keep what T3 never got to,
+  but only work whose operation could replace unsaved work: a reload of a hook that reloads, or
+  a restore T3 sent with `replace:true` (recorded before it is sent). Without a pane,
+  the plugin reports `stale` and reloads once `reload` is true; `panesHidden` takes that back,
+  and `{"type":"checkDisk"}` asks T3 to look now.
+- **`restore`.** T3 sends `{"type":"restore","id":n,"path":<copy>,"filepath":<file it is of>,
+  "replace":<may replace unsaved work>}` and waits for
+  `{"type":"reply","id":n,"result":{"outcome":...}}`: `restored` (with `loadedAt`, and with
+  `copy` naming the work it displaced, staged as a reload stages it with the note
+  `{"filepath":...,"op":"restore","id":n}`, only when `replace` was true), or `otherFile`,
+  `unsaved` or `failed`, leaving the program as it was.
+- **`agentAccess`** is Blender's alone for now, whatever another hook declares: agents reach only
+  Blender until registered MCP (#149).
+
 ## A program without a hook is closed as its ✕ closes it
 
-A program whose profile names no hook can't be told to quit, save or discard. T3 asks its main
-window to close through the helper's `close`, the request labwc's ✕ makes, so the program's own
+A program whose profile names no hook, or whose hook can't quit it, can't be told to quit or
+discard (nor saved, without `save`). T3 asks its main window to close through the helper's
+`close`, the request labwc's ✕ makes, so the program's own
 save prompt appears in the pane and the person answers it there. The close only ever goes to the
 main window: one sent to a prompt would answer it. Nothing replies but the helper saying which
 window it asked, so the quit record hears the rest from the window list and the exit. labwc
