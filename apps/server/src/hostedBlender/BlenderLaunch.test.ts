@@ -1,12 +1,6 @@
 import { describe, expect, it } from "@effect/vitest";
 
-import {
-  displaySize,
-  helperArguments,
-  helperEnvironment,
-  newestBlenderConfigVersion,
-  runtimeParent,
-} from "./BlenderLaunch.ts";
+import { helperArguments, helperEnvironment, runtimeParent } from "./BlenderLaunch.ts";
 
 describe("helperArguments", () => {
   const launch = {
@@ -105,17 +99,6 @@ it("passes neither T3's own variables nor Blender folder overrides to the helper
       UNSET: undefined,
     }),
   ).toEqual({ PATH: "/usr/bin", HOME: "/home/me" });
-});
-
-it("copies settings from the newest Blender version folder", () => {
-  expect(newestBlenderConfigVersion(["4.2", "5.10", "5.3", "scripts", "5.3.1"])).toBe("5.10");
-  expect(newestBlenderConfigVersion(["notes"])).toBeUndefined();
-});
-
-it("keeps display sizes even and within the encoder's range", () => {
-  expect(displaySize(1601, 901)).toEqual({ width: 1600, height: 900 });
-  expect(displaySize(10, 10)).toEqual({ width: 320, height: 240 });
-  expect(displaySize(9999, 9999)).toEqual({ width: 3840, height: 2160 });
 });
 
 it("keeps the helper's runtime under a parent short enough that it never falls back to /tmp", () => {

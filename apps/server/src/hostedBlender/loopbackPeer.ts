@@ -53,7 +53,7 @@ const procEndpoint = (text: string): TcpEndpoint | null => {
 };
 
 /** Null when any row doesn't parse: a table in doubt proves nothing. */
-export const parseTcpTable = (text: string): ReadonlyArray<TcpRow> | null => {
+const parseTcpTable = (text: string): ReadonlyArray<TcpRow> | null => {
   const rows: Array<TcpRow> = [];
   for (const line of text.split("\n").slice(1)) {
     if (line.trim() === "") continue;
@@ -87,7 +87,7 @@ const ipv4Hex = (address: string): string | null => {
 };
 
 /** An address as Node reports it ("127.0.0.1", "::1", "::ffff:127.0.0.1"), as row hex. */
-export const addressHex = (address: string): string | null => {
+const addressHex = (address: string): string | null => {
   const v4 = ipv4Hex(address);
   if (v4 !== null) return v4;
   const zoneless = address.split("%")[0] ?? "";

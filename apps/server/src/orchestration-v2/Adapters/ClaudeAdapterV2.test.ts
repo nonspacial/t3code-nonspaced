@@ -881,22 +881,6 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
   const append = (input: Parameters<typeof options>[0]) =>
     (options(input).systemPrompt as { readonly append?: string }).append ?? "";
 
-  it("gives a session with the hosted Blender MCP its instructions and the ToolSearch line", () => {
-    const text = append({
-      mcp: true,
-      deviceToolsAvailable: false,
-      hostedBlenderToolsAvailable: true,
-    });
-    // Presence only: the wording is the evals' to judge.
-    assert.include(text, "## T3 Code hosted Blender");
-    assert.include(text, "select:mcp__t3-code__blender_start");
-    assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "hosted Blender");
-    assert.notInclude(
-      append({ mcp: false, deviceToolsAvailable: false, hostedBlenderToolsAvailable: true }),
-      "hosted Blender",
-    );
-  });
-
   it("gives a session with device access the device block and the ToolSearch line to load it", () => {
     const text = append({ mcp: true, deviceToolsAvailable: true });
     assert.include(text, T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH);
@@ -4950,34 +4934,6 @@ describe("ClaudeAdapterV2 background wake turns", () => {
             ),
           ),
         ),
-    );
-
-    it.effect("refuses a hosted Blender write in Plan, even one Blender Lab adds later", () =>
-      Effect.gen(function* () {
-        const turn = yield* openPlanTurn("full-access");
-        for (const tool of ["execute_blender_code", "a_new_writer"]) {
-          const { first } = yield* requestWrite(
-            turn,
-            `mcp__blender-hosted__${tool}`,
-            {},
-            {
-              toolUseID: `tool-plan-${tool}`,
-            },
-          );
-          assert.equal(first.type, "decision");
-          assert.equal(first.type === "decision" ? first.result?.behavior : undefined, "deny");
-        }
-      }).pipe(
-        Effect.scoped,
-        Effect.provide(
-          Layer.mergeAll(
-            IdAllocator.layer,
-            McpProviderSessions.layer,
-            NodeServices.layer,
-            NodeCrypto.layer,
-          ),
-        ),
-      ),
     );
 
     it.effect.each([

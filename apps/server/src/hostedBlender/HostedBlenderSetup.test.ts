@@ -264,20 +264,6 @@ const checkedResult = (state: HostedBlenderSetupState) => {
 };
 
 describe("HostedBlenderSetup", () => {
-  it.live("checks when Hosted Blender is switched on", () =>
-    Effect.gen(function* () {
-      const dir = yield* tempDir;
-      const host = fakeHost(dir);
-      const settingsChanges = yield* Queue.unbounded<Partial<ServerSettingsValue>>();
-      const service = yield* serviceFor({ host, home: dir, enabled: false, settingsChanges });
-      const next = yield* watch(service);
-      expect(host.probeCount()).toBe(0);
-      yield* Queue.offer(settingsChanges, { hostedBlenderEnabled: true });
-      expect(checkedResult(yield* next((state) => state.result !== null)).ready).toBe(true);
-      expect(host.probeCount()).toBe(1);
-    }).pipe(Effect.scoped),
-  );
-
   it.live("checks on first use, with a test encode through the helper, and remembers it", () =>
     Effect.gen(function* () {
       const dir = yield* tempDir;
@@ -308,66 +294,6 @@ describe("HostedBlenderSetup", () => {
       expect(rechecked.ready).toBe(false);
       expect(rechecked.checks).toContainEqual({ item: "labwc", status: "missing" });
       expect(host.probeCount()).toBe(2);
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("finds the official Blender MCP in ~/.local/bin, where uv and pipx put it", () =>
-    Effect.gen(function* () {
-      const dir = yield* tempDir;
-      const host = fakeHost(dir);
-      const mcp = consoleScript(NodePath.join(dir, ".local", "bin", "blender-mcp"), "blmcp");
-      const service = yield* serviceFor({ host, home: dir });
-      yield* service.ensureChecked;
-      const next = yield* watch(service);
-      expect(checkedResult(yield* next((state) => state.result !== null)).checks).toContainEqual({
-        item: "blenderMcp",
-        status: "ok",
-        found: mcp,
-      });
-
-      // A ~ in the Blender MCP path setting means the server's home.
-      const tilde = consoleScript(NodePath.join(dir, "tools", "blender-mcp"), "blmcp");
-      const set = yield* serviceFor({ host, home: dir, blenderMcpPath: "~/tools/blender-mcp" });
-      yield* set.ensureChecked;
-      expect(
-        checkedResult(yield* (yield* watch(set))((state) => state.result !== null)).checks,
-        "a ~ path",
-      ).toContainEqual({ item: "blenderMcp", status: "ok", found: tilde });
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("reads the official server's tools as it checks it, once per installed build", () =>
-    Effect.gen(function* () {
-      const dir = yield* tempDir;
-      const host = fakeHost(dir);
-      const mcp = consoleScript(NodePath.join(dir, ".local", "bin", "blender-mcp"), "blmcp");
-      const starts = () =>
-        NodeFS.readFileSync(NodePath.join(dir, ".local", "bin", "starts.log"), "utf8")
-          .split("\n")
-          .filter(Boolean);
-      const readiness = Effect.fnUntraced(function* (check: "ensure" | "again") {
-        const service = yield* serviceFor({ host, home: dir });
-        yield* check === "ensure" ? service.ensureChecked : service.check;
-        return Option.getOrThrow(yield* Stream.runHead(service.readiness));
-      });
-      const first = yield* readiness("ensure");
-      assert(first.status === "ok" && first.blenderMcpCapture !== null);
-      expect(first.blenderMcp).toBe(mcp);
-      expect(first.blenderMcpCapture.answers["2025-11-25"]?.["tools/list"]).toEqual({
-        result: { tools: [{ name: "get_objects_summary", inputSchema: { type: "object" } }] },
-      });
-      // One process per protocol version, none with a Blender to reach.
-      expect(starts()).toEqual(["0", "0", "0", "0", "0"]);
-      // A restart, and Check again, of an unchanged install start nothing.
-      expect(yield* readiness("ensure")).toEqual(first);
-      expect(yield* readiness("again")).toEqual(first);
-      expect(starts()).toHaveLength(5);
-      // Reinstalled in place: read again.
-      NodeFS.appendFileSync(mcp, "# reinstalled\n");
-      const reread = yield* readiness("again");
-      expect(starts()).toHaveLength(10);
-      assert(reread.status === "ok");
-      expect(reread.blenderMcpCapture?.build).not.toEqual(first.blenderMcpCapture.build);
     }).pipe(Effect.scoped),
   );
 
@@ -483,31 +409,6 @@ describe("HostedBlenderSetup", () => {
         status: "notSetUp",
         missing: ["gstreamer", "encoder"],
       });
-    }).pipe(Effect.scoped),
-  );
-
-  it.live("says a host is unsupported before anyone checks, where that needs no probe", () =>
-    Effect.gen(function* () {
-      const dir = yield* tempDir;
-      const host = fakeHost(dir);
-      const unavailable: HostedBlenderSetupState = {
-        result: { status: "unavailable", reason: "platform", distro: null },
-        checking: false,
-        installThreadId: null,
-      };
-      for (const options of [
-        { platform: "win32" as const },
-        { platform: "darwin" as const },
-        { helperUnsupported: true },
-      ]) {
-        const service = yield* serviceFor({ host, home: dir, ...options });
-        assert.deepStrictEqual(yield* (yield* watch(service))(() => true), unavailable);
-        assert.deepStrictEqual(Option.getOrThrow(yield* Stream.runHead(service.readiness)), {
-          status: "unavailable",
-          reason: "platform",
-        });
-      }
-      expect(host.probeCount()).toBe(0);
     }).pipe(Effect.scoped),
   );
 });

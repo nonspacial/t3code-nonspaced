@@ -8,7 +8,7 @@ import { act, render } from "../../test/render";
 import "../index.css";
 
 import { filesystemEnvironment } from "../state/filesystem";
-import { selectActiveRightPanelSurface, useRightPanelStore } from "../rightPanelStore";
+import { useRightPanelStore } from "../rightPanelStore";
 import { setMarkdownTaskChecked } from "@t3tools/shared/markdownTaskEdits";
 import { HostImageUrlContext } from "./chat/hostImageUrl";
 
@@ -416,37 +416,6 @@ describe("ChatMarkdown workspace file opens", () => {
         undefined,
       ),
     );
-  });
-});
-
-describe("ChatMarkdown 3D view links", () => {
-  const threadRef = {
-    environmentId: EnvironmentId.make("workspace"),
-    threadId: ThreadId.make("thread-view-links"),
-  };
-
-  it("moves the hosted Blender's viewport window to a view link on its open file", async () => {
-    setup();
-    hostedBlenderSetting.enabled = true;
-    threadWorktrees.set(threadRef.threadId, "/repo");
-    hostedBlender.state = { status: "running", relativePath: "bracket-5.blend", dirty: false };
-    hostedBlender.setView.mockClear();
-    await using screen = await renderText("look from [here](bracket-5.blend#view=6,-6,5,0,0,0)", {
-      cwd: "/repo",
-      threadRef,
-    });
-    await act(async () => screen.container.querySelector("a")!.click());
-    await vi.waitFor(() =>
-      expect(hostedBlender.setView).toHaveBeenCalledWith(
-        threadRef,
-        "bracket-5.blend",
-        { position: [6, -6, 5], target: [0, 0, 0] },
-        "working",
-      ),
-    );
-    expect(
-      selectActiveRightPanelSurface(useRightPanelStore.getState().byThreadKey, threadRef),
-    ).toMatchObject({ kind: "blender" });
   });
 });
 

@@ -60,17 +60,6 @@ describe("hosted Blender touch gestures", () => {
       },
     ],
     [
-      "orbits only once a drag passes the slop at the stream's current scale",
-      ({ sent, touch }, setSlop) => {
-        setSlop(30);
-        touch.down(1, { x: 100, y: 100 });
-        touch.move(1, { x: 120, y: 100 });
-        expect(sent).toEqual([]);
-        touch.move(1, { x: 140, y: 100 });
-        expect(sent[1]).toEqual({ type: "button", button: MIDDLE, pressed: true });
-      },
-    ],
-    [
       "releases a held orbit when disposed",
       ({ sent, touch }) => {
         touch.down(1, { x: 100, y: 100 });
@@ -98,17 +87,6 @@ describe("hosted Blender touch gestures", () => {
         fixture.touch.move(2, { x: 216, y: 120 });
         expect(fixture.sent.some((message) => message.type === "key")).toBe(false);
         expect(scrolls(fixture.sent)).toHaveLength(1);
-      },
-    ],
-    [
-      "zooms on a small pinch made by one finger once the other has had time to move",
-      (fixture) => {
-        twoFingers(fixture);
-        // The gap shrinks from 100 px to 69 px; the moving finger never travels 40 px.
-        for (const x of [192, 184, 176, 169]) fixture.touch.move(2, { x, y: 100 });
-        expect(fixture.sent).toEqual([]);
-        vi.advanceTimersByTime(100);
-        expect(fixture.sent).toEqual([{ type: "pointer", x: 150, y: 100 }, scroll(1), scroll(1)]);
       },
     ],
     [

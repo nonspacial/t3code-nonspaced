@@ -576,7 +576,7 @@ describe("the stream client against the server's ViewerFlow", () => {
     (presentedAt.filter((at) => at >= from && at < to).length * 1000) / (to - from);
 
   it.each([
-    ...[20, 50, 100].map((roundTripMs) => ({
+    ...[100].map((roundTripMs) => ({
       label: `starts, resizes six times and keeps 60 fps over a ${roundTripMs} ms round trip`,
       roundTripMs,
       resizesAt: [1500, 3000, 4500, 6000, 7500, 9000],

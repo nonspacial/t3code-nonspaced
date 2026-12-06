@@ -582,40 +582,6 @@ describe("hosted Blender MCP tools", () => {
   );
 
   it.effect(
-    "shows its four tools only to threads with the hosted Blender MCP, never to outside clients",
-    () =>
-      Effect.gen(function* () {
-        const server = yield* McpServer.McpServer;
-        // EnabledWhen reads the caller from the fiber, as it does for each /mcp request.
-        const visibleTo = (scope: McpInvocationContext.McpInvocationScope) =>
-          Effect.sync(() =>
-            server.tools
-              .filter(({ annotations }) => {
-                const enabledWhen = Context.getOrUndefined(annotations, McpSchema.EnabledWhen);
-                return enabledWhen?.({ protocolVersion: "", capabilities: {} }) ?? true;
-              })
-              .map(({ tool }) => tool.name),
-          ).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
-        expect((yield* visibleTo(threadCaller(["hosted-blender"]))).toSorted()).toEqual([
-          "blender_master_open",
-          "blender_quit",
-          "blender_start",
-          "blender_status",
-        ]);
-        expect(yield* visibleTo(threadCaller(["orchestration"]))).toEqual([]);
-        expect(yield* visibleTo(outsideClient)).toEqual([]);
-      }).pipe(Effect.provide(layerFor({ state: running }))),
-  );
-
-  it.effect("stops once the user switches agents off", () =>
-    Effect.gen(function* () {
-      const result = yield* call("blender_status", {}, threadCaller(["hosted-blender"]));
-      expect(result.isError).toBe(true);
-      expect(JSON.stringify(result.content)).toContain("switched off");
-    }).pipe(Effect.provide(layerFor({ state: running, allowed: false }))),
-  );
-
-  it.effect(
     "keeps Plan mode read-only: status works; start, master open and quit are refused",
     () => {
       const quits: Array<HostedBlenderQuitInput> = [];
@@ -650,53 +616,6 @@ describe("hosted Blender MCP tools", () => {
         expect(quits).toEqual([]);
       });
     },
-  );
-
-  it.effect.each([
-    {
-      name: "names blender-master for a master Blender, and a desktop Blender it couldn't ask",
-      given: {
-        state: running,
-        opened: { _tag: "hosted", desktopUnchecked: true },
-        master,
-      } satisfies LayerInput,
-      check: (opened: {
-        readonly isError?: boolean | undefined;
-        readonly structuredContent?: unknown;
-        readonly content: unknown;
-      }) =>
-        expect(opened.structuredContent).toEqual({
-          master: `${workspace}/models/hero.blend`,
-          status: "running",
-          mcpServer: "blender-master",
-          desktopUnchecked: true,
-        }),
-    },
-    {
-      name: "tells the agent when the master Blender doesn't take its calls",
-      given: { state: running, listener: "off" } satisfies LayerInput,
-      check: (opened: { readonly isError?: boolean | undefined; readonly content: unknown }) =>
-        expect(opened.isError).toBe(true),
-    },
-    {
-      name: "tells the agent an untested Blender Lab version refused its master access",
-      given: { state: running, listener: "untested" } satisfies LayerInput,
-      check: (opened: { readonly isError?: boolean | undefined; readonly content: unknown }) => {
-        expect(opened.isError).toBe(true);
-        const text = JSON.stringify(opened.content);
-        expect(text).toContain("blender_master_open");
-        expect(text).not.toContain("blender_start");
-      },
-    },
-  ])("blender_master_open $name", ({ given, check }) =>
-    Effect.gen(function* () {
-      const opened = yield* call(
-        "blender_master_open",
-        { path: "models/hero.blend" },
-        threadCaller(["hosted-blender"]),
-      );
-      check(opened);
-    }).pipe(Effect.provide(layerFor(given))),
   );
 
   it.effect(

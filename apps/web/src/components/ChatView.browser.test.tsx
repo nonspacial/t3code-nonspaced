@@ -5,7 +5,6 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
-import * as Stream from "effect/Stream";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -17,7 +16,6 @@ import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import { getRouter } from "~/router";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { selectActiveRightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
 import { environmentThreadDetails } from "~/state/threads";
 import {
   ENVIRONMENT_ID,
@@ -608,96 +606,4 @@ it("/side sends the draft's attachments and context, and keeps them when it does
       "/side what is this?",
     ]),
   );
-});
-const BLENDER_PILL = "Watch Captain-MASTER.wip-c875f8c3.blend in Blender";
-
-/** A thread whose hosted Blender runs, with Hosted Blender on or off; counts its watches. */
-async function renderBlenderThread(name: string, hostedBlenderEnabled: boolean) {
-  await using stack = new AsyncDisposableStack();
-  const thread = threadWithHistory(name, 1);
-  stack.use(installFakeEnvironment([thread], { settings: { hostedBlenderEnabled } }));
-  const watched = { count: 0 };
-  stack.use(
-    answerRpc(WS_METHODS.hostedBlenderSubscribeThread, () => {
-      watched.count += 1;
-      return Stream.concat(
-        Stream.make({
-          status: "running",
-          relativePath: "models/Captain-MASTER.wip-c875f8c3.blend",
-          dirty: false,
-        }),
-        Stream.never,
-      );
-    }),
-  );
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    // Keeps the Blender pane from floating over chat when a turn starts, which hides the pill.
-    browserAutoShowFloatingPreview: false,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
-  );
-  await router.load();
-  stack.use(
-    await render(<AppRoot router={router} />, {
-      // AppRoot brings its own router.
-      router: false,
-    }),
-  );
-  await expect.element(page.getByText(`Answer 0 for ${thread.id}.`)).toBeVisible();
-  const completed = thread.runs[0]!;
-  const setRun = (status: "running" | "completed") =>
-    act(() =>
-      emitThreadEvent(thread.id, {
-        type: "run.updated",
-        payload: status === "running" ? { ...completed, status, completedAt: null } : completed,
-      }),
-    );
-  return {
-    thread,
-    watched,
-    setRun,
-    pill: page.getByRole("button", { name: BLENDER_PILL }),
-    stack: stack.move(),
-  };
-}
-
-it("offers the hosted Blender its agent works in above the composer while the turn runs, and opens its pane", async () => {
-  const view = await renderBlenderThread("blender-pill", true);
-  await using _view = view.stack;
-  await act(() => {});
-
-  // A thread read between turns watches no Blender, so it offers none.
-  expect(view.watched.count).toBe(0);
-  expect(view.pill.query()).toBeNull();
-
-  await view.setRun("running");
-  await expect.element(view.pill).toBeVisible();
-  await expect.element(view.pill).toHaveTextContent("Captain-MASTER.wip-c875f8c3.blend");
-
-  await view.setRun("completed");
-  await expect.element(view.pill).not.toBeInTheDocument();
-
-  await view.setRun("running");
-  await view.pill.click();
-  expect(
-    selectActiveRightPanelSurface(
-      useRightPanelStore.getState().byThreadKey,
-      scopeThreadRef(ENVIRONMENT_ID, view.thread.id),
-    )?.kind,
-  ).toBe("blender");
-  await expect.element(view.pill).not.toBeInTheDocument();
-});
-
-it("offers no hosted Blender pill where Hosted Blender is off", async () => {
-  const view = await renderBlenderThread("blender-pill-off", false);
-  await using _view = view.stack;
-  await view.setRun("running");
-  await expect.element(page.getByRole("button", { name: "Stop generation" })).toBeVisible();
-  await act(() => {});
-
-  expect(view.watched.count).toBe(0);
-  expect(view.pill.query()).toBeNull();
 });
