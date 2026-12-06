@@ -110,10 +110,10 @@ const workingStatus = Effect.fnUntraced(function* (threadId: ThreadId, unavailab
     copy.status === "failed"
       ? Effect.succeed({ role: "working" as const, status: "failed" as const })
       : copy.status === "held" && copy.path !== undefined
-      ? underConfiguredRoot(copy.path, root).pipe(
-          Effect.map((file) => ({ role: "working" as const, status: "held" as const, file })),
-        )
-      : Effect.succeed(leftEntry(copy, inWorkspace)),
+        ? underConfiguredRoot(copy.path, root).pipe(
+            Effect.map((file) => ({ role: "working" as const, status: "held" as const, file })),
+          )
+        : Effect.succeed(leftEntry(copy, inWorkspace)),
   );
   const running = (yield* hostedBlender.programs(threadId)).some(
     (program) => program.role === "working" && isBlender(program.profile.id),
@@ -655,7 +655,12 @@ const make = Effect.gen(function* () {
     call: AgentCall & { readonly role?: HostedBlenderRole | undefined },
   ) {
     const profile = yield* changing(call, "program_input");
-    const refused = yield* grantRefusal(call.threadId, call.session, profile, call.role ?? "working");
+    const refused = yield* grantRefusal(
+      call.threadId,
+      call.session,
+      profile,
+      call.role ?? "working",
+    );
     if (refused !== null) return yield* new HostedBlenderToolError({ reason: refused });
     return profile;
   });

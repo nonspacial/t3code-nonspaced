@@ -12506,7 +12506,10 @@ describe("An agent's program tools, round three", () => {
     Effect.gen(function* () {
       const { dir, service, context } = yield* fakecad("agent-r3-master", {}, FAKECAD_BLEND);
       NodeFS.writeFileSync(NodePath.join(dir, "scene.blend"), "not really Blender\n");
-      yield* service.openMaster({ threadId, relativePath: "scene.blend" }, { profile: FAKECAD_BLEND });
+      yield* service.openMaster(
+        { threadId, relativePath: "scene.blend" },
+        { profile: FAKECAD_BLEND },
+      );
       const refused = yield* openAgentMaster({
         threadId,
         path: "scene.blend",
