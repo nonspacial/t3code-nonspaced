@@ -10,7 +10,7 @@ import type * as Context from "effect/Context";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as Queue from "effect/Queue";
 import { expect, it, vi } from "vite-plus/test";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 
@@ -710,11 +710,29 @@ it("a mini-player floating another program follows that program, not Blender", a
     program: { id: "fakecad", name: "FakeCAD" },
   } as const;
   const blender = { status: "running", relativePath: "models/cube.blend", dirty: false } as const;
-  const state = Effect.runSync(SubscriptionRef.make<unknown>({ ...blender, others: [fakecad] }));
+  // The thread's state as the server sends it: the current one to each subscriber, then changes.
+  let current: unknown = { ...blender, others: [fakecad] };
+  const listeners = new Set<(next: unknown) => void>();
   stack.use(
-    answerRpc(WS_METHODS.hostedBlenderSubscribeThread, () => SubscriptionRef.changes(state)),
+    answerRpc(WS_METHODS.hostedBlenderSubscribeThread, () =>
+      Stream.callback<unknown>((queue) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            Queue.offerUnsafe(queue, current);
+            const listener = (next: unknown) => Queue.offerUnsafe(queue, next);
+            listeners.add(listener);
+            return listener;
+          }),
+          (listener) => Effect.sync(() => listeners.delete(listener)),
+        ),
+      ),
+    ),
   );
-  const set = (next: unknown) => act(() => Effect.runSync(SubscriptionRef.set(state, next)));
+  const set = (next: unknown) =>
+    act(() => {
+      current = next;
+      for (const listener of listeners) listener(next);
+    });
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     browserAutoShowFloatingPreview: false,

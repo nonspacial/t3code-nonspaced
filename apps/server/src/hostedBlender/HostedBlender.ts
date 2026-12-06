@@ -2080,7 +2080,9 @@ const make = Effect.gen(function* () {
           // over one without, then the newer; neither is removed.
           const folder = path.join("recovery", entry, copy);
           const known = Option.isSome(record)
-            ? records.get(record.value.threadId)?.get(copyKeyOf(record.value.profile, record.value.file))
+            ? records
+                .get(record.value.threadId)
+                ?.get(copyKeyOf(record.value.profile, record.value.file))
             : undefined;
           const legacy =
             earlier &&
@@ -2319,7 +2321,10 @@ const make = Effect.gen(function* () {
     const file: KeptFile = Option.isSome(facts)
       ? facts.value.endFile.file
       : { kind: "workspace", relativePath: launch.value.relativePath };
-    return copyId(launch.value.threadId, copyKeyOf(launch.value.profile ?? BLENDER_PROFILE_ID, file));
+    return copyId(
+      launch.value.threadId,
+      copyKeyOf(launch.value.profile ?? BLENDER_PROFILE_ID, file),
+    );
   });
 
   /** The file a leftover launch has open, by its real path: its run's last word, or its launch's. */
@@ -2947,13 +2952,17 @@ const make = Effect.gen(function* () {
     instance.restore = result;
     yield* writeRunFacts(instance);
     if (result === "ok") {
-      const restored = records.get(ownerOf(instance))?.get(copyKeyOf(instance.profile.id, instance.endFile.file));
+      const restored = records
+        .get(ownerOf(instance))
+        ?.get(copyKeyOf(instance.profile.id, instance.endFile.file));
       instance.contained = { keptAt: restored?.keptAt, loadedAt };
       if (instance.shown) yield* markRunning(instance);
       return yield* checkWaitingDisk(instance);
     }
     // The file as saved is open instead; quitting it keeps the copy for another try.
-    failedRestores.add(copyId(ownerOf(instance), copyKeyOf(instance.profile.id, instance.endFile.file)));
+    failedRestores.add(
+      copyId(ownerOf(instance), copyKeyOf(instance.profile.id, instance.endFile.file)),
+    );
     yield* quitWithoutSaving(instance).pipe(Effect.forkIn(serviceScope));
   });
 
@@ -3207,7 +3216,9 @@ const make = Effect.gen(function* () {
    * file. A discard of the scene discards that copy too.
    */
   const copyHeld = (instance: Instance) => {
-    const record = records.get(ownerOf(instance))?.get(copyKeyOf(instance.profile.id, instance.endFile.file));
+    const record = records
+      .get(ownerOf(instance))
+      ?.get(copyKeyOf(instance.profile.id, instance.endFile.file));
     const contained = instance.contained;
     return record !== undefined &&
       contained !== null &&
@@ -6840,7 +6851,8 @@ const make = Effect.gen(function* () {
     if (
       existing === undefined &&
       recover === undefined &&
-      records.get(MASTER_OWNER)?.get(copyKeyOf(file.profile.id, masterFileOf(file.blendPath)))?.recovery === true
+      records.get(MASTER_OWNER)?.get(copyKeyOf(file.profile.id, masterFileOf(file.blendPath)))
+        ?.recovery === true
     ) {
       // The thread's Master side now shows that card.
       yield* publishNow();
