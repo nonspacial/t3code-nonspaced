@@ -75,7 +75,7 @@ const hostedProgramsInstructions = (loadTools: string) => `## T3 Code hosted pro
 
 T3 runs desktop programs for this thread on a hidden display, shown in the Programs pane where the user watches and can take control. Use them to open a program the user names, or to change a file one edits, unless the user says to use the program on their own desktop.${loadTools}
 1. Call \`program_open\` with the program's \`profile\` and the file or folder as \`path\`, in the thread's workspace. Each profile opens its own way by default; set \`workingCopy: true\` when the user asks for a copy. Call it again after a crash.
-2. Drive the program through the MCP server \`program_open\` names. With none, \`program_screenshot\` shows its display now, and \`program_input\` clicks, drags, scrolls, types and presses key combos in that screenshot's pixels, returning a new screenshot.
+2. Drive the program through the MCP server \`program_open\` names. Only when it names none, \`program_screenshot\` shows its display now, and \`program_input\` clicks, drags, scrolls, types and presses key combos in that screenshot's pixels, returning a new screenshot. When T3 refuses or ends your access to a program's MCP, do what its message says, tell the user what it asks of them, and don't work around it with input, the shell or another tool.
 3. \`program_status\` lists what runs: its file, unsaved changes (\`unknown\` is never saved), a save prompt waiting for the user, its MCP port, folder and instance id, and who holds the machine's memory. \`program_quit\` quits it, with \`save: true\` to save first; if T3 says the save is not confirmed, tell the user.
 
 A program's own steps follow under its name.`;
