@@ -881,19 +881,20 @@ describe("ClaudeAdapterV2 T3 tool instructions", () => {
   const append = (input: Parameters<typeof options>[0]) =>
     (options(input).systemPrompt as { readonly append?: string }).append ?? "";
 
-  it("gives a session with the hosted Blender MCP its instructions and the ToolSearch line", () => {
+  it("gives a session with hosted programs their instructions, Blender's, and the ToolSearch line", () => {
     const text = append({
       mcp: true,
       deviceToolsAvailable: false,
       hostedBlenderToolsAvailable: true,
     });
     // Presence only: the wording is the evals' to judge.
-    assert.include(text, "## T3 Code hosted Blender");
-    assert.include(text, "select:mcp__t3-code__blender_start");
-    assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "hosted Blender");
+    assert.include(text, "## T3 Code hosted programs");
+    assert.include(text, "### Blender");
+    assert.include(text, "select:mcp__t3-code__program_open");
+    assert.notInclude(append({ mcp: true, deviceToolsAvailable: false }), "hosted programs");
     assert.notInclude(
       append({ mcp: false, deviceToolsAvailable: false, hostedBlenderToolsAvailable: true }),
-      "hosted Blender",
+      "hosted programs",
     );
   });
 

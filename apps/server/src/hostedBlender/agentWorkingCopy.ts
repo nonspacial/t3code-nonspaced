@@ -205,13 +205,13 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
         waiting === undefined
           ? hostedBlender.open(
               { threadId: input.threadId, relativePath },
-              { agentWorkingCopy: true },
+              { agentWorkingCopy: true, profile: BLENDER_PROFILE },
             )
           : // Work a reload kept is older than the file on disk, which the agent gets; the copy
             // waits for the person to restore or discard.
             hostedBlender.reopen(
               { threadId: input.threadId, key: waiting.key, restore: waiting.reloaded !== true },
-              { agentWorkingCopy: true },
+              { agentWorkingCopy: true, profile: BLENDER_PROFILE },
             )
       ).pipe(
         Effect.mapError(
@@ -228,7 +228,10 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
     // The copy was made from it, so the pane's Master side can offer it; nothing opens.
     if (!isCopy) {
       yield* hostedBlender
-        .knowMaster({ threadId: input.threadId, relativePath: path.relative(realRoot, master) })
+        .knowMaster(
+          { threadId: input.threadId, relativePath: path.relative(realRoot, master) },
+          { profile: BLENDER_PROFILE },
+        )
         .pipe(Effect.ignore);
     }
     // Answered only once Blender Lab's listener has come up on the thread's port.

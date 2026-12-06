@@ -22,6 +22,7 @@ import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "eff
 import {
   AuthSessionId,
   DeviceToolError,
+  HostedBlenderToolError,
   OrchestratorMcpFailure,
   PreviewAutomationError,
   ProviderInteractionMode,
@@ -121,7 +122,14 @@ import {
 import * as HeavyRunHandlers from "./toolkits/heavyRun/handlers.ts";
 import { HeavyRunToolkit } from "./toolkits/heavyRun/tools.ts";
 import * as HostedBlenderHandlers from "./toolkits/hostedBlender/handlers.ts";
-import { HostedBlenderToolkit } from "./toolkits/hostedBlender/tools.ts";
+import {
+  HostedBlenderToolkit,
+  HostedProgramImageToolkit,
+  HostedProgramToolkit,
+  ProgramInputTool,
+  ProgramScreenshotTool,
+} from "./toolkits/hostedBlender/tools.ts";
+import * as ProgramAgents from "../hostedBlender/ProgramAgents.ts";
 import {
   DeviceScreenshotTool,
   DeviceScreenshotToolkit,
@@ -1034,6 +1042,53 @@ const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreensh
 
 const isOrchestratorMcpFailure = Schema.is(OrchestratorMcpFailure);
 const isDeviceToolError = Schema.is(DeviceToolError);
+const isHostedBlenderToolError = Schema.is(HostedBlenderToolError);
+
+/** `program_screenshot` and `program_input`, which answer with the program's display as an image. */
+const registerProgramImageTools = Effect.fn("McpHttpServer.registerProgramImageTools")(
+  function* () {
+    const programs = yield* ProgramAgents.ProgramAgents;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const built = yield* decodeAsAdvertised(HostedProgramImageToolkit);
+    const provide = <A, E>(
+      effect: Effect.Effect<
+        A,
+        E,
+        | McpInvocationContext.McpInvocationContext
+        | ProgramAgents.ProgramAgents
+        | ThreadManagementService.ThreadManagementService
+      >,
+    ) =>
+      effect.pipe(
+        Effect.provideService(ProgramAgents.ProgramAgents, programs),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+      );
+    const failureText = (error: unknown) =>
+      isHostedBlenderToolError(error) || isOrchestratorMcpFailure(error)
+        ? error.message
+        : (parameterValidationMessage(error) ?? "The hosted program tool failed.");
+    yield* registerImageTool(
+      ProgramScreenshotTool,
+      (payload) =>
+        built
+          .handle("program_screenshot", payload)
+          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+      provide,
+      "screenshot",
+      failureText,
+    );
+    yield* registerImageTool(
+      ProgramInputTool,
+      (payload) =>
+        built
+          .handle("program_input", payload)
+          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+      provide,
+      "input",
+      failureText,
+    );
+  },
+);
 
 const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(function* () {
   const htmlRender = yield* HtmlRender.HtmlRender;
@@ -1624,6 +1679,11 @@ export const layerHostedBlenderToolkit = toolkitRegistration(
   HostedBlenderHandlers.layer,
 );
 
+export const layerHostedProgramToolkit = Layer.mergeAll(
+  toolkitRegistration(HostedProgramToolkit, HostedBlenderHandlers.layerPrograms),
+  imageToolRegistration(registerProgramImageTools(), HostedBlenderHandlers.layerProgramImages),
+).pipe(Layer.provide(ProgramAgents.layer));
+
 export const layerHeavyRunToolkit = toolkitRegistration(
   HeavyRunToolkit,
   HeavyRunHandlers.layer,
@@ -1675,6 +1735,7 @@ export const layerTools = Layer.mergeAll(
   layerIssuesToolkit,
   layerDeviceToolkit,
   layerHostedBlenderToolkit,
+  layerHostedProgramToolkit,
   layerHeavyRunToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,

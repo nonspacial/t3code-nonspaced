@@ -3814,7 +3814,7 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderOpen]: (input) => hostedBlender.open(input),
         // Apps from before hosted programs know only Blender, so these name it.
         [WS_METHODS.hostedBlenderQuit]: (input) =>
-          hostedBlender.quit({ ...input, profile: BLENDER_PROFILE_ID }),
+          hostedBlender.quit(input, { profile: BLENDER_PROFILE_ID }),
         [WS_METHODS.hostedBlenderSubscribeThread]: (input) =>
           hostedBlender.threadState(input.threadId),
         [WS_METHODS.hostedBlenderReopen]: (input) =>
@@ -3842,7 +3842,8 @@ export const layerWsRpc = (
           forProfile(profile, hostedBlender.open(input)),
         // Quit, Reopen and Discard act on what a thread already runs or kept, so they take any
         // profile, as the thread's state names its programs; one it has nothing of is a no-op.
-        [WS_METHODS.hostedProgramQuit]: (input) => hostedBlender.quit(input),
+        [WS_METHODS.hostedProgramQuit]: ({ profile, ...input }) =>
+          hostedBlender.quit(input, { profile }),
         [WS_METHODS.hostedProgramSubscribeThread]: (input) =>
           streamForProfile(input.profile, hostedBlender.threadState(input.threadId)),
         [WS_METHODS.hostedProgramReopen]: (input) => hostedBlender.reopen(input),

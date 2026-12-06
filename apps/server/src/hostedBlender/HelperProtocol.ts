@@ -58,6 +58,18 @@ const HelperEvent = Schema.Union([
     code: Schema.NullOr(Schema.Number),
     signal: Schema.NullOr(Schema.Number),
   }),
+  /** Answers a `captureFrame`: the PNG written at `path`, or why none was. */
+  Schema.Struct({
+    type: Schema.Literal("frameCaptured"),
+    path: Schema.String,
+    width: Schema.Number,
+    height: Schema.Number,
+  }),
+  Schema.Struct({
+    type: Schema.Literal("frameCaptureFailed"),
+    path: Schema.String,
+    message: Schema.String,
+  }),
   Schema.Struct({ type: Schema.Literal("error"), message: Schema.String }),
 ]);
 export type HelperEvent = typeof HelperEvent.Type;
@@ -150,7 +162,9 @@ export type HelperCommand =
   /** Asks the program's main window to close, as its ✕ does; the window list and exit answer. */
   | { readonly type: "close"; readonly id: number }
   /** T3 is stopping while Blender writes its quit copy: the helper lets Blender finish. */
-  | { readonly type: "detach" };
+  | { readonly type: "detach" }
+  /** Writes the display as it is now to a PNG at `path`, streaming or not. */
+  | { readonly type: "captureFrame"; readonly path: string };
 
 export const helperCommandForInput = (input: HostedBlenderInputMessage): HelperCommand => {
   switch (input.type) {

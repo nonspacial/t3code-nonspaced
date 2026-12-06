@@ -383,11 +383,28 @@ edited). A tool call starts the session's own `blender-mcp` only while the sessi
 grant for that role, and that server ends with the grant or the session. The credential picks
 the session, and T3's records the port; nothing a caller sends selects a Blender, and no port
 reaches the agent: a working Blender listens on a private port of its own launch.
-T3's own tools cover lifecycle (`blender_start`, `blender_master_open`, `blender_status`,
-`blender_quit`) and never run
+T3's own tools cover lifecycle (`program_*`, and the `blender_*` names that are their aliases for
+Blender's profile) and never run
 Blender code. T3 does not ship its own code-running bridge: Blender Lab's tools, docs and sandbox
 are what agents are tuned against, and a second bridge would be a second port to secure. The user's
 own `blender` entry and their desktop Blender are never touched.
+
+## Agents drive programs without an MCP through T3
+
+The `program_*` tools reach the hosted program service by profile id through
+[`ProgramAgents.ts`](../../apps/server/src/hostedBlender/ProgramAgents.ts); `blender_*` stay as
+Blender's aliases until evals show agents use `program_open` as reliably. Constraints:
+
+- A screenshot is the helper's single frame of the display (`captureFrame`), never the stream's
+  last frame, so it is current with nobody watching. A window made fullscreen after it appears
+  fills the display a moment after T3 counts the program as running, so a refused capture is
+  retried briefly.
+- An agent call that sends input or keys (`program_input`, a `program_quit` that saves) locks
+  viewers out exactly as Blender's add-on reporting the agent at work does: held keys are let go
+  first, and viewer input is refused as it is sent, not as it is queued.
+- Keys are sent as a plain US keyboard types them, so T3 switches the helper's keymap for the
+  call and back after; input calls take turns so one never restores the layout under another.
+- With "Allow agents" off for a profile, status names its programs and nothing an agent could use.
 
 ## The OS-account check, and why versions are pinned
 
