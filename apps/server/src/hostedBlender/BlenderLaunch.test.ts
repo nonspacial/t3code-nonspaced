@@ -1,9 +1,14 @@
 import { describe, expect, it } from "@effect/vitest";
 
+import type { HostedProgramLaunchPreview, HostedProgramLaunchValue } from "@t3tools/contracts";
+
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { mcpPreview, roleEnvironment } from "./blenderMcpStdio.ts";
 import {
   displaySize,
   helperArguments,
   helperEnvironment,
+  launchPreview,
   newestBlenderConfigVersion,
   runtimeParent,
 } from "./BlenderLaunch.ts";
@@ -126,4 +131,98 @@ it("keeps the helper's runtime under a parent short enough that it never falls b
   expect(runtimeParent("relative")).toBe("/tmp");
   // 35 characters, but 60 bytes in UTF-8.
   expect(runtimeParent(`/run/user/${"é".repeat(25)}`)).toBe("/tmp");
+});
+
+describe("launchPreview", () => {
+  const launch = {
+    stateDir: "/state/thread-1",
+    userResources: "/state/user-resources",
+    blender: "/usr/bin/blender",
+    addonPath: "/state/thread-1/t3_control.py",
+    blendPath: "/work/models/hero.blend",
+    controlSocket: "/run/user/1000/t3hb-1/control.sock",
+    mcpPort: 41234,
+    revision: "1700000000:2048",
+    width: 1280,
+    height: 720,
+  };
+  const values: Partial<Record<HostedProgramLaunchValue, string>> = {
+    program: launch.blender,
+    file: launch.blendPath,
+    plugin: launch.addonPath,
+    controlSocket: launch.controlSocket,
+    mcpPort: String(launch.mcpPort),
+    revision: launch.revision,
+    recoveryCopy: "/state/thread-1/tmp/quit.blend",
+    mcpSnapshot: "/state/thread-1/blender-lab",
+  };
+  const filled = (preview: HostedProgramLaunchPreview, conditions: ReadonlyArray<string>) =>
+    preview.command
+      .filter((arg) => arg.when === undefined || conditions.includes(arg.when))
+      .map((arg) =>
+        arg.parts.map((part) => (typeof part === "string" ? part : values[part.value])).join(""),
+      );
+  // Blender's own command line: what follows the helper's options.
+  const blenderPart = (args: ReadonlyArray<string>) => args.slice(args.indexOf("--") + 1);
+
+  it("is what the helper runs, filled in, with each thing only some launches add marked by its own condition", () => {
+    const preview = launchPreview(BLENDER_PROFILE);
+    const base = { ...launch, autoRun: true };
+    expect(filled(preview, [])).toEqual(blenderPart(helperArguments(base)));
+    // Each condition is one field of the launch, so each can hold without the others: a working
+    // copy can have agents allowed with no listener, and a listener whose snapshot failed.
+    const one = {
+      embeddedScriptsOff: { autoRun: false },
+      agentListening: { mcpListen: true },
+      mcpSnapshot: { mcpSnapshot: values.mcpSnapshot! },
+      timelineShown: { timeline: true },
+      recovering: { recover: values.recoveryCopy! },
+    } as const;
+    for (const [condition, field] of Object.entries(one)) {
+      expect(filled(preview, [condition]), condition).toEqual(
+        blenderPart(helperArguments({ ...base, ...field })),
+      );
+    }
+  });
+
+  it("names the variables the hidden display helper sets for Blender", () => {
+    expect(launchPreview(BLENDER_PROFILE).env).toEqual([
+      { name: "XDG_RUNTIME_DIR", parts: [{ value: "privateRuntime" }] },
+      { name: "TMPDIR", parts: [{ value: "privateTemp" }] },
+      { name: "BLENDER_USER_RESOURCES", parts: [{ value: "userResources" }] },
+      { name: "WAYLAND_DISPLAY", parts: [{ value: "waylandDisplay" }] },
+      { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
+    ]);
+  });
+});
+
+describe("mcpPreview", () => {
+  const target = { port: 41234, blenderPath: "/usr/bin/blender", tmpDir: "/state/mcp-tmp" };
+  const values: Partial<Record<HostedProgramLaunchValue, string>> = {
+    mcpPort: String(target.port),
+    mcpTemp: target.tmpDir,
+  };
+  const text = (parts: HostedProgramLaunchPreview["env"][number]["parts"]) =>
+    parts.map((part) => (typeof part === "string" ? part : values[part.value])).join("");
+
+  it("is what a session's MCP server runs: the setup check's blender-mcp, with roleEnvironment's variables", () => {
+    const preview = mcpPreview({
+      command: "/home/user/.local/bin/blender-mcp",
+      blenderPath: target.blenderPath,
+    });
+    expect(preview.resolved).toBe(true);
+    expect(preview.command).toEqual([{ parts: ["/home/user/.local/bin/blender-mcp"] }]);
+    expect(
+      Object.fromEntries(preview.env.map((variable) => [variable.name, text(variable.parts)])),
+    ).toEqual(roleEnvironment({}, target));
+  });
+
+  it("names the program until setup has resolved it", () => {
+    const preview = mcpPreview(null);
+    expect(preview.resolved).toBe(false);
+    expect(preview.command).toEqual([{ parts: [{ value: "mcpProgram" }] }]);
+    expect(preview.env.find((variable) => variable.name === "BLENDER_PATH")?.parts).toEqual([
+      { value: "program" },
+    ]);
+  });
 });

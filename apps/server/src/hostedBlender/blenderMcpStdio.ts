@@ -1,3 +1,4 @@
+import type { HostedProgramMcpPreview } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -11,7 +12,7 @@ import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { fillPlaceholders } from "./programProfile.ts";
+import { fillPlaceholders, launchParts, markLaunchValue } from "./programProfile.ts";
 
 type JsonObject = Readonly<Record<string, unknown>>;
 
@@ -107,6 +108,29 @@ export const roleEnvironment = (
   ...profileEnvironment(target.port),
   BLENDER_PATH: target.blenderPath,
   TMPDIR: target.tmpDir,
+});
+
+/**
+ * What a thread's session runs for Blender's MCP, for Settings: `openBlenderMcp`'s command (the
+ * `blender-mcp` setup resolved, with no arguments) and `roleEnvironment`'s variables beyond the
+ * person's own. Values only a launch knows are named, as is the program until setup found it.
+ */
+export const mcpPreview = (
+  resolved: { readonly command: string; readonly blenderPath: string } | null,
+): HostedProgramMcpPreview => ({
+  command: [{ parts: launchParts(resolved?.command ?? markLaunchValue("mcpProgram")) }],
+  env: Object.entries(
+    roleEnvironment(
+      {},
+      {
+        // Only ever written out as text.
+        port: markLaunchValue("mcpPort") as unknown as number,
+        blenderPath: resolved?.blenderPath ?? markLaunchValue("program"),
+        tmpDir: markLaunchValue("mcpTemp"),
+      },
+    ),
+  ).map(([name, value]) => ({ name, parts: launchParts(value) })),
+  resolved: resolved !== null,
 });
 
 export class BlenderMcpTransportError extends Schema.TaggedError<BlenderMcpTransportError>()(

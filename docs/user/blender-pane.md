@@ -6,7 +6,7 @@ Hosted Blender is off until you set it up. Until then, the pane says **Setup nee
 
 ## Set it up
 
-1. Open **Settings › Blender** and switch on **Hosted Blender**.
+1. Open **Settings › Hosted programs** and switch on **Hosted programs**.
 2. When you switch it on, T3 Code checks the server for Blender 4.5 or later, labwc, GStreamer 1.24 or later with an H.264 encoder (and its OpenGL plugin on NVIDIA), access to the GPU, and the official Blender Lab MCP server. It also runs a one-second test encode and keeps the first encoder that works. The result stays until you choose **Check again**, so check again after you install or change something. Only someone who may run programs on the server starts a check; after a restart, the first **Open in hosted Blender** or **Check again** does. A test encode can fail while the GPU is busy, so when the kept result isn't ready, the next **Open in hosted Blender** checks once more, and the Blender pane's **Setup needed** card has **Check again** too.
 3. If something is missing, choose either:
    - **Install with an agent**, which starts a thread in No project with your default agent and tells it what to install for your Linux distribution. When a command needs your password, the agent asks for it in a private card, never in the chat. T3 Code checks again when the agent finishes.
@@ -24,7 +24,7 @@ Switching Hosted Blender off stops new hosted Blenders from starting and closes 
 
 Open a `.blend` from the file tree or a file link, then choose **Open in hosted Blender** above the preview. T3 Code starts Blender with that file and the Blender pane opens. The pane shows a 3D Viewport window of its own, with its header and menus and Blender's Timeline along the bottom, so whatever happens in Blender's main window stays out of it.
 
-The Timeline is Blender's own, and works as in Blender once you're in control: drag in it to scrub, click to jump to a frame, press Space to play. Drag its top edge to make it taller, or switch it to another animation editor such as the Dope Sheet or Graph Editor. To hide it, untick **Timeline** in the pane's menu or in **Settings › Blender**. That applies at once to every hosted Blender on the server, working copies and masters alike, for everyone watching, and to the ones started later. Anyone who can quit Blender can switch it.
+The Timeline is Blender's own, and works as in Blender once you're in control: drag in it to scrub, click to jump to a frame, press Space to play. Drag its top edge to make it taller, or switch it to another animation editor such as the Dope Sheet or Graph Editor. To hide it, untick **Timeline** in the pane's menu or in **Settings › Hosted programs**. That applies at once to every hosted Blender on the server, working copies and masters alike, for everyone watching, and to the ones started later. Anyone who can quit Blender can switch it.
 
 If Blender can't open the file, the pane says Blender didn't start. Check that the file opens in Blender, then try again.
 
@@ -40,7 +40,7 @@ Ask the agent to change a `.blend`, say `models/hero.blend`. It doesn't edit tha
 
 ### When the thread finishes
 
-When the thread settles or is archived, T3 Code closes its Blender, then moves the working copy out of your project's files into a hidden `.t3/held-working-copies` folder at the root of the thread's workspace and deletes the copy's `.blend1` backups, so your project only keeps the files you made. The copy stays on your project's own drive, so a large scene never fills the drive your system runs from, and moving it takes no time. The folder ignores itself in git, so it never shows in `git status` or gets committed, and in a git project file search leaves it out (the Files panel shows it dimmed, as it does other ignored files); your own `.gitignore` is never changed. Because it is ignored, `git clean -fdx` in the project deletes held copies with everything else git ignores. T3 Code's own worktree cleanup keeps a worktree that holds one. It never touches the master or any other file, and leaves a copy alone if it can't be sure it's the one T3 Code made, such as a link to another file. Settings › Blender lists the copies it holds under **Held working copies**, with their thread (a link to it), master, size and the day they're kept until. **Delete** asks first, then removes the copy for good.
+When the thread settles or is archived, T3 Code closes its Blender, then moves the working copy out of your project's files into a hidden `.t3/held-working-copies` folder at the root of the thread's workspace and deletes the copy's `.blend1` backups, so your project only keeps the files you made. The copy stays on your project's own drive, so a large scene never fills the drive your system runs from, and moving it takes no time. The folder ignores itself in git, so it never shows in `git status` or gets committed, and in a git project file search leaves it out (the Files panel shows it dimmed, as it does other ignored files); your own `.gitignore` is never changed. Because it is ignored, `git clean -fdx` in the project deletes held copies with everything else git ignores. T3 Code's own worktree cleanup keeps a worktree that holds one. It never touches the master or any other file, and leaves a copy alone if it can't be sure it's the one T3 Code made, such as a link to another file. Settings › Hosted programs lists the copies it holds under **Held working copies**, with their thread (a link to it), master, size and the day they're kept until. **Delete** asks first, then removes the copy for good.
 
 Opening the thread's Blender again (the agent's next start, **Reopen** in the pane, or a link to the copy) puts the copy back where it was, with any unsaved changes Blender kept when it closed. If another file has taken its name in your project meanwhile, T3 Code leaves both alone and says so. If you save the copy from another program while T3 Code is moving it, a save that lands first is held with the copy, and one that lands after is a new file in your project that T3 Code leaves alone. Only where the copy has to be copied to another drive (a folder mounted inside the workspace) does your save stay in the project, with nothing held. A copy whose drive isn't there when T3 Code looks, such as an external drive not plugged in, stays listed until it's back or its 30 days are up.
 
@@ -147,7 +147,7 @@ Tap the stream, or choose **Take control** (**Take over** while another device h
 
 Choose **Done** to give control back. Closing Blender's screen gives it back too and leaves Blender running; **Quit Blender** in its ⋯ menu quits it, offering to save first. Typing on a phone isn't supported yet.
 
-Setting up hosted Blender happens in **Settings › Blender** on the web or desktop. If it's switched off, not yet checked or missing something, the phone says so.
+Setting up hosted Blender happens in **Settings › Hosted programs** on the web or desktop. If it's switched off, not yet checked or missing something, the phone says so.
 
 ## Its settings
 

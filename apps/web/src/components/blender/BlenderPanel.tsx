@@ -657,7 +657,7 @@ function ReopenCard(props: {
                   ) : null}
                 </>
               )}
-              {/* A held copy is deleted from Settings › Blender, never dismissed here. */}
+              {/* A held copy is deleted from Settings › Hosted programs, never dismissed here. */}
               {copy.held === true && !recovery ? null : (
                 <Button
                   size="sm"
@@ -735,7 +735,7 @@ function OpenBlenderSettings(props: { readonly environmentId: EnvironmentId }) {
       size="sm"
       onClick={() =>
         void navigate({
-          to: "/settings/blender",
+          to: "/settings/hosted-programs",
           search: { machine: props.environmentId },
         })
       }
@@ -765,14 +765,14 @@ function UnavailableReason(props: {
     case "sandboxedBlender":
       return (
         <T>
-          Flatpak and Snap builds of Blender aren't supported yet. Settings › Blender says how to
-          use another Blender.
+          Flatpak and Snap builds of Blender aren't supported yet. Settings › Hosted programs says
+          how to use another Blender.
         </T>
       );
   }
 }
 
-/** The setup check again, as Settings › Blender's: after installing, or a GPU that was busy. */
+/** The setup check again, as Settings › Hosted programs': after installing, or a busy GPU. */
 function CheckSetupAgain(props: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const m = useMessages();
@@ -813,13 +813,17 @@ function MissingRequirements(props: {
     setup?.status === "checked" &&
     setup.checks.some((check) => check.item === "encoder" && check.status === "failed");
   if (props.missing.includes("enabled")) {
-    return <T>Switch on Hosted Blender in Settings › Blender to watch and steer Blender here.</T>;
+    return (
+      <T>
+        Switch on Hosted programs in Settings › Hosted programs to watch and steer Blender here.
+      </T>
+    );
   }
   if (props.missing.includes("check")) {
     return (
       <T>
         T3 Code hasn't checked this server yet. Open a .blend in hosted Blender, or check it in
-        Settings › Blender.
+        Settings › Hosted programs.
       </T>
     );
   }
@@ -848,8 +852,8 @@ function MissingRequirements(props: {
   return (
     <>
       <T>
-        This server is missing: <Var>{list}</Var>. Settings › Blender can install them with an agent
-        or show you the commands.
+        This server is missing: <Var>{list}</Var>. Settings › Hosted programs can install them with
+        an agent or show you the commands.
       </T>
       {failed === null ? null : <> {failed}</>}
     </>

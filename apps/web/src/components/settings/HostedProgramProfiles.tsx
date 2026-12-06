@@ -1,0 +1,710 @@
+import { blenderHosting } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  BLENDER_PROFILE_ID,
+  type EnvironmentId,
+  type HostedBlenderRunningList,
+  type HostedBlenderSetupCheck,
+  type HostedBlenderSetupState,
+  type HostedProgramLaunchCondition,
+  type HostedProgramLaunchPart,
+  type HostedProgramLaunchPreview,
+  type HostedProgramLaunchValue,
+  type HostedProgramListing,
+  type HostedProgramProfile,
+  hostedProgramMcpServers,
+} from "@t3tools/contracts";
+import type { UnifiedSettings } from "@t3tools/contracts/settings";
+import { T, useGT, Var } from "gt-react";
+import { MicIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
+
+import { formatBytes } from "~/lib/formatBytes";
+import {
+  useHostedBlenderSetupState,
+  useHostedProgramProfiles,
+  useRunningHostedBlenders,
+} from "~/state/hostedBlender";
+import { ProfileIcon as ProgramIcon } from "../programs/ProfileIcon";
+import { Badge } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../ui/table";
+import { SettingsRow, SettingsSection } from "./settingsLayout";
+import { useScopedSettings } from "./useScopedSettings";
+
+function ProfileIcon(props: { readonly profile: HostedProgramProfile }) {
+  return (
+    <ProgramIcon icon={props.profile.icon} className="size-4 shrink-0 text-muted-foreground" />
+  );
+}
+
+/** Whether agents may use the program; only Blender has the setting yet. */
+const agentsAllowed = (profile: HostedProgramProfile, settings: UnifiedSettings) =>
+  profile.id === BLENDER_PROFILE_ID && blenderHosting(settings, true).allowAgents;
+
+const quoted = (arg: string) => (/[\s"']/.test(arg) ? `"${arg.replaceAll('"', '\\"')}"` : arg);
+
+/** Only Blender has a setup check; for it, what the check found. */
+const installedCheck = (
+  profile: HostedProgramProfile,
+  setup: HostedBlenderSetupState | null,
+): HostedBlenderSetupCheck | null => {
+  if (profile.id !== BLENDER_PROFILE_ID || setup?.result?.status !== "checked") return null;
+  return setup.result.checks.find((check) => check.item === "blender") ?? null;
+};
+
+const runningMemory = (running: HostedBlenderRunningList) => {
+  const known = running.flatMap((program) =>
+    program.memoryBytes === null ? [] : [program.memoryBytes],
+  );
+  return known.length === 0 ? null : known.reduce((sum, bytes) => sum + bytes, 0);
+};
+
+/** Every profile the environment can host, as a table whose rows open their details. */
+export function HostedProgramProfiles(props: {
+  readonly environmentId: EnvironmentId | null;
+  readonly servesHostedPrograms: boolean;
+}) {
+  const gt = useGT();
+  const settings = useScopedSettings();
+  const profiles = useHostedProgramProfiles(
+    props.servesHostedPrograms ? props.environmentId : null,
+  );
+  const hostingOn = blenderHosting(settings, props.servesHostedPrograms).enabled;
+  // Watching never runs a check, so the last result shows even while hosting is off.
+  const setup = useHostedBlenderSetupState(props.environmentId);
+  const running = useRunningHostedBlenders(props.environmentId) ?? [];
+  const [shownId, setShownId] = useState<string | null>(null);
+  const shown = profiles.listings?.find((listing) => listing.profile.id === shownId) ?? null;
+
+  if (props.environmentId === null) return null;
+  if (!props.servesHostedPrograms) {
+    return (
+      <SettingsSection id="hosted-program-profiles" title={gt`Profiles`}>
+        <SettingsRow
+          title={<T>Update T3 Code on this server to see its program profiles.</T>}
+          description={<T>This server runs hosted Blender only.</T>}
+        />
+      </SettingsSection>
+    );
+  }
+  if (profiles.listings === null) {
+    if (profiles.error === null) return null;
+    return (
+      <SettingsSection id="hosted-program-profiles" title={gt`Profiles`}>
+        <SettingsRow
+          title={<T>Couldn't load this server's program profiles</T>}
+          description={profiles.error}
+          control={
+            <Button variant="outline" size="sm" onClick={profiles.refresh}>
+              <T context="tries loading again">Retry</T>
+            </Button>
+          }
+        />
+      </SettingsSection>
+    );
+  }
+
+  return (
+    <SettingsSection id="hosted-program-profiles" title={gt`Profiles`} variant="plain">
+      <div className="rounded-xl border">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>
+                <T>Program</T>
+              </TableHead>
+              <TableHead>
+                <T context="a program is installed on this server">Installed</T>
+              </TableHead>
+              <TableHead>
+                <T context="a person approved what the program runs">Confirmed</T>
+              </TableHead>
+              <TableHead>
+                <T context="T3 Code test-launched the program">Tested</T>
+              </TableHead>
+              <TableHead>
+                <T context="whether coding agents may use the program">Agents</T>
+              </TableHead>
+              <TableHead className="text-right">
+                <T context="computer memory (RAM)">Memory</T>
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {profiles.listings.map(({ profile }) => {
+              const own = profile.id === BLENDER_PROFILE_ID ? running : [];
+              return (
+                <ProfileRow
+                  key={profile.id}
+                  profile={profile}
+                  installed={installedCheck(profile, setup)?.status ?? null}
+                  agents={hostingOn && agentsAllowed(profile, settings)}
+                  running={own.length > 0}
+                  memory={runningMemory(own)}
+                  onOpen={() => setShownId(profile.id)}
+                />
+              );
+            })}
+          </TableBody>
+        </Table>
+      </div>
+      <Sheet open={shown !== null} onOpenChange={(open) => !open && setShownId(null)}>
+        {/* Settings is itself a dialog: its drawer goes on the dialogs' layer, above it. */}
+        <SheetPopup side="right" layer="dialog" className="max-w-lg">
+          {shown === null ? null : (
+            <ProfileDetails
+              listing={shown}
+              installed={installedCheck(shown.profile, setup)}
+              hostingOn={hostingOn}
+              setup={setup}
+            />
+          )}
+        </SheetPopup>
+      </Sheet>
+    </SettingsSection>
+  );
+}
+
+function OriginLabel(props: { readonly origin: HostedProgramProfile["origin"] }) {
+  switch (props.origin) {
+    case "shipped":
+      return <T context="a program profile that comes with T3 Code">Shipped</T>;
+    case "user":
+      return <T context="a program profile the person made">Yours</T>;
+    case "agent":
+      return <T context="a program profile an agent made">Agent-made</T>;
+  }
+}
+
+function ProfileRow(props: {
+  readonly profile: HostedProgramProfile;
+  readonly installed: HostedBlenderSetupCheck["status"] | null;
+  readonly agents: boolean;
+  readonly running: boolean;
+  readonly memory: number | null;
+  readonly onOpen: () => void;
+}) {
+  const gt = useGT();
+  const { profile } = props;
+  const expected = profile.resources?.expectedMemory;
+  return (
+    // The whole row opens the details; the name is its button for keyboards, whose click bubbles.
+    <TableRow className="cursor-pointer" onClick={props.onOpen}>
+      <TableCell>
+        <div className="flex items-center gap-2">
+          <ProfileIcon profile={profile} />
+          <Button size="xs" variant="link">
+            {profile.name}
+          </Button>
+          <span className="text-muted-foreground">
+            <OriginLabel origin={profile.origin} />
+          </span>
+          {props.running ? (
+            <span
+              role="img"
+              aria-label={gt`Running`}
+              className="size-1.5 shrink-0 rounded-full bg-success"
+            />
+          ) : null}
+        </div>
+      </TableCell>
+      <TableCell>
+        {props.installed === null ? (
+          <T context="a server's setup has not been checked">Not checked</T>
+        ) : props.installed === "ok" ? (
+          <Badge variant="success">
+            <T>Yes</T>
+          </Badge>
+        ) : props.installed === "outdated" ? (
+          <Badge variant="warning">
+            <T>Too old</T>
+          </Badge>
+        ) : (
+          <Badge variant="secondary">
+            <T>No</T>
+          </Badge>
+        )}
+      </TableCell>
+      <TableCell>
+        {profile.origin === "shipped" || profile.confirmed !== undefined ? (
+          <Badge variant="success">
+            <T>Yes</T>
+          </Badge>
+        ) : (
+          <Badge variant="warning">
+            <T context="the person still has to review a program profile">Review</T>
+          </Badge>
+        )}
+      </TableCell>
+      <TableCell>
+        <T context="the program has not been tested">Not yet</T>
+      </TableCell>
+      <TableCell>
+        <span className="flex items-center gap-1">
+          {profile.mcp === undefined ? (
+            <T>Program tools only</T>
+          ) : (
+            <span className="font-mono">{hostedProgramMcpServers(profile.id).hosted}</span>
+          )}
+          {props.agents ? null : (
+            <Badge variant="secondary">
+              <T context="agents may not use the program">Off</T>
+            </Badge>
+          )}
+        </span>
+      </TableCell>
+      <TableCell className="text-right">
+        <span className="tabular-nums">
+          {props.memory !== null ? (
+            formatBytes(props.memory)
+          ) : expected !== undefined ? (
+            gt`~${{ memory: formatBytes(expected) }}`
+          ) : (
+            <T context="memory use not measured">Not measured</T>
+          )}
+        </span>
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function Fact(props: { readonly label: ReactNode; readonly children: ReactNode }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{props.label}</dt>
+      <dd className="min-w-0">{props.children}</dd>
+    </>
+  );
+}
+
+/** A program's or its MCP's launch: arguments and the variables set beyond the person's own. */
+type LaunchShape = Pick<HostedProgramLaunchPreview, "command" | "env">;
+
+const launchValues = (preview: LaunchShape) => [
+  ...new Set(
+    [...preview.command, ...preview.env].flatMap((entry) =>
+      entry.parts.flatMap((part) => (typeof part === "string" ? [] : [part.value])),
+    ),
+  ),
+];
+
+/** How a value only a launch knows is written in the command: a short name, explained below. */
+const valueToken = (value: HostedProgramLaunchValue) =>
+  `‹${value.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}›`;
+
+const partsText = (parts: ReadonlyArray<HostedProgramLaunchPart>) =>
+  parts.map((part) => (typeof part === "string" ? part : valueToken(part.value))).join("");
+
+function LaunchValueText(props: {
+  readonly value: HostedProgramLaunchValue;
+  readonly program: string;
+  readonly path: string | undefined;
+}) {
+  switch (props.value) {
+    case "program":
+      return props.path === undefined ? (
+        <T>
+          the <Var>{props.program}</Var> T3 Code finds
+        </T>
+      ) : (
+        <T>
+          <Var>{props.path}</Var>, where T3 Code found <Var>{props.program}</Var>
+        </T>
+      );
+    case "file":
+      return <T>the file it opens</T>;
+    case "folder":
+      return <T>the folder it opens</T>;
+    case "port":
+      return <T>a free port for this launch</T>;
+    case "instanceId":
+      return <T>this launch's own id</T>;
+    case "plugin":
+      return <T>T3 Code's control add-on, written for this launch</T>;
+    case "controlSocket":
+      return <T>T3 Code's private control socket for this launch</T>;
+    case "mcpPort":
+      return <T>a free port for the agent's MCP connection</T>;
+    case "revision":
+      return <T>the file's revision as it opens, to notice later changes on disk</T>;
+    case "recoveryCopy":
+      return <T>the recovery copy being restored</T>;
+    case "mcpSnapshot":
+      return <T>this launch's own copy of the Blender MCP add-on</T>;
+    case "privateRuntime":
+      return <T>a private runtime folder for this launch</T>;
+    case "privateTemp":
+      return <T>a private temporary folder for this launch</T>;
+    case "userResources":
+      return <T>T3 Code's copy of your Blender settings</T>;
+    case "waylandDisplay":
+      return <T>the hidden display</T>;
+    case "x11Display":
+      return <T>the hidden display's X11 server</T>;
+    case "pipewire":
+      return <T>your PipeWire socket, when there is one</T>;
+    case "pulse":
+      return <T>your PulseAudio socket, when there is one</T>;
+    case "mcpProgram":
+      return <T>the MCP server T3 Code's setup check finds</T>;
+    case "mcpTemp":
+      return <T>a private temporary folder for the MCP server</T>;
+  }
+}
+
+function ConditionText(props: {
+  readonly condition: HostedProgramLaunchCondition;
+  readonly args: string;
+}) {
+  switch (props.condition) {
+    case "embeddedScriptsOff":
+      return (
+        <T>
+          Added except for a thread's own working copy in Full access outside Plan mode:{" "}
+          <Var>{props.args}</Var>
+        </T>
+      );
+    case "agentListening":
+      return (
+        <T>
+          Added to a working copy an agent opened, while its thread's session holds the MCP and
+          agents are allowed, and to a master while agents are allowed: <Var>{props.args}</Var>
+        </T>
+      );
+    case "mcpSnapshot":
+      return (
+        <T>
+          Added when T3 Code could copy the Blender MCP add-on for this launch:{" "}
+          <Var>{props.args}</Var>
+        </T>
+      );
+    case "timelineShown":
+      return (
+        <T>
+          Added while the Timeline is shown: <Var>{props.args}</Var>
+        </T>
+      );
+    case "recovering":
+      return (
+        <T>
+          Added when restoring a recovery copy: <Var>{props.args}</Var>
+        </T>
+      );
+  }
+}
+
+/** The argv as it runs, breaking only between arguments; what only some launches add is dimmed. */
+function LaunchCommand(props: { readonly preview: LaunchShape }) {
+  const seen = new Map<string, number>();
+  const args = props.preview.command.map((arg) => {
+    const text = quoted(partsText(arg.parts));
+    const count = (seen.get(text) ?? 0) + 1;
+    seen.set(text, count);
+    return { text, key: `${text}#${count}`, conditional: arg.when !== undefined };
+  });
+  return (
+    <code className="block font-mono text-xs">
+      {args.map((arg, position) => (
+        <span key={arg.key}>
+          {position === 0 ? null : " "}
+          <span
+            className={
+              arg.conditional ? "whitespace-nowrap text-muted-foreground" : "whitespace-nowrap"
+            }
+          >
+            {arg.text}
+          </span>
+        </span>
+      ))}
+    </code>
+  );
+}
+
+function LaunchNotes(props: {
+  readonly preview: LaunchShape;
+  readonly program: string;
+  readonly path: string | undefined;
+}) {
+  const conditions = [
+    ...new Set(props.preview.command.flatMap((arg) => (arg.when ? [arg.when] : []))),
+  ];
+  return (
+    <ul className="mt-2 space-y-1 text-muted-foreground text-xs">
+      {launchValues(props.preview).map((value) => (
+        <li key={value}>
+          <span className="font-mono">{valueToken(value)}</span>{" "}
+          <LaunchValueText value={value} program={props.program} path={props.path} />
+        </li>
+      ))}
+      {conditions.map((condition) => (
+        <li key={condition}>
+          <ConditionText
+            condition={condition}
+            args={props.preview.command
+              .filter((arg) => arg.when === condition)
+              .map((arg) => partsText(arg.parts))
+              .join(" ")}
+          />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Why sessions run no MCP: hosting off, no check yet, or what the last check found. */
+function McpUnresolved(props: {
+  readonly name: string;
+  readonly hostingOn: boolean;
+  readonly setup: HostedBlenderSetupState | null;
+}) {
+  const { name } = props;
+  const result = props.setup?.result ?? null;
+  if (!props.hostingOn) {
+    return (
+      <T>
+        Hosted programs are off, so sessions get no <Var>{name}</Var>.
+      </T>
+    );
+  }
+  if (result === null) {
+    return (
+      <T>
+        Not checked yet: sessions run the <Var>{name}</Var> setup finds once it has checked.
+      </T>
+    );
+  }
+  if (result.status !== "checked") {
+    return (
+      <T>
+        This server can't host programs, so sessions get no <Var>{name}</Var>.
+      </T>
+    );
+  }
+  switch (result.checks.find((check) => check.item === "blenderMcp")?.status) {
+    case "missing":
+      return (
+        // A wrong or non-executable path set in Settings is missing too.
+        <T>
+          Checked: setup couldn't find an executable <Var>{name}</Var>, so sessions get none.
+        </T>
+      );
+    case "unrecognized":
+      return (
+        <T>
+          Checked: sessions get no <Var>{name}</Var>, because the one found isn't Blender Lab's.
+        </T>
+      );
+    case "failed":
+      return (
+        <T>
+          Checked: sessions get no <Var>{name}</Var>, because it didn't answer when T3 Code started
+          it.
+        </T>
+      );
+  }
+  if (!result.ready) {
+    return (
+      <T>
+        Checked: sessions get no <Var>{name}</Var> until the rest of setup is done.
+      </T>
+    );
+  }
+  // A check just found it; the listing is read again with it.
+  return (
+    <T>
+      Not checked yet: sessions run the <Var>{name}</Var> setup finds once it has checked.
+    </T>
+  );
+}
+
+/** A shipped profile's recovery note in the person's language; others' as their author wrote it. */
+function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
+  if (props.profile.origin === "shipped") {
+    switch (props.profile.id) {
+      case BLENDER_PROFILE_ID:
+        return (
+          <T>
+            Blender writes quit.blend as it quits and autosaves every few minutes. T3 Code keeps the
+            newest as the thread's recovery copy.
+          </T>
+        );
+    }
+  }
+  return props.profile.recovery.note;
+}
+
+/** Exactly what the profile runs and how T3 Code treats it. */
+function ProfileDetails(props: {
+  readonly listing: HostedProgramListing;
+  readonly installed: HostedBlenderSetupCheck | null;
+  readonly hostingOn: boolean;
+  readonly setup: HostedBlenderSetupState | null;
+}) {
+  const { profile, launch, mcp } = props.listing;
+  const { installed } = props;
+  const memory = profile.resources?.expectedMemory;
+  const gpuMemory = profile.resources?.expectedGpuMemory;
+  const path = installed?.status === "ok" ? installed.path : undefined;
+  return (
+    <>
+      <SheetHeader>
+        <div className="flex items-center gap-2">
+          <ProfileIcon profile={profile} />
+          <SheetTitle>{profile.name}</SheetTitle>
+        </div>
+        <SheetDescription render={<div />}>
+          <span className="flex flex-wrap items-center gap-1">
+            <Badge variant="outline">
+              <OriginLabel origin={profile.origin} />
+            </Badge>
+            {installed !== null && installed.status !== "ok" ? (
+              <Badge variant="secondary">
+                <T>Not installed</T>
+              </Badge>
+            ) : null}
+            {profile.origin !== "shipped" && profile.confirmed === undefined ? (
+              <Badge variant="warning">
+                <T>Unconfirmed</T>
+              </Badge>
+            ) : null}
+            <Badge variant="outline">
+              <T>Not tested yet</T>
+            </Badge>
+          </span>
+          {path === undefined ? null : (
+            <span className="mt-2 block text-xs">
+              <T>
+                Found at <Var>{path}</Var>.
+              </T>
+            </span>
+          )}
+        </SheetDescription>
+      </SheetHeader>
+      <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-3 overflow-y-auto px-6 pb-6 text-sm">
+        <Fact label={<T>Command</T>}>
+          <LaunchCommand preview={launch} />
+          <LaunchNotes preview={launch} program={profile.name} path={path} />
+        </Fact>
+        <Fact label={<T context="environment variables">Environment</T>}>
+          {launch.env.length === 0 ? (
+            <T>Nothing added</T>
+          ) : (
+            <>
+              {launch.env.map((variable) => (
+                <code key={variable.name} className="block font-mono text-xs break-all">
+                  {`${variable.name}=${partsText(variable.parts)}`}
+                </code>
+              ))}
+              <p className="mt-1 text-muted-foreground text-xs">
+                <T>
+                  Added to your own environment, without T3 Code's own variables or the ones that
+                  point at your desktop's display, audio or Blender settings.
+                </T>
+              </p>
+            </>
+          )}
+        </Fact>
+        <Fact label="MCP">
+          {mcp === undefined ? (
+            <T>None registered</T>
+          ) : (
+            <>
+              {/* Off, no session gets it, whatever the last check resolved. */}
+              {mcp.resolved && props.hostingOn ? null : (
+                <p className="mb-1 text-xs">
+                  <McpUnresolved
+                    name={profile.mcp?.command[0] ?? "MCP"}
+                    hostingOn={props.hostingOn}
+                    setup={props.setup}
+                  />
+                </p>
+              )}
+              <LaunchCommand preview={mcp} />
+              {mcp.env.map((variable) => (
+                <code key={variable.name} className="block font-mono text-xs break-all">
+                  {`${variable.name}=${partsText(variable.parts)}`}
+                </code>
+              ))}
+              <p className="mt-1 text-muted-foreground text-xs">
+                <T>
+                  Added to your own environment, without T3 Code's own variables or any other
+                  BLENDER_ ones.
+                </T>
+              </p>
+              <LaunchNotes preview={mcp} program={profile.name} path={path} />
+            </>
+          )}
+        </Fact>
+        <Fact label={<T context="sound">Audio</T>}>
+          {profile.launch.audio ? (
+            <span className="flex items-start gap-1">
+              <MicIcon className="mt-0.5 size-3.5 shrink-0" aria-hidden />
+              <T>
+                On. Its sound reaches your PipeWire, which also gives it your microphone. Turning
+                audio off is not a barrier to the microphone.
+              </T>
+            </span>
+          ) : (
+            <T>
+              Off. T3 Code doesn't pass your PipeWire or PulseAudio sockets to it, so it gets
+              neither your sound nor your microphone through them. A profile with audio on gets
+              both.
+            </T>
+          )}
+        </Fact>
+        <Fact label={<T context="what opening the program opens">Opens</T>}>
+          {profile.project.kind === "folder" ? (
+            <T>A folder, worked on in place</T>
+          ) : profile.project.kind === "none" ? (
+            <T>Empty, with no file</T>
+          ) : profile.project.defaultOpen === "workingCopy" ? (
+            <T>A working copy of the file</T>
+          ) : (
+            <T>The file itself</T>
+          )}
+        </Fact>
+        <Fact label={<T>Unsaved changes</T>}>
+          {profile.hook?.supports.includes("state") === true ? (
+            <T>From its control hook</T>
+          ) : profile.window.unsavedTitleMarker !== undefined ? (
+            <T>
+              From the window title, which shows <Var>{profile.window.unsavedTitleMarker}</Var>{" "}
+              while there are unsaved changes
+            </T>
+          ) : (
+            <T>Unknown: T3 Code can't read it, so it never assumes the file is saved</T>
+          )}
+        </Fact>
+        <Fact label={<T>Recovery</T>}>
+          <RecoveryNote profile={profile} />
+        </Fact>
+        <Fact label={<T context="computer memory (RAM)">Memory</T>}>
+          {memory === undefined && gpuMemory === undefined ? (
+            <T>Not measured yet</T>
+          ) : (
+            <>
+              {memory === undefined ? null : (
+                <span className="block">
+                  <T>
+                    Expects about <Var>{formatBytes(memory)}</Var> of RAM
+                  </T>
+                </span>
+              )}
+              {gpuMemory === undefined ? null : (
+                <span className="block">
+                  <T>
+                    Expects about <Var>{formatBytes(gpuMemory)}</Var> of GPU memory
+                  </T>
+                </span>
+              )}
+            </>
+          )}
+        </Fact>
+        <Fact label={<T context="T3 Code test-launched the program">Tested</T>}>
+          <T>Not tested yet</T>
+        </Fact>
+      </dl>
+    </>
+  );
+}

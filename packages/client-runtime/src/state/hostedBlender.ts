@@ -2,18 +2,22 @@ import {
   BLENDER_PROFILE_ID,
   HOSTED_BLENDER_STREAM_PATH,
   HostedBlenderError,
+  type EnvironmentId,
   type HostedBlenderKeptFile,
+  type HostedBlenderSetupState,
   type HostedBlenderSubscribeInput,
   type HostedBlenderThreadState,
   HostedProgramUnknownProfileError,
   hostedProgramStreamPath,
   type ServerSettings,
+  type ServerSettingsPatch,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { hostedProgramsFromLegacy } from "@t3tools/shared/serverSettings";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
-import type { Atom } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { mFallback, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
@@ -23,6 +27,7 @@ import { currentSession, requestGuarded, subscribe } from "../rpc/client.ts";
 import {
   createAtomCommandScheduler,
   createEnvironmentRpcCommand,
+  createEnvironmentRpcQueryAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
 } from "./runtime.ts";
 
@@ -90,20 +95,51 @@ export const blenderUnsaved = (state: {
   readonly dirtyUnknown?: boolean | undefined;
 }): ProgramUnsaved => (state.dirtyUnknown === true ? "unknown" : state.dirty ? "yes" : "no");
 
-/** Whether agents may start and drive hosted Blenders; not until the server says so. */
-export const blenderAgentsAllowed = (
-  config:
-    | (Parameters<typeof servesHostedPrograms>[0] & {
-        readonly settings: Pick<ServerSettings, "hostedPrograms" | "hostedBlenderAllowAgents">;
-      })
-    | null
-    | undefined,
-) =>
-  config !== null &&
-  config !== undefined &&
-  (servesHostedPrograms(config)
-    ? config.settings.hostedPrograms.programs[BLENDER_PROFILE_ID]?.allowAgents === true
-    : config.settings.hostedBlenderAllowAgents);
+/** Blender's switches and MCP path, under the keys the server keeps. */
+export const blenderHosting = (
+  settings: Pick<
+    ServerSettings,
+    | "hostedPrograms"
+    | "hostedBlenderEnabled"
+    | "hostedBlenderAllowAgents"
+    | "hostedBlenderTimeline"
+    | "blenderMcpPath"
+  >,
+  servesPrograms: boolean,
+) => {
+  if (!servesPrograms) {
+    return {
+      enabled: settings.hostedBlenderEnabled,
+      allowAgents: settings.hostedBlenderAllowAgents,
+      timeline: settings.hostedBlenderTimeline,
+      mcpPath: settings.blenderMcpPath,
+    };
+  }
+  const blender = settings.hostedPrograms.programs[BLENDER_PROFILE_ID];
+  return {
+    enabled: settings.hostedPrograms.enabled,
+    allowAgents: blender?.allowAgents ?? false,
+    timeline: settings.hostedPrograms.extensions.blender.timeline,
+    mcpPath: blender?.mcpPath ?? "",
+  };
+};
+
+/** A change to Blender's switches or MCP path, under the keys the server keeps. */
+export const blenderHostingPatch = (
+  change: {
+    readonly enabled?: boolean;
+    readonly allowAgents?: boolean;
+    readonly mcpPath?: string;
+  },
+  servesPrograms: boolean,
+): ServerSettingsPatch => {
+  const legacy = {
+    ...(change.enabled === undefined ? {} : { hostedBlenderEnabled: change.enabled }),
+    ...(change.allowAgents === undefined ? {} : { hostedBlenderAllowAgents: change.allowAgents }),
+    ...(change.mcpPath === undefined ? {} : { blenderMcpPath: change.mcpPath }),
+  };
+  return servesPrograms ? { hostedPrograms: hostedProgramsFromLegacy(legacy) } : legacy;
+};
 
 /** Where the server streams hosted Blenders. */
 export const hostedBlenderStreamPath = (config: Parameters<typeof servesHostedPrograms>[0]) =>
@@ -261,12 +297,34 @@ const blenderRequest = <A, E, R, A2, E2, R2>(
     serves ? current().pipe(Effect.catchIf(isUnknownProfile, Effect.die)) : older(),
   );
 
+/**
+ * What changes when a setup check finishes, never while one only runs: the profiles' MCP is
+ * resolved by the check, so its listing is read again on each new key.
+ */
+export const setupResultKey = (state: HostedBlenderSetupState | null) =>
+  state?.result == null ? "none" : JSON.stringify(state.result);
+
 /** Blender's atoms: inputs as before hosted programs, sent as the server it reaches takes them. */
 export function createHostedBlenderEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
 ) {
   const scheduler = createAtomCommandScheduler();
   const concurrency = { mode: "serial" as const, key: hostedBlenderLane };
+  const setupState = createEnvironmentSubscriptionAtomFamily(runtime, {
+    label: "environment-data:hosted-blender:setup-state",
+    subscribe: (input: NoInput) =>
+      blenderStream(
+        () => subscribe(WS_METHODS.hostedProgramSubscribeSetup, asBlender(input)),
+        () => subscribe(WS_METHODS.hostedBlenderSubscribeSetup, input),
+      ),
+  });
+  const setupResultSignal = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) =>
+      setupResultKey(
+        AsyncResult.getOrElse(get(setupState({ environmentId, input: {} })), () => null),
+      ),
+    ),
+  );
   return {
     threadState: createEnvironmentSubscriptionAtomFamily(runtime, {
       label: "environment-data:hosted-blender:thread-state",
@@ -424,14 +482,7 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
           () => requestGuarded(WS_METHODS.hostedBlenderSetTimeline, input),
         ),
     }),
-    setupState: createEnvironmentSubscriptionAtomFamily(runtime, {
-      label: "environment-data:hosted-blender:setup-state",
-      subscribe: (input: NoInput) =>
-        blenderStream(
-          () => subscribe(WS_METHODS.hostedProgramSubscribeSetup, asBlender(input)),
-          () => subscribe(WS_METHODS.hostedBlenderSubscribeSetup, input),
-        ),
-    }),
+    setupState,
     checkSetup: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:check-setup",
       tag: WS_METHODS.hostedBlenderCheckSetup,
@@ -440,6 +491,12 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
           () => requestGuarded(WS_METHODS.hostedProgramCheckSetup, asBlender(input)),
           () => requestGuarded(WS_METHODS.hostedBlenderCheckSetup, input),
         ),
+    }),
+    /** Only a server that serves hosted programs answers. */
+    profiles: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:hosted-program:profiles",
+      tag: WS_METHODS.hostedProgramListProfiles,
+      refreshTrigger: ({ environmentId }) => setupResultSignal(environmentId),
     }),
     installWithAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:install-with-agent",

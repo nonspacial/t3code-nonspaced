@@ -22018,18 +22018,7 @@
   "7dfc4caecd0ca4da": "Open Blender settings",
   "22e7ff1b5896ba7b": "Hosted Blender needs a Linux server. You can still open 3D files in the file preview.",
   "ccb9bcd7825f2f99": "This server's Linux release ships labwc and GStreamer too old for hosted Blender. You can still open 3D files in the file preview.",
-  "efd53a6196afbf6d": "Flatpak and Snap builds of Blender aren't supported yet. Settings › Blender says how to use another Blender.",
-  "ec1b57292361ae76": "Switch on Hosted Blender in Settings › Blender to watch and steer Blender here.",
-  "e4ec327ad1a82eb5": "T3 Code hasn't checked this server yet. Open a .blend in hosted Blender, or check it in Settings › Blender.",
   "00720d9a3d565862": "An H.264 encoder is installed, but none passed the test encode. If the GPU was busy, check again.",
-  "57053db536e90d1a": [
-    "This server is missing: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Settings › Blender can install them with an agent or show you the commands."
-  ],
   "f4266902a2c24f1e": "Starting Blender…",
   "3592ba0aaa611f44": [
     "Opening ",
@@ -22279,11 +22268,8 @@
   "f024fe177ed7e3bf": "This attachment is no longer available.",
   "f1f27832ce5c675b": "Could not capture the 3D view",
   "84c060ef98b56fc9": "Floating Blender preview",
-  "deceb383053d477d": ["Running Blenders (", ["count"], ")"],
   "e7b9c1f97bbac2ed": ["Held working copies (", ["count"], ")"],
   "7bdc62524c9ccd58": "Couldn't delete the held working copy",
-  "b04a15f0adaa16b9": "No hosted Blenders are running",
-  "201b5d40d08e74d0": "Each thread's hosted Blender shows here while it runs.",
   "75daeb1e9b041511": "Unknown thread",
   "0eda0be3d24af58c": "Quit",
   "6d24969032ce53a0": "No working copies are held",
@@ -22347,8 +22333,6 @@
     "."
   ],
   "77e2ba01461cdf5f": "Delete",
-  "7febc3c81535a26b": "Let T3 Code run its own Blender on this server, on a hidden display, so you can watch and steer it in the Blender pane. Linux only. Your desktop Blender is never touched.",
-  "e1aa9d3e7e7bbc22": "Hosted Blender",
   "5fe4d5fdcc17393a": "Agents in Claude and Codex threads may start this server's hosted Blenders, from their next session. Other providers are not supported yet.",
   "1080b323fab83a76": "Finish setup first, including the official Blender MCP server. Agents use it to work in hosted Blenders.",
   "bccecfaa56647670": "Allow agents to start hosted Blenders",
@@ -22470,11 +22454,8 @@
   "d6436fccd1909127": "Reset Blender path to default",
   "5fe7f2ab2d379782": "Blender path",
   "e9a2607e8a13bec8": "blender 3d preview blend file convert glb model path binary install",
-  "b04d24c00f1bee9c": "Running Blenders",
-  "77dc177938f08d76": "hosted blender quit memory 3d thread",
   "16845f34aaf6589e": "Held working copies",
   "df0ac6c54eef87c2": "hosted blender working copy wip settled archived delete expire master",
-  "c848dbc79c4af1cf": "blender hosted setup install check labwc gstreamer encoder gpu hidden display linux agent commands",
   "7754074ee0c987ae": "blender hosted agents mcp start allow",
   "67655c9f8fdc7c6a": "blender hosted timeline animation keyframes playback frames strip",
   "cb243b922a1c94be": "blender lab mcp server path binary install uv pipx",
@@ -23186,6 +23167,236 @@
     ]
   ],
   "4ffc7bec32e0b867": ["Navigation entries: ", ["enabled"], " of ", ["total"], " on"],
+  "536b5109043c5953": "Let T3 Code run desktop programs on this server on a hidden display, one of each per thread, so you can watch and steer them in a pane beside the chat. Linux only. Programs on your own desktop are never touched.",
+  "f6483d82e88034c7": "Hosted programs",
+  "c1686e1830394685": "Profiles",
+  "25190d547e1929cc": ["~", ["memory"]],
+  "50304d53995700e9": "Update T3 Code on this server to see its program profiles.",
+  "7ee8c5f378d39e59": "This server runs hosted Blender only.",
+  "9812709ce1f3ce65": "Program",
+  "968f9a17418fc998": "Installed",
+  "dc2d8590d4e1a7f6": "Confirmed",
+  "3f370791480381e3": "Tested",
+  "fc07e554ca1812a1": "Agents",
+  "256fd290e16a9958": "Memory",
+  "e4c5a9ac4a6b14fa": "Shipped",
+  "95eb52827436145b": "Yours",
+  "d08b99fd7a26c2dc": "Agent-made",
+  "d38c4cabc1573a6b": "Not checked",
+  "6488a89429ce671f": "Yes",
+  "3e1c961b12afae84": "No",
+  "3ba1edb6c91dadba": "Review",
+  "e3757709e7892dda": "Not yet",
+  "c753e66d3681faf0": "Program tools only",
+  "7bc86169e700e37b": "Off",
+  "f6ef48e174f2b000": "Not measured",
+  "f22afbb26b6b3982": "Environment",
+  "15b2f5614cb2441e": "Nothing added",
+  "792b1f17522966c7": "None registered",
+  "be5e6754a64e702f": "Audio",
+  "36d9a61323aa0a16": "On. Its sound reaches your PipeWire, which also gives it your microphone. Turning audio off is not a barrier to the microphone.",
+  "c87391be780b8207": "Opens",
+  "7ac2684d9a995d3c": "A folder, worked on in place",
+  "8b98dca16a62afad": "Empty, with no file",
+  "144b375f56e54909": "A working copy of the file",
+  "9084dc9d970d3c46": "The file itself",
+  "f1c2b5efcc7cc7e7": "Unsaved changes",
+  "9c4f9455f47f060f": "From its control hook",
+  "a036b42b2812ef2f": [
+    "From the window title, which shows ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "while there are unsaved changes"
+  ],
+  "47a7b744e789a17a": "Unknown: T3 Code can't read it, so it never assumes the file is saved",
+  "2d0a00014ad6ac24": "Recovery",
+  "1acdaf7def4a1781": "Not measured yet",
+  "510b57f9fa3550cb": [
+    "Expects about ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of RAM"
+  ],
+  "c2a273ae193c98f2": [
+    "Expects about ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of GPU memory"
+  ],
+  "824b0d88048386ab": "Not tested yet",
+  "93377b6d3585631b": ["Running programs (", ["count"], ")"],
+  "b7075a3132c83f8f": "No hosted programs are running",
+  "7fa44ae36dfcc482": "Each thread's hosted programs show here while they run.",
+  "37b88050571ee321": "Running programs",
+  "9658ac3f0c0c809f": "hosted programs blender quit memory 3d thread",
+  "37fe8c5f8b21a520": "blender hosted programs setup install check labwc gstreamer encoder gpu hidden display linux agent commands",
+  "5edc8791ab5742b5": "Program profiles",
+  "40ed7ba4297232cb": "hosted programs profiles blender command environment mcp audio microphone memory",
+  "6fe5eb7b48c6844e": "Flatpak and Snap builds of Blender aren't supported yet. Settings › Hosted programs says how to use another Blender.",
+  "fd62bb766cc0cbd4": "Switch on Hosted programs in Settings › Hosted programs to watch and steer Blender here.",
+  "623fbf4b5e83c8e4": "T3 Code hasn't checked this server yet. Open a .blend in hosted Blender, or check it in Settings › Hosted programs.",
+  "3bd6c1a2b1aac9be": [
+    "This server is missing: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Settings › Hosted programs can install them with an agent or show you the commands."
+  ],
+  "78503ad7e0f95bf2": "Couldn't load this server's program profiles",
+  "108582990edff32b": "Retry",
+  "e05ff1cbe5663da8": [
+    "the ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " T3 Code finds"
+  ],
+  "c377597fe368261e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", where T3 Code found ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "a9c0f2f9645f76e6": "the file it opens",
+  "36b6ca159aa0c3ab": "the folder it opens",
+  "e4cd65c52d40e0ab": "a free port for this launch",
+  "4c591b1f40fe4deb": "this launch's own id",
+  "67b1761d5ead6642": "T3 Code's control add-on, written for this launch",
+  "aa063ad3d5deee15": "T3 Code's private control socket for this launch",
+  "0d837e9aa562f9e0": "a free port for the agent's MCP connection",
+  "cfa31117569c9fb4": "the file's revision as it opens, to notice later changes on disk",
+  "0e64cbb2d1f8b526": "the recovery copy being restored",
+  "0b334930e7b057a2": "this launch's own copy of the Blender MCP add-on",
+  "9fb547f46ba89b12": "a private runtime folder for this launch",
+  "ab248548b0c69004": "a private temporary folder for this launch",
+  "702984a0369d966d": "T3 Code's copy of your Blender settings",
+  "3d7d1f087734dec6": "the hidden display",
+  "8248339898bc16f0": "the hidden display's X11 server",
+  "65efc2156b97dda4": "your PipeWire socket, when there is one",
+  "c47edffd6bc652b5": "your PulseAudio socket, when there is one",
+  "1d287d785ea947e4": [
+    "Added while the Timeline is shown: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6107eaf1df9f7682": [
+    "Added when restoring a recovery copy: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a9a80d7e4fb398b9": "Not installed",
+  "a1feae71c32a66af": "Unconfirmed",
+  "e82d11aed20c29c5": [
+    "Found at ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "218af31820c3b2bb": "Added to your own environment, without T3 Code's own variables or the ones that point at your desktop's display, audio or Blender settings.",
+  "aece388273d02a9a": "the MCP server T3 Code's setup check finds",
+  "ff238ed5d42fd4bb": "a private temporary folder for the MCP server",
+  "a180f47068352d33": [
+    "Added except for a thread's own working copy in Full access outside Plan mode:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "13aa07a77fbac451": [
+    "Added when T3 Code could copy the Blender MCP add-on for this launch:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9188b3d42439de7d": "Blender writes quit.blend as it quits and autosaves every few minutes. T3 Code keeps the newest as the thread's recovery copy.",
+  "e261d3970645d936": "Added to your own environment, without T3 Code's own variables or any other BLENDER_ ones.",
+  "9985a9b42aabd924": "Off. T3 Code doesn't pass your PipeWire or PulseAudio sockets to it, so it gets neither your sound nor your microphone through them. A profile with audio on gets both.",
+  "100dfc0e86b4ff20": [
+    "Added to a working copy an agent opened, while its thread's session holds the MCP and agents are allowed, and to a master while agents are allowed: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Hosted programs are off, so sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
+    "Not checked yet: sessions run the ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " setup finds once it has checked."
+  ],
+  "f5a5f1328962673a": [
+    "This server can't host programs, so sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "eeb0ebbeead57002": [
+    "Checked: sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", because the one found isn't Blender Lab's."
+  ],
+  "cd69385fbba864a9": [
+    "Checked: sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", because it didn't answer when T3 Code started it."
+  ],
+  "70b96ee56add441a": [
+    "Checked: sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " until the rest of setup is done."
+  ],
+  "ae092e17cce70cee": [
+    "Checked: setup couldn't find an executable ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", so sessions get none."
+  ],
   "b184a19a85d3f181": "Open in Blender",
   "e8a5faf95f2c080a": ["Open ", ["program"], "…"],
   "abb7a84a908b76ad": "Show Programs",
@@ -23215,7 +23426,6 @@
   "c37f829c3d80a3fa": "No matching .blend files.",
   "419e2eb9277fd73c": "No .blend files in this project.",
   "2de7c2ddafb96fd6": "Search .blend files…",
-  "f6483d82e88034c7": "Hosted programs",
   "9954c1c910b45117": "unsaved changes",
   "d64484531a5bf4d1": "can't tell if unsaved",
   "7d9ae5f8b20b842a": "agent working",
@@ -23241,5 +23451,6 @@
   "5f14529bf58c5504": "Create with agent…",
   "5ea28469ac6a211d": "Coming with profile setup",
   "2ffa86fd5748d588": "Unsaved: can't tell",
-  "8ed195c2190a21ae": "Can't tell if unsaved"
+  "8ed195c2190a21ae": "Can't tell if unsaved",
+  "22efd30d8d0c7f3e": "Coming with more programs"
 }

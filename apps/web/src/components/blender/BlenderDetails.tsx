@@ -133,7 +133,7 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
             size="xs"
             onClick={() =>
               void navigate({
-                to: "/settings/blender",
+                to: "/settings/hosted-programs",
                 search: { machine: props.threadRef.environmentId },
               })
             }

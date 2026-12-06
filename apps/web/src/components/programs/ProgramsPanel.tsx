@@ -1,9 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { BLENDER_NAME } from "@t3tools/client-runtime/state/hosted-blender";
-import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
-import { BotIcon, Box, PlusIcon } from "lucide-react";
-import { T, useGT, useMessages } from "gt-react";
+import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
+import { BotIcon, PlusIcon } from "lucide-react";
+import { msg, T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
 import { openCommandPalette } from "~/commandPaletteBus";
@@ -24,10 +24,12 @@ import {
   hostedBlenderEnvironment,
   useHostedBlenderMasterState,
   useHostedBlenderState,
+  useHostedProgramProfiles,
 } from "~/state/hostedBlender";
 
 import { BlenderPanel } from "../blender/BlenderPanel";
 import { useBlenderRoleStore } from "../blender/blenderRole";
+import { ProfileIcon } from "./ProfileIcon";
 import { ProgramRail } from "./ProgramRail";
 import { blenderRailProgram, CREATE_WITH_AGENT_COMING } from "./railProgram";
 
@@ -95,14 +97,20 @@ function OpenProgramMenu(props: {
 }) {
   const gt = useGT();
   const messages = useMessages();
+  const [open, setOpen] = useState(false);
   const canOpen = useAtomValue(
     hostedBlenderEnvironment.open.permissionAtom(props.threadRef.environmentId),
   );
   const state = useHostedBlenderState(props.threadRef);
+  // Asked only while the menu is open; a server from before profiles has only Blender.
+  const listings = useHostedProgramProfiles(open ? props.threadRef.environmentId : null).listings;
   if (!canOpen) return null;
   const unavailable = state?.status === "unavailable";
+  const profiles = listings?.map((listing) => listing.profile) ?? [
+    { id: BLENDER_PROFILE_ID, name: BLENDER_NAME, icon: "box" },
+  ];
   return (
-    <Menu>
+    <Menu open={open} onOpenChange={setOpen}>
       <MenuTrigger
         render={<Button size="icon-sm" variant="ghost" aria-label={gt`Open a program`} />}
       >
@@ -113,16 +121,28 @@ function OpenProgramMenu(props: {
           <MenuGroupLabel>
             <T context="heading, programs that can be opened">Open</T>
           </MenuGroupLabel>
-          <MenuItem
-            disabled={unavailable}
-            onClick={() => openCommandPalette({ open: "blend-files", target: props.target })}
-          >
-            <Box />
-            {BLENDER_NAME}
-            <MenuItemDetail>
-              {unavailable ? <T>Not available on this host</T> : props.running ? gt`Running` : null}
-            </MenuItemDetail>
-          </MenuItem>
+          {profiles.map((profile) => {
+            const blender = profile.id === BLENDER_PROFILE_ID;
+            return (
+              <MenuItem
+                key={profile.id}
+                disabled={!blender || unavailable}
+                onClick={() => openCommandPalette({ open: "blend-files", target: props.target })}
+              >
+                <ProfileIcon icon={profile.icon} />
+                {profile.name}
+                <MenuItemDetail>
+                  {!blender ? (
+                    messages(OPENS_LATER)
+                  ) : unavailable ? (
+                    <T>Not available on this host</T>
+                  ) : props.running ? (
+                    gt`Running`
+                  ) : null}
+                </MenuItemDetail>
+              </MenuItem>
+            );
+          })}
         </MenuGroup>
         <MenuSeparator />
         {/* Shown now so profile setup only has to switch it on. */}
@@ -135,3 +155,6 @@ function OpenProgramMenu(props: {
     </Menu>
   );
 }
+
+/** Only Blender opens from the pane so far. */
+const OPENS_LATER = msg("Coming with more programs");

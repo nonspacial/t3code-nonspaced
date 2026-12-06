@@ -304,6 +304,7 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.hostedProgramSubscribeSetup]: AuthOrchestrationReadScope,
   [WS_METHODS.hostedProgramCheckSetup]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedProgramInstallWithAgent]: AuthOrchestrationOperateScope,
+  [WS_METHODS.hostedProgramListProfiles]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeServerConfig]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeServerLifecycle]: AuthOrchestrationReadScope,
   [WS_METHODS.subscribeAuthAccess]: AuthAccessReadScope,

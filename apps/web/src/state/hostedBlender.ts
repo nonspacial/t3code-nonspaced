@@ -4,9 +4,10 @@ import {
   resolveDeviceHubAccess,
 } from "@t3tools/client-runtime/state/deviceHubAccess";
 import {
-  blenderAgentsAllowed,
+  blenderHosting,
   createHostedBlenderEnvironmentAtoms,
   hostedBlenderStreamPath,
+  servesHostedPrograms,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import {
   type EnvironmentId,
@@ -17,6 +18,7 @@ import {
   type HostedBlenderRole,
   type HostedBlenderSetupState,
   type HostedBlenderThreadState,
+  type HostedProgramListing,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import type { ModelView } from "@t3tools/shared/modelView";
@@ -108,6 +110,20 @@ export function useHostedBlenderSetupState(
   ).data;
 }
 
+/** The programs the environment can host, with what each runs; `null` until it answers. */
+export function useHostedProgramProfiles(environmentId: EnvironmentId | null): {
+  readonly listings: ReadonlyArray<HostedProgramListing> | null;
+  readonly error: string | null;
+  readonly refresh: () => void;
+} {
+  const resolve = useMessages();
+  const query = useEnvironmentQuery(
+    environmentId === null ? null : hostedBlenderEnvironment.profiles({ environmentId, input: {} }),
+    resolve,
+  );
+  return { listings: query.data, error: query.error, refresh: query.refresh };
+}
+
 const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
   connectionAtomRuntime
     .atom((get) => {
@@ -127,7 +143,12 @@ const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
 
 /** Whether agents may use the environment's hosted Blenders: changes only with that setting. */
 const blenderAgentsAllowedAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.make((get) => blenderAgentsAllowed(get(environmentServerConfigsAtom).get(environmentId))),
+  Atom.make((get) => {
+    const config = get(environmentServerConfigsAtom).get(environmentId);
+    return config === undefined
+      ? false
+      : blenderHosting(config.settings, servesHostedPrograms(config)).allowAgents;
+  }),
 );
 
 export function useBlenderAgentsAllowed(environmentId: EnvironmentId): boolean {

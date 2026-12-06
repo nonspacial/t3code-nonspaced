@@ -38,6 +38,8 @@ const stream = vi.hoisted(() => ({
   commands: [] as Array<{ readonly label: string; readonly value: unknown }>,
   targets: [] as unknown[],
   setup: null as unknown,
+  /** The host's profiles, as `hostedProgram.listProfiles` answers; null until it has. */
+  profiles: null as unknown,
   /** Unsaved image edits hold any quit that isn't a discard. */
   imagesHold: false,
   /** Blender has another file open than the quit named, so the next quit is refused. */
@@ -154,6 +156,11 @@ vi.mock(import("~/state/hostedBlender"), async (original) => ({
   useHostedBlenderMasterState: (() => stream.master) as never,
   useHostedBlenderSetupState: (() => stream.setup) as never,
   useHostedBlenderStreamAccess: (() => stream.access) as never,
+  useHostedProgramProfiles: (() => ({
+    listings: stream.profiles,
+    error: null,
+    refresh: () => {},
+  })) as never,
 }));
 
 import { attachBlenderInput } from "./blenderInput";
@@ -214,6 +221,7 @@ const startup = (): Disposable => {
   stream.master = { status: "none" };
   stream.state = { status: "running", relativePath: "models/hero.blend", dirty: false };
   stream.annotating = false;
+  stream.profiles = null;
   stream.access = {
     httpBase: "https://t3",
     wsBase: "wss://t3/blender",
@@ -329,6 +337,10 @@ it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread
     .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "stopped" };
+  stream.profiles = [
+    { profile: { id: "blender", name: "Blender", icon: "box" } },
+    { profile: { id: "krita", name: "Krita", icon: "brush" } },
+  ];
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
       <ProgramsPanel
@@ -341,6 +353,16 @@ it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread
     </div>,
   );
   await screen.getByRole("button", { name: "Open a program" }).click();
+  // The host's profiles, by their own names and icons; only Blender opens from here so far.
+  const krita = page.getByRole("menuitem", { name: /^Krita/ });
+  await expect.element(krita).toHaveAttribute("aria-disabled", "true");
+  expect(krita.element().querySelector(".lucide-brush")).not.toBeNull();
+  expect(
+    page
+      .getByRole("menuitem", { name: /^Blender/ })
+      .element()
+      .querySelector(".lucide-box"),
+  ).not.toBeNull();
   const create = page.getByRole("menuitem", { name: /Create with agent/ });
   await expect.element(create).toHaveAttribute("aria-disabled", "true");
   expect(create.element().textContent).toContain("Coming with profile setup");
@@ -770,7 +792,7 @@ it("gives back a take still on its way when the user clicks away first", async (
   ]);
 });
 
-it("shows Setup needed with its ways out: Check again reruns the check, and Settings › Blender opens for that machine", async () => {
+it("shows Setup needed with its ways out: Check again reruns the check, and Settings › Hosted programs opens for that machine", async () => {
   using _app = startup();
   const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
@@ -804,7 +826,7 @@ it("shows Setup needed with its ways out: Check again reruns the check, and Sett
   });
   stream.setup = null;
   await screen.getByRole("button", { name: "Open Blender settings" }).click();
-  expect(screen.router?.state.location.pathname).toBe("/settings/blender");
+  expect(screen.router?.state.location.pathname).toBe("/settings/hosted-programs");
   expect(screen.router?.state.location.search).toEqual({ machine: "environment-1" });
 });
 
