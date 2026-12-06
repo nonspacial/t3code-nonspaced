@@ -1488,6 +1488,88 @@ const SALVAGE_ROWS: ReadonlyArray<{
       }),
   },
   {
+    name: "another program's launch keeps only what its own hook staged, as that program's",
+    left: (dir, hostedDir) => {
+      leftover(dir, { facts: CLEAN });
+      NodeFS.writeFileSync(
+        NodePath.join(hostedDir, "launches", "left", "launch.json"),
+        JSON.stringify({
+          threadId,
+          relativePath: "drawing.fcad",
+          role: "working",
+          workspaceRoot: NodeFS.realpathSync(dir),
+          profile: "fakecad",
+          stagedExtensions: [".fcad"],
+          reloads: true,
+        }),
+      );
+      // Blender's staging, which no other program's hook makes.
+      staged(dir, hostedDir);
+      const tmp = NodePath.join(hostedDir, "launches", "left", "tmp");
+      NodeFS.writeFileSync(NodePath.join(tmp, "t3-reload-2.fcad"), "its own work");
+      NodeFS.writeFileSync(
+        NodePath.join(tmp, "t3-reload-2.t3-note.json"),
+        JSON.stringify({
+          filepath: NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad"),
+          op: "reload",
+        }),
+      );
+    },
+    check: (service, _dir, hostedDir) =>
+      Effect.gen(function* () {
+        yield* firstState(service);
+        expect(recoveryOf(hostedDir)).toBeNull();
+        expect(recoveryOf(hostedDir, "workspace:drawing.fcad")).toMatchObject({
+          record: { profile: "fakecad", recovery: true, reloaded: true },
+          contents: "its own work",
+        });
+      }),
+  },
+  {
+    name: "a restore-only hook's staging is kept only for a restore T3 let replace unsaved work",
+    left: (dir, hostedDir) => {
+      leftover(dir, { facts: CLEAN });
+      const launchDir = NodePath.join(hostedDir, "launches", "left");
+      NodeFS.writeFileSync(
+        NodePath.join(launchDir, "launch.json"),
+        JSON.stringify({
+          threadId,
+          relativePath: "drawing.fcad",
+          role: "working",
+          workspaceRoot: NodeFS.realpathSync(dir),
+          profile: "fakecad",
+          stagedExtensions: [".fcad"],
+        }),
+      );
+      NodeFS.writeFileSync(NodePath.join(launchDir, "authorized-restores"), "7\n");
+      const tmp = NodePath.join(launchDir, "tmp");
+      const note = (id: number, filepath: string) =>
+        JSON.stringify({
+          filepath: NodePath.join(NodeFS.realpathSync(dir), filepath),
+          op: "restore",
+          id,
+        });
+      // Asked to replace: kept. Never asked: not, though a T3 that read Blender's notes would.
+      NodeFS.writeFileSync(NodePath.join(tmp, "t3-reload-3.fcad"), "displaced, as asked");
+      for (const name of ["t3-reload-3.t3-note.json", "t3-reload-3.json"]) {
+        NodeFS.writeFileSync(NodePath.join(tmp, name), note(7, "drawing.fcad"));
+      }
+      NodeFS.writeFileSync(NodePath.join(tmp, "t3-reload-4.fcad"), "displaced, never asked");
+      for (const name of ["t3-reload-4.t3-note.json", "t3-reload-4.json"]) {
+        NodeFS.writeFileSync(NodePath.join(tmp, name), note(8, "other.fcad"));
+      }
+    },
+    check: (service, _dir, hostedDir) =>
+      Effect.gen(function* () {
+        yield* firstState(service);
+        expect(recoveryOf(hostedDir, "workspace:drawing.fcad")).toMatchObject({
+          record: { profile: "fakecad" },
+          contents: "displaced, as asked",
+        });
+        expect(recoveryOf(hostedDir, "workspace:other.fcad")).toBeNull();
+      }),
+  },
+  {
     name: "S2: a record whose copy never arrived isn't offered",
     left: (_dir, hostedDir) => reloadRecord(hostedDir, CUBE, "cube.blend"),
     check: (service) =>
@@ -8610,12 +8692,12 @@ describe("Open in hosted Blender with the file open on the desktop", () => {
 });
 
 /**
- * The helper running FakeCAD, a program with no hook, whose title has `*` while unsaved.
- * `STANDIN_PROGRAM` says how it answers a close and Ctrl+S (`marker` clears the `*`, `revision`
- * writes the file); the person answers its prompt by writing `discard` or `cancel` to `answer`.
+ * The helper running FakeCAD, whose title has `*` while unsaved. `STANDIN_PROGRAM` says how it
+ * answers a close and Ctrl+S, and with `hook` its plugin speaks `state` and `save` on
+ * `T3_CONTROL_SOCKET`, logging to `hook.log`; the person answers its prompt through `answer`.
  */
 const FAKECAD_HELPER = String.raw`
-import base64, json, os, struct, sys, threading, time
+import base64, json, os, socket, struct, sys, threading, time
 args = sys.argv[1:]
 own, program = args[:args.index("--")], args[args.index("--") + 1:]
 behaviour = json.loads(os.environ["STANDIN_PROGRAM"])
@@ -8710,9 +8792,202 @@ def answers():
             state["retitled"] = True
             windows()
             continue
+        if given in ("save-in-program", "edit-and-drop"):
+            # Its plugin, which T3 may not have reached yet.
+            while "send" not in state:
+                time.sleep(0.05)
+        if given == "save-in-program":
+            # Ctrl+S in the pane: its hook says the file is saved.
+            open(opened, "a").write("saved\n")
+            state["dirty"] = False
+            windows()
+            state["send"]({"type": "saved", "filepath": opened, "dirty": False, "quit": False})
+            state["send"]({"type": "state", "filepath": opened, "dirty": False})
+            continue
+        if given == "edit-and-drop":
+            # An edit its title shows and its hook never reports, autosaved, then the hook goes.
+            state["dirty"] = True
+            windows()
+            tmp = os.path.join(own[own.index("--state-dir") + 1], "tmp")
+            open(os.path.join(tmp, "drawing_1_autosave.fcad"), "w").write("autosaved edit")
+            state["connection"].shutdown(socket.SHUT_RDWR)
+            continue
         state["prompt"] = False
         windows()
 threading.Thread(target=answers, daemon=True).start()
+def plugin(hook):
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(os.environ["T3_CONTROL_SOCKET"])
+    server.listen(1)
+    connection, _ = server.accept()
+    def send(value):
+        connection.sendall((json.dumps(value) + "\n").encode())
+    state["connection"] = connection
+    state["send"] = send
+    state_dir = own[own.index("--state-dir") + 1]
+    tmp = os.path.join(state_dir, "tmp")
+    os.makedirs(tmp, exist_ok=True)
+    # The launch's record as T3 wrote it, for a test to read once whole.
+    open(os.path.join(folder, "launch-record.partial"), "w").write(
+        open(os.path.join(state_dir, "launch.json")).read())
+    os.replace(os.path.join(folder, "launch-record.partial"),
+               os.path.join(folder, "launch-record.json"))
+    def revision():
+        info = os.stat(opened)
+        return "%d:%d:%d:%d:%d" % (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns,
+                                   info.st_ctime_ns)
+    disk = [revision()]
+    def stage(name, work, note):
+        open(os.path.join(tmp, name), "w").write(work)
+        stem = name.rsplit(".", 1)[0]
+        open(os.path.join(tmp, stem + ".t3-note.json"), "w").write(json.dumps(note))
+        # Named as Blender's note too where that is no other file, so a T3 reading either finds it.
+        if stem + ".json" != name:
+            open(os.path.join(tmp, stem + ".json"), "w").write(json.dumps(note))
+    send({"type": "hello", "pid": os.getpid()})
+    if hook.get("state") != "never":
+        first = {"type": "state", "filepath": opened, "dirty": state["dirty"]}
+        if hook.get("held"):
+            # Edits outside the file hold a close.
+            first["quitHeld"] = "images"
+        send(first)
+    if hook.get("drop"):
+        # The plugin goes away; the program runs on.
+        threading.Timer(0.5, lambda: connection.shutdown(socket.SHUT_RDWR)).start()
+    if hook.get("rogue"):
+        # Blender's own fields, and Blender's staged copy, from a hook that isn't Blender's.
+        open(os.path.join(tmp, "t3-reload-1.blend"), "w").write("staged")
+        open(os.path.join(tmp, "t3-reload-1.json"), "w").write(json.dumps({"filepath": opened}))
+        send({"type": "state", "filepath": opened, "dirty": False, "agentActing": True,
+              "agentListener": "ready", "mcpVersion": "9.9", "viewport": 3,
+              "viewportWaiting": True})
+        send({"type": "reloading", "copy": "t3-reload-1.blend", "filepath": opened})
+        send({"type": "reloaded", "kept": True})
+        send({"type": "checkDisk"})
+        # Last, so T3 has read everything before it once it shows unsaved.
+        send({"type": "state", "filepath": opened, "dirty": True})
+    marker = {"type": "state", "filepath": opened, "dirty": True, "quitHeld": "images"}
+    for line in connection.makefile():
+        with open(os.path.join(folder, "hook.log"), "a") as log:
+            log.write(line)
+        command = json.loads(line)
+        if command["type"] == "diskChanged" and command["revision"] != disk[0]:
+            # A change it didn't make: its unsaved work is staged, then it reloads the file.
+            disk[0] = command["revision"]
+            name = "t3-reload-1" + hook.get("stageExt", ".fcad")
+            stage(name, "unsaved work", {"filepath": opened, "op": "reload"})
+            if hook.get("stageOnly"):
+                # Staged, and nothing more reaches T3: the end of the run finds it.
+                send(marker)
+                continue
+            send({"type": "reloading", "copy": name, "filepath": opened})
+            send({"type": "state", "filepath": opened, "dirty": False,
+                  "loadedAt": time.time() * 1000})
+            send({"type": "reloaded", "kept": True})
+            if hook.get("unasked"):
+                # A save it can't make, and answers to quits T3 never sent it.
+                send({"type": "saved", "filepath": opened, "dirty": False, "quit": False})
+                for asked in range(1, 20):
+                    send({"type": "quitAccepted", "id": asked})
+            send({"type": "state", "filepath": opened, "dirty": True})
+        if command["type"] == "restore" and hook.get("restore") == "late":
+            # Answers once T3 has stopped waiting, naming displaced work, then a word T3 can see.
+            def late_restore(asked):
+                stage("t3-reload-9.fcad", "displaced work",
+                      {"filepath": opened, "op": "restore", "id": asked})
+                send({"type": "reply", "id": asked, "result": {
+                    "outcome": "restored", "copy": "t3-reload-9.fcad", "filepath": opened,
+                    "loadedAt": time.time() * 1000}})
+                send(marker)
+            threading.Timer(1.5, late_restore, args=(command["id"],)).start()
+            continue
+        if command["type"] == "restore":
+            # Puts the copy back, and names displaced work whether or not it was asked to keep it.
+            loaded = time.time() * 1000
+            stage("t3-reload-9.fcad", "displaced work",
+                  {"filepath": opened, "op": "restore", "id": command["id"]})
+            send({"type": "reply", "id": command["id"], "result": {
+                "outcome": "restored", "copy": "t3-reload-9.fcad", "filepath": opened,
+                "loadedAt": loaded}})
+            send({"type": "state", "filepath": opened, "dirty": True, "loadedAt": loaded})
+        quit = hook.get("quit")
+        if command["type"] == "quit" and quit == "silent":
+            continue
+        if command["type"] == "quit" and quit == "drops":
+            # Its plugin goes away without answering; the program runs on.
+            connection.shutdown(socket.SHUT_RDWR)
+            continue
+        if command["type"] == "quit" and quit == "acceptsCloseOnly" and command["kind"] != "close":
+            continue
+        if command["type"] == "quit" and quit in ("lateAccept", "lateSaved"):
+            # Answers once T3 has stopped waiting, then quits.
+            def late_quit(asked, kind):
+                if kind == "saveAndQuit":
+                    # Where the test reads T3's facts, whole before anything tells it to look.
+                    with open(os.path.join(folder, "state-dir.partial"), "w") as out:
+                        out.write(state_dir)
+                    os.replace(os.path.join(folder, "state-dir.partial"),
+                               os.path.join(folder, "state-dir"))
+                    open(opened, "a").write("saved\n")
+                    send({"type": "saved", "id": asked, "filepath": opened, "dirty": False})
+                    # A word T3 can be seen to read, and a moment to look before it quits.
+                    send(marker)
+                    time.sleep(1.0)
+                else:
+                    send({"type": "quitAccepted", "id": asked})
+                    send({"type": "quitting", "id": asked, "filepath": opened,
+                          "dirty": state["dirty"]})
+                time.sleep(0.3)
+                event({"type": "exited", "process": "blender", "code": 0, "signal": None})
+                stopped("late:" + kind)
+            if command["kind"] == "saveAndQuit":
+                send({"type": "saving", "id": command["id"], "filepath": opened})
+            threading.Timer(1.5, late_quit, args=(command["id"], command["kind"])).start()
+            continue
+        if command["type"] == "quit" and quit in ("stalls", "savesThenStalls", "acceptsCloseOnly"):
+            # Takes it, then never finishes.
+            if command["kind"] == "saveAndQuit":
+                send({"type": "saving", "id": command["id"], "filepath": opened})
+                if quit == "savesThenStalls":
+                    open(opened, "a").write("saved\n")
+                    send({"type": "saved", "id": command["id"], "filepath": opened,
+                          "dirty": False})
+            else:
+                send({"type": "quitAccepted", "id": command["id"]})
+                send({"type": "quitting", "id": command["id"], "filepath": opened,
+                      "dirty": state["dirty"]})
+            continue
+        if command["type"] == "quit":
+            if command["kind"] == "saveAndQuit":
+                send({"type": "saving", "id": command["id"], "filepath": opened})
+                open(opened, "a").write("saved\n")
+                send({"type": "saved", "id": command["id"], "filepath": opened, "dirty": False})
+            else:
+                send({"type": "quitAccepted", "id": command["id"]})
+                send({"type": "quitting", "id": command["id"], "filepath": opened,
+                      "dirty": state["dirty"]})
+            event({"type": "exited", "process": "blender", "code": 0, "signal": None})
+            stopped("quit:" + command["kind"])
+        if command["type"] != "save" or hook.get("save") == "silent":
+            continue
+        if hook.get("save") == "fails":
+            send({"type": "saveFailed", "id": command["id"], "reason": "saveFailed"})
+            continue
+        if hook.get("save") == "late":
+            # Answered once T3 has stopped waiting, then a word T3 can see it read.
+            def late(asked):
+                send({"type": "saved", "id": asked, "filepath": opened, "dirty": False,
+                      "quit": False})
+                send(marker)
+            threading.Timer(1.5, late, args=(command["id"],)).start()
+            continue
+        open(opened, "a").write("saved\n")
+        state["dirty"] = False
+        send({"type": "saved", "id": command["id"], "filepath": opened, "dirty": False,
+              "quit": False})
+        send({"type": "state", "filepath": opened, "dirty": False})
+if behaviour.get("hook") is not None:
+    threading.Thread(target=plugin, args=(behaviour["hook"],), daemon=True).start()
 if behaviour.get("markAfter"):
     # A milestone on its own clock, for a test that must know a time has passed.
     threading.Timer(behaviour["markAfter"],
@@ -8822,6 +9097,59 @@ const UNMARKED: HostedProgramProfile = {
   window: { titleMatch: " - FakeCAD", fullscreen: "afterAppear", hideFirstWindow: false },
 };
 const NO_SHORTCUT: HostedProgramProfile = { ...FAKECAD, quit: {} };
+/**
+ * FakeCAD with a plugin that speaks only `state` and `save` of the core protocol, and no title
+ * marker: only its hook can say it is unsaved.
+ */
+const HOOKED: HostedProgramProfile = {
+  ...UNMARKED,
+  hook: { plugin: { arguments: ["--t3-hook"] }, supports: ["state", "save"] },
+};
+/** Its plugin also quits, and declares every core message. */
+const HOOK_QUITS: HostedProgramProfile = {
+  ...UNMARKED,
+  hook: {
+    plugin: { arguments: ["--t3-hook"] },
+    supports: ["state", "save", "quit", "reload", "restore", "agentAccess"],
+  },
+};
+/** Its plugin reloads and restores, and can't save. */
+const HOOK_RELOADS: HostedProgramProfile = {
+  ...UNMARKED,
+  hook: { plugin: { arguments: ["--t3-hook"] }, supports: ["state", "reload", "restore"] },
+};
+/** Its plugin speaks state and save, its title marks unsaved, and it autosaves. */
+const HOOK_MARKED: HostedProgramProfile = {
+  ...FAKECAD,
+  recovery: {
+    files: [{ name: "{stem}_#_autosave.fcad", sinceOpen: true }],
+    note: "FakeCAD autosaves.",
+  },
+  hook: { plugin: { arguments: ["--t3-hook"] }, supports: ["state", "save"] },
+};
+/** Its plugin restores and never reloads. */
+const HOOK_RESTORES: HostedProgramProfile = {
+  ...UNMARKED,
+  hook: { plugin: { arguments: ["--t3-hook"] }, supports: ["state", "restore"] },
+};
+/** Its plugin saves, reloads and restores, and can't quit. */
+const HOOK_SAVES_RELOADS: HostedProgramProfile = {
+  ...UNMARKED,
+  hook: {
+    plugin: { arguments: ["--t3-hook"] },
+    supports: ["state", "save", "reload", "restore"],
+  },
+};
+/** A program whose files may also be `.json`. */
+const HOOK_JSON: HostedProgramProfile = {
+  ...HOOK_RELOADS,
+  project: { ...HOOK_RELOADS.project, extensions: [".fcad", ".json"] },
+};
+/** Names `{plugin}`, a file T3 writes only for its shipped profiles. */
+const NAMES_T3_PLUGIN: HostedProgramProfile = {
+  ...UNMARKED,
+  hook: { plugin: { arguments: ["--load", "{plugin}"] }, supports: ["state"] },
+};
 /** FakeCAD with a title marker but no window rule: its main window is only a guess. */
 const UNRULED: HostedProgramProfile = {
   ...FAKECAD,
@@ -8859,6 +9187,34 @@ const fakecad = Effect.fn(function* (
     /** How it answers `captureFrame`: the frame size it reports, or a failure. */
     readonly frame?: readonly [number, number];
     readonly capture?: "fails";
+    /**
+     * Its plugin speaks the core protocol: `fails` answers a save as failed, `silent` never
+     * answers it; `rogue` sends Blender's own fields and staging; `quit` never answers or never
+     * finishes; `state: "never"` reports none; `drop` closes the connection; `unasked` answers
+     * what T3 never asked after a reload.
+     */
+    readonly hook?: {
+      readonly save?: "fails" | "silent" | "late";
+      readonly rogue?: boolean;
+      readonly quit?:
+        | "silent"
+        | "stalls"
+        | "savesThenStalls"
+        | "acceptsCloseOnly"
+        | "drops"
+        | "lateAccept"
+        | "lateSaved";
+      /** Its first state says edits outside the file hold a close. */
+      readonly held?: boolean;
+      /** It answers a restore only once T3 has stopped waiting. */
+      readonly restore?: "late";
+      readonly state?: "never";
+      readonly drop?: boolean;
+      readonly unasked?: boolean;
+      /** The extension it stages a reload's work with, and whether it then tells T3 nothing. */
+      readonly stageExt?: string;
+      readonly stageOnly?: boolean;
+    };
   },
   profile: HostedProgramProfile = FAKECAD,
   host: Pick<Host, "readiness" | "fileSystem" | "launchRecordGate" | "threadSettled"> & {
@@ -8890,6 +9246,7 @@ const fakecad = Effect.fn(function* (
       answer: Duration.millis(400),
       windowless: Duration.millis(400),
       saveConfirm: Duration.seconds(2),
+      hookAnswer: Duration.seconds(5),
       ...host.timings,
     },
     ...(host.readiness === undefined ? {} : { readiness: host.readiness }),
@@ -8933,6 +9290,25 @@ const fakecad = Effect.fn(function* (
       .pipe(Effect.andThen(awaitState((state) => state.status === "running"))),
     commands,
     closes: () => commands().filter((command) => command.type === "close").length,
+    /** The launch's record as T3 wrote it, as the plugin found it. */
+    launchRecord: () =>
+      JSON.parse(NodeFS.readFileSync(NodePath.join(dir, "launch-record.json"), "utf8")) as Record<
+        string,
+        unknown
+      >,
+    /** Every line T3 sent the plugin. */
+    hookCommands: () => {
+      const log = NodePath.join(dir, "hook.log");
+      return NodeFS.existsSync(log)
+        ? NodeFS.readFileSync(log, "utf8")
+            .split("\n")
+            .filter((line) => line.length > 0)
+            .map(
+              (line) =>
+                JSON.parse(line) as { readonly type: string; readonly [field: string]: unknown },
+            )
+        : [];
+    },
     /** How the stand-in ended: `closed`, `crashed`, `answered` or `stopped` by T3. */
     ended: () => (NodeFS.existsSync(ended) ? NodeFS.readFileSync(ended, "utf8") : null),
     /** What each launch folder says of how its run is ending, for the next start to read. */
@@ -8959,7 +9335,9 @@ const fakecad = Effect.fn(function* (
         | "retitle"
         | "rename"
         | "dismiss-then-exit"
-        | "cancel-then-quit",
+        | "cancel-then-quit"
+        | "save-in-program"
+        | "edit-and-drop",
     ) => NodeFS.writeFileSync(NodePath.join(dir, "answer"), given),
     launches: () =>
       NodeFS.readFileSync(NodePath.join(dir, "launches.log"), "utf8")
@@ -9636,6 +10014,618 @@ describe("A program without a hook", () => {
         readiness: { status: "notSetUp", missing: ["blender"] },
       });
       yield* openRunning;
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("A program whose hook speaks only state and save", () => {
+  it.live("loads its plugin, hands it the control socket, and reads unsaved from its state", () =>
+    Effect.gen(function* () {
+      const { dir, openRunning, awaitState, launches } = yield* fakecad(
+        "hook-launch",
+        { dirty: true, hook: {} },
+        HOOKED,
+      );
+      yield* openRunning;
+      // No title marker: only the hook can say it is unsaved, and it never reads as unknown.
+      const shown = yield* awaitState((state) => state.status === "running" && state.dirty);
+      expect(shown).not.toHaveProperty("unsavedUnknown");
+      expect(launches()[0]?.program).toEqual([
+        NodePath.join(dir, "bin", "fakecad"),
+        NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad"),
+        "--t3-hook",
+      ]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("Save and quit saves through the hook, then closes as ✕ does", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, awaitStatus, commands, hookCommands, ended } =
+        yield* fakecad("hook-save", { close: "exits", dirty: true, hook: {} }, HOOKED);
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      yield* service.quit({ threadId, save: true });
+      expect(yield* awaitStatus("stopped")).toEqual({ status: "stopped" });
+      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe(
+        "drawing\nsaved\n",
+      );
+      // The hook saved, so no shortcut; it can't quit, so the close went to its window.
+      expect(
+        commands()
+          .filter((command) => command.type === "key" || command.type === "close")
+          .map((command) => command.type),
+      ).toEqual(["close"]);
+      // Nothing it doesn't speak: no quit, no window words, no disk notices.
+      expect(hookCommands().map((command) => command.type)).toEqual(["save"]);
+      expect(ended()).toBe("closed");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a settle closes it as ✕ does, and its unsaved state leaves it at its prompt", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, awaitStatus, hookCommands, closes, answer } =
+        yield* fakecad("hook-settle", { close: "prompts", dirty: true, hook: {} }, HOOKED);
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      yield* service.closeOnSettle({ threadId });
+      expect(yield* awaitState(waiting)).toMatchObject({
+        dirty: true,
+        waitingAtPrompt: { program: "FakeCAD" },
+      });
+      answer("discard");
+      expect(yield* awaitStatus("closed")).toEqual({
+        status: "closed",
+        relativePath: "drawing.fcad",
+        recovery: false,
+      });
+      expect(closes()).toBe(1);
+      expect(hookCommands()).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a save the hook says failed is reported, and nothing closes", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, closes, ended } = yield* fakecad(
+        "hook-save-fails",
+        { dirty: true, hook: { save: "fails" } },
+        HOOKED,
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("saveFailed");
+      expect(closes()).toBe(0);
+      expect(ended()).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a save the hook never answers is not confirmed, and nothing closes", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, closes, ended } = yield* fakecad(
+        "hook-save-silent",
+        { dirty: true, hook: { save: "silent" } },
+        HOOKED,
+        { timings: { hookAnswer: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("saveNotConfirmed");
+      expect(closes()).toBe(0);
+      expect(ended()).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("A program whose hook declares every core message", () => {
+  it.live("takes nothing from it that only Blender's hook says: agent, viewport or reload", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, hookCommands } = yield* fakecad(
+        "hook-rogue",
+        { close: "exits", hook: { rogue: true } },
+        HOOK_QUITS,
+      );
+      yield* openRunning;
+      const shown = yield* awaitState((state) => state.status === "running" && state.dirty);
+      expect(shown).not.toHaveProperty("agentActing");
+      expect(shown).not.toHaveProperty("reloadKept");
+      expect(yield* service.keptCopies(threadId)).toEqual([]);
+      yield* service.quit({ threadId, save: false });
+      // The staged copy was never its, so nothing is kept of it at the end either.
+      const last = card(
+        yield* awaitState((state) => state.status !== "running" && state.status !== "starting"),
+      );
+      expect(last).not.toMatchObject({ recovery: true });
+      expect((yield* service.keptCopies(threadId)).filter((copy) => copy.recovery)).toEqual([]);
+      // Declared, but never sent: an agent's words, or Blender's own.
+      expect(
+        hookCommands().filter(
+          (command) => !["quit", "diskChanged", "panesHidden"].includes(command.type),
+        ),
+      ).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "refuses a user profile whose hook names {plugin}, which T3 writes only for its own",
+    () =>
+      Effect.gen(function* () {
+        const { service, launches } = yield* fakecad("hook-plugin", {}, NAMES_T3_PLUGIN);
+        const failed = yield* service
+          .open({ threadId, relativePath: "drawing.fcad" }, { profile: NAMES_T3_PLUGIN })
+          .pipe(Effect.flip);
+        expect(failed.reason).toBe("hookPluginUnwritten");
+        expect(launches).toThrow();
+      }).pipe(Effect.scoped),
+  );
+  it.live("a quit names its kind and a deadline, and the hook's word ends it", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, awaitStatus, hookCommands, closes, ended } =
+        yield* fakecad("hook-quit", { hook: {} }, HOOK_QUITS);
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      const before = yield* Clock.currentTimeMillis;
+      yield* service.quit({ threadId, save: false });
+      expect(yield* awaitStatus("stopped")).toEqual({ status: "stopped" });
+      const [quit] = hookCommands();
+      expect(quit).toMatchObject({ type: "quit", kind: "close" });
+      expect(quit).not.toHaveProperty("save");
+      expect(quit?.["deadline"]).toBeGreaterThan(before);
+      // Asked through its hook, never by a close request to its window.
+      expect(closes()).toBe(0);
+      expect(ended()).toBe("quit:close");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("Save and quit is one quit of that kind, with a deadline too", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, awaitStatus, hookCommands, ended } =
+        yield* fakecad("hook-save-quit", { dirty: true, hook: {} }, HOOK_QUITS);
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      yield* service.quit({ threadId, save: true });
+      expect(yield* awaitStatus("stopped")).toEqual({ status: "stopped" });
+      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe(
+        "drawing\nsaved\n",
+      );
+      expect(hookCommands().map((command) => [command.type, command["kind"]])).toEqual([
+        ["quit", "saveAndQuit"],
+      ]);
+      expect(typeof hookCommands()[0]?.["deadline"]).toBe("number");
+      expect(ended()).toBe("quit:saveAndQuit");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a Save and quit its hook takes and never finishes is not confirmed, and it runs on",
+    () =>
+      Effect.gen(function* () {
+        const { service, openRunning, awaitState, ended } = yield* fakecad(
+          "hook-save-stalls",
+          { dirty: true, hook: { quit: "stalls" } },
+          HOOK_QUITS,
+          { timings: { hookAnswer: Duration.millis(500) } },
+        );
+        yield* openRunning;
+        yield* awaitState((state) => state.status === "running" && state.dirty);
+        const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+        expect(failed.reason).toBe("saveNotConfirmed");
+        expect(ended()).toBeNull();
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("a quit its hook takes and never finishes is still in progress, and it runs on", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, ended } = yield* fakecad(
+        "hook-quit-stalls",
+        { hook: { quit: "stalls" } },
+        HOOK_QUITS,
+        { timings: { hookAnswer: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      const failed = yield* service.quit({ threadId, save: false }).pipe(Effect.flip);
+      expect(failed.reason).toBe("quitInProgress");
+      expect(ended()).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a discard its hook never confirms leaves it open, however often it is asked", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, ended } = yield* fakecad(
+        "hook-discard-silent",
+        { dirty: true, hook: { quit: "silent" } },
+        HOOK_QUITS,
+        { timings: { hookAnswer: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const discard = service
+        .quit({
+          threadId,
+          save: false,
+          discard: true,
+          openFile: { kind: "workspace", relativePath: "drawing.fcad" },
+        })
+        .pipe(Effect.flip);
+      expect((yield* discard).reason).toBe("discardUnconfirmed");
+      expect((yield* discard).reason).toBe("discardUnconfirmed");
+      expect(ended()).toBeNull();
+      expect((yield* firstState(service)).status).toBe("running");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a Save and quit that saved and never exits is in progress, and it runs on", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, ended } = yield* fakecad(
+        "hook-saved-stalls",
+        { dirty: true, hook: { quit: "savesThenStalls" } },
+        HOOK_QUITS,
+        { timings: { hookAnswer: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("quitInProgress");
+      expect(ended()).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a quit joining a close its hook took and never finished is in progress too", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, ended } = yield* fakecad(
+        "hook-join-stalls",
+        { dirty: true, hook: { quit: "stalls" } },
+        HOOK_QUITS,
+        { timings: { hookAnswer: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      yield* service.closeOnSettle({ threadId });
+      yield* fileAppears(dir, NodePath.join(dir, "hook.log"));
+      const failed = yield* service.quit({ threadId, save: false }).pipe(Effect.flip);
+      expect(failed.reason).toBe("quitInProgress");
+      expect(ended()).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a discard its hook never took isn't confirmed by a close it did take", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, ended } = yield* fakecad(
+        "hook-discard-close",
+        { dirty: true, hook: { quit: "acceptsCloseOnly" } },
+        HOOK_QUITS,
+        { timings: { hookAnswer: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      yield* service.closeOnSettle({ threadId });
+      yield* fileAppears(dir, NodePath.join(dir, "hook.log"));
+      const failed = yield* service
+        .quit({
+          threadId,
+          save: false,
+          discard: true,
+          openFile: { kind: "workspace", relativePath: "drawing.fcad" },
+        })
+        .pipe(Effect.flip);
+      expect(failed.reason).toBe("discardUnconfirmed");
+      expect(ended()).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a program left open after its hook went away mid-quit is unknown again", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, awaitState, ended } = yield* fakecad(
+        "hook-drops-quit",
+        { hook: { quit: "drops", held: true } },
+        HOOK_QUITS,
+        { timings: { hookAnswer: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      const failed = yield* service.quit({ threadId, save: false }).pipe(Effect.flip);
+      expect(failed.reason).toBe("quitUnanswered");
+      const fallen = yield* awaitState(
+        (state) => state.status === "running" && state.unsavedUnknown === true,
+      );
+      // Nor does its word on what holds a close stand.
+      expect(fallen).not.toHaveProperty("quitHeld");
+      expect(ended()).toBeNull();
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("A program whose hook reloads", () => {
+  const recoveryOfDrawing = (dir: string) =>
+    recoveryOf(
+      NodePath.join(dir, "userdata", "hosted-programs", "blender"),
+      "workspace:drawing.fcad",
+    );
+
+  it.live("checks its revision after a change on disk, and keeps its staged work as its own", () =>
+    Effect.gen(function* () {
+      const { dir, openRunning, awaitState, hookCommands } = yield* fakecad(
+        "hook-reload",
+        { hook: {} },
+        HOOK_RELOADS,
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
+      const kept = yield* awaitState(
+        (state) => state.status === "running" && "reloadKept" in state,
+      );
+      expect(kept).toMatchObject({ reloadKept: { key: "workspace:drawing.fcad" } });
+      expect(recoveryOfDrawing(dir)).toMatchObject({
+        record: { profile: "fakecad", recovery: true, reloaded: true },
+        contents: "unsaved work",
+      });
+      expect(hookCommands()[0]).toMatchObject({
+        type: "diskChanged",
+        path: NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad"),
+        revision: expect.stringMatching(/^\d+:\d+:\d+:\d+:\d+$/),
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("takes no save from a hook that can't save, and no answer to a quit it never sent", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState } = yield* fakecad(
+        "hook-unasked",
+        { hook: { unasked: true } },
+        HOOK_RELOADS,
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      // Its copy still stands: no save retired it.
+      expect(yield* service.keptCopies(threadId)).toHaveLength(1);
+      expect(recoveryOfDrawing(dir)?.contents).toBe("unsaved work");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("keeps no displaced work from a restore that wasn't asked to replace any", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState } = yield* fakecad(
+        "hook-restore",
+        { hook: {} },
+        HOOK_RELOADS,
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      yield* service.reopen({ threadId, key: "workspace:drawing.fcad", restore: true });
+      expect(yield* firstState(service)).not.toHaveProperty("reloadKept");
+      expect(recoveryOfDrawing(dir)?.contents).toBe("unsaved work");
+      // Nor at the end of the run, which finds what the restore staged.
+      yield* service.quit({ threadId, save: false });
+      yield* awaitState((state) => state.status !== "running" && state.status !== "starting");
+      expect(recoveryOfDrawing(dir)?.contents).toBe("unsaved work");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "keeps work its hook staged for a reload at the end of the run, named apart from its note",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, openRunning, awaitState } = yield* fakecad(
+          "hook-stage-json",
+          { hook: { stageExt: ".json", stageOnly: true } },
+          HOOK_JSON,
+        );
+        yield* openRunning;
+        yield* awaitState((state) => state.status === "running" && !state.dirty);
+        NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
+        yield* awaitState((state) => state.status === "running" && "quitHeld" in state);
+        yield* service.quit({ threadId, save: false });
+        yield* awaitState((state) => state.status !== "running" && state.status !== "starting");
+        expect(recoveryOfDrawing(dir)).toMatchObject({
+          record: { profile: "fakecad", recovery: true, reloaded: true },
+          contents: "unsaved work",
+        });
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("takes no save answered after T3 stopped waiting for it", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, closes } = yield* fakecad(
+        "hook-late-save",
+        { hook: { save: "late" } },
+        HOOK_SAVES_RELOADS,
+        { timings: { hookAnswer: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
+      yield* awaitState((state) => state.status === "running" && "reloadKept" in state);
+      // The kept copy is the scene again, so a real save of it would retire it.
+      yield* service.reopen({ threadId, key: "workspace:drawing.fcad", restore: true });
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("saveNotConfirmed");
+      yield* awaitState((state) => state.status === "running" && "quitHeld" in state);
+      expect((yield* service.keptCopies(threadId)).filter((copy) => copy.recovery)).toHaveLength(1);
+      expect(closes()).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  // A copy kept by a reload, then restored so the scene holds its work: what a real save or
+  // discard of the scene would retire.
+  const keptAndRestored = (
+    dir: string,
+    service: HostedBlender.HostedBlender["Service"],
+    awaitState: (
+      until: (state: HostedBlenderThreadState) => boolean,
+    ) => Effect.Effect<HostedBlenderThreadState>,
+  ) =>
+    Effect.gen(function* () {
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
+      yield* awaitState((state) => state.status === "running" && "reloadKept" in state);
+      yield* service.reopen({ threadId, key: "workspace:drawing.fcad", restore: true });
+    });
+  const recoveries = (service: HostedBlender.HostedBlender["Service"]) =>
+    service
+      .keptCopies(threadId)
+      .pipe(Effect.map((copies) => copies.filter((copy) => copy.recovery)));
+
+  it.live("a discard its hook takes only after T3 gave up on it is no discard", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, ended } = yield* fakecad(
+        "hook-late-discard",
+        { hook: { quit: "lateAccept" } },
+        HOOK_QUITS,
+        { timings: { hookAnswer: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* keptAndRestored(dir, service, awaitState);
+      const failed = yield* service
+        .quit({
+          threadId,
+          save: false,
+          discard: true,
+          openFile: { kind: "workspace", relativePath: "drawing.fcad" },
+        })
+        .pipe(Effect.flip);
+      expect(failed.reason).toBe("discardUnconfirmed");
+      yield* awaitState((state) => state.status !== "running" && state.status !== "starting");
+      expect(ended()).toBe("late:discard");
+      expect(yield* recoveries(service)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a Save and quit its hook saves only after T3 gave up on it is no confirmed save", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState, ended } = yield* fakecad(
+        "hook-late-save-quit",
+        { hook: { quit: "lateSaved" } },
+        HOOK_QUITS,
+        { timings: { hookAnswer: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* keptAndRestored(dir, service, awaitState);
+      const failed = yield* service.quit({ threadId, save: true }).pipe(Effect.flip);
+      expect(failed.reason).toBe("saveNotConfirmed");
+      // Read, and not taken for a confirmed save of the run.
+      yield* awaitState((state) => state.status === "running" && "quitHeld" in state);
+      const stateDir = NodeFS.readFileSync(NodePath.join(dir, "state-dir"), "utf8");
+      expect(
+        JSON.parse(NodeFS.readFileSync(NodePath.join(stateDir, "run.json"), "utf8")),
+      ).toMatchObject({
+        saved: false,
+      });
+      yield* awaitState((state) => state.status !== "running" && state.status !== "starting");
+      expect(ended()).toBe("late:saveAndQuit");
+      expect(yield* recoveries(service)).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a restore its hook answers only after T3 gave up on it keeps nothing it names", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, awaitState } = yield* fakecad(
+        "hook-late-restore",
+        { hook: { restore: "late" } },
+        HOOK_RELOADS,
+        { timings: { hookAnswer: Duration.millis(500) } },
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      NodeFS.appendFileSync(NodePath.join(dir, "drawing.fcad"), "changed elsewhere\n");
+      yield* awaitState((state) => state.status === "running" && "reloadKept" in state);
+      const failed = yield* service
+        .reopen({
+          threadId,
+          key: "workspace:drawing.fcad",
+          restore: true,
+          replaceUnsaved: true,
+        })
+        .pipe(Effect.flip);
+      expect(failed.reason).toBe("noReply");
+      yield* awaitState((state) => state.status === "running" && "quitHeld" in state);
+      expect(recoveryOfDrawing(dir)?.contents).toBe("unsaved work");
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("A program whose hook only restores", () => {
+  it.live("records that its launch stages a restore's work, for its end and salvage to keep", () =>
+    Effect.gen(function* () {
+      const { dir, openRunning, launchRecord } = yield* fakecad(
+        "hook-restores",
+        { hook: {} },
+        HOOK_RESTORES,
+      );
+      yield* openRunning;
+      yield* fileAppears(dir, NodePath.join(dir, "launch-record.json"));
+      expect(launchRecord()).toMatchObject({ profile: "fakecad", stagedExtensions: [".fcad"] });
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("A program whose hook says nothing yet", () => {
+  it.live("keeps the autosave of edits its title showed after a save, once its hook is gone", () =>
+    Effect.gen(function* () {
+      const { openRunning, awaitState, answer } = yield* fakecad(
+        "hook-saved-then-edited",
+        { dirty: true, hook: {} },
+        HOOK_MARKED,
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      answer("save-in-program");
+      yield* awaitState((state) => state.status === "running" && !state.dirty);
+      // The hook goes as the title shows a new edit: the save no longer has the last word.
+      answer("edit-and-drop");
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      answer("crash");
+      const ended = yield* awaitState(
+        (state) => state.status !== "running" && state.status !== "starting",
+      );
+      expect(card(ended)).toEqual({
+        status: "crashed",
+        relativePath: "drawing.fcad",
+        recovery: true,
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("forgets what its hook said holds a close once the hook goes away", () =>
+    Effect.gen(function* () {
+      const { openRunning, awaitState } = yield* fakecad(
+        "hook-drops-held",
+        { hook: { drop: true, held: true } },
+        HOOKED,
+      );
+      yield* openRunning;
+      yield* awaitState((state) => state.status === "running" && "quitHeld" in state);
+      const fallen = yield* awaitState(
+        (state) => state.status === "running" && state.unsavedUnknown === true,
+      );
+      expect(fallen).not.toHaveProperty("quitHeld");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("is unknown, never clean, until its hook's first state", () =>
+    Effect.gen(function* () {
+      const { openRunning } = yield* fakecad("hook-no-state", { hook: { state: "never" } }, HOOKED);
+      expect(yield* openRunning).toMatchObject({ dirty: false, unsavedUnknown: true });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("is unknown again once its hook's connection is gone", () =>
+    Effect.gen(function* () {
+      const { openRunning, awaitState } = yield* fakecad(
+        "hook-drops",
+        { hook: { drop: true } },
+        HOOKED,
+      );
+      yield* openRunning;
+      yield* awaitState(
+        (state) => state.status === "running" && !("unsavedUnknown" in state) && !state.dirty,
+      );
+      yield* awaitState((state) => state.status === "running" && state.unsavedUnknown === true);
     }).pipe(Effect.scoped),
   );
 });

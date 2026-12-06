@@ -5,6 +5,7 @@ import {
 } from "@t3tools/contracts";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { CONTROL_SOCKET_ENV } from "./controlHook.ts";
 import {
   fillPlaceholders,
   hookArguments,
@@ -178,7 +179,8 @@ export const launchPreview = (profile: HostedProgramProfile): HostedProgramLaunc
 
 /**
  * The helper's environment. T3's own variables never reach labwc or Blender, and neither do
- * `BLENDER_USER_*` overrides that could point a hosted Blender back at desktop settings.
+ * `BLENDER_USER_*` overrides that could point a hosted Blender back at desktop settings, or a
+ * control socket T3 was itself handed: a program's hook gets only its own launch's.
  */
 export const helperEnvironment = (
   parent: Readonly<Record<string, string | undefined>>,
@@ -188,7 +190,8 @@ export const helperEnvironment = (
       (entry): entry is [string, string] =>
         entry[1] !== undefined &&
         !entry[0].startsWith("T3CODE_") &&
-        !entry[0].startsWith("BLENDER_USER_"),
+        !entry[0].startsWith("BLENDER_USER_") &&
+        entry[0] !== CONTROL_SOCKET_ENV,
     ),
   );
 

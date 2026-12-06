@@ -5,6 +5,7 @@ import {
   HostedBlenderToolError,
   type HostedBlenderKeptCopy,
   type HostedBlenderToolStatusResult,
+  HostedProgramHookMessage,
   type HostedProgramProfile,
   type HostedProgramToolOpenResult,
   type HostedProgramToolStatusResult,
@@ -33,7 +34,7 @@ import { isWithinRoot } from "../../../workspace/KnownWorkspaces.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { AgentProfiles } from "../../../hostedBlender/profileRoute.ts";
-import { hasBlenderHook } from "../../../hostedBlender/programProfile.ts";
+import { hasBlenderExtension, hookSupports } from "../../../hostedBlender/controlHook.ts";
 import { HostedBlenderToolkit, HostedProgramImageToolkit, HostedProgramToolkit } from "./tools.ts";
 
 // The session's capability is fixed when it starts; the switch is read on every call.
@@ -539,7 +540,7 @@ const programHandlers = {
       const root = yield* threadWorkspaceRoot(threadId);
       const running = yield* Effect.forEach(yield* hostedBlender.programs(threadId), (program) =>
         Effect.gen(function* () {
-          const blender = hasBlenderHook(program.profile);
+          const blender = hasBlenderExtension(program.profile);
           const base = live(program.role);
           const servers = hostedProgramMcpServers(program.profile.id);
           const allowed = yield* agents.programAllowsAgents(program.profile.id);
@@ -584,7 +585,9 @@ const programHandlers = {
             ...(folder === undefined ? {} : { folder }),
             unsaved: program.unsaved,
             ...(program.waitingAtPrompt ? { waitingAtPrompt: true } : {}),
-            hook: program.profile.hook?.supports ?? [],
+            hook: HostedProgramHookMessage.literals.filter((message) =>
+              hookSupports(program.profile, message),
+            ),
             // Only Blender's MCP is registered for agents so far.
             ...(blender
               ? { mcpServer: program.role === "master" ? servers.master : servers.hosted }

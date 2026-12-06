@@ -48,4 +48,12 @@ describe("HostedProgramProfile", () => {
       decode({ ...minimal, project: { ...project, workingCopyName: "copy.FCStd" } })._tag,
     ).toBe("Failure");
   });
+
+  it("lets only a shipped profile's hook name {plugin}, the file T3 writes for it", () => {
+    const hook = { plugin: { arguments: ["--load", "{plugin}"] }, supports: ["state"] };
+    expect(decode({ ...minimal, hook })._tag).toBe("Failure");
+    expect(decode({ ...minimal, origin: "shipped", hook })._tag).toBe("Success");
+    const own = { ...hook, plugin: { arguments: ["--load", "/home/me/t3hook.py"] } };
+    expect(decode({ ...minimal, hook: own })._tag).toBe("Success");
+  });
 });
