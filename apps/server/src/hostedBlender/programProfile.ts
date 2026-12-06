@@ -119,7 +119,9 @@ export const programHelperArguments = (
     readonly stateDir: string;
     /** The executable the profile's `find` located. */
     readonly program: string;
-    readonly file: string;
+    /** A file project's file, or a folder project's folder; neither for an empty start. */
+    readonly file?: string;
+    readonly folder?: string;
     readonly width: number;
     readonly height: number;
   },
@@ -140,7 +142,10 @@ export const programHelperArguments = (
     "--height",
     String(launch.height),
     "--",
-    ...programCommand(profile, launch.program, { file: launch.file }),
+    ...programCommand(profile, launch.program, {
+      ...(launch.file === undefined ? {} : { file: launch.file }),
+      ...(launch.folder === undefined ? {} : { folder: launch.folder }),
+    }),
   ];
 };
 

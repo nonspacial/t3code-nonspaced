@@ -1,7 +1,13 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import { IsoDateTime, PositiveInt, TrimmedNonEmptyString, TrimmedString } from "./baseSchemas.ts";
+import {
+  IsoDateTime,
+  PositiveInt,
+  ThreadId,
+  TrimmedNonEmptyString,
+  TrimmedString,
+} from "./baseSchemas.ts";
 
 /**
  * A profile comes from people and agents as well as T3, so a field this build doesn't know is
@@ -311,3 +317,23 @@ export const HostedProgramListing = Schema.Struct({
   mcp: Schema.optionalKey(HostedProgramMcpPreview),
 });
 export type HostedProgramListing = typeof HostedProgramListing.Type;
+
+/**
+ * Copies the thread's working copy whole over its master. `masterRevision` is the master's version
+ * the person agreed to replace, as a `masterChanged` answer named it.
+ */
+export const HostedProgramCopyBackInput = Schema.Struct({
+  threadId: ThreadId,
+  masterRevision: Schema.optionalKey(Schema.String),
+});
+export type HostedProgramCopyBackInput = typeof HostedProgramCopyBackInput.Type;
+
+/**
+ * `masterChanged`: the master changed since the copy was made (or T3 can't tell), so nothing was
+ * copied; asked again with this `masterRevision`, it replaces that version only.
+ */
+export const HostedProgramCopyBackResult = Schema.Union([
+  Schema.Struct({ status: Schema.Literal("copied") }),
+  Schema.Struct({ status: Schema.Literal("masterChanged"), masterRevision: Schema.String }),
+]);
+export type HostedProgramCopyBackResult = typeof HostedProgramCopyBackResult.Type;

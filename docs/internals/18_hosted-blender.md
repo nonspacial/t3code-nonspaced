@@ -46,10 +46,18 @@ session, and a master's only through relays, one per agent thread and session, o
 current session and closed when that session's access ends. With no agent thread, nothing listens
 for a master's agents.
 
+A profile that opens files directly by default (FreeCAD, TouchDesigner) has a second exception:
+every thread opening the same file directly joins the program the first opened, which publishes
+its state to each, counts once, and passes to another sharer when the thread that started it
+leaves; the last to leave closes it as a settle does. Blender, which opens working copies by
+default, keeps one thread per file and shares only through its master. A working copy is never
+shared, and a folder project (never copied) or an empty start is opened as it is. Without
+`workingCopy`, the person's open opens the file named and an agent's follows the profile's default.
+
 ## A finished thread's working copy is held, never left
 
-`blender_start` records each working copy it makes (its thread, its master by real path, its
-place) in T3's state, beside the recovery copies but not as one: a recovery copy is unsaved work
+`blender_start`, and any open asking for a working copy, records each copy it makes (its thread,
+its program, its master by real path and revision, its place) in T3's state, beside the recovery copies but not as one: a recovery copy is unsaved work
 over a file, a held copy is the file itself, so neither's lifecycle fits the other. Only a copy
 T3 recorded is ever moved or deleted, and only while it is still a regular file with one name,
 named and placed as that thread's copy of that master; anything else stays, and Settings says
@@ -96,6 +104,13 @@ deleted or missing thread left, and forgets a copy whose file is gone only while
 root and master are there: a drive not mounted looks like a removed worktree, and an empty mount
 point like an emptied folder, so those records wait for the drive or the 30 days. A held file
 can't be opened, chosen as a master or started by an agent. Agents can't delete held copies.
+
+Whole-file copy-back replaces the master with the copy as saved, staged beside it and renamed
+over it. It goes ahead only while the master is still the revision the copy was made from (or
+last copied back over); otherwise, or when the record has none, it answers `masterChanged` with
+the revision there now and replaces only that one once the person agrees, so a change they made
+meanwhile is never overwritten unseen. A hosted program with the master open refuses it, since its
+next save would undo it. Blender's object-by-object copy-back stays the agent's, through its hook.
 
 ## A quit is one record
 

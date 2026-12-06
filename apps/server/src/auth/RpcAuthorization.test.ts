@@ -102,6 +102,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.hostedProgramSetView,
       WS_METHODS.hostedProgramSetTimeline,
       WS_METHODS.hostedProgramOpenMaster,
+      WS_METHODS.hostedProgramCopyBack,
       WS_METHODS.hostedProgramMoveIntoT3,
       WS_METHODS.hostedProgramCheckSetup,
       WS_METHODS.hostedProgramInstallWithAgent,

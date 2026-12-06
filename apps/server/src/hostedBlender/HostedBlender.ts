@@ -31,6 +31,8 @@ import {
   TrimmedNonEmptyString,
   HostedBlenderViewCapture,
   HostedBlenderViewProjection,
+  type HostedProgramCopyBackInput,
+  type HostedProgramCopyBackResult,
   type HostedProgramProfile,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -105,6 +107,8 @@ import {
   programHelperArguments,
   recoveryStemOf,
   shortcutKeys,
+  workingCopyNameOf,
+  workingCopySuffixOf,
 } from "./programProfile.ts";
 import {
   type BlenderExit,
@@ -569,9 +573,9 @@ export class HostedBlender extends Context.Service<
   HostedBlender,
   {
     /**
-     * `agentWorkingCopy`: `blender_start` opens the thread's working copy, the only file whose
-     * Blender listens for the thread's agent. Any other open first asks the desktop Blender, as
-     * a master does, and is refused while it has the file open unless `desktop` says what to do.
+     * `agentWorkingCopy`: only `blender_start`'s copy listens for the agent. Other Blender opens
+     * ask the desktop Blender first. `workingCopy` opens the thread's copy, made if needed. Direct
+     * opens of one file share one program in profiles that open directly; Blender's never.
      */
     readonly open: (
       input: HostedBlenderOpenFileInput,
@@ -579,8 +583,18 @@ export class HostedBlender extends Context.Service<
         readonly agentWorkingCopy?: boolean;
         /** The program to open it in; Blender's profile by default. */
         readonly profile?: HostedProgramProfile;
+        /** An agent asked: without `workingCopy`, the profile's default open mode applies. */
+        readonly agent?: boolean;
       },
     ) => Effect.Effect<void, HostedBlenderError>;
+    /**
+     * Copies the thread's working copy, as saved, whole over its master. Asks (`masterChanged`)
+     * when the master changed since the copy was made, unless `masterRevision` names the version
+     * there now; refused while the copy has unsaved changes or a hosted program has the master.
+     */
+    readonly copyBack: (
+      input: HostedProgramCopyBackInput,
+    ) => Effect.Effect<HostedProgramCopyBackResult, HostedBlenderError>;
     /**
      * The thread's agent listener, or null with no hosted Blender. `wait` waits for a starting
      * listener to settle; one that never does counts as failed.
@@ -638,6 +652,10 @@ export class HostedBlender extends Context.Service<
       readonly path: string;
       /** Its place under the workspace's real root, which the pane names it by. */
       readonly relativePath: string;
+      /** Blender's by default. */
+      readonly profile?: HostedProgramProfile;
+      /** The master's revision the copy was made from, which copy-back checks against. */
+      readonly copiedFrom?: string | null;
     }) => Effect.Effect<void>;
     /**
      * Puts the thread's held copy that sat at `path` back there, never over a file there now,
@@ -684,8 +702,12 @@ export class HostedBlender extends Context.Service<
      */
     readonly openMaster: (
       input: HostedBlenderOpenInput,
-      /** The provider session whose agent asked; access lasts only while it is current. */
-      options?: { readonly agentSession?: string },
+      options?: {
+        /** The provider session whose agent asked; access lasts only while it is current. */
+        readonly agentSession?: string;
+        /** The program it opens in: the thread's known master's, else Blender's. */
+        readonly profile?: HostedProgramProfile;
+      },
     ) => Effect.Effect<
       | { readonly _tag: "desktop" }
       | { readonly _tag: "hosted"; readonly desktopUnchecked: boolean },
@@ -698,7 +720,10 @@ export class HostedBlender extends Context.Service<
      * known but not chosen: nothing starts, no relay opens, and no master Blender counts it until
      * an open chooses it. A master already chosen stays.
      */
-    readonly knowMaster: (input: HostedBlenderOpenInput) => Effect.Effect<void, HostedBlenderError>;
+    readonly knowMaster: (
+      input: HostedBlenderOpenInput,
+      options?: { readonly profile?: HostedProgramProfile },
+    ) => Effect.Effect<void, HostedBlenderError>;
     /**
      * The thread stops using its master; the master Blender quits when no thread uses it. One
      * with unsaved changes stays open until someone quits it.
@@ -832,11 +857,23 @@ const closeInEffect = (closing: Closing | null) =>
   closing !== null && closing.shown !== "cancelled" && closing.shown !== "noWindow";
 
 interface Instance {
-  /** Its key in `instances`: the thread for a working Blender, `master:<file>` for a master. */
-  readonly key: string;
+  /**
+   * Its key in `instances`: the thread for a working Blender, `master:<file>` for a master. A
+   * shared direct open passes to one of its sharers when its thread leaves.
+   */
+  key: string;
   readonly role: HostedBlenderRole;
   /** A working Blender's thread; for a master, the thread that started it. */
-  readonly threadId: ThreadId;
+  threadId: ThreadId;
+  /**
+   * Other threads that opened the same file directly, by the path each named it by: one program
+   * for all of them, which the last to leave closes.
+   */
+  readonly sharers: Map<ThreadId, string>;
+  /** A direct open of a project file in a profile that opens directly: others share it. */
+  readonly shareable: boolean;
+  /** A folder project, opened as it is. */
+  readonly workingOnOriginal: boolean;
   /** A master's threads, and those of them whose agents copy back through it. */
   readonly masterThreads: Set<ThreadId>;
   readonly agentThreads: Set<ThreadId>;
@@ -1119,6 +1156,11 @@ const make = Effect.gen(function* () {
   // Copies whose file the last Reopen found gone, by `copyId`; the pane shows where the copy is.
   const missingOriginals = new Set<string>();
   const copyId = (threadId: string, key: string) => `${threadId}\n${key}`;
+  // The profiles opens have named, by id: a record names its program by id alone.
+  const knownProfiles = new Map<string, HostedProgramProfile>([
+    [BLENDER_PROFILE.id, BLENDER_PROFILE],
+  ]);
+  const profileNamed = (id: string) => knownProfiles.get(id) ?? null;
   /** Each thread's master file, by its checked real path, and what T3 last saw of it. */
   const threadMasters = new Map<
     ThreadId,
@@ -1136,6 +1178,8 @@ const make = Effect.gen(function* () {
        * master is never joined to, nor moved with, a master Blender another thread starts.
        */
       chosen: boolean;
+      /** The program its working copy opens in, which opens the master too. */
+      profile: HostedProgramProfile;
     }
   >();
   // Masters whose last start failed, by real path, until they are opened again.
@@ -1194,7 +1238,8 @@ const make = Effect.gen(function* () {
       Effect.provideService(FileSystem.FileSystem, fileSystem),
       Effect.provideService(Path.Path, path),
     );
-  const notOwnCopy = (record: WorkingCopyRecord) => withFiles(WorkingCopies.notOwnCopy(record));
+  const notOwnCopy = (record: WorkingCopyRecord) =>
+    withFiles(WorkingCopies.notOwnCopy(record, profileNamed(record.profile)));
   const renameOut = (from: string, held: string) => withFiles(WorkingCopies.renameOut(from, held));
   const copyOut = (from: string, held: string) => withFiles(WorkingCopies.copyOut(from, held));
   const takeCopied = (from: string, copied: WorkingCopies.CopiedFile) =>
@@ -1210,9 +1255,11 @@ const make = Effect.gen(function* () {
   const prepareHeldFolder = (root: string, held: string) =>
     withFiles(WorkingCopies.prepareHeldFolder(root, held));
   const heldFolderInside = (root: string) => withFiles(WorkingCopies.heldFolderInside(root));
-  // Held records carry no program yet: every one is Blender's.
-  const removeBackups = (copy: string) =>
-    withFiles(WorkingCopies.removeBackups(copy, BLENDER_PROFILE));
+  // Only after `notOwnCopy` passed, which only a known profile does.
+  const removeBackups = (record: WorkingCopyRecord) =>
+    withFiles(
+      WorkingCopies.removeBackups(record.path, profileNamed(record.profile) ?? BLENDER_PROFILE),
+    );
   const workingCopyId = (threadId: string, copyPath: string) =>
     NodeCrypto.createHash("sha256").update(`${threadId}\n${copyPath}`).digest("hex");
   const workingCopyDir = (id: string) => path.join(workingCopiesDir, id);
@@ -1512,18 +1559,28 @@ const make = Effect.gen(function* () {
             ))(heldCardsByThread()),
           ...Array.from(instances.values())
             .filter((instance) => instance.role === "working")
-            .map((instance): [string, PublishedState] => [
-              instance.threadId,
-              {
+            .flatMap((instance): Array<[string, PublishedState]> => {
+              const shown = (relativePath: string): PublishedState => ({
                 status: instance.status,
-                relativePath: instance.relativePath,
+                relativePath,
                 dirty: instance.dirty,
                 ...unsavedOf(instance),
                 ...(instance.agentActing ? { agentActing: true } : {}),
+                ...(instance.workingOnOriginal ? { workingOnOriginal: true } : {}),
                 ...openFileOf(instance),
                 ...reloadKeptOf(instance),
-              },
-            ]),
+              });
+              return [
+                [instance.threadId, shown(instance.relativePath)],
+                ...Array.from(
+                  instance.sharers,
+                  ([threadId, relativePath]): [string, PublishedState] => [
+                    threadId,
+                    shown(relativePath),
+                  ],
+                ),
+              ];
+            }),
         ]),
       ).pipe(
         Effect.andThen(
@@ -1658,7 +1715,7 @@ const make = Effect.gen(function* () {
         input.threadId,
         key,
         {
-          profile: BLENDER_PROFILE.id,
+          profile: input.profile.id,
           threadId: input.threadId,
           file,
           kind: input.kind,
@@ -1673,7 +1730,7 @@ const make = Effect.gen(function* () {
     yield* fileSystem.makeDirectory(copyDir(input.threadId, key), { recursive: true });
     yield* fileSystem.remove(sessionPath(input.threadId, key), { force: true });
     yield* writeRecord({
-      profile: BLENDER_PROFILE.id,
+      profile: input.profile.id,
       threadId: input.threadId,
       file,
       kind: input.kind,
@@ -2056,6 +2113,7 @@ const make = Effect.gen(function* () {
     path: record.path,
     ...(record.relativePath === undefined ? {} : { relativePath: record.relativePath }),
     state: "live",
+    ...(record.copiedFrom === undefined ? {} : { copiedFrom: record.copiedFrom }),
   });
   /**
    * Whether a copy's files being gone means they were removed: its workspace is there, and so is
@@ -2101,7 +2159,7 @@ const make = Effect.gen(function* () {
         yield* dropWorkingCopy(id);
         return null;
       }
-      yield* removeBackups(record.path);
+      yield* removeBackups(record);
       const held: WorkingCopyRecord = { ...record, state: "held" };
       yield* writeWorkingCopy(held);
       return held;
@@ -3847,8 +3905,12 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => null),
         Effect.provideContext(lookupContext),
       );
-      // The file `open` checked must still be that file, not a link swapped in since.
-      if ((yield* fileSystem.realPath(instance.blendPath)) !== instance.blendPath) {
+      // The file `open` checked must still be that file, not a link swapped in since. An empty
+      // start has none.
+      if (
+        instance.blendPath !== "" &&
+        (yield* fileSystem.realPath(instance.blendPath)) !== instance.blendPath
+      ) {
         return yield* Effect.logWarning("hosted Blender's file changed before it started");
       }
       // Read before Blender reads it, so a change made meanwhile still counts as one.
@@ -3882,7 +3944,11 @@ const make = Effect.gen(function* () {
         : programHelperArguments(instance.profile, {
             stateDir,
             program: tools.program,
-            file: instance.blendPath,
+            ...(instance.profile.project.kind === "folder"
+              ? { folder: instance.blendPath }
+              : instance.blendPath === ""
+                ? {}
+                : { file: instance.blendPath }),
             ...INITIAL_SIZE,
           });
       const handle = yield* Effect.acquireRelease(
@@ -4145,14 +4211,28 @@ const make = Effect.gen(function* () {
   // Runs inside open's or openMaster's span.
   const checkedBlend = Effect.fnUntraced(function* (
     threadId: ThreadId,
-    relativePath: string,
+    relativePath: string | undefined,
     profile: HostedProgramProfile,
   ) {
     const tools = yield* toolsFor(profile);
-    if (!isProjectFile(profile, relativePath))
+    const { kind, extensions } = profile.project;
+    // A folder project may name none: an Ableton set is a folder like any other.
+    if (
+      kind !== "none" &&
+      (relativePath === undefined ||
+        ((kind === "file" || extensions.length > 0) && !isProjectFile(profile, relativePath)))
+    ) {
       return yield* new HostedBlenderError({ reason: "notBlendFile" });
+    }
     const root = yield* threadRoot(threadId);
     if (root === undefined) return yield* new HostedBlenderError({ reason: "threadNotFound" });
+    // No project: it starts empty, named by its program, with no file of its own.
+    if (kind === "none" || relativePath === undefined) {
+      const realRoot = yield* fileSystem
+        .realPath(root)
+        .pipe(Effect.mapError(() => new HostedBlenderError({ reason: "fileNotFound" })));
+      return { tools, profile, relativePath: profile.name, blendPath: "", root: realRoot };
+    }
     // No cause on these: the error reaches the browser, and the reason says what was wrong.
     const resolved = yield* workspacePaths
       .resolveRelativePathWithinRoot({ workspaceRoot: root, relativePath })
@@ -4172,7 +4252,9 @@ const make = Effect.gen(function* () {
     const stat = yield* fileSystem
       .stat(real[1])
       .pipe(Effect.mapError(() => new HostedBlenderError({ reason: "fileNotFound" })));
-    if (stat.type !== "File") return yield* new HostedBlenderError({ reason: "fileNotFound" });
+    if (stat.type !== (kind === "folder" ? "Directory" : "File")) {
+      return yield* new HostedBlenderError({ reason: "fileNotFound" });
+    }
     return {
       tools,
       profile,
@@ -4232,20 +4314,28 @@ const make = Effect.gen(function* () {
       readonly workspaceRoot: string;
       /** A recovery copy or autosave to restore over the file. */
       readonly recover: string | null;
+      /** Other threads opening the same file directly join it. */
+      readonly shareable?: boolean;
     },
     tools: { readonly helper: string; readonly program: string },
   ) {
     // Checked as the launch is reserved, with no wait since: a switch-off scan either sees it
     // or it never starts.
     if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
+    const empty = input.blendPath === "";
     const launchFile: KeptFile =
       input.role === "master"
         ? masterFileOf(input.blendPath)
-        : { kind: "workspace", relativePath: input.relativePath };
+        : empty
+          ? { kind: "untitled" }
+          : { kind: "workspace", relativePath: input.relativePath };
     const instance: Instance = {
       key: input.role === "master" ? masterKey(input.blendPath) : input.threadId,
       role: input.role,
       threadId: input.threadId,
+      sharers: new Map(),
+      shareable: input.shareable === true,
+      workingOnOriginal: input.profile.project.kind === "folder",
       masterThreads: new Set(input.role === "master" ? [input.threadId] : []),
       agentThreads: new Set(),
       forwards: new Map(),
@@ -4310,9 +4400,10 @@ const make = Effect.gen(function* () {
       forwardLock: yield* Semaphore.make(1),
       retryQuit: false,
       desktopUnchecked: false,
-      openFile: undefined,
-      openRealPath: input.blendPath,
-      watched: yield* SubscriptionRef.make<ReadonlyArray<string>>([input.blendPath]),
+      // An empty start has nothing open, as the program says when it says nothing.
+      openFile: empty ? null : undefined,
+      openRealPath: empty ? null : input.blendPath,
+      watched: yield* SubscriptionRef.make<ReadonlyArray<string>>(empty ? [] : [input.blendPath]),
       stale: false,
       reloadKept: null,
       heldEdits: null,
@@ -4351,14 +4442,29 @@ const make = Effect.gen(function* () {
   });
 
   const open: HostedBlender["Service"]["open"] = Effect.fn("HostedBlender.open")(function* (
-    { threadId, relativePath, desktop: choice },
+    { threadId, relativePath, desktop: choice, workingCopy },
     options,
   ) {
     yield* Effect.annotateCurrentSpan({ threadId, desktop: choice ?? "ask" });
     yield* afterSalvage;
+    const profile = options?.profile ?? BLENDER_PROFILE;
+    knownProfiles.set(profile.id, profile);
+    if (workingCopy ?? (options?.agent === true && profile.project.defaultOpen === "workingCopy")) {
+      if (profile.project.kind === "file") {
+        return yield* openWorkingCopy(threadId, relativePath, profile, options);
+      }
+      // A folder (gigabytes of media, perhaps) or an empty start is never copied: by default it
+      // opens as it is, and asked for, a copy is refused.
+      if (workingCopy === true) {
+        return yield* new HostedBlenderError({ reason: "workingCopyUnsupported" });
+      }
+    }
     // Move into T3 for a file the thread hasn't made its master yet: opening it as the master
     // finds it on the desktop, and the Move hands it over from there.
     if (choice === "move") {
+      if (relativePath === undefined) {
+        return yield* new HostedBlenderError({ reason: "notBlendFile" });
+      }
       // The master is stored by the path the workspace check gives, which the Move must name.
       const chosen = (yield* checkedBlend(threadId, relativePath, BLENDER_PROFILE)).relativePath;
       yield* openMasterFile({ threadId, relativePath: chosen }, { desktopOnly: true }, undefined);
@@ -4366,13 +4472,10 @@ const make = Effect.gen(function* () {
     }
     yield* openingCopy(
       threadId,
-      relativePath,
+      relativePath ?? "",
       Effect.gen(function* () {
-        const profile = options?.profile ?? BLENDER_PROFILE;
         const file = yield* checkedBlend(threadId, relativePath, profile);
-        if (
-          releasedHolds(threadId, fileKeyOf({ kind: "workspace", relativePath: file.relativePath }))
-        ) {
+        if (releasedHolds(threadId, fileKeyOf(workingFileOf(file)))) {
           return yield* new HostedBlenderError({ reason: "stillSaving" });
         }
         if (
@@ -4387,6 +4490,82 @@ const make = Effect.gen(function* () {
         );
       }),
     );
+  });
+
+  /** What a working program's copies name its file by: an empty start's is untitled. */
+  const workingFileOf = (file: {
+    readonly relativePath: string;
+    readonly blendPath: string;
+  }): KeptFile =>
+    file.blendPath === ""
+      ? { kind: "untitled" }
+      : { kind: "workspace", relativePath: file.relativePath };
+
+  /**
+   * Opens the thread's working copy of the file at `relativePath` (the master), made beside it
+   * from the master unless there, and names the master the thread's. The thread's copy named
+   * directly opens as it is. Runs inside open's span.
+   */
+  const openWorkingCopy = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    relativePath: string | undefined,
+    profile: HostedProgramProfile,
+    options: { readonly agentWorkingCopy?: boolean } | undefined,
+  ) {
+    const master = yield* checkedBlend(threadId, relativePath, profile);
+    const tag = WorkingCopies.threadTag(threadId);
+    const named = path.basename(master.relativePath);
+    const isCopy = named.endsWith(workingCopySuffixOf(profile, tag));
+    const copyPath = isCopy
+      ? master.blendPath
+      : path.join(
+          path.dirname(master.blendPath),
+          workingCopyNameOf(profile, path.basename(master.blendPath), tag),
+        );
+    const copyRelative = path.relative(master.root, copyPath);
+    yield* openingCopy(
+      threadId,
+      copyRelative,
+      Effect.gen(function* () {
+        if (!isCopy) {
+          // Read before the copy, so a change to the master meanwhile still counts at copy-back.
+          const copiedFrom = yield* readFileRevision(master.blendPath);
+          const created = yield* withFiles(
+            WorkingCopies.createWorkingCopy(master.blendPath, copyPath),
+          ).pipe(
+            Effect.mapError(
+              (failure) =>
+                new HostedBlenderError({
+                  reason: failure.reason === "notSeparate" ? "copyNotSeparate" : "copyFailed",
+                }),
+            ),
+          );
+          // Only a copy T3 made is ever held, deleted or copied back; one there may be the person's.
+          const id = workingCopyId(threadId, copyPath);
+          if (created) {
+            yield* writeWorkingCopy({
+              ...(workingCopies.get(id) ?? {
+                profile: profile.id,
+                threadId,
+                master: master.blendPath,
+                path: copyPath,
+                relativePath: copyRelative,
+                state: "live",
+              }),
+              copiedFrom,
+            }).pipe(Effect.mapError(() => new HostedBlenderError({ reason: "copyFailed" })));
+          }
+        }
+        const file = yield* checkedBlend(threadId, copyRelative, profile);
+        if (releasedHolds(threadId, fileKeyOf(workingFileOf(file)))) {
+          return yield* new HostedBlenderError({ reason: "stillSaving" });
+        }
+        yield* claimLock.withPermits(1)(
+          startWorking(threadId, file, null, false, options?.agentWorkingCopy === true),
+        );
+      }),
+    );
+    if (!isCopy) yield* knowMasterFile(threadId, master);
   });
 
   /**
@@ -4413,7 +4592,13 @@ const make = Effect.gen(function* () {
   const instanceFor = (threadId: string, role: HostedBlenderRole | undefined) => {
     if (role !== "master") {
       const working = instances.get(threadId);
-      return working?.role === "working" ? working : undefined;
+      if (working?.role === "working") return working;
+      for (const instance of instances.values()) {
+        if (instance.role === "working" && instance.sharers.has(threadId as ThreadId)) {
+          return instance;
+        }
+      }
+      return undefined;
     }
     const known = threadMasters.get(threadId as ThreadId);
     const master = known === undefined ? undefined : instances.get(masterKey(known.blendPath));
@@ -4431,19 +4616,45 @@ const make = Effect.gen(function* () {
     agentWorkingCopy: boolean,
   ) {
     // Checked together, with no wait before the launch is reserved.
-    const existing = instances.get(threadId);
+    const existing = instanceFor(threadId, undefined);
     if (existing) {
-      if (existing.relativePath === file.relativePath) return cancelOwedClose(existing);
+      if (
+        existing.threadId === threadId
+          ? existing.relativePath === file.relativePath
+          : existing.blendPath === file.blendPath
+      ) {
+        return cancelOwedClose(existing);
+      }
       return yield* new HostedBlenderError({ reason: "otherFileOpen" });
     }
     // Its end would keep a newer copy of the same file; other files' copies are never touched.
-    const key = fileKeyOf({ kind: "workspace", relativePath: file.relativePath });
+    const key = fileKeyOf(workingFileOf(file));
     if (!allowPendingRecovery && records.get(threadId)?.get(key)?.recovery === true) {
       return yield* new HostedBlenderError({ reason: "recoveryPending" });
     }
-    // One file is open in at most one hosted Blender, whichever thread opened it.
-    const claim = yield* claimedBy(file.blendPath);
+    // Opened directly, a project file is the one program of every thread that opens it, in a
+    // profile that opens files directly. Blender's direct opens stay one thread's: they share
+    // through its master instead. A working copy is its thread's alone.
+    const shareable =
+      file.blendPath !== "" &&
+      file.profile.project.defaultOpen === "direct" &&
+      ![...workingCopies.values()].some((record) => record.path === file.blendPath);
+    // One file is open in at most one hosted program, which threads may share as above. An empty
+    // start has no file.
+    const claim = file.blendPath === "" ? undefined : yield* claimedBy(file.blendPath);
     if (claim === "released") return yield* new HostedBlenderError({ reason: "stillSaving" });
+    if (
+      shareable &&
+      typeof claim === "object" &&
+      claim.shareable &&
+      claim.profile.id === file.profile.id &&
+      claim.blendPath === file.blendPath
+    ) {
+      claim.sharers.set(threadId, file.relativePath);
+      failedStarts.delete(threadId);
+      cancelOwedClose(claim);
+      return yield* publishNow();
+    }
     if (claim !== undefined) {
       return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
     }
@@ -4458,6 +4669,7 @@ const make = Effect.gen(function* () {
         agentWorkingCopy,
         workspaceRoot: file.root,
         recover,
+        shareable,
       },
       file.tools,
     );
@@ -4505,12 +4717,18 @@ const make = Effect.gen(function* () {
     if (file.kind !== "workspace") {
       return yield* new HostedBlenderError({ reason: "notInWorkspace" });
     }
+    // In the program that left it, as its record or its held copy names it.
+    const heldRecord = [...workingCopies.values()].find(
+      (copy) => copy.threadId === threadId && copy.relativePath === file.relativePath,
+    );
+    const profile =
+      profileNamed(record?.profile ?? heldRecord?.profile ?? BLENDER_PROFILE.id) ?? BLENDER_PROFILE;
     // A copy held since the thread finished goes back first, for its unsaved work to land on.
     yield* openingCopy(
       threadId,
       file.relativePath,
       Effect.gen(function* () {
-        const checked = yield* checkedBlend(threadId, file.relativePath, BLENDER_PROFILE).pipe(
+        const checked = yield* checkedBlend(threadId, file.relativePath, profile).pipe(
           Effect.tapError((error) => noteMissing(error, threadId, key)),
         );
         failedRestores.delete(copyId(threadId, key));
@@ -5111,11 +5329,29 @@ const make = Effect.gen(function* () {
       Effect.asVoid,
     );
 
+  /**
+   * The thread stops using a program other threads opened too, which stays theirs: true when it
+   * did. The thread that opened it hands it to the next.
+   */
+  const leaveShared = (instance: Instance, threadId: ThreadId) =>
+    Effect.suspend(() => {
+      if (instance.sharers.delete(threadId)) return publishNow().pipe(Effect.as(true));
+      const next = instance.sharers.keys().next();
+      if (instance.threadId !== threadId || next.done === true) return Effect.succeed(false);
+      instance.sharers.delete(next.value);
+      instances.delete(instance.key);
+      instance.key = next.value;
+      instance.threadId = next.value;
+      instances.set(instance.key, instance);
+      return publishNow().pipe(Effect.as(true));
+    });
+
   const closeOnSettle: HostedBlender["Service"]["closeOnSettle"] = Effect.fn(
     "HostedBlender.closeOnSettle",
   )(function* ({ threadId }) {
     yield* Effect.annotateCurrentSpan({ threadId });
     const instance = instanceFor(threadId, undefined);
+    if (instance !== undefined && (yield* leaveShared(instance, threadId))) return;
     // With a Blender, its end holds the copy, however long a held close keeps it open.
     if (instance !== undefined) return yield* closeInstance(instance, "settle");
     yield* holdFinished(threadId).pipe(Effect.forkIn(serviceScope));
@@ -5125,7 +5361,9 @@ const make = Effect.gen(function* () {
     "HostedBlender.forgetThread",
   )(function* ({ threadId }) {
     yield* Effect.annotateCurrentSpan({ threadId });
-    const instance = instanceFor(threadId, undefined);
+    const found = instanceFor(threadId, undefined);
+    const instance =
+      found !== undefined && (yield* leaveShared(found, threadId)) ? undefined : found;
     yield* Effect.gen(function* () {
       if (instance !== undefined) {
         yield* end(instance, yield* deadlineIn(QUIT_TIMEOUT, false), "deleted");
@@ -5863,11 +6101,23 @@ const make = Effect.gen(function* () {
   const openMasterFile = Effect.fnUntraced(function* (
     { threadId, relativePath }: { readonly threadId: ThreadId; readonly relativePath: string },
     /** `desktopOnly`: the preview's Move, which goes ahead only while the desktop Blender has it. */
-    options: { readonly agentSession?: string; readonly desktopOnly?: boolean } | undefined,
+    options:
+      | {
+          readonly agentSession?: string;
+          readonly desktopOnly?: boolean;
+          readonly profile?: HostedProgramProfile;
+        }
+      | undefined,
     recover: string | null | undefined,
   ) {
     yield* afterSalvage;
-    const file = yield* checkedBlend(threadId, relativePath, BLENDER_PROFILE);
+    // The thread's known master opens in the program its working copy did.
+    const known = threadMasters.get(threadId);
+    const profile =
+      options?.profile ??
+      (known?.relativePath === relativePath ? known.profile : undefined) ??
+      BLENDER_PROFILE;
+    const file = yield* checkedBlend(threadId, relativePath, profile);
     if (releasedHolds(MASTER_OWNER, fileKeyOf(masterFileOf(file.blendPath)))) {
       return yield* new HostedBlenderError({ reason: "stillSaving" });
     }
@@ -5891,6 +6141,7 @@ const make = Effect.gen(function* () {
           desktopPath: null,
           agentSession: null,
           chosen: true,
+          profile: file.profile,
         };
         known.chosen = true;
         if (options?.agentSession !== undefined) known.agentSession = options.agentSession;
@@ -5951,9 +6202,11 @@ const make = Effect.gen(function* () {
         return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
       }
       if (existing !== undefined) return { instance: existing, desktopUnchecked: false };
-      const probe = Option.isNone(desktop)
-        ? Option.some<DesktopBlender.DesktopBlenderProbe>({ _tag: "none" })
-        : yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
+      // Only Blender is asked of the desktop; no other program has a desktop T3 can ask.
+      const probe =
+        Option.isNone(desktop) || file.profile.hook?.extension !== "blender"
+          ? Option.some<DesktopBlender.DesktopBlenderProbe>({ _tag: "none" })
+          : yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
       // The desktop Blender keeps a master it has open, under any name for the same file.
       if (
         Option.isSome(probe) &&
@@ -6181,33 +6434,46 @@ const make = Effect.gen(function* () {
   };
 
   const knowMaster: HostedBlender["Service"]["knowMaster"] = Effect.fn("HostedBlender.knowMaster")(
-    function* ({ threadId, relativePath }) {
+    function* ({ threadId, relativePath }, options) {
       yield* Effect.annotateCurrentSpan({ threadId });
       yield* afterSalvage;
-      const file = yield* checkedBlend(threadId, relativePath, BLENDER_PROFILE);
-      yield* inThreadQueue(threadId)(
-        Effect.suspend(() => {
-          const previous = threadMasters.get(threadId);
-          // A master the person or an agent chose stays; switching is an open's.
-          if (previous?.blendPath === file.blendPath || previous?.chosen === true) {
-            return Effect.void;
-          }
-          heldStale = true;
-          threadMasters.set(threadId, {
-            blendPath: file.blendPath,
-            relativePath: file.relativePath,
-            desktop: null,
-            desktopDirty: false,
-            desktopPath: null,
-            agentSession: null,
-            chosen: false,
-          });
-          return publishNow();
-        }),
-      );
-      yield* checkMasters(file.blendPath).pipe(Effect.forkIn(serviceScope));
+      const file = yield* checkedBlend(threadId, relativePath, options?.profile ?? BLENDER_PROFILE);
+      yield* knowMasterFile(threadId, file);
     },
   );
+
+  /** The master a working copy was made from, known but not chosen, as `knowMaster` says. */
+  const knowMasterFile = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    file: {
+      readonly relativePath: string;
+      readonly blendPath: string;
+      readonly profile: HostedProgramProfile;
+    },
+  ) {
+    yield* inThreadQueue(threadId)(
+      Effect.suspend(() => {
+        const previous = threadMasters.get(threadId);
+        // A master the person or an agent chose stays; switching is an open's.
+        if (previous?.blendPath === file.blendPath || previous?.chosen === true) {
+          return Effect.void;
+        }
+        heldStale = true;
+        threadMasters.set(threadId, {
+          blendPath: file.blendPath,
+          relativePath: file.relativePath,
+          desktop: null,
+          desktopDirty: false,
+          desktopPath: null,
+          agentSession: null,
+          chosen: false,
+          profile: file.profile,
+        });
+        return publishNow();
+      }),
+    );
+    yield* checkMasters(file.blendPath).pipe(Effect.forkIn(serviceScope));
+  });
 
   const reopenMaster: HostedBlender["Service"]["reopenMaster"] = Effect.fn(
     "HostedBlender.reopenMaster",
@@ -6419,7 +6685,7 @@ const make = Effect.gen(function* () {
       }
       bytes = copied.size;
     }
-    yield* removeBackups(record.path);
+    yield* removeBackups(record);
     leftInProject.delete(id);
     yield* writeWorkingCopy({ ...holding, bytes, state: "held" });
   });
@@ -6430,7 +6696,7 @@ const make = Effect.gen(function* () {
     const why = yield* notOwnCopy(record);
     if (why === null) {
       yield* fileSystem.remove(record.path);
-      yield* removeBackups(record.path);
+      yield* removeBackups(record);
     } else if (why !== "missing") {
       yield* Effect.logWarning(
         "left a deleted thread's hosted Blender working copy: T3 can't be sure it is its own",
@@ -6545,9 +6811,10 @@ const make = Effect.gen(function* () {
 
   const recordWorkingCopy: HostedBlender["Service"]["recordWorkingCopy"] = Effect.fn(
     "HostedBlender.recordWorkingCopy",
-  )(function* ({ threadId, master, path: copyPath, relativePath }) {
+  )(function* ({ threadId, master, path: copyPath, relativePath, profile, copiedFrom }) {
     yield* afterSalvage;
     const id = workingCopyId(threadId, copyPath);
+    if (profile !== undefined) knownProfiles.set(profile.id, profile);
     yield* copyLocks
       .withLock(
         copyPath,
@@ -6555,12 +6822,13 @@ const make = Effect.gen(function* () {
           workingCopies.has(id)
             ? Effect.void
             : writeWorkingCopy({
-                profile: BLENDER_PROFILE.id,
+                profile: (profile ?? BLENDER_PROFILE).id,
                 threadId,
                 master,
                 path: copyPath,
                 relativePath,
                 state: "live",
+                ...(copiedFrom === undefined ? {} : { copiedFrom }),
               }),
         ),
       )
@@ -6610,8 +6878,12 @@ const make = Effect.gen(function* () {
   );
 
   /** A launch refused anyway leaves a held copy held: only one that can start takes it back. */
-  const launchPreflight = Effect.fnUntraced(function* (threadId: ThreadId, copyPath: string) {
-    yield* launchTools();
+  const launchPreflight = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    copyPath: string,
+    profileId: string,
+  ) {
+    yield* toolsFor(profileNamed(profileId) ?? BLENDER_PROFILE);
     const running = instances.get(threadId);
     if (running?.role === "working" && running.blendPath !== copyPath) {
       return yield* new HostedBlenderError({ reason: "otherFileOpen" });
@@ -6626,7 +6898,9 @@ const make = Effect.gen(function* () {
     return (
       (yield* onCopy(id, (record) =>
         record.state === "held"
-          ? launchPreflight(threadId, copyPath).pipe(Effect.andThen(putBack(id, record)))
+          ? launchPreflight(threadId, copyPath, record.profile).pipe(
+              Effect.andThen(putBack(id, record)),
+            )
           : putBack(id, record),
       ).pipe(
         Effect.catchIf(
@@ -6661,7 +6935,7 @@ const make = Effect.gen(function* () {
         const id = workingCopyId(threadId, copyPath);
         const record = workingCopies.get(id);
         if (record !== undefined) {
-          yield* launchPreflight(threadId, copyPath);
+          yield* launchPreflight(threadId, copyPath, record.profile);
           yield* putBack(id, record);
         }
         return yield* opening;
@@ -6735,6 +7009,75 @@ const make = Effect.gen(function* () {
     Effect.forkIn(serviceScope),
   );
 
+  const copyToMaster: HostedBlender["Service"]["copyBack"] = Effect.fn("HostedBlender.copyBack")(
+    function* ({ threadId, masterRevision }) {
+      yield* Effect.annotateCurrentSpan({ threadId });
+      yield* afterSalvage;
+      // The copy the thread's program has open, else the thread's copy of its known master.
+      const running = instanceFor(threadId, undefined);
+      const known = threadMasters.get(threadId);
+      const found = [...workingCopies].find(
+        ([, record]) =>
+          record.threadId === threadId &&
+          record.state === "live" &&
+          (running !== undefined
+            ? record.path === running.blendPath
+            : record.master === known?.blendPath),
+      );
+      if (found === undefined) return yield* new HostedBlenderError({ reason: "noWorkingCopy" });
+      const [id, { path: copyPath }] = found;
+      const failed = () => new HostedBlenderError({ reason: "copyFailed" });
+      return yield* copyLocks.withLock(
+        copyPath,
+        Effect.gen(function* () {
+          const record = workingCopies.get(id);
+          if (record?.state !== "live") {
+            return yield* new HostedBlenderError({ reason: "noWorkingCopy" });
+          }
+          // What is copied is the file as saved; unsaved work would be left out unseen.
+          if (running?.blendPath === record.path && running.dirty) {
+            return yield* new HostedBlenderError({ reason: "copyUnsaved" });
+          }
+          // A program with the master open would save over the copy-back, or lose its own work.
+          if ((yield* claimedBy(record.master)) !== undefined) {
+            return yield* new HostedBlenderError({ reason: "masterOpen" });
+          }
+          if (
+            profileNamed(record.profile)?.hook?.extension === "blender" &&
+            Option.isSome(desktop)
+          ) {
+            const probe = yield* desktop.value.probe.pipe(
+              Effect.timeoutOption(DESKTOP_PROBE_DEADLINE),
+            );
+            if (
+              Option.isSome(probe) &&
+              probe.value._tag === "open" &&
+              (yield* sameFile(probe.value.filepath, record.master))
+            ) {
+              return yield* new HostedBlenderError({ reason: "masterOpen" });
+            }
+          }
+          const now = yield* readFileRevision(record.master);
+          if (now === null) return yield* new HostedBlenderError({ reason: "fileNotFound" });
+          // Changed since the copy was made, or unknown: only the version the person saw goes.
+          if (now !== record.copiedFrom && now !== masterRevision) {
+            return { status: "masterChanged" as const, masterRevision: now };
+          }
+          yield* withFiles(WorkingCopies.copyOverMaster(record.path, record.master)).pipe(
+            Effect.mapError(failed),
+          );
+          // The master is the copy's again, so the next copy-back asks nothing.
+          yield* writeWorkingCopy({
+            ...record,
+            copiedFrom: yield* readFileRevision(record.master),
+          }).pipe(Effect.mapError(failed));
+          yield* checkMasters(record.master).pipe(Effect.forkIn(serviceScope));
+          return { status: "copied" as const };
+        }),
+      );
+    },
+  );
+
   const masterState: HostedBlender["Service"]["masterState"] = (threadId) =>
     SubscriptionRef.changes(masterStates).pipe(
       Stream.map((all): HostedBlenderMasterState => all.get(threadId) ?? { status: "none" }),
@@ -6749,6 +7092,7 @@ const make = Effect.gen(function* () {
     moveIntoT3,
     masterState,
     open,
+    copyBack: copyToMaster,
     agentListener,
     agentGrant,
     quit,

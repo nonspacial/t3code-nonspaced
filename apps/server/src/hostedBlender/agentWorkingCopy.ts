@@ -16,75 +16,19 @@ import * as HostedBlender from "./HostedBlender.ts";
 import { untestedBlenderLabReason } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { isProjectFile, workingCopySuffixOf } from "./programProfile.ts";
-import { HELD_FOLDER, publishAt, threadTag, workingCopyName } from "./workingCopies.ts";
+import { readFileRevision } from "../assets/MediaFile.ts";
+import * as WorkingCopies from "./workingCopies.ts";
+import { HELD_FOLDER, threadTag, workingCopyName } from "./workingCopies.ts";
 
-/**
- * A working copy is opened only as a regular file that isn't its master, so neither a symlink nor
- * a hard link to the master opens the master for editing. A master that can't be read refuses.
- */
-const assertSeparateCopy = Effect.fn("HostedBlender.assertSeparateCopy")(function* (
-  workingCopy: string,
-  masters: ReadonlyArray<string>,
-  requested: string,
-) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const notSeparate = () =>
+/** The shared copy helpers' failures, in the words `blender_start` has always used. */
+const toolError =
+  (workingCopy: string, requested: string) => (failure: WorkingCopies.WorkingCopyFailure) =>
     new HostedBlenderToolError({
-      reason: `${workingCopy} exists but is not a separate copy of ${requested}. Ask the user to move it aside.`,
+      reason:
+        failure.reason === "notSeparate"
+          ? `${workingCopy} exists but is not a separate copy of ${requested}. Ask the user to move it aside.`
+          : `T3 could not copy ${requested} to ${workingCopy}.`,
     });
-  const existing = yield* fileSystem.lstat(workingCopy).pipe(Effect.mapError(notSeparate));
-  if (existing.type !== "File") return yield* notSeparate();
-  let compared = 0;
-  for (const master of masters) {
-    const original = yield* fileSystem.stat(master).pipe(Effect.mapError(notSeparate));
-    // A folder or anything else by a master's name isn't one.
-    if (original.type !== "File") continue;
-    compared += 1;
-    if (
-      Option.isNone(existing.ino) ||
-      Option.isNone(original.ino) ||
-      (existing.ino.value === original.ino.value && existing.dev === original.dev)
-    ) {
-      return yield* notSeparate();
-    }
-  }
-  if (compared === 0) return yield* notSeparate();
-});
-
-/**
- * Copies the master to `workingCopy` without ever replacing what is there. An existing copy is
- * checked and reused before anything is copied; otherwise the copy is made under a private name
- * and given its name only if that is free (`publishAt`): a concurrent start that got there first
- * has its copy checked the same way. False when the copy already existed.
- */
-const createWorkingCopy = Effect.fn("HostedBlender.createWorkingCopy")(function* (
-  master: string,
-  workingCopy: string,
-  requested: string,
-) {
-  const fileSystem = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const couldNotCopy = () =>
-    new HostedBlenderToolError({ reason: `T3 could not copy ${requested} to ${workingCopy}.` });
-  if (Option.isSome(yield* fileSystem.lstat(workingCopy).pipe(Effect.option))) {
-    yield* assertSeparateCopy(workingCopy, [master], requested);
-    return false;
-  }
-  const published = yield* Effect.scoped(
-    Effect.gen(function* () {
-      const staging = yield* fileSystem.makeTempDirectoryScoped({
-        directory: path.dirname(master),
-        prefix: ".t3-wip-",
-      });
-      const partial = path.join(staging, "copy.blend");
-      yield* fileSystem.copyFile(master, partial);
-      return yield* publishAt(partial, workingCopy);
-    }),
-  ).pipe(Effect.mapError(couldNotCopy));
-  if (published === "published") return true;
-  yield* assertSeparateCopy(workingCopy, [master], requested);
-  return false;
-});
 
 /** Why the agent can't use an open Blender, and what gets it back. */
 const noAccessReason = (name: string, ended: HostedBlender.AgentAccessEnded | null): string => {
@@ -176,7 +120,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
       const siblings = yield* fileSystem
         .readDirectory(path.dirname(requested))
         .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-      yield* assertSeparateCopy(
+      yield* WorkingCopies.assertSeparateCopy(
         requested,
         siblings
           .filter(
@@ -187,8 +131,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
               ),
           )
           .map((entry) => path.join(path.dirname(requested), entry)),
-        input.path,
-      );
+      ).pipe(Effect.mapError(toolError(requested, input.path)));
     }
     // A symlink inside the workspace must not reach a master outside it.
     const master = yield* fileSystem
@@ -221,7 +164,13 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
     const name = workingCopyName(path.basename(master), input.threadId, BLENDER_PROFILE);
     const workingCopy = isCopy ? master : path.join(path.dirname(master), name);
     if (!isCopy) heldBack = yield* putBack(workingCopy);
-    const created = isCopy ? false : yield* createWorkingCopy(master, workingCopy, input.path);
+    // Read before the copy, so a change to the master meanwhile still counts at copy-back.
+    const copiedFrom = isCopy ? null : yield* readFileRevision(master);
+    const created = isCopy
+      ? false
+      : yield* WorkingCopies.createWorkingCopy(master, workingCopy).pipe(
+          Effect.mapError(toolError(workingCopy, input.path)),
+        );
     // Only a copy T3 made is ever held or deleted; one already there may be the person's.
     if (created) {
       yield* hostedBlender.recordWorkingCopy({
@@ -229,6 +178,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
         master,
         path: workingCopy,
         relativePath: path.relative(realRoot, workingCopy),
+        copiedFrom,
       });
     }
     // Paths under the workspace as configured, as the client matches file links against it.

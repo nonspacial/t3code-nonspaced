@@ -8,6 +8,7 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import {
   HostedBlenderError,
   type HostedBlenderKeptCopy,
+  type HostedBlenderOpenFileInput,
   type HostedBlenderOpenInput,
   type HostedBlenderReopenInput,
   type HostedBlenderThreadState,
@@ -41,7 +42,7 @@ const layerFor = (input: {
   readonly listener?: HostedBlender.AgentListenerState;
   readonly ended?: HostedBlender.AgentAccessEnded;
   readonly openFile?: string;
-  readonly opened: Array<HostedBlenderOpenInput & { readonly agentWorkingCopy?: boolean }>;
+  readonly opened: Array<HostedBlenderOpenFileInput & { readonly agentWorkingCopy?: boolean }>;
   readonly openError?: HostedBlenderError;
   /** The masters `blender_start` made known to the thread. */
   readonly known?: Array<HostedBlenderOpenInput>;
