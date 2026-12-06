@@ -22382,18 +22382,7 @@
   "7dfc4caecd0ca4da": "Blender-Einstellungen öffnen",
   "22e7ff1b5896ba7b": "Hosted Blender benötigt einen Linux-Server. 3D-Dateien kannst du weiterhin in der Dateivorschau öffnen.",
   "ccb9bcd7825f2f99": "Die Linux-Version dieses Servers liefert labwc und GStreamer in Versionen, die für Hosted Blender zu alt sind. 3D-Dateien kannst du weiterhin in der Dateivorschau öffnen.",
-  "efd53a6196afbf6d": "Flatpak- und Snap-Builds von Blender werden noch nicht unterstützt. Unter Einstellungen › Blender steht, wie du ein anderes Blender verwendest.",
-  "ec1b57292361ae76": "Schalte Hosted Blender unter Einstellungen › Blender ein, um Blender hier zu sehen und zu steuern.",
-  "e4ec327ad1a82eb5": "T3 Code hat diesen Server noch nicht geprüft. Öffne eine .blend-Datei in Hosted Blender oder prüfe ihn unter Einstellungen › Blender.",
   "00720d9a3d565862": "Ein H.264-Encoder ist installiert, aber keiner hat die Testkodierung bestanden. Wenn die GPU ausgelastet war, prüfe erneut.",
-  "57053db536e90d1a": [
-    "Auf diesem Server fehlt: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Unter Einstellungen › Blender kann ein Agent es installieren, oder du siehst dir die Befehle an."
-  ],
   "f4266902a2c24f1e": "Blender wird gestartet…",
   "3592ba0aaa611f44": [
     {
@@ -22644,11 +22633,8 @@
   "f024fe177ed7e3bf": "Dieser Anhang ist nicht mehr verfügbar.",
   "f1f27832ce5c675b": "3D-Ansicht konnte nicht aufgenommen werden",
   "84c060ef98b56fc9": "Schwebende Blender-Vorschau",
-  "deceb383053d477d": ["Laufende Blender (", ["count"], ")"],
   "e7b9c1f97bbac2ed": ["Aufbewahrte Arbeitskopien (", ["count"], ")"],
   "7bdc62524c9ccd58": "Die aufbewahrte Arbeitskopie konnte nicht gelöscht werden",
-  "b04a15f0adaa16b9": "Es läuft kein gehostetes Blender",
-  "201b5d40d08e74d0": "Das gehostete Blender jedes Threads erscheint hier, solange es läuft.",
   "75daeb1e9b041511": "Unbekannter Thread",
   "0eda0be3d24af58c": "Beenden",
   "6d24969032ce53a0": "Keine Arbeitskopien aufbewahrt",
@@ -22712,8 +22698,6 @@
     "."
   ],
   "77e2ba01461cdf5f": "Löschen",
-  "7febc3c81535a26b": "Lass T3 Code ein eigenes Blender auf diesem Server auf einem verborgenen Display ausführen, damit du es im Blender-Bereich sehen und steuern kannst. Nur Linux. Dein Desktop-Blender wird nie angetastet.",
-  "e1aa9d3e7e7bbc22": "Hosted Blender",
   "5fe4d5fdcc17393a": "Agenten in Claude- und Codex-Threads dürfen die Hosted Blender dieses Servers starten, ab ihrer nächsten Sitzung. Andere Anbieter werden noch nicht unterstützt.",
   "1080b323fab83a76": "Schließe zuerst die Einrichtung ab, einschließlich des offiziellen Blender-MCP-Servers. Agenten arbeiten damit in Hosted Blender.",
   "bccecfaa56647670": "Agenten erlauben, Hosted Blender zu starten",
@@ -22835,11 +22819,8 @@
   "d6436fccd1909127": "Blender-Pfad zurücksetzen",
   "5fe7f2ab2d379782": "Blender-Pfad",
   "e9a2607e8a13bec8": "blender 3d vorschau blend datei konvertieren glb modell pfad programm installieren",
-  "b04d24c00f1bee9c": "Laufende Blender",
-  "77dc177938f08d76": "gehostet blender beenden speicher 3d thread",
   "16845f34aaf6589e": "Aufbewahrte Arbeitskopien",
   "df0ac6c54eef87c2": "gehostet blender arbeitskopie wip abgeschlossen archiviert löschen ablauf master",
-  "c848dbc79c4af1cf": "blender hosted einrichtung installieren prüfen labwc gstreamer encoder gpu verborgenes display linux agent befehle",
   "7754074ee0c987ae": "blender hosted agenten mcp starten erlauben",
   "67655c9f8fdc7c6a": "blender gehostet zeitleiste animation keyframes wiedergabe frames leiste",
   "cb243b922a1c94be": "blender lab mcp server pfad programm installieren uv pipx",
@@ -23552,5 +23533,236 @@
       }
     ]
   ],
-  "4ffc7bec32e0b867": ["Navigationseinträge: ", ["enabled"], " von ", ["total"], " an"]
+  "4ffc7bec32e0b867": ["Navigationseinträge: ", ["enabled"], " von ", ["total"], " an"],
+  "536b5109043c5953": "Lass T3 Code Desktop-Programme auf diesem Server auf einem verborgenen Display ausführen, eines von jedem pro Thread, damit du sie in einem Bereich neben dem Chat sehen und steuern kannst. Nur Linux. Programme auf deinem eigenen Desktop werden nie angetastet.",
+  "f6483d82e88034c7": "Gehostete Programme",
+  "c1686e1830394685": "Profile",
+  "25190d547e1929cc": ["~", ["memory"]],
+  "50304d53995700e9": "Aktualisiere T3 Code auf diesem Server, um seine Programmprofile zu sehen.",
+  "7ee8c5f378d39e59": "Dieser Server führt nur gehostetes Blender aus.",
+  "9812709ce1f3ce65": "Programm",
+  "968f9a17418fc998": "Installiert",
+  "dc2d8590d4e1a7f6": "Bestätigt",
+  "3f370791480381e3": "Getestet",
+  "fc07e554ca1812a1": "Agenten",
+  "256fd290e16a9958": "Speicher",
+  "e4c5a9ac4a6b14fa": "Mitgeliefert",
+  "95eb52827436145b": "Deins",
+  "d08b99fd7a26c2dc": "Von einem Agenten",
+  "d38c4cabc1573a6b": "Nicht geprüft",
+  "6488a89429ce671f": "Ja",
+  "3e1c961b12afae84": "Nein",
+  "3ba1edb6c91dadba": "Zu prüfen",
+  "e3757709e7892dda": "Noch nicht",
+  "c753e66d3681faf0": "Nur Programmwerkzeuge",
+  "7bc86169e700e37b": "Aus",
+  "f6ef48e174f2b000": "Nicht gemessen",
+  "f22afbb26b6b3982": "Umgebung",
+  "15b2f5614cb2441e": "Nichts hinzugefügt",
+  "792b1f17522966c7": "Keiner registriert",
+  "be5e6754a64e702f": "Audio",
+  "36d9a61323aa0a16": "An. Sein Ton erreicht dein PipeWire, das ihm auch dein Mikrofon gibt. Audio auszuschalten ist keine Sperre für das Mikrofon.",
+  "c87391be780b8207": "Öffnet",
+  "7ac2684d9a995d3c": "Einen Ordner, direkt bearbeitet",
+  "8b98dca16a62afad": "Leer, ohne Datei",
+  "144b375f56e54909": "Eine Arbeitskopie der Datei",
+  "9084dc9d970d3c46": "Die Datei selbst",
+  "f1c2b5efcc7cc7e7": "Ungespeicherte Änderungen",
+  "9c4f9455f47f060f": "Über sein Steuer-Plug-in",
+  "a036b42b2812ef2f": [
+    "Aus dem Fenstertitel, der ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "zeigt, solange es ungespeicherte Änderungen gibt"
+  ],
+  "47a7b744e789a17a": "Unbekannt: T3 Code kann es nicht lesen und geht daher nie davon aus, dass die Datei gespeichert ist",
+  "2d0a00014ad6ac24": "Wiederherstellung",
+  "1acdaf7def4a1781": "Noch nicht gemessen",
+  "510b57f9fa3550cb": [
+    "Erwartet etwa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " RAM"
+  ],
+  "c2a273ae193c98f2": [
+    "Erwartet etwa ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " GPU-Speicher"
+  ],
+  "824b0d88048386ab": "Noch nicht getestet",
+  "93377b6d3585631b": ["Laufende Programme (", ["count"], ")"],
+  "b7075a3132c83f8f": "Es laufen keine gehosteten Programme",
+  "7fa44ae36dfcc482": "Die gehosteten Programme jedes Threads erscheinen hier, solange sie laufen.",
+  "37b88050571ee321": "Laufende Programme",
+  "9658ac3f0c0c809f": "gehostete programme blender beenden speicher 3d thread",
+  "37fe8c5f8b21a520": "blender gehostete programme einrichtung installieren prüfen labwc gstreamer encoder gpu verborgenes display linux agent befehle",
+  "5edc8791ab5742b5": "Programmprofile",
+  "40ed7ba4297232cb": "gehostete programme profile blender befehl umgebung mcp audio mikrofon speicher",
+  "6fe5eb7b48c6844e": "Flatpak- und Snap-Builds von Blender werden noch nicht unterstützt. Unter Einstellungen › Gehostete Programme steht, wie du ein anderes Blender verwendest.",
+  "fd62bb766cc0cbd4": "Schalte Gehostete Programme unter Einstellungen › Gehostete Programme ein, um Blender hier zu sehen und zu steuern.",
+  "623fbf4b5e83c8e4": "T3 Code hat diesen Server noch nicht geprüft. Öffne eine .blend-Datei in Hosted Blender oder prüfe ihn unter Einstellungen › Gehostete Programme.",
+  "3bd6c1a2b1aac9be": [
+    "Auf diesem Server fehlt: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Unter Einstellungen › Gehostete Programme kann ein Agent es installieren, oder du siehst dir die Befehle an."
+  ],
+  "78503ad7e0f95bf2": "Die Programmprofile dieses Servers konnten nicht geladen werden",
+  "108582990edff32b": "Erneut versuchen",
+  "e05ff1cbe5663da8": [
+    "das ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", das T3 Code findet"
+  ],
+  "c377597fe368261e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", wo T3 Code ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " gefunden hat"
+  ],
+  "a9c0f2f9645f76e6": "die Datei, die es öffnet",
+  "36b6ca159aa0c3ab": "der Ordner, den es öffnet",
+  "e4cd65c52d40e0ab": "ein freier Port für diesen Start",
+  "4c591b1f40fe4deb": "die eigene ID dieses Starts",
+  "67b1761d5ead6642": "das Steuer-Add-on von T3 Code, für diesen Start geschrieben",
+  "aa063ad3d5deee15": "der private Steuer-Socket von T3 Code für diesen Start",
+  "0d837e9aa562f9e0": "ein freier Port für die MCP-Verbindung des Agenten",
+  "cfa31117569c9fb4": "die Revision der Datei beim Öffnen, um spätere Änderungen auf der Festplatte zu bemerken",
+  "0e64cbb2d1f8b526": "die wiederhergestellte Wiederherstellungskopie",
+  "0b334930e7b057a2": "die eigene Kopie dieses Starts vom Blender-MCP-Add-on",
+  "9fb547f46ba89b12": "ein privater Laufzeitordner für diesen Start",
+  "ab248548b0c69004": "ein privater temporärer Ordner für diesen Start",
+  "702984a0369d966d": "die Kopie von T3 Code deiner Blender-Einstellungen",
+  "3d7d1f087734dec6": "das verborgene Display",
+  "8248339898bc16f0": "der X11-Server des verborgenen Displays",
+  "65efc2156b97dda4": "dein PipeWire-Socket, falls es einen gibt",
+  "c47edffd6bc652b5": "dein PulseAudio-Socket, falls es einen gibt",
+  "1d287d785ea947e4": [
+    "Hinzugefügt, solange die Timeline angezeigt wird: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6107eaf1df9f7682": [
+    "Hinzugefügt beim Wiederherstellen einer Wiederherstellungskopie: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a9a80d7e4fb398b9": "Nicht installiert",
+  "a1feae71c32a66af": "Unbestätigt",
+  "e82d11aed20c29c5": [
+    "Gefunden unter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "218af31820c3b2bb": "Zu deiner eigenen Umgebung hinzugefügt, ohne die Variablen von T3 Code und ohne die, die auf Display, Audio oder Blender-Einstellungen deines Desktops zeigen.",
+  "aece388273d02a9a": "der MCP-Server, den die Einrichtungsprüfung von T3 Code findet",
+  "ff238ed5d42fd4bb": "ein privater temporärer Ordner für den MCP-Server",
+  "a180f47068352d33": [
+    "Hinzugefügt, außer für die eigene Arbeitskopie eines Threads mit Vollzugriff außerhalb des Planmodus:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "13aa07a77fbac451": [
+    "Hinzugefügt, wenn T3 Code das Blender-MCP-Add-on für diesen Start kopieren konnte:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "9188b3d42439de7d": "Blender schreibt beim Beenden quit.blend und speichert alle paar Minuten automatisch. T3 Code behält die neueste Datei als Wiederherstellungskopie des Threads.",
+  "e261d3970645d936": "Zu deiner eigenen Umgebung hinzugefügt, ohne die Variablen von T3 Code und ohne andere BLENDER_-Variablen.",
+  "9985a9b42aabd924": "Aus. T3 Code gibt deine PipeWire- und PulseAudio-Sockets nicht an das Programm weiter, also bekommt es darüber weder deinen Ton noch dein Mikrofon. Ein Profil mit eingeschaltetem Audio bekommt beides.",
+  "100dfc0e86b4ff20": [
+    "Hinzugefügt bei einer Arbeitskopie, die ein Agent geöffnet hat, solange die Sitzung ihres Threads das MCP hält und Agenten erlaubt sind, und bei einem Master, solange Agenten erlaubt sind: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Gehostete Programme sind ausgeschaltet, also bekommen Sitzungen kein ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
+    "Noch nicht geprüft: Sitzungen führen das ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " aus, das die Einrichtung findet, sobald sie geprüft hat."
+  ],
+  "f5a5f1328962673a": [
+    "Dieser Server kann keine Programme hosten, also bekommen Sitzungen kein ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "eeb0ebbeead57002": [
+    "Geprüft: Sitzungen bekommen kein ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", weil das gefundene nicht das von Blender Lab ist."
+  ],
+  "cd69385fbba864a9": [
+    "Geprüft: Sitzungen bekommen kein ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", weil es nicht antwortete, als T3 Code es startete."
+  ],
+  "70b96ee56add441a": [
+    "Geprüft: Sitzungen bekommen kein ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", bis der Rest der Einrichtung erledigt ist."
+  ],
+  "ae092e17cce70cee": [
+    "Geprüft: Die Einrichtung hat kein ausführbares ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " gefunden, also bekommen Sitzungen keins."
+  ]
 }

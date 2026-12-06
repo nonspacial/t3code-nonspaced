@@ -485,8 +485,6 @@
   "b43f18ef86381949": "Blender viewport",
   "4349cfedecf10352": "Watch Blender",
   "217ef77d94f58e64": ["Watch and control ", ["name"], " in this thread's hosted Blender"],
-  "e07a71d0057277ac": "Hosted Blender is switched off. Switch it on in Settings › Blender in T3 Code on the web or desktop.",
-  "5f05218be9eee6f7": "T3 Code hasn't checked this server yet. Check it in Settings › Blender in T3 Code on the web or desktop.",
   "b8e4a26fd72629b3": "T3 Code's hidden display helper",
   "1ba662d397dbbc79": "an H.264 encoder",
   "ec03ad8212265586": "GStreamer's OpenGL plugin",
@@ -13573,5 +13571,7 @@
         "other": ["Tried to check MCP servers ", ["count"], " times"]
       }
     ]
-  ]
+  ],
+  "dde09928785b0105": "Hosted Blender is switched off. Switch on Hosted programs in Settings › Hosted programs in T3 Code on the web or desktop.",
+  "38455f5aa03c44de": "T3 Code hasn't checked this server yet. Check it in Settings › Hosted programs in T3 Code on the web or desktop."
 }

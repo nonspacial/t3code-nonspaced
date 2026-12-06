@@ -84,9 +84,29 @@ vi.mock(import("~/state/use-atom-command"), async (original) => ({
         : state.check) as never,
 }));
 
-import { HostedBlenderSetupSettings } from "./HostedBlenderSetupSettings";
+import { BlenderProgramSettings, HostedBlenderSetupSettings } from "./HostedBlenderSetupSettings";
 
 const environmentId = EnvironmentId.make("environment-1");
+// A server that keeps `hostedPrograms`; `servesHostedPrograms={false}` is one from before.
+const Setup = (props: { readonly servesHostedPrograms?: boolean }) => (
+  <>
+    <HostedBlenderSetupSettings
+      environmentId={environmentId}
+      servesHostedPrograms={props.servesHostedPrograms ?? true}
+    />
+    <BlenderProgramSettings
+      environmentId={environmentId}
+      servesHostedPrograms={props.servesHostedPrograms ?? true}
+    />
+  </>
+);
+const on = (blender: { readonly allowAgents?: boolean } = {}) => ({
+  hostedPrograms: {
+    enabled: true,
+    programs: { blender: { allowAgents: blender.allowAgents ?? false, mcpPath: "" } },
+    extensions: { blender: { timeline: true } },
+  },
+});
 const BOTH = [AuthOrchestrationOperateScope, AuthSettingsWriteScope];
 const timelineSwitch = () =>
   document.querySelector<HTMLElement>('[aria-label="Timeline in the Blender pane"]');
@@ -129,34 +149,61 @@ describe("HostedBlenderSetupSettings", () => {
     state.grants = new Set(BOTH);
     state.settings = {};
     state.setup = checked(OK);
-    await using screen = await render(<HostedBlenderSetupSettings environmentId={environmentId} />);
-    const toggle = screen.getByRole("switch", { name: "Hosted Blender" });
+    await using screen = await render(<Setup />);
+    const toggle = screen.getByRole("switch", { name: "Hosted programs" });
     await expect.element(toggle).not.toBeChecked();
     await expect.element(screen.getByText("Check again")).not.toBeInTheDocument();
     await userEvent.click(toggle);
-    expect(state.updateSettings).toHaveBeenCalledWith({ hostedBlenderEnabled: true });
+    expect(state.updateSettings).toHaveBeenCalledWith({ hostedPrograms: { enabled: true } });
+  });
+
+  it("writes each setting under the keys the server keeps: hostedPrograms, or the old keys on an older server", async () => {
+    state.grants = new Set(BOTH);
+    state.settings = on();
+    state.setup = checked(OK);
+    state.updateSettings.mockClear();
+    await using screen = await render(<Setup />);
+    await userEvent.click(agentsSwitch()!);
+    await userEvent.fill(screen.getByLabelText("Blender MCP path"), "/opt/blender-mcp");
+    await userEvent.click(screen.getByRole("switch", { name: "Hosted programs" }));
+    expect(state.updateSettings.mock.calls).toEqual([
+      [{ hostedPrograms: { programs: { blender: { allowAgents: true } } } }],
+      [{ hostedPrograms: { programs: { blender: { mcpPath: "/opt/blender-mcp" } } } }],
+      [{ hostedPrograms: { enabled: false } }],
+    ]);
+    await screen.unmount();
+
+    state.settings = { hostedBlenderEnabled: true };
+    state.updateSettings.mockClear();
+    await using older = await render(<Setup servesHostedPrograms={false} />);
+    await userEvent.click(agentsSwitch()!);
+    await userEvent.click(older.getByRole("switch", { name: "Hosted programs" }));
+    expect(state.updateSettings.mock.calls).toEqual([
+      [{ hostedBlenderAllowAgents: true }],
+      [{ hostedBlenderEnabled: false }],
+    ]);
   });
 
   it("lets only a session that may run programs here switch it on, and anyone switch it off", async () => {
     state.grants = new Set([AuthSettingsWriteScope]);
     state.settings = {};
     state.setup = null;
-    await using off = await render(<HostedBlenderSetupSettings environmentId={environmentId} />);
-    await expect.element(off.getByRole("switch", { name: "Hosted Blender" })).toBeDisabled();
+    await using off = await render(<Setup />);
+    await expect.element(off.getByRole("switch", { name: "Hosted programs" })).toBeDisabled();
     await off.unmount();
-    state.settings = { hostedBlenderEnabled: true };
+    state.settings = on();
     state.setup = checked(OK);
-    await using on = await render(<HostedBlenderSetupSettings environmentId={environmentId} />);
-    await expect.element(on.getByRole("switch", { name: "Hosted Blender" })).toBeEnabled();
+    await using switchedOn = await render(<Setup />);
+    await expect.element(switchedOn.getByRole("switch", { name: "Hosted programs" })).toBeEnabled();
   });
 
   it("S2: the Timeline switch, on by default, is reached by operating hosted Blender, not by changing settings, as the pane's menu is", async () => {
     state.grants = new Set([AuthOrchestrationOperateScope]);
-    state.settings = { hostedBlenderEnabled: true };
+    state.settings = on();
     state.setup = null;
     state.setTimeline.mockClear();
     state.updateSettings.mockClear();
-    await using screen = await render(<HostedBlenderSetupSettings environmentId={environmentId} />);
+    await using screen = await render(<Setup />);
     await expect
       .element(screen.getByRole("switch", { name: "Timeline in the Blender pane" }))
       .toBeChecked();
@@ -166,14 +213,12 @@ describe("HostedBlenderSetupSettings", () => {
     await userEvent.click(timelineSwitch()!);
     // The operate-gated command, never a plain settings write.
     expect(state.setTimeline).toHaveBeenCalledWith({ environmentId, input: { shown: false } });
-    expect(state.updateSettings).not.toHaveBeenCalledWith({ hostedBlenderTimeline: false });
+    expect(state.updateSettings).not.toHaveBeenCalled();
     await screen.unmount();
 
     // A connection that may change settings but not operate Blender can't reach it.
     state.grants = new Set([AuthSettingsWriteScope]);
-    await using settingsOnly = await render(
-      <HostedBlenderSetupSettings environmentId={environmentId} />,
-    );
+    await using settingsOnly = await render(<Setup />);
     await expect
       .element(settingsOnly.getByRole("switch", { name: "Timeline in the Blender pane" }))
       .toBeInTheDocument();
@@ -183,7 +228,7 @@ describe("HostedBlenderSetupSettings", () => {
 
   it("offers an agent or the commands for what is missing, keeping agents off, and one install at a time", async () => {
     state.grants = new Set(BOTH);
-    state.settings = { hostedBlenderEnabled: true };
+    state.settings = on();
     state.setup = checked(
       OK.map((check) =>
         check.item === "labwc"
@@ -195,7 +240,7 @@ describe("HostedBlenderSetupSettings", () => {
               : check,
       ),
     );
-    await using screen = await render(<HostedBlenderSetupSettings environmentId={environmentId} />);
+    await using screen = await render(<Setup />);
     // Agents need setup finished and the Blender MCP.
     await expect
       .element(screen.getByRole("switch", { name: "Allow agents to start hosted Blenders" }))
@@ -211,17 +256,17 @@ describe("HostedBlenderSetupSettings", () => {
     state.setup = checked([{ item: "labwc", status: "missing" }], {
       installThreadId: ThreadId.make("thread-install"),
     });
-    await screen.rerender(<HostedBlenderSetupSettings environmentId={environmentId} />);
+    await screen.rerender(<Setup key="installing" />);
     await expect.element(screen.getByRole("button", { name: "Open thread" })).toBeInTheDocument();
     await expect.element(screen.getByText("Install with an agent")).not.toBeInTheDocument();
   });
 
   it("waits for someone allowed to run programs before checking", async () => {
     state.grants = new Set(BOTH);
-    state.settings = { hostedBlenderEnabled: true };
+    state.settings = on();
     state.setup = { result: null, checking: false, installThreadId: null };
     state.check.mockClear();
-    await using screen = await render(<HostedBlenderSetupSettings environmentId={environmentId} />);
+    await using screen = await render(<Setup />);
     await expect.element(screen.getByText("Not checked yet")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Check again" }));
     expect(state.check).toHaveBeenCalledWith({ environmentId, input: {} });
@@ -229,7 +274,7 @@ describe("HostedBlenderSetupSettings", () => {
 
   it("says when the blender-mcp found isn't Blender Lab's, and keeps agents off", async () => {
     state.grants = new Set(BOTH);
-    state.settings = { hostedBlenderEnabled: true };
+    state.settings = on();
     state.setup = checked(
       OK.map((check) =>
         check.item === "blenderMcp"
@@ -237,7 +282,7 @@ describe("HostedBlenderSetupSettings", () => {
           : check,
       ),
     );
-    await using screen = await render(<HostedBlenderSetupSettings environmentId={environmentId} />);
+    await using screen = await render(<Setup />);
     await expect.element(screen.getByText("Not Blender Lab's")).toBeInTheDocument();
     await expect
       .element(screen.getByText("is a different project with the same name", { exact: false }))

@@ -5,6 +5,7 @@ import type {
   HostedBlenderHeldCopy,
   HostedBlenderRunningBlender,
 } from "@t3tools/contracts";
+import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
@@ -28,46 +29,60 @@ import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { FoldedSettingsSection } from "./FoldedSettingsSection";
-import { HostedBlenderSetupSettings } from "./HostedBlenderSetupSettings";
+import { BlenderProgramSettings, HostedBlenderSetupSettings } from "./HostedBlenderSetupSettings";
+import { HostedProgramProfiles } from "./HostedProgramProfiles";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSettingsScope } from "./SettingsScopeContext";
 
-export function BlenderSettingsPanel() {
+export function HostedProgramsSettingsPanel() {
   const gt = useGT();
   const { environment } = useSettingsScope();
   const connected = environment?.connection.phase === "connected" ? environment : null;
+  const servesPrograms = servesHostedPrograms(connected?.serverConfig);
   const setupEnvironmentId =
     connected?.serverConfig?.environment.capabilities.hostedBlenderSetup === true
       ? connected.environmentId
       : null;
   return (
     <SettingsPageContainer>
-      <SettingsSection id="blender" title={gt`Blender`}>
+      <SettingsSection id="hosted-programs-setup" title={gt`Hosted programs`}>
         {setupEnvironmentId === null ? null : (
-          <HostedBlenderSetupSettings environmentId={setupEnvironmentId} />
+          <HostedBlenderSetupSettings
+            environmentId={setupEnvironmentId}
+            servesHostedPrograms={servesPrograms}
+          />
         )}
       </SettingsSection>
-      {/* A card of its own, spaced from the setup card as settings sections are. */}
-      <RunningBlenders environmentId={connected?.environmentId ?? null} />
+      <HostedProgramProfiles
+        environmentId={connected?.environmentId ?? null}
+        servesHostedPrograms={servesPrograms}
+      />
+      {setupEnvironmentId === null ? null : (
+        <BlenderProgramSettings
+          environmentId={setupEnvironmentId}
+          servesHostedPrograms={servesPrograms}
+        />
+      )}
+      <RunningPrograms environmentId={connected?.environmentId ?? null} />
       <HeldWorkingCopies environmentId={connected?.environmentId ?? null} />
     </SettingsPageContainer>
   );
 }
 
-/** Every hosted Blender on the environment, folded away until asked for. */
-function RunningBlenders(props: { readonly environmentId: EnvironmentId | null }) {
+/** Every hosted program on the environment, folded away until asked for. */
+function RunningPrograms(props: { readonly environmentId: EnvironmentId | null }) {
   const gt = useGT();
   const { environmentId } = props;
   const blenders = useRunningHostedBlenders(environmentId) ?? [];
   return (
     <FoldedSettingsSection
-      id="running-blenders"
-      title={gt`Running Blenders (${{ count: blenders.length }})`}
+      id="running-programs"
+      title={gt`Running programs (${{ count: blenders.length }})`}
     >
       {environmentId === null || blenders.length === 0 ? (
         <SettingsRow
-          title={<T>No hosted Blenders are running</T>}
-          description={<T>Each thread's hosted Blender shows here while it runs.</T>}
+          title={<T>No hosted programs are running</T>}
+          description={<T>Each thread's hosted programs show here while they run.</T>}
         />
       ) : (
         blenders.map((blender) => (
@@ -96,6 +111,7 @@ function RunningBlenderRow(props: {
     props.blender.master === undefined ? {} : { role: "master", master: props.blender.master },
   );
   const details = [
+    "Blender",
     props.blender.relativePath,
     props.blender.memoryBytes === null ? null : formatBytes(props.blender.memoryBytes),
   ].filter((part) => part !== null);

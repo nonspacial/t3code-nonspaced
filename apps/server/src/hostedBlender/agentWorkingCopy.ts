@@ -205,7 +205,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
     }
     if (isWithinRoot(path, master, path.join(realRoot, HELD_FOLDER))) {
       return yield* new HostedBlenderToolError({
-        reason: `${input.path} is a working copy T3 holds for a finished thread, not a project file. Don't open it; the user manages held working copies in Settings › Blender.`,
+        reason: `${input.path} is a working copy T3 holds for a finished thread, not a project file. Don't open it; the user manages held working copies in Settings › Hosted programs.`,
       });
     }
     const info = yield* fileSystem

@@ -495,8 +495,6 @@
   "b43f18ef86381949": "Viewport do Blender",
   "4349cfedecf10352": "Assistir ao Blender",
   "217ef77d94f58e64": ["Ver e controlar ", ["name"], " no Hosted Blender desta thread"],
-  "e07a71d0057277ac": "O Hosted Blender está desativado. Ative-o em Configurações › Blender no T3 Code para web ou desktop.",
-  "5f05218be9eee6f7": "O T3 Code ainda não verificou este servidor. Verifique-o em Configurações › Blender no T3 Code para web ou desktop.",
   "b8e4a26fd72629b3": "o assistente de tela oculta do T3 Code",
   "1ba662d397dbbc79": "um codificador H.264",
   "ec03ad8212265586": "o plugin OpenGL do GStreamer",
@@ -13786,5 +13784,7 @@
         "other": ["Tentou verificar os servidores MCP ", ["count"], " vezes"]
       }
     ]
-  ]
+  ],
+  "dde09928785b0105": "O Hosted Blender está desativado. Ative Programas hospedados em Configurações › Programas hospedados no T3 Code para web ou desktop.",
+  "38455f5aa03c44de": "O T3 Code ainda não verificou este servidor. Verifique-o em Configurações › Programas hospedados no T3 Code para web ou desktop."
 }

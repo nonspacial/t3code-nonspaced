@@ -11,14 +11,14 @@ export function notSetUpDetail(
   if (missing.includes("enabled")) {
     return resolve(
       msg(
-        "Hosted Blender is switched off. Switch it on in Settings › Blender in T3 Code on the web or desktop.",
+        "Hosted Blender is switched off. Switch on Hosted programs in Settings › Hosted programs in T3 Code on the web or desktop.",
       ),
     );
   }
   if (missing.includes("check")) {
     return resolve(
       msg(
-        "T3 Code hasn't checked this server yet. Check it in Settings › Blender in T3 Code on the web or desktop.",
+        "T3 Code hasn't checked this server yet. Check it in Settings › Hosted programs in T3 Code on the web or desktop.",
       ),
     );
   }

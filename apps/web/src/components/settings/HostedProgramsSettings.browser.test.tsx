@@ -1,0 +1,588 @@
+import "../../index.css";
+
+import { RegistryProvider } from "@effect/atom-react";
+import {
+  EnvironmentId,
+  type HostedBlenderHeldList,
+  type HostedBlenderRunningList,
+  type HostedBlenderSetupState,
+  type HostedProgramListing,
+  type HostedProgramProfile,
+  ThreadId,
+} from "@t3tools/contracts";
+import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+} from "@tanstack/react-router";
+import { Atom } from "effect/reactivity";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { page, userEvent } from "vite-plus/test/browser";
+
+import { render } from "../../../test/render";
+import { AppRouteModal } from "../AppRouteModal";
+
+const BLENDER: HostedProgramProfile = {
+  schemaVersion: 1,
+  id: "blender",
+  name: "Blender",
+  icon: "box",
+  origin: "shipped",
+  find: ["blender"],
+  minVersion: "4.5",
+  launch: {
+    command: ["blender", "--online-mode", "-noaudio", "{file}"],
+    display: "wayland",
+    audio: false,
+    sessionBus: "user",
+  },
+  window: { titleMatch: "3D Viewport", fullscreen: "onAppear", hideFirstWindow: true },
+  project: {
+    kind: "file",
+    extensions: [".blend"],
+    defaultOpen: "workingCopy",
+    workingCopyName: "{stem}.wip-{tag}.blend",
+  },
+  recovery: {
+    files: [{ name: "quit.blend" }],
+    note: "Blender writes quit.blend as it quits and autosaves every few minutes.",
+  },
+  hook: {
+    plugin: { arguments: ["--python", "{plugin}"] },
+    supports: ["state", "save", "quit", "reload", "restore", "agentAccess"],
+    extension: "blender",
+  },
+  mcp: {
+    command: ["blender-mcp"],
+    env: { BLENDER_MCP_HOST: "localhost", BLENDER_MCP_PORT: "{port}" },
+    readOnlyTools: [],
+    portStaysOpenWarning: false,
+  },
+};
+
+// What the server's launchPreview says Blender runs (BlenderLaunch.test.ts holds it to the launch).
+const LISTING: HostedProgramListing = {
+  profile: BLENDER,
+  launch: {
+    command: [
+      { parts: [{ value: "program" }] },
+      { parts: ["--online-mode"] },
+      { parts: ["-noaudio"] },
+      { parts: ["--disable-autoexec"], when: "embeddedScriptsOff" },
+      { parts: [{ value: "file" }] },
+      { parts: ["--python"] },
+      { parts: [{ value: "plugin" }] },
+      { parts: ["--"] },
+      { parts: ["--t3-control"] },
+      { parts: [{ value: "controlSocket" }] },
+      { parts: ["--t3-mcp-port"] },
+      { parts: [{ value: "mcpPort" }] },
+      { parts: ["--t3-revision"] },
+      { parts: [{ value: "revision" }] },
+      { parts: ["--t3-recover"], when: "recovering" },
+      { parts: [{ value: "recoveryCopy" }], when: "recovering" },
+      { parts: ["--t3-mcp-listen"], when: "agentListening" },
+      { parts: ["--t3-timeline"], when: "timelineShown" },
+      { parts: ["--t3-mcp-snapshot"], when: "mcpSnapshot" },
+      { parts: [{ value: "mcpSnapshot" }], when: "mcpSnapshot" },
+    ],
+    env: [
+      { name: "XDG_RUNTIME_DIR", parts: [{ value: "privateRuntime" }] },
+      { name: "TMPDIR", parts: [{ value: "privateTemp" }] },
+      { name: "BLENDER_USER_RESOURCES", parts: [{ value: "userResources" }] },
+      { name: "WAYLAND_DISPLAY", parts: [{ value: "waylandDisplay" }] },
+      { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
+    ],
+  },
+  // What the server's mcpPreview says a session runs, once setup resolved blender-mcp.
+  mcp: {
+    command: [{ parts: ["/home/me/.local/bin/blender-mcp"] }],
+    env: [
+      { name: "BLENDER_MCP_HOST", parts: ["localhost"] },
+      { name: "BLENDER_MCP_PORT", parts: [{ value: "mcpPort" }] },
+      { name: "BLENDER_PATH", parts: ["/opt/blender/blender"] },
+      { name: "TMPDIR", parts: [{ value: "mcpTemp" }] },
+    ],
+    resolved: true,
+  },
+};
+
+const state = vi.hoisted(() => ({
+  held: [] as HostedBlenderHeldList,
+  running: [] as HostedBlenderRunningList,
+  profiles: null as ReadonlyArray<HostedProgramListing> | null,
+  profilesError: null as string | null,
+  refreshProfiles: vi.fn(),
+  setup: null as HostedBlenderSetupState | null,
+  settings: {} as Record<string, unknown>,
+  capabilities: {} as Record<string, boolean>,
+  commands: [] as Array<{ readonly label: string; readonly value: unknown }>,
+  // Told when `held` changes, as the server's list would tell the page.
+  listeners: new Set<() => void>(),
+}));
+
+vi.mock(import("./SettingsScopeContext"), async (original) => ({
+  ...(await original()),
+  useSettingsScope: (() => ({
+    environment: {
+      environmentId: EnvironmentId.make("environment-1"),
+      connection: { phase: "connected" },
+      serverConfig: { environment: { capabilities: state.capabilities } },
+    },
+  })) as never,
+}));
+vi.mock(import("./useScopedSettings"), async (original) => ({
+  ...(await original()),
+  useScopedSettings: (() => ({ ...DEFAULT_UNIFIED_SETTINGS, ...state.settings })) as never,
+}));
+vi.mock(import("~/state/hostedBlender"), async (original) => {
+  const actual = await original();
+  const { useSyncExternalStore } = await import("react");
+  return {
+    ...actual,
+    useHeldWorkingCopies: (() =>
+      useSyncExternalStore(
+        (listener) => {
+          state.listeners.add(listener);
+          return () => state.listeners.delete(listener);
+        },
+        () => state.held,
+      )) as never,
+    useRunningHostedBlenders: (() => state.running) as never,
+    useHostedProgramProfiles: (() => ({
+      listings: state.profiles,
+      error: state.profilesError,
+      refresh: state.refreshProfiles,
+    })) as never,
+    // Watching never starts a check, so any environment asked gets the cached result.
+    useHostedBlenderSetupState: ((environmentId: unknown) =>
+      environmentId === null ? null : state.setup) as never,
+    hostedBlenderEnvironment: {
+      ...actual.hostedBlenderEnvironment,
+      deleteHeld: {
+        ...actual.hostedBlenderEnvironment.deleteHeld,
+        permissionAtom: () => Atom.make(true),
+      },
+    } as never,
+  };
+});
+vi.mock(import("~/state/use-atom-command"), async (original) => ({
+  ...(await original()),
+  useAtomCommand: ((command: { readonly label: string }) => async (value: unknown) => {
+    state.commands.push({ label: command.label, value });
+    return { _tag: "Success", value: undefined };
+  }) as never,
+}));
+
+import { Route as SettingsRoute } from "../../routes/_chat.settings";
+import { HostedProgramsSettingsPanel } from "./HostedProgramsSettings";
+
+const hostingBlender = (settings: Record<string, unknown> = {}) => {
+  state.capabilities = { hostedPrograms: true };
+  state.profiles = [LISTING];
+  state.profilesError = null;
+  state.held = [];
+  state.running = [];
+  state.setup = {
+    result: {
+      status: "checked",
+      ready: true,
+      checks: [{ item: "blender", status: "ok", found: "5.0.1", path: "/opt/blender/blender" }],
+      distro: "Arch Linux",
+      packageManager: "pacman",
+      capture: "wlr-screencopy",
+      commands: [],
+      checkedAt: 0,
+    },
+    checking: false,
+    installThreadId: null,
+  };
+  state.settings = {
+    hostedPrograms: {
+      enabled: true,
+      programs: { blender: { allowAgents: false, mcpPath: "" } },
+      extensions: { blender: { timeline: true } },
+    },
+    ...settings,
+  };
+};
+
+const drawer = () => page.getByRole("dialog", { name: "Blender" });
+const drawerFact = (text: string) => drawer().getByText(text, { exact: true });
+
+describe("Settings › Hosted programs", () => {
+  it("sends old Blender settings links, desktop's included, to Hosted programs", async () => {
+    const root = createRootRoute();
+    const settings = createRoute({
+      getParentRoute: () => root,
+      path: "settings",
+      beforeLoad: (context) => SettingsRoute.options.beforeLoad?.(context as never),
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([
+        settings.addChildren([
+          createRoute({ getParentRoute: () => settings, path: "blender" }),
+          createRoute({ getParentRoute: () => settings, path: "hosted-programs" }),
+        ]),
+      ]),
+      history: createMemoryHistory({ initialEntries: ["/settings/blender"] }),
+    });
+    await router.load();
+    expect(router.state.location.pathname).toBe("/settings/hosted-programs");
+    // The pane's "Open Blender settings" names its machine; a row's anchor still finds it.
+    await router.navigate({
+      to: "/settings/blender" as never,
+      search: { machine: "environment-1" } as never,
+      hash: "held-working-copies",
+    });
+    expect(router.state.location.pathname).toBe("/settings/hosted-programs");
+    expect(router.state.location.search).toEqual({ machine: "environment-1" });
+    expect(router.state.location.hash).toBe("held-working-copies");
+  });
+
+  it("lists Blender from the server's profile, with what is known of it and nothing invented", async () => {
+    hostingBlender();
+    state.running = [
+      {
+        threadId: ThreadId.make("thread-a"),
+        status: "running",
+        relativePath: "models/hero.wip-3c4d5e6f.blend",
+        memoryBytes: 2 * 1024 ** 3,
+        dirty: false,
+      },
+    ];
+    await using screen = await render(<HostedProgramsSettingsPanel />);
+    const row = screen.getByRole("row").filter({ hasText: "Blender" });
+    await expect.element(row).toMatchTextContent("Shipped");
+    const cells = row.getByRole("cell");
+    // Program, Installed, Confirmed, Tested, Agents, Memory.
+    await expect.element(cells.nth(1)).toHaveTextContent("Yes");
+    await expect.element(cells.nth(2)).toHaveTextContent("Yes");
+    await expect.element(cells.nth(3)).toHaveTextContent("Not yet");
+    // Allow agents is off: the MCP is named, and marked off.
+    await expect.element(cells.nth(4)).toHaveTextContent("blender-hostedOff");
+    await expect.element(cells.nth(5)).toHaveTextContent("2.00 GB");
+  });
+
+  it("says plainly what it can't know yet: a server that wasn't checked, and one too old to list profiles", async () => {
+    hostingBlender();
+    state.setup = { result: null, checking: false, installThreadId: null };
+    await using screen = await render(<HostedProgramsSettingsPanel />);
+    const cells = screen.getByRole("row").filter({ hasText: "Blender" }).getByRole("cell");
+    await expect.element(cells.nth(1)).toHaveTextContent("Not checked");
+    // No expected memory in the profile and nothing running: nothing to show.
+    await expect.element(cells.nth(5)).toHaveTextContent("Not measured");
+    await screen.unmount();
+
+    state.capabilities = {};
+    state.profiles = null;
+    await using older = await render(<HostedProgramsSettingsPanel />);
+    await expect
+      .element(older.getByText("Update T3 Code on this server to see its program profiles."))
+      .toBeInTheDocument();
+  });
+
+  it("keeps showing the last setup check while hosting is off", async () => {
+    hostingBlender({
+      hostedPrograms: {
+        enabled: false,
+        programs: { blender: { allowAgents: false, mcpPath: "" } },
+        extensions: { blender: { timeline: true } },
+      },
+    });
+    await using screen = await render(<HostedProgramsSettingsPanel />);
+    const cells = screen.getByRole("row").filter({ hasText: "Blender" }).getByRole("cell");
+    await expect.element(cells.nth(1)).toHaveTextContent("Yes");
+  });
+
+  it("says when a session's MCP isn't resolved yet", async () => {
+    hostingBlender();
+    state.setup = { result: null, checking: false, installThreadId: null };
+    state.profiles = [
+      {
+        ...LISTING,
+        mcp: {
+          command: [{ parts: [{ value: "mcpProgram" }] }],
+          env: [{ name: "BLENDER_PATH", parts: [{ value: "program" }] }],
+          resolved: false,
+        },
+      },
+    ];
+    await using _screen = await render(<HostedProgramsSettingsPanel />);
+    await page.getByRole("button", { name: "Blender" }).click();
+    await expect
+      .element(
+        drawerFact(
+          "Not checked yet: sessions run the blender-mcp setup finds once it has checked.",
+        ),
+      )
+      .toBeInTheDocument();
+    await expect
+      .element(drawerFact("‹mcp-program› the MCP server T3 Code's setup check finds"))
+      .toBeInTheDocument();
+  });
+
+  it("says why sessions get no MCP: hosting off, or a check that found it unusable", async () => {
+    const unresolved: HostedProgramListing = {
+      ...LISTING,
+      mcp: {
+        command: [{ parts: [{ value: "mcpProgram" }] }],
+        env: [{ name: "BLENDER_PATH", parts: [{ value: "program" }] }],
+        resolved: false,
+      },
+    };
+    const withMcpCheck = (status: "missing" | "unrecognized" | "failed") => {
+      const result = state.setup!.result!;
+      if (result.status !== "checked") throw new Error("fixture");
+      state.setup = {
+        ...state.setup!,
+        result: {
+          ...result,
+          ready: false,
+          checks: [...result.checks, { item: "blenderMcp", status }],
+        },
+      };
+    };
+    const shows = async (text: string) => {
+      await using _screen = await render(<HostedProgramsSettingsPanel />);
+      await page.getByRole("button", { name: "Blender" }).click();
+      await expect.element(drawerFact(text)).toBeInTheDocument();
+    };
+
+    hostingBlender({
+      hostedPrograms: {
+        enabled: false,
+        programs: { blender: { allowAgents: false, mcpPath: "" } },
+        extensions: { blender: { timeline: true } },
+      },
+    });
+    state.profiles = [unresolved];
+    await shows("Hosted programs are off, so sessions get no blender-mcp.");
+    // Off after a good check: the listing still names the resolved blender-mcp, but no session gets it.
+    state.profiles = [LISTING];
+    await shows("Hosted programs are off, so sessions get no blender-mcp.");
+
+    for (const [status, reason] of [
+      // A wrong or non-executable path set in Settings is "missing" too.
+      ["missing", "Checked: setup couldn't find an executable blender-mcp, so sessions get none."],
+      [
+        "unrecognized",
+        "Checked: sessions get no blender-mcp, because the one found isn't Blender Lab's.",
+      ],
+      [
+        "failed",
+        "Checked: sessions get no blender-mcp, because it didn't answer when T3 Code started it.",
+      ],
+    ] as const) {
+      hostingBlender();
+      state.profiles = [unresolved];
+      withMcpCheck(status);
+      await shows(reason);
+    }
+  });
+
+  it("shows a shipped profile's copy in the person's language, and an agent's profile's as written", async () => {
+    hostingBlender();
+    await using german = await render(<HostedProgramsSettingsPanel />, { locale: "de" });
+    await page.getByRole("button", { name: "Blender" }).click();
+    await expect
+      .element(drawer().getByText("Blender schreibt beim Beenden quit.blend", { exact: false }))
+      .toBeInTheDocument();
+    await german.unmount();
+
+    state.profiles = [
+      {
+        ...LISTING,
+        profile: {
+          ...BLENDER,
+          id: "krita",
+          name: "Krita",
+          origin: "agent",
+          recovery: { files: [], note: "Krita keeps autosaves in its own folder." },
+        },
+      },
+    ];
+    await using _agentMade = await render(<HostedProgramsSettingsPanel />);
+    await page.getByRole("button", { name: "Krita" }).click();
+    await expect
+      .element(
+        page
+          .getByRole("dialog", { name: "Krita" })
+          .getByText("Krita keeps autosaves in its own folder."),
+      )
+      .toBeInTheDocument();
+  });
+
+  it("says when the server's profiles couldn't load, and tries again", async () => {
+    hostingBlender();
+    state.profiles = null;
+    state.profilesError = "The environment request failed.";
+    state.refreshProfiles.mockClear();
+    await using screen = await render(<HostedProgramsSettingsPanel />);
+    await expect
+      .element(screen.getByText("Couldn't load this server's program profiles"))
+      .toBeInTheDocument();
+    await screen.getByRole("button", { name: "Retry" }).click();
+    expect(state.refreshProfiles).toHaveBeenCalledOnce();
+  });
+
+  it("opens a row's details above the Settings dialog, with exactly what runs", async () => {
+    hostingBlender();
+    await using screen = await render(
+      <RegistryProvider>
+        <AppRouteModal label="Settings">
+          <HostedProgramsSettingsPanel />
+        </AppRouteModal>
+      </RegistryProvider>,
+      { router: "/settings/hosted-programs" },
+    );
+    await page.getByRole("button", { name: "Blender" }).click();
+    await expect.element(drawer()).toBeVisible();
+
+    // The drawer is on top: the point at its middle is the drawer's, not Settings'.
+    const popup = drawer().element();
+    const box = popup.getBoundingClientRect();
+    const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    expect(popup.contains(hit), "the drawer is under the Settings dialog").toBe(true);
+
+    // In its header as a status, and in its Tested line.
+    expect(drawer().getByText("Not tested yet").elements()).toHaveLength(2);
+    await expect.element(drawerFact("Found at /opt/blender/blender.")).toBeInTheDocument();
+
+    // The command as the helper runs it, values only a launch knows named and explained.
+    const command = popup.querySelector("code")!;
+    expect(command.textContent).toBe(
+      "‹program› --online-mode -noaudio --disable-autoexec ‹file› --python ‹plugin› -- " +
+        "--t3-control ‹control-socket› --t3-mcp-port ‹mcp-port› --t3-revision ‹revision› " +
+        "--t3-recover ‹recovery-copy› --t3-mcp-listen --t3-timeline --t3-mcp-snapshot ‹mcp-snapshot›",
+    );
+    // It wraps between arguments, never inside one.
+    for (const arg of command.querySelectorAll(":scope > span > span")) {
+      expect(getComputedStyle(arg).whiteSpace, arg.textContent ?? "").toBe("nowrap");
+    }
+    await expect
+      .element(drawerFact("‹program› /opt/blender/blender, where T3 Code found Blender"))
+      .toBeInTheDocument();
+    await expect
+      .element(
+        drawerFact(
+          "Added except for a thread's own working copy in Full access outside Plan mode: --disable-autoexec",
+        ),
+      )
+      .toBeInTheDocument();
+    await expect
+      .element(
+        drawerFact(
+          "Added to a working copy an agent opened, while its thread's session holds the MCP and agents are allowed, and to a master while agents are allowed: --t3-mcp-listen",
+        ),
+      )
+      .toBeInTheDocument();
+    await expect
+      .element(
+        drawerFact(
+          "Added when T3 Code could copy the Blender MCP add-on for this launch: --t3-mcp-snapshot ‹mcp-snapshot›",
+        ),
+      )
+      .toBeInTheDocument();
+    await expect
+      .element(drawerFact("Added when restoring a recovery copy: --t3-recover ‹recovery-copy›"))
+      .toBeInTheDocument();
+    await expect.element(drawerFact("TMPDIR=‹private-temp›")).toBeInTheDocument();
+    await expect
+      .element(drawerFact("‹private-temp› a private temporary folder for this launch"))
+      .toBeInTheDocument();
+    // The MCP a session runs: the blender-mcp setup resolved, with its own variables.
+    await expect.element(drawerFact("/home/me/.local/bin/blender-mcp")).toBeInTheDocument();
+    await expect.element(drawerFact("BLENDER_MCP_PORT=‹mcp-port›")).toBeInTheDocument();
+    await expect.element(drawerFact("BLENDER_PATH=/opt/blender/blender")).toBeInTheDocument();
+    await expect.element(drawerFact("TMPDIR=‹mcp-temp›")).toBeInTheDocument();
+    await expect
+      .element(drawerFact("‹mcp-temp› a private temporary folder for the MCP server"))
+      .toBeInTheDocument();
+    // Audio off still says what that means for the microphone.
+    await expect
+      .element(
+        drawerFact(
+          "Off. T3 Code doesn't pass your PipeWire or PulseAudio sockets to it, so it gets neither your sound nor your microphone through them. A profile with audio on gets both.",
+        ),
+      )
+      .toBeInTheDocument();
+    await expect.element(drawer().getByText("A working copy of the file")).toBeInTheDocument();
+    await expect.element(drawer().getByText("From its control hook")).toBeInTheDocument();
+    await expect
+      .element(drawer().getByText("Blender writes quit.blend", { exact: false }))
+      .toBeInTheDocument();
+    await expect.element(drawer().getByText("Not measured yet")).toBeInTheDocument();
+
+    // Escape closes the drawer, not Settings under it.
+    await userEvent.keyboard("{Escape}");
+    await expect.element(drawer()).not.toBeInTheDocument();
+    await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
+    void screen;
+  });
+});
+
+it("B19: lists held working copies with their thread, master, size and expiry, and deletes one once confirmed", async () => {
+  hostingBlender();
+  state.held = [
+    {
+      id: "held-a",
+      threadId: ThreadId.make("thread-a"),
+      threadTitle: "Hero pass",
+      master: "/home/user/acme/app/models/hero.blend",
+      path: "/home/user/acme/app/models/hero.wip-3c4d5e6f.blend",
+      bytes: 2048,
+      heldAt: new Date(2026, 10, 20).getTime(),
+      expiresAt: new Date(2026, 11, 20).getTime(),
+      behind: true,
+    },
+    {
+      id: "left-b",
+      threadId: ThreadId.make("thread-b"),
+      threadTitle: "Rig fix",
+      master: "/home/user/acme/app/models/rig.blend",
+      path: "/home/user/acme/app/models/rig.wip-0a1b2c3d.blend",
+      bytes: 0,
+      heldAt: new Date(2026, 10, 21).getTime(),
+      leftInProject: true,
+    },
+  ];
+  state.commands = [];
+  await using screen = await render(<HostedProgramsSettingsPanel />);
+  await screen.getByText("Held working copies (2)").click();
+  // The thread, where the copy comes back from, is a link to it.
+  await expect
+    .element(screen.getByRole("link", { name: "Hero pass" }))
+    .toHaveAttribute("href", "/environment-1/thread-a");
+  await expect.element(screen.getByText(/Kept until/)).toBeInTheDocument();
+  // A copy T3 Code couldn't prove its own stays where it is, and can't be deleted from here.
+  await expect
+    .element(
+      screen.getByText("/home/user/acme/app/models/rig.wip-0a1b2c3d.blend", { exact: false }),
+    )
+    .toBeInTheDocument();
+  const deletes = screen.getByRole("button", { name: "Delete" });
+  expect(deletes.elements()).toHaveLength(1);
+  await deletes.click();
+  // Nothing is deleted until the person confirms.
+  const confirm = screen.getByRole("alertdialog");
+  await expect.element(confirm.getByText("Hero pass", { exact: false })).toBeInTheDocument();
+  expect(state.commands).toEqual([]);
+  // Reopened and held again from another client while it is open: it still deletes the hold
+  // it showed, which the server then leaves alone.
+  state.held = [{ ...state.held[0]!, heldAt: new Date(2026, 10, 25).getTime() }, state.held[1]!];
+  for (const listener of state.listeners) listener();
+  await confirm.getByRole("button", { name: "Delete" }).click();
+  await expect.element(confirm).not.toBeInTheDocument();
+  expect(state.commands).toEqual([
+    {
+      label: "environment-data:hosted-blender:delete-held",
+      value: {
+        environmentId: "environment-1",
+        input: { copies: [{ id: "held-a", heldAt: new Date(2026, 10, 20).getTime() }] },
+      },
+    },
+  ]);
+});

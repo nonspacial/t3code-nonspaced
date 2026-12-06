@@ -194,7 +194,7 @@ describe("startAgentWorkingCopy", () => {
     { path: "notes.txt", reason: ".blend" },
     { path: "missing.blend", reason: "not found" },
     // Another thread's held working copy, which an agent listing the workspace can see.
-    { path: ".t3/held-working-copies/copy-id/copy.blend", reason: "Settings › Blender" },
+    { path: ".t3/held-working-copies/copy-id/copy.blend", reason: "Settings › Hosted programs" },
   ])("refuses $path", ({ path, reason }) =>
     Effect.gen(function* () {
       const root = yield* tempWorkspace;
