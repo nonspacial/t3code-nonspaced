@@ -4535,7 +4535,7 @@ const make = Effect.gen(function* () {
         ) {
           yield* refuseOnDesktop(threadId, file.blendPath);
         }
-        const selecting = yield* copyToSelect(threadId, file);
+        const selecting = yield* copyToSelect(threadId, file, false);
         yield* claimLock.withPermits(1)(
           startWorking(threadId, file, null, false, options?.agentWorkingCopy === true, !copy),
         );
@@ -4552,15 +4552,28 @@ const make = Effect.gen(function* () {
   // Runs inside open's or reopen's span.
   const copyToSelect = Effect.fnUntraced(function* (
     threadId: ThreadId,
-    file: { readonly blendPath: string },
+    file: { readonly blendPath: string; readonly relativePath: string },
+    /** Reopen may start while the file's copy waits, as `startWorking` takes it. */
+    allowPendingRecovery: boolean,
   ) {
     const id = workingCopyId(threadId, file.blendPath);
     const record = workingCopies.get(id);
     if (record === undefined) return undefined;
-    // Refused as the start would be, before the thread's master is touched.
+    // Every refusal the start would give, before the thread's master is touched.
     const existing = instanceFor(threadId, undefined);
     if (existing !== undefined && existing.blendPath !== file.blendPath) {
       return yield* new HostedBlenderError({ reason: "otherFileOpen" });
+    }
+    if (existing === undefined) {
+      const key = fileKeyOf(workingFileOf(file));
+      if (!allowPendingRecovery && records.get(threadId)?.get(key)?.recovery === true) {
+        return yield* new HostedBlenderError({ reason: "recoveryPending" });
+      }
+      const claim = yield* claimedBy(file.blendPath);
+      if (claim === "released") return yield* new HostedBlenderError({ reason: "stillSaving" });
+      if (claim !== undefined) {
+        return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
+      }
     }
     yield* inThreadQueue(threadId)(
       Effect.gen(function* () {
@@ -4597,6 +4610,24 @@ const make = Effect.gen(function* () {
   ) {
     const { id, record } = selected;
     const master = path.relative(root, record.master);
+    // Another master chosen while the old one let go is the person's: it stays, and the copy
+    // just started for this one closes again.
+    const taken = yield* inThreadQueue(threadId)(
+      Effect.sync(() => {
+        const current = threadMasters.get(threadId);
+        return current !== undefined && current.blendPath !== record.master;
+      }),
+    );
+    if (taken) {
+      const started = instanceFor(threadId, undefined);
+      if (started?.blendPath === record.path) {
+        yield* quitInstance(started, false, false, undefined).pipe(
+          Effect.ignore,
+          Effect.forkIn(serviceScope),
+        );
+      }
+      return yield* new HostedBlenderError({ reason: "otherFileOpen" });
+    }
     // Under the claim lock, which copy-back's last check before its rename takes too.
     yield* claimLock.withPermits(1)(Effect.sync(() => selectedCopies.set(threadId, id)));
     yield* SubscriptionRef.update(copyTargets, (targets) =>
@@ -4605,7 +4636,8 @@ const make = Effect.gen(function* () {
     yield* inThreadQueue(threadId)(
       Effect.gen(function* () {
         const previous = threadMasters.get(threadId);
-        if (previous?.blendPath === record.master) return;
+        // Chosen meanwhile, after the check above: the person's choice stands.
+        if (previous !== undefined) return;
         threadMasters.set(threadId, {
           blendPath: record.master,
           relativePath: master,
@@ -4735,8 +4767,32 @@ const make = Effect.gen(function* () {
     if (instance.blendPath !== blendPath) return false;
     const main = namedMainWindowOf(instance.profile, yield* SubscriptionRef.get(instance.windows));
     if (main === undefined) return instance.status === "starting";
-    return main.title.includes(recoveryStemOf(instance.profile, path.basename(blendPath)));
+    const named = titledName(instance.profile, main.title);
+    const name = path.basename(blendPath);
+    // The whole name; without its extension only where the title leaves extensions off.
+    return (
+      named !== undefined &&
+      (named === name ||
+        (!isProjectFile(instance.profile, named) &&
+          named === recoveryStemOf(instance.profile, name)))
+    );
   });
+
+  /**
+   * The document a main window's title names, by the profile's format: what comes before its
+   * `titleMatch`, without the unsaved marker the title read looks for. None without that format.
+   */
+  const titledName = (profile: HostedProgramProfile, title: string) => {
+    const { titleMatch, unsavedTitleMarker: marker } = profile.window;
+    if (titleMatch === undefined) return undefined;
+    const end = title.lastIndexOf(titleMatch);
+    if (end < 0) return undefined;
+    let named = title.slice(0, end).trim();
+    if (marker !== undefined && named.startsWith(marker)) named = named.slice(marker.length).trim();
+    if (marker !== undefined && named.endsWith(marker))
+      named = named.slice(0, -marker.length).trim();
+    return named === "" ? undefined : named;
+  };
 
   const startWorking = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -4886,7 +4942,7 @@ const make = Effect.gen(function* () {
         );
         failedRestores.delete(copyId(threadId, key));
         if (missingOriginals.delete(copyId(threadId, key))) yield* publishNow();
-        const selecting = yield* copyToSelect(threadId, checked);
+        const selecting = yield* copyToSelect(threadId, checked, true);
         // The record stays until this Blender ends too, so a restore that fails keeps its copy.
         yield* claimLock.withPermits(1)(
           startWorking(
