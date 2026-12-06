@@ -6,6 +6,7 @@ import {
   type HostedBlenderHeldList,
   type HostedBlenderRunningList,
   type HostedBlenderSetupState,
+  type HostedProgramListing,
   type HostedProgramProfile,
   ThreadId,
 } from "@t3tools/contracts";
@@ -27,6 +28,7 @@ const BLENDER: HostedProgramProfile = {
   schemaVersion: 1,
   id: "blender",
   name: "Blender",
+  icon: "box",
   origin: "shipped",
   find: ["blender"],
   minVersion: "4.5",
@@ -60,10 +62,48 @@ const BLENDER: HostedProgramProfile = {
   },
 };
 
+// What the server's launchPreview says Blender runs (BlenderLaunch.test.ts holds it to the launch).
+const LISTING: HostedProgramListing = {
+  profile: BLENDER,
+  launch: {
+    command: [
+      { parts: [{ value: "program" }] },
+      { parts: ["--online-mode"] },
+      { parts: ["-noaudio"] },
+      { parts: ["--disable-autoexec"], when: "outsideFullAccess" },
+      { parts: [{ value: "file" }] },
+      { parts: ["--python"] },
+      { parts: [{ value: "plugin" }] },
+      { parts: ["--"] },
+      { parts: ["--t3-control"] },
+      { parts: [{ value: "controlSocket" }] },
+      { parts: ["--t3-mcp-port"] },
+      { parts: [{ value: "mcpPort" }] },
+      { parts: ["--t3-revision"] },
+      { parts: [{ value: "revision" }] },
+      { parts: ["--t3-recover"], when: "recovering" },
+      { parts: [{ value: "recoveryCopy" }], when: "recovering" },
+      { parts: ["--t3-mcp-listen"], when: "agentsAllowed" },
+      { parts: ["--t3-timeline"], when: "timelineShown" },
+      { parts: ["--t3-mcp-snapshot"], when: "agentsAllowed" },
+      { parts: [{ value: "mcpSnapshot" }], when: "agentsAllowed" },
+    ],
+    env: [
+      { name: "XDG_RUNTIME_DIR", parts: [{ value: "privateRuntime" }] },
+      { name: "TMPDIR", parts: [{ value: "privateTemp" }] },
+      { name: "BLENDER_USER_RESOURCES", parts: [{ value: "userResources" }] },
+      { name: "WAYLAND_DISPLAY", parts: [{ value: "waylandDisplay" }] },
+      { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
+    ],
+  },
+};
+
 const state = vi.hoisted(() => ({
   held: [] as HostedBlenderHeldList,
   running: [] as HostedBlenderRunningList,
-  profiles: null as ReadonlyArray<HostedProgramProfile> | null,
+  profiles: null as ReadonlyArray<HostedProgramListing> | null,
+  profilesError: null as string | null,
+  refreshProfiles: vi.fn(),
   setup: null as HostedBlenderSetupState | null,
   settings: {} as Record<string, unknown>,
   capabilities: {} as Record<string, boolean>,
@@ -100,7 +140,11 @@ vi.mock(import("~/state/hostedBlender"), async (original) => {
         () => state.held,
       )) as never,
     useRunningHostedBlenders: (() => state.running) as never,
-    useHostedProgramProfiles: (() => state.profiles) as never,
+    useHostedProgramProfiles: (() => ({
+      listings: state.profiles,
+      error: state.profilesError,
+      refresh: state.refreshProfiles,
+    })) as never,
     useHostedBlenderSetupState: (() => state.setup) as never,
     hostedBlenderEnvironment: {
       ...actual.hostedBlenderEnvironment,
@@ -124,14 +168,15 @@ import { HostedProgramsSettingsPanel } from "./HostedProgramsSettings";
 
 const hostingBlender = (settings: Record<string, unknown> = {}) => {
   state.capabilities = { hostedPrograms: true };
-  state.profiles = [BLENDER];
+  state.profiles = [LISTING];
+  state.profilesError = null;
   state.held = [];
   state.running = [];
   state.setup = {
     result: {
       status: "checked",
       ready: true,
-      checks: [{ item: "blender", status: "ok", found: "5.0.1" }],
+      checks: [{ item: "blender", status: "ok", found: "5.0.1", path: "/opt/blender/blender" }],
       distro: "Arch Linux",
       packageManager: "pacman",
       capture: "wlr-screencopy",
@@ -226,8 +271,21 @@ describe("Settings › Hosted programs", () => {
       .toBeInTheDocument();
   });
 
+  it("says when the server's profiles couldn't load, and tries again", async () => {
+    hostingBlender();
+    state.profiles = null;
+    state.profilesError = "The environment request failed.";
+    state.refreshProfiles.mockClear();
+    await using screen = await render(<HostedProgramsSettingsPanel />);
+    await expect
+      .element(screen.getByText("Couldn't load this server's program profiles"))
+      .toBeInTheDocument();
+    await screen.getByRole("button", { name: "Retry" }).click();
+    expect(state.refreshProfiles).toHaveBeenCalledOnce();
+  });
+
   it("opens a row's details above the Settings dialog, with exactly what runs", async () => {
-    hostingBlender({ blenderPath: "/opt/blender/blender" });
+    hostingBlender();
     await using screen = await render(
       <RegistryProvider>
         <AppRouteModal label="Settings">
@@ -245,11 +303,34 @@ describe("Settings › Hosted programs", () => {
     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     expect(popup.contains(hit), "the drawer is under the Settings dialog").toBe(true);
 
-    // A Blender path set in Settings runs in place of the one found.
+    // In its header as a status, and in its Tested line.
+    expect(drawer().getByText("Not tested yet").elements()).toHaveLength(2);
+    await expect.element(drawerFact("Found at /opt/blender/blender.")).toBeInTheDocument();
+
+    // The command as the helper runs it, values only a launch knows named and explained.
+    const command = popup.querySelector("code")!;
+    expect(command.textContent).toBe(
+      "‹program› --online-mode -noaudio --disable-autoexec ‹file› --python ‹plugin› -- " +
+        "--t3-control ‹control-socket› --t3-mcp-port ‹mcp-port› --t3-revision ‹revision› " +
+        "--t3-recover ‹recovery-copy› --t3-mcp-listen --t3-timeline --t3-mcp-snapshot ‹mcp-snapshot›",
+    );
+    // It wraps between arguments, never inside one.
+    for (const arg of command.querySelectorAll(":scope > span > span")) {
+      expect(getComputedStyle(arg).whiteSpace, arg.textContent ?? "").toBe("nowrap");
+    }
     await expect
-      .element(drawerFact("/opt/blender/blender --online-mode -noaudio {file} --python {plugin}"))
+      .element(drawerFact("‹program› /opt/blender/blender, where T3 Code found Blender"))
       .toBeInTheDocument();
-    await expect.element(drawer().getByText("Nothing added")).toBeInTheDocument();
+    await expect
+      .element(drawerFact("Added outside Full access: --disable-autoexec"))
+      .toBeInTheDocument();
+    await expect
+      .element(drawerFact("Added when restoring a recovery copy: --t3-recover ‹recovery-copy›"))
+      .toBeInTheDocument();
+    await expect.element(drawerFact("TMPDIR=‹private-temp›")).toBeInTheDocument();
+    await expect
+      .element(drawerFact("‹private-temp› a private temporary folder for this launch"))
+      .toBeInTheDocument();
     await expect
       .element(drawerFact("BLENDER_MCP_HOST=localhost BLENDER_MCP_PORT={port} blender-mcp"))
       .toBeInTheDocument();
@@ -260,7 +341,6 @@ describe("Settings › Hosted programs", () => {
       .element(drawer().getByText("Blender writes quit.blend", { exact: false }))
       .toBeInTheDocument();
     await expect.element(drawer().getByText("Not measured yet")).toBeInTheDocument();
-    await expect.element(drawer().getByText("Not tested yet")).toBeInTheDocument();
 
     // Escape closes the drawer, not Settings under it.
     await userEvent.keyboard("{Escape}");

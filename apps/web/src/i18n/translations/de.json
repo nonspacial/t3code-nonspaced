@@ -22382,18 +22382,7 @@
   "7dfc4caecd0ca4da": "Blender-Einstellungen öffnen",
   "22e7ff1b5896ba7b": "Hosted Blender benötigt einen Linux-Server. 3D-Dateien kannst du weiterhin in der Dateivorschau öffnen.",
   "ccb9bcd7825f2f99": "Die Linux-Version dieses Servers liefert labwc und GStreamer in Versionen, die für Hosted Blender zu alt sind. 3D-Dateien kannst du weiterhin in der Dateivorschau öffnen.",
-  "efd53a6196afbf6d": "Flatpak- und Snap-Builds von Blender werden noch nicht unterstützt. Unter Einstellungen › Blender steht, wie du ein anderes Blender verwendest.",
-  "ec1b57292361ae76": "Schalte Hosted Blender unter Einstellungen › Blender ein, um Blender hier zu sehen und zu steuern.",
-  "e4ec327ad1a82eb5": "T3 Code hat diesen Server noch nicht geprüft. Öffne eine .blend-Datei in Hosted Blender oder prüfe ihn unter Einstellungen › Blender.",
   "00720d9a3d565862": "Ein H.264-Encoder ist installiert, aber keiner hat die Testkodierung bestanden. Wenn die GPU ausgelastet war, prüfe erneut.",
-  "57053db536e90d1a": [
-    "Auf diesem Server fehlt: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Unter Einstellungen › Blender kann ein Agent es installieren, oder du siehst dir die Befehle an."
-  ],
   "f4266902a2c24f1e": "Blender wird gestartet…",
   "3592ba0aaa611f44": [
     {
@@ -23563,7 +23552,7 @@
   "d38c4cabc1573a6b": "Nicht geprüft",
   "6488a89429ce671f": "Ja",
   "3e1c961b12afae84": "Nein",
-  "3ba1edb6c91dadba": "Prüfen",
+  "3ba1edb6c91dadba": "Zu prüfen",
   "e3757709e7892dda": "Noch nicht",
   "c753e66d3681faf0": "Nur Programmwerkzeuge",
   "7bc86169e700e37b": "Aus",
@@ -23580,7 +23569,7 @@
   "144b375f56e54909": "Eine Arbeitskopie der Datei",
   "9084dc9d970d3c46": "Die Datei selbst",
   "f1c2b5efcc7cc7e7": "Ungespeicherte Änderungen",
-  "9c4f9455f47f060f": "Über seinen Steuer-Hook",
+  "9c4f9455f47f060f": "Über sein Steuer-Plug-in",
   "a036b42b2812ef2f": [
     "Aus dem Fenstertitel, der ",
     {
@@ -23617,5 +23606,94 @@
   "9658ac3f0c0c809f": "gehostete programme blender beenden speicher 3d thread",
   "37fe8c5f8b21a520": "blender gehostete programme einrichtung installieren prüfen labwc gstreamer encoder gpu verborgenes display linux agent befehle",
   "5edc8791ab5742b5": "Programmprofile",
-  "40ed7ba4297232cb": "gehostete programme profile blender befehl umgebung mcp audio mikrofon speicher"
+  "40ed7ba4297232cb": "gehostete programme profile blender befehl umgebung mcp audio mikrofon speicher",
+  "6fe5eb7b48c6844e": "Flatpak- und Snap-Builds von Blender werden noch nicht unterstützt. Unter Einstellungen › Gehostete Programme steht, wie du ein anderes Blender verwendest.",
+  "fd62bb766cc0cbd4": "Schalte Gehostete Programme unter Einstellungen › Gehostete Programme ein, um Blender hier zu sehen und zu steuern.",
+  "623fbf4b5e83c8e4": "T3 Code hat diesen Server noch nicht geprüft. Öffne eine .blend-Datei in Hosted Blender oder prüfe ihn unter Einstellungen › Gehostete Programme.",
+  "3bd6c1a2b1aac9be": [
+    "Auf diesem Server fehlt: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Unter Einstellungen › Gehostete Programme kann ein Agent es installieren, oder du siehst dir die Befehle an."
+  ],
+  "78503ad7e0f95bf2": "Die Programmprofile dieses Servers konnten nicht geladen werden",
+  "108582990edff32b": "Erneut versuchen",
+  "e05ff1cbe5663da8": [
+    "das ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", das T3 Code findet"
+  ],
+  "c377597fe368261e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", wo T3 Code ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " gefunden hat"
+  ],
+  "a9c0f2f9645f76e6": "die Datei, die es öffnet",
+  "36b6ca159aa0c3ab": "der Ordner, den es öffnet",
+  "e4cd65c52d40e0ab": "ein freier Port für diesen Start",
+  "4c591b1f40fe4deb": "die eigene ID dieses Starts",
+  "67b1761d5ead6642": "das Steuer-Add-on von T3 Code, für diesen Start geschrieben",
+  "aa063ad3d5deee15": "der private Steuer-Socket von T3 Code für diesen Start",
+  "0d837e9aa562f9e0": "ein freier Port für die MCP-Verbindung des Agenten",
+  "cfa31117569c9fb4": "die Revision der Datei beim Öffnen, um spätere Änderungen auf der Festplatte zu bemerken",
+  "0e64cbb2d1f8b526": "die wiederhergestellte Wiederherstellungskopie",
+  "0b334930e7b057a2": "die eigene Kopie dieses Starts vom Blender-MCP-Add-on",
+  "9fb547f46ba89b12": "ein privater Laufzeitordner für diesen Start",
+  "ab248548b0c69004": "ein privater temporärer Ordner für diesen Start",
+  "702984a0369d966d": "die Kopie von T3 Code deiner Blender-Einstellungen",
+  "3d7d1f087734dec6": "das verborgene Display",
+  "8248339898bc16f0": "der X11-Server des verborgenen Displays",
+  "65efc2156b97dda4": "dein PipeWire-Socket, falls es einen gibt",
+  "c47edffd6bc652b5": "dein PulseAudio-Socket, falls es einen gibt",
+  "81fbf8393ee6d626": [
+    "Außerhalb von Vollzugriff hinzugefügt: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8c5a438e97d8686e": [
+    "Hinzugefügt, solange Agenten es verwenden dürfen: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1d287d785ea947e4": [
+    "Hinzugefügt, solange die Timeline angezeigt wird: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6107eaf1df9f7682": [
+    "Hinzugefügt beim Wiederherstellen einer Wiederherstellungskopie: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a9a80d7e4fb398b9": "Nicht installiert",
+  "a1feae71c32a66af": "Unbestätigt",
+  "e82d11aed20c29c5": [
+    "Gefunden unter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "218af31820c3b2bb": "Zu deiner eigenen Umgebung hinzugefügt, ohne die Variablen von T3 Code und ohne die, die auf Display, Audio oder Blender-Einstellungen deines Desktops zeigen."
 }

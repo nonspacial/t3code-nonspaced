@@ -22422,18 +22422,7 @@
   "7dfc4caecd0ca4da": "Ouvrir les paramètres Blender",
   "22e7ff1b5896ba7b": "Hosted Blender nécessite un serveur Linux. Vous pouvez toujours ouvrir les fichiers 3D dans l’aperçu de fichier.",
   "ccb9bcd7825f2f99": "La version de Linux de ce serveur fournit des versions de labwc et GStreamer trop anciennes pour Hosted Blender. Vous pouvez toujours ouvrir les fichiers 3D dans l’aperçu de fichier.",
-  "efd53a6196afbf6d": "Les versions Flatpak et Snap de Blender ne sont pas encore prises en charge. Paramètres › Blender explique comment utiliser un autre Blender.",
-  "ec1b57292361ae76": "Activez Hosted Blender dans Paramètres › Blender pour voir et piloter Blender ici.",
-  "e4ec327ad1a82eb5": "T3 Code n’a pas encore vérifié ce serveur. Ouvrez un .blend dans Hosted Blender ou vérifiez-le dans Paramètres › Blender.",
   "00720d9a3d565862": "Un encodeur H.264 est installé, mais aucun n’a réussi l’encodage de test. Si le GPU était occupé, vérifiez à nouveau.",
-  "57053db536e90d1a": [
-    "Il manque sur ce serveur : ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Paramètres › Blender peut les installer avec un agent ou vous montrer les commandes."
-  ],
   "f4266902a2c24f1e": "Démarrage de Blender…",
   "3592ba0aaa611f44": [
     "Ouverture de ",
@@ -23622,7 +23611,7 @@
   "15b2f5614cb2441e": "Rien d'ajouté",
   "792b1f17522966c7": "Aucun enregistré",
   "be5e6754a64e702f": "Audio",
-  "36d9a61323aa0a16": "Activé. Son son atteint votre PipeWire, qui lui donne aussi votre micro. Couper l'audio ne bloque pas le micro.",
+  "36d9a61323aa0a16": "Activé. Le son du programme passe par votre PipeWire, qui lui donne aussi accès à votre micro. Couper l'audio ne bloque pas le micro.",
   "b35a3e8e95cede18": "Désactivé",
   "c87391be780b8207": "Ouvre",
   "7ac2684d9a995d3c": "Un dossier, modifié sur place",
@@ -23667,5 +23656,93 @@
   "9658ac3f0c0c809f": "programmes hébergés blender quitter mémoire 3d fil",
   "37fe8c5f8b21a520": "blender programmes hébergés configuration installer vérifier labwc gstreamer encodeur gpu écran caché linux agent commandes",
   "5edc8791ab5742b5": "Profils de programmes",
-  "40ed7ba4297232cb": "programmes hébergés profils blender commande environnement mcp audio micro mémoire"
+  "40ed7ba4297232cb": "programmes hébergés profils blender commande environnement mcp audio micro mémoire",
+  "6fe5eb7b48c6844e": "Les versions Flatpak et Snap de Blender ne sont pas encore prises en charge. Paramètres › Programmes hébergés explique comment utiliser un autre Blender.",
+  "fd62bb766cc0cbd4": "Activez Programmes hébergés dans Paramètres › Programmes hébergés pour voir et piloter Blender ici.",
+  "623fbf4b5e83c8e4": "T3 Code n’a pas encore vérifié ce serveur. Ouvrez un .blend dans Hosted Blender ou vérifiez-le dans Paramètres › Programmes hébergés.",
+  "3bd6c1a2b1aac9be": [
+    "Il manque sur ce serveur : ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Paramètres › Programmes hébergés peut les installer avec un agent ou vous montrer les commandes."
+  ],
+  "78503ad7e0f95bf2": "Impossible de charger les profils de programmes de ce serveur",
+  "108582990edff32b": "Réessayer",
+  "e05ff1cbe5663da8": [
+    "le ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " que T3 Code trouve"
+  ],
+  "c377597fe368261e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", où T3 Code a trouvé ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "a9c0f2f9645f76e6": "le fichier qu'il ouvre",
+  "36b6ca159aa0c3ab": "le dossier qu'il ouvre",
+  "e4cd65c52d40e0ab": "un port libre pour ce lancement",
+  "4c591b1f40fe4deb": "l'identifiant propre à ce lancement",
+  "67b1761d5ead6642": "le module de contrôle de T3 Code, écrit pour ce lancement",
+  "aa063ad3d5deee15": "le socket de contrôle privé de T3 Code pour ce lancement",
+  "0d837e9aa562f9e0": "un port libre pour la connexion MCP de l'agent",
+  "cfa31117569c9fb4": "la révision du fichier à l'ouverture, pour repérer ses changements ultérieurs sur le disque",
+  "0e64cbb2d1f8b526": "la copie de récupération restaurée",
+  "0b334930e7b057a2": "la copie propre à ce lancement du module Blender MCP",
+  "9fb547f46ba89b12": "un dossier d'exécution privé pour ce lancement",
+  "ab248548b0c69004": "un dossier temporaire privé pour ce lancement",
+  "702984a0369d966d": "la copie de vos réglages Blender faite par T3 Code",
+  "3d7d1f087734dec6": "l'écran caché",
+  "8248339898bc16f0": "le serveur X11 de l'écran caché",
+  "65efc2156b97dda4": "votre socket PipeWire, s'il existe",
+  "c47edffd6bc652b5": "votre socket PulseAudio, s'il existe",
+  "81fbf8393ee6d626": [
+    "Ajouté hors Accès complet : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8c5a438e97d8686e": [
+    "Ajouté tant que les agents peuvent l'utiliser : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1d287d785ea947e4": [
+    "Ajouté tant que la Timeline est affichée : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6107eaf1df9f7682": [
+    "Ajouté lors de la restauration d'une copie de récupération : ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a9a80d7e4fb398b9": "Non installé",
+  "a1feae71c32a66af": "Non confirmé",
+  "e82d11aed20c29c5": [
+    "Trouvé dans ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "218af31820c3b2bb": "Ajoutées à votre propre environnement, sans les variables de T3 Code ni celles qui pointent vers l'écran, l'audio ou les réglages Blender de votre bureau."
 }

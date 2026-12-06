@@ -1,9 +1,13 @@
 import { describe, expect, it } from "@effect/vitest";
 
+import type { HostedProgramLaunchPreview, HostedProgramLaunchValue } from "@t3tools/contracts";
+
+import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import {
   displaySize,
   helperArguments,
   helperEnvironment,
+  launchPreview,
   newestBlenderConfigVersion,
   runtimeParent,
 } from "./BlenderLaunch.ts";
@@ -126,4 +130,69 @@ it("keeps the helper's runtime under a parent short enough that it never falls b
   expect(runtimeParent("relative")).toBe("/tmp");
   // 35 characters, but 60 bytes in UTF-8.
   expect(runtimeParent(`/run/user/${"é".repeat(25)}`)).toBe("/tmp");
+});
+
+describe("launchPreview", () => {
+  const launch = {
+    stateDir: "/state/thread-1",
+    userResources: "/state/user-resources",
+    blender: "/usr/bin/blender",
+    addonPath: "/state/thread-1/t3_control.py",
+    blendPath: "/work/models/hero.blend",
+    controlSocket: "/run/user/1000/t3hb-1/control.sock",
+    mcpPort: 41234,
+    revision: "1700000000:2048",
+    width: 1280,
+    height: 720,
+  };
+  const values: Partial<Record<HostedProgramLaunchValue, string>> = {
+    program: launch.blender,
+    file: launch.blendPath,
+    plugin: launch.addonPath,
+    controlSocket: launch.controlSocket,
+    mcpPort: String(launch.mcpPort),
+    revision: launch.revision,
+    recoveryCopy: "/state/thread-1/tmp/quit.blend",
+    mcpSnapshot: "/state/thread-1/blender-lab",
+  };
+  const filled = (preview: HostedProgramLaunchPreview, conditions: ReadonlyArray<string>) =>
+    preview.command
+      .filter((arg) => arg.when === undefined || conditions.includes(arg.when))
+      .map((arg) =>
+        arg.parts.map((part) => (typeof part === "string" ? part : values[part.value])).join(""),
+      );
+  // Blender's own command line: what follows the helper's options.
+  const blenderPart = (args: ReadonlyArray<string>) => args.slice(args.indexOf("--") + 1);
+
+  it("is what the helper runs, filled in, with what only some launches add marked", () => {
+    const preview = launchPreview(BLENDER_PROFILE);
+    expect(filled(preview, [])).toEqual(blenderPart(helperArguments({ ...launch, autoRun: true })));
+    expect(
+      filled(preview, ["outsideFullAccess", "agentsAllowed", "timelineShown", "recovering"]),
+    ).toEqual(
+      blenderPart(
+        helperArguments({
+          ...launch,
+          autoRun: false,
+          mcpListen: true,
+          timeline: true,
+          recover: values.recoveryCopy!,
+          mcpSnapshot: values.mcpSnapshot!,
+        }),
+      ),
+    );
+    expect(preview.command.find((arg) => arg.parts[0] === "--disable-autoexec")?.when).toBe(
+      "outsideFullAccess",
+    );
+  });
+
+  it("names the variables the hidden display helper sets for Blender", () => {
+    expect(launchPreview(BLENDER_PROFILE).env).toEqual([
+      { name: "XDG_RUNTIME_DIR", parts: [{ value: "privateRuntime" }] },
+      { name: "TMPDIR", parts: [{ value: "privateTemp" }] },
+      { name: "BLENDER_USER_RESOURCES", parts: [{ value: "userResources" }] },
+      { name: "WAYLAND_DISPLAY", parts: [{ value: "waylandDisplay" }] },
+      { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
+    ]);
+  });
 });

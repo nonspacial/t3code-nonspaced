@@ -12,6 +12,7 @@ export const BLENDER_PROFILE = {
   schemaVersion: 1,
   id: "blender",
   name: "Blender",
+  icon: "box",
   origin: "shipped",
   find: ["blender"],
   // The oldest Blender LTS still supported; raise it when that LTS reaches end of life.

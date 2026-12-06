@@ -225,3 +225,69 @@ export const HostedProgramProfile = closed({
   agent: Schema.optionalKey(closed({ instructions: TrimmedNonEmptyString })),
 });
 export type HostedProgramProfile = typeof HostedProgramProfile.Type;
+
+/** The MCP servers a profile registers: one for a thread's program, one for its master. */
+export const hostedProgramMcpServers = <Profile extends string>(profile: Profile) => ({
+  hosted: `${profile}-hosted` as const,
+  master: `${profile}-master` as const,
+});
+
+/** A value a launch fills in, which Settings names because it is only known then. */
+export const HostedProgramLaunchValue = Schema.Literals([
+  "program",
+  "file",
+  "folder",
+  "port",
+  "instanceId",
+  "plugin",
+  "controlSocket",
+  "mcpPort",
+  "revision",
+  "recoveryCopy",
+  "mcpSnapshot",
+  "privateRuntime",
+  "privateTemp",
+  "userResources",
+  "waylandDisplay",
+  "x11Display",
+  "pipewire",
+  "pulse",
+]);
+export type HostedProgramLaunchValue = typeof HostedProgramLaunchValue.Type;
+
+/** When a launch adds an argument; without one it always does. */
+export const HostedProgramLaunchCondition = Schema.Literals([
+  "outsideFullAccess",
+  "agentsAllowed",
+  "timelineShown",
+  "recovering",
+]);
+export type HostedProgramLaunchCondition = typeof HostedProgramLaunchCondition.Type;
+
+/** Text as written, or a value only the launch knows. */
+const HostedProgramLaunchPart = Schema.Union([
+  Schema.String,
+  Schema.Struct({ value: HostedProgramLaunchValue }),
+]);
+export type HostedProgramLaunchPart = typeof HostedProgramLaunchPart.Type;
+
+/** What a launch of a profile runs: its argv and the variables set for it beyond the person's own. */
+export const HostedProgramLaunchPreview = Schema.Struct({
+  command: Schema.Array(
+    Schema.Struct({
+      parts: Schema.Array(HostedProgramLaunchPart),
+      when: Schema.optionalKey(HostedProgramLaunchCondition),
+    }),
+  ),
+  env: Schema.Array(
+    Schema.Struct({ name: Schema.String, parts: Schema.Array(HostedProgramLaunchPart) }),
+  ),
+});
+export type HostedProgramLaunchPreview = typeof HostedProgramLaunchPreview.Type;
+
+/** A profile as Settings lists it, with what its launch runs. */
+export const HostedProgramListing = Schema.Struct({
+  profile: HostedProgramProfile,
+  launch: HostedProgramLaunchPreview,
+});
+export type HostedProgramListing = typeof HostedProgramListing.Type;

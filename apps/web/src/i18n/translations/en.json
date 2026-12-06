@@ -22025,18 +22025,7 @@
   "7dfc4caecd0ca4da": "Open Blender settings",
   "22e7ff1b5896ba7b": "Hosted Blender needs a Linux server. You can still open 3D files in the file preview.",
   "ccb9bcd7825f2f99": "This server's Linux release ships labwc and GStreamer too old for hosted Blender. You can still open 3D files in the file preview.",
-  "efd53a6196afbf6d": "Flatpak and Snap builds of Blender aren't supported yet. Settings › Blender says how to use another Blender.",
-  "ec1b57292361ae76": "Switch on Hosted Blender in Settings › Blender to watch and steer Blender here.",
-  "e4ec327ad1a82eb5": "T3 Code hasn't checked this server yet. Open a .blend in hosted Blender, or check it in Settings › Blender.",
   "00720d9a3d565862": "An H.264 encoder is installed, but none passed the test encode. If the GPU was busy, check again.",
-  "57053db536e90d1a": [
-    "This server is missing: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Settings › Blender can install them with an agent or show you the commands."
-  ],
   "f4266902a2c24f1e": "Starting Blender…",
   "3592ba0aaa611f44": [
     "Opening ",
@@ -23259,5 +23248,93 @@
   "9658ac3f0c0c809f": "hosted programs blender quit memory 3d thread",
   "37fe8c5f8b21a520": "blender hosted programs setup install check labwc gstreamer encoder gpu hidden display linux agent commands",
   "5edc8791ab5742b5": "Program profiles",
-  "40ed7ba4297232cb": "hosted programs profiles blender command environment mcp audio microphone memory"
+  "40ed7ba4297232cb": "hosted programs profiles blender command environment mcp audio microphone memory",
+  "6fe5eb7b48c6844e": "Flatpak and Snap builds of Blender aren't supported yet. Settings › Hosted programs says how to use another Blender.",
+  "fd62bb766cc0cbd4": "Switch on Hosted programs in Settings › Hosted programs to watch and steer Blender here.",
+  "623fbf4b5e83c8e4": "T3 Code hasn't checked this server yet. Open a .blend in hosted Blender, or check it in Settings › Hosted programs.",
+  "3bd6c1a2b1aac9be": [
+    "This server is missing: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Settings › Hosted programs can install them with an agent or show you the commands."
+  ],
+  "78503ad7e0f95bf2": "Couldn't load this server's program profiles",
+  "108582990edff32b": "Retry",
+  "e05ff1cbe5663da8": [
+    "the ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " T3 Code finds"
+  ],
+  "c377597fe368261e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", where T3 Code found ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "a9c0f2f9645f76e6": "the file it opens",
+  "36b6ca159aa0c3ab": "the folder it opens",
+  "e4cd65c52d40e0ab": "a free port for this launch",
+  "4c591b1f40fe4deb": "this launch's own id",
+  "67b1761d5ead6642": "T3 Code's control add-on, written for this launch",
+  "aa063ad3d5deee15": "T3 Code's private control socket for this launch",
+  "0d837e9aa562f9e0": "a free port for the agent's MCP connection",
+  "cfa31117569c9fb4": "the file's revision as it opens, to notice later changes on disk",
+  "0e64cbb2d1f8b526": "the recovery copy being restored",
+  "0b334930e7b057a2": "this launch's own copy of the Blender MCP add-on",
+  "9fb547f46ba89b12": "a private runtime folder for this launch",
+  "ab248548b0c69004": "a private temporary folder for this launch",
+  "702984a0369d966d": "T3 Code's copy of your Blender settings",
+  "3d7d1f087734dec6": "the hidden display",
+  "8248339898bc16f0": "the hidden display's X11 server",
+  "65efc2156b97dda4": "your PipeWire socket, when there is one",
+  "c47edffd6bc652b5": "your PulseAudio socket, when there is one",
+  "81fbf8393ee6d626": [
+    "Added outside Full access: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8c5a438e97d8686e": [
+    "Added while agents may use it: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1d287d785ea947e4": [
+    "Added while the Timeline is shown: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6107eaf1df9f7682": [
+    "Added when restoring a recovery copy: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a9a80d7e4fb398b9": "Not installed",
+  "a1feae71c32a66af": "Unconfirmed",
+  "e82d11aed20c29c5": [
+    "Found at ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "218af31820c3b2bb": "Added to your own environment, without T3 Code's own variables or the ones that point at your desktop's display, audio or Blender settings."
 }

@@ -415,7 +415,7 @@ import {
   HostedBlenderViewCapture,
 } from "./hostedBlender.ts";
 import {
-  HostedProgramProfile,
+  HostedProgramListing,
   HostedProgramProfileId,
   HostedProgramUnknownProfileError,
 } from "./hostedProgram.ts";
@@ -2679,10 +2679,10 @@ const WsHostedProgramInstallWithAgentRpc = Rpc.make(WS_METHODS.hostedProgramInst
   ]),
 });
 
-/** Every profile this host can run, for Settings to show what each one runs. */
+/** Every profile this host can run, for Settings to show exactly what each one runs. */
 const WsHostedProgramListProfilesRpc = Rpc.make(WS_METHODS.hostedProgramListProfiles, {
   payload: Schema.Struct({}),
-  success: Schema.Array(HostedProgramProfile),
+  success: Schema.Array(HostedProgramListing),
   error: EnvironmentAuthorizationError,
 });
 

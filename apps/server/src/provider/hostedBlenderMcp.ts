@@ -1,3 +1,4 @@
+import { BLENDER_PROFILE_ID, hostedProgramMcpServers } from "@t3tools/contracts";
 import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
 import type * as Schema from "effect/Schema";
 
@@ -6,8 +7,8 @@ import type * as Schema from "effect/Schema";
  * Blender, `blender-master` for its master, both served by T3 (`HostedBlenderMcpProxy.ts`). The
  * user's own `blender` entry, for their desktop Blender, is never touched.
  */
-export const BLENDER_HOSTED_MCP_SERVER = "blender-hosted";
-export const BLENDER_MASTER_MCP_SERVER = "blender-master";
+export const BLENDER_HOSTED_MCP_SERVER = hostedProgramMcpServers(BLENDER_PROFILE_ID).hosted;
+export const BLENDER_MASTER_MCP_SERVER = hostedProgramMcpServers(BLENDER_PROFILE_ID).master;
 
 /** Scene summaries, screenshots and doc search: the tools pre-approved outside full access. */
 export const BLENDER_MCP_READ_ONLY_TOOLS = [

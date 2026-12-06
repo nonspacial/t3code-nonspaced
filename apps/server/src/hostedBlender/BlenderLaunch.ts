@@ -1,7 +1,14 @@
-import type { HostedProgramProfile } from "@t3tools/contracts";
+import {
+  HostedProgramLaunchCondition,
+  type HostedProgramLaunchPart,
+  type HostedProgramLaunchPreview,
+  HostedProgramLaunchValue,
+  type HostedProgramProfile,
+} from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { hookArguments, programCommand } from "./programProfile.ts";
+import { fillPlaceholders, hookArguments, programCommand } from "./programProfile.ts";
 
 export interface BlenderLaunch {
   readonly stateDir: string;
@@ -29,13 +36,12 @@ export interface BlenderLaunch {
 }
 
 /**
- * The hidden display helper's command line: the profile's window rule and launch command, then
- * what Blender's extension adds. The helper sets Blender's private `TMPDIR` and
- * `BLENDER_USER_RESOURCES` itself, because labwc drops `TMPDIR` from programs it starts.
+ * The program's own command line: the profile's launch command, then what Blender's extension
+ * adds. The helper runs it after its own options and a `--`.
  */
-export const helperArguments = (
+const programArguments = (
   launch: BlenderLaunch,
-  profile: HostedProgramProfile = BLENDER_PROFILE,
+  profile: HostedProgramProfile,
 ): ReadonlyArray<string> => {
   const command = programCommand(profile, launch.blender, { file: launch.blendPath });
   // Before the file, so Blender reads it with embedded scripts off: only full-access threads let
@@ -45,19 +51,6 @@ export const helperArguments = (
     command.splice(fileAt === -1 ? command.length : fileAt, 0, "--disable-autoexec");
   }
   return [
-    "--state-dir",
-    launch.stateDir,
-    "--user-resources",
-    launch.userResources,
-    ...(profile.window.titleMatch === undefined
-      ? []
-      : ["--window-title", profile.window.titleMatch]),
-    ...(profile.window.hideFirstWindow ? ["--hide-first-window"] : []),
-    "--width",
-    String(launch.width),
-    "--height",
-    String(launch.height),
-    "--",
     ...command,
     ...hookArguments(profile, { plugin: launch.addonPath }),
     "--",
@@ -71,6 +64,122 @@ export const helperArguments = (
     ...(launch.timeline === true ? ["--t3-timeline"] : []),
     ...(launch.mcpSnapshot === undefined ? [] : ["--t3-mcp-snapshot", launch.mcpSnapshot]),
   ];
+};
+
+/**
+ * The hidden display helper's command line: the profile's window rule, then the program's. The
+ * helper sets Blender's private `TMPDIR` and `BLENDER_USER_RESOURCES` itself, because labwc
+ * drops `TMPDIR` from programs it starts.
+ */
+export const helperArguments = (
+  launch: BlenderLaunch,
+  profile: HostedProgramProfile = BLENDER_PROFILE,
+): ReadonlyArray<string> => [
+  "--state-dir",
+  launch.stateDir,
+  "--user-resources",
+  launch.userResources,
+  ...(profile.window.titleMatch === undefined ? [] : ["--window-title", profile.window.titleMatch]),
+  ...(profile.window.hideFirstWindow ? ["--hide-first-window"] : []),
+  "--width",
+  String(launch.width),
+  "--height",
+  String(launch.height),
+  "--",
+  ...programArguments(launch, profile),
+];
+
+// Marks a value only a launch knows inside the argv, so the preview can name it.
+const MARK = "\u0000";
+const mark = (value: HostedProgramLaunchValue) => `${MARK}${value}${MARK}`;
+const isLaunchValue = Schema.is(HostedProgramLaunchValue);
+const launchParts = (text: string): Array<HostedProgramLaunchPart> =>
+  text
+    .split(MARK)
+    .flatMap((piece, index): Array<HostedProgramLaunchPart> =>
+      piece === "" ? [] : index % 2 === 1 && isLaunchValue(piece) ? [{ value: piece }] : [piece],
+    );
+
+type Conditions = Readonly<Record<HostedProgramLaunchCondition, boolean>>;
+const ALL_CONDITIONS: Conditions = {
+  outsideFullAccess: true,
+  agentsAllowed: true,
+  timelineShown: true,
+  recovering: true,
+};
+
+const markedLaunch = (on: Conditions): BlenderLaunch => ({
+  stateDir: mark("privateRuntime"),
+  userResources: mark("userResources"),
+  blender: mark("program"),
+  addonPath: mark("plugin"),
+  blendPath: mark("file"),
+  controlSocket: mark("controlSocket"),
+  // Only ever written out as text.
+  mcpPort: mark("mcpPort") as unknown as number,
+  revision: mark("revision"),
+  recover: on.recovering ? mark("recoveryCopy") : null,
+  mcpListen: on.agentsAllowed,
+  ...(on.agentsAllowed ? { mcpSnapshot: mark("mcpSnapshot") } : {}),
+  timeline: on.timelineShown,
+  autoRun: !on.outsideFullAccess,
+  width: 0,
+  height: 0,
+});
+
+/**
+ * Exactly what a launch of `profile` runs, for Settings: the argv `helperArguments` builds, with
+ * what only some launches add marked, and the variables the helper sets for the program (its
+ * `program_env`, in Rust). Values only a launch knows are named, not filled.
+ */
+export const launchPreview = (profile: HostedProgramProfile): HostedProgramLaunchPreview => {
+  const command = programArguments(markedLaunch(ALL_CONDITIONS), profile);
+  const withouts = HostedProgramLaunchCondition.literals.map(
+    (condition) =>
+      [
+        condition,
+        new Set(programArguments(markedLaunch({ ...ALL_CONDITIONS, [condition]: false }), profile)),
+      ] as const,
+  );
+  const display = profile.launch.display;
+  const values = {
+    file: mark("file"),
+    folder: mark("folder"),
+    port: mark("port"),
+    instanceId: mark("instanceId"),
+  };
+  return {
+    command: command.map((arg) => {
+      const when = withouts.find(([, args]) => !args.has(arg))?.[0];
+      return { parts: launchParts(arg), ...(when === undefined ? {} : { when }) };
+    }),
+    env: [
+      ...Object.entries(profile.launch.env ?? {}).map(([name, value]) => ({
+        name,
+        parts: launchParts(fillPlaceholders(value, values)),
+      })),
+      ...(profile.launch.tempDirEnv ?? []).map((name) => ({
+        name,
+        parts: [{ value: "privateTemp" as const }],
+      })),
+      { name: "XDG_RUNTIME_DIR", parts: [{ value: "privateRuntime" }] },
+      { name: "TMPDIR", parts: [{ value: "privateTemp" }] },
+      { name: "BLENDER_USER_RESOURCES", parts: [{ value: "userResources" }] },
+      ...(display === "x11"
+        ? [{ name: "XDG_SESSION_TYPE", parts: ["x11"] }]
+        : [{ name: "WAYLAND_DISPLAY", parts: [{ value: "waylandDisplay" as const }] }]),
+      ...(display === "wayland"
+        ? []
+        : [{ name: "DISPLAY", parts: [{ value: "x11Display" as const }] }]),
+      ...(profile.launch.audio
+        ? [
+            { name: "PIPEWIRE_REMOTE", parts: [{ value: "pipewire" as const }] },
+            { name: "PULSE_SERVER", parts: [{ value: "pulse" as const }] },
+          ]
+        : []),
+      { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
+    ],
+  };
 };
 
 /**

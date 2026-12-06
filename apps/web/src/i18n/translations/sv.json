@@ -22165,18 +22165,7 @@
   "7dfc4caecd0ca4da": "Öppna Blender-inställningar",
   "22e7ff1b5896ba7b": "Hosted Blender kräver en Linux-server. Du kan fortfarande öppna 3D-filer i filförhandsvisningen.",
   "ccb9bcd7825f2f99": "Den här serverns Linux-version levererar för gamla versioner av labwc och GStreamer för Hosted Blender. Du kan fortfarande öppna 3D-filer i filförhandsvisningen.",
-  "efd53a6196afbf6d": "Flatpak- och Snap-versioner av Blender stöds inte än. Inställningar › Blender beskriver hur du använder en annan Blender.",
-  "ec1b57292361ae76": "Slå på Hosted Blender under Inställningar › Blender för att se och styra Blender här.",
-  "e4ec327ad1a82eb5": "T3 Code har inte kontrollerat den här servern än. Öppna en .blend i Hosted Blender eller kontrollera den under Inställningar › Blender.",
   "00720d9a3d565862": "En H.264-kodare är installerad, men ingen klarade testkodningen. Om GPU:n var upptagen, kontrollera igen.",
-  "57053db536e90d1a": [
-    "Den här servern saknar: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Under Inställningar › Blender kan en agent installera dem, eller så kan du visa kommandona."
-  ],
   "f4266902a2c24f1e": "Startar Blender…",
   "3592ba0aaa611f44": [
     "Öppnar ",
@@ -23335,11 +23324,11 @@
   ],
   "4ffc7bec32e0b867": ["Navigeringsposter: ", ["enabled"], " av ", ["total"], " på"],
   "536b5109043c5953": "Låt T3 Code köra skrivbordsprogram på den här servern på en dold skärm, ett av varje per tråd, så att du kan se och styra dem i en panel bredvid chatten. Endast Linux. Program på ditt eget skrivbord rörs aldrig.",
-  "f6483d82e88034c7": "Värdade program",
+  "f6483d82e88034c7": "Hostade program",
   "c1686e1830394685": "Profiler",
   "25190d547e1929cc": ["~", ["memory"]],
   "50304d53995700e9": "Uppdatera T3 Code på den här servern för att se dess programprofiler.",
-  "7ee8c5f378d39e59": "Den här servern kör bara värdat Blender.",
+  "7ee8c5f378d39e59": "Den här servern kör bara hostat Blender.",
   "9812709ce1f3ce65": "Program",
   "968f9a17418fc998": "Installerat",
   "dc2d8590d4e1a7f6": "Bekräftat",
@@ -23352,7 +23341,7 @@
   "d38c4cabc1573a6b": "Inte kontrollerat",
   "6488a89429ce671f": "Ja",
   "3e1c961b12afae84": "Nej",
-  "3ba1edb6c91dadba": "Granska",
+  "3ba1edb6c91dadba": "Att granska",
   "e3757709e7892dda": "Inte än",
   "c753e66d3681faf0": "Endast programverktyg",
   "7bc86169e700e37b": "Av",
@@ -23369,7 +23358,7 @@
   "144b375f56e54909": "En arbetskopia av filen",
   "9084dc9d970d3c46": "Själva filen",
   "f1c2b5efcc7cc7e7": "Osparade ändringar",
-  "9c4f9455f47f060f": "Från dess styrkrok",
+  "9c4f9455f47f060f": "Från dess styrtillägg",
   "a036b42b2812ef2f": [
     "Från fönstertiteln, som visar ",
     {
@@ -23400,11 +23389,98 @@
   ],
   "824b0d88048386ab": "Inte testat än",
   "93377b6d3585631b": ["Program som körs (", ["count"], ")"],
-  "b7075a3132c83f8f": "Inga värdade program körs",
-  "7fa44ae36dfcc482": "Varje tråds värdade program visas här medan de körs.",
+  "b7075a3132c83f8f": "Inga hostade program körs",
+  "7fa44ae36dfcc482": "Varje tråds hostade program visas här medan de körs.",
   "37b88050571ee321": "Program som körs",
-  "9658ac3f0c0c809f": "värdade program blender avsluta minne 3d tråd",
-  "37fe8c5f8b21a520": "blender värdade program konfiguration installera kontrollera labwc gstreamer kodare gpu dold skärm linux agent kommandon",
+  "9658ac3f0c0c809f": "hostade program blender avsluta minne 3d tråd",
+  "37fe8c5f8b21a520": "blender hostade program konfiguration installera kontrollera labwc gstreamer kodare gpu dold skärm linux agent kommandon",
   "5edc8791ab5742b5": "Programprofiler",
-  "40ed7ba4297232cb": "värdade program profiler blender kommando miljö mcp ljud mikrofon minne"
+  "40ed7ba4297232cb": "hostade program profiler blender kommando miljö mcp ljud mikrofon minne",
+  "6fe5eb7b48c6844e": "Flatpak- och Snap-versioner av Blender stöds inte än. Inställningar › Hostade program beskriver hur du använder en annan Blender.",
+  "fd62bb766cc0cbd4": "Slå på Hostade program under Inställningar › Hostade program för att se och styra Blender här.",
+  "623fbf4b5e83c8e4": "T3 Code har inte kontrollerat den här servern än. Öppna en .blend i Hosted Blender eller kontrollera den under Inställningar › Hostade program.",
+  "3bd6c1a2b1aac9be": [
+    "Den här servern saknar: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Under Inställningar › Hostade program kan en agent installera dem, eller så kan du visa kommandona."
+  ],
+  "78503ad7e0f95bf2": "Det gick inte att läsa in serverns programprofiler",
+  "108582990edff32b": "Försök igen",
+  "e05ff1cbe5663da8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " som T3 Code hittar"
+  ],
+  "c377597fe368261e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", där T3 Code hittade ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "a9c0f2f9645f76e6": "filen som öppnas",
+  "36b6ca159aa0c3ab": "mappen som öppnas",
+  "e4cd65c52d40e0ab": "en ledig port för den här starten",
+  "4c591b1f40fe4deb": "den här startens eget id",
+  "67b1761d5ead6642": "T3 Codes styrtillägg, skrivet för den här starten",
+  "aa063ad3d5deee15": "T3 Codes privata styrsocket för den här starten",
+  "0d837e9aa562f9e0": "en ledig port för agentens MCP-anslutning",
+  "cfa31117569c9fb4": "filens revision när den öppnas, för att märka senare ändringar på disken",
+  "0e64cbb2d1f8b526": "återställningskopian som återställs",
+  "0b334930e7b057a2": "den här startens egen kopia av Blender MCP-tillägget",
+  "9fb547f46ba89b12": "en privat körtidsmapp för den här starten",
+  "ab248548b0c69004": "en privat tillfällig mapp för den här starten",
+  "702984a0369d966d": "T3 Codes kopia av dina Blender-inställningar",
+  "3d7d1f087734dec6": "den dolda skärmen",
+  "8248339898bc16f0": "den dolda skärmens X11-server",
+  "65efc2156b97dda4": "din PipeWire-socket, om det finns en",
+  "c47edffd6bc652b5": "din PulseAudio-socket, om det finns en",
+  "81fbf8393ee6d626": [
+    "Läggs till utanför Full åtkomst: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8c5a438e97d8686e": [
+    "Läggs till medan agenter får använda det: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1d287d785ea947e4": [
+    "Läggs till medan tidslinjen visas: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6107eaf1df9f7682": [
+    "Läggs till när en återställningskopia återställs: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a9a80d7e4fb398b9": "Inte installerat",
+  "a1feae71c32a66af": "Obekräftat",
+  "e82d11aed20c29c5": [
+    "Hittades i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "218af31820c3b2bb": "Läggs till i din egen miljö, utan T3 Codes egna variabler eller de som pekar på skrivbordets skärm, ljud eller Blender-inställningar."
 }

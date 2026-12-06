@@ -468,8 +468,6 @@
   "b43f18ef86381949": "Blender 视口",
   "4349cfedecf10352": "查看 Blender",
   "217ef77d94f58e64": ["在此会话的 Hosted Blender 中查看和控制 ", ["name"]],
-  "e07a71d0057277ac": "Hosted Blender 已关闭。请在网页版或桌面版 T3 Code 的 设置 › Blender 中开启。",
-  "5f05218be9eee6f7": "T3 Code 尚未检查此服务器。请在网页版或桌面版 T3 Code 的 设置 › Blender 中检查。",
   "b8e4a26fd72629b3": "T3 Code 的隐藏显示器助手",
   "1ba662d397dbbc79": "H.264 编码器",
   "ec03ad8212265586": "GStreamer 的 OpenGL 插件",
@@ -12645,5 +12643,7 @@
         "other": ["尝试检查 MCP 服务器 ", ["count"], " 次"]
       }
     ]
-  ]
+  ],
+  "dde09928785b0105": "Hosted Blender 已关闭。请在网页版或桌面版 T3 Code 的“设置 › 托管程序”中开启托管程序。",
+  "38455f5aa03c44de": "T3 Code 尚未检查此服务器。请在网页版或桌面版 T3 Code 的 设置 › 托管程序 中检查。"
 }

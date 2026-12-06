@@ -22305,18 +22305,7 @@
   "7dfc4caecd0ca4da": "Abrir los ajustes de Blender",
   "22e7ff1b5896ba7b": "Hosted Blender necesita un servidor Linux. Aún puedes abrir archivos 3D en la vista previa de archivos.",
   "ccb9bcd7825f2f99": "La versión de Linux de este servidor trae labwc y GStreamer demasiado antiguos para Hosted Blender. Aún puedes abrir archivos 3D en la vista previa de archivos.",
-  "efd53a6196afbf6d": "Las versiones Flatpak y Snap de Blender aún no son compatibles. En Ajustes › Blender se explica cómo usar otro Blender.",
-  "ec1b57292361ae76": "Activa Hosted Blender en Ajustes › Blender para ver y controlar Blender aquí.",
-  "e4ec327ad1a82eb5": "T3 Code aún no ha comprobado este servidor. Abre un .blend en Hosted Blender o compruébalo en Ajustes › Blender.",
   "00720d9a3d565862": "Hay un codificador H.264 instalado, pero ninguno superó la codificación de prueba. Si la GPU estaba ocupada, vuelve a comprobar.",
-  "57053db536e90d1a": [
-    "A este servidor le falta: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". En Ajustes › Blender, un agente puede instalarlo o puedes ver los comandos."
-  ],
   "f4266902a2c24f1e": "Iniciando Blender…",
   "3592ba0aaa611f44": [
     "Abriendo ",
@@ -23496,13 +23485,13 @@
   "d38c4cabc1573a6b": "Sin comprobar",
   "6488a89429ce671f": "Sí",
   "3e1c961b12afae84": "No",
-  "3ba1edb6c91dadba": "Revisar",
+  "3ba1edb6c91dadba": "Por revisar",
   "e3757709e7892dda": "Aún no",
   "c753e66d3681faf0": "Solo herramientas de programa",
   "7bc86169e700e37b": "Desactivado",
   "f6ef48e174f2b000": "Sin medir",
   "f22afbb26b6b3982": "Entorno",
-  "15b2f5614cb2441e": "No se añade nada",
+  "15b2f5614cb2441e": "Nada añadido",
   "792b1f17522966c7": "Ninguno registrado",
   "be5e6754a64e702f": "Audio",
   "36d9a61323aa0a16": "Activado. Su sonido llega a tu PipeWire, que también le da tu micrófono. Desactivar el audio no bloquea el micrófono.",
@@ -23513,7 +23502,7 @@
   "144b375f56e54909": "Una copia de trabajo del archivo",
   "9084dc9d970d3c46": "El propio archivo",
   "f1c2b5efcc7cc7e7": "Cambios sin guardar",
-  "9c4f9455f47f060f": "Desde su hook de control",
+  "9c4f9455f47f060f": "Desde su complemento de control",
   "a036b42b2812ef2f": [
     "Desde el título de la ventana, que muestra ",
     {
@@ -23550,5 +23539,93 @@
   "9658ac3f0c0c809f": "programas alojados blender salir memoria 3d hilo",
   "37fe8c5f8b21a520": "blender programas alojados configuración instalar comprobar labwc gstreamer codificador gpu pantalla oculta linux agente comandos",
   "5edc8791ab5742b5": "Perfiles de programas",
-  "40ed7ba4297232cb": "programas alojados perfiles blender comando entorno mcp audio micrófono memoria"
+  "40ed7ba4297232cb": "programas alojados perfiles blender comando entorno mcp audio micrófono memoria",
+  "6fe5eb7b48c6844e": "Las versiones Flatpak y Snap de Blender aún no son compatibles. En Ajustes › Programas alojados se explica cómo usar otro Blender.",
+  "fd62bb766cc0cbd4": "Activa Programas alojados en Ajustes › Programas alojados para ver y controlar Blender aquí.",
+  "623fbf4b5e83c8e4": "T3 Code aún no ha comprobado este servidor. Abre un .blend en Hosted Blender o compruébalo en Ajustes › Programas alojados.",
+  "3bd6c1a2b1aac9be": [
+    "A este servidor le falta: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". En Ajustes › Programas alojados, un agente puede instalarlo o puedes ver los comandos."
+  ],
+  "78503ad7e0f95bf2": "No se pudieron cargar los perfiles de programas de este servidor",
+  "108582990edff32b": "Reintentar",
+  "e05ff1cbe5663da8": [
+    "el ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " que encuentre T3 Code"
+  ],
+  "c377597fe368261e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", donde T3 Code encontró ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "a9c0f2f9645f76e6": "el archivo que abre",
+  "36b6ca159aa0c3ab": "la carpeta que abre",
+  "e4cd65c52d40e0ab": "un puerto libre para este inicio",
+  "4c591b1f40fe4deb": "el id propio de este inicio",
+  "67b1761d5ead6642": "el complemento de control de T3 Code, escrito para este inicio",
+  "aa063ad3d5deee15": "el socket de control privado de T3 Code para este inicio",
+  "0d837e9aa562f9e0": "un puerto libre para la conexión MCP del agente",
+  "cfa31117569c9fb4": "la revisión del archivo al abrirse, para notar cambios posteriores en el disco",
+  "0e64cbb2d1f8b526": "la copia de recuperación que se restaura",
+  "0b334930e7b057a2": "la copia propia de este inicio del complemento Blender MCP",
+  "9fb547f46ba89b12": "una carpeta de ejecución privada para este inicio",
+  "ab248548b0c69004": "una carpeta temporal privada para este inicio",
+  "702984a0369d966d": "la copia de T3 Code de tus ajustes de Blender",
+  "3d7d1f087734dec6": "la pantalla oculta",
+  "8248339898bc16f0": "el servidor X11 de la pantalla oculta",
+  "65efc2156b97dda4": "tu socket de PipeWire, si lo hay",
+  "c47edffd6bc652b5": "tu socket de PulseAudio, si lo hay",
+  "81fbf8393ee6d626": [
+    "Se añade fuera de Acceso total: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "8c5a438e97d8686e": [
+    "Se añade mientras los agentes pueden usarlo: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1d287d785ea947e4": [
+    "Se añade mientras se muestra la línea de tiempo: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6107eaf1df9f7682": [
+    "Se añade al restaurar una copia de recuperación: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "a9a80d7e4fb398b9": "No instalado",
+  "a1feae71c32a66af": "Sin confirmar",
+  "e82d11aed20c29c5": [
+    "Encontrado en ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "218af31820c3b2bb": "Se añaden a tu propio entorno, sin las variables de T3 Code ni las que apuntan a la pantalla, el audio o los ajustes de Blender de tu escritorio."
 }

@@ -77,6 +77,13 @@ describe("evaluateSetup", () => {
           status: "ok",
           found: "vah264enc",
         });
+        // Settings says where the Blender it found is.
+        expect(result.checks.find((check) => check.item === "blender")).toEqual({
+          item: "blender",
+          status: "ok",
+          found: "5.0.1",
+          path: "/usr/bin/blender",
+        });
         // glupload is only asked of NVIDIA hosts.
         expect(result.checks.some((check) => check.item === "glupload")).toBe(false);
         expect(result.commands).toEqual([]);

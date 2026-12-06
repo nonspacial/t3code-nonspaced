@@ -16,7 +16,7 @@ import {
   type HostedBlenderRole,
   type HostedBlenderSetupState,
   type HostedBlenderThreadState,
-  type HostedProgramProfile,
+  type HostedProgramListing,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import type { ModelView } from "@t3tools/shared/modelView";
@@ -108,15 +108,18 @@ export function useHostedBlenderSetupState(
   ).data;
 }
 
-/** The programs the environment can host, or null until it answers or where it can't say. */
-export function useHostedProgramProfiles(
-  environmentId: EnvironmentId | null,
-): ReadonlyArray<HostedProgramProfile> | null {
+/** The programs the environment can host, with what each runs; `null` until it answers. */
+export function useHostedProgramProfiles(environmentId: EnvironmentId | null): {
+  readonly listings: ReadonlyArray<HostedProgramListing> | null;
+  readonly error: string | null;
+  readonly refresh: () => void;
+} {
   const resolve = useMessages();
-  return useEnvironmentQuery(
+  const query = useEnvironmentQuery(
     environmentId === null ? null : hostedBlenderEnvironment.profiles({ environmentId, input: {} }),
     resolve,
-  ).data;
+  );
+  return { listings: query.data, error: query.error, refresh: query.refresh };
 }
 
 const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
