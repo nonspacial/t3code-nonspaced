@@ -3865,6 +3865,8 @@ export const layerWsRpc = (
           forProfile(input.profile, hostedBlenderSetup.check),
         [WS_METHODS.hostedProgramInstallWithAgent]: (input) =>
           forProfile(input.profile, hostedBlenderSetup.installWithAgent),
+        [WS_METHODS.hostedProgramCopyBack]: ({ profile, ...input }) =>
+          forProfile(profile, hostedBlender.copyBack(input)),
         [WS_METHODS.hostedProgramListProfiles]: (_input) =>
           hostedBlenderSetup.readiness.pipe(
             Stream.runHead,

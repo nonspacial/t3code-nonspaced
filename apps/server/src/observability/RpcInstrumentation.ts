@@ -325,6 +325,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.hostedProgramCheckSetup]: "hostedProgram",
   [WS_METHODS.hostedProgramInstallWithAgent]: "hostedProgram",
   [WS_METHODS.hostedProgramListProfiles]: "hostedProgram",
+  [WS_METHODS.hostedProgramCopyBack]: "hostedProgram",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",
   [WS_METHODS.subscribeAuthAccess]: "auth",

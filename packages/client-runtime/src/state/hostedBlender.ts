@@ -492,6 +492,16 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
           () => requestGuarded(WS_METHODS.hostedBlenderCheckSetup, input),
         ),
     }),
+    /**
+     * Whole-file copy-back from the thread's working copy, in the thread's lane. Only a server
+     * that serves hosted programs has it; a `masterChanged` answer is asked of the person.
+     */
+    copyBack: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:copy-back",
+      tag: WS_METHODS.hostedProgramCopyBack,
+      scheduler,
+      concurrency,
+    }),
     /** Only a server that serves hosted programs answers. */
     profiles: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:hosted-program:profiles",

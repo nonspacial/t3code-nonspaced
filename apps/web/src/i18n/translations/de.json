@@ -23818,5 +23818,18 @@
   "5ea28469ac6a211d": "Kommt mit der Profileinrichtung",
   "2ffa86fd5748d588": "Ungespeichert: unklar",
   "8ed195c2190a21ae": "Nicht erkennbar, ob ungespeichert",
-  "22efd30d8d0c7f3e": "Kommt mit weiteren Programmen"
+  "22efd30d8d0c7f3e": "Kommt mit weiteren Programmen",
+  "79a6d392fcd082b7": [["program"], " direkt öffnen…"],
+  "9da136cbb0d3062b": "Öffnet die Datei selbst, keine Arbeitskopie",
+  "d6375d3122590f06": [["program"], " als Arbeitskopie öffnen…"],
+  "f3efd55d5f2aa383": ["Zurückkopieren nach ", ["master"]],
+  "e3bbf8cfc388e3fb": ["Zurückkopieren nach ", ["master"], " fehlgeschlagen"],
+  "f8e39902f216fd4d": ["Nach ", ["master"], " zurückkopiert"],
+  "fe5447fbfcc0e4aa": [["name"], " hat sich geändert, seit diese Arbeitskopie erstellt wurde"],
+  "7f94c94667de2eb1": [
+    "Beim Zurückkopieren wird ",
+    ["name"],
+    " durch die Arbeitskopie ersetzt; was sich seitdem darin geändert hat, geht verloren."
+  ],
+  "fbf914272f5242ba": [["name"], " ersetzen"]
 }

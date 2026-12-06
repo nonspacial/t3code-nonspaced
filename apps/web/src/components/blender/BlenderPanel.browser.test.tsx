@@ -54,6 +54,7 @@ const stream = vi.hoisted(() => ({
   sink: null as null | { present: (source: CanvasImageSource, w: number, h: number) => boolean },
   captureView: null as unknown as (value: unknown) => Promise<unknown>,
   findHits: null as unknown as (value: unknown) => Promise<unknown>,
+  copyBack: null as unknown as (value: unknown) => Promise<unknown>,
 }));
 
 vi.mock(import("@t3tools/client-runtime/hosted-blender/stream"), async (original) => ({
@@ -133,7 +134,9 @@ vi.mock(import("~/state/use-atom-command"), () => ({
       ? stream.captureView
       : command.label.endsWith(":find-hits")
         ? stream.findHits
-        : null;
+        : command.label.endsWith(":copy-back")
+          ? stream.copyBack
+          : null;
     if (answer === null) return { _tag: "Success", value: undefined };
     const result = await answer(value);
     return result === FAILED
@@ -346,6 +349,48 @@ it("shows one status row above the stream: program, which copy, unsaved and deta
   await expect.element(page.getByRole("alertdialog")).toBeVisible();
 });
 
+/** Blender's shipped project fields: it opens a working copy unless asked otherwise. */
+const BLENDER_PROJECT = { kind: "file", extensions: [".blend"], defaultOpen: "workingCopy" };
+
+it("+ at the rail's foot offers Blender's other open mode, which picks a file to open directly", async () => {
+  using _app = startup();
+  palette.opened = [];
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { Atom } = await import("effect/reactivity");
+  using _open = vi
+    .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  stream.state = { status: "stopped" };
+  stream.profiles = [
+    { profile: { id: "blender", name: "Blender", icon: "box", project: BLENDER_PROJECT } },
+  ];
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <ProgramsPanel
+        threadRef={threadRef}
+        visible
+        composerTarget={threadRef}
+        workspaceRoot="/work/acme"
+        projectName="Acme"
+      />
+    </div>,
+  );
+  await screen.getByRole("button", { name: "Open a program" }).click();
+  await page.getByRole("menuitem", { name: /^Open Blender directly/ }).click();
+  expect(palette.opened).toEqual([
+    {
+      open: "blend-files",
+      target: {
+        environmentId: threadRef.environmentId,
+        cwd: "/work/acme",
+        projectName: "Acme",
+        threadRef,
+      },
+      workingCopy: false,
+    },
+  ]);
+});
+
 it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread, and offers Create with agent as coming", async () => {
   using _app = startup();
   palette.opened = [];
@@ -356,7 +401,7 @@ it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "stopped" };
   stream.profiles = [
-    { profile: { id: "blender", name: "Blender", icon: "box" } },
+    { profile: { id: "blender", name: "Blender", icon: "box", project: BLENDER_PROJECT } },
     { profile: { id: "krita", name: "Krita", icon: "brush" } },
   ];
   await using screen = await render(
@@ -1924,4 +1969,82 @@ it("hands the keyboard to the annotation editor while in control, and control ba
   await expect.element(screen.getByRole("textbox", { name: "Annotation comment" })).toHaveFocus();
   await userEvent.click(screen.getByRole("button", { name: "Composer" }));
   expect(stream.sent, "focus left the editor").toContainEqual({ type: "releaseControl" });
+});
+
+it("copies the thread's copy-back target from the copies menu, asking first once its master changed", async () => {
+  using _app = startup();
+  // The target the server names, whatever the Master side shows meanwhile.
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.wip-1a2b3c4d.blend",
+    dirty: false,
+    copyTarget: { copy: "copy-1", master: "models/hero.blend" },
+  };
+  stream.master = {
+    status: "notOpen",
+    relativePath: "models/other.blend",
+    desktop: null,
+    desktopDirty: false,
+  };
+  const answers = [
+    { status: "masterChanged", masterRevision: "r2", copy: "copy-1", master: "models/hero.blend" },
+    { status: "copied" },
+  ];
+  stream.copyBack = async () => answers.shift();
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { Atom } = await import("effect/reactivity");
+  using _copyBack = vi
+    .spyOn(hostedBlenderEnvironment.copyBack, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "Blender", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Copy back to hero.blend" }).click();
+  // The master changed since the copy was made: nothing is replaced until the person agrees.
+  const ask = page.getByRole("alertdialog");
+  await expect.element(ask).toBeVisible();
+  expect(ask.element().textContent).toContain(
+    "hero.blend changed since this working copy was made",
+  );
+  using toast = vi.spyOn(toastManager, "add");
+  await ask.getByRole("button", { name: "Replace hero.blend" }).click();
+  await expect
+    .poll(() => toast.mock.calls.map(([options]) => options.title))
+    .toEqual(["Copied back to hero.blend"]);
+  expect(
+    stream.commands
+      .filter((command) => command.label.endsWith(":copy-back"))
+      .map((command) => (command.value as { readonly input: unknown }).input),
+  ).toEqual([
+    { threadId: threadRef.threadId, profile: "blender", copy: "copy-1" },
+    {
+      threadId: threadRef.threadId,
+      profile: "blender",
+      copy: "copy-1",
+      masterRevision: "r2",
+    },
+  ]);
+});
+
+it("offers no copy-back while the server names no target for the thread", async () => {
+  using _app = startup();
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.wip-1a2b3c4d.blend",
+    dirty: false,
+  };
+  stream.master = {
+    status: "notOpen",
+    relativePath: "models/hero.blend",
+    desktop: null,
+    desktopDirty: false,
+  };
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { Atom } = await import("effect/reactivity");
+  using _copyBack = vi
+    .spyOn(hostedBlenderEnvironment.copyBack, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "Blender", exact: true }).click();
+  await expect.element(page.getByRole("menuitemradio", { name: /^Master/ })).toBeVisible();
+  expect(page.getByRole("menuitem", { name: /^Copy back/ }).elements()).toHaveLength(0);
 });

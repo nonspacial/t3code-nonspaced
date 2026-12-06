@@ -42,6 +42,10 @@ export const programCommand = (
 export const hookArguments = (profile: HostedProgramProfile, values: Placeholders) =>
   profile.hook === undefined ? [] : fill(profile.hook.plugin.arguments, values);
 
+/** Blender's own hook: the add-on, the desktop Blender and its setup are Blender's alone. */
+export const hasBlenderHook = (profile: HostedProgramProfile) =>
+  profile.hook?.extension === "blender";
+
 export const isProjectFile = (profile: HostedProgramProfile, name: string) => {
   const lower = name.toLowerCase();
   return profile.project.extensions.some((extension) => lower.endsWith(extension.toLowerCase()));
@@ -119,7 +123,9 @@ export const programHelperArguments = (
     readonly stateDir: string;
     /** The executable the profile's `find` located. */
     readonly program: string;
-    readonly file: string;
+    /** A file project's file, or a folder project's folder; neither for an empty start. */
+    readonly file?: string;
+    readonly folder?: string;
     readonly width: number;
     readonly height: number;
   },
@@ -140,7 +146,10 @@ export const programHelperArguments = (
     "--height",
     String(launch.height),
     "--",
-    ...programCommand(profile, launch.program, { file: launch.file }),
+    ...programCommand(profile, launch.program, {
+      ...(launch.file === undefined ? {} : { file: launch.file }),
+      ...(launch.folder === undefined ? {} : { folder: launch.folder }),
+    }),
   ];
 };
 

@@ -13,7 +13,7 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { backupNamesOf, workingCopyNameOf } from "./programProfile.ts";
+import { backupNamesOf, workingCopyNameOf, workingCopySuffixOf } from "./programProfile.ts";
 
 /** Nothing is held longer than this from when it was held, whatever the person answered. */
 export const HELD_COPY_LIMIT = Duration.days(30);
@@ -109,6 +109,11 @@ export const WorkingCopyRecord = Schema.Struct({
   heldFile: Schema.optional(Schema.String),
   /** Where a hold across drives set the project's file aside to check it, until it is back. */
   aside: Schema.optional(Schema.String),
+  /**
+   * The master's revision the copy was made from, or last copied back over: a master at another
+   * one changed since, so copy-back asks. Absent or null, T3 can't tell, and asks too.
+   */
+  copiedFrom: Schema.optional(Schema.NullOr(Schema.String)),
 });
 export type WorkingCopyRecord = typeof WorkingCopyRecord.Type;
 const WorkingCopyRecordJson = Schema.fromJsonString(WorkingCopyRecord);
@@ -121,15 +126,20 @@ export const encodeWorkingCopyRecord = Schema.encodeSync(WorkingCopyRecordJson);
  * neither a symlink nor a hard link, the master's included). T3 can't tell a file the person
  * saved under that name from Blender's own save of the copy.
  */
-export const notOwnCopy = Effect.fnUntraced(function* (record: WorkingCopyRecord) {
+export const notOwnCopy = Effect.fnUntraced(function* (
+  record: WorkingCopyRecord,
+  /** The record's profile, which names its copies; unknown (null), no copy is provably T3's. */
+  profile: HostedProgramProfile | null,
+) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   if (
+    profile === null ||
     record.path === record.master ||
     record.path !==
       path.join(
         path.dirname(record.master),
-        workingCopyName(path.basename(record.master), record.threadId),
+        workingCopyName(path.basename(record.master), record.threadId, profile),
       )
   ) {
     return "misplaced" as const;
@@ -249,7 +259,7 @@ const sameFile = (a: FileSystem.File.Info, b: FileSystem.File.Info) =>
  * own name may be left: the caller removes it. A file renamed onto `to` between the last check
  * and the rename is lost.
  */
-export const publishAt = Effect.fnUntraced(function* (source: string, to: string) {
+const publishAt = Effect.fnUntraced(function* (source: string, to: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const linked = yield* fileSystem.link(source, to).pipe(
     Effect.as("published" as const),
@@ -371,4 +381,116 @@ export const removeBackups = Effect.fnUntraced(function* (
       yield* fileSystem.remove(backup, { force: true });
     }
   }
+});
+
+/** Why a working copy couldn't be made or copied back: `notSeparate` is a file in its way. */
+export class WorkingCopyFailure extends Schema.TaggedError<WorkingCopyFailure>()(
+  "WorkingCopyFailure",
+  { reason: Schema.Literals(["notSeparate", "couldNotCopy"]) },
+) {}
+
+/**
+ * A working copy is opened only as a regular file that isn't its master, so neither a symlink nor
+ * a hard link to the master opens the master for editing. A master that can't be read refuses.
+ */
+export const assertSeparateCopy = Effect.fnUntraced(function* (
+  workingCopy: string,
+  masters: ReadonlyArray<string>,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const notSeparate = () => new WorkingCopyFailure({ reason: "notSeparate" });
+  const existing = yield* fileSystem.lstat(workingCopy).pipe(Effect.mapError(notSeparate));
+  if (existing.type !== "File") return yield* notSeparate();
+  let compared = 0;
+  for (const master of masters) {
+    const original = yield* fileSystem.stat(master).pipe(Effect.mapError(notSeparate));
+    // A folder or anything else by a master's name isn't one.
+    if (original.type !== "File") continue;
+    compared += 1;
+    if (
+      Option.isNone(existing.ino) ||
+      Option.isNone(original.ino) ||
+      (existing.ino.value === original.ino.value && existing.dev === original.dev)
+    ) {
+      return yield* notSeparate();
+    }
+  }
+  if (compared === 0) return yield* notSeparate();
+});
+
+/**
+ * The files a file named as the thread's working copy may be a copy of: beside it, its stem with
+ * any of the profile's extensions. None for a name that isn't a copy's.
+ */
+export const namedCopyMasters = Effect.fnUntraced(function* (
+  copy: string,
+  profile: HostedProgramProfile,
+  tag: string,
+) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const suffix = workingCopySuffixOf(profile, tag);
+  const name = path.basename(copy);
+  if (!name.endsWith(suffix)) return [];
+  const stem = name.slice(0, -suffix.length);
+  const siblings = yield* fileSystem
+    .readDirectory(path.dirname(copy))
+    .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+  return siblings
+    .filter(
+      (entry) =>
+        entry.startsWith(stem) &&
+        profile.project.extensions.some(
+          (extension) => entry.slice(stem.length).toLowerCase() === extension.toLowerCase(),
+        ),
+    )
+    .map((entry) => path.join(path.dirname(copy), entry));
+});
+
+/**
+ * Copies the master to `workingCopy` without ever replacing what is there. An existing copy is
+ * checked and reused before anything is copied; otherwise the copy is made under a private name
+ * and given its name only if that is free (`publishAt`): a concurrent start that got there first
+ * has its copy checked the same way. False when the copy already existed.
+ */
+export const createWorkingCopy = Effect.fnUntraced(function* (master: string, workingCopy: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  if (Option.isSome(yield* fileSystem.lstat(workingCopy).pipe(Effect.option))) {
+    yield* assertSeparateCopy(workingCopy, [master]);
+    return false;
+  }
+  const published = yield* Effect.scoped(
+    Effect.gen(function* () {
+      const staging = yield* fileSystem.makeTempDirectoryScoped({
+        directory: path.dirname(master),
+        prefix: ".t3-wip-",
+      });
+      const partial = path.join(staging, "copy");
+      yield* fileSystem.copyFile(master, partial);
+      return yield* publishAt(partial, workingCopy);
+    }),
+  ).pipe(Effect.mapError(() => new WorkingCopyFailure({ reason: "couldNotCopy" })));
+  if (published === "published") return true;
+  yield* assertSeparateCopy(workingCopy, [master]);
+  return false;
+});
+
+/**
+ * Stages the working copy's saved file beside its master, written out to the disk, for the
+ * caller to rename over the master once it has checked again: a crash leaves the master as it
+ * was or as the copy, never half. Gone with the scope unless renamed.
+ */
+export const stageBesideMaster = Effect.fnUntraced(function* (copy: string, master: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const staging = yield* fileSystem
+    .makeTempDirectoryScoped({ directory: path.dirname(master), prefix: ".t3-copy-back-" })
+    .pipe(Effect.mapError(() => new WorkingCopyFailure({ reason: "couldNotCopy" })));
+  const partial = path.join(staging, "master");
+  yield* fileSystem.copyFile(copy, partial).pipe(
+    Effect.andThen(syncFile(fileSystem, partial)),
+    Effect.mapError(() => new WorkingCopyFailure({ reason: "couldNotCopy" })),
+  );
+  return partial;
 });

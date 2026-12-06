@@ -26,6 +26,8 @@ export interface ProgramCopies {
   readonly workingStatus: CopyStatus;
   readonly master: string;
   readonly masterStatus: CopyStatus;
+  /** The master the thread's copy-back target goes to, as the server names it; null with none. */
+  readonly copyBackTo: string | null;
 }
 
 /** One program on the Programs pane's rail. */
@@ -111,6 +113,10 @@ export function blenderRailProgram(
           workingStatus: copyStatus(working),
           master: master.relativePath,
           masterStatus: copyStatus(master),
+          copyBackTo:
+            working !== null && "copyTarget" in working
+              ? (working.copyTarget?.master ?? null)
+              : null,
         }
       : null,
   };

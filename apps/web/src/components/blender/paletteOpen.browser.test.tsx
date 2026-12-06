@@ -14,6 +14,7 @@ const fake = vi.hoisted(() => ({
   available: true,
   ask: false,
   opens: [] as string[],
+  modes: [] as Array<boolean | undefined>,
   mounted: 0,
   answers: [] as Array<() => void>,
   shown: null as unknown,
@@ -47,8 +48,9 @@ vi.mock("./OpenInHostedBlender", async () => {
       return {
         available,
         pending: false,
-        open: async (relativePath: string) => {
+        open: async (relativePath: string, workingCopy?: boolean) => {
           fake.opens.push(relativePath);
+          fake.modes.push(workingCopy);
           if (!fake.ask) return onSettled?.();
           setAsking(relativePath);
           fake.answers.push(() => {
@@ -81,6 +83,7 @@ const startup = () => {
   fake.available = true;
   fake.ask = false;
   fake.opens = [];
+  fake.modes = [];
   fake.answers = [];
   fake.shown = blenderThread;
 };
@@ -94,6 +97,17 @@ it("opens a pick once, and keeps nothing mounted once it is over", async () => {
   await pick("models/hero.blend");
   await vi.waitFor(() => expect(fake.opens).toEqual(["models/hero.blend"]));
   await vi.waitFor(() => expect(fake.mounted).toBe(0));
+});
+
+it("opens a pick the way its menu item asked: the default, or the other mode", async () => {
+  startup();
+  await using _screen = await render(<HostedBlenderOpenRequests />);
+  await pick("models/hero.blend");
+  await act(() =>
+    requestHostedBlenderOpen(blenderThread, "models/prop.blend", blenderThread, false),
+  );
+  await vi.waitFor(() => expect(fake.opens).toEqual(["models/hero.blend", "models/prop.blend"]));
+  expect(fake.modes).toEqual([undefined, false]);
 });
 
 it("opens a pick once under Strict Mode, whose effects start twice", async () => {

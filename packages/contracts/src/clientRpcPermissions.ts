@@ -129,6 +129,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.hostedProgramSetView]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedProgramSetTimeline]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedProgramOpenMaster]: AuthOrchestrationOperateScope,
+  [WS_METHODS.hostedProgramCopyBack]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedProgramMoveIntoT3]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedProgramCheckSetup]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedProgramInstallWithAgent]: AuthOrchestrationOperateScope,
