@@ -9105,6 +9105,9 @@ def title():
         return "TouchDesigner 2025.32460: z:" + opened + ("*" if state["dirty"] else "")
     if state.get("retitled"):
         return "Start Page"
+    if state.get("other"):
+        # Another document's tab, saved, while the file it opened may still have unsaved edits.
+        return "other - FakeCAD"
     if state["loading"]:
         # Still loading its file, as FreeCAD says " Unnamed - FreeCAD" first.
         return behaviour.get("loadingTitle", "Unnamed") + " - FakeCAD"
@@ -9177,6 +9180,10 @@ def answers():
         if given == "retitle":
             # Its main window shows something else, no longer named as the profile names it.
             state["retitled"] = True
+            windows()
+            continue
+        if given == "other-document":
+            state["other"] = True
             windows()
             continue
         if given in ("save-in-program", "edit-and-drop"):
@@ -9901,6 +9908,7 @@ const fakecad = Effect.fn(function* (
         | "hide"
         | "crash"
         | "retitle"
+        | "other-document"
         | "rename"
         | "loaded"
         | "dismiss-then-exit"
@@ -12207,6 +12215,74 @@ describe("Open modes and working copies for any program", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.live("programs sharing an extension each get their own copy, and never take another's", () =>
+    Effect.gen(function* () {
+      const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
+      // The thread goes on working, so a program's quit leaves its copy in the project.
+      const { dir, service, awaitState } = yield* fakecad("copies-per-program", {}, FAKECAD, {
+        threadSettled: () => false,
+      });
+      const read = (name: string) => NodeFS.readFileSync(NodePath.join(dir, name), "utf8");
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: FAKECAD },
+      );
+      yield* awaitState(knownClean);
+      const fakecadCopy = workingCopyName("drawing.fcad", threadId, FAKECAD);
+      NodeFS.writeFileSync(NodePath.join(dir, fakecadCopy), "FakeCAD's saved work\n");
+      yield* service.quit({ threadId, save: false }, { profile: "fakecad" });
+      yield* awaitState((state) => state.status !== "running");
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: OTHERCAD },
+      );
+      const othercadCopy = workingCopyName("drawing.fcad", threadId, OTHERCAD);
+      expect(othercadCopy).not.toBe(fakecadCopy);
+      expect(read(othercadCopy)).toBe("drawing\n");
+      expect(read(fakecadCopy)).toBe("FakeCAD's saved work\n");
+      // Two profiles naming their copies alike: the second never opens the first's.
+      const SAME_NAME: HostedProgramProfile = {
+        ...OTHERCAD,
+        id: "samename",
+        project: { ...FAKECAD.project, workingCopyName: "{stem}.wip-{tag}.fcad" },
+      };
+      const FIRST: HostedProgramProfile = { ...SAME_NAME, id: "firstname" };
+      yield* service.quit({ threadId, save: false }, { profile: "othercad" });
+      yield* awaitState((state) => state.status !== "running");
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: FIRST },
+      );
+      yield* service.quit({ threadId, save: false }, { profile: "firstname" });
+      yield* awaitState((state) => state.status !== "running");
+      const refused = yield* service
+        .open({ threadId, relativePath: "drawing.fcad", workingCopy: true }, { profile: SAME_NAME })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("copyNotSeparate");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("copy-back waits while the program shows another document than the copy", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, answer } = yield* fakecad("copy-back-other-tab", {
+        dirty: true,
+      });
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: FAKECAD },
+      );
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      // The person switches to a saved document's tab: the title is clean, the copy isn't.
+      answer("other-document");
+      yield* awaitState(knownClean);
+      const refused = yield* service
+        .copyBack({ profile: "fakecad", threadId, copy: yield* copyTargetOf(service, threadId) })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("copyUnsavedUnknown");
+      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe("drawing\n");
+    }).pipe(Effect.scoped),
+  );
+
   it.live("copy-back waits for unsaved work in the copy, and for a master open elsewhere", () =>
     Effect.gen(function* () {
       const unsaved = yield* fakecad("copy-back-unsaved", { dirty: true });
@@ -12819,6 +12895,95 @@ describe("Open modes and working copies for any program", () => {
         .pipe(Effect.flip);
       expect(refused.reason).toBe("copyChanged");
       expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe("drawing\n");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("another program switching masters leaves a master of the same file running", () =>
+    Effect.gen(function* () {
+      const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
+      const { dir, service } = yield* fakecad(
+        "master-same-file-programs",
+        { close: "exits" },
+        FAKECAD,
+        { threadSettled: () => false },
+      );
+      NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+      const othercad = (until: (state: HostedBlenderThreadState) => boolean) =>
+        service.threadState(threadId).pipe(
+          Stream.map((state) => programEntry(state, "othercad")),
+          Stream.filter(until),
+          Stream.runHead,
+        );
+      // FakeCAD's master is drawing.fcad, open and clean.
+      yield* service.openMaster({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* service.masterState(threadId, "fakecad").pipe(
+        Stream.filter(
+          (state) =>
+            state.status === "running" && !state.dirty && state.unsavedUnknown === undefined,
+        ),
+        Stream.runHead,
+      );
+      // OtherCAD takes a working copy of the same file, then switches to another master.
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: OTHERCAD },
+      );
+      yield* othercad(knownClean);
+      yield* service.quit({ threadId, save: false }, { profile: "othercad" });
+      yield* othercad((state) => state.status !== "running");
+      yield* service.open(
+        { threadId, relativePath: "other.fcad", workingCopy: true },
+        { profile: OTHERCAD },
+      );
+      expect(yield* firstMaster(service, threadId, "othercad")).toMatchObject({
+        relativePath: "other.fcad",
+      });
+      expect(yield* firstMaster(service, threadId, "fakecad")).toMatchObject({
+        status: "running",
+        relativePath: "drawing.fcad",
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a master's copy of another file belongs to its own program's master alone", () =>
+    Effect.gen(function* () {
+      const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
+      const { dir, layer } = yield* fakecad("master-copy-per-program", {});
+      const real = NodeFS.realpathSync(dir);
+      const otherFile = NodePath.join(real, "elsewhere.fcad");
+      // FakeCAD's master program had another file open when it crashed.
+      const key = `fakecad|outside:${otherFile}`;
+      const copy = NodePath.join(
+        dir,
+        "userdata",
+        "hosted-programs",
+        "blender",
+        "recovery",
+        Buffer.from("t3:master").toString("base64url"),
+        NodeCrypto.createHash("sha256").update(key).digest("hex"),
+      );
+      NodeFS.mkdirSync(copy, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(copy, "session.blend"), "unsaved work\n");
+      NodeFS.writeFileSync(
+        NodePath.join(copy, "record.json"),
+        JSON.stringify({
+          profile: "fakecad",
+          threadId: "t3:master",
+          file: { kind: "outside", path: otherFile },
+          master: NodePath.join(real, "drawing.fcad"),
+          kind: "crashed",
+          recovery: true,
+          keptAt: 1,
+        }),
+      );
+      const service = yield* serviceFor(layer);
+      // OtherCAD knows the same master path; FakeCAD's copy is never its.
+      yield* service.knowMaster({ threadId, relativePath: "drawing.fcad" }, { profile: OTHERCAD });
+      expect(yield* firstMaster(service, threadId, "othercad")).toMatchObject({
+        status: "notOpen",
+      });
+      yield* service.dismiss({ threadId, key, role: "master", profile: "othercad" });
+      expect(NodeFS.existsSync(NodePath.join(copy, "record.json"))).toBe(true);
     }).pipe(Effect.scoped),
   );
 
@@ -14187,7 +14352,27 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           ).toEqual({ status: "copied" });
           expect(objects()).toMatch(/OBJECTS\s*$/m);
           yield* freecad.frame("freecad-copy-03-copied-back");
-          yield* service.quit({ threadId, save: false }, { profile: "freecad" });
+
+          // Its delete undone, unsaved in the copy, then a new document's tab: the title is
+          // clean, but it says nothing of the copy, so copy-back waits.
+          yield* service
+            .input({ ...target, actions: [{ type: "key", keys: "Ctrl+Z" }] })
+            .pipe(
+              Effect.andThen(
+                awaitState((state) => state.status === "running" && state.dirty).pipe(
+                  Effect.timeout("4 seconds"),
+                ),
+              ),
+              Effect.retry({ times: 4 }),
+            );
+          yield* service.input({ ...target, actions: [{ type: "key", keys: "Ctrl+N" }] });
+          yield* awaitState(knownClean);
+          yield* freecad.frame("freecad-copy-04-other-document");
+          const waits = yield* service
+            .copyBack({ threadId, profile: "freecad", copy })
+            .pipe(Effect.flip);
+          expect(waits.reason).toBe("copyUnsavedUnknown");
+          expect(objects()).toMatch(/OBJECTS\s*$/m);
         }).pipe(Effect.scoped),
     );
 

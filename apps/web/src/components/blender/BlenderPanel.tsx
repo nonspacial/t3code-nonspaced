@@ -207,6 +207,23 @@ interface BlenderPanelProps {
  */
 export function BlenderPanel(props: BlenderPanelProps) {
   const thread = useHostedBlenderState(props.threadRef);
+  // Asked above whichever program shows, until it is answered.
+  const heldBehind = thread !== null && "heldBehind" in thread ? thread.heldBehind : undefined;
+  if (heldBehind === undefined) return <ShownProgram {...props} thread={thread} />;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <HeldCopiesNotice threadRef={props.threadRef} behind={heldBehind} />
+      <div className="min-h-0 flex-1">
+        <ShownProgram {...props} thread={thread} />
+      </div>
+    </div>
+  );
+}
+
+function ShownProgram(
+  props: BlenderPanelProps & { readonly thread: HostedBlenderThreadState | null },
+) {
+  const thread = props.thread;
   if (props.program === undefined || props.program === BLENDER_PROFILE_ID) {
     return <BlenderSide {...props} working={thread} />;
   }
@@ -275,7 +292,7 @@ function BlenderSide(
       <StateCard title={<Spinner />} />
     );
   // A running Blender has the full row; a card gets the same row's program, copy and file.
-  const content = running ? (
+  return running ? (
     card
   ) : (
     <div className="flex h-full min-h-0 flex-col">
@@ -288,19 +305,6 @@ function BlenderSide(
         />
       </StatusRow>
       <div className="min-h-0 flex-1">{card}</div>
-    </div>
-  );
-  // Asked above whichever side shows, until it is answered.
-  const heldBehind = working !== null && "heldBehind" in working ? working.heldBehind : undefined;
-  const notice =
-    heldBehind === undefined ? null : (
-      <HeldCopiesNotice threadRef={props.threadRef} behind={heldBehind} />
-    );
-  if (notice === null) return content;
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      {notice}
-      <div className="min-h-0 flex-1">{content}</div>
     </div>
   );
 }

@@ -2269,6 +2269,25 @@ const streamedPrograms = () =>
     (target as { readonly access: { readonly wsBase: string } }).access.wsBase.split("/").at(-1),
   );
 
+it("asks about held copies above whichever program shows, as with FakeCAD alone", async () => {
+  using _app = startup();
+  stream.state = {
+    status: "stopped",
+    heldBehind: {
+      copies: [{ id: "held-a", heldAt: 1 }],
+      master: "drawings/part.fcad",
+      threadTitles: ["Part pass"],
+      bytes: 1024,
+      expiresAt: new Date(2026, 11, 20).getTime(),
+    },
+    others: [
+      { status: "running", relativePath: "drawings/part.fcad", dirty: false, program: FAKECAD },
+    ],
+  };
+  await using screen = await render(programsPane());
+  await expect.element(screen.getByText(/part\.fcad has changed since T3 Code held/)).toBeVisible();
+});
+
 it("lists every program the thread runs on the rail, and streams only the one shown", async () => {
   using _app = startup();
   twoPrograms();

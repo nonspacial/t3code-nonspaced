@@ -253,30 +253,38 @@ function ProgramContent(
       </StateMessage>
     );
   }
+  // Asked above whichever program shows, until it is answered.
+  const heldBehind = "heldBehind" in working ? working.heldBehind : undefined;
+  const notice =
+    heldBehind === undefined ? null : (
+      <HeldCopiesNotice environmentId={props.environmentId} behind={heldBehind} />
+    );
   if (props.activeId !== null && props.activeId !== BLENDER_PROFILE_ID) {
     const other = programOfThread(working, props.activeId);
-    return other === null ? (
-      <BlenderStateCard
-        environmentId={props.environmentId}
-        threadId={props.threadId}
-        state={working}
-      />
-    ) : (
-      <OtherProgram
-        environmentId={props.environmentId}
-        threadId={props.threadId}
-        state={other}
-        thread={working}
-      />
+    return (
+      <View className="flex-1">
+        {notice}
+        {other === null ? (
+          <BlenderStateCard
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            state={working}
+          />
+        ) : (
+          <OtherProgram
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            state={other}
+            thread={working}
+          />
+        )}
+      </View>
     );
   }
   const copy = props.copies ? props.role : null;
-  const heldBehind = "heldBehind" in working ? working.heldBehind : undefined;
   return (
     <View className="flex-1">
-      {heldBehind === undefined ? null : (
-        <HeldCopiesNotice environmentId={props.environmentId} behind={heldBehind} />
-      )}
+      {notice}
       {copy === "master" ? (
         <MasterBlender
           environmentId={props.environmentId}

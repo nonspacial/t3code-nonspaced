@@ -1523,6 +1523,11 @@ const make = Effect.gen(function* () {
     }
   >();
   type KnownMaster = typeof threadMasters extends Map<string, infer Known> ? Known : never;
+  /** The master program running on `known`'s file in its own program; another's is never it. */
+  const masterInstanceOf = (known: KnownMaster) => {
+    const instance = instances.get(masterKey(known.blendPath));
+    return instance?.profile.id === known.profile.id ? instance : undefined;
+  };
   /** The thread's master in the program, Blender's unless named. */
   const masterOf = (threadId: ThreadId, profileId: string = BLENDER_PROFILE_ID) =>
     threadMasters.get(programSlot(threadId, profileId));
@@ -1887,7 +1892,12 @@ const make = Effect.gen(function* () {
     if (known === undefined) return undefined;
     const ownKey = copyKeyOf(known.profile.id, masterFileOf(known.blendPath));
     const [newest] = Array.from(records.get(MASTER_OWNER) ?? [])
-      .filter(([key, record]) => key === ownKey || record.master === known.blendPath)
+      // Only this program's: another program's master of the same file keeps its own copies.
+      .filter(
+        ([key, record]) =>
+          record.profile === known.profile.id &&
+          (key === ownKey || record.master === known.blendPath),
+      )
       .toSorted(([, a], [, b]) => b.keptAt - a.keptAt);
     return newest === undefined
       ? undefined
@@ -1904,7 +1914,7 @@ const make = Effect.gen(function* () {
   // start, so a restore that fails to start still offers its recovery copy.
   const masterStateOf = (known: KnownMaster): HostedBlenderMasterState => {
     const profile = known.profile.id;
-    const instance = instances.get(masterKey(known.blendPath));
+    const instance = masterInstanceOf(known);
     if (instance?.masterThreads.has(known.threadId)) {
       return {
         profile,
@@ -5735,7 +5745,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const previous = masterOf(threadId, record.profile);
         if (previous === undefined || previous.blendPath === record.master) return;
-        const running = instances.get(masterKey(previous.blendPath));
+        const running = masterInstanceOf(previous);
         if (
           running?.masterThreads.has(threadId) === true &&
           running.masterThreads.size === 1 &&
@@ -5850,6 +5860,10 @@ const make = Effect.gen(function* () {
       const wanted = path.resolve(yield* realPathOr(root), relativePath);
       const named = path.join(yield* realPathOr(path.dirname(wanted)), path.basename(wanted));
       const recorded = [...workingCopies.values()].find((record) => record.path === named);
+      // Another program's copy opens only in its own program.
+      if (recorded !== undefined && recorded.profile !== profile.id) {
+        return yield* new HostedBlenderError({ reason: "copyNotSeparate" });
+      }
       if (
         recorded !== undefined ||
         path.basename(named).endsWith(workingCopySuffixOf(profile, tag))
@@ -5947,7 +5961,7 @@ const make = Effect.gen(function* () {
         ? mastersOf(threadId as ThreadId)
         : [masterOf(threadId as ThreadId, profileId)].filter((master) => master !== undefined);
     return known
-      .map((master) => instances.get(masterKey(master.blendPath)))
+      .map(masterInstanceOf)
       .find(
         (master) =>
           master?.masterThreads.has(threadId as ThreadId) === true &&
@@ -8595,7 +8609,7 @@ const make = Effect.gen(function* () {
     const step = inMasterQueue(known.blendPath)(
       Effect.gen(function* () {
         known.agentSession = null;
-        const instance = instances.get(masterKey(known.blendPath));
+        const instance = masterInstanceOf(known);
         if (instance !== undefined) {
           yield* endProgramAccess(instance, { threadId, role: "master" });
           yield* syncProgramAgentAccess(instance);
@@ -9034,8 +9048,16 @@ const make = Effect.gen(function* () {
     return yield* copyLocks.withLock(
       copyPath,
       Effect.gen(function* () {
+        const recorded = workingCopies.get(id);
+        // Another program's copy, or a copy of another master, by this name is never taken.
+        if (
+          recorded !== undefined &&
+          (recorded.profile !== profile.id || recorded.master !== master)
+        ) {
+          return yield* new HostedBlenderError({ reason: "copyNotSeparate" });
+        }
         // A held copy is put back, never made again beside it: its place stays free for it.
-        if ((workingCopies.get(id)?.state ?? "live") !== "live") return false;
+        if ((recorded?.state ?? "live") !== "live") return false;
         // Read before the copy, so a change to the master meanwhile still counts at copy-back.
         const copiedFrom = yield* readFileRevision(master);
         const created = yield* withFiles(WorkingCopies.createWorkingCopy(master, copyPath)).pipe(
@@ -9364,19 +9386,38 @@ const make = Effect.gen(function* () {
    * The working copy as saved is all copy-back takes, so the program with it open must have said
    * it is saved: unsaved work, a save under way, or nothing said yet each wait.
    */
-  const refuseUnsavedCopy = (record: WorkingCopyRecord) =>
-    Effect.suspend(() => {
-      const running = [...instances.values()].find(
-        (instance) => instance.blendPath === record.path || instance.openRealPath === record.path,
+  const refuseUnsavedCopy = Effect.fnUntraced(function* (record: WorkingCopyRecord) {
+    const running = [...instances.values()].find(
+      (instance) => instance.blendPath === record.path || instance.openRealPath === record.path,
+    );
+    if (running === undefined) return;
+    if (running.dirty || running.pendingSave !== null || quitLive(running.quit)) {
+      return yield* new HostedBlenderError({ reason: "copyUnsaved" });
+    }
+    // Saved speaks for the copy only while the program shows it: a clean title of another
+    // document says nothing of the copy's unsaved edits.
+    if (
+      running.status !== "running" ||
+      running.clean !== true ||
+      !(yield* showsFile(running, record.path))
+    ) {
+      return yield* new HostedBlenderError({ reason: "copyUnsavedUnknown" });
+    }
+  });
+
+  /**
+   * The program shows `file` now: as its hook or add-on last named it, or for a program without
+   * one, as its main window's title names it.
+   */
+  const showsFile = Effect.fnUntraced(function* (instance: Instance, file: string) {
+    if (hasBlenderExtension(instance.profile) || unsavedFromHook(instance)) {
+      return (
+        (instance.openFile === undefined ? instance.blendPath : instance.openRealPath) === file
       );
-      if (running === undefined) return Effect.void;
-      if (running.dirty || running.pendingSave !== null || quitLive(running.quit)) {
-        return Effect.fail(new HostedBlenderError({ reason: "copyUnsaved" }));
-      }
-      return running.status === "running" && running.clean === true
-        ? Effect.void
-        : Effect.fail(new HostedBlenderError({ reason: "copyUnsavedUnknown" }));
-    });
+    }
+    const main = namedMainWindowOf(instance.profile, yield* SubscriptionRef.get(instance.windows));
+    return main !== undefined && titleNames(instance.profile, main.title, file);
+  });
 
   /** Revisions of the same file with the same size and modification time: its contents. */
   const sameContents = (a: string, b: string) =>
