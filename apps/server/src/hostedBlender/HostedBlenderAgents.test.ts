@@ -492,6 +492,10 @@ describe("HostedBlenderAgents.programMcpCapture", () => {
       };
       return Effect.gen(function* () {
         const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+        // An agent's discovery runs only while agents may use the program.
+        yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+          hostedPrograms: { programs: { fakecad: { allowAgents: true } } },
+        });
         const settings = yield* ServerSettings.ServerSettingsService;
         const ends = yield* (yield* agents.routeEnds).pipe(
           Stream.toQueue({ capacity: "unbounded" }),
@@ -567,6 +571,10 @@ describe("HostedBlenderAgents.programMcpCapture", () => {
       const unconfirmed: HostedProgramProfile = { ...confirmed, origin: "user" };
       return Effect.gen(function* () {
         const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+        // An agent's discovery runs only while agents may use the program.
+        yield* (yield* ServerSettings.ServerSettingsService).updateSettings({
+          hostedPrograms: { programs: { fakecad: { allowAgents: true } } },
+        });
         const profiles = yield* AgentProfiles;
         const ends = yield* (yield* agents.routeEnds).pipe(
           Stream.toQueue({ capacity: "unbounded" }),
@@ -622,6 +630,73 @@ describe("HostedBlenderAgents.programMcpCapture", () => {
             environment: { PATH: process.env.PATH ?? "", FAKE_MCP_LOG: NodePath.join(dir, "log") },
           }),
         ),
+        Effect.ensuring(Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true }))),
+      );
+    },
+  );
+
+  it.effect("counts a session as holding a profile's MCP only while its MCP stays confirmed", () =>
+    Effect.gen(function* () {
+      const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+      const profiles = yield* AgentProfiles;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      yield* settings.updateSettings({
+        hostedPrograms: { programs: { fakecad: { allowAgents: true } } },
+      });
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("environment-hosted-blender"),
+        threadId,
+        providerSessionId: "provider-session-fakecad",
+        providerInstanceId: ProviderInstanceId.make("kiro"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret",
+        browserToolsAvailable: true,
+        programMcps: [{ profile: "fakecad", readOnlyTools: ["inspect"] }],
+      });
+      // The thread's credential, with no Blender MCP at all.
+      assert.strictEqual(yield* agents.threadMcpSession(threadId), "provider-session-fakecad");
+      assert.isUndefined(yield* agents.sessionLaunch(threadId));
+      assert.strictEqual(
+        yield* agents.programMcpSession(threadId, "fakecad"),
+        "provider-session-fakecad",
+      );
+      // Its confirmation withdrawn, the stored registration holds nothing.
+      yield* profiles.set([BLENDER_PROFILE, { ...FAKECAD_WITH_MCP, origin: "user" }]);
+      assert.isNull(yield* agents.programMcpSession(threadId, "fakecad"));
+      assert.isNull(yield* agents.programMcpRevision("fakecad"));
+    }).pipe(
+      Effect.provide(
+        layerFor({
+          allowAgents: false,
+          readiness: { ...READY, blenderMcp: null } as HostedBlenderSetup.HostedBlenderReadiness,
+          profiles: [BLENDER_PROFILE, FAKECAD_WITH_MCP],
+        }),
+      ),
+    ),
+  );
+
+  it.live(
+    "runs no agent's discovery once agents are switched off, while confirming still reads it",
+    () => {
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-program-switch-"));
+      const script = fakeMcp(dir);
+      const profile: HostedProgramProfile = {
+        ...FAKECAD_WITH_MCP,
+        mcp: {
+          ...FAKECAD_WITH_MCP.mcp,
+          command: [script, "--port={port}"],
+          env: { FAKE_MCP_LOG: NodePath.join(dir, "log") },
+        },
+      };
+      return Effect.gen(function* () {
+        const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+        const refused = yield* agents.programMcpCapture(profile).pipe(Effect.flip);
+        assert.include(refused.message, 'switched off "Allow agents"');
+        assert.deepEqual(startsIn(dir), []);
+        yield* agents.captureProgramMcp(profile);
+        assert.isAbove(startsIn(dir).length, 0);
+      }).pipe(
+        Effect.provide(layerFor({ profiles: [BLENDER_PROFILE, profile] })),
         Effect.ensuring(Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true }))),
       );
     },

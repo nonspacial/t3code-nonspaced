@@ -6340,7 +6340,6 @@ const make = Effect.gen(function* () {
     const [nextThread, nextPath] = next;
     // Whatever the leaving thread's agent was granted ends with it.
     yield* revokeAgentListener(instance);
-    yield* endProgramAccess(instance, { threadId, role: "working" });
     instance.sharers.delete(nextThread);
     instances.delete(instance.key);
     instance.key = workingKey(nextThread, instance.profile.id);
@@ -6353,6 +6352,8 @@ const make = Effect.gen(function* () {
       };
     }
     instances.set(instance.key, instance);
+    // Published once the program is its next owner's, so no grant reads the one leaving.
+    yield* endProgramAccess(instance, { threadId, role: "working" });
     yield* syncProgramAgentAccess(instance);
     // Its end keeps its copy for its owner then, and a start after a crash salvages it for the
     // owner its launch folder names: the new one.
@@ -6532,8 +6533,10 @@ const make = Effect.gen(function* () {
   };
 
   // Another program's own listener follows its profile's "Allow agents", as the switch says.
+  // A profile whose MCP confirmation is withdrawn, or comes back, moves its listener as well.
+  const profilesSeen = (yield* AgentProfiles).changes;
   const programAccessChanges = yield* settings.subscribeChanges;
-  yield* programAccessChanges.pipe(
+  yield* Stream.merge(programAccessChanges, profilesSeen).pipe(
     Stream.runForEach(() =>
       Effect.forEach([...instances.values()], syncProgramAgentAccess, { discard: true }),
     ),
@@ -7470,31 +7473,39 @@ const make = Effect.gen(function* () {
     "HostedBlender.programGrant",
   )(function* ({ threadId, role, profile, session }) {
     yield* Effect.annotateCurrentSpan({ threadId, role, profile });
-    const instance = instanceFor(threadId, role, profile);
-    if (
-      instance === undefined ||
-      instance.profile.id !== profile ||
-      hasBlenderExtension(instance.profile) ||
-      instance.mcpPort === null ||
-      quitAsked(instance) ||
-      // A working program's agents are those of the threads holding it: its owner and sharers.
-      (role === "working" && instance.threadId !== threadId && !instance.sharers.has(threadId)) ||
-      // A shared master's, as Blender's relays: only the session that opened it for this thread.
-      (role === "master" && threadMasters.get(threadId)?.agentSession !== session)
-    ) {
+    const held = () => {
+      const instance = instanceFor(threadId, role, profile);
+      return instance === undefined ||
+        instance.profile.id !== profile ||
+        hasBlenderExtension(instance.profile) ||
+        instance.mcpPort === null ||
+        quitAsked(instance) ||
+        // A working program's agents are those of the threads holding it: its owner and sharers.
+        (role === "working" && instance.threadId !== threadId && !instance.sharers.has(threadId)) ||
+        // A shared master's, as Blender's relays: only the session that opened it for this thread.
+        (role === "master" && threadMasters.get(threadId)?.agentSession !== session)
+        ? undefined
+        : instance;
+    };
+    const before = held();
+    if (before === undefined) return { _tag: "none" } as const;
+    // A session that started since the last sync may hold the MCP now.
+    yield* syncProgramAgentAccess(before);
+    // A leave, release or quit while that ran takes the grant with it.
+    const instance = held();
+    const port = instance?.mcpPort ?? null;
+    if (instance === undefined || instance !== before || port === null) {
       return { _tag: "none" } as const;
     }
-    // A session that started since the last sync may hold the MCP now.
-    yield* syncProgramAgentAccess(instance);
     const open = instance.openFile ?? (instance.blendPath === "" ? null : instance.blendPath);
     const folderProject = instance.profile.project.kind === "folder";
     const file = folderProject ? "" : (open ?? "");
     return {
       _tag: "granted",
       grant: instance.launchId,
-      port: instance.mcpPort,
+      port,
       values: {
-        port: instance.mcpPort,
+        port,
         instanceId: instance.instanceId,
         file,
         folder: folderProject ? instance.blendPath : file === "" ? "" : path.dirname(file),
@@ -7804,6 +7815,8 @@ const make = Effect.gen(function* () {
     }
     yield* maybeGrant(instance);
     yield* syncForwards(instance);
+    // A session joining a master already running may hold its program's MCP.
+    yield* syncProgramAgentAccess(instance);
     yield* publishNow();
     return { _tag: "hosted" as const, desktopUnchecked: instance.desktopUnchecked };
   });

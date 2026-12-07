@@ -117,6 +117,8 @@ interface Host {
   readonly threadSettled?: () => boolean;
   /** The session holding another profile's MCP for a thread; "session-1" unless a test says. */
   readonly programMcpSession?: (threadId: ThreadId, profile: string) => string | null;
+  /** Runs before each such lookup, so a test can hold one mid-way. */
+  readonly beforeProgramMcpSession?: () => Effect.Effect<void>;
   /** Each time another program stops being a thread's or a session's to reach. */
   readonly programAccessEnds?: Array<HostedBlenderAgents.ProgramAccessEnd>;
   /** Whether the thread is archived now, rather than settled. */
@@ -269,10 +271,14 @@ const layerFor = (host: Host) =>
           ).pipe(Effect.provide(NetService.layer)),
           agentsAllowed: Effect.succeed(host.agentsAllowed ?? true),
           programMcpSession: (id, profile) =>
-            Effect.sync(() =>
-              host.programMcpSession === undefined
-                ? "session-1"
-                : host.programMcpSession(id, profile),
+            (host.beforeProgramMcpSession?.() ?? Effect.void).pipe(
+              Effect.andThen(
+                Effect.sync(() =>
+                  host.programMcpSession === undefined
+                    ? "session-1"
+                    : host.programMcpSession(id, profile),
+                ),
+              ),
             ),
           programAccessEnded: (end) =>
             Effect.sync(() => {
@@ -9409,6 +9415,9 @@ const fakecad = Effect.fn(function* (
     | "beforeThreadLookup"
   > & {
     readonly timings?: Partial<HostedBlender.HooklessTimings>;
+    /** The host has no Blender MCP: no session holds Blender's, whatever it holds besides. */
+    readonly noBlenderMcp?: boolean;
+    readonly beforeProgramMcpSession?: () => Effect.Effect<void>;
     /** How long an agent's open waits within its call, and how often a wait checks again. */
     readonly waitTimings?: {
       readonly callBudget: Duration.Input;
@@ -9453,6 +9462,9 @@ const fakecad = Effect.fn(function* (
     ...(host.threadSettled === undefined ? {} : { threadSettled: host.threadSettled }),
     ...(host.revocations === undefined ? {} : { revocations: host.revocations }),
     programMcpSession: (_thread, id) => (heldMcps.has(id) ? "session-1" : null),
+    ...(host.beforeProgramMcpSession === undefined
+      ? {}
+      : { beforeProgramMcpSession: host.beforeProgramMcpSession }),
     programAccessEnds,
     ...(host.budgets === undefined ? {} : { budgets: host.budgets }),
     ...(host.beforeThreadLookup === undefined
@@ -9473,7 +9485,8 @@ const fakecad = Effect.fn(function* (
           Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
             programAllowsAgents: (id) =>
               Queue.offer(allowChecks, id).pipe(Effect.map(() => allowed.has(id))),
-            currentSession: () => Effect.sync(() => session),
+            currentSession: () => Effect.sync(() => (host.noBlenderMcp === true ? null : session)),
+            threadMcpSession: () => Effect.sync(() => session),
             programMcpSession: (_thread, id) =>
               Effect.sync(() => (heldMcps.has(id) ? "session-1" : null)),
           }),
@@ -9773,6 +9786,100 @@ describe("A program without a hook", () => {
       });
       expect(yield* grantFor(otherThreadId)).toBe("none");
       expect(yield* grantFor(threadId)).toBe("granted");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("grants nothing to a thread that leaves while its grant is being checked", () =>
+    Effect.gen(function* () {
+      let armed = false;
+      const reached = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { dir, service, openRunning, holdsMcp, settings, agentListenerCommands } =
+        yield* fakecad(
+          "hook-grant-leave",
+          { close: "exits", hook: {} },
+          {
+            ...HOOKED,
+            hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] },
+            mcp: FAKECAD_WITH_MCP.mcp,
+          },
+          {
+            beforeProgramMcpSession: () => {
+              if (!armed) return Effect.void;
+              armed = false;
+              return Deferred.succeed(reached, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+              );
+            },
+          },
+        );
+      yield* openRunning;
+      holdsMcp("fakecad", true);
+      yield* settings.updateSettings({
+        hostedPrograms: { enabled: true, programs: { fakecad: { allowAgents: true } } },
+      });
+      // The switch's own sync has run once its plugin is told to listen.
+      yield* fileAppears(dir, NodePath.join(dir, "hook.log"), () =>
+        agentListenerCommands().includes("grantAgentListener"),
+      );
+      yield* service.open(
+        { threadId: otherThreadId, relativePath: "drawing.fcad" },
+        {
+          profile: { ...HOOKED, mcp: FAKECAD_WITH_MCP.mcp },
+        },
+      );
+      armed = true;
+      const granting = yield* service
+        .programGrant({
+          threadId: otherThreadId,
+          role: "working",
+          profile: "fakecad",
+          session: "session-1",
+        })
+        .pipe(Effect.forkScoped);
+      // Mid-check, the thread leaves the program it shared.
+      yield* Deferred.await(reached);
+      yield* service.closeOnSettle({ threadId: otherThreadId });
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(granting))._tag).toBe("none");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("opens a master's listener as an agent session joins it while it runs", () =>
+    Effect.gen(function* () {
+      const profile: HostedProgramProfile = {
+        ...HOOKED,
+        hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] },
+        mcp: FAKECAD_WITH_MCP.mcp,
+      };
+      const { dir, service, holdsMcp, settings, agentListenerCommands } = yield* fakecad(
+        "hook-master-join",
+        { hook: {} },
+        profile,
+      );
+      holdsMcp("fakecad", true);
+      yield* settings.updateSettings({
+        hostedPrograms: { enabled: true, programs: { fakecad: { allowAgents: true } } },
+      });
+      const told = (expected: ReadonlyArray<string>) =>
+        fileAppears(
+          dir,
+          NodePath.join(dir, "hook.log"),
+          () => agentListenerCommands().length >= expected.length,
+        ).pipe(Effect.map(() => expect(agentListenerCommands()).toEqual(expected)));
+      // The person opens the master: no agent session asked for it, so it listens for none.
+      yield* service.openMaster({ threadId, relativePath: "drawing.fcad" }, { profile });
+      yield* service.masterState(threadId).pipe(
+        Stream.filter((state) => state.status === "running"),
+        Stream.runHead,
+      );
+      yield* told(["stopAgentListener"]);
+      // Another thread's agent session joins it as it runs: it listens, with no call needed.
+      yield* service.openMaster(
+        { threadId: otherThreadId, relativePath: "drawing.fcad" },
+        { profile, agentSession: "session-1" },
+      );
+      yield* told(["stopAgentListener", "grantAgentListener"]);
     }).pipe(Effect.scoped),
   );
 
@@ -12548,6 +12655,7 @@ const twoPrograms = Effect.fn(function* (
           Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
             programAllowsAgents: () => Effect.succeed(true),
             currentSession: () => Effect.succeed("session-1"),
+            threadMcpSession: () => Effect.succeed("session-1"),
           }),
           Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
             unavailable: () => Effect.succeed(null),
@@ -13728,6 +13836,21 @@ describe("Memory budgets", () => {
       expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
       expect(budgets.tracked).toEqual([]);
       expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("with no Blender, an agent's open admitted from the memory queue opens", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({ admitAtOnce: true });
+      const { programs, awaitState } = yield* fakecad("budget-no-blender", {}, FAKECAD, {
+        budgets: budgets.service,
+        noBlenderMcp: true,
+      });
+      expect(yield* programs.open(budgetCall)).toMatchObject({
+        profile: "fakecad",
+        opened: "direct",
+      });
+      yield* awaitState((state) => state.status === "running");
     }).pipe(Effect.scoped),
   );
 

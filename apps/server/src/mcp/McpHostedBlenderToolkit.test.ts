@@ -896,6 +896,7 @@ const programLayerFor = (input: {
           programAllowsAgents: (profile) =>
             Effect.succeed(input.allowed === undefined || input.allowed.includes(profile)),
           currentSession: () => Effect.succeed("provider-session-hosted-blender-test"),
+          threadMcpSession: () => Effect.succeed("provider-session-hosted-blender-test"),
         }),
         Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
           unavailable: () => Effect.succeed(null),

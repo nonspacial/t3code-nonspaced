@@ -570,7 +570,9 @@ const make = Effect.gen(function* () {
         reason: "This thread has settled, so it opens no programs.",
       });
     }
-    if ((yield* agents.currentSession(target.threadId)) !== target.session) {
+    // The thread's MCP credential, whatever it registered: a host without Blender has no
+    // Blender session, and its agents still open other programs.
+    if ((yield* agents.threadMcpSession(target.threadId)) !== target.session) {
       return yield* new HostedBlenderToolError({
         reason: `The agent session that asked for ${target.profile.name} has ended, so T3 opens nothing for it.`,
       });

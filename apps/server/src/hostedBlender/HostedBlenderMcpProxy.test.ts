@@ -986,6 +986,9 @@ const programSetup = Effect.fnUntraced(function* () {
   // What happens while a request reads the capture, as a profile changing mid-call would.
   const duringCapture: { value: Effect.Effect<void> } = { value: Effect.void };
   const lockLog: Array<string> = [];
+  const releases = yield* Queue.unbounded<void>();
+  // The person's path for FakeCAD's MCP, which the revision a call arrives with includes.
+  const mcpPath = { value: "" };
   const exits: Array<Effect.Effect<Exit.Exit<unknown, unknown>>> = [];
   const real = yield* ChildProcessSpawner.ChildProcessSpawner;
   const recording = ChildProcessSpawner.make((spawnCommand) =>
@@ -1011,13 +1014,27 @@ const programSetup = Effect.fnUntraced(function* () {
                 return duringCapture.value.pipe(Effect.as(captured));
               }),
             programAllowsAgents: (id) => Effect.sync(() => id === "fakecad" && allowed.value),
+            programMcpRevision: (id) =>
+              profiles.current.pipe(
+                Effect.map((list) => {
+                  const current = list.find((candidate) => candidate.id === id);
+                  return current === undefined || current.origin !== "shipped"
+                    ? null
+                    : JSON.stringify([current.mcp, mcpPath.value]);
+                }),
+              ),
             programMcpTmpDir: () => Effect.succeed(dir),
           }),
           Layer.mock(HostedBlender.HostedBlender)({
             withProgramAgentLock: (_target, effect) =>
               Effect.sync(() => lockLog.push("held")).pipe(
                 Effect.andThen(effect),
-                Effect.ensuring(Effect.sync(() => lockLog.push("released"))),
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    lockLog.push("released");
+                    Queue.offerUnsafe(releases, undefined);
+                  }),
+                ),
               ),
             programGrant: ({ threadId, role, profile: id }) =>
               Effect.sync(() => {
@@ -1101,8 +1118,19 @@ const programSetup = Effect.fnUntraced(function* () {
   const starts = entries.pipe(
     Effect.map((lines) => lines.filter((entry) => entry.start !== undefined)),
   );
+  const send = (caller: HostedBlenderMcpProxy.BlenderMcpCaller, message: Record<string, unknown>) =>
+    proxy.handle({
+      caller,
+      profile: "fakecad",
+      role: "working",
+      protocolVersion: "2025-06-18",
+      message: { jsonrpc: "2.0", ...message },
+    });
   return {
     ends,
+    send,
+    releases,
+    mcpPath,
     captures,
     duringCapture,
     lockLog,
@@ -1360,6 +1388,108 @@ describe("HostedBlenderMcpProxy, for another profile's registered MCP", () => {
         );
         const read = yield* t.callTool(a, "working", "inspect");
         assert.include(read?.result.content[0].text, '"tool":"inspect"');
+      }),
+    ),
+  );
+  /** A call to `tool` that has started in the server, with its messages after the first. */
+  const startHanging = Effect.fnUntraced(function* (
+    t: Effect.Success<ReturnType<typeof programSetup>>,
+    tool: string,
+    callId: string,
+  ) {
+    const reply = yield* t.send(a, {
+      id: callId,
+      method: "tools/call",
+      params: { name: tool, arguments: {}, _meta: { progressToken: callId } },
+    });
+    if (reply._tag !== "Stream") return yield* Effect.die("expected a call");
+    const messages = yield* Queue.unbounded<string, Cause.Done>();
+    yield* reply.messages.pipe(
+      Stream.runForEach((message) => Queue.offer(messages, message)),
+      Effect.andThen(Queue.end(messages)),
+      Effect.forkChild,
+    );
+    assert.strictEqual(decode(yield* Queue.take(messages)).method, "notifications/progress");
+  });
+
+  it.effect("keeps the agent lock after a cancel until the server answers the cancelled call", () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* programSetup();
+        yield* t.startSession(a);
+        t.grants.set(`${threadA}:working`, { grant: "launch-1", port: 41000, file: "/w/d.fcad" });
+        yield* startHanging(t, "hangAnswersCancel", "c1");
+        yield* t.send(a, { method: "notifications/cancelled", params: { requestId: "c1" } });
+        // The client has its answer; the lock goes only once the server says the call stopped.
+        yield* Queue.take(t.releases);
+        assert.deepStrictEqual(t.lockLog, ["held", "released"]);
+        assert.deepStrictEqual(t.exits.length, 1, "the server keeps running");
+      }),
+    ),
+  );
+
+  it.effect("stops a server that keeps running a cancelled call past the grace", () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* programSetup();
+        yield* t.startSession(a);
+        t.grants.set(`${threadA}:working`, { grant: "launch-1", port: 41000, file: "/w/d.fcad" });
+        yield* startHanging(t, "hang", "c2");
+        yield* t.send(a, { method: "notifications/cancelled", params: { requestId: "c2" } });
+        yield* TestClock.adjust("29 seconds");
+        assert.deepStrictEqual(t.lockLog, ["held"], "still running the tool");
+        yield* TestClock.adjust("1 second");
+        yield* Queue.take(t.releases);
+        yield* t.exits[0]!;
+        assert.deepStrictEqual(t.lockLog, ["held", "released"]);
+      }),
+    ),
+  );
+
+  it.live(
+    "admits no call once the person's path for the profile's MCP changed after it arrived",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const t = yield* programSetup();
+          yield* t.startSession(a);
+          t.grants.set(`${threadA}:working`, { grant: "launch-1", port: 41000, file: "/w/d.fcad" });
+          t.duringCapture.value = Effect.sync(() => {
+            t.mcpPath.value = "/opt/other/fakecad-mcp";
+          });
+          const refused = yield* t.callTool(a, "working", "inspect");
+          assert.include(refused?.error.message, "changed, or is no longer confirmed");
+          assert.deepStrictEqual(yield* t.starts, []);
+        }),
+      ),
+  );
+
+  it.live("starts no discovery for a tool call while agents are switched off", () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* programSetup();
+        yield* t.startSession(a);
+        t.grants.set(`${threadA}:working`, { grant: "launch-1", port: 41000, file: "/w/d.fcad" });
+        t.allowed.value = false;
+        const refused = yield* t.callTool(a, "working", "inspect");
+        assert.include(refused?.error.message, 'switched off "Allow agents" for FakeCAD');
+        assert.strictEqual(t.captures.count, 0);
+      }),
+    ),
+  );
+
+  it.live("refuses a write made read-only since the session started, until it restarts", () =>
+    run(
+      Effect.gen(function* () {
+        const t = yield* programSetup();
+        yield* t.profiles.set([
+          BLENDER_PROFILE,
+          { ...t.profile, mcp: { ...t.profile.mcp!, readOnlyTools: ["inspect", "draw"] } },
+        ]);
+        yield* t.startSession(a, true, ["inspect"]);
+        t.grants.set(`${threadA}:working`, { grant: "launch-1", port: 41000, file: "/w/d.fcad" });
+        const refused = yield* t.callTool(a, "working", "draw");
+        assert.include(refused?.error.message, "draw became one of FakeCAD's read-only tools");
       }),
     ),
   );

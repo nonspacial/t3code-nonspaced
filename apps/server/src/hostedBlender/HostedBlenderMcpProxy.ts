@@ -94,6 +94,9 @@ const IDLE_TIMEOUT = Duration.minutes(10);
 // Past any client's own tool timeout (Codex 5 minutes, T3's longest tool an hour), so only a
 // server that has stopped answering reaches it.
 const CALL_TIMEOUT = Duration.minutes(65);
+// How long a cancelled call may keep running before T3 stops its server. Servers needn't answer a
+// cancelled request, so waiting out CALL_TIMEOUT would hold the person off for an hour.
+const CANCEL_GRACE = Duration.seconds(30);
 // The protocol a client that sends no version header speaks.
 const DEFAULT_PROTOCOL_VERSION = "2025-03-26";
 const READ_ONLY: ReadonlySet<string> = new Set(BLENDER_MCP_READ_ONLY_TOOLS);
@@ -164,6 +167,8 @@ interface Child {
   readonly ready: Deferred.Deferred<BlenderMcpConnection, string>;
   connection: BlenderMcpConnection | undefined;
   readonly calls: Map<number, Call>;
+  /** Calls written to the server, done once it answers them (cancelled ones too) or stops. */
+  readonly executing: Map<number, Deferred.Deferred<void>>;
   readonly byClientId: Map<string, number>;
   nextId: number;
   lastActive: number;
@@ -209,6 +214,11 @@ interface Backend {
     Refusal
   >;
   readonly diagnose: (message: JsonObject) => JsonObject;
+  /**
+   * Holds viewers off the program while an admitted call runs, until the server answers it, even
+   * after a cancel, or stops; Blender's add-on reports its own and keeps the plain wait.
+   */
+  readonly holdsUntilExecuted: boolean;
   /** Holds viewers off the program while an admitted call runs; Blender's add-on reports its own. */
   readonly agentLock: <A, E>(
     caller: BlenderMcpCaller,
@@ -221,6 +231,8 @@ interface Backend {
     readonly agentsOff: string;
     readonly buildChanged: string;
     readonly removed: string;
+    /** A cancelled call its server never confirmed stopping. */
+    readonly cancelUnconfirmed: string;
     readonly notAnswering: string;
     readonly stopped: (exitCode: number | null) => string;
     readonly couldNotStart: (command: string, reason: string) => string;
@@ -313,6 +325,8 @@ const make = Effect.gen(function* () {
     Effect.suspend(() => {
       if (child.stopped !== null) return Effect.void;
       child.stopped = reason;
+      for (const executing of child.executing.values()) Deferred.doneUnsafe(executing, Effect.void);
+      child.executing.clear();
       if (children.get(child.key) === child) children.delete(child.key);
       for (const id of child.calls.keys()) {
         const call = finish(child, id);
@@ -468,6 +482,7 @@ const make = Effect.gen(function* () {
           admit(caller, role, { launch, build });
       }),
       diagnose: withAgentDiagnostic,
+      holdsUntilExecuted: false,
       agentLock: (_caller, _role, effect) => effect,
       text: {
         accessEnded: ACCESS_ENDED,
@@ -475,6 +490,7 @@ const make = Effect.gen(function* () {
         agentsOff: AGENTS_OFF,
         buildChanged: BUILD_CHANGED,
         removed: AGENTS_OFF,
+        cancelUnconfirmed: NOT_ANSWERING,
         notAnswering: NOT_ANSWERING,
         stopped: (exitCode) =>
           `Blender Lab's MCP server for this thread stopped unexpectedly${exitCode === null ? "" : ` (exit code ${exitCode})`}. Call the tool again to start it again.`,
@@ -505,6 +521,7 @@ const make = Effect.gen(function* () {
       );
     });
     const agentsOff = `The user switched off "Allow agents" for ${name} in Settings › Hosted programs.`;
+    const changedSince = `${name}'s profile or MCP command changed, or is no longer confirmed, since this call arrived. Call the tool again.`;
     const readOnlyTools = profile.mcp?.readOnlyTools ?? [];
     const readOnly: ReadonlySet<string> = new Set(readOnlyTools);
     const notAvailableText = `${name}'s MCP is not available to this agent session.`;
@@ -540,21 +557,29 @@ const make = Effect.gen(function* () {
       prepare: Effect.fnUntraced(function* (caller, tool) {
         const unavailable = yield* notAvailable(caller);
         if (unavailable !== undefined) return yield* refuse(unavailable);
+        // What runs, as confirmed when the call arrived: command, variables, read-only tools and
+        // the person's path for it. A call is admitted only while it is still this.
+        const arrival = yield* agents.programMcpRevision(profile.id);
+        if (arrival === null || !(yield* stillCurrent)) return yield* refuse(changedSince);
+        // Switched off, a call starts no discovery and reaches nothing.
+        if (!(yield* agents.programAllowsAgents(profile.id))) return yield* refuse(agentsOff);
         if (!(yield* allowedByMode(caller.threadId, tool, readOnly))) {
           return yield* refuse(planRefusal(tool), false);
         }
-        // A tool taken off the read-only list since the session started may still be approved as
-        // one in its provider's config, which reloads only with a new session.
+        // A tool moved on or off the read-only list since the session started is approved, or
+        // asked about, by its provider's config as it was; that reloads only with a new session.
         const registered = (yield* mcpSessions.read(caller.threadId))?.programMcps?.find(
           (registration) => registration.profile === profile.id,
         );
         if (
           typeof tool === "string" &&
-          registered?.readOnlyTools.includes(tool) === true &&
-          !readOnly.has(tool)
+          registered !== undefined &&
+          registered.readOnlyTools.includes(tool) !== readOnly.has(tool)
         ) {
           return yield* refuse(
-            `${tool} is no longer one of ${name}'s read-only tools, and this session's approvals still treat it as one, so T3 refuses it until the session restarts. Tell the user.`,
+            readOnly.has(tool)
+              ? `${tool} became one of ${name}'s read-only tools after this session started, and its approvals still treat it as writing, so T3 refuses it until the session restarts. Tell the user.`
+              : `${tool} is no longer one of ${name}'s read-only tools, and this session's approvals still treat it as one, so T3 refuses it until the session restarts. Tell the user.`,
             false,
           );
         }
@@ -566,12 +591,6 @@ const make = Effect.gen(function* () {
         const captured = yield* agents.programMcpCapture(profile).pipe(Effect.mapError(ends));
         const tmpDir = yield* agents.programMcpTmpDir(profile).pipe(Effect.mapError(ends));
         return Effect.fnUntraced(function* (role: HostedBlenderAgents.HostedBlenderRole) {
-          // Right before a spawn or a write: the profile, as confirmed now, is the one read.
-          if (!(yield* stillCurrent)) {
-            return yield* refuse(
-              `${name}'s profile or MCP command changed, or is no longer confirmed, since this call arrived. Call the tool again.`,
-            );
-          }
           if (!(yield* agents.programAllowsAgents(profile.id))) return yield* refuse(agentsOff);
           const grant = yield* hostedBlender.programGrant({
             threadId: caller.threadId,
@@ -582,6 +601,13 @@ const make = Effect.gen(function* () {
           if (grant._tag === "none") return yield* refuse(noGrant(role));
           const stillAvailable = yield* notAvailable(caller);
           if (stillAvailable !== undefined) return yield* refuse(stillAvailable);
+          // Last, right before a spawn or a write: the profile is still the one this call read.
+          if (
+            !(yield* stillCurrent) ||
+            (yield* agents.programMcpRevision(profile.id)) !== arrival
+          ) {
+            return yield* refuse(changedSince);
+          }
           const spawn = programMcpSpawn(captured.command, environment, grant.values, tmpDir);
           return {
             grant: grant.grant,
@@ -593,6 +619,7 @@ const make = Effect.gen(function* () {
         });
       }),
       diagnose: (message) => message,
+      holdsUntilExecuted: true,
       agentLock: (caller, role, effect) =>
         hostedBlender.withProgramAgentLock(
           { threadId: caller.threadId, profile: profile.id, role },
@@ -604,6 +631,7 @@ const make = Effect.gen(function* () {
         agentsOff: `The user switched off "Allow agents" for ${name} in Settings › Hosted programs, so T3 stopped its MCP server.`,
         buildChanged: `${name}'s MCP command, or what it was given to open, changed, so T3 stopped the server this session used. Call the tool again to use the new one.`,
         removed: `${name}'s profile was removed, or its MCP command is no longer confirmed, so T3 stopped its MCP server.`,
+        cancelUnconfirmed: `${name}'s MCP server kept running a cancelled call, so T3 stopped it. Call the tool again to start it again.`,
         notAnswering: `${name}'s MCP server for this thread stopped answering, so T3 stopped it. Call the tool again to start it again.`,
         stopped: (exitCode) =>
           `${name}'s MCP server for this thread stopped unexpectedly${exitCode === null ? "" : ` (exit code ${exitCode})`}. Call the tool again to start it again.`,
@@ -626,6 +654,11 @@ const make = Effect.gen(function* () {
     Effect.fnUntraced(function* (message: JsonObject) {
       const isResponse = "result" in message || "error" in message;
       if (isResponse && typeof message.id === "number") {
+        const executing = child.executing.get(message.id);
+        if (executing !== undefined) {
+          child.executing.delete(message.id);
+          Deferred.doneUnsafe(executing, Effect.void);
+        }
         const call = finish(child, message.id);
         if (call === undefined) return;
         child.lastActive = yield* Clock.currentTimeMillis;
@@ -679,6 +712,7 @@ const make = Effect.gen(function* () {
       ready: Deferred.makeUnsafe<BlenderMcpConnection, string>(),
       connection: undefined,
       calls: new Map(),
+      executing: new Map(),
       byClientId: new Map(),
       nextId: 1,
       lastActive: yield* Clock.currentTimeMillis,
@@ -838,6 +872,8 @@ const make = Effect.gen(function* () {
           const prepared = yield* child.backend.prepare(caller, tool).pipe(Effect.result);
           // From admission to its answer, cancel or revocation, the call holds the agent lock.
           const admitAndAnswer = Effect.gen(function* () {
+            const executed = Deferred.makeUnsafe<void>();
+            let sent = false;
             yield* lock.withPermits(1)(
               Effect.gen(function* () {
                 if (!pending()) return;
@@ -861,15 +897,34 @@ const make = Effect.gen(function* () {
                 }
                 // A cancel or disconnect while the gates were read has withdrawn the call.
                 if (!pending()) return;
+                child.executing.set(childId, executed);
+                sent = true;
                 yield* connection
                   .send({ ...message, id: childId })
                   .pipe(Effect.catch(() => stop(child, child.backend.text.notAnswering)));
               }),
             );
-            const answered = yield* Deferred.await(call.done).pipe(
-              Effect.timeoutOption(CALL_TIMEOUT),
+            if (!child.backend.holdsUntilExecuted || !sent) {
+              const answered = yield* Deferred.await(call.done).pipe(
+                Effect.timeoutOption(CALL_TIMEOUT),
+              );
+              if (answered._tag === "None") yield* stop(child, child.backend.text.notAnswering);
+              return;
+            }
+            // The client's answer and the server's work end apart: a cancel or a disconnect ends
+            // the first, while the program may still be running the tool.
+            const ended = yield* Effect.raceFirst(
+              Deferred.await(executed).pipe(Effect.as("executed" as const)),
+              Deferred.await(call.done).pipe(Effect.as("withdrawn" as const)),
+            ).pipe(Effect.timeoutOption(CALL_TIMEOUT));
+            if (Option.isNone(ended)) return yield* stop(child, child.backend.text.notAnswering);
+            if (ended.value === "executed") return;
+            const confirmed = yield* Deferred.await(executed).pipe(
+              Effect.timeoutOption(CANCEL_GRACE),
             );
-            if (answered._tag === "None") yield* stop(child, child.backend.text.notAnswering);
+            if (Option.isNone(confirmed)) {
+              yield* stop(child, child.backend.text.cancelUnconfirmed);
+            }
           });
           yield* child.backend.agentLock(caller, child.role, admitAndAnswer);
         });

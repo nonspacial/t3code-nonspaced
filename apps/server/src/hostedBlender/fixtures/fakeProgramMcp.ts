@@ -3,7 +3,7 @@ import type { HostedProgramProfile } from "@t3tools/contracts";
 /**
  * FakeCAD's MCP: newline-delimited JSON-RPC over stdio, as any profile's registered MCP speaks
  * it. Each start and call is logged to `$FAKE_MCP_LOG` with the arguments and variables it got;
- * `inspect` reads, `draw` writes, `crash` exits.
+ * `inspect` reads, `draw` writes, `crash` exits, `hang` and `hangAnswersCancel` never answer.
  */
 export const FAKE_PROGRAM_MCP_SOURCE = String.raw`
 const fs = require("node:fs");
@@ -23,7 +23,17 @@ process.stdin.on("data", (chunk) => {
 });
 process.stdin.on("end", () => process.exit(0));
 const schema = { type: "object", properties: {} };
+// Calls still running, by id: "hang" ignores a cancel, "hangAnswersCancel" answers it.
+const running = new Map();
 function handle(message) {
+  if (message.method === "notifications/cancelled") {
+    const id = message.params.requestId;
+    if (running.get(id) === "hangAnswersCancel") {
+      send({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "stopped" }] } });
+    }
+    running.delete(id);
+    return;
+  }
   if (message.method === "initialize") {
     return send({ jsonrpc: "2.0", id: message.id, result: {
       protocolVersion: message.params.protocolVersion === "2025-06-18" ? "2025-06-18" : "2025-11-25",
@@ -40,6 +50,14 @@ function handle(message) {
   if (message.method !== "tools/call") return;
   log({ call: message.params.name });
   if (message.params.name === "crash") process.exit(3);
+  if (message.params.name === "hang" || message.params.name === "hangAnswersCancel") {
+    running.set(message.id, message.params.name);
+    const token = message.params._meta?.progressToken;
+    if (token !== undefined) {
+      send({ jsonrpc: "2.0", method: "notifications/progress", params: { progressToken: token, progress: 0 } });
+    }
+    return;
+  }
   send({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: JSON.stringify({ tool: message.params.name, argv: process.argv.slice(2) }) }] } });
 }
 `;

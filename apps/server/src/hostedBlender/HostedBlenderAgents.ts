@@ -159,6 +159,13 @@ export class HostedBlenderAgents extends Context.Service<
     readonly programMcpTmpDir: (
       profile: HostedProgramProfile,
     ) => Effect.Effect<string, ProgramMcpCaptureError>;
+    /** The provider session holding the thread's MCP credential now, whatever it registered. */
+    readonly threadMcpSession: (threadId: ThreadId) => Effect.Effect<string | null>;
+    /**
+     * What another profile's MCP runs as confirmed now: its command, variables, read-only tools
+     * and the person's path for it; null for a profile gone or unconfirmed.
+     */
+    readonly programMcpRevision: (profile: HostedProgramProfileId) => Effect.Effect<string | null>;
     /** The provider session holding the thread's MCP of another profile, or null. */
     readonly programMcpSession: (
       threadId: ThreadId,
@@ -290,7 +297,11 @@ const make = Effect.gen(function* () {
     );
 
   const takeCapture = Effect.fn("HostedBlenderAgents.takeCapture")(
-    function* (profile: HostedProgramProfile, again: boolean) {
+    function* (profile: HostedProgramProfile, again: boolean, forAgent: boolean) {
+      // An agent's discovery that waited for the lock runs nothing once agents are switched off.
+      if (forAgent && !(yield* programAllowsAgents(profile.id))) {
+        return yield* captureError(profile, `the user switched off "Allow agents" for it`);
+      }
       // A capture that waited its turn reads only the command confirmed now.
       const current = (yield* profileStore.current).find(
         (candidate) => candidate.id === profile.id,
@@ -451,6 +462,18 @@ const make = Effect.gen(function* () {
     },
   );
 
+  /** A confirmed MCP's revision: everything that, changed, makes it another server. */
+  const revisionOf = (mcp: NonNullable<HostedProgramProfile["mcp"]>, mcpPath: string) =>
+    encodeJson([mcp.command, mcp.env ?? {}, mcpPath, mcp.readOnlyTools]);
+
+  const programMcpRevision = Effect.fn("HostedBlenderAgents.programMcpRevision")(function* (
+    id: HostedProgramProfileId,
+  ) {
+    const profile = (yield* profileStore.current).find((candidate) => candidate.id === id);
+    const mcp = profile === undefined ? undefined : confirmedMcp(profile);
+    return mcp === undefined ? null : revisionOf(mcp, yield* mcpPathOf(id));
+  });
+
   /**
    * What each profile other than Blender was when last seen: its confirmed MCP command (with the
    * person's path for it) and whether agents may use it. Null until the first look, which is
@@ -480,10 +503,7 @@ const make = Effect.gen(function* () {
             {
               profile,
               // The read-only tools too: a provider approves them as the session started.
-              mcp:
-                mcp === undefined
-                  ? null
-                  : encodeJson([mcp.command, mcp.env ?? {}, mcpPath, mcp.readOnlyTools]),
+              mcp: mcp === undefined ? null : revisionOf(mcp, mcpPath),
               allowed: Option.isSome(value) && hostedProgramAllowsAgents(value.value, profile.id),
             },
           ] as const;
@@ -511,7 +531,7 @@ const make = Effect.gen(function* () {
         yield* PubSub.publish(routeEnded, { profileEnded: id, why: "mcpChanged" });
       }
       // Keyed by command and build, so one taken for the same command is kept.
-      yield* takeCapture(now.profile, false).pipe(
+      yield* takeCapture(now.profile, false, false).pipe(
         Effect.catch((error) => Effect.logWarning("Could not capture a profile's MCP", error)),
         Effect.forkScoped,
       );
@@ -547,21 +567,28 @@ const make = Effect.gen(function* () {
     programMcps,
     hostedProgramsEnabled,
     programMcpCapture: Effect.fn("HostedBlenderAgents.programMcpCapture")((profile) =>
-      takeCapture(profile, false),
+      takeCapture(profile, false, true),
     ),
     captureProgramMcp: Effect.fn("HostedBlenderAgents.captureProgramMcp")((profile) =>
-      takeCapture(profile, true),
+      takeCapture(profile, true, false),
     ),
     programMcpTmpDir,
     programMcpSession: Effect.fn("HostedBlenderAgents.programMcpSession")(
       function* (threadId, profile) {
         const session = yield* mcpSessions.read(threadId);
         return session?.programMcps?.some((registration) => registration.profile === profile) ===
-          true && (yield* programAllowsAgents(profile))
+          true &&
+          (yield* programAllowsAgents(profile)) &&
+          // A registration outlives a confirmation the person withdrew; it holds nothing then.
+          (yield* programMcpRevision(profile)) !== null
           ? session.providerSessionId
           : null;
       },
     ),
+    threadMcpSession: Effect.fn("HostedBlenderAgents.threadMcpSession")(function* (threadId) {
+      return (yield* mcpSessions.read(threadId))?.providerSessionId ?? null;
+    }),
+    programMcpRevision,
     programAccessEnded: Effect.fn("HostedBlenderAgents.programAccessEnded")(function* (end) {
       yield* PubSub.publish(routeEnded, { programAccessEnded: end });
     }),
