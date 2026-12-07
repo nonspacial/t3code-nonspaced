@@ -9,10 +9,12 @@ import {
   isProjectFile,
   programCommand,
   programHelperArguments,
+  titledName,
   workingCopyNameOf,
   workingCopySuffixOf,
 } from "./programProfile.ts";
 import { comboKeys } from "./programInput.ts";
+import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
 import {
   cleanupOf,
   decodeRunFacts,
@@ -51,10 +53,12 @@ const HOOKLESS: HostedProgramProfile = {
 const encodeProfile = Schema.encodeSync(HostedProgramProfile);
 const decodeProfile = Schema.decodeUnknownSync(HostedProgramProfile);
 
-describe("Blender's profile", () => {
-  it("is a valid profile, the same after a round trip through its schema", () => {
-    const encoded = encodeProfile(BLENDER_PROFILE);
-    expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(BLENDER_PROFILE);
+describe("shipped profiles", () => {
+  it("are valid profiles, the same after a round trip through their schema", () => {
+    for (const profile of [BLENDER_PROFILE, TOUCHDESIGNER_PROFILE]) {
+      const encoded = encodeProfile(profile);
+      expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(profile);
+    }
   });
 });
 
@@ -139,6 +143,24 @@ describe("profile rules", () => {
       "--port={port}",
       "/w/a.skt",
     ]);
+  });
+
+  it("reads the document a main window's title names, by the profile's format", () => {
+    const freecadLike: HostedProgramProfile = {
+      ...HOOKLESS,
+      window: { ...HOOKLESS.window, titleMatch: " - FakeCAD", unsavedTitleMarker: "*" },
+      project: { ...HOOKLESS.project, extensions: [".fcad"] },
+    };
+    for (const [profile, title, named] of [
+      [freecadLike, "* drawing - FakeCAD", "drawing"],
+      [freecadLike, "Start Page", undefined],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner 2025.32460: z:/w/My Set.toe*", "My Set.toe"],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner 2025.32460: C:\\Users\\me\\set.toe", "set.toe"],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner 2025: set.toe", "set.toe"],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner", undefined],
+    ] as const) {
+      expect(titledName(profile, title), title).toBe(named);
+    }
   });
 
   it("opens only the profile's own files, whatever their case", () => {

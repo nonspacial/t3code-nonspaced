@@ -11086,7 +11086,6 @@
   "ef5fd3138f95f318": "No se pudieron cargar todos los archivados",
   "26a8e439cedbce61": "Cargando archivados...",
   "a505fa8cd85bdc88": "Blender no respondió, así que sigue abierto con sus cambios. Si sigue sin responder, volver a elegir «Salir sin guardar» lo detiene y conserva lo último que Blender guardó automáticamente.",
-  "6e3405b92f1c0411": "Blender no respondió, así que sigue abierto y la salida no se hará más tarde por sí sola. Vuelve a intentarlo cuando Blender termine lo que está haciendo.",
   "7ba8b4e91b621320": "No se pudieron restaurar los cambios",
   "6217e818860df33a": "No se pudieron cambiar las copias de trabajo guardadas",
   "566283d0af0b78e1": "No se pudo reiniciar Blender",
@@ -13901,6 +13900,14 @@
   "f1061ee1a862c37b": "No se pudo añadir la captura",
   "3587729ae616dd81": "El mensaje ya tiene el máximo de archivos adjuntos.",
   "f403f10da44df991": ["No se pudo cerrar ", ["program"]],
+  "0a92f0797df25fbe": [
+    ["program"],
+    " todavía no ha respondido. Revisa el panel antes de volver a intentarlo."
+  ],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " no respondió, así que sigue abierto y la salida no se ejecutará más tarde por sí sola. Vuelve a intentarlo cuando haya terminado lo que está haciendo."
+  ],
   "ffd02c71306f0d1c": [
     "Los cambios que ",
     ["program"],

@@ -140,6 +140,8 @@ import {
 } from "./HelperProtocol.ts";
 import {
   isProjectFile,
+  namePattern,
+  titledName,
   programHelperArguments,
   recoveryStemOf,
   workingCopyNameOf,
@@ -382,6 +384,11 @@ const RecoveryRecord = Schema.Struct({
   kind: Schema.Literals(["closed", "crashed"]),
   /** Its session file (`session.blend` beside the record) holds a copy to restore. */
   recovery: Schema.Boolean,
+  /**
+   * The session file's own name beside the record, for a program that opens it by its kind of
+   * file: the snapshot's name (`CrashAutoSave.<name>.toe`). `session.blend` without one.
+   */
+  copyName: Schema.optional(Schema.String),
   /** When the copy was kept, epoch ms; the pane lists the newest first. */
   keptAt: Schema.Number,
   /** Kept as Blender reloaded the file from disk, so the file there is newer than this. */
@@ -1242,6 +1249,11 @@ const waitingAtPrompt = (instance: Instance) =>
   instance.clean !== true &&
   (instance.closing?.shown === "prompt" || instance.closing?.shown === "noAnswer");
 
+/** Starts a profile's recovery file name that sits beside the project, not in its temp folder. */
+const PROJECT_DIR = "{projectDir}/";
+/** The largest file beside a project T3 copies as a recovery copy. */
+const MAX_BESIDE_RECOVERY_BYTES = 4 * 1024 ** 3;
+
 const masterKey = (blendPath: string) => `master:${blendPath}`;
 
 /**
@@ -1382,6 +1394,9 @@ const make = Effect.gen(function* () {
     ]),
   ]);
   const profileNamed = (id: string) => knownProfiles.get(id) ?? null;
+  /** Its program puts a kept copy back itself: Blender's extension, or a hook that restores. */
+  const restoresKept = (profile: HostedProgramProfile | null) =>
+    profile === null || hasBlenderExtension(profile) || hookSupports(profile, "restore");
   /** Each thread's master file, by its checked real path, and what T3 last saw of it. */
   const threadMasters = new Map<
     ThreadId,
@@ -1420,7 +1435,9 @@ const make = Effect.gen(function* () {
   const legacyFolders = new Set<string>();
   const placed = (folder: string) =>
     path.join(legacyFolders.has(folder) ? legacyRootDir : rootDir, folder);
-  const launchesDir = path.join(rootDir, "launches");
+  // Each profile's launches are its own: `hosted-programs/<profile>/launches`.
+  const launchesDirOf = (profile: HostedProgramProfile) =>
+    path.join(stateRootOf(path, config.stateDir, profile.id), "launches");
   // Thread ids are opaque, so each gets a folder name that can't leave `recovery/`.
   const recoveryFolder = (threadId: string) =>
     path.join("recovery", Buffer.from(threadId).toString("base64url"));
@@ -1428,8 +1445,16 @@ const make = Effect.gen(function* () {
   const copyFolder = (threadId: string, key: string) =>
     path.join(recoveryFolder(threadId), NodeCrypto.createHash("sha256").update(key).digest("hex"));
   const copyDir = (threadId: string, key: string) => placed(copyFolder(threadId, key));
-  const sessionPath = (threadId: string, key: string) =>
-    path.join(copyDir(threadId, key), "session.blend");
+  /** Where the copy kept for `key` is: by its record's own name, `session.blend` without one. */
+  const sessionPath = (threadId: string, key: string, record?: RecoveryRecord) => {
+    const named = (record ?? records.get(threadId)?.get(key))?.copyName;
+    // A name from disk is only ever a file beside the record.
+    const name =
+      named === undefined || named === "" || named === "." || named === ".." || /[\\/]/.test(named)
+        ? "session.blend"
+        : named;
+    return path.join(copyDir(threadId, key), name);
+  };
   // The working copies `blender_start` made, by id, until they are deleted. Mirrors the records
   // under `working-copies/`, where a held copy's file sits beside its record.
   const workingCopiesDir = path.join(
@@ -1632,9 +1657,12 @@ const make = Effect.gen(function* () {
           ...(record.reloaded === true ? { reloaded: true } : {}),
           ...(failedRestores.has(copyId(threadId, key)) ? { restoreFailed: true } : {}),
           ...(missingOriginals.has(copyId(threadId, key)) ? { missing: true } : {}),
-          // T3 reopens only workspace files it still finds; the person can find any other copy here.
+          // T3 reopens only workspace files it still finds, and restores only through a hook that
+          // can; the person can find any other copy here.
           ...(record.recovery &&
-          (record.file.kind !== "workspace" || missingOriginals.has(copyId(threadId, key)))
+          (record.file.kind !== "workspace" ||
+            missingOriginals.has(copyId(threadId, key)) ||
+            !restoresKept(profileNamed(record.profile)))
             ? { copyPath: sessionPath(threadId, key) }
             : {}),
         };
@@ -1946,35 +1974,63 @@ const make = Effect.gen(function* () {
       input.master !== undefined && fileKeyOf(file) !== fileKeyOf(masterFileOf(input.master))
         ? { master: input.master }
         : {};
-    const names = yield* fileSystem
-      .readDirectory(input.tmpDir)
-      .pipe(Effect.orElseSucceed(() => []));
-    const mtimeOf = (target: string) =>
-      fileSystem.stat(target).pipe(
-        Effect.map((info) =>
-          info.type === "File"
-            ? Option.match(info.mtime, { onNone: () => 0, onSome: (date) => date.getTime() })
-            : -1,
+    const stem =
+      file.kind === "untitled"
+        ? null
+        : recoveryStemOf(
+            input.profile,
+            path.basename(file.kind === "workspace" ? file.relativePath : file.path),
+          );
+    // A profile may name files beside the project (TouchDesigner's crash file), as
+    // `{projectDir}/<name>`; those are copied, so the program still finds its own. Only names
+    // its patterns match are looked at, and only a regular file there, never a link out.
+    const besidePatterns = input.profile.recovery.files
+      .filter((source) => source.name.startsWith(PROJECT_DIR))
+      .map((source) => namePattern(source.name.slice(PROJECT_DIR.length), { stem: stem ?? "" }));
+    const projectDir =
+      input.endFile.path !== null && besidePatterns.length > 0
+        ? path.dirname(input.endFile.path)
+        : null;
+    const mtimeOf = (info: FileSystem.File.Info) =>
+      Option.match(info.mtime, { onNone: () => 0, onSome: (date) => date.getTime() });
+    const inTemp = yield* Effect.forEach(
+      yield* fileSystem.readDirectory(input.tmpDir).pipe(Effect.orElseSucceed(() => [])),
+      (name) =>
+        fileSystem.stat(path.join(input.tmpDir, name)).pipe(
+          Effect.map((info) => ({ name, mtimeMs: info.type === "File" ? mtimeOf(info) : -1 })),
+          Effect.orElseSucceed(() => ({ name, mtimeMs: -1 })),
         ),
-        Effect.orElseSucceed(() => -1),
-      );
-    const files = yield* Effect.forEach(names, (name) =>
-      mtimeOf(path.join(input.tmpDir, name)).pipe(Effect.map((mtimeMs) => ({ name, mtimeMs }))),
     );
-    const snapshot = snapshotOf(
-      files,
-      {
-        stem:
-          file.kind === "untitled"
-            ? null
-            : recoveryStemOf(
-                input.profile,
-                path.basename(file.kind === "workspace" ? file.relativePath : file.path),
+    const beside =
+      projectDir === null
+        ? []
+        : yield* Effect.forEach(
+            (yield* fileSystem
+              .readDirectory(projectDir)
+              .pipe(Effect.orElseSucceed(() => []))).filter((name) =>
+              besidePatterns.some((pattern) => pattern.test(name)),
+            ),
+            (name) =>
+              fileSystem.lstat(path.join(projectDir, name)).pipe(
+                Effect.flatMap((info) =>
+                  info.type !== "File"
+                    ? Effect.succeed(-1)
+                    : Number(info.size) > MAX_BESIDE_RECOVERY_BYTES
+                      ? Effect.logWarning(
+                          `${input.profile.name}'s crash file ${name} is over 4 GiB, so T3 Code kept no copy of it. It is still beside the project.`,
+                        ).pipe(Effect.as(-1))
+                      : Effect.succeed(mtimeOf(info)),
+                ),
+                Effect.orElseSucceed(() => -1),
+                Effect.map((mtimeMs) => ({ name: `${PROJECT_DIR}${name}`, mtimeMs })),
               ),
-        since,
-      },
-      input.profile,
-    );
+          );
+    const files = [...inTemp, ...beside];
+    const sourceOf = (name: string) =>
+      projectDir !== null && name.startsWith(PROJECT_DIR)
+        ? path.join(projectDir, name.slice(PROJECT_DIR.length))
+        : path.join(input.tmpDir, name);
+    const snapshot = snapshotOf(files, { stem, since }, input.profile);
     const existing = records.get(input.threadId)?.get(key);
     if (snapshot === undefined && existing !== undefined) return;
     // An autosave or quit copy never replaces work of the file captured after it, such as work
@@ -1982,6 +2038,14 @@ const make = Effect.gen(function* () {
     const captured = files.find((entry) => entry.name === snapshot)?.mtimeMs ?? 0;
     if (existing?.recovery === true && existing.keptAt > captured) return;
     if (snapshot !== undefined) {
+      // One beside the project is copied into the launch's folder first, and moved from there.
+      let from = sourceOf(snapshot);
+      if (projectDir !== null && snapshot.startsWith(PROJECT_DIR)) {
+        const staged = path.join(input.tmpDir, path.basename(from));
+        yield* fileSystem.makeDirectory(input.tmpDir, { recursive: true });
+        yield* fileSystem.copyFile(from, staged);
+        from = staged;
+      }
       // Record, move, as a staged copy is: a crash at either step leaves salvage the snapshot to
       // finish with, and a record without its copy is never offered. Kept as of its capture,
       // so salvage's second try isn't taken for an older copy.
@@ -1994,10 +2058,12 @@ const make = Effect.gen(function* () {
           file,
           kind: input.kind,
           recovery: true,
+          // Blender's copy stays `session.blend`, as older builds read it.
+          ...(hasBlenderExtension(input.profile) ? {} : { copyName: path.basename(from) }),
           keptAt: captured,
           ...master,
         },
-        path.join(input.tmpDir, snapshot),
+        from,
         null,
       );
       return;
@@ -2333,7 +2399,13 @@ const make = Effect.gen(function* () {
               path.join(threadDir, copy) &&
             (!record.value.recovery ||
               (yield* fileSystem
-                .exists(path.join(threadDir, copy, "session.blend"))
+                .exists(
+                  sessionPath(
+                    record.value.threadId,
+                    copyKeyOf(record.value.profile, record.value.file),
+                    record.value,
+                  ),
+                )
                 .pipe(Effect.orElseSucceed(() => false))))
           ) {
             const kept = records.get(record.value.threadId) ?? new Map<string, RecoveryRecord>();
@@ -2625,7 +2697,19 @@ const make = Effect.gen(function* () {
   // The launch folders of Blenders a stopped server didn't finish ending. Stopping them can take
   // seconds, so it runs beside the service; whatever reads or changes copies waits for it.
   const salvageLeftovers = Effect.gen(function* () {
-    const leftovers = (yield* stateEntries("launches")).map((leftover) => leftover.dir);
+    // Every profile's folder, and the one builds before hosted programs used for Blender's.
+    const programsDir = path.dirname(rootDir);
+    const profileRoots = (yield* fileSystem
+      .readDirectory(programsDir)
+      .pipe(Effect.orElseSucceed(() => []))).map((profile) => path.join(programsDir, profile));
+    const leftovers = (yield* Effect.forEach(
+      [...new Set([...profileRoots, legacyRootDir])],
+      (root) =>
+        fileSystem.readDirectory(path.join(root, "launches")).pipe(
+          Effect.map((entries) => entries.map((entry) => path.join(root, "launches", entry))),
+          Effect.orElseSucceed(() => []),
+        ),
+    )).flat();
     // Every leftover's Blender is stopped at once, so several cost one grace period.
     const quiet = yield* Effect.forEach(
       leftovers,
@@ -3726,10 +3810,10 @@ const make = Effect.gen(function* () {
     yield* writeRecordFile(record);
     // On the same disk a rename, which costs nothing however large the file is.
     yield* fileSystem
-      .rename(from, sessionPath(owner, key))
+      .rename(from, sessionPath(owner, key, record))
       .pipe(
         Effect.catch(() =>
-          writeAtomically(sessionPath(owner, key), (to) => fileSystem.copyFile(from, to)),
+          writeAtomically(sessionPath(owner, key, record), (to) => fileSystem.copyFile(from, to)),
         ),
       );
     failedRestores.delete(copyId(owner, key));
@@ -4326,6 +4410,7 @@ const make = Effect.gen(function* () {
       }
       // Everything a launch writes (labwc config, Blender's TMPDIR) goes when it ends, once
       // what it leaves to reopen is kept. Until then, the next start can still salvage it.
+      const launchesDir = launchesDirOf(instance.profile);
       yield* fileSystem.makeDirectory(launchesDir, { recursive: true });
       const stateDir = yield* fileSystem.makeTempDirectory({ directory: launchesDir });
       instance.stateDir = stateDir;
@@ -4486,6 +4571,7 @@ const make = Effect.gen(function* () {
             privateTemp: path.join(stateDir, "tmp"),
             program: tools.program,
             instanceId: instance.instanceId,
+            ...(environment.XDG_RUNTIME_DIR ? { userRuntime: environment.XDG_RUNTIME_DIR } : {}),
             ...(instance.mcpPort === null ? {} : { port: instance.mcpPort }),
             ...(instance.profile.project.kind === "folder"
               ? { folder: instance.blendPath }
@@ -4723,15 +4809,23 @@ const make = Effect.gen(function* () {
     return tools;
   });
 
-  /** The first of a profile's `find` entries that is a file, by path or on PATH. */
+  /** A `find` entry with a leading `~/` in the person's home; null where there is none. */
+  const homePath = (entry: string) => {
+    if (!entry.startsWith("~/")) return entry;
+    const home = environment.HOME;
+    return home === undefined || home === "" ? null : path.join(home, entry.slice(2));
+  };
+  /** The first of a profile's `find` entries that is a file, by path (`~/` is home) or on PATH. */
   const findProgram = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
     const resolve = yield* SpawnExecutableResolution;
     const platform = yield* HostProcess.Platform;
     for (const entry of profile.find) {
-      const found = yield* Effect.promise(async () => resolve(entry, platform, environment));
+      const candidate = homePath(entry);
+      if (candidate === null) continue;
+      const found = yield* Effect.promise(async () => resolve(candidate, platform, environment));
       if (found !== undefined) return found;
     }
-    return yield* new HostedBlenderError({ reason: "notSetUp" });
+    return yield* new HostedBlenderError({ reason: "programNotFound" });
   });
 
   /**
@@ -5049,7 +5143,13 @@ const make = Effect.gen(function* () {
       blenderExit: null,
       recover: input.recover,
       saved: false,
-      endFile: { file: launchFile, path: input.blendPath, since: 0 },
+      // Blender's add-on says when it loaded the file; any other program's files count from its
+      // launch, so a crash file an earlier run left is never taken for this one's.
+      endFile: {
+        file: launchFile,
+        path: input.blendPath,
+        since: hasBlenderExtension(input.profile) ? 0 : yield* Clock.currentTimeMillis,
+      },
       // Nothing has said yet: until a hook's `state` does, only a title marker can. Blender's add-on
       // is taken as clean until it reports, as ever.
       clean: hasBlenderExtension(input.profile) ? false : "unknown",
@@ -5485,22 +5585,6 @@ const make = Effect.gen(function* () {
           named === recoveryStemOf(instance.profile, name)))
     );
   });
-
-  /**
-   * The document a main window's title names, by the profile's format: what comes before its
-   * `titleMatch`, without the unsaved marker the title read looks for. None without that format.
-   */
-  const titledName = (profile: HostedProgramProfile, title: string) => {
-    const { titleMatch, unsavedTitleMarker: marker } = profile.window;
-    if (titleMatch === undefined) return undefined;
-    const end = title.lastIndexOf(titleMatch);
-    if (end < 0) return undefined;
-    let named = title.slice(0, end).trim();
-    if (marker !== undefined && named.startsWith(marker)) named = named.slice(marker.length).trim();
-    if (marker !== undefined && named.endsWith(marker))
-      named = named.slice(0, -marker.length).trim();
-    return named === "" ? undefined : named;
-  };
 
   const startWorking = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -6188,8 +6272,15 @@ const make = Effect.gen(function* () {
     );
     // One answer window for the helper's word and the program's, from the close going out.
     const now = yield* Clock.currentTimeMillis;
+    const answerTimeoutMs = instance.profile.close?.answerTimeoutMs;
     const deadline = {
-      until: Math.min(now + Duration.toMillis(hooklessTimings.answer), given.until),
+      until: Math.min(
+        now +
+          (answerTimeoutMs === undefined
+            ? Duration.toMillis(hooklessTimings.answer)
+            : answerTimeoutMs),
+        given.until,
+      ),
       shutdown: given.shutdown,
     };
     const answered = yield* within(
@@ -6750,7 +6841,8 @@ const make = Effect.gen(function* () {
         "person",
         true,
       );
-      if (answer === "noReply" || answer === "expired") {
+      // A prompt that came as the answer window closed is the answer all the same.
+      if ((answer === "noReply" || answer === "expired") && instance.closing?.shown !== "prompt") {
         return yield* new HostedBlenderError({ reason: "quitUnanswered" });
       }
       if (answer === "noWindow")

@@ -12104,7 +12104,6 @@
   "ef5fd3138f95f318": "Nie udało się wczytać wszystkich archiwów",
   "26a8e439cedbce61": "Ładowanie archiwum...",
   "a505fa8cd85bdc88": "Blender nie odpowiedział, więc pozostaje otwarty ze swoimi zmianami. Jeśli nadal nie odpowiada, ponowne wybranie Zamknij bez zapisywania zatrzyma go i zachowa ostatni autozapis Blendera.",
-  "6e3405b92f1c0411": "Blender nie odpowiedział, więc pozostaje otwarty, a zamknięcie nie nastąpi później samo. Spróbuj ponownie, gdy Blender skończy to, co robi.",
   "7ba8b4e91b621320": "Nie udało się przywrócić zmian",
   "6217e818860df33a": "Nie udało się zmienić przechowywanych kopii roboczych",
   "566283d0af0b78e1": "Nie udało się ponownie uruchomić Blendera",
@@ -15017,6 +15016,16 @@
   "f1061ee1a862c37b": "Nie udało się dodać zrzutu ekranu",
   "3587729ae616dd81": "Wiadomość ma już maksymalną liczbę załączników.",
   "f403f10da44df991": ["Nie udało się zamknąć: ", ["program"]],
+  "0a92f0797df25fbe": [
+    "Program ",
+    ["program"],
+    " jeszcze nie odpowiedział. Sprawdź panel, zanim spróbujesz ponownie."
+  ],
+  "90b1c42d991f78b2": [
+    "Program ",
+    ["program"],
+    " nie odpowiedział, więc pozostaje otwarty, a zamknięcie nie wykona się później samo. Spróbuj ponownie, gdy skończy to, co robi."
+  ],
   "ffd02c71306f0d1c": [
     "Zmiany niezapisane w ",
     ["program"],

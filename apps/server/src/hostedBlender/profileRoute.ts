@@ -10,7 +10,9 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 
@@ -19,6 +21,7 @@ import { mcpPreview } from "./blenderMcpStdio.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { CONTROL_SOCKET_ENV, hasBlenderExtension } from "./controlHook.ts";
 import type { HostedBlenderReadiness } from "./HostedBlenderSetup.ts";
+import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
 import { revisionOf } from "./profileConfirmation.ts";
 import type { ResolvedProfile } from "./HostedProgramProfiles.ts";
 import {
@@ -31,12 +34,35 @@ import {
 
 const launchValue = (value: HostedProgramLaunchValue) => ({ value });
 
+/** The person's sound sockets the helper finds and hands a program with audio on. */
+export interface SoundSockets {
+  readonly pipewire: boolean;
+  readonly pulse: boolean;
+}
+
+/** Which of the person's sound sockets in `runtimeDir` the helper would find now. */
+export const soundSocketsIn = (
+  fileSystem: FileSystem.FileSystem,
+  path: Path.Path,
+  runtimeDir: string | undefined,
+): Effect.Effect<SoundSockets> => {
+  if (runtimeDir === undefined || runtimeDir === "") {
+    return Effect.succeed({ pipewire: false, pulse: false });
+  }
+  const exists = (name: string) =>
+    fileSystem.exists(path.join(runtimeDir, name)).pipe(Effect.orElseSucceed(() => false));
+  return Effect.all({ pipewire: exists("pipewire-0"), pulse: exists("pulse/native") });
+};
+
 /**
  * What a launch of a profile without Blender's extension runs: the argv `programHelperArguments`
  * hands the helper after its own options, the profile's own variables as it passes them, and the
  * variables the server and the helper set after them.
  */
-const programLaunchPreview = (profile: HostedProgramProfile): HostedProgramLaunchPreview => {
+const programLaunchPreview = (
+  profile: HostedProgramProfile,
+  sound: SoundSockets,
+): HostedProgramLaunchPreview => {
   const launch = {
     stateDir: mark("privateRuntime"),
     privateTemp: mark("privateTemp"),
@@ -66,11 +92,12 @@ const programLaunchPreview = (profile: HostedProgramProfile): HostedProgramLaunc
         ? [{ name: "XDG_SESSION_TYPE", parts: ["x11"] }]
         : [{ name: "WAYLAND_DISPLAY", parts: [launchValue("waylandDisplay")] }]),
       ...(display === "wayland" ? [] : [{ name: "DISPLAY", parts: [launchValue("x11Display")] }]),
-      ...(profile.launch.audio
-        ? [
-            { name: "PIPEWIRE_REMOTE", parts: [launchValue("pipewire")] },
-            { name: "PULSE_SERVER", parts: [launchValue("pulse")] },
-          ]
+      // The helper sets each only for a socket it finds in the person's runtime directory.
+      ...(profile.launch.audio && sound.pipewire
+        ? [{ name: "PIPEWIRE_REMOTE", parts: [launchValue("pipewire")] }]
+        : []),
+      ...(profile.launch.audio && sound.pulse
+        ? [{ name: "PULSE_SERVER", parts: [launchValue("pulse")] }]
         : []),
       { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
     ],
@@ -110,6 +137,7 @@ export const profileListing = (
     "profile" | "revision" | "confirmed" | "program" | "changedSinceConfirmed" | "override"
   >,
   readiness: HostedBlenderReadiness | null,
+  sound: SoundSockets,
 ): HostedProgramListing => {
   const { profile, revision, confirmed, program, changedSinceConfirmed, override } = resolved;
   return {
@@ -129,13 +157,16 @@ export const profileListing = (
           ),
         }
       : {
-          launch: programLaunchPreview(profile),
+          launch: programLaunchPreview(profile, sound),
           ...(profile.mcp === undefined ? {} : { mcp: profileMcpPreview(profile.mcp) }),
         }),
   };
 };
 
-const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [BLENDER_PROFILE];
+const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [
+  BLENDER_PROFILE,
+  TOUCHDESIGNER_PROFILE,
+];
 
 /**
  * The profiles this build ships, which people's and agents' own profiles join in settings, and

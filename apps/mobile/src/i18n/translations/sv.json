@@ -11008,7 +11008,6 @@
   "ef5fd3138f95f318": "Kunde inte läsa in alla arkiv",
   "26a8e439cedbce61": "Läser in arkivet...",
   "a505fa8cd85bdc88": "Blender svarade inte, så det förblir öppet med sina ändringar. Om det fortfarande inte svarar stoppar ett nytt val av ”Avsluta utan att spara” det och behåller det Blender senast sparade automatiskt.",
-  "6e3405b92f1c0411": "Blender svarade inte, så det förblir öppet, och avslutet sker inte senare av sig självt. Försök igen när Blender är klart med det det håller på med.",
   "7ba8b4e91b621320": "Det gick inte att återställa ändringarna",
   "6217e818860df33a": "Det gick inte att ändra de sparade arbetskopiorna",
   "566283d0af0b78e1": "Det gick inte att starta om Blender",
@@ -13758,6 +13757,11 @@
   "f1061ee1a862c37b": "Det gick inte att lägga till skärmbilden",
   "3587729ae616dd81": "Meddelandet har redan så många bilagor som det kan ha.",
   "f403f10da44df991": ["Det gick inte att avsluta ", ["program"]],
+  "0a92f0797df25fbe": [["program"], " har inte svarat än. Titta i panelen innan du försöker igen."],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " svarade inte, så det förblir öppet, och avslutet körs inte senare av sig självt. Försök igen när det är klart med det det gör."
+  ],
   "ffd02c71306f0d1c": [
     "Ändringar som ",
     ["program"],

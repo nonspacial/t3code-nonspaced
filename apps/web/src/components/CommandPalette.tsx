@@ -48,6 +48,7 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
+  BLENDER_PROFILE_ID,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
@@ -276,11 +277,14 @@ import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
 import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
 import { CREATE_WITH_AGENT_COMING } from "./programs/railProgram";
+import { BLENDER_TO_OPEN, type ProgramToOpen } from "./programs/useOpenInProgram";
 import {
   hostedBlenderEnvironment,
   useHostedBlenderMasterState,
   useHostedBlenderState,
+  useHostedProgramProfiles,
 } from "~/state/hostedBlender";
+import { ProfileIcon } from "./programs/ProfileIcon";
 import { useBlenderRoleStore } from "./blender/blenderRole";
 import { quittableBlender } from "./programs/railProgram";
 import {
@@ -370,12 +374,14 @@ export function CommandPalette({ children }: { children: ReactNode }) {
     mode: ChildSearchMode,
     context: CommandPaletteReturnContext,
     workingCopy?: boolean,
+    program?: ProgramToOpen,
   ) =>
     dispatchCommandPalette({
       _tag: "OpenChildSearch",
       mode,
       context,
       ...(workingCopy === undefined ? {} : { workingCopy }),
+      ...(program === undefined ? {} : { program }),
     });
   const composerHandleRef = useRef<ChatComposerHandle | null>(null);
 
@@ -410,6 +416,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           initialContext={state.restoredSearch}
           blendTarget={state.blendTarget}
           blendWorkingCopy={state.blendWorkingCopy}
+          blendProgram={state.blendProgram}
         />
       </CommandDialog>
       <HostedBlenderQuitRequests />
@@ -427,10 +434,12 @@ function CommandPaletteDialog(props: {
     mode: ChildSearchMode,
     context: CommandPaletteReturnContext,
     workingCopy?: boolean,
+    program?: ProgramToOpen,
   ) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
   readonly blendTarget: ActiveProjectTarget | null | undefined;
   readonly blendWorkingCopy: boolean | undefined;
+  readonly blendProgram: ProgramToOpen | undefined;
 }) {
   const gt = useGT();
   const composerHandleRef = useComposerHandleContext();
@@ -441,7 +450,7 @@ function CommandPaletteDialog(props: {
         props.mode === "files"
           ? gt`File picker`
           : props.mode === "blend-files"
-            ? gt`Open in Blender`
+            ? gt`Open in ${{ program: (props.blendProgram ?? BLENDER_TO_OPEN).name }}`
             : props.mode === "content"
               ? gt`Search project contents`
               : gt`Command palette`
@@ -469,7 +478,7 @@ function CommandPaletteDialog(props: {
       ) : props.mode === "blend-files" ? (
         <ProjectFilePicker
           setOpen={props.setOpen}
-          opensIn="blender"
+          opensIn={props.blendProgram ?? BLENDER_TO_OPEN}
           {...(props.blendTarget === undefined ? {} : { target: props.blendTarget })}
           {...(props.blendWorkingCopy === undefined ? {} : { workingCopy: props.blendWorkingCopy })}
         />
@@ -495,6 +504,7 @@ function OpenCommandPaletteDialog(props: {
     mode: ChildSearchMode,
     context: CommandPaletteReturnContext,
     workingCopy?: boolean,
+    program?: ProgramToOpen,
   ) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
@@ -621,6 +631,20 @@ function OpenCommandPaletteDialog(props: {
       ? "working"
       : (store.roles[scopedThreadKey(blenderThreadRef)] ?? "working"),
   );
+  // A host that serves hosted programs lists them: each that opens one kind of file gets its own
+  // "Open <program>…".
+  const otherFilePrograms = (
+    useHostedProgramProfiles(
+      blenderThreadRef !== null && servesHostedPrograms(activeThreadServerConfig)
+        ? blenderThreadRef.environmentId
+        : null,
+    ).listings ?? []
+  ).flatMap(({ profile }) => {
+    const extension = profile.project.kind === "file" ? profile.project.extensions[0] : undefined;
+    return profile.id === BLENDER_PROFILE_ID || extension === undefined
+      ? []
+      : [{ id: profile.id, name: profile.name, icon: profile.icon, extension }];
+  });
   const canOpenBlender = useAtomValue(
     hostedBlenderEnvironment.open.permissionAtom(
       activeThread?.environmentId ?? ("" as EnvironmentId),
@@ -1767,6 +1791,24 @@ function OpenCommandPaletteDialog(props: {
         keepOpen: true,
         run: async () => {
           openChildSearch("blend-files", { query, linkedThreadSearch }, false);
+        },
+      });
+    }
+    // Every other program the host can open a file in, picked from that program's files.
+    for (const program of otherFilePrograms) {
+      actionItems.push({
+        kind: "action",
+        value: `action:open-program:${program.id}`,
+        searchTerms: [program.name, "hosted", "program", "open", program.extension],
+        title: gt`Open ${{ program: program.name }}…`,
+        icon: <ProfileIcon icon={program.icon} className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        run: async () => {
+          openChildSearch("blend-files", { query, linkedThreadSearch }, undefined, {
+            id: program.id,
+            name: program.name,
+            extension: program.extension,
+          });
         },
       });
     }

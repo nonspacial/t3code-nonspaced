@@ -1,5 +1,6 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { ActiveProjectTarget } from "../hooks/useActiveProjectTarget";
+import type { ProgramToOpen } from "./programs/useOpenInProgram";
 import {
   foldSearchQuery,
   PALETTE_SECONDARY_LIMIT,
@@ -117,6 +118,8 @@ export interface CommandPaletteUiState {
   readonly blendTarget?: ActiveProjectTarget | null;
   /** How the `.blend` picker opens its file; without it, the profile's default. */
   readonly blendWorkingCopy?: boolean;
+  /** The program the picker lists and opens files for, when not Blender. */
+  readonly blendProgram?: ProgramToOpen;
 }
 
 export type CommandPaletteUiAction =
@@ -135,6 +138,7 @@ export type CommandPaletteUiAction =
       readonly _tag: "OpenBlendFiles";
       readonly target?: ActiveProjectTarget | null;
       readonly workingCopy?: boolean;
+      readonly program?: ProgramToOpen;
     }
   | {
       readonly _tag: "OpenChildSearch";
@@ -142,6 +146,8 @@ export type CommandPaletteUiAction =
       readonly context: CommandPaletteReturnContext;
       /** With `blend-files`: how the picked file opens. */
       readonly workingCopy?: boolean;
+      /** With `blend-files`: the program it lists and opens files for; Blender without one. */
+      readonly program?: ProgramToOpen;
     }
   | { readonly _tag: "BackToCommand" };
 
@@ -153,6 +159,7 @@ const closing = (state: CommandPaletteUiState): CommandPaletteUiState => ({
   session: state.session,
   ...(state.blendTarget === undefined ? {} : { blendTarget: state.blendTarget }),
   ...(state.blendWorkingCopy === undefined ? {} : { blendWorkingCopy: state.blendWorkingCopy }),
+  ...(state.blendProgram === undefined ? {} : { blendProgram: state.blendProgram }),
 });
 
 export function reduceCommandPaletteUiState(
@@ -188,6 +195,7 @@ export function reduceCommandPaletteUiState(
         session: state.open ? session : session + 1,
         parentSearch: action.context,
         ...(action.workingCopy === undefined ? {} : { blendWorkingCopy: action.workingCopy }),
+        ...(action.program === undefined ? {} : { blendProgram: action.program }),
       };
     case "BackToCommand":
       return state.open && state.mode !== "command"
@@ -224,6 +232,7 @@ export function reduceCommandPaletteUiState(
         session: session + 1,
         ...(action.target === undefined ? {} : { blendTarget: action.target }),
         ...(action.workingCopy === undefined ? {} : { blendWorkingCopy: action.workingCopy }),
+        ...(action.program === undefined ? {} : { blendProgram: action.program }),
       };
   }
 }

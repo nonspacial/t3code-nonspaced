@@ -33,7 +33,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { streamAccessState } from "@t3tools/client-runtime/state/hosted-programs";
+import { hookAnswers, streamAccessState } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_NAME,
   blenderUnsaved,
@@ -1963,7 +1963,7 @@ function ProgramReopenCard(props: {
   const { program } = props.state;
   const [copy] = props.state.copies;
   const name = keptName(copy, gt`Untitled`);
-  const restores = copy.recovery && program.hook?.includes("restore") === true;
+  const restores = copy.recovery && hookAnswers(program, "restore");
   const { copyPath } = copy;
   const { copyToClipboard, isCopied } = useCopyToClipboard<void>({
     onError: () =>

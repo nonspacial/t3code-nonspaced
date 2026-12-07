@@ -1,4 +1,5 @@
 import {
+  BLENDER_NAME,
   blendFileName,
   type HeldQuit,
   heldQuitOf,
@@ -112,14 +113,14 @@ export function useQuitHostedBlender(
         type: "error",
         title:
           program === undefined ? blenderTitle : gt`Couldn't quit ${{ program: program.name }}`,
-        description:
-          program !== undefined
-            ? formatEnvironmentQueryError(cause, m)
-            : isDiscardUnconfirmed(cause)
-              ? gt`Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.`
-              : isQuitUnanswered(cause)
-                ? gt`Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.`
-                : formatEnvironmentQueryError(cause, m),
+        description: isQuitUnanswered(cause)
+          ? // Without a hook the close has gone to its window, which may still answer it.
+            program !== undefined && !discards
+            ? gt`${{ program: program.name }} hasn't answered yet. Check the pane before trying again.`
+            : gt`${{ program: program?.name ?? BLENDER_NAME }} didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing.`
+          : program === undefined && isDiscardUnconfirmed(cause)
+            ? gt`Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.`
+            : formatEnvironmentQueryError(cause, m),
       }),
     );
   // Either choice names the file the dialog showed, and is refused once Blender has another open.

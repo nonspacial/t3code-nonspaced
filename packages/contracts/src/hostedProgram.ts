@@ -35,6 +35,9 @@ export type HostedProgramProfileId = typeof HostedProgramProfileId.Type;
 /** Blender's shipped profile: what `hostedBlender.*`, the old stream route and old records mean. */
 export const BLENDER_PROFILE_ID = "blender";
 
+/** TouchDesigner's shipped profile, which shares the person's own Wine prefix. */
+export const TOUCHDESIGNER_PROFILE_ID = "touchdesigner";
+
 /** Viewers of every profile's program, under `<profile>/`. */
 export const HOSTED_PROGRAM_STREAM_PATH = "/api/hosted-program-stream";
 export const hostedProgramStreamPath = (profile: HostedProgramProfileId) =>
@@ -180,9 +183,9 @@ const projectFields = {
 /** Where the program leaves its autosaves and crash files, and what Settings says of them. */
 const recoveryFields = {
   /**
-   * Names in the instance's private temp folder, the newest kept: `{stem}` is the open file's
-   * name without its extension, `#` one or more digits. `untitled` stands in for a `{stem}`
-   * name while no file is open; `sinceOpen` takes only files newer than the open file.
+   * Names in the private temp folder, newest kept (`{stem}` the open file's stem, `#` digits); a
+   * `{projectDir}/` name is beside the open file, copied, never moved. `untitled` stands in for
+   * `{stem}` with no file open; `sinceOpen` takes only files newer than the open file or launch.
    */
   files: Schema.Array(
     closed({
@@ -195,6 +198,15 @@ const recoveryFields = {
 };
 
 const quitFields = { saveShortcut: Schema.optionalKey(TrimmedNonEmptyString) };
+
+/** How T3 asks its window to close, as its ✕ does. */
+const closeFields = {
+  /**
+   * How long the program has to answer a close, by closing or showing its prompt, before T3 says
+   * it gave none: 3000 without it. A busy program under Wine can take longer.
+   */
+  answerTimeoutMs: Schema.optionalKey(PositiveInt),
+};
 
 const mcpFields = {
   command: Argv,
@@ -228,6 +240,7 @@ const draftFields = {
   project: closed(projectFields),
   recovery: closed(recoveryFields),
   quit: Schema.optionalKey(closed(quitFields)),
+  close: Schema.optionalKey(closed(closeFields)),
   /** A plugin inside the program that tells T3 its state and saves, quits and reloads for it. */
   hook: Schema.optionalKey(
     closed({
@@ -328,6 +341,7 @@ export const HostedProgramProfileOverride = closed({
   project: Schema.optionalKey(partial(projectFields)),
   recovery: Schema.optionalKey(partial(recoveryFields)),
   quit: Schema.optionalKey(partial(quitFields)),
+  close: Schema.optionalKey(partial(closeFields)),
   mcp: Schema.optionalKey(partial(mcpFields)),
   resources: Schema.optionalKey(partial(resourcesFields)),
   agent: Schema.optionalKey(partial(agentFields)),

@@ -3856,7 +3856,11 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderCheckSetup]: (_input) => hostedBlenderSetup.check,
         [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) => hostedBlenderSetup.installWithAgent,
         [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
-          forProfile(profile, personOpens(input, hostedBlender.open(input))),
+          HostedProgramProfiles.openableProfile(hostedProgramProfiles, profile).pipe(
+            Effect.flatMap((opened) =>
+              personOpens(input, hostedBlender.open(input, { profile: opened })),
+            ),
+          ),
         // Quit, Reopen and Discard act on what a thread already runs or kept, so they take any
         // profile, as the thread's state names its programs; one it has nothing of is a no-op.
         [WS_METHODS.hostedProgramQuit]: ({ profile, ...input }) =>

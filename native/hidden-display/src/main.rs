@@ -45,6 +45,8 @@ const USAGE: &str = "usage:
       --env NAME=VALUE       set NAME for the program only (repeatable); never one the
                              helper sets itself, such as DISPLAY or TMPDIR
       --audio                point the program at the user's PipeWire and PulseAudio
+      --user-runtime DIR     where --audio looks for those sockets (default the
+                             helper's own XDG_RUNTIME_DIR)
       --width PX --height PX initial display size (default 1280x720)
       --encoder NAME         auto, nvh264enc, vah264enc, x264enc or openh264enc (default auto)
       --bitrate KBPS         initial bitrate (default 8000)
@@ -64,6 +66,9 @@ struct RunArgs {
     rule: Option<WindowRule>,
     display: DisplayMode,
     audio: bool,
+    /// The person's runtime directory, where their sound server is, when `XDG_RUNTIME_DIR` is
+    /// the private parent T3 gives the helper instead.
+    user_runtime: Option<PathBuf>,
     width: u32,
     height: u32,
     encoder: Option<EncoderKind>,
@@ -137,6 +142,7 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
         rule: None,
         display: DisplayMode::Wayland,
         audio: false,
+        user_runtime: None,
         width: 1280,
         height: 720,
         encoder: None,
@@ -166,6 +172,7 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
             "--app-id" => app_id = Some(value()?.to_string_lossy().into_owned()),
             "--hide-first-window" => hide_first_window = true,
             "--audio" => run.audio = true,
+            "--user-runtime" => run.user_runtime = Some(value()?.into()),
             "--env" => {
                 let pair = value()?;
                 let (name, value) = pair
@@ -307,7 +314,8 @@ impl Emitter {
 
 fn run(args: RunArgs) -> ExitCode {
     let parent_env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
-    // The user's runtime directory: the parent of the private one, and where their sound server is.
+    // The parent of the private runtime directory, and where the person's sound server is unless
+    // `--user-runtime` says otherwise.
     let user_runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     init_gstreamer();
     let emitter = Emitter {
@@ -398,7 +406,7 @@ fn run(args: RunArgs) -> ExitCode {
         None
     };
     let audio = if args.audio {
-        display::user_audio(user_runtime.as_deref())
+        display::user_audio(args.user_runtime.as_deref().or(user_runtime.as_deref()))
     } else {
         Vec::new()
     };
@@ -813,6 +821,7 @@ mod tests {
                 }),
                 display: DisplayMode::Wayland,
                 audio: false,
+                user_runtime: None,
                 width: 800,
                 height: 600,
                 encoder: Some(EncoderKind::X264),
@@ -856,6 +865,8 @@ mod tests {
             "--display",
             "x11",
             "--audio",
+            "--user-runtime",
+            "/run/user/1000",
             "--",
             "touchdesigner",
         ]))
@@ -872,6 +883,7 @@ mod tests {
             })
         );
         assert_eq!((run.display, run.audio), (DisplayMode::X11, true));
+        assert_eq!(run.user_runtime, Some(PathBuf::from("/run/user/1000")));
         let Cli::Run(app_id_only) =
             parse_args(args(&["--state-dir", "/s", "--app-id", "x", "--", "p"])).unwrap()
         else {

@@ -11113,7 +11113,6 @@
   "ef5fd3138f95f318": "Nicht alle Archive konnten geladen werden",
   "26a8e439cedbce61": "Archiv wird geladen...",
   "a505fa8cd85bdc88": "Blender hat nicht geantwortet und bleibt deshalb mit seinen Änderungen geöffnet. Antwortet es weiterhin nicht, beendet ein erneutes „Ohne Speichern beenden“ Blender und behält, was Blender zuletzt automatisch gespeichert hat.",
-  "6e3405b92f1c0411": "Blender hat nicht geantwortet, bleibt also geöffnet, und das Beenden wird später nicht von selbst ausgeführt. Versuche es erneut, sobald Blender fertig ist mit dem, was es gerade tut.",
   "7ba8b4e91b621320": "Die Änderungen konnten nicht wiederhergestellt werden",
   "6217e818860df33a": "Die aufbewahrten Arbeitskopien konnten nicht geändert werden",
   "566283d0af0b78e1": "Blender konnte nicht neu gestartet werden",
@@ -13943,6 +13942,14 @@
   "f1061ee1a862c37b": "Screenshot konnte nicht hinzugefügt werden",
   "3587729ae616dd81": "Die Nachricht hat bereits so viele Anhänge, wie sie aufnehmen kann.",
   "f403f10da44df991": [["program"], " konnte nicht beendet werden"],
+  "0a92f0797df25fbe": [
+    ["program"],
+    " hat noch nicht geantwortet. Sieh im Bereich nach, bevor du es erneut versuchst."
+  ],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " hat nicht geantwortet und bleibt deshalb offen; das Beenden wird später nicht von selbst ausgeführt. Versuche es erneut, sobald es fertig ist."
+  ],
   "ffd02c71306f0d1c": [
     "Änderungen, die ",
     ["program"],

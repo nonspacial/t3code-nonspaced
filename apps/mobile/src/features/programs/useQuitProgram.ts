@@ -50,24 +50,21 @@ export function useQuitProgram(props: {
     ...(props.role === undefined ? {} : { role: props.role }),
   };
 
+  // Worded as web's: a program without a hook got a close, which its window may still answer.
   const report = (cause: Cause.Cause<unknown>) =>
     Dialog.alert(
       gt`Couldn't quit ${{ program: program.name }}`,
-      !blender
-        ? formatEnvironmentQueryError(cause)
-        : isDiscardUnconfirmed(cause)
+      isQuitUnanswered(cause)
+        ? !blender && !discards
+          ? gt`${{ program: program.name }} hasn't answered yet. Check the pane before trying again.`
+          : gt`${{ program: program.name }} didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing.`
+        : blender && isDiscardUnconfirmed(cause)
           ? m(
               msg(
                 "Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.",
               ),
             )
-          : isQuitUnanswered(cause)
-            ? m(
-                msg(
-                  "Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.",
-                ),
-              )
-            : formatEnvironmentQueryError(cause),
+          : formatEnvironmentQueryError(cause),
     );
 
   // `discard` only from the dialog's Quit without saving. Both choices name the file the dialog

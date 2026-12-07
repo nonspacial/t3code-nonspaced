@@ -17,6 +17,7 @@ import {
   type HostedProgramProfile,
   type RuntimeMode,
   ThreadId,
+  type HostedProgramInputAction,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NetService from "@t3tools/shared/Net";
@@ -59,6 +60,7 @@ import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
 import { AgentProfiles, fixedProfiles, ShippedProfiles } from "./profileRoute.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
+import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
 import * as ProgramAgents from "./ProgramAgents.ts";
 import * as ProgramBudgets from "./ProgramBudgets.ts";
 import { blenderStatuses } from "./ProgramAgents.ts";
@@ -957,7 +959,8 @@ const recoveryOf = (hostedDir: string, key = CUBE, thread: string = threadId) =>
     const profile = record.profile ?? "blender";
     const recordKey = profile === "blender" ? fileKey : `${profile}|${fileKey}`;
     if (recordKey !== key) continue;
-    const session = NodePath.join(root, folder, "session.blend");
+    // Another program's copy keeps its snapshot's own name.
+    const session = NodePath.join(root, folder, record.copyName ?? "session.blend");
     return {
       record,
       session,
@@ -1864,8 +1867,8 @@ describe("Salvaging what a stopped server left", () => {
         const real = NodeFS.realpathSync(dir);
         // Blender's launch, closing as the server stopped.
         const { hostedDir } = leftover(dir, { facts: CHANGED });
-        // FakeCAD's, which crashed with the server: no outcome.
-        const launchDir = NodePath.join(hostedDir, "launches", "fakecad");
+        // FakeCAD's, under its own profile's folder, which crashed with the server: no outcome.
+        const launchDir = NodePath.join(NodePath.dirname(hostedDir), "fakecad", "launches", "left");
         NodeFS.mkdirSync(NodePath.join(launchDir, "tmp"), { recursive: true });
         NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
         NodeFS.writeFileSync(
@@ -1931,6 +1934,75 @@ describe("Salvaging what a stopped server left", () => {
           "autosaved work",
         );
       }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    { crashFile: "written after it launched", stale: false },
+    { crashFile: "left from before it launched", stale: true },
+  ])("a leftover's crash file beside the project $crashFile is kept only if new", ({ stale }) =>
+    Effect.gen(function* () {
+      const dir = yield* tempDir("salvage-crash-beside");
+      const real = NodeFS.realpathSync(dir);
+      const launchDir = NodePath.join(
+        dir,
+        "userdata",
+        "hosted-programs",
+        "fakecad",
+        "launches",
+        "left",
+      );
+      NodeFS.mkdirSync(NodePath.join(launchDir, "tmp"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
+      const launchedAt = (EARLIER_RUN_SECONDS + 1000) * 1000;
+      NodeFS.writeFileSync(
+        NodePath.join(launchDir, "launch.json"),
+        JSON.stringify({
+          threadId,
+          relativePath: "drawing.fcad",
+          role: "working",
+          workspaceRoot: real,
+          profile: "fakecad",
+        }),
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(launchDir, "run.json"),
+        JSON.stringify({
+          restore: "none",
+          endFile: {
+            file: { kind: "workspace", relativePath: "drawing.fcad" },
+            path: NodePath.join(real, "drawing.fcad"),
+            since: launchedAt,
+          },
+          saved: false,
+          clean: false,
+        }),
+      );
+      const crashFile = NodePath.join(dir, "Crash.drawing.fcad");
+      NodeFS.writeFileSync(crashFile, "crash work");
+      const at = stale ? EARLIER_RUN_SECONDS : EARLIER_RUN_SECONDS + 2000;
+      NodeFS.utimesSync(crashFile, at, at);
+      const bin = fakeTools(dir);
+      const service = yield* serviceFor(
+        layerFor({
+          env: { PATH: bin },
+          helper: NodePath.join(bin, "helper"),
+          workspaceRoot: dir,
+          baseDir: dir,
+        }).pipe(
+          Layer.provide(
+            Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, CRASH_BESIDE])),
+          ),
+        ),
+      );
+      const state = yield* service
+        .threadState(threadId)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      const [fakecad] = othersOf(state);
+      assert.strictEqual(fakecad?.status, "crashed");
+      if (fakecad?.status !== "crashed") return;
+      expect(fakecad.copies.map((copy) => copy.recovery)).toEqual([!stale]);
+      expect(NodeFS.readFileSync(crashFile, "utf8")).toBe("crash work");
+    }).pipe(Effect.scoped),
   );
 });
 
@@ -4256,12 +4328,13 @@ describe("HostedBlender.open", () => {
   );
 });
 
-/** Decodes the add-on's screenshots: 8-bit RGB PNG, every row unfiltered. */
+/** Decodes a screenshot: an 8-bit RGB or RGBA PNG, its rows under any of PNG's filters. */
 const decodePng = (dataUrl: string) => {
   const bytes = Buffer.from(dataUrl.slice("data:image/png;base64,".length), "base64");
   const width = bytes.readUInt32BE(16);
   const height = bytes.readUInt32BE(20);
-  expect([bytes[24], bytes[25]]).toEqual([8, 2]);
+  expect(bytes[24]).toBe(8);
+  const channels = bytes[25] === 6 ? 4 : 3;
   const chunks: Buffer[] = [];
   for (let offset = 8; offset < bytes.length;) {
     const length = bytes.readUInt32BE(offset);
@@ -4270,15 +4343,27 @@ const decodePng = (dataUrl: string) => {
     offset += 12 + length;
   }
   const raw = NodeZlib.inflateSync(Buffer.concat(chunks));
-  const stride = width * 3 + 1;
+  const stride = width * channels;
+  const rows = Buffer.alloc(stride * height);
+  for (let y = 0; y < height; y += 1) {
+    const filter = raw[y * (stride + 1)]!;
+    for (let i = 0; i < stride; i += 1) {
+      const a = i >= channels ? rows[y * stride + i - channels]! : 0;
+      const b = y > 0 ? rows[(y - 1) * stride + i]! : 0;
+      const c = i >= channels && y > 0 ? rows[(y - 1) * stride + i - channels]! : 0;
+      const p = a + b - c;
+      const [pa, pb, pc] = [Math.abs(p - a), Math.abs(p - b), Math.abs(p - c)];
+      const paeth = pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      const predicted = [0, a, b, (a + b) >> 1, paeth][filter]!;
+      rows[y * stride + i] = (raw[y * (stride + 1) + 1 + i]! + predicted) & 0xff;
+    }
+  }
   return {
     width,
     height,
     pixel: (x: number, y: number) => {
-      const row = Math.round(y) * stride;
-      expect(raw[row]).toBe(0);
-      const start = row + 1 + Math.round(x) * 3;
-      return [...raw.subarray(start, start + 3)];
+      const start = Math.round(y) * stride + Math.round(x) * channels;
+      return [...rows.subarray(start, start + 3)];
     },
   };
 };
@@ -8874,7 +8959,9 @@ folder = os.path.dirname(os.environ["STANDIN_COMMANDS"])
 with open(os.path.join(folder, "launches.log"), "a") as log:
     log.write(json.dumps({"helper": own, "program": program,
                           "instanceId": os.environ.get("T3_PROGRAM_INSTANCE_ID"),
-                          "profile": os.environ.get("T3_PROGRAM_PROFILE")}) + "\n")
+                          "profile": os.environ.get("T3_PROGRAM_PROFILE"),
+                          "env": {key: value for key, value in os.environ.items()
+                                  if not key.startswith("STANDIN_")}}) + "\n")
 # A 1x1 PNG, written for every captured frame; the size reported is the display's.
 FRAME = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
 frames = [0]
@@ -8889,10 +8976,13 @@ def event(value):
         except OSError:
             pass
 # A file, else a folder project, else nothing: an empty start.
-opened = next((arg for arg in program[1:] if arg.endswith(".fcad")),
+opened = next((arg for arg in program[1:] if arg.endswith((".fcad", ".toe"))),
               program[1] if len(program) > 1 else None)
 state = {"dirty": behaviour.get("dirty", False), "prompt": False}
 def title():
+    if behaviour.get("titles") == "touchdesigner":
+        # Wine's Windows path of the file, then its unsaved marker.
+        return "TouchDesigner 2025.32460: z:" + opened + ("*" if state["dirty"] else "")
     if state.get("retitled"):
         return "Start Page"
     name = os.path.basename(opened) if opened else "Untitled"
@@ -9275,6 +9365,17 @@ const FAKECAD = {
   quit: { saveShortcut: "Ctrl+S" },
 } satisfies HostedProgramProfile;
 
+/** FakeCAD writing a crash file beside its project, as TouchDesigner's CrashAutoSave. */
+const CRASH_BESIDE: HostedProgramProfile = {
+  ...FAKECAD,
+  recovery: {
+    files: [{ name: "{projectDir}/Crash.{stem}.fcad", sinceOpen: true }],
+    note: "FakeCAD writes a crash file beside its project.",
+  },
+};
+/** A time well before any test's launch, in seconds, for files an earlier run left. */
+const EARLIER_RUN_SECONDS = 1_000_000_000;
+
 /** FakeCAD as a profile with no title marker: T3 can't tell whether it is unsaved. */
 const UNMARKED: HostedProgramProfile = {
   ...FAKECAD,
@@ -9382,6 +9483,8 @@ const fakecad = Effect.fn(function* (
     readonly ackDelay?: number;
     readonly promptDelay?: number;
     readonly dirty?: boolean;
+    /** Its main window is titled as TouchDesigner's: `TouchDesigner <build>: <path>`, then `*`. */
+    readonly titles?: "touchdesigner";
     readonly save?: "marker" | "revision" | "delete" | "nothing";
     /** Its window never matches the profile's rule, so it never runs as far as T3 knows. */
     readonly captured?: boolean;
@@ -9466,6 +9569,8 @@ const fakecad = Effect.fn(function* (
       XDG_RUNTIME_DIR: runtime,
       STANDIN_PROGRAM: JSON.stringify(behaviour),
       STANDIN_COMMANDS: commandLog,
+      // Empty unless a test puts a program in it, for a profile's `~/` paths.
+      HOME: NodePath.join(dir, "home"),
     },
     helper: NodePath.join(bin, "helper"),
     workspaceRoot: dir,
@@ -9670,6 +9775,7 @@ const fakecad = Effect.fn(function* (
               readonly program: ReadonlyArray<string>;
               readonly instanceId: string | null;
               readonly profile: string | null;
+              readonly env: Readonly<Record<string, string>>;
             },
         ),
   };
@@ -9697,6 +9803,10 @@ describe("A program without a hook", () => {
           expect.arrayContaining(["--window-title", " - FakeCAD", "--fullscreen", "after-appear"]),
         );
         expect(launch?.helper).not.toContain("--hide-first-window");
+        // Its launch folder is its own profile's, never Blender's.
+        const programs = NodePath.join(dir, "userdata", "hosted-programs");
+        expect(NodeFS.readdirSync(NodePath.join(programs, "fakecad", "launches"))).toHaveLength(1);
+        expect(NodeFS.existsSync(NodePath.join(programs, "blender", "launches"))).toBe(false);
       }).pipe(Effect.scoped),
   );
 
@@ -10218,6 +10328,21 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("a profile's own answer window waits for a prompt that comes late", () =>
+    Effect.gen(function* () {
+      const patient: HostedProgramProfile = { ...FAKECAD, close: { answerTimeoutMs: 3000 } };
+      const { service, openRunning, awaitState } = yield* fakecad(
+        "hookless-patient",
+        { close: "late-prompt", dirty: true, promptDelay: 1 },
+        patient,
+      );
+      yield* openRunning;
+      // Past the default window, inside the profile's: the quit says it waits at the prompt.
+      yield* service.quit({ threadId, save: false });
+      expect(yield* awaitState(waiting)).toMatchObject({ waitingAtPrompt: { program: "FakeCAD" } });
+    }).pipe(Effect.scoped),
+  );
+
   it.live("a clean program slow to exit is never shown waiting for the person", () =>
     Effect.gen(function* () {
       const { service, openRunning, awaitState } = yield* fakecad("hookless-slow", {
@@ -10358,6 +10483,55 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live.each([
+    { crashFile: "written as it crashed", kind: "fresh" },
+    { crashFile: "left from an earlier run", kind: "stale" },
+    { crashFile: "that is a link to a file elsewhere", kind: "link" },
+  ] as const)(
+    "a crash file beside the project $crashFile is kept only if new and its own, and left in place",
+    ({ kind }) =>
+      Effect.gen(function* () {
+        const { dir, layer, openRunning, awaitState, answer } = yield* fakecad(
+          "hookless-crash-file",
+          { dirty: true },
+          CRASH_BESIDE,
+        );
+        const crashFile = NodePath.join(dir, "Crash.drawing.fcad");
+        if (kind === "stale") {
+          NodeFS.writeFileSync(crashFile, "an earlier crash");
+          NodeFS.utimesSync(crashFile, EARLIER_RUN_SECONDS, EARLIER_RUN_SECONDS);
+        }
+        yield* openRunning;
+        if (kind === "fresh") NodeFS.writeFileSync(crashFile, "crash work");
+        if (kind === "link") {
+          const elsewhere = NodePath.join(dir, "elsewhere.bin");
+          NodeFS.writeFileSync(elsewhere, "not the program's");
+          NodeFS.symlinkSync(elsewhere, crashFile);
+        }
+        answer("crash");
+        const crashed = yield* awaitState((state) => state.status === "crashed");
+        expect(card(crashed)).toEqual({
+          status: "crashed",
+          relativePath: "drawing.fcad",
+          recovery: kind === "fresh",
+        });
+        expect(NodeFS.readFileSync(crashFile, "utf8")).toBe(
+          { fresh: "crash work", stale: "an earlier crash", link: "not the program's" }[kind],
+        );
+        if (kind !== "fresh") return;
+        // FakeCAD can't restore it in place, so the card says where the kept copy is: under the
+        // crash file's own name, which the program can open.
+        const copyPath = "copies" in crashed ? crashed.copies[0]?.copyPath : undefined;
+        expect(copyPath).toMatch(/\/Crash\.drawing\.fcad$/);
+        expect(NodeFS.readFileSync(copyPath!, "utf8")).toBe("crash work");
+        // A restarted T3 still finds the copy under that name.
+        const restarted = yield* serviceFor(layer);
+        expect(
+          (yield* restarted.keptCopies(threadId)).filter((copy) => copy.recovery),
+        ).toHaveLength(1);
+      }).pipe(Effect.scoped),
+  );
+
   it.live("a close has one answer window, however slowly the helper answers", () =>
     Effect.gen(function* () {
       const { service, openRunning } = yield* fakecad(
@@ -10415,7 +10589,7 @@ describe("A program without a hook", () => {
       yield* service.closeOnSettle({ threadId });
       yield* fileAppears(dir, NodePath.join(dir, "returned"));
       // Open again, a crash of T3 now must read as a crash, never as this close.
-      const launches = NodePath.join(dir, "userdata", "hosted-programs", "blender", "launches");
+      const launches = NodePath.join(dir, "userdata", "hosted-programs", "fakecad", "launches");
       const launch = NodePath.join(launches, NodeFS.readdirSync(launches)[0]!);
       yield* fileAppears(launch, NodePath.join(launch, "outcome"), () => outcomes().length === 0);
     }).pipe(Effect.scoped),
@@ -12452,6 +12626,87 @@ describe("Open modes and working copies for any program", () => {
   );
 });
 
+/** A stand-in launcher where the TouchDesigner-Linux installer puts it, and a project to open. */
+const installTouchDesigner = (dir: string) => {
+  const bin = NodePath.join(dir, "home", ".local", "bin");
+  NodeFS.mkdirSync(bin, { recursive: true });
+  const launcher = NodePath.join(bin, "touchdesigner");
+  NodeFS.writeFileSync(launcher, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  NodeFS.writeFileSync(NodePath.join(dir, "set.toe"), "set\n");
+  return launcher;
+};
+
+describe("TouchDesigner's profile", () => {
+  it.live(
+    "opens a .toe directly through the installer's launcher off PATH, on X11 with audio",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, awaitState, launches } = yield* fakecad(
+          "td-launch",
+          { titles: "touchdesigner", dirty: true },
+          TOUCHDESIGNER_PROFILE,
+        );
+        NodeFS.writeFileSync(NodePath.join(dir, "set.toe"), "set\n");
+        const missing = yield* service
+          .open({ threadId, relativePath: "set.toe" }, { profile: TOUCHDESIGNER_PROFILE })
+          .pipe(Effect.flip);
+        expect(missing.reason).toBe("programNotFound");
+        const launcher = installTouchDesigner(dir);
+        yield* service.open(
+          { threadId, relativePath: "set.toe" },
+          { profile: TOUCHDESIGNER_PROFILE },
+        );
+        // The `*` after its title's project says it is unsaved.
+        yield* awaitState((state) => state.status === "running" && state.dirty);
+        const [launch] = launches();
+        expect(launch?.program).toEqual([
+          launcher,
+          "--no-patch",
+          NodePath.join(NodeFS.realpathSync(dir), "set.toe"),
+        ]);
+        expect(launch?.helper).toEqual(
+          expect.arrayContaining([
+            "--window-title",
+            ".toe",
+            "--fullscreen",
+            "after-appear",
+            "--display",
+            "x11",
+            "--audio",
+          ]),
+        );
+        expect(launch?.helper).not.toContain("--app-id");
+        expect(launch?.helper).not.toContain("--hide-first-window");
+        // Its own variable reaches the program alone, through the helper, never labwc or the
+        // helper itself; the launcher picks the Wine runner and the person's prefix.
+        expect(launch?.helper).toEqual(
+          expect.arrayContaining(["--env", "TOUCH_NO_UPDATE_CHECK=1"]),
+        );
+        expect(launch?.env).not.toHaveProperty("TOUCH_NO_UPDATE_CHECK");
+        expect(launch?.env).not.toHaveProperty("WINEPREFIX");
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("runs the launcher a person points it at before the one it finds", () =>
+    Effect.gen(function* () {
+      const tempRoot = yield* tempDir("td-override-root");
+      const custom = NodePath.join(tempRoot, "TouchDesigner", "TouchDesigner.sh");
+      NodeFS.mkdirSync(NodePath.dirname(custom));
+      NodeFS.writeFileSync(custom, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+      const pointed: HostedProgramProfile = { ...TOUCHDESIGNER_PROFILE, find: [custom] };
+      const { dir, service, awaitState, launches } = yield* fakecad(
+        "td-override",
+        { titles: "touchdesigner" },
+        pointed,
+      );
+      installTouchDesigner(dir);
+      yield* service.open({ threadId, relativePath: "set.toe" }, { profile: pointed });
+      yield* awaitState(isRunning);
+      expect(launches()[0]?.program[0]).toBe(custom);
+    }).pipe(Effect.scoped),
+  );
+});
+
 /** KWrite as a profile with no hook: its title marks an unsaved file with `*`. */
 const KWRITE = {
   schemaVersion: 1,
@@ -12765,6 +13020,262 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         }
         yield* service.quit({ threadId, save: false });
         yield* awaitState((state) => state.status === "stopped");
+      }).pipe(Effect.scoped),
+  );
+});
+
+/**
+ * TouchDesigner shares the person's own Wine prefix, where its licence lives, so it runs only
+ * when asked for: on a copy of the project `T3_REAL_TOUCHDESIGNER_SAMPLE` names, such as one of
+ * its own samples. Frames go to `T3_REAL_TOUCHDESIGNER_FRAMES` when set, for a person to see.
+ */
+const touchDesignerSample = process.env.T3_REAL_TOUCHDESIGNER_SAMPLE ?? "";
+const touchDesignerFrames = process.env.T3_REAL_TOUCHDESIGNER_FRAMES;
+
+/** Every point of a frame in one of `colours`, exactly. */
+const pointsOf = (frame: HostedBlender.ProgramFrame, colours: ReadonlyArray<string>) => {
+  const png = decodePng(`data:image/png;base64,${Buffer.from(frame.png).toString("base64")}`);
+  const points: Array<{ readonly x: number; readonly y: number }> = [];
+  for (let y = 0; y < png.height; y += 1) {
+    for (let x = 0; x < png.width; x += 1) {
+      if (colours.includes(png.pixel(x, y).join(","))) points.push({ x, y });
+    }
+  }
+  return points;
+};
+/**
+ * How many black rows or columns a frame has at each edge: what the program left unfilled.
+ * Sampled every 4 pixels; near-black counts as black.
+ */
+const blackEdgesOf = (frame: HostedBlender.ProgramFrame) => {
+  const png = decodePng(`data:image/png;base64,${Buffer.from(frame.png).toString("base64")}`);
+  const black = (x: number, y: number) => png.pixel(x, y).reduce((sum, value) => sum + value) < 15;
+  const row = (y: number) =>
+    Array.from({ length: Math.ceil(png.width / 4) }, (_, i) => i * 4).every((x) => black(x, y));
+  const column = (x: number) =>
+    Array.from({ length: Math.ceil(png.height / 4) }, (_, i) => i * 4).every((y) => black(x, y));
+  const run = (count: number, isBlack: (i: number) => boolean) => {
+    let i = 0;
+    while (i < count && isBlack(i)) i += 1;
+    return i;
+  };
+  return {
+    top: run(png.height, row),
+    bottom: run(png.height, (i) => row(png.height - 1 - i)),
+    left: run(png.width, column),
+    right: run(png.width, (i) => column(png.width - 1 - i)),
+  };
+};
+/**
+ * Wine takes a caption's height off TouchDesigner's captioned window made fullscreen and leaves
+ * that strip at the bottom black; no compositor state (fullscreen, maximized, undecorated) changes it.
+ */
+const WINE_CAPTION_STRIP = 22;
+/** The program fills the frame: nothing black at an edge beyond Wine's own strip. */
+const fills = (frame: HostedBlender.ProgramFrame) => {
+  const edges = blackEdgesOf(frame);
+  return (
+    edges.top <= 1 && edges.left <= 1 && edges.right <= 1 && edges.bottom <= WINE_CAPTION_STRIP
+  );
+};
+
+/** Every process `pid` started, and theirs, from `/proc`. */
+const descendantsOf = (pid: number): ReadonlyArray<number> => {
+  const tasks = NodePath.join("/proc", String(pid), "task");
+  const children = (NodeFS.existsSync(tasks) ? NodeFS.readdirSync(tasks) : []).flatMap((task) => {
+    const file = NodePath.join(tasks, task, "children");
+    return NodeFS.existsSync(file)
+      ? NodeFS.readFileSync(file, "utf8").split(" ").filter(Boolean).map(Number)
+      : [];
+  });
+  return children.flatMap((child) => [child, ...descendantsOf(child)]);
+};
+
+const centreOf = (points: ReadonlyArray<{ readonly x: number; readonly y: number }>) => ({
+  x: Math.round(points.reduce((sum, point) => sum + point.x, 0) / points.length),
+  y: Math.round(points.reduce((sum, point) => sum + point.y, 0) / points.length),
+});
+/** TouchDesigner's OP Create CHOP tab, plain and under the pointer, then chosen. */
+const CHOP_TAB = ["56,84,38", "75,102,60"];
+const CHOP_TAB_CHOSEN = ["106,182,55", "119,186,74"];
+/** How often a real program's frames are asked again for what they should show. */
+const framePoll = Schedule.spaced("250 millis");
+/** The title bar labwc draws on TouchDesigner's save prompt. */
+const PROMPT_TITLE = ["225,222,219"];
+
+const realTouchDesigner =
+  touchDesignerSample.endsWith(".toe") &&
+  NodeFS.existsSync(touchDesignerSample) &&
+  HostProcess.Platform.defaultValue() === "linux" &&
+  NodeFS.existsSync(helperBuild) &&
+  onPath("labwc");
+
+describe.skipIf(!realTouchDesigner)("a real TouchDesigner", () => {
+  it.live(
+    "opens a .toe filling the pane, follows resizes, takes input, and closes at its own prompt",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* tempDir("real-touchdesigner");
+        const workspace = NodePath.join(dir, "work");
+        NodeFS.mkdirSync(workspace, { recursive: true });
+        NodeFS.copyFileSync(touchDesignerSample, NodePath.join(workspace, "set.toe"));
+        const frames = touchDesignerFrames ?? NodePath.join(dir, "frames");
+        NodeFS.mkdirSync(frames, { recursive: true });
+        const service = yield* serviceFor(
+          layerFor({
+            env: {
+              PATH: hostEnvironment.PATH,
+              HOME: hostEnvironment.HOME,
+              USER: hostEnvironment.USER,
+              LANG: hostEnvironment.LANG,
+              XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR,
+            },
+            helper: helperBuild,
+            workspaceRoot: workspace,
+            baseDir: dir,
+          }),
+        );
+        const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+        yield* service.threadState(threadId).pipe(
+          Stream.map((state) => programEntry(state, "touchdesigner")),
+          Stream.runForEach((state) => Queue.offer(states, state)),
+          Effect.forkScoped,
+        );
+        const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
+          Queue.take(states).pipe(Effect.repeat({ until }));
+        const target = { threadId, profile: "touchdesigner" } as const;
+        let shots = 0;
+        const keep = (name: string, frame: HostedBlender.ProgramFrame) => {
+          shots += 1;
+          NodeFS.writeFileSync(
+            NodePath.join(frames, `${String(shots).padStart(2, "0")}-${name}.png`),
+            frame.png,
+          );
+          return frame;
+        };
+        const act = (name: string, actions: ReadonlyArray<HostedProgramInputAction>) =>
+          Effect.map(service.input({ ...target, actions }), (f) => keep(name, f));
+
+        /** A new frame once one shows what `shows` looks for, asked again until one does. */
+        const shotOnce = (name: string, shows: (frame: HostedBlender.ProgramFrame) => boolean) =>
+          service.screenshot(target).pipe(
+            Effect.filterOrFail(shows, () => "notShownYet" as const),
+            Effect.retry({ schedule: framePoll }),
+            Effect.map((frame) => keep(name, frame)),
+          );
+
+        yield* service.open(
+          { threadId, relativePath: "set.toe" },
+          { profile: TOUCHDESIGNER_PROFILE },
+        );
+        // Running once its main window is up and its title read.
+        yield* awaitState(
+          (state) => state.status === "running" && state.unsavedUnknown === undefined,
+        );
+        // Filled once it has drawn at the display's size: a frame from before it settles may not be.
+        const opened = yield* shotOnce(
+          "open",
+          (frame) => frame.width === 1280 && frame.height === 720 && fills(frame),
+        );
+        expect(blackEdgesOf(opened)).toMatchObject({ top: 0, left: 0, right: 0 });
+
+        const viewer = yield* attachTo(service, "touchdesigner", true, true);
+        yield* viewer.input({ type: "takeControl", takeOver: false });
+        for (const [width, height] of [
+          [1100, 760],
+          [1600, 900],
+        ] as const) {
+          yield* viewer.resize(width, height);
+          const resized = yield* shotOnce(
+            `resized-${width}x${height}`,
+            (frame) => frame.width === width && frame.height === height && fills(frame),
+          );
+          expect(blackEdgesOf(resized).bottom).toBeLessThanOrEqual(WINE_CAPTION_STRIP);
+        }
+        const network = { x: 800, y: 450 };
+        // An Audio Oscillator CHOP through OP Create, as a person makes one: Tab over the
+        // network, the CHOP tab (found by its colour: the dialog opens where it likes), its name.
+        yield* act("network", [{ type: "click", ...network }]);
+        yield* act("op-create", [{ type: "key", keys: "Tab" }]);
+        const dialog = yield* shotOnce(
+          "op-create-shown",
+          (frame) => pointsOf(frame, [...CHOP_TAB, ...CHOP_TAB_CHOSEN]).length > 0,
+        );
+        const tab = pointsOf(dialog, CHOP_TAB);
+        if (tab.length > 0) yield* act("chop", [{ type: "click", ...centreOf(tab) }]);
+        yield* act("typed", [
+          { type: "type", text: "audio oscillator" },
+          { type: "key", keys: "Enter" },
+        ]);
+        yield* act("placed", [{ type: "click", ...network }]);
+        // Its title's `*` says the project is unsaved now.
+        yield* awaitState((state) => state.status === "running" && state.dirty);
+        yield* act("deselected", [{ type: "key", keys: "Escape" }]);
+
+        // Sound reaches the person's own PipeWire: its sockets are what the program was given.
+        // Read from this instance's own TouchDesigner, under its helper, never another's.
+        const launches = NodePath.join(
+          dir,
+          "userdata",
+          "hosted-programs",
+          "touchdesigner",
+          "launches",
+        );
+        const [launch] = NodeFS.readdirSync(launches);
+        const { helperPid } = JSON.parse(
+          NodeFS.readFileSync(NodePath.join(launches, launch!, "launch.json"), "utf8"),
+        ) as { readonly helperPid: number };
+        const program = descendantsOf(helperPid).find((pid) =>
+          NodeFS.readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("TouchDesigner.exe"),
+        );
+        assert(program !== undefined, "its TouchDesigner runs under its own helper");
+        const programEnv = NodeFS.readFileSync(`/proc/${program}/environ`, "utf8").split("\0");
+        const runtime = hostEnvironment.XDG_RUNTIME_DIR;
+        expect(programEnv).toContain(`PULSE_SERVER=unix:${runtime}/pulse/native`);
+        expect(programEnv).toContain(`PIPEWIRE_REMOTE=${runtime}/pipewire-0`);
+
+        /**
+         * Closed as its ✕ would: its own save prompt shows in the stream and it stays open. A
+         * busy TouchDesigner (playing sound) may show it after T3's answer window, which T3
+         * then reads as waiting there all the same. Answers where its prompt's buttons are.
+         */
+        const closeToPrompt = (name: string) =>
+          Effect.gen(function* () {
+            yield* service.quit({ threadId, save: false }, { profile: "touchdesigner" }).pipe(
+              Effect.catchIf(
+                (error) => error.reason === "quitUnanswered",
+                () => Effect.void,
+              ),
+            );
+            expect(yield* awaitState(waiting), "it waits at its own prompt").toMatchObject({
+              waitingAtPrompt: { program: "TouchDesigner" },
+            });
+            const title = pointsOf(
+              yield* shotOnce(name, (frame) => pointsOf(frame, PROMPT_TITLE).length > 0),
+              PROMPT_TITLE,
+            );
+            const corner = {
+              x: Math.min(...title.map((point) => point.x)),
+              y: Math.min(...title.map((point) => point.y)),
+            };
+            return {
+              quit: { x: corner.x + 166, y: corner.y + 113 },
+              cancel: { x: corner.x + 244, y: corner.y + 113 },
+            };
+          });
+        const first = yield* closeToPrompt("close-prompt");
+        // Cancel in the stream: it stays open, no longer waiting.
+        yield* act("prompt-cancelled", [{ type: "click", ...first.cancel }]);
+        yield* awaitState((state) => state.status === "running" && !waiting(state));
+        // Asked again, the person chooses Quit: it ends as they chose, nothing saved.
+        const again = yield* closeToPrompt("close-prompt-again");
+        yield* service
+          .input({ ...target, actions: [{ type: "click", ...again.quit }] })
+          .pipe(Effect.ignore);
+        const ended = yield* awaitState(
+          (state) => state.status !== "running" && state.status !== "starting",
+        );
+        expect(ended.status).toBe("closed");
       }).pipe(Effect.scoped),
   );
 });

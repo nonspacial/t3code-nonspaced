@@ -22,11 +22,13 @@ import {
 import { useProjectFilePickerQuery } from "./projectFilesQueryState";
 import { useServerConfigs } from "~/state/entities";
 import { requestHostedBlenderOpen } from "../blender/paletteOpen";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
+import type { ProgramToOpen } from "../programs/useOpenInProgram";
 
 interface ProjectFilePickerProps {
   readonly setOpen: (open: boolean) => void;
   /** Lists only that program's files and opens the one picked in the thread's hosted program. */
-  readonly opensIn?: "blender";
+  readonly opensIn?: ProgramToOpen;
   /**
    * The project and thread to pick for, such as the Programs pane's own; null where that thread
    * has no project. Absent picks for the thread on screen.
@@ -64,7 +66,8 @@ function getEmptyStateMessage(
   error: string | null,
   isPending: boolean,
   resolve: MessageResolver,
-  blendOnly: boolean,
+  /** The one kind of file a program lists, with its dot. */
+  extension: string | undefined,
 ): string {
   if (error) return error;
   const isSearching = query.trim().length > 0;
@@ -72,10 +75,10 @@ function getEmptyStateMessage(
     return isSearching
       ? resolve(msg("Searching workspace files…"))
       : resolve(msg("Indexing workspace files…"));
-  if (blendOnly) {
+  if (extension !== undefined) {
     return isSearching
-      ? resolve(msg("No matching .blend files."))
-      : resolve(msg("No .blend files in this project."));
+      ? resolve(msg`No matching ${{ extension }} files.`)
+      : resolve(msg`No ${{ extension }} files in this project.`);
   }
   return isSearching ? resolve(msg("No matching files.")) : resolve(msg("No files found."));
 }
@@ -110,30 +113,33 @@ function OpenProjectFilePicker(
   const messages = useMessages();
   const [query, setQuery] = useState("");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
-  const blendOnly = props.opensIn === "blender";
-  // Decided once per host: a host from before `extension` ignores it, so it gets the old ".blend"
-  // query, as many results as one search returns, and the check below.
+  const program = props.opensIn;
+  const extension = program?.extension;
+  // Decided once per host: a host from before `extension` ignores it, so it gets the extension
+  // as its query, as many results as one search returns, and the check below. Only Blender's
+  // files were ever listed from such a host.
   const byExtension =
     useServerConfigs().get(target.environmentId)?.environment?.capabilities.searchByExtension ===
     true;
+  const oldHost = extension !== undefined && !byExtension;
   const result = useProjectFilePickerQuery(
     target.environmentId,
     target.cwd,
-    blendOnly && !byExtension && query.trim() === "" ? ".blend" : query,
-    blendOnly && !byExtension ? PROJECT_SEARCH_ENTRIES_MAX_LIMIT : PROJECT_FILE_PICKER_RESULT_LIMIT,
-    blendOnly && byExtension ? { extension: ".blend" } : undefined,
+    oldHost && query.trim() === "" ? extension : query,
+    oldHost ? PROJECT_SEARCH_ENTRIES_MAX_LIMIT : PROJECT_FILE_PICKER_RESULT_LIMIT,
+    extension !== undefined && byExtension ? { extension } : undefined,
     messages,
   );
   const { resolvedTheme } = useTheme();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const matches = getProjectFilePickerMatches(
-    blendOnly
-      ? result.entries.filter((entry) => entry.path.toLowerCase().endsWith(".blend"))
+    extension !== undefined
+      ? result.entries.filter((entry) => entry.path.toLowerCase().endsWith(extension.toLowerCase()))
       : result.entries,
     result.matchedQuery,
   );
-  // The old ".blend" query highlights nothing the person typed.
-  const hasMatchedQuery = /\S/.test(result.matchedQuery) && (!blendOnly || /\S/.test(query));
+  // The old host's extension query highlights nothing the person typed.
+  const hasMatchedQuery = /\S/.test(result.matchedQuery) && (!oldHost || /\S/.test(query));
   const items: CommandPaletteActionItem[] = matches.map((match) => ({
     kind: "action",
     value: `file:${match.path}`,
@@ -154,12 +160,13 @@ function OpenProjectFilePicker(
     ),
     icon: <PierreEntryIcon pathValue={match.path} kind="file" theme={resolvedTheme} />,
     run: async () => {
-      if (blendOnly) {
+      if (program !== undefined) {
         requestHostedBlenderOpen(
           target.threadRef,
           match.path,
           props.shownThread,
           props.workingCopy,
+          program.id === BLENDER_PROFILE_ID ? undefined : program,
         );
       } else useRightPanelStore.getState().openFile(target.threadRef, match.path);
     },
@@ -175,16 +182,22 @@ function OpenProjectFilePicker(
     result.error,
     result.isPending,
     messages,
-    blendOnly,
+    extension,
   );
+  const openLabel = program === undefined ? null : gt`Open in ${{ program: program.name }}`;
 
   return (
     <CommandPaletteContent
-      aria-label={blendOnly ? gt`Open in Blender` : gt`File picker`}
+      aria-label={openLabel ?? gt`File picker`}
       autoHighlight="always"
       escapeLabel={gt({ context: "button, leaves the file picker" })`Back`}
-      footerActionLabel={blendOnly ? gt`Open in Blender` : gt`Open file`}
-      inputProps={{ placeholder: blendOnly ? gt`Search .blend files…` : gt`Search files…` }}
+      footerActionLabel={openLabel ?? gt`Open file`}
+      inputProps={{
+        placeholder:
+          program === undefined
+            ? gt`Search files…`
+            : gt`Search ${{ extension: program.extension }} files…`,
+      }}
       mode="none"
       items={items.map((item) => item.value)}
       onItemHighlighted={(value) => {

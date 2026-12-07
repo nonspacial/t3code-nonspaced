@@ -10881,7 +10881,6 @@
   "ef5fd3138f95f318": "Could not load every archive",
   "26a8e439cedbce61": "Loading archive...",
   "a505fa8cd85bdc88": "Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.",
-  "6e3405b92f1c0411": "Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.",
   "7ba8b4e91b621320": "Couldn't restore the changes",
   "6217e818860df33a": "Couldn't change the held working copies",
   "566283d0af0b78e1": "Couldn't restart Blender",
@@ -13669,6 +13668,11 @@
   "f1061ee1a862c37b": "Couldn't add the screenshot",
   "3587729ae616dd81": "The message already has as many attachments as it can take.",
   "f403f10da44df991": ["Couldn't quit ", ["program"]],
+  "0a92f0797df25fbe": [["program"], " hasn't answered yet. Check the pane before trying again."],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing."
+  ],
   "ffd02c71306f0d1c": [
     "Changes ",
     ["program"],

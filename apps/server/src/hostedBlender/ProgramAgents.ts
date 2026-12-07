@@ -260,7 +260,11 @@ export const machineHeavyRuns = Effect.fnUntraced(function* (threadId: ThreadId)
 });
 
 /** Blender's quit refusals, in the agent's words; only the person can discard. */
-export const quitRefusal = (error: HostedBlenderError, tool = "blender_quit") => {
+export const quitRefusal = (
+  error: HostedBlenderError,
+  tool = "blender_quit",
+  program = "Blender",
+) => {
   const again = `then call ${tool} again.`;
   switch (error.reason) {
     case "unsavedImages":
@@ -270,7 +274,7 @@ export const quitRefusal = (error: HostedBlenderError, tool = "blender_quit") =>
     case "unsavedCatalogs":
       return `Blender has unsaved asset catalog edits, which quitting would lose: they live outside the .blend, so its recovery copy can't keep them. Blender stays open. Ask the person to save or discard them in Blender's asset browser, or call ${tool} with save: true, which saves them with the .blend.`;
     case "quitUnanswered":
-      return `Blender didn't answer in time, most likely because it is busy (a render, a bake, a long load). It stays open, and this quit won't happen later on its own. Call ${tool} again once Blender has finished what it is doing.`;
+      return `${program} didn't answer in time, most likely because it is busy (a render, a bake, a long load). It stays open, and this quit won't happen later on its own. Call ${tool} again once ${program} has finished what it is doing.`;
     default:
       return error.message;
   }
@@ -1242,7 +1246,9 @@ const make = Effect.gen(function* () {
       .pipe(
         Effect.mapError((error) =>
           hasBlenderExtension(profile) && error.reason !== "notRunning"
-            ? new HostedBlenderToolError({ reason: quitRefusal(error, "program_quit") })
+            ? new HostedBlenderToolError({
+                reason: quitRefusal(error, "program_quit", profile.name),
+              })
             : programError(profile, "program_quit")(error),
         ),
       );

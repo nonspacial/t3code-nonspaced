@@ -583,6 +583,16 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    /**
+     * Opens a file in another profile's program, in the thread's lane. Only a server that lists
+     * profiles has any other.
+     */
+    openProgram: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:open",
+      tag: WS_METHODS.hostedProgramOpen,
+      scheduler,
+      concurrency,
+    }),
     /** Only a server that serves hosted programs answers. */
     profiles: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:hosted-program:profiles",
