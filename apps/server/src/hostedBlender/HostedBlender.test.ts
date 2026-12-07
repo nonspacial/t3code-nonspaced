@@ -12361,19 +12361,31 @@ const appearsUnder = (root: string, ready: () => boolean) =>
 describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
   "a real FreeCAD",
   () => {
-    /** Opened on the part, its title read clean, then the box deleted until its title says so. */
+    /**
+     * Opened on the part and loaded: FreeCAD's title shows `*` while it loads the file, and keys
+     * or a close sent before that clears land nowhere.
+     */
+    const openLoaded = Effect.fn(function* (
+      freecad: Effect.Success<ReturnType<typeof realFreecad>>,
+    ) {
+      yield* freecad.service.open(
+        { threadId, relativePath: "part.FCStd" },
+        { profile: FREECAD_PROFILE },
+      );
+      yield* freecad.awaitState((state) => state.status === "running" && state.dirty);
+      yield* freecad.awaitState((state) => state.status === "running" && !state.dirty);
+    });
+
+    /** Loaded, then its box deleted: its title says unsaved. */
     const openAndEdit = Effect.fn(function* (
       freecad: Effect.Success<ReturnType<typeof realFreecad>>,
     ) {
-      const { service, target, awaitState } = freecad;
-      yield* service.open({ threadId, relativePath: "part.FCStd" }, { profile: FREECAD_PROFILE });
-      yield* awaitState(
-        (state) => state.status === "running" && !state.dirty && state.unsavedUnknown === undefined,
-      );
-      // Keys sent while the file still loads land nowhere, so they go again until they land.
-      yield* service
+      yield* openLoaded(freecad);
+      // Select All and Delete in its 3D view, which has the keyboard once loaded. A click there
+      // would pick a face, whose tools panel takes the keyboard instead.
+      yield* freecad.service
         .input({
-          ...target,
+          ...freecad.target,
           actions: [
             { type: "key", keys: "Ctrl+A" },
             { type: "key", keys: "Delete" },
@@ -12381,11 +12393,11 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
         })
         .pipe(
           Effect.andThen(
-            awaitState((state) => state.status === "running" && state.dirty).pipe(
-              Effect.timeout("4 seconds"),
-            ),
+            freecad
+              .awaitState((state) => state.status === "running" && state.dirty)
+              .pipe(Effect.timeout("4 seconds")),
           ),
-          Effect.retry({ times: 8 }),
+          Effect.retry({ times: 4 }),
         );
     });
 
@@ -12462,12 +12474,8 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
     it.live("another thread opening the same file joins the FreeCAD its title names", () =>
       Effect.gen(function* () {
         const freecad = yield* realFreecad("real-freecad-join");
-        const { service, awaitState } = freecad;
-        yield* service.open({ threadId, relativePath: "part.FCStd" }, { profile: FREECAD_PROFILE });
-        yield* awaitState(
-          (state) =>
-            state.status === "running" && !state.dirty && state.unsavedUnknown === undefined,
-        );
+        const { service } = freecad;
+        yield* openLoaded(freecad);
         yield* service.open(
           { threadId: otherThreadId, relativePath: "part.FCStd" },
           { profile: FREECAD_PROFILE },
