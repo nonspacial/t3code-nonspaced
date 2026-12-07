@@ -184,10 +184,10 @@ export interface Instance {
   /** A working Blender's thread; for a master, the thread that started it. */
   threadId: ThreadId;
   /**
-   * Other threads that opened the same file directly, by the path each named it by: one program
-   * for all of them, which the last to leave closes.
+   * Other threads that opened the same file directly, by the path each named it by from its own
+   * workspace root: one program for all of them, which the last to leave closes.
    */
-  readonly sharers: Map<ThreadId, string>;
+  readonly sharers: Map<ThreadId, { readonly relativePath: string; readonly root: string }>;
   /** A direct open of a project file in a profile that opens directly: others share it. */
   readonly shareable: boolean;
   /** A folder project, opened as it is. */
@@ -368,8 +368,8 @@ export interface Instance {
   retires: number | null;
   /** Asks for a look at the file, settled as a watch event is. */
   readonly diskNudges: Queue.Queue<void>;
-  /** The workspace's real path, which the open file is named under. */
-  readonly workspaceRoot: string;
+  /** The owner's workspace's real path, which the open file is named under. */
+  workspaceRoot: string;
   mcpVersion: string | null;
   /** The agent is acting through Blender Lab, as the add-on reports it; for the pane's badge. */
   agentActing: boolean;

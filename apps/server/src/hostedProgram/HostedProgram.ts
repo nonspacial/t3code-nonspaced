@@ -1240,7 +1240,7 @@ const make = Effect.gen(function* () {
     for (const instance of instances.values()) {
       if (instance.role !== "working") continue;
       put(instance.threadId, instance.profile.id, workingStateOf(instance, instance.relativePath));
-      for (const [threadId, relativePath] of instance.sharers) {
+      for (const [threadId, { relativePath }] of instance.sharers) {
         put(threadId, instance.profile.id, workingStateOf(instance, relativePath));
       }
     }
@@ -3033,10 +3033,11 @@ const make = Effect.gen(function* () {
               settleProgramTemp(
                 tempRunOf(instance),
                 instance.programTemp,
-                intent.discarded || exitedNormally
-                  ? "nothing"
-                  : ending === "failed"
-                    ? "neverRan"
+                // A start that never ran, even one whose launcher exited 0, left nothing new.
+                ending === "failed"
+                  ? "neverRan"
+                  : intent.discarded || exitedNormally
+                    ? "nothing"
                     : { kind: ending === "crashed" ? "crashed" : "closed", clean },
               ),
             );
@@ -4161,7 +4162,7 @@ const make = Effect.gen(function* () {
       claim.profile.id === file.profile.id &&
       (yield* stillOpen(claim, file.filePath))
     ) {
-      claim.sharers.set(threadId, file.relativePath);
+      claim.sharers.set(threadId, { relativePath: file.relativePath, root: file.root });
       clearFailedStart(threadId, file.profile.id);
       cancelOwedClose(claim);
       yield* syncProgramAgentAccess(claim);
@@ -4642,7 +4643,7 @@ const make = Effect.gen(function* () {
     if (instance.role !== "working" || instance.threadId !== threadId || next === undefined) {
       return false;
     }
-    const [nextThread, nextPath] = next;
+    const [nextThread, { relativePath: nextPath, root: nextRoot }] = next;
     // Whatever the leaving thread's agent was granted ends with it.
     yield* revokeAgentListener(instance);
     instance.sharers.delete(nextThread);
@@ -4650,10 +4651,12 @@ const make = Effect.gen(function* () {
     instance.key = workingKey(nextThread, instance.profile.id);
     instance.threadId = nextThread;
     instance.relativePath = nextPath;
-    if (instance.endFile.file.kind === "workspace") {
+    // Its files are named from the next owner's root, which may be nested in the last one's.
+    instance.workspaceRoot = nextRoot;
+    if (instance.endFile.path !== null) {
       instance.endFile = {
         ...instance.endFile,
-        file: { kind: "workspace", relativePath: nextPath },
+        file: keptFileOf(instance.endFile.path, nextRoot, path.relative),
       };
     }
     instances.set(instance.key, instance);
@@ -4661,7 +4664,8 @@ const make = Effect.gen(function* () {
     yield* endProgramAccess(instance, { threadId, role: "working" });
     yield* syncProgramAgentAccess(instance);
     // Its end keeps its copy for its owner then, and a start after a crash salvages it for the
-    // owner its launch folder names: the new one.
+    // owner its launch folder names: the new one, with the file as that owner names it.
+    yield* writeRunFacts(instance);
     yield* writeLaunchRecord(instance).pipe(
       Effect.catch((cause) =>
         Effect.logWarning("couldn't pass a shared program's launch record on", { cause }),

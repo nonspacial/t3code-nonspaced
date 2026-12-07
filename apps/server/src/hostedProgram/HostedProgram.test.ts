@@ -88,6 +88,8 @@ interface Host {
   readonly readiness?: HostedBlenderSetup.HostedBlenderReadiness;
   readonly env: NodeJS.ProcessEnv;
   readonly workspaceRoot: string;
+  /** The other thread's worktree, when it isn't `workspaceRoot`. */
+  readonly otherWorkspaceRoot?: string;
   readonly baseDir: string;
   /** Runs before each thread lookup, so a test can hold `open` mid-validation. */
   readonly beforeThreadLookup?: () => Effect.Effect<void>;
@@ -250,7 +252,10 @@ const layerFor = (host: Host) =>
               Effect.as(
                 id === threadId || id === otherThreadId
                   ? ({
-                      worktreePath: host.workspaceRoot,
+                      worktreePath:
+                        id === otherThreadId
+                          ? (host.otherWorkspaceRoot ?? host.workspaceRoot)
+                          : host.workspaceRoot,
                       projectId: "project",
                       runtimeMode: host.runtimeMode ?? "approval-required",
                       interactionMode: host.interactionMode ?? "default",
@@ -8890,9 +8895,16 @@ with open(os.path.join(folder, "launches.log"), "a") as log:
                           "temp": next((value.split("=", 1)[1] for flag, value in zip(own, own[1:])
                                         if flag == "--env" and value.startswith("FAKECAD_TEMP=")),
                                        None)}) + "\n")
-# A test asked the next start to fail: the helper exits before it is ready, as a failed one does.
+# A test asked the next start to fail: the helper exits before it is ready, as a failed one does,
+# or with "0" the program's launcher exits cleanly before any window appears.
 if os.path.exists(os.path.join(folder, "fail-start")):
+    code = open(os.path.join(folder, "fail-start")).read()
     os.remove(os.path.join(folder, "fail-start"))
+    if code == "0":
+        data = json.dumps({"type": "exited", "process": "blender", "code": 0, "signal": None}).encode()
+        sys.stdout.buffer.write(struct.pack(">IB", len(data) + 1, 1) + data)
+        sys.stdout.buffer.flush()
+        sys.exit(0)
     sys.exit(1)
 # A 1x1 PNG, written for every captured frame; the size reported is the display's.
 FRAME = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
@@ -9506,6 +9518,8 @@ const fakecad = Effect.fn(function* (
     | "beforeThreadLookup"
     | "programTested"
   > & {
+    /** The other thread's worktree is this folder inside this thread's. */
+    readonly otherWorkspaceFolder?: string;
     readonly timings?: Partial<HostedProgram.HooklessTimings>;
     /** The thread's runtime mode, as its agent's tools read it. */
     readonly runtimeMode?: RuntimeMode;
@@ -9567,6 +9581,9 @@ const fakecad = Effect.fn(function* (
       ? {}
       : { beforeThreadLookup: host.beforeThreadLookup }),
     ...(host.programTested === undefined ? {} : { programTested: host.programTested }),
+    ...(host.otherWorkspaceFolder === undefined
+      ? {}
+      : { otherWorkspaceRoot: NodePath.join(dir, host.otherWorkspaceFolder) }),
   });
   // Where `find` finds the program; moved, the profile runs another executable.
   let programDir = bin;
@@ -10021,8 +10038,15 @@ describe("A program without a hook", () => {
 
   it.live("a Reopen that fails to start keeps the recovery it was opening for the next one", () =>
     Effect.gen(function* () {
+      // Its launcher can fail, or exit 0 before any window appears: neither ever ran.
+      for (const failure of ["1", "0"]) yield* failedReopen(failure);
+    }).pipe(Effect.scoped),
+  );
+
+  const failedReopen = (failure: string) =>
+    Effect.gen(function* () {
       const { dir, service, awaitState, answer, launches } = yield* fakecad(
-        "temp-failed-reopen",
+        `temp-failed-reopen-${failure}`,
         {},
         RECOVERING,
       );
@@ -10035,7 +10059,7 @@ describe("A program without a hook", () => {
       const crashed = yield* awaitState((state) => state.status === "crashed");
       assert(crashed.status === "crashed");
       const key = crashed.copies[0]!.key;
-      NodeFS.writeFileSync(NodePath.join(dir, "fail-start"), "");
+      NodeFS.writeFileSync(NodePath.join(dir, "fail-start"), failure);
       yield* service
         .reopen({ threadId, key, restore: false, profile: "fakecad" })
         .pipe(Effect.ignore);
@@ -10043,15 +10067,14 @@ describe("A program without a hook", () => {
       yield* awaitState((state) => state.status === "starting");
       yield* awaitState((state) => state.status === "crashed");
       expect(launches().at(-1)?.temp).toBe(temp);
-      expect(NodeFS.existsSync(NodePath.join(temp, "autosave.fcad"))).toBe(true);
+      expect(NodeFS.existsSync(NodePath.join(temp, "autosave.fcad")), failure).toBe(true);
       const card = (yield* service.keptCopies(threadId)).find((copy) => copy.key === key);
-      expect(card).toMatchObject({ programRecovery: true });
+      expect(card, failure).toMatchObject({ programRecovery: true });
       yield* service.reopen({ threadId, key, restore: false, profile: "fakecad" });
       yield* awaitState((state) => state.status === "running");
       expect(launches().at(-1)?.temp).toBe(temp);
       expect(NodeFS.existsSync(NodePath.join(temp, "autosave.fcad"))).toBe(true);
-    }).pipe(Effect.scoped),
-  );
+    }).pipe(Effect.scoped);
 
   it.live(
     "a recovery folder T3 died with stays its file's past another file's run, for Reopen",
@@ -12243,6 +12266,12 @@ describe("Open modes and working copies for any program", () => {
         const copy = NodePath.join(dir, copyName);
         const read = (file: string) => NodeFS.readFileSync(file, "utf8");
         const modeOf = (file: string) => NodeFS.statSync(file).mode & 0o7777;
+        // The new copy is shared exactly as its master: the ACL's mask never becomes group access.
+        expect({ mode: modeOf(copy), acl: acl === null ? null : aclOf(copy) }).toEqual({
+          mode: acl === null ? 0o600 : 0o640,
+          acl,
+        });
+        if (group !== undefined) expect(NodeFS.statSync(copy).gid).toBe(group);
         NodeFS.writeFileSync(copy, "mine\n");
         expect(
           yield* service.copyBack({
@@ -12796,30 +12825,85 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a shared program passes with its records, and a crash after keeps them there", () =>
-    Effect.gen(function* () {
-      const { dir, service, awaitState, answer } = yield* fakecad("shared-handoff", {
-        close: "exits",
-      });
-      const awaitOther = yield* statesOf(service, otherThreadId);
-      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
-      yield* awaitState(isRunning);
-      yield* service.open(
-        { threadId: otherThreadId, relativePath: "drawing.fcad" },
-        { profile: FAKECAD },
-      );
-      yield* awaitOther(isRunning);
-      // The thread that opened it is deleted: the program is the other's from now on.
-      yield* service.forgetThread({ threadId });
-      yield* awaitState((state) => state.status === "stopped");
-      expect(launchRecords(dir)).toMatchObject([{ threadId: otherThreadId }]);
-      answer("crash");
-      expect(card(yield* awaitOther((state) => state.status === "crashed"))).toEqual({
-        status: "crashed",
-        relativePath: "drawing.fcad",
-        recovery: false,
-      });
-    }).pipe(Effect.scoped),
+  it.live(
+    "a shared program passes with its records, named under its next owner's root, and a crash after keeps them there",
+    () =>
+      Effect.gen(function* () {
+        // The other thread's worktree is a folder inside this thread's: each names the file from
+        // its own root.
+        const { dir, layer, service, answer, launches } = yield* fakecad(
+          "shared-handoff",
+          { close: "exits", dirty: true },
+          FAKECAD,
+          { otherWorkspaceFolder: "sub" },
+        );
+        const sub = NodePath.join(dir, "sub");
+        NodeFS.mkdirSync(sub);
+        NodeFS.writeFileSync(NodePath.join(sub, "drawing.fcad"), "drawing\n");
+        const launchesDir = NodePath.join(
+          dir,
+          "userdata",
+          "hosted-programs",
+          "fakecad",
+          "launches",
+        );
+        const left = NodePath.join(dir, "left-launch");
+        let launchName = "";
+        yield* Effect.gen(function* () {
+          const awaitThis = yield* statesOf(service, threadId);
+          const awaitOther = yield* statesOf(service, otherThreadId);
+          yield* service.open({ threadId, relativePath: "sub/drawing.fcad" }, { profile: FAKECAD });
+          yield* awaitThis(isRunning);
+          yield* service.open(
+            { threadId: otherThreadId, relativePath: "drawing.fcad" },
+            { profile: FAKECAD },
+          );
+          yield* awaitOther(isRunning);
+          // The thread that opened it is deleted: the program is the other's from now on.
+          yield* service.forgetThread({ threadId });
+          yield* awaitThis((state) => state.status === "stopped");
+          expect(launchRecords(dir)).toMatchObject([
+            { threadId: otherThreadId, relativePath: "drawing.fcad", workspaceRoot: sub },
+          ]);
+          // T3 dies here, leaving the launch folder for the next start's salvage.
+          launchName = NodeFS.readdirSync(launchesDir)[0]!;
+          NodeFS.cpSync(NodePath.join(launchesDir, launchName), left, { recursive: true });
+          answer("crash");
+          expect(card(yield* awaitOther((state) => state.status === "crashed"))).toEqual({
+            status: "crashed",
+            relativePath: "drawing.fcad",
+            recovery: false,
+          });
+        });
+        // Salvaged after a restart, the card names the file from its owner's root, and opens it.
+        NodeFS.rmSync(NodePath.join(dir, "userdata", "hosted-programs", "blender", "recovery"), {
+          recursive: true,
+          force: true,
+        });
+        NodeFS.cpSync(left, NodePath.join(launchesDir, launchName), { recursive: true });
+        const restarted = yield* serviceFor(layer);
+        const awaitOther = yield* statesOf(restarted, otherThreadId);
+        const crashed = yield* awaitOther((state) => state.status === "crashed");
+        expect(card(crashed)).toEqual({
+          status: "crashed",
+          relativePath: "drawing.fcad",
+          recovery: false,
+        });
+        assert(crashed.status === "crashed");
+        yield* restarted.reopen(
+          {
+            threadId: otherThreadId,
+            key: crashed.copies[0]!.key,
+            restore: false,
+            profile: "fakecad",
+          },
+          { profile: FAKECAD },
+        );
+        yield* awaitOther(isRunning);
+        expect(launches().at(-1)?.program.slice(1)).toEqual([
+          NodeFS.realpathSync(NodePath.join(sub, "drawing.fcad")),
+        ]);
+      }).pipe(Effect.scoped),
   );
 
   it.live("deleting the last thread of a shared program closes it as a settle does", () =>

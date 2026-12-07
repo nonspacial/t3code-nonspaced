@@ -498,6 +498,15 @@ export const createWorkingCopy = Effect.fnUntraced(function* (master: string, wo
       });
       const partial = path.join(staging, "copy");
       yield* fileSystem.copyFile(master, partial);
+      // The copy is shared as its master is, or with nobody: a copied mode alone turns an ACL's
+      // mask into group access.
+      yield* keepAccess(master, partial).pipe(
+        Effect.catch(() =>
+          fileSystem
+            .chmod(partial, 0o600)
+            .pipe(Effect.andThen(Effect.try(() => posixAcl().set(partial, null)))),
+        ),
+      );
       return yield* publishAt(partial, workingCopy);
     }),
   ).pipe(Effect.mapError(() => new WorkingCopyFailure({ reason: "couldNotCopy" })));
@@ -521,28 +530,36 @@ export const stageBesideMaster = Effect.fnUntraced(function* (copy: OpenMediaFil
     .makeTempDirectoryScoped({ directory: path.dirname(master), prefix: ".t3-copy-back-" })
     .pipe(Effect.mapError(couldNotCopy));
   const partial = path.join(staging, "master");
-  const { mode, uid, gid } = yield* fileSystem.stat(master).pipe(Effect.mapError(couldNotCopy));
-  if (Option.isNone(uid) || Option.isNone(gid)) return yield* accessNotKept();
-  const acl = yield* Effect.try({ try: () => posixAcl().get(master), catch: accessNotKept });
+  const { mode } = yield* fileSystem.stat(master).pipe(Effect.mapError(couldNotCopy));
   // A save meanwhile changes what is copied; the caller's check of the copy's revision sees it.
   yield* copyOpenFile(copy, partial, mode & 0o7777).pipe(Effect.mapError(couldNotCopy));
-  // Whoever may read the master may read what replaces it, and nobody else: its owner and group,
-  // then its mode, which a change of owner may clear set-id bits from, then its ACL, which sets the
-  // group bits. Any one not kept refuses.
-  yield* fileSystem.chown(partial, uid.value, gid.value).pipe(Effect.mapError(accessNotKept));
-  yield* fileSystem.chmod(partial, mode & 0o7777).pipe(Effect.mapError(accessNotKept));
-  yield* Effect.try({ try: () => posixAcl().set(partial, acl), catch: accessNotKept });
-  const kept = yield* fileSystem.stat(partial).pipe(Effect.mapError(accessNotKept));
-  const keptAcl = yield* Effect.try({ try: () => posixAcl().get(partial), catch: accessNotKept });
+  yield* keepAccess(master, partial).pipe(Effect.mapError(accessNotKept));
+  return partial;
+});
+
+/**
+ * Gives `target` exactly `source`'s access, checked after: its owner and group, then its mode,
+ * which a change of owner may clear set-id bits from, then its ACL, which sets the group bits.
+ * Fails if any one isn't kept, so whoever may read `source` may read `target`, and nobody else.
+ */
+const keepAccess = Effect.fnUntraced(function* (source: string, target: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const { mode, uid, gid } = yield* fileSystem.stat(source);
+  if (Option.isNone(uid) || Option.isNone(gid)) return yield* Effect.fail("no owner");
+  const acl = yield* Effect.try(() => posixAcl().get(source));
+  yield* fileSystem.chown(target, uid.value, gid.value);
+  yield* fileSystem.chmod(target, mode & 0o7777);
+  yield* Effect.try(() => posixAcl().set(target, acl));
+  const kept = yield* fileSystem.stat(target);
+  const keptAcl = yield* Effect.try(() => posixAcl().get(target));
   if (
     !Option.contains(kept.uid, uid.value) ||
     !Option.contains(kept.gid, gid.value) ||
     kept.mode !== mode ||
     (acl === null ? keptAcl !== null : keptAcl === null || !acl.equals(keptAcl))
   ) {
-    return yield* accessNotKept();
+    return yield* Effect.fail("not kept");
   }
-  return partial;
 });
 
 const ACL_ACCESS = "system.posix_acl_access";
