@@ -116,12 +116,16 @@ export const readOwnFileRevision = (filePath: string) =>
     ),
   );
 
-/** Writes an opened file's whole contents to a new file at `to`, synced to the disk. */
-export const copyOpenFile = (file: OpenMediaFile, to: string) =>
+/**
+ * Writes an opened file's whole contents to a new file at `to`, synced to the disk, with `mode`
+ * when given rather than the umask's.
+ */
+export const copyOpenFile = (file: OpenMediaFile, to: string, mode?: number) =>
   Effect.tryPromise({
     try: async () => {
       const out = await NodeFSP.open(to, "wx");
       try {
+        if (mode !== undefined) await out.chmod(mode);
         const buffer = Buffer.allocUnsafe(1 << 20);
         for (let position = 0; ;) {
           const { bytesRead } = await file.handle.read(buffer, 0, buffer.length, position);

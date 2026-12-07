@@ -578,11 +578,6 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Why the agent may not drive `profile`'s program in `role` now, or null when it may. A program
-   * with a registered MCP takes the agent's input only while the agent holds the same live grant
-   * for its session and role that its MCP needs.
-   */
-  /**
    * The server of `profile`'s registered MCP in `role` that this session was given, or none: its
    * MCP confirmed, Allow agents on and (for Blender) setup done when the session started.
    */
@@ -601,6 +596,11 @@ const make = Effect.gen(function* () {
     return role === "master" ? servers.master : servers.hosted;
   });
 
+  /**
+   * Why the agent may not drive `profile`'s program in `role` now, or null when it may. A program
+   * with a registered MCP takes the agent's input only while the agent holds the same live grant
+   * for its session and role that its MCP needs.
+   */
   const grantRefusal = Effect.fnUntraced(function* (
     threadId: ThreadId,
     session: string,
@@ -1058,64 +1058,28 @@ const make = Effect.gen(function* () {
 
   const masterOpen: ProgramAgents["Service"]["masterOpen"] = Effect.fn("ProgramAgents.masterOpen")(
     function* (call) {
+      // No client shows another program's master or quits it, and Copy back waits while one
+      // runs: only Blender's object-by-object copy-back needs one.
+      if (call.profile !== BLENDER_PROFILE_ID) {
+        return yield* new HostedBlenderToolError({
+          reason:
+            "Only Blender opens a master. For any other program, quit it with its working copy saved, and ask the user to use Copy back in the Programs pane.",
+        });
+      }
       const start = yield* starting(call, "program_master_open");
       const { profile } = start;
-      if (profile.id === BLENDER_PROFILE_ID) {
-        const room = yield* openBlenderMaster(call);
-        if (room._tag === "waiting") return waitingMaster(profile, call.path, room.waiting);
-        // The desktop server is the person's own; `blender-master` only if this session has it.
-        const held = yield* sessionMcpServer(call.threadId, call.session, profile, "master");
-        const { mcpServer, ...rest } = room.value;
-        return {
-          profile: profile.id,
-          ...rest,
-          ...(mcpServer === undefined || (mcpServer !== DESKTOP_MCP_SERVER && held === undefined)
-            ? {}
-            : { mcpServer }),
-        };
-      }
-      const at = yield* inWorkspace(call.threadId, call.path);
-      const room = yield* whenRoom(
-        {
-          threadId: call.threadId,
-          session: call.session,
-          profile,
-          role: "master",
-          file: call.path,
-          relativePath: at.relativePath,
-          tool: "program_master_open",
-          allowed: start.allowed,
-        },
-        hostedBlender
-          .openMaster(
-            { threadId: call.threadId, relativePath: at.relativePath },
-            { ...start.launch, agentSession: call.session },
-          )
-          .pipe(Effect.mapError(start.refusal)),
-      );
-      if (room._tag === "waiting") {
-        return waitingMaster(profile, path.join(at.root, at.relativePath), room.waiting);
-      }
-      const opened = room.value;
-      const state = Option.getOrUndefined(
-        yield* Stream.runHead(hostedBlender.masterState(call.threadId, profile.id)),
-      );
+      const room = yield* openBlenderMaster(call);
+      if (room._tag === "waiting") return waitingMaster(profile, call.path, room.waiting);
+      // The desktop server is the person's own; `blender-master` only if this session has it.
+      const held = yield* sessionMcpServer(call.threadId, call.session, profile, "master");
+      const { mcpServer, ...rest } = room.value;
       return {
         profile: profile.id,
-        master: path.join(at.root, at.relativePath),
-        status:
-          opened._tag === "desktop"
-            ? "desktop"
-            : state?.status === "running"
-              ? "running"
-              : "starting",
-        ...Option.match(
-          Option.fromUndefinedOr(
-            yield* sessionMcpServer(call.threadId, call.session, profile, "master"),
-          ),
-          { onNone: () => ({}), onSome: (mcpServer) => ({ mcpServer }) },
-        ),
-      } satisfies HostedProgramToolMasterOpenResult;
+        ...rest,
+        ...(mcpServer === undefined || (mcpServer !== DESKTOP_MCP_SERVER && held === undefined)
+          ? {}
+          : { mcpServer }),
+      };
     },
     Effect.provideContext(context),
   );

@@ -38,32 +38,54 @@ export const programCommand = (
   values: Placeholders,
 ) => [program, ...fill(profile.launch.command.slice(1), values)];
 
+const unmarkedTitle = (profile: HostedProgramProfile, text: string) => {
+  const marker = profile.window.unsavedTitleMarker;
+  let named = text.trim();
+  if (marker !== undefined && named.startsWith(marker)) named = named.slice(marker.length).trim();
+  if (marker !== undefined && named.endsWith(marker)) named = named.slice(0, -marker.length).trim();
+  return named;
+};
+
+/**
+ * The project file a main window's title ends with, after its path or a `: `
+ * (TouchDesigner's `TouchDesigner <build>: <path>`), and that path as written, if it has one.
+ */
+const titledFile = (profile: HostedProgramProfile, title: string) => {
+  if (profile.window.titleMatch === undefined) return undefined;
+  const unmarked = unmarkedTitle(profile, title);
+  // A Windows program under Wine names it by its Windows path.
+  const name = (unmarked.split(/[\\/:]/).at(-1) ?? "").trim();
+  if (!isProjectFile(profile, name)) return undefined;
+  const written = (unmarked.split(": ").at(-1) ?? "").trim();
+  return { name, path: /[\\/]/.test(written) ? written : undefined };
+};
+
 /**
  * The document a main window's title names, without the unsaved marker the title read looks for:
- * the project file ending it, after its path or a `: ` (TouchDesigner's `TouchDesigner <build>:
- * <path>`), else what comes before its `titleMatch` (`<doc> - FreeCAD`). None without either.
+ * the project file ending it (see `titledFile`), else what comes before its `titleMatch`
+ * (`<doc> - FreeCAD`). None without either.
  */
 export const titledName = (profile: HostedProgramProfile, title: string) => {
-  const { titleMatch, unsavedTitleMarker: marker } = profile.window;
-  if (titleMatch === undefined) return undefined;
-  const unmarked = (text: string) => {
-    let named = text.trim();
-    if (marker !== undefined && named.startsWith(marker)) named = named.slice(marker.length).trim();
-    if (marker !== undefined && named.endsWith(marker))
-      named = named.slice(0, -marker.length).trim();
-    return named;
-  };
-  // A Windows program under Wine names it by its Windows path.
-  const last = (
-    unmarked(title)
-      .split(/[\\/:]/)
-      .at(-1) ?? ""
-  ).trim();
-  if (isProjectFile(profile, last)) return last;
-  const end = title.lastIndexOf(titleMatch);
+  const file = titledFile(profile, title);
+  if (file !== undefined) return file.name;
+  const { titleMatch } = profile.window;
+  const end = titleMatch === undefined ? -1 : title.lastIndexOf(titleMatch);
   if (end < 0) return undefined;
-  const named = unmarked(title.slice(0, end));
+  const named = unmarkedTitle(profile, title.slice(0, end));
   return named === "" ? undefined : named;
+};
+
+/**
+ * Where the title's document is, when the title gives its path: absolute, with Wine's `Z:` drive
+ * as `/`. Null when T3 can't tell where that path is (another drive, or a relative path), and
+ * undefined when the title names the document alone.
+ */
+export const titledPath = (profile: HostedProgramProfile, title: string) => {
+  const written = titledFile(profile, title)?.path;
+  if (written === undefined) return undefined;
+  const unix = written.replaceAll("\\", "/");
+  if (unix.startsWith("/")) return unix;
+  return /^z:\//i.test(unix) ? unix.slice(2) : null;
 };
 
 /** The arguments that load the profile's hook plugin, if it has one. */
@@ -75,12 +97,10 @@ export const isProjectFile = (profile: HostedProgramProfile, name: string) => {
   return profile.project.extensions.some((extension) => lower.endsWith(extension.toLowerCase()));
 };
 
-/** `name` without the profile's extension it ends with exactly; recovery files are named so. */
+/** `name` without the profile's extension it ends with, in any case; recovery files are named so. */
 export const recoveryStemOf = (profile: HostedProgramProfile, name: string) => {
-  const extension = profile.project.extensions.find(
-    (candidate) => name.endsWith(candidate) && name !== candidate,
-  );
-  return extension === undefined ? name : name.slice(0, -extension.length);
+  const extension = profile.project.extensions.length === 0 ? "" : extensionOf(profile, name);
+  return extension === "" || extension === name ? name : name.slice(0, -extension.length);
 };
 
 /**

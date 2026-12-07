@@ -532,12 +532,15 @@ function OtherReopenCard(
       ? gt`Untitled`
       : fileName(copy.file.kind === "workspace" ? copy.file.relativePath : copy.file.path);
   const restores = copy.recovery && hookAnswers(program, "restore");
+  // Kept work, its copy's or the program's own, goes only once the person agrees.
+  const keepsWork = copy.recovery || copy.programRecovery === true;
   const run = async (action: "restore" | "fresh" | "dismiss") => {
     setPending(true);
     const input = { threadId: props.threadId, key: copy.key, profile: program.id };
     const result = await (
       action === "dismiss"
-        ? dismiss({
+        ? // `copy` is the one the confirmation showed: a copy kept since is left alone.
+          dismiss({
             environmentId: props.environmentId,
             input: { ...input, ...(copy.keptAt === undefined ? {} : { keptAt: copy.keptAt }) },
           })
@@ -553,6 +556,17 @@ function OtherReopenCard(
       );
     }
   };
+  const discard = () =>
+    Dialog.confirm({
+      title:
+        props.state.status === "crashed"
+          ? gt`Discard the autosave of ${{ name }}?`
+          : gt`Discard the unsaved changes to ${{ name }}?`,
+      message: gt`The file as last saved is kept. This can't be undone.`,
+      confirmText: gt`Discard`,
+      destructive: true,
+      onConfirm: () => void run("dismiss"),
+    });
   return (
     <StateMessage>
       <AppText className="text-center font-t3-medium text-base">
@@ -587,10 +601,10 @@ function OtherReopenCard(
             />
           ) : null}
           <Button
-            label={gt`Dismiss`}
+            label={keepsWork ? gt`Discard` : gt`Dismiss`}
             tone="text"
             disabled={pending}
-            onPress={() => void run("dismiss")}
+            onPress={keepsWork ? discard : () => void run("dismiss")}
           />
         </View>
       ) : null}

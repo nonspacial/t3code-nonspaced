@@ -771,40 +771,63 @@ function ReopenCard(props: {
           ) : null
         }
       />
-      <AlertDialog
+      <DiscardDialog
+        name={name}
+        crashed={crashed}
         open={confirmingDiscard !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirmingDiscard(null);
-        }}
-      >
-        <AlertDialogPopup>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              {crashed
-                ? gt`Discard the autosave of ${{ name }}?`
-                : gt`Discard the unsaved changes to ${{ name }}?`}
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              <T>The file as last saved is kept. This can't be undone.</T>
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogClose render={<Button variant="outline" size="sm" />}>
-              <T>Cancel</T>
-            </AlertDialogClose>
-            <Button
-              variant="destructive"
-              size="sm"
-              disabled={pending}
-              onClick={() => void run("dismiss", confirmingDiscard?.keptAt)}
-            >
-              <T>Discard</T>
-            </Button>
-          </AlertDialogFooter>
-        </AlertDialogPopup>
-      </AlertDialog>
+        pending={pending}
+        onCancel={() => setConfirmingDiscard(null)}
+        onDiscard={() => void run("dismiss", confirmingDiscard?.keptAt)}
+      />
       {memory.dialog}
     </>
+  );
+}
+
+/** Asks before a card lets go of work it kept: its copy, or the program's own recovery. */
+function DiscardDialog(props: {
+  readonly name: string;
+  readonly crashed: boolean;
+  readonly open: boolean;
+  readonly pending: boolean;
+  readonly onCancel: () => void;
+  readonly onDiscard: () => void;
+}) {
+  const gt = useGT();
+  const { name } = props;
+  return (
+    <AlertDialog
+      open={props.open}
+      onOpenChange={(open) => {
+        if (!open) props.onCancel();
+      }}
+    >
+      <AlertDialogPopup>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            {props.crashed
+              ? gt`Discard the autosave of ${{ name }}?`
+              : gt`Discard the unsaved changes to ${{ name }}?`}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            <T>The file as last saved is kept. This can't be undone.</T>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogClose render={<Button variant="outline" size="sm" />}>
+            <T>Cancel</T>
+          </AlertDialogClose>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={props.pending}
+            onClick={props.onDiscard}
+          >
+            <T>Discard</T>
+          </Button>
+        </AlertDialogFooter>
+      </AlertDialogPopup>
+    </AlertDialog>
   );
 }
 
@@ -2041,26 +2064,34 @@ function ProgramReopenCard(props: {
   const reopen = useAtomCommand(hostedProgramEnvironment.reopen, { reportFailure: false });
   const dismiss = useAtomCommand(hostedProgramEnvironment.dismiss, { reportFailure: false });
   const [pending, setPending] = useState(false);
+  // The copy the open Discard dialog shows: a copy kept since is never discarded with it.
+  const [confirmingDiscard, setConfirmingDiscard] = useState<{
+    readonly keptAt: number | undefined;
+  } | null>(null);
   const { program } = props.state;
   const [copy] = props.state.copies;
   const name = keptName(copy, gt`Untitled`);
   const restores = copy.recovery && hookAnswers(program, "restore");
+  // Kept work, its copy's or the program's own, goes only once the person agrees.
+  const keepsWork = copy.recovery || copy.programRecovery === true;
   const { copyPath } = copy;
   const { copyToClipboard, isCopied } = useCopyToClipboard<void>({
     onError: () =>
       toastManager.add(stackedThreadToast({ type: "error", title: gt`Couldn't copy the path` })),
   });
-  const run = async (action: "restore" | "fresh" | "dismiss") => {
+  const run = async (action: "restore" | "fresh" | "dismiss", shown?: number) => {
     setPending(true);
+    const keptAt = shown ?? copy.keptAt;
     const input = { threadId: props.threadRef.threadId, key: copy.key, profile: program.id };
     const result =
       action === "dismiss"
         ? await dismiss({
             environmentId,
-            input: { ...input, ...(copy.keptAt === undefined ? {} : { keptAt: copy.keptAt }) },
+            input: { ...input, ...(keptAt === undefined ? {} : { keptAt }) },
           })
         : await reopen({ environmentId, input: { ...input, restore: action === "restore" } });
     setPending(false);
+    setConfirmingDiscard(null);
     if (result._tag === "Failure") {
       toastManager.add(
         stackedThreadToast({
@@ -2120,10 +2151,20 @@ function ProgramReopenCard(props: {
               size="sm"
               variant="outline"
               disabled={pending}
-              onClick={() => void run("dismiss")}
+              onClick={() =>
+                keepsWork ? setConfirmingDiscard({ keptAt: copy.keptAt }) : void run("dismiss")
+              }
             >
-              <T>Dismiss</T>
+              {keepsWork ? <T>Discard</T> : <T>Dismiss</T>}
             </Button>
+            <DiscardDialog
+              name={name}
+              crashed={props.state.status === "crashed"}
+              open={confirmingDiscard !== null}
+              pending={pending}
+              onCancel={() => setConfirmingDiscard(null)}
+              onDiscard={() => void run("dismiss", confirmingDiscard?.keptAt)}
+            />
           </>
         ) : null
       }

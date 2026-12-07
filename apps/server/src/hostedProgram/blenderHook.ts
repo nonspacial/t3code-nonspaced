@@ -217,7 +217,7 @@ export interface BlenderHookHost {
     blendPath: string,
   ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   /** A file of the thread's workspace the profile may open, and what its launch runs. */
-  readonly checkedBlend: (
+  readonly checkedFile: (
     threadId: ThreadId,
     relativePath: string,
     profile: HostedProgramProfile,
@@ -597,7 +597,7 @@ export const make: (
     const known =
       instance.role === "master" ? host.masterOf(threadId, instance.profile.id) : undefined;
     const openFile: KeptFile =
-      known !== undefined && filepath === instance.blendPath
+      known !== undefined && filepath === instance.filePath
         ? { kind: "workspace", relativePath: known.relativePath }
         : keptFileOf(filepath, instance.workspaceRoot, path.relative);
     return { ...view, openFile };
@@ -743,7 +743,7 @@ export const make: (
         : undefined;
     // Its path and unsaved changes go together, and both go when it no longer has the file.
     for (const known of host.masters()) {
-      if (known.blendPath !== blendPath) continue;
+      if (known.filePath !== blendPath) continue;
       known.desktop =
         open !== undefined
           ? "open"
@@ -769,7 +769,7 @@ export const make: (
       if (Option.isNone(desktop)) {
         return yield* new HostedBlenderError({ reason: "desktopUnreachable" });
       }
-      const blendPath = known.blendPath;
+      const blendPath = known.filePath;
       yield* host.inMasterQueue(blendPath)(
         Effect.gen(function* () {
           // Checked in its turn: a leave queued first may have dropped the thread's choice.
@@ -809,7 +809,7 @@ export const make: (
             ),
           );
           for (const other of host.masters()) {
-            if (other.blendPath !== blendPath) continue;
+            if (other.filePath !== blendPath) continue;
             other.desktop = null;
             other.desktopPath = null;
             other.desktopDirty = false;
@@ -824,22 +824,18 @@ export const make: (
           yield* host.publishNow();
           // The threads that still chose this master go with it, the mover first if it did.
           const mover = host.masterOf(threadId, BLENDER_PROFILE.id);
-          if (mover?.blendPath === blendPath) mover.chosen = true;
+          if (mover?.filePath === blendPath) mover.chosen = true;
           const movers = [...host.masters()]
             .filter(
               (other) =>
-                other.blendPath === blendPath &&
+                other.filePath === blendPath &&
                 other.chosen &&
                 other.profile.id === BLENDER_PROFILE.id,
             )
             .toSorted((a) => (a.threadId === threadId ? -1 : 0));
           const first = movers[0];
           if (first === undefined) return;
-          const file = yield* host.checkedBlend(
-            first.threadId,
-            first.relativePath,
-            BLENDER_PROFILE,
-          );
+          const file = yield* host.checkedFile(first.threadId, first.relativePath, BLENDER_PROFILE);
           const opened = yield* host.joinMaster(first.threadId, file);
           if (opened._tag === "desktop") {
             return yield* new HostedBlenderError({ reason: "desktopDidNotQuit" });
@@ -857,7 +853,7 @@ export const make: (
    */
   const openByMove = Effect.fnUntraced(function* (threadId: ThreadId, relativePath: string) {
     // The master is stored by the path the workspace check gives, which the Move must name.
-    const chosen = (yield* host.checkedBlend(threadId, relativePath, BLENDER_PROFILE)).relativePath;
+    const chosen = (yield* host.checkedFile(threadId, relativePath, BLENDER_PROFILE)).relativePath;
     // Moving was agreed as the exception: never asked about memory, before or after the desktop
     // Blender saves and quits.
     return yield* Effect.gen(function* () {
@@ -929,7 +925,7 @@ export const make: (
             userResources,
             blender: input.program,
             addonPath,
-            blendPath: instance.blendPath,
+            blendPath: instance.filePath,
             controlSocket: input.controlSocket,
             mcpPort: addonPort,
             recover: instance.recover,

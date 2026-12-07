@@ -33,7 +33,7 @@ import type { ViewerFlow } from "./ViewerFlow.ts";
 /** A thread's master file in one program: its checked real path, and what T3 last saw of it. */
 export interface KnownMaster {
   readonly threadId: ThreadId;
-  readonly blendPath: string;
+  readonly filePath: string;
   readonly relativePath: string;
   desktop: "open" | "noAddon" | null;
   desktopDirty: boolean;
@@ -56,7 +56,7 @@ export interface CheckedFile {
   readonly profile: HostedProgramProfile;
   readonly relativePath: string;
   /** Its real path, or "" for an empty start. */
-  readonly blendPath: string;
+  readonly filePath: string;
   /** The workspace's real root. */
   readonly root: string;
 }
@@ -214,7 +214,7 @@ export interface Instance {
   /** The owner's name for the file, which a shared program takes from its next owner. */
   relativePath: string;
   /** The checked real path `open` resolved; `run` never resolves it again. */
-  readonly blendPath: string;
+  readonly filePath: string;
   /** The program this instance runs, which says how it launches and what it leaves to recover. */
   readonly profile: HostedProgramProfile;
   /** What its profile's hook means to the service; `CORE_HOOK` without an extension. */

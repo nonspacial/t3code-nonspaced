@@ -14061,5 +14061,7 @@
   ],
   "a918a817532faf51": "Det körs i ditt eget Wine-prefix, så det delar ditt TouchDesigners inställningar, senaste filer, licens och startkomponenter. En MCP-server i det, som twozeros, kan nås av alla lokala processer, utanför T3 Codes agentlås och Tillåt agenter.",
   "ec41e592c0541e12": "Wine ritar TouchDesigner 22 px kortare än fönstret, så en smal remsa syns längst ned i panelen.",
-  "ff8a239ef06e3d2c": "FreeCAD sparar återställningsfiler automatiskt i en egen tillfällig mapp för den här tråden, skild från din skrivbords-FreeCADs. Efter en krasch eller ett stopp erbjuder FreeCAD att återställa dem när du öppnar det igen i den här tråden; en vanlig stängning eller ett förkastande tar bort dem."
+  "ff8a239ef06e3d2c": "FreeCAD sparar återställningsfiler automatiskt i en egen tillfällig mapp för den här tråden, skild från din skrivbords-FreeCADs. Efter en krasch eller ett stopp erbjuder FreeCAD att återställa dem när du öppnar det igen i den här tråden; en vanlig stängning eller ett förkastande tar bort dem.",
+  "4ee13c6ab684f809": ["Det gick inte att öppna i ", ["program"]],
+  "bf620db7bc8c6ef7": ["Öppna i ", ["program"]]
 }

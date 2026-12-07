@@ -14,7 +14,9 @@ import {
   programCommand,
   programHelperArguments,
   profileVariables,
+  recoveryStemOf,
   titledName,
+  titledPath,
   workingCopyNameOf,
 } from "./programProfile.ts";
 import { comboKeys } from "./programInput.ts";
@@ -236,9 +238,21 @@ describe("profile rules", () => {
     ] as const) {
       expect(titledName(profile, title), title).toBe(named);
     }
+    // Where it gives the path, the file is that path: Wine's Z: drive is /, and any other drive
+    // is nowhere T3 can name.
+    for (const [title, at] of [
+      ["TouchDesigner 2025.32460: z:/w/My Set.toe*", "/w/My Set.toe"],
+      ["TouchDesigner 2025.32460: Z:\\w\\set.toe", "/w/set.toe"],
+      ["TouchDesigner 2025.32460: C:\\Users\\me\\set.toe", null],
+      ["TouchDesigner 2025: set.toe", undefined],
+    ] as const) {
+      expect(titledPath(TOUCHDESIGNER_PROFILE, title), title).toBe(at);
+    }
   });
 
   it("opens only the profile's own files, whatever their case", () => {
+    expect(recoveryStemOf(FREECAD_PROFILE, "Bracket.fcstd")).toBe("Bracket");
+    expect(recoveryStemOf(FREECAD_PROFILE, "Bracket.FCStd")).toBe("Bracket");
     expect(isProjectFile(HOOKLESS, "plans/Floor.SKT")).toBe(true);
     expect(isProjectFile(HOOKLESS, "plans/floor.blend")).toBe(false);
     expect(isProjectFile(BLENDER_PROFILE, "plans/floor.skt")).toBe(false);

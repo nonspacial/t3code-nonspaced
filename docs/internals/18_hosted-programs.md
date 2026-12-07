@@ -7,8 +7,9 @@ to the Programs pane and reachable by that thread's agent. Everything T3 knows a
 ones sit beside [`blenderProfile.ts`](../../apps/server/src/hostedProgram/blenderProfile.ts). A
 fact about one program goes in its profile, never as a branch in the service
 ([`HostedProgram.ts`](../../apps/server/src/hostedProgram/HostedProgram.ts)), and what only Blender
-does goes in Blender's hook (see The control hook). The helper and much of the client code keep
-their hosted Blender names.
+does goes in Blender's hook (see The control hook). The service keeps its programs' lifecycle and
+hands its viewers, agents' access, salvage and working copies to modules it builds with its own
+state. The helper and much of the client code keep their hosted Blender names.
 
 ## Upgrading never moves a file
 
@@ -111,7 +112,9 @@ file is the project's, not a thread's.
 
 ### Working copies and masters
 
-A thread has one master and one copy-back target per program, published to the pane, so a working
+Only Blender opens a master: no client shows another program's master or quits it, and copy-back
+waits while one runs, so agents are refused one for any other profile. A thread has one master and
+one copy-back target per program, published to the pane, so a working
 copy opened in one program never takes another program's target or closes its master. Opening a
 recorded copy runs every start check before the thread leaves its old master, so a refused open
 never strands it; a master the person chose meanwhile stands. The target changes only under the claim lock that
@@ -167,9 +170,8 @@ the agent's, through its MCP and its profile's instructions.
 
 Every quit T3 asks of a program is one `QuitRequest` on its instance
 ([`programInstance.ts`](../../apps/server/src/hostedProgram/programInstance.ts)), so an answer is matched
-to the quit it answers and a late one to a quit T3 gave up on. Whether the program stays open, a
-close is owed, a discard counts, and whether the run ended closed or stopped are read from those
-records, in one place each. Do not add flags beside them. An answer to a quit nothing still
+to the quit it answers and a late one to a quit T3 gave up on. What a run's quits decide is read
+from those records, in one place each. Do not add flags beside them. An answer to a quit nothing still
 waits on changes nothing.
 
 Only the person's own discard ends a run without keeping unsaved work. Every other quit without
@@ -219,8 +221,9 @@ an extension), and it calls the extension (`HookExtension`) to launch the progra
 the program's display or connection changes. Blender's is
 [`blenderHook.ts`](../../apps/server/src/hostedProgram/blenderHook.ts); a new rule for Blender goes
 there or in a fact of the hook, never in a branch of the service. The agent listener a hook opens on
-`agentAccess`, and a master's relays to it, stay in the service: any hook that `ownsAgentListener`
-uses them.
+`agentAccess`, and a master's relays to it, are the service's
+([`ProgramAgentAccess.ts`](../../apps/server/src/hostedProgram/ProgramAgentAccess.ts)), not
+Blender's: any hook that `ownsAgentListener` uses them.
 
 What a plugin author must honour:
 
@@ -244,11 +247,13 @@ program. Only Blender's hook restores kept changes as its program starts. Any ot
 reopens its file as saved, and its card says where the kept copy is.
 
 A program's own recovery is kept apart from the person's desktop copy of it, through the profile's
-recovery rules and per-launch temp folders. FreeCAD's recovery folder is one per thread and profile
-in T3's state, reserved before anything waits so two FreeCADs never share lock or autosave files.
-After a crash or a T3 stop it is kept and Reopen launches on it, so FreeCAD offers its own recovery;
-it is never deleted while a live program or another card uses it, and each run that leaves recovery
-moves the card's time on, so an old Dismiss can't delete newer work. Crash files beside the project
+recovery rules and per-launch temp folders. FreeCAD's recovery folder is reserved for a run
+before anything waits, so two FreeCADs never share lock or autosave files. It belongs to the
+recovery card that names it: an open never takes a folder another card or running program uses,
+except the card of the file it opens, and the folder goes only once no card names it and no program
+runs in it. After a crash or a T3 stop the card names it and Reopen launches on it, so FreeCAD offers
+its own recovery; each run that leaves recovery moves the card's time on, so an old Discard can't
+delete newer work. Crash files beside the project
 count only if written after launch and only as regular files, and are copied, never moved.
 
 At shutdown, a program that has said it is saving or quitting is released, never killed while it

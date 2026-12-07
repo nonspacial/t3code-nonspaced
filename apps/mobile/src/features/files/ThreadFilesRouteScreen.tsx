@@ -17,6 +17,7 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   type AssetResource,
   type BlendPreview,
+  BLENDER_PROFILE_ID,
   EnvironmentId,
   ProjectReadFileError,
   type ProjectReadFileResult,
@@ -92,6 +93,11 @@ import {
 } from "./filePath";
 import { BlendFileFacts, ModelFileNotice } from "./ModelFileFacts";
 import { useOpenInHostedBlender } from "../blender/useOpenInHostedBlender";
+import { useOpenInProgram } from "../programs/useOpenInProgram";
+import { useHostedProgramProfiles } from "../../state/hostedBlender";
+import { environmentServerConfigsAtom } from "../../state/server";
+import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
+import { fileProgramOf } from "@t3tools/client-runtime/state/hosted-programs";
 import { useWorkspaceFileAssetUrlState } from "./workspaceFileAssetUrl";
 import { MOBILE_FULL_FILE_MAX_BYTES, useFullFileText } from "./useFullFileText";
 
@@ -772,6 +778,26 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
       ? { environmentId, threadId, relativePath }
       : null,
   );
+  // Any other program's file opens in its program; a host without hosted programs lists none.
+  const serverConfigs = useAtomValue(environmentServerConfigsAtom);
+  const servesPrograms =
+    environmentId !== null && servesHostedPrograms(serverConfigs.get(environmentId));
+  const programProfiles = useHostedProgramProfiles(
+    servesPrograms && !isBlendFile && relativePath !== null ? environmentId : null,
+  ).data;
+  const fileProgram =
+    programProfiles === null || relativePath === null
+      ? undefined
+      : fileProgramOf(programProfiles, relativePath);
+  const openInProgram = useOpenInProgram(
+    fileProgram !== undefined &&
+      fileProgram.id !== BLENDER_PROFILE_ID &&
+      environmentId !== null &&
+      threadId !== null &&
+      relativePath !== null
+      ? { environmentId, threadId, relativePath, profile: fileProgram }
+      : null,
+  );
   // Metadata is needed only to distinguish directories; file contents can load concurrently.
   const needsFileContents = needsWorkspaceFileContents({
     relativePath,
@@ -1085,6 +1111,16 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
             inline: false,
             disabled: openInHostedBlender.disabled,
             onPress: openInHostedBlender.onPress,
+          } as const)
+        : null,
+      openInProgram
+        ? ({
+            id: "open-hosted-program",
+            title: openInProgram.title,
+            icon: "cube",
+            inline: false,
+            disabled: openInProgram.disabled,
+            onPress: openInProgram.onPress,
           } as const)
         : null,
       resolvedActiveMode === "preview" &&

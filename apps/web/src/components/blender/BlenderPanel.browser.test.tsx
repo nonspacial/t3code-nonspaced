@@ -2320,7 +2320,7 @@ it("names another program's file with no name Untitled, keeping Blender's word s
   expect(document.body.textContent).not.toContain("Untitled scene");
 });
 
-it("shows a crashed program's card on the rail beside a running Blender, and reopens it by its profile", async () => {
+it("shows a crashed program's card on the rail beside a running Blender, reopens it by its profile, and discards its recovery only once asked", async () => {
   using _app = startup();
   await canReopen();
   stream.state = {
@@ -2330,7 +2330,9 @@ it("shows a crashed program's card on the rail beside a running Blender, and reo
     others: [
       {
         status: "crashed",
-        copies: [kept("crashed", "drawings/part.fcad", false)],
+        copies: [
+          { ...kept("crashed", "drawings/part.fcad", false), programRecovery: true, keptAt: 5 },
+        ],
         program: FAKECAD,
       },
     ],
@@ -2351,6 +2353,27 @@ it("shows a crashed program's card on the rail beside a running Blender, and reo
             key: "workspace:drawings/part.fcad",
             profile: "fakecad",
             restore: false,
+          },
+        }),
+      }),
+    ]),
+  );
+  // Its recovery is work: Discard asks first, and lets go only of the copy the card showed.
+  const dismissed = () => stream.commands.filter((command) => command.label.endsWith(":dismiss"));
+  await screen.getByRole("button", { name: "Discard" }).click();
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(dialog.getByText("Discard the autosave of part.fcad?")).toBeVisible();
+  expect(dismissed()).toEqual([]);
+  await dialog.getByRole("button", { name: "Discard" }).click();
+  await vi.waitFor(() =>
+    expect(dismissed()).toEqual([
+      expect.objectContaining({
+        value: expect.objectContaining({
+          input: {
+            threadId: "thread-1",
+            key: "workspace:drawings/part.fcad",
+            profile: "fakecad",
+            keptAt: 5,
           },
         }),
       }),
