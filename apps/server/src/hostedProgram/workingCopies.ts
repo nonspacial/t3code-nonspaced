@@ -1,5 +1,3 @@
-import * as NodeChildProcess from "node:child_process";
-
 import {
   BLENDER_PROFILE_ID,
   type HostedProgramProfile,
@@ -11,6 +9,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
@@ -532,22 +531,20 @@ export const stageBesideMaster = Effect.fnUntraced(function* (copy: OpenMediaFil
       .chown(partial, staged.uid.value, gid.value)
       .pipe(Effect.mapError(accessNotKept));
   }
-  yield* Effect.tryPromise({
-    try: () => copyAccessOf(master, partial),
-    catch: accessNotKept,
-  });
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+  const copied = yield* spawner
+    .exitCode(
+      ChildProcess.make("cp", ["--attributes-only", "--preserve=mode", "--", master, partial], {
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "ignore",
+      }),
+    )
+    .pipe(Effect.mapError(accessNotKept));
+  if (copied !== 0) return yield* accessNotKept();
   const kept = yield* fileSystem.stat(partial).pipe(Effect.mapError(accessNotKept));
   if (Option.getOrNull(kept.gid) !== Option.getOrNull(gid) || kept.mode !== mode) {
     return yield* accessNotKept();
   }
   return partial;
 });
-
-const copyAccessOf = (from: string, to: string) =>
-  new Promise<void>((resolve, reject) =>
-    NodeChildProcess.execFile(
-      "cp",
-      ["--attributes-only", "--preserve=mode", "--", from, to],
-      (error) => (error === null ? resolve() : reject(error)),
-    ),
-  );
