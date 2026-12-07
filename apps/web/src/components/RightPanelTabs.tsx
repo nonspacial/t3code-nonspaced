@@ -87,7 +87,7 @@ import {
   hostedProgramEnvironment,
   useHostedBlenderMasterState,
   useHostedProgramState,
-} from "~/state/hostedBlender";
+} from "~/state/hostedProgram";
 import { blenderRunning } from "./programs/railProgram";
 import { Badge } from "~/components/ui/badge";
 import { cn } from "~/lib/utils";

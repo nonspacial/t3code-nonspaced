@@ -46,7 +46,7 @@ describe("the .blend picker's open mode", () => {
       _tag: "OpenBlendFiles",
       workingCopy: false,
     });
-    expect(direct).toMatchObject({ mode: "blend-files", blendWorkingCopy: false });
+    expect(direct).toMatchObject({ mode: "program-files", blendWorkingCopy: false });
     expect(reduceCommandPaletteUiState(direct, { _tag: "SetOpen", open: false })).toMatchObject({
       blendWorkingCopy: false,
     });
@@ -54,12 +54,12 @@ describe("the .blend picker's open mode", () => {
       { ...closed, open: true },
       {
         _tag: "OpenChildSearch",
-        mode: "blend-files",
+        mode: "program-files",
         context: { query: "", linkedThreadSearch: null },
         workingCopy: false,
       },
     );
-    expect(fromCommand).toMatchObject({ mode: "blend-files", blendWorkingCopy: false });
+    expect(fromCommand).toMatchObject({ mode: "program-files", blendWorkingCopy: false });
     // Opened with no mode, the profile's default applies.
     expect(
       reduceCommandPaletteUiState(closed, { _tag: "OpenBlendFiles" }).blendWorkingCopy,

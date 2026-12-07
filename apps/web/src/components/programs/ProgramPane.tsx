@@ -110,7 +110,7 @@ import {
   useHostedBlenderSetupState,
   useHostedProgramState,
   useHostedBlenderStreamAccess,
-} from "~/state/hostedBlender";
+} from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -131,7 +131,7 @@ import {
   ReloadedNotice,
 } from "../blender/BlenderMaster";
 import { useOpenAnyway } from "../blender/OpenAnyway";
-import { useBlenderRoleStore } from "../blender/blenderRole";
+import { useProgramRoleStore } from "../blender/blenderRole";
 import {
   attachBlenderInput,
   type BlenderInput,
@@ -201,7 +201,7 @@ interface BlenderPanelProps {
  * The thread's working Blender, or, once the thread has a master, whichever of the two the
  * Programs rail's copies menu chose. Another program the thread runs shows on its own.
  */
-export function BlenderPanel(props: BlenderPanelProps) {
+export function ProgramPanel(props: BlenderPanelProps) {
   const thread = useHostedProgramState(props.threadRef);
   // Asked above whichever program shows, until it is answered.
   const heldBehind = thread !== null && "heldBehind" in thread ? thread.heldBehind : undefined;
@@ -259,7 +259,7 @@ function BlenderSide(
   const working = props.working;
   const master = useHostedBlenderMasterState(props.threadRef);
   // A link to the master's file picks the Master side, so the choice lives outside the pane.
-  const role = useBlenderRoleStore(
+  const role = useProgramRoleStore(
     (store) => store.roles[scopedThreadKey(props.threadRef)] ?? "working",
   );
   const copy: ShownCopy | null =
@@ -387,7 +387,7 @@ function WorkingBlender(
 }
 
 /** The pane floating over chat while the agent works: watch-only, scaled to fit. */
-export function FloatingBlender(props: {
+export function FloatingProgram(props: {
   readonly threadRef: ScopedThreadRef;
   /** Which of the thread's programs; Blender's by default. */
   readonly program?: HostedProgramProfileId;

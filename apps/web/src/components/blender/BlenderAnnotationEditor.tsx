@@ -12,7 +12,7 @@ import { useRef, useState } from "react";
 import type { ComposerThreadTarget } from "~/composerDraftStore";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { randomUUID } from "~/lib/utils";
-import { hostedProgramEnvironment } from "~/state/hostedBlender";
+import { hostedProgramEnvironment } from "~/state/hostedProgram";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { ModelAnnotationEditor } from "../files/ModelAnnotationEditor";

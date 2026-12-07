@@ -39,7 +39,7 @@ import {
   useHostedProgramMemory,
   useHostedProgramProfiles,
   useRunningHostedBlenders,
-} from "~/state/hostedBlender";
+} from "~/state/hostedProgram";
 import { ProfileIcon as ProgramIcon } from "../programs/ProfileIcon";
 import {
   FoundProgram,

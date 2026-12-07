@@ -24,9 +24,9 @@ import {
   useHostedBlenderSetupState,
   useHostedProgramState,
   useProgramAgentsAllowed,
-} from "~/state/hostedBlender";
+} from "~/state/hostedProgram";
 
-import { useBlenderRoleStore } from "./blenderRole";
+import { useProgramRoleStore } from "./blenderRole";
 import { fileName } from "./useQuitHostedBlender";
 
 import type { StatsFeed } from "./streamStats";
@@ -192,7 +192,7 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
               usePreviewMiniPlayerStore
                 .getState()
                 .open(props.threadRef, { kind: "blender", program: props.program.id });
-              useBlenderRoleStore.getState().setProgram(props.threadRef, other);
+              useProgramRoleStore.getState().setProgram(props.threadRef, other);
             }}
           >
             <PictureInPicture2Icon />

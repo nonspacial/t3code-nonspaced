@@ -15,7 +15,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { ShieldAlertIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { hostedProgramEnvironment } from "~/state/hostedBlender";
+import { hostedProgramEnvironment } from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";

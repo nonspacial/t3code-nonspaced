@@ -77,7 +77,7 @@ import {
   resolvePreviewMiniPlayerSourceSize,
 } from "./previewMiniPlayerLayout";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
-import { useBlenderRoleStore } from "../blender/blenderRole";
+import { useProgramRoleStore } from "../blender/blenderRole";
 
 interface Props {
   readonly threadRef: ScopedThreadRef;
@@ -120,8 +120,8 @@ const useHeldSourceSize = create<{
 const BLENDER_DEFAULT_SOURCE_SIZE = { width: 1280, height: 720 } as const;
 // A phone in control can make the display tall; the float still leaves most of the chat clear.
 const BLENDER_MAX_HEIGHT_RATIO = 0.45;
-const FloatingBlender = lazy(() =>
-  import("../programs/ProgramPane").then((module) => ({ default: module.FloatingBlender })),
+const FloatingProgram = lazy(() =>
+  import("../programs/ProgramPane").then((module) => ({ default: module.FloatingProgram })),
 );
 
 const NO_DEVICE_SCREEN_ATOM = Atom.make<DeviceScreenSize | null>(null).pipe(
@@ -261,7 +261,7 @@ function BlenderMiniPlayer({ threadRef, miniPlayer }: Props) {
   const program = miniPlayer.source.kind === "blender" ? miniPlayer.source.program : undefined;
   const openInPanel = () => {
     usePreviewMiniPlayerStore.getState().close(threadRef);
-    if (program !== undefined) useBlenderRoleStore.getState().setProgram(threadRef, program);
+    if (program !== undefined) useProgramRoleStore.getState().setProgram(threadRef, program);
     useRightPanelStore.getState().open(threadRef, "programs");
   };
   return (
@@ -278,7 +278,7 @@ function BlenderMiniPlayer({ threadRef, miniPlayer }: Props) {
           style={{ zIndex: PREVIEW_MINI_PLAYER_WEBVIEW_Z_INDEX }}
         >
           <Suspense fallback={null}>
-            <FloatingBlender
+            <FloatingProgram
               threadRef={threadRef}
               {...(program === undefined ? {} : { program })}
               onFrameSize={(viewport) =>

@@ -5,7 +5,7 @@ import { create } from "zustand";
 
 import type { HostedBlenderRole } from "@t3tools/contracts";
 
-import { useHostedBlenderMasterState, useHostedProgramState } from "~/state/hostedBlender";
+import { useHostedBlenderMasterState, useHostedProgramState } from "~/state/hostedProgram";
 
 import { type QuitFile, useQuitHostedBlender } from "./useQuitHostedBlender";
 

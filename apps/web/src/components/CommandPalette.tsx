@@ -288,9 +288,9 @@ import {
   useHostedBlenderMasterState,
   useHostedProgramState,
   useHostedProgramProfiles,
-} from "~/state/hostedBlender";
+} from "~/state/hostedProgram";
 import { ProfileIcon } from "./programs/ProfileIcon";
-import { useBlenderRoleStore } from "./blender/blenderRole";
+import { useProgramRoleStore } from "./blender/blenderRole";
 import { quittableBlender } from "./programs/railProgram";
 import {
   CommandPaletteThreadQueryContext,
@@ -454,7 +454,7 @@ function CommandPaletteDialog(props: {
       aria-label={
         props.mode === "files"
           ? gt`File picker`
-          : props.mode === "blend-files"
+          : props.mode === "program-files"
             ? gt`Open in ${{ program: (props.blendProgram ?? BLENDER_TO_OPEN).name }}`
             : props.mode === "content"
               ? gt`Search project contents`
@@ -480,7 +480,7 @@ function CommandPaletteDialog(props: {
     >
       {props.mode === "files" ? (
         <ProjectFilePicker setOpen={props.setOpen} />
-      ) : props.mode === "blend-files" ? (
+      ) : props.mode === "program-files" ? (
         <ProjectFilePicker
           setOpen={props.setOpen}
           opensIn={props.blendProgram ?? BLENDER_TO_OPEN}
@@ -632,7 +632,7 @@ function OpenCommandPaletteDialog(props: {
   );
   const blenderState = useHostedProgramState(blenderThreadRef);
   const blenderMasterState = useHostedBlenderMasterState(blenderThreadRef);
-  const blenderRole = useBlenderRoleStore((store) =>
+  const blenderRole = useProgramRoleStore((store) =>
     blenderThreadRef === null
       ? "working"
       : (store.roles[scopedThreadKey(blenderThreadRef)] ?? "working"),
@@ -1812,7 +1812,7 @@ function OpenCommandPaletteDialog(props: {
       icon: <BoxIcon className={ITEM_ICON_CLASS} />,
       keepOpen: true,
       run: async () => {
-        openChildSearch("blend-files", { query, linkedThreadSearch });
+        openChildSearch("program-files", { query, linkedThreadSearch });
       },
     });
     // Blender opens a working copy by default; a host from before open modes opens files as
@@ -1827,7 +1827,7 @@ function OpenCommandPaletteDialog(props: {
         icon: <BoxIcon className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
-          openChildSearch("blend-files", { query, linkedThreadSearch }, false);
+          openChildSearch("program-files", { query, linkedThreadSearch }, false);
         },
       });
     }
@@ -1854,7 +1854,7 @@ function OpenCommandPaletteDialog(props: {
         icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
-          openChildSearch("blend-files", { query, linkedThreadSearch }, undefined, toOpen);
+          openChildSearch("program-files", { query, linkedThreadSearch }, undefined, toOpen);
         },
       });
       // A folder is never copied: it has one way to open.
@@ -1877,7 +1877,7 @@ function OpenCommandPaletteDialog(props: {
         icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
-          openChildSearch("blend-files", { query, linkedThreadSearch }, otherWorkingCopy, toOpen);
+          openChildSearch("program-files", { query, linkedThreadSearch }, otherWorkingCopy, toOpen);
         },
       });
     }

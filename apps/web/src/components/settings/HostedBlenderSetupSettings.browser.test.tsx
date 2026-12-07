@@ -54,7 +54,7 @@ vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
   usePrimaryEnvironmentId: (() => EnvironmentId.make("environment-1")) as never,
 }));
-vi.mock(import("~/state/hostedBlender"), async (original) => {
+vi.mock(import("~/state/hostedProgram"), async (original) => {
   const actual = await original();
   const allowed = () => Atom.make(state.grants.has(AuthOrchestrationOperateScope));
   return {

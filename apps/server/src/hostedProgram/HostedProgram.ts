@@ -1853,7 +1853,7 @@ const make = Effect.gen(function* () {
         // labwc or Blender is gone; the helper has nothing left to show.
         return yield* instance.helper({ type: "quit" });
       case "error":
-        return yield* Effect.logWarning("hosted Blender's hidden display reported an error", {
+        return yield* Effect.logWarning("a hosted program's hidden display reported an error", {
           message: event.message,
         });
       case "cursorLeave":
@@ -3170,7 +3170,7 @@ const make = Effect.gen(function* () {
           ),
         ),
         Effect.catch((cause) =>
-          Effect.logWarning("hosted Blender's hidden display stream failed", { cause }),
+          Effect.logWarning("a hosted program's hidden display stream failed", { cause }),
         ),
         Effect.forkScoped,
       );
@@ -3230,7 +3230,7 @@ const make = Effect.gen(function* () {
         phase: quit.phase,
       }));
       if (exitCode !== 0) {
-        yield* Effect.logWarning("hosted Blender's hidden display exited", { exitCode });
+        yield* Effect.logWarning("a hosted program's hidden display exited", { exitCode });
       }
       // Without a hook that quits it, the helper's last packet, the program's exit status,
       // decides how it ended, and can still be unread as the helper exits.
