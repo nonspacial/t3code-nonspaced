@@ -425,6 +425,7 @@ export function createHostedBlenderStreamClient(
     let opened = false;
     // When this socket last heard anything, and whether its server answers pings at all.
     let lastHeard = Date.now();
+    let lastTick = lastHeard;
     let answersPings = false;
     clearOpenDeadline();
     // A socket stuck connecting never says so on some networks: give it up and try afresh.
@@ -435,9 +436,15 @@ export function createHostedBlenderStreamClient(
     }, UNREACHABLE_AFTER_MS);
     clearPings();
     pingTimer = setInterval(() => {
+      const now = Date.now();
+      // A throttled background tab runs this late: its silence is the tab's, not the link's, so
+      // a fresh ping gets the full window before the socket is judged.
+      const late = now - lastTick > PING_INTERVAL_MS * 2;
+      lastTick = now;
       if (socket !== ws || !opened) return;
+      if (late) lastHeard = now;
       // An open socket the network dropped stays open, silent: only its missed pongs tell.
-      if (answersPings && Date.now() - lastHeard > SILENT_AFTER_MS) return giveUp(ws);
+      else if (answersPings && now - lastHeard > SILENT_AFTER_MS) return giveUp(ws);
       ws.send(PING);
     }, PING_INTERVAL_MS);
     ws.addEventListener("open", () => {
@@ -598,8 +605,14 @@ export function createHostedBlenderStreamClient(
       if (!online) {
         if (retryTimer !== null) clearTimeout(retryTimer);
         retryTimer = null;
-        if (socket !== null) giveUp(socket);
-        else if (!stopped) stalledWhileHidden = true;
+        if (socket !== null) return giveUp(socket);
+        if (stopped) return;
+        // Between connections (a close just before, or a backoff): unreachable all the same.
+        stalledWhileHidden = true;
+        if (!unreachable) {
+          unreachable = true;
+          events.onStatus("unreachable");
+        }
         return;
       }
       resume();

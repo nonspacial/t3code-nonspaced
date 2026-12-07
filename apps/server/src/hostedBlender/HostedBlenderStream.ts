@@ -10,6 +10,7 @@ import {
   HostedBlenderStreamClientMessage,
   HostedProgramProfileId,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
@@ -30,6 +31,9 @@ const decodeClientMessage = Schema.decodeUnknownOption(
 
 const isProfileId = Schema.is(HostedProgramProfileId);
 const PONG = JSON.stringify({ type: "pong" });
+// A client that pings does so every 2 s: this long without a word, on screen, its link is dead.
+const VIEWER_SILENT_MS = 12_000;
+const VIEWER_CHECK_INTERVAL = "2 seconds";
 
 /**
  * The program a socket path names: `<profile>/ws` under the hosted-program route, or Blender on
@@ -111,27 +115,53 @@ const makeHandler = Effect.fnUntraced(function* (blender: HostedBlender.HostedBl
           }
         }),
       );
+      // A viewer that pings and says it's on screen is expired once it goes silent: a phone that
+      // moved networks leaves a half-open socket, which would otherwise hold control. Clients
+      // from before pings, and hidden ones (a throttled tab), are never judged on silence.
+      let pings = false;
+      let onScreen = visible;
+      let lastHeard = yield* Clock.currentTimeMillis;
+      const expireWhenSilent = Effect.gen(function* () {
+        while (true) {
+          yield* Effect.sleep(VIEWER_CHECK_INTERVAL);
+          const now = yield* Clock.currentTimeMillis;
+          if (pings && onScreen && now - lastHeard > VIEWER_SILENT_MS) return;
+        }
+      });
       // Acks and input arrive for every frame and pointer move; they share the session span.
       const receive = Effect.fnUntraced(function* (chunk: Uint8Array | string) {
+        lastHeard = yield* Clock.currentTimeMillis;
         const message = decodeClientMessage(
           typeof chunk === "string" ? chunk : textDecoder.decode(chunk),
         );
         if (Option.isNone(message)) return;
         if (message.value.type === "ack") return yield* viewer.ack;
-        if (message.value.type === "ping") return yield* write(PONG);
+        if (message.value.type === "ping") {
+          pings = true;
+          return yield* write(PONG);
+        }
         if (message.value.type === "resize") {
           return yield* viewer.resize(message.value.width, message.value.height);
         }
-        if (message.value.type === "visibility")
+        if (message.value.type === "visibility") {
+          onScreen = message.value.visible;
           return yield* viewer.setVisible(message.value.visible);
+        }
         // In order and one at a time, so a flood of input waits on the socket, not in memory.
         return yield* viewer.input(message.value);
       });
       const receiveInput = reader.pull.pipe(
         Effect.flatMap((chunks) => Effect.forEach(chunks, receive, { discard: true })),
       );
-      return yield* Effect.raceFirst(Effect.forever(sendOutput), Effect.forever(receiveInput)).pipe(
-        Effect.onInterrupt(() => Effect.sync(() => transport.destroy())),
+      return yield* Effect.raceFirst(
+        Effect.raceFirst(Effect.forever(sendOutput), Effect.forever(receiveInput)).pipe(
+          Effect.onInterrupt(() => Effect.sync(() => transport.destroy())),
+        ),
+        // Ending here closes the socket, and the scope detaches the viewer as any close does.
+        expireWhenSilent.pipe(
+          Effect.andThen(Effect.sync(() => transport.destroy())),
+          Effect.as(HttpServerResponse.empty()),
+        ),
       );
     }),
   ).pipe(Effect.orElseSucceed(() => HttpServerResponse.empty()));

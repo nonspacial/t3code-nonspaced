@@ -493,6 +493,7 @@ export function ProgramStream({
   onControl,
   onMemory,
   onFrame,
+  onLive,
   ...props
 }: {
   readonly environmentId: EnvironmentId;
@@ -512,6 +513,8 @@ export function ProgramStream({
   ) => void;
   /** An agent is acting in the program: touches wait until it lets go. */
   readonly agentActing: boolean;
+  /** Whether the stream is playing: control and its actions mean nothing until it is. */
+  readonly onLive?: (live: boolean) => void;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -591,6 +594,9 @@ export function ProgramStream({
         return restart("refused");
     }
   };
+  const live = status === "live" && accessState === "ready";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the status row lives in the parent, which shows control actions only while the stream plays
+  useEffect(() => onLive?.(live), [live, onLive]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the toolbar lives in the parent; leaving the stream leaves this device view-only there
   useEffect(() => () => onControl(VIEW_ONLY), [onControl]);
   // The stream's own state while it isn't live, never the control it had before.
@@ -663,7 +669,7 @@ export function ProgramStream({
             className={cn(
               "absolute inset-0 items-center justify-center gap-4 px-6",
               // A link that died keeps its last frame, dimmed under the notice.
-              status === "unreachable" && accessState === "ready" ? "bg-black/60" : "bg-black",
+              status === "unreachable" && accessState === "ready" ? "bg-black/30" : "bg-black",
             )}
           >
             {accessState === "denied" ? (
@@ -676,7 +682,9 @@ export function ProgramStream({
                 <AppText accessibilityRole="alert" className="text-center text-sm text-white/80">
                   {gt`Can't reach the stream from this network. Still trying.`}
                 </AppText>
-                <Button label={gt`Reconnect`} tone="secondary" onPress={refresh} />
+                <View className="items-center self-stretch">
+                  <Button label={gt`Reconnect`} tone="secondary" onPress={refresh} />
+                </View>
               </>
             ) : overlay === null ? (
               <AppActivityIndicator color="#ffffff" />
@@ -689,11 +697,13 @@ export function ProgramStream({
                   {overlay}
                 </AppText>
                 {status === "error" || status === "full" || status === "unreachable" ? (
-                  <Button
-                    label={gt`Reconnect`}
-                    tone="secondary"
-                    onPress={() => restart("reconnect")}
-                  />
+                  <View className="items-center self-stretch">
+                    <Button
+                      label={gt`Reconnect`}
+                      tone="secondary"
+                      onPress={() => restart("reconnect")}
+                    />
+                  </View>
                 ) : null}
               </>
             )}

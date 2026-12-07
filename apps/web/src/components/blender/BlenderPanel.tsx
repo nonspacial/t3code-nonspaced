@@ -928,6 +928,11 @@ function RunningBlender(
   const [statsFeed] = useState(createStatsFeed);
   const hasFrame = useSyncExternalStore(statsFeed.subscribe, statsFeed.hasFrame);
   const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
+  // Control and its actions only while the stream plays: a replacement socket can say who
+  // controls before its first frame, while the pane says it can't reach the stream.
+  const [streamLive, setStreamLive] = useState(false);
+  const playing = streamLive && props.visible;
+  const shownControl = playing ? control : VIEW_ONLY;
   const streamRef = useRef<BlenderStreamHandle | null>(null);
   const annotation = useBlenderAnnotation({
     threadRef: props.threadRef,
@@ -953,7 +958,7 @@ function RunningBlender(
       <BlenderToolbar
         threadRef={props.threadRef}
         state={props.state}
-        control={control}
+        control={shownControl}
         streamRef={streamRef}
         // Marks are cast into Blender's scene; other programs have none to cast into.
         onAnnotate={live && program === undefined ? annotation.start : null}
@@ -1015,6 +1020,7 @@ function RunningBlender(
           {...(program === undefined ? {} : { program: program.id })}
           onStats={statsFeed.update}
           onControl={setControl}
+          onLive={setStreamLive}
           handleRef={streamRef}
           canvasRef={annotation.canvasRef}
           paused={annotation.editor !== null}
@@ -1025,8 +1031,9 @@ function RunningBlender(
         <div className="min-h-0 flex-1" />
       )}
       <BlenderStatusStrip
+        live={playing}
         feed={statsFeed}
-        control={control}
+        control={shownControl}
         environmentId={props.threadRef.environmentId}
         program={program?.name ?? BLENDER_NAME}
       />
@@ -1399,6 +1406,8 @@ function BlenderStream(props: {
   readonly master?: boolean;
   readonly onStats: StatsUpdate;
   readonly onControl: (control: HostedBlenderControl) => void;
+  /** Whether the stream is playing, for the pane's controls and status strip. */
+  readonly onLive?: (live: boolean) => void;
   readonly handleRef: RefObject<BlenderStreamHandle | null>;
   readonly onFrameSize?: (size: { readonly width: number; readonly height: number }) => void;
   readonly floating?: boolean;
@@ -1437,6 +1446,10 @@ function BlenderStream(props: {
   const inputRef = useRef<BlenderInput | null>(null);
   const capturedRef = useRef(false);
   const [status, setStatus] = useState<HostedBlenderStreamStatus>("connecting");
+  const { onLive } = props;
+  const playing = status === "live" && !denied;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the toolbar and status strip live in the parent, which shows control only while the stream plays
+  useEffect(() => onLive?.(playing), [playing, onLive]);
   // Upgrades refused before the socket opened since the stream was last live.
   const refusalsRef = useRef(0);
   const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
@@ -1770,7 +1783,7 @@ function BlenderStream(props: {
                 ? "max-h-full max-w-full"
                 : // A link that died keeps its last frame, dimmed under the notice.
                   status === "unreachable"
-                  ? "max-h-full max-w-full opacity-40"
+                  ? "max-h-full max-w-full opacity-70"
                   : "hidden"
           }
         />
@@ -1861,6 +1874,8 @@ function StreamStatus(props: { readonly status: Exclude<HostedBlenderStreamStatu
 }
 
 function BlenderStatusStrip(props: {
+  /** Whether the stream plays; until it does, the strip says so rather than who controls. */
+  readonly live: boolean;
   readonly feed: StatsFeed;
   readonly control: HostedBlenderControl;
   readonly environmentId: EnvironmentId;
@@ -1883,7 +1898,9 @@ function BlenderStatusStrip(props: {
   return (
     <div className="flex h-7 shrink-0 items-center gap-3 overflow-hidden border-t border-border bg-muted/40 px-3 text-xs whitespace-nowrap text-muted-foreground">
       <span className="shrink-0">
-        {props.control.controller === "you" ? (
+        {!props.live ? (
+          <T>Not connected</T>
+        ) : props.control.controller === "you" ? (
           <T>You're in control</T>
         ) : props.control.controller === "another-viewer" ? (
           <T>Another device is in control</T>

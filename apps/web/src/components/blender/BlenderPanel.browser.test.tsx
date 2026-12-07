@@ -300,8 +300,16 @@ it("keeps the last frame dimmed under a notice when the link dies, and tells the
   await expect
     .element(screen.getByText("Can't reach the stream from this network. Still trying."))
     .toBeVisible();
-  expect(document.querySelector("canvas")?.className).toContain("opacity-40");
+  expect(document.querySelector("canvas")?.className).toContain("opacity-70");
+  await expect.element(screen.getByText("Not connected")).toBeInTheDocument();
+  // A replacement socket says who controls before its first frame: the toolbar waits for play.
+  await control({ canOperate: true, controller: "unclaimed" });
+  await expect.element(screen.getByText("Take control")).not.toBeInTheDocument();
   await expect.element(screen.getByText("You're in control")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Watching")).not.toBeInTheDocument();
+  // Playing again, control is offered as before.
+  await act(async () => stream.events?.onStatus("live"));
+  await expect.element(screen.getByText("Take control")).toBeInTheDocument();
 });
 
 it("stops watching once the host says this session can't, over the frame it showed", async () => {

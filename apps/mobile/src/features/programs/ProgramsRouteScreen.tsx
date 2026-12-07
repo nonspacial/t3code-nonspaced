@@ -653,13 +653,16 @@ function RunningProgram(
   const focused = useIsFocused();
   const foreground = useAppForeground();
   const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
+  // Control actions only while the stream plays: a replacement socket can say who controls
+  // before any frame, while the notice says the stream can't be reached.
+  const [streamLive, setStreamLive] = useState(false);
   const [memoryBytes, setMemoryBytes] = useState<number | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const streamRef = useRef<BlenderStreamRef>(null);
   // The stream's answer to a frame request, which Screenshot waits on.
   const frameRequest = useRef<((frame: ProgramFrame | null) => void) | null>(null);
   const blender = props.program.id === BLENDER_PROFILE_ID;
-  const { canOperate, controller } = control;
+  const { canOperate, controller } = streamLive && focused && foreground ? control : VIEW_ONLY;
   const locked = props.state.agentActing === true;
   const name = blendFileName(quitFileOf(props.state), gt`Untitled scene`);
   const screenshot = useProgramScreenshot({
@@ -793,6 +796,7 @@ function RunningProgram(
           streamRef={streamRef}
           onControl={setControl}
           onMemory={setMemoryBytes}
+          onLive={setStreamLive}
           onFrame={(frame) => {
             const resolve = frameRequest.current;
             frameRequest.current = null;

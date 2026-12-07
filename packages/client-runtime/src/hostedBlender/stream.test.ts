@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off - drives the browser transport under fake timers.
+// @effect-diagnostics globalTimers:off globalDate:off - drives the browser transport under fake timers and a moved system clock.
 import { HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
@@ -320,6 +320,39 @@ describe("a live stream whose link dies", () => {
     vi.advanceTimersByTime(60_000);
     expect(statuses).not.toContain("unreachable");
     expect(socket.closed).toBe(false);
+    client.stop();
+  });
+
+  it("says it can't reach the stream when the device goes offline between connections", () => {
+    const { client, socket, statuses } = live();
+    // The socket closed a moment before the platform said the network went.
+    socket.closeWith(1006);
+    expect(statuses.at(-1)).toBe("connecting");
+    client.setOnline(false);
+    expect(statuses.at(-1)).toBe("unreachable");
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.instances).toHaveLength(1);
+    client.setOnline(true);
+    expect(FakeSocket.instances).toHaveLength(2);
+    client.stop();
+  });
+
+  it("gives a late heartbeat a fresh ping before calling a healthy socket dead", () => {
+    const { client, socket, statuses } = live();
+    vi.advanceTimersByTime(2_000);
+    socket.receive(JSON.stringify({ type: "pong" }));
+    // A throttled background tab: the clock moves on, the heartbeat doesn't run.
+    vi.setSystemTime(Date.now() + 30_000);
+    vi.advanceTimersByTime(2_000);
+    expect(statuses).not.toContain("unreachable");
+    expect(socket.closed).toBe(false);
+    // The fresh ping is answered: the socket was fine all along.
+    socket.receive(JSON.stringify({ type: "pong" }));
+    vi.advanceTimersByTime(4_000);
+    expect(socket.closed).toBe(false);
+    // A socket that doesn't answer even then is dead.
+    vi.advanceTimersByTime(8_000);
+    expect(statuses.at(-1)).toBe("unreachable");
     client.stop();
   });
 
