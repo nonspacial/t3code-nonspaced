@@ -8747,7 +8747,8 @@ state = {"dirty": behaviour.get("dirty", False), "prompt": False,
 def title():
     if behaviour.get("titles") == "touchdesigner":
         # Wine's Windows path of the file, then its unsaved marker.
-        return "TouchDesigner 2025.32460: z:" + opened + ("*" if state["dirty"] else "")
+        return ("TouchDesigner 2025.32460: z:" + state.get("savedAt", opened)
+                + ("*" if state["dirty"] else ""))
     if state.get("retitled"):
         return "Start Page"
     if state["loading"]:
@@ -8812,6 +8813,12 @@ def answers():
         if given == "rename":
             # Saved as another document whose name starts with this one's, then edited.
             state["renamed"] = True
+            state["dirty"] = True
+            windows()
+            continue
+        if given == "save-as-elsewhere":
+            # Saved under the same name in another folder, then edited.
+            state["savedAt"] = "/elsewhere/" + os.path.basename(opened)
             state["dirty"] = True
             windows()
             continue
@@ -13581,6 +13588,28 @@ describe("TouchDesigner's profile", () => {
         expect(launch?.env).not.toHaveProperty("TOUCH_NO_UPDATE_CHECK");
         expect(launch?.env).not.toHaveProperty("WINEPREFIX");
       }).pipe(Effect.scoped),
+  );
+
+  it.live("joins only while its title's path is the file, not one of that name elsewhere", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, answer, launches } = yield* fakecad(
+        "td-join-path",
+        { titles: "touchdesigner" },
+        TOUCHDESIGNER_PROFILE,
+      );
+      installTouchDesigner(dir);
+      const open = (id: ThreadId) =>
+        service.open({ threadId: id, relativePath: "set.toe" }, { profile: TOUCHDESIGNER_PROFILE });
+      yield* open(threadId);
+      yield* awaitState(
+        (state) => state.status === "running" && state.unsavedUnknown === undefined,
+      );
+      answer("save-as-elsewhere");
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const refused = yield* open(otherThreadId).pipe(Effect.flip);
+      expect(refused.reason).toBe("openInAnotherThread");
+      expect(launches()).toHaveLength(1);
+    }).pipe(Effect.scoped),
   );
 
   it.live("runs the launcher a person points it at before the one it finds", () =>

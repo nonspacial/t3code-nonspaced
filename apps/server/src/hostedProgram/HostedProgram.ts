@@ -140,6 +140,7 @@ import {
   programHelperArguments,
   recoveryStemOf,
   titledName,
+  titledPath,
   copyStemOf,
   earlierWorkingCopyNameOf,
   workingCopyNameOf,
@@ -5104,8 +5105,13 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /** A main window's title names `blendPath`: whole, or without its extension where it leaves those off. */
+  /**
+   * A main window's title names `blendPath`: by its path where the title gives one (one T3 can't
+   * place names no file), else by name, whole or without its extension where it leaves those off.
+   */
   const titleNames = (profile: HostedProgramProfile, title: string, blendPath: string) => {
+    const at = titledPath(profile, title);
+    if (at !== undefined) return at === blendPath;
     const named = titledName(profile, title);
     const name = path.basename(blendPath);
     return (
