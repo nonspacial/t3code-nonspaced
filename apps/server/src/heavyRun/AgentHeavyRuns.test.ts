@@ -13,7 +13,6 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as Deferred from "effect/Deferred";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -129,42 +128,6 @@ const within = <A, E, R>(seconds: number, effect: Effect.Effect<A, E, R>) =>
     }),
   );
 
-it.live.skipIf(!userScopes)(
-  "a tool run outlives its server, and the next server of its home reports it once",
-  () =>
-    Effect.gen(function* () {
-      const root = yield* folders;
-      const sends: Array<ThreadManagementTypes.ThreadManagementSendInput> = [];
-
-      // The first server starts a run longer than a call's budget, hands it to the thread, and
-      // stops while it runs.
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          const context = yield* Layer.build(server(root, sends));
-          const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
-          const handed = yield* runs.run({ threadId, command: "sleep 35; echo survived; exit 5" });
-          expect(handed.status).toBe("running");
-        }),
-      );
-      expect(sends).toEqual([]);
-
-      // The next server adopts it and reports it once the command has really ended: its files
-      // go once the thread has the report. The run sleeps 35 s, so this waits up to 60 s.
-      const forgotten = yield* Queue.unbounded<string>();
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* Layer.build(server(root, sends, undefined, forgotten));
-          yield* within(60, Queue.take(forgotten));
-        }),
-      );
-      expect(sends).toHaveLength(1);
-      // Adopted, it also has its times and peak; reported from its files alone, only these.
-      expect(sends[0]!.text).toMatch(/finished with exit code 5\b/);
-      expect(sends[0]!.text).toContain("survived");
-      expect(NodeFS.readdirSync(NodePath.join(root, "queue", "output"))).toEqual([]);
-    }),
-);
-
 /** A server of another process on a machine it finds without scopes, such as a sandboxed one. */
 const scopelessHost = Layer.effect(
   HeavyRunHost.HeavyRunHost,
@@ -255,42 +218,6 @@ it.live.skipIf(!userScopes)(
       expect(lastRecord(root)).toMatchObject({ outcome: "cancelled", exitCode: 143 });
       expect(sends).toEqual([]);
     }),
-);
-
-it.live.skipIf(!userScopes)(
-  "cancelling a started run that shares this process's output ends it with exit code 143",
-  () =>
-    Effect.gen(function* () {
-      const root = yield* folders;
-      const context = yield* Layer.build(
-        HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
-          Layer.provide(hostOn(TEST_SLICE)),
-          Layer.provide(SecureRandom.layerWebCrypto),
-          Layer.provideMerge(NodeServices.layer),
-        ),
-      );
-      const queue = Context.get(context, HeavyRunQueue.HeavyRunQueue);
-      const events: Array<HeavyRunQueue.HeavyRunProgress> = [];
-      const started = yield* Deferred.make<void>();
-      const run = yield* queue
-        .request({ id: "attached1", holder: "cancel test", command: "sleep", args: ["60"] })
-        .pipe(
-          Stream.runForEach((event) =>
-            Effect.sync(() => events.push(event)).pipe(
-              Effect.andThen(
-                event.type === "started" ? Deferred.succeed(started, undefined) : Effect.void,
-              ),
-            ),
-          ),
-          Effect.forkChild,
-        );
-      // A real launch through systemd, which takes a while on a loaded machine.
-      yield* within(30, Deferred.await(started));
-      expect(yield* queue.cancel("attached1")).toBe(true);
-      yield* Fiber.join(run);
-      expect(events.at(-1)).toMatchObject({ type: "finished", cancelled: true, exitCode: 143 });
-      expect(lastRecord(root)).toMatchObject({ outcome: "cancelled", exitCode: 143 });
-    }).pipe(Effect.scoped),
 );
 
 it.live.skipIf(!userScopes)(

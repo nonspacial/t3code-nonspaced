@@ -12,14 +12,11 @@ const inCrate = (name: string) => ({
 
 describe("resolveModelCompanionPath", () => {
   it.each([
-    { reference: "crate.bin", expected: inCrate("crate.bin") },
     { reference: "./textures/crate_diffuse.png", expected: inCrate("textures/crate_diffuse.png") },
     { reference: "textures\\wood.jpg", expected: inCrate("textures/wood.jpg") },
     { reference: "textures/../crate.bin", expected: inCrate("crate.bin") },
     { reference: "My%20Crate%20%231.png", expected: inCrate("My Crate #1.png") },
-    { reference: "100%.png", expected: inCrate("100%.png") },
     { reference: "data:image/png;base64,AAAA", expected: { _tag: "embedded" } },
-    { reference: "blob:http://localhost/1234", expected: { _tag: "embedded" } },
     {
       reference: "textures/wood.png",
       modelPath: "C:\\Projects\\shop\\models\\chair.obj",

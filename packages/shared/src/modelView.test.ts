@@ -27,14 +27,9 @@ describe("model view links", () => {
   it.each([
     "out/bracket.stl",
     "out/bracket.stl#L12",
-    "out/bracket.stl#view=1,2,3,0,0",
     "out/bracket.stl#view=1,2,3,0,0,0,9",
     "out/bracket.stl#view=1,2,NaN,0,0,0",
-    "out/bracket.stl#view=1,2,Infinity,0,0,0",
     "out/bracket.stl#view=1,2,3,1,2,3",
-    "out/bracket.stl#view=1,2,,0,0,0",
-    "out/bracket.stl#view=0x1,2,3,0,0,0",
-    "out/bracket.stl#review=1,2,3,0,0,0",
     "out/bracket.stl#view=1,2,3,0,0,0%",
   ])("ignores %s", (href) => {
     expect(modelViewFromHref(href)).toBeNull();

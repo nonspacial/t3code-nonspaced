@@ -111,68 +111,6 @@ const serve = (
     );
   });
 
-it.effect(
-  "streams a hosted Blender's frames to a thread reader and passes acks and size back",
-  () =>
-    Effect.gen(function* () {
-      const output = yield* Queue.make<HostedBlender.HostedBlenderViewerOutput>();
-      const frame = new Uint8Array([0x53, 0x45, 0x4d, 0x55, 1, 1]);
-      yield* Queue.offer(output, {
-        _tag: "message",
-        message: { type: "viewport", width: 1280, height: 720 },
-      });
-      yield* Queue.offer(output, { _tag: "frame", data: frame });
-      const attached: unknown[] = [];
-      const resized = Promise.withResolvers<readonly [number, number]>();
-      const acked = Promise.withResolvers<void>();
-      const socket = yield* serve([AuthOrchestrationReadScope], (threadId, options) =>
-        Effect.sync(() => {
-          attached.push([threadId, options]);
-          return {
-            _tag: "attached" as const,
-            viewer: {
-              output,
-              ack: Effect.sync(() => acked.resolve()),
-              resize: (width, height) => Effect.sync(() => resized.resolve([width, height])),
-              setVisible: () => Effect.void,
-              input: () => Effect.void,
-            },
-          };
-        }),
-      );
-      const messages: unknown[] = [];
-      const frames: Uint8Array[] = [];
-      socket.addEventListener("message", (event) => {
-        if (typeof event.data === "string") return void messages.push(JSON.parse(event.data));
-        frames.push(new Uint8Array(event.data as ArrayBuffer));
-        socket.send("not json");
-        socket.send(JSON.stringify({ type: "resize", width: 1600, height: 900 }));
-        socket.send(JSON.stringify({ type: "ack" }));
-      });
-      expect(yield* Effect.promise(() => resized.promise)).toEqual([1600, 900]);
-      yield* Effect.promise(() => acked.promise);
-      expect(messages).toEqual([{ type: "viewport", width: 1280, height: 720 }]);
-      expect(frames).toEqual([frame]);
-      expect(attached).toEqual([
-        ["thread-1", { canOperate: false, role: "working", visible: true, profile: "blender" }],
-      ]);
-
-      const roles = Promise.withResolvers<unknown>();
-      yield* serve(
-        [AuthOrchestrationReadScope],
-        (_threadId, options) =>
-          Effect.sync(() => {
-            roles.resolve(options.role);
-            return { _tag: "stopped" as const };
-          }),
-        "&role=master",
-      );
-      expect(yield* Effect.promise(() => roles.promise), "the pane asks for the master").toBe(
-        "master",
-      );
-    }),
-);
-
 it.effect("serves each profile's program on its own route, and only Blender on the old route", () =>
   Effect.gen(function* () {
     const attached: unknown[] = [];

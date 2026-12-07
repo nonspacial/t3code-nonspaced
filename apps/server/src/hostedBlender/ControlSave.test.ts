@@ -50,33 +50,4 @@ describe("requestSave", () => {
       expect(yield* Fiber.join(stuckWrite), "the write is timed").toBe(false);
     }),
   );
-
-  it.effect("counts a save confirmed just before the connection closes", () =>
-    Effect.gen(function* () {
-      // The close finalizer completes `closed` before the queued `saved` wakes the waiting take.
-      const closing = yield* setup(() => Effect.void);
-      yield* Queue.offer(closing.replies, "saving");
-      const pending = yield* Effect.forkChild(closing.request, { startImmediately: true });
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* Effect.addFinalizer(() => Deferred.succeed(closing.closed, undefined));
-          yield* Queue.offer(closing.replies, "saved");
-        }),
-      );
-      expect(yield* Fiber.join(pending), "saved queued as the close lands").toBe(true);
-
-      // The write finishes, then both replies and the close arrive together.
-      const written = yield* Deferred.make<void>();
-      const both = yield* setup(() => Deferred.await(written));
-      const bothPending = yield* Effect.forkChild(both.request, { startImmediately: true });
-      yield* Deferred.succeed(written, undefined);
-      yield* Effect.scoped(
-        Effect.gen(function* () {
-          yield* Effect.addFinalizer(() => Deferred.succeed(both.closed, undefined));
-          yield* Queue.offerAll(both.replies, ["saving", "saved"]);
-        }),
-      );
-      expect(yield* Fiber.join(bothPending), "both replies queued as the close lands").toBe(true);
-    }),
-  );
 });

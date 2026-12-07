@@ -496,7 +496,7 @@ const briefProgram = (program: HeavyRunProgram): HeavyRunProgram => ({
  * Who holds the memory, how much, and roughly until when. `brief`, for an agent's context,
  * names the first few holders with clipped names and counts the rest.
  */
-export function describeHolders(
+function describeHolders(
   holders: ReadonlyArray<HeavyRun>,
   nowMs: number,
   options?: { readonly brief?: boolean; readonly programs?: ReadonlyArray<HeavyRunProgram> },

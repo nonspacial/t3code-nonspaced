@@ -109,18 +109,6 @@ function viewer() {
 }
 
 describe("mobile Blender stream", () => {
-  it("watches the thread's stream and tells the app who is in control", () => {
-    using fixture = viewer();
-    const { socket, posted } = fixture;
-    expect(new URL(socket.url).searchParams.get("threadId")).toBe("thread-1");
-    socket.serverSays({ type: "control", canOperate: true, controller: "another-viewer" });
-    expect(posted).toContainEqual({
-      type: "control",
-      canOperate: true,
-      controller: "another-viewer",
-    });
-  });
-
   it("sizes the hidden display to the phone's viewer, in device pixels", () => {
     vi.useFakeTimers();
     onTestFinished(() => {

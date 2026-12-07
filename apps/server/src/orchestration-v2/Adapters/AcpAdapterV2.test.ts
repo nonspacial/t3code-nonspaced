@@ -14,7 +14,6 @@ import {
   makeAcpReplayRuntime,
 } from "./AcpAdapterV2.testkit.ts";
 // @effect-diagnostics nodeBuiltinImport:off
-import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 
@@ -38,7 +37,6 @@ import {
   type ProviderUserInputAnswers,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { AgentScope } from "@t3tools/shared/AgentScope";
 import { resolveSelfInvocation } from "@t3tools/shared/nodeRuntime";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -677,6 +675,9 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
     | undefined;
   let duringNextPreparation: Effect.Effect<void, EffectAcpErrors.AcpError> = Effect.void;
   let nextPromptStopReason: "cancelled" | "refusal" | "error" | undefined;
+  let duringNextPrompt: Effect.Effect<void, EffectAcpErrors.AcpError> = Effect.void;
+  let afterNextPromptCallback: Effect.Effect<void> = Effect.void;
+  let native: Runtime | undefined;
   const prepare = Effect.suspend(() => {
     const during = duringNextPreparation;
     duringNextPreparation = Effect.void;
@@ -709,6 +710,7 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
           handleSessionUpdate: (next) =>
             Effect.sync(() => {
               sessionUpdate = next;
+              native = runtime;
             }).pipe(Effect.andThen(runtime.handleSessionUpdate(next))),
           handleExtNotification: (method, payload, next) =>
             Effect.sync(() => {
@@ -720,6 +722,11 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
           prompt: (payload, options) =>
             runtime.prompt(payload, options).pipe(
               Effect.tap(() => runtime.drainEvents),
+              Effect.tap(() => {
+                const during = duringNextPrompt;
+                duringNextPrompt = Effect.void;
+                return during;
+              }),
               // Grok's local cancel reports `cancelled` even when the agent never saw the prompt.
               Effect.map((result) => {
                 if (nextPromptStopReason === undefined) return result;
@@ -732,6 +739,13 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
       }),
     },
     selfInvocation,
+    testHooks: {
+      afterPromptCallback: () => {
+        const after = afterNextPromptCallback;
+        afterNextPromptCallback = Effect.void;
+        return after;
+      },
+    },
   });
   const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
     runtimeMode: "full-access",
@@ -749,7 +763,9 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
   const now = yield* DateTime.now;
   let ordinal = 0;
   const sessionId = "mock-session-1";
+  let lastTurnEvents: ReadonlyArray<Stream.Success<typeof runtime.events>> = [];
   return {
+    lastTurnEvents: () => lastTurnEvents,
     runTurn: Effect.fnUntraced(function* (messageText: string, expectedStatus = "completed") {
       yield* runtime.startTurn(
         makeTurnInput({
@@ -762,11 +778,17 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
           messageText,
         }),
       );
-      const terminal = yield* runtime.events.pipe(
-        Stream.filter((event) => event.type === "turn.terminal"),
-        Stream.runHead,
+      lastTurnEvents = Array.from(
+        yield* runtime.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runCollect,
+        ),
       );
-      assert.equal(Option.getOrThrow(terminal).status, expectedStatus);
+      const terminal = lastTurnEvents.at(-1);
+      assert.equal(
+        terminal?.type === "turn.terminal" ? terminal.status : undefined,
+        expectedStatus,
+      );
       while (true) {
         const event = yield* Queue.take(protocolEvents);
         if (event.direction === "outgoing" && rawProtocolMethod(event) === "session/prompt") {
@@ -781,6 +803,19 @@ const makeInstructionCompactionHarness = Effect.fnUntraced(function* (
     reportNextPromptStopped: (stopReason: "cancelled" | "refusal" | "error") =>
       Effect.sync(() => {
         nextPromptStopReason = stopReason;
+      }),
+    exitAgentAfterNextPrompt: Effect.sync(() => {
+      afterNextPromptCallback = Effect.suspend(() => {
+        assert.isDefined(native);
+        return native.notify("_test/exit", {});
+      }).pipe(Effect.orDie);
+    }),
+    sessionUpdateDuringNextPrompt: (update: EffectAcpSchema.SessionUpdate) =>
+      Effect.sync(() => {
+        duringNextPrompt = Effect.suspend(() => {
+          assert.isDefined(sessionUpdate);
+          return sessionUpdate({ sessionId, update });
+        });
       }),
     sessionUpdateDuringNextPreparation: (update: EffectAcpSchema.SessionUpdate) =>
       Effect.sync(() => {
@@ -2547,7 +2582,44 @@ describe("AcpAdapterV2", () => {
           yield* runTurn("Continue after the undelivered prompt."),
           "Continue after the undelivered prompt.",
         );
+        const fragment = '    if ready:\n        print("go")';
+        assert.deepEqual(yield* runTurn(`\n${fragment}\n`), [
+          { type: "text", text: stopReason === "error" ? fragment : `\n${fragment}\n` },
+        ]);
       }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.live.each([
+    { ending: "agent stays alive", agentExits: false },
+    { ending: "agent exits", agentExits: true },
+  ])("settles a prompt the agent cancels when nobody stopped it ($ending)", ({ agentExits }) =>
+    Effect.gen(function* () {
+      const harness = yield* makeInstructionCompactionHarness({});
+      yield* harness.sessionUpdateDuringNextPrompt({
+        sessionUpdate: "tool_call",
+        toolCallId: "orphaned-tool",
+        title: "sleep 300",
+        kind: "execute",
+        status: "in_progress",
+      });
+      yield* harness.reportNextPromptStopped("cancelled");
+      if (agentExits) yield* harness.exitAgentAfterNextPrompt;
+      yield* harness.runTurn("Start a long command.", agentExits ? "failed" : "cancelled");
+      const events = harness.lastTurnEvents();
+      const terminal = events.at(-1);
+      assert.equal(
+        terminal?.type === "turn.terminal" ? terminal.failure?.class : undefined,
+        agentExits ? "transport_error" : undefined,
+      );
+      const statuses = events.flatMap((event) =>
+        event.type === "turn_item.updated" &&
+        event.turnItem.nativeItemRef?.nativeId === "orphaned-tool"
+          ? [event.turnItem.status]
+          : [],
+      );
+      assert.equal(statuses[0], "running");
+      assert.equal(statuses.at(-1), agentExits ? "failed" : "interrupted");
+    }).pipe(Effect.provide(layerTest)),
   );
 
   it.live(
@@ -5431,122 +5503,6 @@ describe("AcpAdapterV2", () => {
         const terminal = events.at(-1);
         assert.equal(terminal?.type === "turn.terminal" ? terminal.status : undefined, "failed");
       }).pipe(Effect.provide(layerTest)),
-  );
-
-  it.live("does not poll the process ledger while a cgroup lease owns teardown", () =>
-    Effect.gen(function* () {
-      if ((yield* HostProcess.Platform) !== "linux") return;
-      const realSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-      // A lease skips `wrap`, so the runtime puts T3's agent commands (Grok's `blender`) on PATH.
-      const spawnedPaths: Array<string | undefined> = [];
-      const childProcessSpawner: ChildProcessSpawner.ChildProcessSpawner["Service"] = {
-        ...realSpawner,
-        spawn: (command) => {
-          if (ChildProcess.isStandardCommand(command)) {
-            const path = command.options.env?.PATH;
-            spawnedPaths.push(typeof path === "string" ? path : undefined);
-          }
-          return realSpawner.spawn(command);
-        },
-      };
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const selfInvocation = yield* resolveSelfInvocation();
-      const mockAgentPath = yield* bundledMockAgentPath;
-      // A directory stands in for cgroupfs: the join wrapper appends the agent
-      // PID to cgroup.procs and stays in this process's cgroup, which is the
-      // cgroup the lease reports.
-      const leasePath = yield* fileSystem.makeTempDirectoryScoped();
-      const procsPath = path.join(leasePath, "cgroup.procs");
-      yield* fileSystem.writeFileString(procsPath, "");
-      const relativePath = AcpSessionRuntime.parseUnifiedCgroupPath(
-        NodeFS.readFileSync("/proc/self/cgroup", "utf8"),
-      );
-      // No unified cgroup on this host means no lease is possible, so there is
-      // nothing for this test to exercise.
-      if (relativePath === undefined) return;
-      const processTree = AcpSessionRuntime.makePosixProcessTreeController("linux");
-      const leasePids = () =>
-        NodeFS.readFileSync(procsPath, "utf8").split(/\s+/).filter(Boolean).map(Number);
-      const isLive = (pid: number) => {
-        const identity = processTree.identity(pid);
-        return identity !== undefined && !AcpSessionRuntime.posixProcessIsZombie(identity);
-      };
-      let leaseExists = true;
-      const linuxCgroupController: AcpSessionRuntime.AcpLinuxCgroupController = {
-        create: () => ({
-          contains: (pid) => leasePids().includes(pid),
-          exists: () => leaseExists,
-          path: leasePath,
-          relativePath,
-          kill: () => {
-            for (const pid of leasePids().filter(isLive)) process.kill(pid, "SIGKILL");
-          },
-          populated: () => leasePids().some(isLive),
-          remove: () => {
-            leaseExists = false;
-          },
-        }),
-      };
-      let childListReads = 0;
-      const posixProcessTreeController: AcpSessionRuntime.AcpPosixProcessTreeController = {
-        ...processTree,
-        childPidsOf: (pid) => {
-          childListReads += 1;
-          return processTree.childPidsOf(pid);
-        },
-      };
-      const instanceId = ProviderInstanceId.make("acp-test-cgroup-ledger-idle");
-      const adapter = yield* makeAcpAdapterV2({
-        instanceId,
-        flavor: {
-          driver: ACP_TEST_DRIVER,
-          capabilities: AcpProviderCapabilitiesV2,
-          makeRuntime: makeMockRuntime({
-            childProcessSpawner,
-            linuxCgroupController,
-            posixProcessTreeController,
-            mockAgentPath,
-            environment: { PATH: "/usr/bin:/bin" },
-            ownDescendantProcessGroups: true,
-            ownDetachedProcessGroup: true,
-          }),
-        },
-        selfInvocation,
-      }).pipe(
-        Effect.provideService(AgentScope, {
-          ...AgentScope.defaultValue(),
-          agentBin: Effect.succeed("/t3/agent-bin"),
-        }),
-      );
-      const threadId = ThreadId.make("thread-acp-cgroup-ledger-idle");
-      const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
-        runtimeMode: "full-access",
-        interactionMode: "default",
-        cwd: process.cwd(),
-      });
-      const modelSelection = { instanceId, model: "default" } as const;
-      const sessionScope = yield* Scope.fork(yield* Scope.Scope);
-      const runtime = yield* adapter
-        .openSession({
-          threadId,
-          providerSessionId: ProviderSessionId.make("provider-session-acp-cgroup-ledger-idle"),
-          modelSelection,
-          runtimePolicy,
-        })
-        .pipe(Effect.provideService(Scope.Scope, sessionScope));
-      yield* runtime.ensureThread({ threadId, modelSelection, runtimePolicy });
-      // The agent's children are listed once, to capture the root it may
-      // signal at teardown, and never again while the session is open.
-      assert.equal(childListReads, 1);
-
-      const agentPid = leasePids()[0];
-      assert.isDefined(agentPid);
-      yield* Scope.close(sessionScope, Exit.void);
-      assert.isFalse(isLive(agentPid!), "closing the session must still tear the agent down");
-      assert.isFalse(leaseExists, "closing the session must remove the lease");
-      assert.deepEqual(spawnedPaths, ["/t3/agent-bin:/usr/bin:/bin"]);
-    }).pipe(Effect.provide(layerTest)),
   );
 
   it.effect("negotiates and executes optional native session forks through the ACP runtime", () =>

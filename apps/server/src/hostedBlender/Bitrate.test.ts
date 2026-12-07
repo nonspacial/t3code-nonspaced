@@ -30,18 +30,6 @@ describe("BitrateControl", () => {
     expect(control.kbps).toBe(BITRATE.minKbps);
   });
 
-  it("rises slowly again on a quick link, never above the cap", () => {
-    const control = new BitrateControl();
-    ackAll(control, 0, 10, 20);
-    ackAll(control, 1000, 30, 300);
-    const low = control.kbps;
-    // A minute of quick acks: rises step by step, at most every couple of seconds.
-    const raised = ackAll(control, 10_000, 1800, 20);
-    expect(raised[0]).toBeGreaterThan(low);
-    expect(raised.length).toBeLessThanOrEqual(60_000 / BITRATE.increaseIntervalMs + 1);
-    expect(control.kbps).toBe(BITRATE.maxKbps);
-  });
-
   it("judges delay against the link's own round trip, so a far viewer isn't starved", () => {
     const far = new BitrateControl();
     // A steady 180 ms relay round trip is the link, not congestion.

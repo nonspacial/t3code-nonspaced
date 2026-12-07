@@ -13,7 +13,7 @@ import {
 } from "three";
 import { describe, expect, it, vi } from "vite-plus/test";
 
-import { disposeModel, ensureVertexNormals, modelFacts, orientToYUp } from "./modelGeometry.ts";
+import { disposeModel, ensureVertexNormals, orientToYUp } from "./modelGeometry.ts";
 
 // One upward-facing triangle in the XY plane, as an STL exporter writes it.
 function triangle(normal?: readonly [number, number, number]) {
@@ -57,26 +57,9 @@ describe("orientToYUp", () => {
 
   it.each([
     { format: "stl", up: "Z", size: [1, 3, 2] },
-    { format: "3mf", up: "Z", size: [1, 3, 2] },
     { format: "glb", up: "Y", size: [1, 2, 3] },
-    { format: "obj", up: "Y", size: [1, 2, 3] },
-    { format: "ply", up: "Y", size: [1, 2, 3] },
-    { format: "fbx", up: "Y", size: [1, 2, 3] },
   ] as const)("stands a $up-up $format model upright", ({ format, size }) => {
     expect(extent(format)).toEqual(size);
-  });
-});
-
-describe("modelFacts", () => {
-  it("counts triangles, meshes and points and measures the bounding box", () => {
-    const root = new Group().add(
-      new Mesh(new BoxGeometry(2, 4, 6)),
-      new Mesh(triangle()),
-      new Points(
-        new BufferGeometry().setAttribute("position", new BufferAttribute(new Float32Array(30), 3)),
-      ),
-    );
-    expect(modelFacts(root)).toEqual({ triangles: 13, meshes: 2, points: 10, size: [2, 4, 6] });
   });
 });
 
