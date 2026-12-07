@@ -2916,6 +2916,9 @@ const make = Effect.gen(function* () {
       }
       case "releaseControl":
         return yield* releaseControl(instance, viewer);
+      // The stream route answers a ping itself; one reaching here asks nothing of the program.
+      case "ping":
+        return;
       default: {
         if (owner !== viewer.id) return;
         // Acting in the pane after its prompt went is what says the person cancelled the close.

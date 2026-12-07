@@ -1,5 +1,12 @@
 import { blenderHosting } from "@t3tools/client-runtime/state/hosted-blender";
 import {
+  blenderInstallCheck,
+  launchArgs,
+  launchPartsText,
+  launchValueToken,
+  profileInstalled,
+} from "@t3tools/client-runtime/state/hosted-programs";
+import {
   BLENDER_PROFILE_ID,
   type EnvironmentId,
   TOUCHDESIGNER_PROFILE_ID,
@@ -7,7 +14,6 @@ import {
   type HostedBlenderSetupCheck,
   type HostedBlenderSetupState,
   type HostedProgramLaunchCondition,
-  type HostedProgramLaunchPart,
   type HostedProgramLaunchPreview,
   type HostedProgramLaunchValue,
   type HostedProgramGpu,
@@ -61,28 +67,6 @@ const agentsAllowed = (profile: HostedProgramProfile, settings: UnifiedSettings)
   hostedProgramBuiltIn(profile)
     ? blenderHosting(settings, true).allowAgents
     : hostedProgramAllowsAgents(settings, profile.id);
-
-const quoted = (arg: string) => (/[\s"']/.test(arg) ? `"${arg.replaceAll('"', '\\"')}"` : arg);
-
-/** Blender by its setup check; any other program by whether its `find` resolves here. */
-const installedStatus = (
-  listing: HostedProgramListing,
-  setup: HostedBlenderSetupState | null,
-): HostedBlenderSetupCheck["status"] | null =>
-  hostedProgramBuiltIn(listing.profile)
-    ? (installedCheck(listing.profile, setup)?.status ?? null)
-    : listing.program === undefined
-      ? "missing"
-      : "ok";
-
-/** Only Blender has a setup check; for it, what the check found. */
-const installedCheck = (
-  profile: HostedProgramProfile,
-  setup: HostedBlenderSetupState | null,
-): HostedBlenderSetupCheck | null => {
-  if (profile.id !== BLENDER_PROFILE_ID || setup?.result?.status !== "checked") return null;
-  return setup.result.checks.find((check) => check.item === "blender") ?? null;
-};
 
 const sum = (values: ReadonlyArray<number>) =>
   values.length === 0 ? null : values.reduce((total, bytes) => total + bytes, 0);
@@ -213,7 +197,7 @@ export function HostedProgramProfiles(props: {
                   key={profile.id}
                   profile={profile}
                   confirmed={hostedProgramListingConfirmed(listing)}
-                  installed={installedStatus(listing, setup)}
+                  installed={profileInstalled(listing, setup)}
                   agents={hostingOn && agentsAllowed(profile, settings)}
                   running={own.length > 0}
                   use={runningUse(own)}
@@ -232,7 +216,7 @@ export function HostedProgramProfiles(props: {
             <ProfileDetails
               environmentId={props.environmentId}
               listing={shown}
-              installed={installedCheck(shown.profile, setup)}
+              installed={blenderInstallCheck(shown.profile, setup)}
               hostingOn={hostingOn}
               setup={setup}
               onChanged={profiles.refresh}
@@ -444,13 +428,6 @@ const launchValues = (preview: LaunchShape) => [
   ),
 ];
 
-/** How a value only a launch knows is written in the command: a short name, explained below. */
-const valueToken = (value: HostedProgramLaunchValue) =>
-  `‹${value.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}›`;
-
-const partsText = (parts: ReadonlyArray<HostedProgramLaunchPart>) =>
-  parts.map((part) => (typeof part === "string" ? part : valueToken(part.value))).join("");
-
 function LaunchValueText(props: {
   readonly value: HostedProgramLaunchValue;
   readonly program: string;
@@ -559,11 +536,10 @@ function ConditionText(props: {
 /** The argv as it runs, breaking only between arguments; what only some launches add is dimmed. */
 function LaunchCommand(props: { readonly preview: LaunchShape }) {
   const seen = new Map<string, number>();
-  const args = props.preview.command.map((arg) => {
-    const text = quoted(partsText(arg.parts));
-    const count = (seen.get(text) ?? 0) + 1;
-    seen.set(text, count);
-    return { text, key: `${text}#${count}`, conditional: arg.when !== undefined };
+  const args = launchArgs(props.preview.command).map((arg) => {
+    const count = (seen.get(arg.text) ?? 0) + 1;
+    seen.set(arg.text, count);
+    return { ...arg, key: `${arg.text}#${count}` };
   });
   return (
     <code className="block font-mono text-xs">
@@ -595,7 +571,7 @@ function LaunchNotes(props: {
     <ul className="mt-2 space-y-1 text-muted-foreground text-xs">
       {launchValues(props.preview).map((value) => (
         <li key={value}>
-          <span className="font-mono">{valueToken(value)}</span>{" "}
+          <span className="font-mono">{launchValueToken(value)}</span>{" "}
           <LaunchValueText value={value} program={props.program} path={props.path} />
         </li>
       ))}
@@ -605,7 +581,7 @@ function LaunchNotes(props: {
             condition={condition}
             args={props.preview.command
               .filter((arg) => arg.when === condition)
-              .map((arg) => partsText(arg.parts))
+              .map((arg) => launchPartsText(arg.parts))
               .join(" ")}
           />
         </li>
@@ -729,7 +705,7 @@ function DraftPreview(props: { readonly listing: HostedProgramListing }) {
         ) : (
           launch.env.map((variable) => (
             <code key={variable.name} className="block font-mono text-xs break-all">
-              {`${variable.name}=${partsText(variable.parts)}`}
+              {`${variable.name}=${launchPartsText(variable.parts)}`}
             </code>
           ))
         )}
@@ -826,7 +802,7 @@ function ProfileDetails(props: {
             <>
               {launch.env.map((variable) => (
                 <code key={variable.name} className="block font-mono text-xs break-all">
-                  {`${variable.name}=${partsText(variable.parts)}`}
+                  {`${variable.name}=${launchPartsText(variable.parts)}`}
                 </code>
               ))}
               <p className="mt-1 text-muted-foreground text-xs">
@@ -856,7 +832,7 @@ function ProfileDetails(props: {
               <LaunchCommand preview={mcp} />
               {mcp.env.map((variable) => (
                 <code key={variable.name} className="block font-mono text-xs break-all">
-                  {`${variable.name}=${partsText(variable.parts)}`}
+                  {`${variable.name}=${launchPartsText(variable.parts)}`}
                 </code>
               ))}
               {builtIn ? (

@@ -24079,6 +24079,8 @@
   "89ad2d1e3395a5d9": "Wine zeichnet TouchDesigner 22 px kürzer als das Fenster, daher ist unten im Bereich ein schmaler Streifen zu sehen.",
   "9b513d02f23c1de0": "Geteilt",
   "2404114e3108bd96": "Es läuft in deinem eigenen Wine-Prefix und teilt daher die Einstellungen, zuletzt verwendeten Dateien, Lizenz und Start-Komponenten deines TouchDesigner. Ein MCP-Server darin, etwa der von twozero, ist für jeden lokalen Prozess erreichbar, außerhalb der Agentensperre von T3 Code und von „Agenten erlauben“.",
+  "6bb26e90131a0a0f": "Diese Sitzung darf dieses Programm nicht ansehen.",
+  "0817755da60078ca": "Der Stream ist aus diesem Netzwerk nicht erreichbar. Neuer Versuch läuft.",
   "c8b6f597e87c2351": [
     { "i": 1, "v": "v" },
     " bietet beim erneuten Öffnen seine Wiederherstellung an."

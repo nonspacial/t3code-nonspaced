@@ -10,12 +10,15 @@ import {
 } from "@t3tools/client-runtime/hosted-blender/input";
 import {
   createHostedBlenderStreamClient,
+  refusedStreamRetry,
+  unreachableRetryDelay,
   type HostedBlenderControl,
   type HostedBlenderStreamClient,
   type HostedBlenderStreamStatus,
   VIEW_ONLY,
 } from "@t3tools/client-runtime/hosted-blender/stream";
 import {
+  AuthOrchestrationReadScope,
   BLENDER_PROFILE_ID,
   type EnvironmentId,
   type HostedBlenderKeptCopy,
@@ -30,6 +33,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { hookAnswers, streamAccessState } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_NAME,
   blenderUnsaved,
@@ -41,6 +45,7 @@ import {
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { useNavigate } from "@tanstack/react-router";
+import { useEnvironmentScopeDenied } from "~/state/session";
 import * as Schema from "effect/Schema";
 import { CameraIcon, HandIcon, LockIcon, MaximizeIcon, MoreVertical } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -923,6 +928,11 @@ function RunningBlender(
   const [statsFeed] = useState(createStatsFeed);
   const hasFrame = useSyncExternalStore(statsFeed.subscribe, statsFeed.hasFrame);
   const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
+  // Control and its actions only while the stream plays: a replacement socket can say who
+  // controls before its first frame, while the pane says it can't reach the stream.
+  const [streamLive, setStreamLive] = useState(false);
+  const playing = streamLive && props.visible;
+  const shownControl = playing ? control : VIEW_ONLY;
   const streamRef = useRef<BlenderStreamHandle | null>(null);
   const annotation = useBlenderAnnotation({
     threadRef: props.threadRef,
@@ -948,7 +958,7 @@ function RunningBlender(
       <BlenderToolbar
         threadRef={props.threadRef}
         state={props.state}
-        control={control}
+        control={shownControl}
         streamRef={streamRef}
         // Marks are cast into Blender's scene; other programs have none to cast into.
         onAnnotate={live && program === undefined ? annotation.start : null}
@@ -1010,6 +1020,7 @@ function RunningBlender(
           {...(program === undefined ? {} : { program: program.id })}
           onStats={statsFeed.update}
           onControl={setControl}
+          onLive={setStreamLive}
           handleRef={streamRef}
           canvasRef={annotation.canvasRef}
           paused={annotation.editor !== null}
@@ -1020,8 +1031,9 @@ function RunningBlender(
         <div className="min-h-0 flex-1" />
       )}
       <BlenderStatusStrip
+        live={playing}
         feed={statsFeed}
-        control={control}
+        control={shownControl}
         environmentId={props.threadRef.environmentId}
         program={program?.name ?? BLENDER_NAME}
       />
@@ -1394,6 +1406,8 @@ function BlenderStream(props: {
   readonly master?: boolean;
   readonly onStats: StatsUpdate;
   readonly onControl: (control: HostedBlenderControl) => void;
+  /** Whether the stream is playing, for the pane's controls and status strip. */
+  readonly onLive?: (live: boolean) => void;
   readonly handleRef: RefObject<BlenderStreamHandle | null>;
   readonly onFrameSize?: (size: { readonly width: number; readonly height: number }) => void;
   readonly floating?: boolean;
@@ -1410,7 +1424,18 @@ function BlenderStream(props: {
 }) {
   const gt = useGT();
   const program = props.program ?? BLENDER_PROFILE_ID;
-  const access = useHostedBlenderStreamAccess(props.environmentId, program);
+  const { access, failure } = useHostedBlenderStreamAccess(props.environmentId, program);
+  const accessState = streamAccessState({
+    watchDenied: useEnvironmentScopeDenied(props.environmentId, AuthOrchestrationReadScope),
+    failure,
+  });
+  // Confirmed by the host: nothing connects, retries or shows a frame for this session.
+  const denied = accessState === "denied";
+  // Ticket fetches the network failed since the stream was last live.
+  const fetchFailuresRef = useRef(0);
+  // A refused upgrade's retry, held while nobody can see the pane: its delay, then due once shown.
+  const pendingRefreshRef = useRef<number | null>(null);
+  const pageVisible = useSyncExternalStore(subscribePageVisibility, pageIsVisible);
   const containerRef = useRef<HTMLDivElement>(null);
   const boundaryRef = useRef<HTMLDivElement>(null);
   const ownCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -1421,6 +1446,12 @@ function BlenderStream(props: {
   const inputRef = useRef<BlenderInput | null>(null);
   const capturedRef = useRef(false);
   const [status, setStatus] = useState<HostedBlenderStreamStatus>("connecting");
+  const { onLive } = props;
+  const playing = status === "live" && !denied;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the toolbar and status strip live in the parent, which shows control only while the stream plays
+  useEffect(() => onLive?.(playing), [playing, onLive]);
+  // Upgrades refused before the socket opened since the stream was last live.
+  const refusalsRef = useRef(0);
   const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
   const { environmentId, threadId, onStats, onControl, handleRef } = props;
   const master = props.master === true;
@@ -1468,7 +1499,7 @@ function BlenderStream(props: {
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
-    if (access === null || container === null || canvas === null) return;
+    if (denied || access === null || container === null || canvas === null) return;
     let frameSize = { width: 0, height: 0 };
     const sink = createCanvasFrameSink(canvas, (width, height) => {
       if (width === frameSize.width && height === frameSize.height) return;
@@ -1476,14 +1507,36 @@ function BlenderStream(props: {
       onStats((current) => ({ ...current, frameSize }));
       reportFrameSize(frameSize);
     });
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const client = createHostedBlenderStreamClient(
       { access, threadId, master, visible: onScreen() },
       sink,
       {
-        onStatus: setStatus,
+        onStatus: (next) => {
+          if (next === "live") {
+            refusalsRef.current = 0;
+            fetchFailuresRef.current = 0;
+          }
+          // Still unreachable until a fresh ticket's socket opens.
+          setStatus((current) =>
+            current === "unreachable" && next === "connecting" ? current : next,
+          );
+        },
         onStats: (server) => onStats((current) => ({ ...current, server })),
         onFrameRate: (rate) => onStats((current) => ({ ...current, rate })),
-        onUnauthorized: () => refreshHostedBlenderStreamAccess(environmentId, program),
+        onUnauthorized: () => {
+          const retry = refusedStreamRetry(++refusalsRef.current);
+          if (retry.status === "unreachable") setStatus("unreachable");
+          // Covered or in a hidden tab: retried once the pane shows again.
+          if (!onScreen()) {
+            pendingRefreshRef.current = retry.delayMs;
+            return;
+          }
+          retryTimer = setTimeout(
+            () => refreshHostedBlenderStreamAccess(environmentId, program),
+            retry.delayMs,
+          );
+        },
         onControl: changeControl,
         onCursor: (captured) => {
           capturedRef.current = captured;
@@ -1510,6 +1563,11 @@ function BlenderStream(props: {
     const showVisibility = () => client.setVisible(onScreen());
     showVisibility();
     document.addEventListener("visibilitychange", showVisibility);
+    // The browser knows the network went before the socket does.
+    const showOnline = () => client.setOnline(navigator.onLine);
+    showOnline();
+    globalThis.addEventListener("online", showOnline);
+    globalThis.addEventListener("offline", showOnline);
     // Real pixels, so HiDPI screens get a sharp stream.
     const resize = () => {
       const ratio = globalThis.devicePixelRatio || 1;
@@ -1519,7 +1577,10 @@ function BlenderStream(props: {
     const stopObserving = floating ? () => {} : observeResize(container, resize);
     const stopWatchingRatio = floating ? () => {} : watchDevicePixelRatio(resize);
     return () => {
+      if (retryTimer !== null) clearTimeout(retryTimer);
       document.removeEventListener("visibilitychange", showVisibility);
+      globalThis.removeEventListener("online", showOnline);
+      globalThis.removeEventListener("offline", showOnline);
       stopObserving();
       stopWatchingRatio();
       client.stop();
@@ -1527,7 +1588,42 @@ function BlenderStream(props: {
       handleRef.current = null;
       changeControl(VIEW_ONLY);
     };
-  }, [access, environmentId, threadId, master, onStats, handleRef, floating, canvasRef, program]);
+  }, [
+    access,
+    denied,
+    environmentId,
+    threadId,
+    master,
+    onStats,
+    handleRef,
+    floating,
+    canvasRef,
+    program,
+  ]);
+
+  // Shown while the window is visible and nothing (Settings, Usage) covers the thread.
+  const shown = pageVisible && !hiddenThread;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- runs a refused upgrade's retry that waited for the pane to show again
+  useEffect(() => {
+    const delay = pendingRefreshRef.current;
+    if (!shown || denied || delay === null) return;
+    pendingRefreshRef.current = null;
+    const timer = setTimeout(() => refreshHostedBlenderStreamAccess(environmentId, program), delay);
+    return () => clearTimeout(timer);
+  }, [shown, denied, environmentId, program]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the ticket again after a backoff once the network failed it, as a refused socket retries
+  useEffect(() => {
+    // Nobody can see the pane: the ticket is fetched again once somebody can.
+    if (accessState !== "retry" || !shown) return;
+    fetchFailuresRef.current += 1;
+    const timer = setTimeout(
+      () => refreshHostedBlenderStreamAccess(environmentId, program),
+      unreachableRetryDelay(fetchFailuresRef.current),
+    );
+    return () => clearTimeout(timer);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each new failure waits out the next backoff, though the state still says retry
+  }, [accessState, failure, shown, environmentId, program]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the server when Settings or Usage cover or uncover the thread, without reconnecting
   useEffect(() => {
@@ -1680,9 +1776,28 @@ function BlenderStream(props: {
       >
         <canvas
           ref={canvasRef}
-          className={status === "live" ? "max-h-full max-w-full" : "hidden"}
+          className={
+            denied
+              ? "hidden"
+              : status === "live"
+                ? "max-h-full max-w-full"
+                : // A link that died keeps its last frame, dimmed under the notice.
+                  status === "unreachable"
+                  ? "max-h-full max-w-full opacity-70"
+                  : "hidden"
+          }
         />
-        {status === "live" ? null : <StreamStatus status={status} />}
+        {accessState === "denied" ? (
+          <p role="alert" className="px-4 text-center text-sm text-white/80">
+            <T>This session can't watch this program.</T>
+          </p>
+        ) : accessState === "retry" || status === "unreachable" ? (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <StreamStatus status="unreachable" />
+          </div>
+        ) : status === "live" ? null : (
+          <StreamStatus status={status} />
+        )}
       </div>
       {blocked && !floating && !paused ? <AgentBlockedLayer /> : null}
       {props.overlay}
@@ -1725,6 +1840,12 @@ const swallowBrowserButton = (event: ReactMouseEvent) => {
   if (BROWSER_BUTTONS.has(event.button)) event.preventDefault();
 };
 
+const subscribePageVisibility = (onChange: () => void) => {
+  document.addEventListener("visibilitychange", onChange);
+  return () => document.removeEventListener("visibilitychange", onChange);
+};
+const pageIsVisible = () => document.visibilityState === "visible";
+
 function StreamStatus(props: { readonly status: Exclude<HostedBlenderStreamStatus, "live"> }) {
   switch (props.status) {
     case "connecting":
@@ -1743,10 +1864,18 @@ function StreamStatus(props: { readonly status: Exclude<HostedBlenderStreamStatu
           <T>This browser can't play the Blender stream.</T>
         </p>
       );
+    case "unreachable":
+      return (
+        <p role="status" className="px-4 text-center text-sm text-white/80">
+          <T>Can't reach the stream from this network. Still trying.</T>
+        </p>
+      );
   }
 }
 
 function BlenderStatusStrip(props: {
+  /** Whether the stream plays; until it does, the strip says so rather than who controls. */
+  readonly live: boolean;
   readonly feed: StatsFeed;
   readonly control: HostedBlenderControl;
   readonly environmentId: EnvironmentId;
@@ -1769,7 +1898,9 @@ function BlenderStatusStrip(props: {
   return (
     <div className="flex h-7 shrink-0 items-center gap-3 overflow-hidden border-t border-border bg-muted/40 px-3 text-xs whitespace-nowrap text-muted-foreground">
       <span className="shrink-0">
-        {props.control.controller === "you" ? (
+        {!props.live ? (
+          <T>Not connected</T>
+        ) : props.control.controller === "you" ? (
           <T>You're in control</T>
         ) : props.control.controller === "another-viewer" ? (
           <T>Another device is in control</T>
@@ -1832,7 +1963,7 @@ function ProgramReopenCard(props: {
   const { program } = props.state;
   const [copy] = props.state.copies;
   const name = keptName(copy, gt`Untitled`);
-  const restores = copy.recovery && program.hook?.includes("restore") === true;
+  const restores = copy.recovery && hookAnswers(program, "restore");
   const { copyPath } = copy;
   const { copyToClipboard, isCopied } = useCopyToClipboard<void>({
     onError: () =>

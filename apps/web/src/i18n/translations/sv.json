@@ -23856,6 +23856,8 @@
   "89ad2d1e3395a5d9": "Wine ritar TouchDesigner 22 px kortare än fönstret, så en smal remsa syns längst ned i panelen.",
   "9b513d02f23c1de0": "Delat",
   "2404114e3108bd96": "Det körs i ditt eget Wine-prefix, så det delar ditt TouchDesigners inställningar, senaste filer, licens och startkomponenter. En MCP-server i det, som twozeros, kan nås av alla lokala processer, utanför T3 Codes agentlås och Tillåt agenter.",
+  "6bb26e90131a0a0f": "Den här sessionen får inte titta på det här programmet.",
+  "0817755da60078ca": "Strömmen går inte att nå från det här nätverket. Försöker fortfarande.",
   "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " erbjuder återställning när du öppnar det igen."],
   "32bd2f56b3e132f4": [
     "den här trådens egen tillfälliga mapp för ",

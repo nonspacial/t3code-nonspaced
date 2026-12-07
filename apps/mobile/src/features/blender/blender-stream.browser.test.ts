@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { command, start, stop } from "./blender-stream.browser";
 
@@ -51,6 +51,7 @@ function viewer() {
   });
   start({
     threadId: "thread-1",
+    drag: "orbit",
     access: {
       httpBase: "https://environment.test/api/hosted-blender-stream",
       wsBase: "wss://environment.test/api/hosted-blender-stream",
@@ -121,12 +122,31 @@ describe("mobile Blender stream", () => {
   });
 
   it("sizes the hidden display to the phone's viewer, in device pixels", () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     using fixture = viewer();
     expect(fixture.resizes().at(-1)).toEqual({ type: "resize", width: 800, height: 1600 });
+    // A fold resizes the view several times in a moment: the display follows once it settles.
+    vi.stubGlobal("innerWidth", 600);
+    vi.stubGlobal("innerHeight", 500);
+    window.dispatchEvent(new Event("resize"));
     vi.stubGlobal("innerWidth", 800);
     vi.stubGlobal("innerHeight", 400);
     window.dispatchEvent(new Event("resize"));
+    expect(fixture.resizes()).toHaveLength(1);
+    vi.advanceTimersByTime(250);
+    expect(fixture.resizes()).toHaveLength(2);
     expect(fixture.resizes().at(-1)).toEqual({ type: "resize", width: 1600, height: 800 });
+
+    // A view resized without a resize event (Android's WebView on a fold) is measured when the
+    // app says its layout changed.
+    vi.stubGlobal("innerWidth", 412);
+    vi.stubGlobal("innerHeight", 700);
+    command({ type: "measure" });
+    vi.advanceTimersByTime(250);
+    expect(fixture.resizes().at(-1)).toEqual({ type: "resize", width: 824, height: 1400 });
 
     // Granted control, it measures again, even laid out without a resize event.
     vi.stubGlobal("innerWidth", 398);
@@ -137,6 +157,13 @@ describe("mobile Blender stream", () => {
       width: 796,
       height: 1526,
     });
+  });
+
+  it("answers a snapshot with no picture until a frame has been shown", () => {
+    using fixture = viewer();
+    // The canvas has a size before any frame, as a new canvas's 300×150 would be.
+    command({ type: "snapshot" });
+    expect(fixture.posted).toContainEqual({ type: "snapshot", frame: null });
   });
 
   it("resizes the canvas to each new frame size and fits it again, while watching", async () => {
@@ -234,6 +261,25 @@ describe("mobile Blender stream", () => {
     expect(Number.parseFloat(canvas.style.width)).toBeCloseTo(400);
     expect(Number.parseFloat(canvas.style.height)).toBeCloseTo((2004 * 400) / 1046);
     expect(Number.parseFloat(canvas.style.top)).toBeCloseTo((800 - (2004 * 400) / 1046) / 2);
+    // With a frame shown, a snapshot is that frame.
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+      "data:image/png;base64,AAAA",
+    );
+    command({ type: "snapshot" });
+    expect(fixture.posted).toContainEqual({
+      type: "snapshot",
+      frame: { dataUrl: "data:image/png;base64,AAAA", width: 1046, height: 2004 },
+    });
+
+    // The network goes while it plays: the app keeps the last frame to show, dimmed, behind its
+    // notice, whatever happens to this page while it can't reach the stream.
+    vi.stubGlobal("navigator", { onLine: false });
+    window.dispatchEvent(new Event("offline"));
+    expect(fixture.posted).toContainEqual({ type: "status", status: "unreachable" });
+    expect(fixture.posted).toContainEqual({
+      type: "lastFrame",
+      frame: { dataUrl: "data:image/png;base64,AAAA", width: 1046, height: 2004 },
+    });
   });
 
   it("takes control on the first tap without clicking in Blender, then orbits in stream pixels", () => {

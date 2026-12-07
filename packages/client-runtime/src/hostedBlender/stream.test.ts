@@ -1,9 +1,14 @@
-// @effect-diagnostics globalTimers:off - drives the browser transport under fake timers.
+// @effect-diagnostics globalTimers:off globalDate:off - drives the browser transport under fake timers and a moved system clock.
 import { HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { ViewerFlow } from "../../../../apps/server/src/hostedBlender/ViewerFlow.ts";
-import { avcFrameSize, createHostedBlenderStreamClient } from "./stream.ts";
+import {
+  avcFrameSize,
+  createHostedBlenderStreamClient,
+  refusedStreamRetry,
+  unreachableRetryDelay,
+} from "./stream.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -13,6 +18,7 @@ class FakeSocket extends EventTarget {
   readyState = 0;
   binaryType = "blob";
   sent: string[] = [];
+  closed = false;
   readonly url: string;
   constructor(url: string) {
     super();
@@ -22,7 +28,9 @@ class FakeSocket extends EventTarget {
   send(data: string) {
     this.sent.push(data);
   }
-  close() {}
+  close() {
+    this.closed = true;
+  }
   open() {
     this.readyState = FakeSocket.OPEN;
     this.dispatchEvent(new Event("open"));
@@ -190,6 +198,209 @@ it("reports who controls Blender and whether it holds the mouse, and sends input
   client.stop();
 });
 
+it("says the stream can't be reached when no connection opens in time, and keeps trying", () => {
+  FakeSocket.instances = [];
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.stubGlobal("EncodedVideoChunk", vi.fn());
+  vi.stubGlobal("VideoDecoder", vi.fn());
+  const statuses: string[] = [];
+  const client = createHostedBlenderStreamClient(
+    {
+      access: { httpBase: "https://t3", wsBase: "wss://t3/blender", credentials: false, query: {} },
+      threadId: "thread-1",
+    },
+    { present: vi.fn(() => true) },
+    {
+      onStatus: (status) => statuses.push(status),
+      onStats: vi.fn(),
+      onFrameRate: vi.fn(),
+      onUnauthorized: vi.fn(),
+    },
+  );
+  // A socket that hangs, as one to an address this network can't reach does.
+  vi.advanceTimersByTime(9_000);
+  expect(statuses).toEqual(["connecting"]);
+  vi.advanceTimersByTime(1_000);
+  expect(statuses).toEqual(["connecting", "unreachable"]);
+  // The stalled attempt is closed, and a fresh one starts after the backoff.
+  expect(FakeSocket.instances[0]!.closed).toBe(true);
+  vi.advanceTimersByTime(499);
+  expect(FakeSocket.instances).toHaveLength(1);
+  vi.advanceTimersByTime(1);
+  expect(FakeSocket.instances).toHaveLength(2);
+  // A late open of the abandoned socket changes nothing.
+  FakeSocket.instances[0]!.open();
+  expect(statuses.at(-1)).toBe("unreachable");
+
+  // The next one stalls too, and waits longer before the third.
+  vi.advanceTimersByTime(10_000);
+  expect(FakeSocket.instances[1]!.closed).toBe(true);
+  vi.advanceTimersByTime(999);
+  expect(FakeSocket.instances).toHaveLength(2);
+  vi.advanceTimersByTime(1);
+  expect(FakeSocket.instances).toHaveLength(3);
+
+  // Once a socket opens it is connecting again, and a later drop is a plain retry.
+  FakeSocket.instances[2]!.open();
+  expect(statuses.at(-1)).toBe("connecting");
+  FakeSocket.instances[2]!.closeWith(1006);
+  vi.advanceTimersByTime(500);
+  expect(FakeSocket.instances).toHaveLength(4);
+  FakeSocket.instances[3]!.open();
+  vi.advanceTimersByTime(20_000);
+  expect(statuses.filter((status) => status === "unreachable")).toHaveLength(1);
+  client.stop();
+});
+
+describe("a live stream whose link dies", () => {
+  const live = () => {
+    FakeSocket.instances = [];
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("EncodedVideoChunk", vi.fn());
+    vi.stubGlobal("VideoDecoder", vi.fn());
+    const statuses: string[] = [];
+    const control = vi.fn();
+    const client = createHostedBlenderStreamClient(
+      {
+        access: {
+          httpBase: "https://t3",
+          wsBase: "wss://t3/blender",
+          credentials: false,
+          query: {},
+        },
+        threadId: "thread-1",
+      },
+      { present: vi.fn(() => true) },
+      {
+        onStatus: (status) => statuses.push(status),
+        onStats: vi.fn(),
+        onFrameRate: vi.fn(),
+        onUnauthorized: vi.fn(),
+        onControl: control,
+      },
+    );
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    socket.receive(JSON.stringify({ type: "control", canOperate: true, controller: "you" }));
+    const pings = () =>
+      socket.sent.filter((message) => message === JSON.stringify({ type: "ping" }));
+    return { client, socket, statuses, control, pings };
+  };
+
+  it("says so within seconds when a server that answers pings goes silent, and tries again", () => {
+    const { client, socket, statuses, control, pings } = live();
+    vi.advanceTimersByTime(2_000);
+    expect(pings()).toHaveLength(1);
+    socket.receive(JSON.stringify({ type: "pong" }));
+    // The network drops: the socket stays open, but nothing more arrives.
+    vi.advanceTimersByTime(5_000);
+    expect(statuses).not.toContain("unreachable");
+    vi.advanceTimersByTime(4_000);
+    expect(statuses.at(-1)).toBe("unreachable");
+    expect(socket.closed).toBe(true);
+    expect(control).toHaveBeenLastCalledWith({ canOperate: false, controller: "unclaimed" });
+    // Recovery is the usual backoff.
+    vi.advanceTimersByTime(500);
+    expect(FakeSocket.instances).toHaveLength(2);
+    FakeSocket.instances[1]!.open();
+    expect(statuses.at(-1)).toBe("connecting");
+    client.stop();
+  });
+
+  it("never calls a server from before pings stalled for being quiet", () => {
+    const { client, socket, statuses } = live();
+    vi.advanceTimersByTime(60_000);
+    expect(statuses).not.toContain("unreachable");
+    expect(socket.closed).toBe(false);
+    client.stop();
+  });
+
+  it("says it can't reach the stream when the device goes offline between connections", () => {
+    const { client, socket, statuses } = live();
+    // The socket closed a moment before the platform said the network went.
+    socket.closeWith(1006);
+    expect(statuses.at(-1)).toBe("connecting");
+    client.setOnline(false);
+    expect(statuses.at(-1)).toBe("unreachable");
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.instances).toHaveLength(1);
+    client.setOnline(true);
+    expect(FakeSocket.instances).toHaveLength(2);
+    client.stop();
+  });
+
+  it("gives a late heartbeat a fresh ping before calling a healthy socket dead", () => {
+    const { client, socket, statuses } = live();
+    vi.advanceTimersByTime(2_000);
+    socket.receive(JSON.stringify({ type: "pong" }));
+    // A throttled background tab: the clock moves on, the heartbeat doesn't run.
+    vi.setSystemTime(Date.now() + 30_000);
+    vi.advanceTimersByTime(2_000);
+    expect(statuses).not.toContain("unreachable");
+    expect(socket.closed).toBe(false);
+    // The fresh ping is answered: the socket was fine all along.
+    socket.receive(JSON.stringify({ type: "pong" }));
+    vi.advanceTimersByTime(4_000);
+    expect(socket.closed).toBe(false);
+    // A socket that doesn't answer even then is dead.
+    vi.advanceTimersByTime(8_000);
+    expect(statuses.at(-1)).toBe("unreachable");
+    client.stop();
+  });
+
+  it("gives up at once when the device goes offline, and tries at once when it is back", () => {
+    const { client, socket, statuses, control } = live();
+    client.setOnline(false);
+    expect(socket.closed).toBe(true);
+    expect(statuses.at(-1)).toBe("unreachable");
+    expect(control).toHaveBeenLastCalledWith({ canOperate: false, controller: "unclaimed" });
+    // Offline, nothing is tried however long it lasts.
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.instances).toHaveLength(1);
+    client.setOnline(true);
+    expect(FakeSocket.instances).toHaveLength(2);
+    client.stop();
+  });
+});
+
+it("waits to retry a stalled connection until its pane is on screen again", () => {
+  FakeSocket.instances = [];
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.stubGlobal("EncodedVideoChunk", vi.fn());
+  vi.stubGlobal("VideoDecoder", vi.fn());
+  const client = createHostedBlenderStreamClient(
+    {
+      access: { httpBase: "https://t3", wsBase: "wss://t3/blender", credentials: false, query: {} },
+      threadId: "thread-1",
+      visible: false,
+    },
+    { present: vi.fn(() => true) },
+    { onStatus: vi.fn(), onStats: vi.fn(), onFrameRate: vi.fn(), onUnauthorized: vi.fn() },
+  );
+  // Covered (a hidden tab, or Settings over the thread): a stalled attempt is given up, not retried.
+  vi.advanceTimersByTime(10_000);
+  expect(FakeSocket.instances[0]!.closed).toBe(true);
+  vi.advanceTimersByTime(60_000);
+  expect(FakeSocket.instances).toHaveLength(1);
+  // Shown again, it tries at once.
+  client.setVisible(true);
+  expect(FakeSocket.instances).toHaveLength(2);
+  expect(FakeSocket.instances[1]!.url).toBe("wss://t3/blender/ws?threadId=thread-1");
+  client.stop();
+});
+
 it("tells the server when the pane leaves the screen and comes back, across reconnects", () => {
   FakeSocket.instances = [];
   vi.useFakeTimers();
@@ -245,14 +456,15 @@ it("tells the server when the pane leaves the screen and comes back, across reco
   // nothing starts capturing or reloading for it; it says nothing more once open.
   client.setVisible(false);
   first.closeWith(1012);
-  vi.runAllTimers();
+  // Only the reconnect: a socket left connecting would retry for ever.
+  vi.advanceTimersByTime(500);
   const second = FakeSocket.instances[2]!;
   expect(second.url).toBe("wss://t3/blender/ws?threadId=thread-1&hidden=1");
   second.open();
   expect(second.sent).toEqual([]);
   // Shown again before the next connection opens, it says so once open.
   second.closeWith(1012);
-  vi.runAllTimers();
+  vi.advanceTimersByTime(1_000);
   const third = FakeSocket.instances[3]!;
   client.setVisible(true);
   third.open();
@@ -596,5 +808,27 @@ describe("the stream client against the server's ViewerFlow", () => {
     expectWhole(run);
     expect(fps(run.presentedAt, steadyFrom, 10_000)).toBeGreaterThanOrEqual(59);
     expect(run.presentedAt.at(-1)).toBeGreaterThanOrEqual(10_000 - 100 + roundTripMs / 2);
+  });
+});
+
+describe("unreachableRetryDelay", () => {
+  it("waits longer after each failed attempt, up to ten seconds", () => {
+    expect([1, 2, 3, 4, 10].map(unreachableRetryDelay)).toEqual([500, 1000, 2000, 4000, 10_000]);
+  });
+});
+
+describe("refusedStreamRetry", () => {
+  it("refreshes a refused ticket at once a few times, then backs off saying it can't reach the stream", () => {
+    expect([1, 2, 3].map(refusedStreamRetry)).toEqual([
+      { status: "connecting", delayMs: 0 },
+      { status: "connecting", delayMs: 0 },
+      { status: "connecting", delayMs: 0 },
+    ]);
+    expect([4, 5, 6, 20].map(refusedStreamRetry)).toEqual([
+      { status: "unreachable", delayMs: 500 },
+      { status: "unreachable", delayMs: 1000 },
+      { status: "unreachable", delayMs: 2000 },
+      { status: "unreachable", delayMs: 10_000 },
+    ]);
   });
 });

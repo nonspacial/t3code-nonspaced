@@ -1,4 +1,4 @@
-import { createCanvasFrameSink } from "@t3tools/client-runtime/device/frame";
+import { createCanvasFrameSink, type DeviceFrameSink } from "@t3tools/client-runtime/device/frame";
 import { keymapForLayout } from "@t3tools/client-runtime/hosted-blender/input";
 import {
   createHostedBlenderStreamClient,
@@ -24,8 +24,19 @@ const KEY_Z = 44;
 const SLOP_CSS_PIXELS = 10;
 const MAX_STREAM_COORDINATE = 7680;
 
+// A fold resizes the view several times in a moment; the display follows once it settles.
+const MEASURE_SETTLE_MS = 250;
+
 interface Viewer {
   readonly stream: HostedBlenderStreamClient;
+  /** Sizes the display to the view once it has settled: after a layout the app saw change. */
+  readonly measure: () => void;
+  /** The frame on screen as a PNG; null before one has arrived. */
+  readonly snapshot: () => {
+    readonly dataUrl: string;
+    readonly width: number;
+    readonly height: number;
+  } | null;
   readonly control: () => HostedBlenderControl;
   /** The middle of the stream, in stream pixels. */
   readonly centre: () => { readonly x: number; readonly y: number };
@@ -46,6 +57,13 @@ export function command(next: BlenderStreamCommand) {
       return active.stream.send({ type: "takeControl", takeOver: next.takeOver });
     case "releaseControl":
       return active.stream.send({ type: "releaseControl" });
+    case "measure":
+      return active.measure();
+    case "snapshot": {
+      const message = JSON.stringify({ type: "snapshot", frame: active.snapshot() });
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- The native WebView bridge takes one string.
+      return window.ReactNativeWebView.postMessage(message);
+    }
     case "shadingPie":
       if (active.control().controller !== "you") return;
       // Blender opens the pie only over the 3D viewport, and the tap that took control never
@@ -113,15 +131,38 @@ export function start(configuration: BlenderStreamConfiguration) {
       top: `${(viewerHeight - height) / 2}px`,
     });
   };
-  const sink = createCanvasFrameSink(canvas, fit);
+  // Until a frame is drawn the canvas holds nothing, whatever its size says.
+  let framed = false;
+  let playing = false;
+  const frameNow = (type: "image/png" | "image/jpeg") =>
+    framed
+      ? { dataUrl: canvas.toDataURL(type, 0.8), width: canvas.width, height: canvas.height }
+      : null;
+  const canvasSink = createCanvasFrameSink(canvas, fit);
+  const sink: DeviceFrameSink = {
+    present: (source, width, height) => {
+      const shown = canvasSink.present(source, width, height);
+      if (shown) framed = true;
+      return shown;
+    },
+  };
   const client = createHostedBlenderStreamClient(
-    { access: configuration.access, threadId: configuration.threadId },
+    {
+      access: configuration.access,
+      threadId: configuration.threadId,
+      ...(configuration.master === true ? { master: true } : {}),
+    },
     sink,
     {
       onStatus: (status) => {
         // A WebView can start before it is laid out, with no resize event once it is.
         if (status === "live") resize();
         post({ type: "status", status });
+        // The link went while it played: the app keeps the last frame to show behind its notice,
+        // whatever becomes of this page meanwhile.
+        if (playing && status !== "live")
+          post({ type: "lastFrame", frame: frameNow("image/jpeg") });
+        playing = status === "live";
       },
       onStats: (stats) => post(stats),
       onFrameRate: (rate) => post({ type: "rate", ...rate }),
@@ -135,6 +176,7 @@ export function start(configuration: BlenderStreamConfiguration) {
           touch = createHostedBlenderTouch({
             send: client.send,
             slop: () => SLOP_CSS_PIXELS * scale(),
+            drag: configuration.drag,
           });
           touch.setCaptured(captured);
         } else if (next.controller !== "you" && touch !== null) {
@@ -185,17 +227,40 @@ export function start(configuration: BlenderStreamConfiguration) {
     fit();
   };
   resize();
-  window.addEventListener("resize", resize);
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+  const measure = () => {
+    fit();
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      resize();
+    }, MEASURE_SETTLE_MS);
+  };
+  window.addEventListener("resize", measure);
+  // Android's WebView can change size on a fold without a resize event; its surface still does.
+  const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+  observer?.observe(surface);
+  // The WebView follows the OS network: it knows a network went before the socket does.
+  const showOnline = () => client.setOnline(navigator.onLine);
+  showOnline();
+  window.addEventListener("online", showOnline);
+  window.addEventListener("offline", showOnline);
 
   active = {
     stream: client,
+    snapshot: () => frameNow("image/png"),
     control: () => control,
     centre: () => ({
       x: Math.round(Math.min(canvas.width, MAX_STREAM_COORDINATE) / 2),
       y: Math.round(Math.min(canvas.height, MAX_STREAM_COORDINATE) / 2),
     }),
+    measure,
     dispose: () => {
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+      if (settleTimer !== null) clearTimeout(settleTimer);
+      window.removeEventListener("online", showOnline);
+      window.removeEventListener("offline", showOnline);
       touch?.dispose();
       touch = null;
       client.stop();
