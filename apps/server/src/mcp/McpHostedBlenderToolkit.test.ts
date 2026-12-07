@@ -32,6 +32,7 @@ import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as HostedProgram from "../hostedProgram/HostedProgram.ts";
 import * as HostedBlenderAgents from "../hostedProgram/HostedBlenderAgents.ts";
+import * as HostedBlenderSetup from "../hostedProgram/HostedBlenderSetup.ts";
 import * as ProgramAgentSettings from "../hostedProgram/ProgramAgentSettings.ts";
 import * as ProgramMcpProxy from "../hostedProgram/ProgramMcpProxy.ts";
 import { BLENDER_PROFILE } from "../hostedProgram/blenderProfile.ts";
@@ -810,6 +811,8 @@ const programLayerFor = (input: {
   readonly host?: Map<string, string>;
   readonly inputs?: Array<HostedProgram.ProgramTarget & { readonly actions: unknown }>;
   readonly programs?: ReadonlyArray<HostedProgram.RunningProgram>;
+  /** What Blender's setup check found of Blender; unchecked by default. */
+  readonly blenderCheck?: "ok" | "missing";
 }) =>
   McpHttpServer.layerHostedProgramToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -853,6 +856,26 @@ const programLayerFor = (input: {
         Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
           programAllowsAgents: (profile) =>
             Effect.succeed(input.allowed === undefined || input.allowed.includes(profile)),
+        }),
+        Layer.mock(HostedBlenderSetup.HostedBlenderSetup)({
+          state: Stream.succeed({
+            result:
+              input.blenderCheck === undefined
+                ? null
+                : {
+                    status: "checked",
+                    ready: input.blenderCheck === "ok",
+                    checks: [{ item: "blender", status: input.blenderCheck }],
+                    distro: null,
+                    packageManager: null,
+                    capture: null,
+                    commands: [],
+                    checkedAt: 0,
+                  },
+            checking: false,
+            installThreadId: null,
+          }),
+          readiness: Stream.empty,
         }),
         Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
           currentSession: () => Effect.succeed("provider-session-hosted-blender-test"),
@@ -1247,6 +1270,19 @@ describe("program_* tools", () => {
         });
       }).pipe(Effect.provide(programLayerFor({ state: fakecadState })));
     },
+  );
+
+  it.effect.each(["ok", "missing"] as const)(
+    "list Blender installed only when its setup check found it (%s)",
+    (blenderCheck) =>
+      Effect.gen(function* () {
+        const listed = yield* call("program_profiles", {}, programsCaller);
+        expect(
+          (listed.structuredContent as { profiles: ReadonlyArray<object> }).profiles,
+        ).toContainEqual(
+          expect.objectContaining({ id: "blender", installed: blenderCheck === "ok" }),
+        );
+      }).pipe(Effect.provide(programLayerFor({ state: fakecadState, blenderCheck }))),
   );
 
   it.effect("list only what a profile is while the user keeps agents off it", () =>

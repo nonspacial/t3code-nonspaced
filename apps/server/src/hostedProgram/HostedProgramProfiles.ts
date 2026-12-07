@@ -616,7 +616,9 @@ export const layer = Layer.effect(HostedProgramProfiles, make);
  * A profile as agents get it: its MCP only while it is confirmed as it is, with the program its
  * `find` resolves to now, so no registration or capture runs an MCP no person approved.
  */
-const agentProfileOf = (resolved: ResolvedProfile): HostedProgramProfile => {
+export const agentProfileOf = (
+  resolved: Pick<ResolvedProfile, "profile" | "confirmed">,
+): HostedProgramProfile => {
   if (resolved.confirmed || resolved.profile.mcp === undefined) return resolved.profile;
   const { mcp: _unapproved, ...rest } = resolved.profile;
   return rest;

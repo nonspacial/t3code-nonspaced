@@ -16259,7 +16259,7 @@ describe("Several programs in one thread", () => {
 
   it.live("a Full-access agent starts only its own thread's unconfirmed profiles", () =>
     Effect.gen(function* () {
-      const { context, programs, allowAgents } = yield* fakecad(
+      const { context, service, programs, allowAgents } = yield* fakecad(
         "agent-own-unconfirmed",
         {},
         FAKECAD,
@@ -16270,7 +16270,9 @@ describe("Several programs in one thread", () => {
       const profiles = Context.get(context, HostedProgramProfiles.HostedProgramProfiles);
       const { origin: _origin, ...draft } = FAKECAD;
       yield* profiles.agentSave({ ...draft, id: "theirs", name: "Theirs" }, otherThreadId);
-      yield* profiles.agentSave({ ...draft, id: "mine", name: "Mine" }, threadId);
+      // Its MCP is never registered while unconfirmed, so it drives the program without one.
+      const mcp = { command: ["fakecad-mcp"], readOnlyTools: [], portStaysOpenWarning: false };
+      yield* profiles.agentSave({ ...draft, id: "mine", name: "Mine", mcp }, threadId);
       allowAgents("theirs", true);
       allowAgents("mine", true);
       const open = (profile: string) =>
@@ -16278,6 +16280,18 @@ describe("Several programs in one thread", () => {
       const refused = yield* open("theirs").pipe(Effect.flip);
       expect(refused.reason).toContain("No one has confirmed");
       expect(yield* open("mine")).toMatchObject({ profile: "mine" });
+      const call = { threadId, session: "session-1", profile: "mine" } as const;
+      yield* service.threadState(threadId).pipe(
+        Stream.map((state) => programEntry(state, "mine")),
+        Stream.filter(isRunning),
+        Stream.runHead,
+      );
+      const status = yield* programs.status(call);
+      expect(status.programs.find((program) => program.profile === "mine")).toMatchObject({
+        agentAccess: true,
+      });
+      const frame = yield* programs.input({ ...call, actions: [{ type: "key", keys: "Ctrl+S" }] });
+      expect(frame).toBeDefined();
     }).pipe(Effect.scoped),
   );
 
