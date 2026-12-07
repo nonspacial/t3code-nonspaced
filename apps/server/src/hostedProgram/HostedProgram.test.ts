@@ -9559,6 +9559,7 @@ const fakecad = Effect.fn(function* (
         | "crash"
         | "retitle"
         | "rename"
+        | "save-as-elsewhere"
         | "loaded"
         | "dismiss-then-exit"
         | "cancel-then-quit"
