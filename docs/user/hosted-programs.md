@@ -14,7 +14,7 @@ Blender needs more than the program, so it has a setup check of its own. When yo
 
 Without a GPU, or without access to it, hosted programs still work, but slowly; Settings and the pane say so.
 
-Switching hosted programs off stops new programs from starting and closes the ones running, as a settled thread does.
+Switching hosted programs off stops new programs from starting and closes the ones running, as [a settled thread does](#when-a-program-closes).
 
 ## Profiles
 
@@ -23,7 +23,7 @@ A profile tells T3 Code how to find, start, show and close one program. T3 Code 
 - **Create with agent**, in Settings or at the foot of the rail's **+** menu, asks for the program's name and any notes, such as where your launcher is. It starts a setup thread where an agent finds the program, writes its profile, test-launches it, closes it and reports back with a screenshot. It proposes an existing MCP server for the program if there is one, and asks before installing any code you didn't name.
 - **Add profile** in Settings lets you write one yourself.
 
-Install with agent and Create with agent need hosted programs switched on.
+Install with agent and Create with agent need hosted programs switched on; Blender's own **Install with an agent** works either way.
 
 You can also change a shipped profile, say to point TouchDesigner at your own launcher. Only the fields you change are yours; the rest follow T3 Code's updates, and **Reset** goes back to T3 Code's own profile. Blender's profile can't be changed this way: T3 Code builds its launch itself. Profiles you or an agent made can be deleted.
 
@@ -37,14 +37,14 @@ Changing profiles needs settings and terminal access on the server, and confirmi
 
 ### Tested
 
-**Tested** means T3 Code saw the program work: a launch of this exact version of the profile showed the window its profile names and answered a close. T3 Code marks it itself, never on an agent's word, and keeps the screenshot from that launch in the profile's details. Any change to the profile clears the mark until it's tested again, and so does updating Blender to another version.
+**Tested** means T3 Code saw the program work: a launch of this exact version of the profile showed the window its profile names and answered a close. T3 Code marks it itself, never on an agent's word, and keeps a screenshot the agent took during that launch in the profile's details. Any change to the profile clears the mark until it's tested again, and so does updating Blender to another version.
 
 ## Open a program
 
 Open a program from:
 
 - **+** at the foot of the rail, which lists the programs on this server and lets you pick a file for one;
-- the command palette: **Open <program>…**, and for Blender **Open Blender directly…**;
+- the command palette: **Open** followed by the program's name, and for Blender **Open Blender directly…**;
 - a `.blend` in the file tree or a file link: choose **Open in hosted Blender** above its preview;
 - your agent: ask it to "open TouchDesigner in the hosted pane", or to change a file in a program.
 
@@ -58,15 +58,15 @@ A thread runs one of each program at once, so Blender and TouchDesigner can sit 
 
 Each program has its own default. TouchDesigner and FreeCAD open your file directly, so you keep working in your real project with the program's own undo and saves. Blender opens a working copy: T3 Code copies the file to `<name>.wip-<id>.blend` beside it and opens the copy, so the agent's work never touches the file you chose until you copy it back. That file is the copy's master.
 
-You can have any program open a working copy: tell the agent "open that as a working copy and let me check". **Open Blender directly…** does the opposite for Blender. A program with a working copy and a master shows a `›` beside its icon on the rail. When it's the program showing, click its icon to open its menu: **Working copy**, **Master** and **Copy back to <master>**. (When another program is showing, the first click switches to it and the second opens the menu.)
+You can have any program open a working copy: tell the agent "open that as a working copy and let me check". **Open Blender directly…** does the opposite for Blender. A program with a working copy and a master shows a `›` beside its icon on the rail. When it's the program showing, click its icon to open its menu: **Working copy**, **Master** and **Copy back**. (When another program is showing, the first click switches to it and the second opens the menu.)
 
 **Copy back** replaces the master with the working copy as last saved, once the program has said it's saved. If the master changed since the copy was made, T3 Code asks first, and what changed in it meanwhile is lost if you agree. A program that has the master open has to be closed first.
 
-When a thread settles or is archived, T3 Code closes its programs, then moves each working copy out of your project into a hidden `.t3/held-working-copies` folder at the root of the thread's workspace, so your project only keeps the files you made. The folder ignores itself in git, so it never shows in `git status`, but `git clean -fdx` deletes it. **Settings › Hosted programs** lists the copies T3 Code holds under **Held working copies**, with their thread and master, and **Delete** removes one for good. Opening that thread's program again puts the copy back. T3 Code deletes a held copy 30 days after it held it, and deleting a thread deletes its copy. Once the master has changed since a copy was held, the pane of a thread working on that master asks once whether to delete those copies or keep them.
+Once a thread settles or is archived and its programs have closed, T3 Code moves each working copy out of your project into a hidden `.t3/held-working-copies` folder at the root of the thread's workspace, so your project only keeps the files you made. The folder ignores itself in git, so it never shows in `git status`, but `git clean -fdx` deletes it. **Settings › Hosted programs** lists the copies T3 Code holds under **Held working copies**, with their thread and master, and **Delete** removes one for good. Opening that thread's program again puts the copy back. T3 Code deletes a held copy 30 days after it held it, and deleting a thread deletes its copy. Once the master has changed since a copy was held, the pane of a thread working on that master asks once whether to delete those copies or keep them.
 
 ## Watching and taking control
 
-The pane opens view-only. Above the stream, one status row shows the program, which copy it is, whether it has unsaved changes, the agent's state, and **Take control**. **ⓘ** at its end shows details: the file, how it was opened, unsaved changes (yes, no, or unknown when the program can't say), memory and GPU use, whether the program is waiting at its own save prompt, **Allow agents**, and **Quit**. Rail icons show the same at a glance: a dot for running, a filled mark for unsaved changes, a hollow one when T3 Code can't tell.
+The pane opens view-only. Unsaved changes show as yes, no, or unknown: a program without a way to tell T3 Code shows unknown, which never counts as saved.
 
 Click the stream, or choose **Take control**, to use the program with your own mouse and keyboard. A left click only takes control; a middle or right press, or a scroll, takes control and goes on to the program. To give control back, click anywhere outside the stream or press F6.
 
@@ -90,11 +90,9 @@ What the agent may do without asking follows the thread's access mode. In Plan m
 
 ## When a program closes
 
-When a thread settles, is archived or is deleted, its programs close, and so does every program when T3 Code stops.
+A thread's programs close when it settles, is archived or is deleted, and every program closes when T3 Code stops. A program closes the way its window's ✕ closes it, so if it has unsaved changes its own save prompt appears in the pane and you answer it there. When a thread settles, T3 Code closes a program it knows is saved, and leaves one with unsaved changes, or one that can't say, open at its own prompt until you save or discard. When T3 Code stops, it asks each program to close, waits briefly, then stops it; what each program keeps then is in its profile's **Recovery** details. Blender is the exception: it [asks in T3 Code](#quitting-blender).
 
-A program closes the way its window's ✕ closes it, so if it has unsaved changes its own save prompt appears in the pane and you answer it there. When a thread settles, T3 Code closes a program it knows is saved, and leaves one with unsaved changes, or one that can't say, open at its own prompt, with "<Program> is waiting for you to save or discard". Blender asks in T3 Code instead, with **Save and quit** and **Quit without saving**. When T3 Code stops, it asks each program to close, waits briefly, then stops it; what each program keeps then is in its profile's **Recovery** details.
-
-To quit a program yourself, choose **Quit** under ⓘ, **Quit <program>** in the command palette, or **Quit** beside it in **Settings › Hosted programs › Running programs**, which lists every program running on the server.
+To quit a program yourself, choose **Quit** under ⓘ in the pane, the program's **Quit** in the command palette, or **Quit** beside it in **Settings › Hosted programs › Running programs**, which lists every program running on the server.
 
 If a program crashes, or keeps running with no window for a minute, it stops and the pane says so. **Reopen** opens the file again, with any recovery the program keeps: Blender restores its autosave, FreeCAD offers its own document recovery, and TouchDesigner's crash save is kept as the thread's copy.
 
@@ -128,7 +126,7 @@ When something else changes the `.blend` a hosted Blender has open, such as an a
 
 ### Quitting Blender
 
-Blender's quit asks whether to save. A Blender with unsaved image or asset catalog edits, which a `.blend` copy can't hold, stays open when a thread settles and says which edits to save. **Save and quit** saves them as Blender's own quit does. If Blender is too busy to answer, such as during a long render, it's left running with its changes rather than stopped.
+Quitting Blender asks in T3 Code, with **Save and quit** and **Quit without saving**. A Blender with unsaved image or asset catalog edits, which a `.blend` copy can't hold, stays open when a thread settles and says which edits to save. **Save and quit** saves them as Blender's own quit does. If Blender is too busy to answer, such as during a long render, it's left running with its changes rather than stopped.
 
 When Blender closes with unsaved changes, it keeps them as a copy of that file in T3 Code's own folder. The pane offers **Reopen**, which opens the file with those changes restored, or **Open as last saved**. Saving the file, or **Discard**, removes the copy.
 
@@ -140,7 +138,7 @@ A link to the open `.blend` ending in `#view=` and six numbers, such as `models/
 
 ## On a phone
 
-In the mobile app, the thread's **Programs** button opens the program it names. On a phone, the rail is a slim row of icons above the stream, with the same marks and `›`; the first tap switches program, and a second tap on the shown program opens its copies as a sheet. Unfolded foldables and tablets get the side rail, and switch live as you fold. To open a `.blend`, choose **Open in hosted Blender** from the file's menu in the thread's files.
+In the mobile app, the thread's **Programs** button opens the program it names. As on the web, the first tap on a program's icon switches to it, and a second tap on the shown program opens its copies. To open a `.blend`, choose **Open in hosted Blender** from the file's menu in the thread's files.
 
 Tap the stream, or choose **Take control**, to control the program by touch: a tap clicks, a long-press right-clicks, and a one-finger drag drags with the left button. In Blender a one-finger drag orbits instead, a two-finger drag pans, a pinch zooms, and **Z** in the toolbar opens the shading pie.
 
