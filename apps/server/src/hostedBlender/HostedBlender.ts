@@ -4145,6 +4145,8 @@ const make = Effect.gen(function* () {
           )
         : programHelperArguments(instance.profile, {
             stateDir,
+            // Where the helper puts the program's TMPDIR (its `Paths::tmp`).
+            privateTemp: path.join(stateDir, "tmp"),
             program: tools.program,
             instanceId: instance.instanceId,
             ...(instance.profile.project.kind === "folder"

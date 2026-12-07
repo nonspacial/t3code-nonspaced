@@ -1,6 +1,5 @@
 import {
   DEFAULT_SERVER_SETTINGS,
-  type HostedProgramProfileError,
   type HostedProgramsSettings,
   type McpServerName,
   type McpServerProjectOverride,
@@ -295,11 +294,12 @@ export interface StoredHostedProgramProfiles {
   readonly programs: HostedProgramsSettings["programs"];
 }
 
-const withHostedProgramProfiles = (
+/** Only what the update returns changes; the rest of `hostedPrograms` stays as it is. */
+const withHostedProgramProfiles = <E>(
   current: ServerSettings,
   update: (
     current: HostedProgramsSettings,
-  ) => Effect.Effect<StoredHostedProgramProfiles, HostedProgramProfileError>,
+  ) => Effect.Effect<Partial<StoredHostedProgramProfiles>, E>,
 ) =>
   update(current.hostedPrograms).pipe(
     Effect.map((next): ServerSettings => ({
@@ -414,11 +414,11 @@ export class ServerSettingsService extends Context.Service<
      * Hosted program profiles, overrides and per-program settings, set on the latest settings so
      * no other change is lost. No settings patch carries profiles: only their services write them.
      */
-    readonly updateHostedProgramProfiles: (
+    readonly updateHostedProgramProfiles: <E>(
       update: (
         current: HostedProgramsSettings,
-      ) => Effect.Effect<StoredHostedProgramProfiles, HostedProgramProfileError>,
-    ) => Effect.Effect<ServerSettings, HostedProgramProfileError | ServerSettingsError>;
+      ) => Effect.Effect<Partial<StoredHostedProgramProfiles>, E>,
+    ) => Effect.Effect<ServerSettings, E | ServerSettingsError>;
 
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,

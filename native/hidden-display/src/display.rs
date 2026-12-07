@@ -757,6 +757,20 @@ mod tests {
         assert_eq!(get(&program, "LABWC_UPDATE_ACTIVATION_ENV"), ["0"]);
     }
 
+    #[test]
+    fn a_profiles_variables_reach_the_program_but_never_replace_the_helpers() {
+        let mut parent = parent();
+        parent.extend([
+            ("FAKE_HOME".into(), "/opt/fake".into()),
+            ("TMPDIR".into(), "/home/user/tmp".into()),
+            ("WAYLAND_DISPLAY".into(), "wayland-1".into()),
+        ]);
+        let program = program_env(parent, &paths(), wayland(Path::new("/s/wayland-0")));
+        assert_eq!(get(&program, "FAKE_HOME"), ["/opt/fake"]);
+        assert_eq!(get(&program, "TMPDIR"), [paths().tmp.to_str().unwrap()]);
+        assert_eq!(get(&program, "WAYLAND_DISPLAY"), ["/s/wayland-0"]);
+    }
+
     fn listen(path: &Path) -> std::os::unix::net::UnixListener {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::os::unix::net::UnixListener::bind(path).unwrap()

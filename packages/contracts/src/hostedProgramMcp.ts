@@ -222,6 +222,8 @@ export const HostedProgramToolProfilesResult = Schema.Struct({
       origin: HostedProgramProfileOrigin,
       /** A person approved what it runs; below Full access you can open only confirmed ones. */
       confirmed: Schema.Boolean,
+      /** This thread's agent made it: while unconfirmed, you may change or delete it. */
+      madeByYou: Schema.optionalKey(Schema.Boolean),
       /** The user's "Allow agents" for it. */
       agentsAllowed: Schema.Boolean,
       /** Its `find` names a program on this machine. */
@@ -240,26 +242,30 @@ export const HostedProgramToolProfilesResult = Schema.Struct({
 export type HostedProgramToolProfilesResult = typeof HostedProgramToolProfilesResult.Type;
 
 export const HostedProgramToolProfileSaveInput = Schema.Struct({
-  profile: Schema.optionalKey(
-    HostedProgramProfileDraft.annotate({
-      description:
-        "The whole profile, new or one you made before (same `id`). `launch.command` is an argv, never a shell line; its first element is replaced by the program `find` locates. `{file}`, `{folder}` and `{instanceId}` are filled per element.",
-    }),
-  ),
-  delete: Schema.optionalKey(
-    HostedProgramProfileId.annotate({
-      description: "The id of an unconfirmed profile an agent made, to delete instead.",
-    }),
-  ),
+  profile: HostedProgramProfileDraft.annotate({
+    description:
+      "The whole profile, new or one this thread made before (same `id`). `launch.command` is an argv, never a shell line; its first element is replaced by the program `find` locates. `{file}`, `{folder}` and `{instanceId}` are filled per element.",
+  }),
 });
 export type HostedProgramToolProfileSaveInput = typeof HostedProgramToolProfileSaveInput.Type;
 
 export const HostedProgramToolProfileSaveResult = Schema.Struct({
   profile: HostedProgramProfileId,
-  status: Schema.Literals(["saved", "deleted"]),
   /** Always false: only the user confirms a profile. */
-  confirmed: Schema.optionalKey(Schema.Boolean),
+  confirmed: Schema.Boolean,
   /** What the user must do before you can open it. */
-  help: Schema.optionalKey(Schema.String),
+  help: Schema.String,
 });
 export type HostedProgramToolProfileSaveResult = typeof HostedProgramToolProfileSaveResult.Type;
+
+export const HostedProgramToolProfileDeleteInput = Schema.Struct({
+  profile: HostedProgramProfileId.annotate({
+    description: "An unconfirmed profile this thread's agent made.",
+  }),
+});
+export type HostedProgramToolProfileDeleteInput = typeof HostedProgramToolProfileDeleteInput.Type;
+
+export const HostedProgramToolProfileDeleteResult = Schema.Struct({
+  profile: HostedProgramProfileId,
+});
+export type HostedProgramToolProfileDeleteResult = typeof HostedProgramToolProfileDeleteResult.Type;

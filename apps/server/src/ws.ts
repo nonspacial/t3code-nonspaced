@@ -1,7 +1,6 @@
 import {
   AgentToolsListError,
   GitCommandError,
-  HostedProgramProfileError,
   OrchestrationDispatchCommandError,
 } from "@t3tools/contracts";
 // @effect-diagnostics-next-line nodeBuiltinImport:off -- A synchronous digest inside the pure provider mapping.
@@ -229,12 +228,7 @@ import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
 import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
 import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
-import {
-  forProfile,
-  profileListing,
-  profileListings,
-  streamForProfile,
-} from "./hostedBlender/profileRoute.ts";
+import { forProfile, streamForProfile } from "./hostedBlender/profileRoute.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -1663,36 +1657,9 @@ export const layerWsRpc = (
       const hostedProgramProfiles = yield* HostedProgramProfiles.HostedProgramProfiles;
       const profileConfirmations =
         yield* HostedProgramProfileConfirmations.HostedProgramProfileConfirmations;
-      const resolvedProfile = (id: string) =>
-        hostedProgramProfiles.get(id).pipe(
-          Effect.mapError(
-            () => new HostedProgramProfileError({ reason: "notSaved", detail: "settings unread" }),
-          ),
-          Effect.filterOrFail(
-            (resolved) => resolved !== undefined,
-            () => new HostedProgramProfileError({ reason: "unknown" }),
-          ),
-        );
-      const listProfileListings = Effect.fn("ws.hostedProgramListProfiles")(function* () {
-        const readiness = yield* Stream.runHead(hostedBlenderSetup.readiness);
-        // Settings that can't be read list the shipped profiles alone, as before profiles.
-        const profiles = yield* hostedProgramProfiles.list.pipe(
-          Effect.catchTags({
-            ServerSettingsError: (error) =>
-              Effect.logWarning("hosted program profiles could not be read", error).pipe(
-                Effect.andThen(HostedProgramProfiles.shippedOnly),
-              ),
-          }),
-        );
-        return profileListings(profiles, Option.getOrNull(readiness));
-      });
-      // The listing as Settings shows it, with what the changed profile now runs.
-      const profileChange = <E>(change: Effect.Effect<HostedProgramProfiles.ResolvedProfile, E>) =>
-        Effect.all([change, Stream.runHead(hostedBlenderSetup.readiness)]).pipe(
-          Effect.map(([resolved, readiness]) => ({
-            listing: profileListing(resolved, Option.getOrNull(readiness)),
-          })),
-        );
+      // The profile's listing as Settings shows it, with what it now runs.
+      const listed = (resolved: HostedProgramProfiles.ResolvedProfile) =>
+        hostedProgramProfiles.listing(resolved).pipe(Effect.map((listing) => ({ listing })));
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -3908,23 +3875,21 @@ export const layerWsRpc = (
           forProfile(input.profile, hostedBlenderSetup.installWithAgent),
         [WS_METHODS.hostedProgramCopyBack]: ({ profile, ...input }) =>
           forProfile(profile, hostedBlender.copyBack(input)),
-        [WS_METHODS.hostedProgramListProfiles]: (_input) => listProfileListings(),
+        [WS_METHODS.hostedProgramListProfiles]: (_input) => hostedProgramProfiles.listings,
         // A person's session, behind settings:write plus terminal:operate; saving confirms.
         [WS_METHODS.hostedProgramSaveProfile]: (input) =>
-          profileChange(profileConfirmations.save(input.profile)),
+          profileConfirmations.save(input.profile).pipe(Effect.flatMap(listed)),
         [WS_METHODS.hostedProgramOverrideProfile]: (input) =>
-          profileChange(profileConfirmations.override(input.profile, input.override)),
+          profileConfirmations.override(input.profile, input.override).pipe(Effect.flatMap(listed)),
         [WS_METHODS.hostedProgramResetProfile]: (input) =>
-          profileChange(
-            hostedProgramProfiles
-              .reset(input.profile)
-              .pipe(Effect.andThen(resolvedProfile(input.profile))),
-          ),
+          hostedProgramProfiles.reset(input.profile).pipe(Effect.flatMap(listed)),
         [WS_METHODS.hostedProgramDeleteProfile]: (input) =>
           hostedProgramProfiles.delete(input.profile).pipe(Effect.as({})),
         // The one place a confirmation is recorded: a person's client session, terminal:operate.
         [WS_METHODS.hostedProgramConfirmProfile]: (input) =>
-          profileChange(profileConfirmations.confirm(input.profile, input.revision)),
+          profileConfirmations
+            .confirm(input.profile, input.revision, input.program)
+            .pipe(Effect.flatMap(listed)),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
           Stream.callback<DiscoveredLocalServerList>((queue) =>
@@ -4258,6 +4223,9 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    // Given only to this RPC layer, so nothing an agent reaches can yield it.
+    const profileConfirmations =
+      yield* HostedProgramProfileConfirmations.HostedProgramProfileConfirmations;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4367,6 +4335,12 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              Layer.provide(
+                Layer.succeed(
+                  HostedProgramProfileConfirmations.HostedProgramProfileConfirmations,
+                  profileConfirmations,
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

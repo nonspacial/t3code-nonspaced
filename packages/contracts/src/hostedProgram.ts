@@ -204,6 +204,12 @@ const onlyShippedMayUse = Schema.makeFilter(
 );
 
 export const HostedProgramProfileOrigin = Schema.Literals(["shipped", "user", "agent"]);
+
+/** A hash of everything a profile runs; a person's confirmation is of one revision. */
+export const HostedProgramProfileRevision = TrimmedNonEmptyString.pipe(
+  Schema.brand("HostedProgramProfileRevision"),
+);
+export type HostedProgramProfileRevision = typeof HostedProgramProfileRevision.Type;
 export type HostedProgramProfileOrigin = typeof HostedProgramProfileOrigin.Type;
 
 /**
@@ -213,12 +219,20 @@ export type HostedProgramProfileOrigin = typeof HostedProgramProfileOrigin.Type;
 export const HostedProgramProfile = closed({
   ...draftFields,
   origin: HostedProgramProfileOrigin,
+  /** The thread whose agent saved it; only that thread's agent may change or delete it. */
+  madeBy: Schema.optionalKey(closed({ threadId: ThreadId })),
   /**
-   * What a person approved: the argv and environment as they read them, and the `revision` of
-   * everything the profile runs. Any later change makes it unconfirmed.
+   * What a person approved: the `revision` of everything the profile runs, and the program its
+   * `find` resolved to as they read it. Any later change, or `find` resolving elsewhere, makes it
+   * unconfirmed.
    */
   confirmed: Schema.optionalKey(
-    closed({ command: Argv, env: Environment, at: IsoDateTime, revision: TrimmedNonEmptyString }),
+    closed({
+      at: IsoDateTime,
+      revision: HostedProgramProfileRevision,
+      /** Absent when `find` named no program here. */
+      program: Schema.optionalKey(TrimmedNonEmptyString),
+    }),
   ),
 }).check(onlyShippedMayUse);
 export type HostedProgramProfile = typeof HostedProgramProfile.Type;
@@ -435,9 +449,16 @@ export const HostedProgramListing = Schema.Struct({
    * Names everything the profile runs as it stands: confirming sends it back, and is refused
    * once the profile has changed since. Servers before profile confirmation send none.
    */
-  revision: Schema.optionalKey(TrimmedNonEmptyString),
-  /** Shipped, or a person approved this revision. Agents start it below Full access only then. */
+  revision: Schema.optionalKey(HostedProgramProfileRevision),
+  /**
+   * Shipped, or a person approved this revision with `find` resolving to the same program. Agents
+   * start it below Full access only then.
+   */
   confirmed: Schema.optionalKey(Schema.Boolean),
+  /** The program the profile's `find` resolves to on this host now; absent when none. */
+  program: Schema.optionalKey(TrimmedNonEmptyString),
+  /** A person confirmed it, but it, or the program `find` resolves to, changed since. */
+  changedSinceConfirmed: Schema.optionalKey(Schema.Boolean),
   /** A shipped profile's fields a person changed, which Reset removes. */
   override: Schema.optionalKey(HostedProgramProfileOverride),
 });
@@ -470,10 +491,14 @@ export type HostedProgramOverrideProfileInput = typeof HostedProgramOverrideProf
 export const HostedProgramProfileTarget = Schema.Struct({ profile: HostedProgramProfileId });
 export type HostedProgramProfileTarget = typeof HostedProgramProfileTarget.Type;
 
-/** Approves the profile as the person read it, the listing's `revision`. */
+/**
+ * Approves the profile as the person read it: the listing's `revision`, and the `program` its
+ * `find` resolved to then (none when it resolved to none).
+ */
 export const HostedProgramConfirmProfileInput = Schema.Struct({
   profile: HostedProgramProfileId,
-  revision: TrimmedNonEmptyString,
+  revision: HostedProgramProfileRevision,
+  program: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type HostedProgramConfirmProfileInput = typeof HostedProgramConfirmProfileInput.Type;
 
@@ -484,48 +509,60 @@ export const HostedProgramProfileChangeResult = Schema.Struct({
 export type HostedProgramProfileChangeResult = typeof HostedProgramProfileChangeResult.Type;
 
 export const HostedProgramProfileErrorReason = Schema.Literals([
-  /** No profile has the id. */
-  "unknown",
-  /** A shipped profile can't be saved or deleted, only overridden and reset. */
-  "shipped",
   /** Only a shipped profile has an override. */
   "notShipped",
   /** T3's own code builds this shipped program's launch, so no override would reach it. */
   "builtIn",
-  /** The override would leave the profile invalid. */
+  /** The profile or override would be invalid as a whole. */
   "invalid",
-  /** The profile changed since the person read it; nothing was confirmed. */
+  /** The profile, or the program its `find` resolves to, changed since the person read it. */
   "changed",
-  /** An agent changes or deletes only an unconfirmed profile an agent made. */
-  "agentMayNot",
   /** The settings file could not be written, or a policy manages it. */
   "notSaved",
 ]);
 export type HostedProgramProfileErrorReason = typeof HostedProgramProfileErrorReason.Type;
 
+/**
+ * A profile change refused for a reason the caller can only report. Its message never quotes
+ * the profile: argv and environment can hold what shouldn't travel in an error.
+ */
 export class HostedProgramProfileError extends Schema.TaggedError<HostedProgramProfileError>()(
   "HostedProgramProfileError",
-  { reason: HostedProgramProfileErrorReason, detail: Schema.optionalKey(Schema.String) },
+  { reason: HostedProgramProfileErrorReason, cause: Schema.optional(Schema.Defect()) },
 ) {
   override get message(): string {
     switch (this.reason) {
-      case "unknown":
-        return "This host has no such hosted program profile.";
-      case "shipped":
-        return "T3 Code ships this profile: change it with an override, which Reset removes.";
       case "notShipped":
         return "Only a profile T3 Code ships has an override.";
       case "builtIn":
         return "T3 Code builds this program's launch itself, so its profile can't be overridden. Set its path in its own setup instead.";
       case "invalid":
-        return `That would leave the profile invalid${this.detail === undefined ? "." : `: ${this.detail}`}`;
+        return "That would leave the profile invalid.";
       case "changed":
-        return "The profile changed since you read it. Read it again before confirming.";
-      case "agentMayNot":
-        return "An agent may change or delete only an unconfirmed profile an agent made.";
+        return "The profile, or the program it finds, changed since you read it. Read it again before confirming.";
       case "notSaved":
-        return `The profile could not be saved${this.detail === undefined ? "." : `: ${this.detail}`}`;
+        return "The profile could not be saved: the settings file couldn't be written, or a policy manages hosted programs.";
     }
+  }
+}
+
+/** T3 ships `profile`: only a person's override in Settings changes it. */
+export class HostedProgramProfileShippedError extends Schema.TaggedError<HostedProgramProfileShippedError>()(
+  "HostedProgramProfileShippedError",
+  { profile: Schema.String },
+) {
+  override get message(): string {
+    return `"${this.profile}" is a profile T3 Code ships. It changes only through a person's override in Settings › Hosted programs; save another profile under a new id instead.`;
+  }
+}
+
+/** An agent changes or deletes only an unconfirmed profile its own thread made. */
+export class HostedProgramProfileAgentMayNotError extends Schema.TaggedError<HostedProgramProfileAgentMayNotError>()(
+  "HostedProgramProfileAgentMayNotError",
+  { profile: Schema.String },
+) {
+  override get message(): string {
+    return `"${this.profile}" was made by a person or another thread, or a person confirmed it, so only a person changes or deletes it, in Settings › Hosted programs. An agent changes or deletes only an unconfirmed profile its own thread made.`;
   }
 }
 

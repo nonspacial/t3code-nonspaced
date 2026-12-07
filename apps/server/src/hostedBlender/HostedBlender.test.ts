@@ -11978,6 +11978,99 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         yield* awaitState((state) => state.status === "stopped");
       }).pipe(Effect.scoped),
   );
+
+  it.live(
+    "a profile's own variables reach KWrite alone, and its temp variables its private folder",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* tempDir("real-kwrite-env");
+        const workspace = NodePath.join(dir, "work");
+        NodeFS.mkdirSync(workspace, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(workspace, "note.txt"), "hello\n");
+        const xdg = Object.fromEntries(
+          ["CONFIG", "DATA", "CACHE", "STATE"].map((kind) => {
+            const folder = NodePath.join(dir, kind.toLowerCase());
+            NodeFS.mkdirSync(folder);
+            return [`XDG_${kind}_HOME`, folder];
+          }),
+        );
+        const service = yield* serviceFor(
+          layerFor({
+            env: {
+              PATH: hostEnvironment.PATH,
+              XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR,
+              ...xdg,
+            },
+            helper: helperBuild,
+            workspaceRoot: workspace,
+            baseDir: dir,
+          }),
+        );
+        const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+        yield* service.threadState(threadId).pipe(
+          Stream.runForEach((state) => Queue.offer(states, state)),
+          Effect.forkScoped,
+        );
+        const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
+          Queue.take(states).pipe(Effect.repeat({ until }));
+        const profile = {
+          ...KWRITE,
+          launch: {
+            ...KWRITE.launch,
+            env: { T3_TEST_PROFILE_VAR: "from-profile-{instanceId}", TMPDIR: "/not/its/tmp" },
+            tempDirEnv: ["T3_TEST_PROFILE_TEMP"],
+          },
+        } satisfies HostedProgramProfile;
+        yield* service.open({ threadId, relativePath: "note.txt" }, { profile });
+        yield* awaitState((state) => state.status === "running");
+        const [program] = yield* service.programs(threadId);
+        const instanceId = program!.instanceId;
+        // Every process of this launch: the helper, labwc and KWrite, by the id T3 gave it.
+        const environOf = (pid: string) => {
+          try {
+            return new Map(
+              NodeFS.readFileSync(`/proc/${pid}/environ`, "utf8")
+                .split("\0")
+                .filter((entry) => entry.includes("="))
+                .map((entry) => [
+                  entry.slice(0, entry.indexOf("=")),
+                  entry.slice(entry.indexOf("=") + 1),
+                ]),
+            );
+          } catch {
+            return new Map<string, string>();
+          }
+        };
+        const launched = NodeFS.readdirSync("/proc")
+          .filter((pid) => /^\d+$/.test(pid))
+          .map((pid) => ({
+            pid,
+            comm: (() => {
+              try {
+                return NodeFS.readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+              } catch {
+                return "";
+              }
+            })(),
+            env: environOf(pid),
+          }))
+          .filter(({ env }) => env.get("T3_PROGRAM_INSTANCE_ID") === instanceId);
+        const kwrite = launched.find(({ comm }) => comm === "kwrite");
+        expect(kwrite, launched.map(({ comm }) => comm).join(", ")).toBeDefined();
+        expect(kwrite!.env.get("T3_TEST_PROFILE_VAR")).toBe(`from-profile-${instanceId}`);
+        // The helper's own private TMPDIR, which a profile never replaces.
+        const temp = kwrite!.env.get("T3_TEST_PROFILE_TEMP");
+        expect(temp).toBe(kwrite!.env.get("TMPDIR"));
+        expect(temp).not.toBe("/not/its/tmp");
+        expect(NodeFS.statSync(temp!).isDirectory()).toBe(true);
+        // Never the helper's or labwc's.
+        for (const other of launched.filter(({ comm }) => comm !== "kwrite")) {
+          expect(other.env.has("T3_TEST_PROFILE_VAR"), other.comm).toBe(false);
+        }
+        yield* service.quit({ threadId, save: false });
+        yield* awaitState((state) => state.status === "stopped");
+      }).pipe(Effect.scoped),
+  );
 });
 
 describe("An agent's screenshots and input", () => {

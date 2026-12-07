@@ -25489,7 +25489,6 @@
   "fd71fd384f173baf": "Usuń",
   "959cd4009c677554": "Usunąć ten profil? Potem ani Ty, ani agenci nie będziecie mogli go otworzyć.",
   "66fe780bb4fa85a6": "Sprawdź, co uruchamia ten profil",
-  "879825a190247b74": "Nikt go nie potwierdził od utworzenia lub ostatniej zmiany. Poniższe polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki ich nie potwierdzisz, agenci otwierają go tylko w wątkach z pełnym dostępem.",
   "bd9fb16e4cca29c6": "Potwierdź",
   "4fe7dc71575846bd": "Potwierdzenie wymaga dostępu do terminala na tym serwerze.",
   "fb793ea73d848696": "Zmiana profili wymaga dostępu do ustawień i terminala na tym serwerze.",
@@ -25503,5 +25502,26 @@
   "96983ec35b970048": "Zapisz",
   "01aae880a05d9548": "Edytuj",
   "cadcdc7c62ccd6e9": "Zmienione przez Ciebie",
-  "85735d42eb8fd461": "T3 Code sam buduje uruchomienie tego programu, więc jego profilu nie można tu zmienić."
+  "85735d42eb8fd461": "T3 Code sam buduje uruchomienie tego programu, więc jego profilu nie można tu zmienić.",
+  "4cb6d554a673c680": ["Pozwól agentom używać ", ["program"]],
+  "edafc3f3811b71b3": ["Szuka ", { "i": 1, "v": "v" }, "."],
+  "ba9f5a5ec6380928": "Żadnego z nich nie ma teraz na tym serwerze.",
+  "8e39a81628bf290d": ["Na tym serwerze to ", { "i": 1, "v": "v" }, "."],
+  "467b18c8375d1f69": "Zmienione od Twojego potwierdzenia",
+  "6b8d8646063032f4": "Profil lub program, który znajduje, nie jest już tym, co potwierdziłeś. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki nie potwierdzisz ich ponownie, agenci otwierają go tylko w wątkach z pełnym dostępem.",
+  "28454fa413be056d": "Nikt go nie potwierdził od utworzenia lub ostatniej zmiany. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki ich nie potwierdzisz, agenci otwierają go tylko w wątkach z pełnym dostępem.",
+  "dcf6f95455fa2c8c": "Zezwól agentom",
+  "d75f242a0aa86c9b": "Agenci mogą otwierać ten program i sterować nim narzędziami programów T3 Code.",
+  "5b13bfa9128451b3": "Agenci nie mogą otwierać tego programu ani nim sterować; T3 Code odrzuca jego narzędzia programów.",
+  "27a6ab4e3e928ef3": ["Profil o identyfikatorze ", ["id"], " już istnieje: wybierz inny."],
+  "4a198c45b5786b12": "Dodaj profil",
+  "f256d224089a7086": "Nowy profil",
+  "6b3417fdcb9fe8ef": "Określ, jak znaleźć program, co uruchomić i co otwiera. Zapisanie potwierdza to, co uruchamia.",
+  "e76c9881d196ff4d": "Program",
+  "20d7b4e1a33d6c40": "W trybie planowania żadne narzędzie nie jest dozwolone: każde liczy się jako zapis.",
+  "f32079d9d7f7fd15": [
+    "Dozwolone w trybie planowania: ",
+    { "i": 1, "v": "v" },
+    ". Każde inne narzędzie liczy się jako zapis."
+  ]
 }

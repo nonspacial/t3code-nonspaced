@@ -423,6 +423,7 @@ import {
   HostedProgramProfileChangeResult,
   HostedProgramProfileError,
   HostedProgramProfileId,
+  HostedProgramProfileShippedError,
   HostedProgramProfileTarget,
   HostedProgramSaveProfileInput,
   HostedProgramUnknownProfileError,
@@ -2713,6 +2714,8 @@ const WsHostedProgramListProfilesRpc = Rpc.make(WS_METHODS.hostedProgramListProf
 
 const HostedProgramProfileFailure = Schema.Union([
   HostedProgramProfileError,
+  HostedProgramProfileShippedError,
+  HostedProgramUnknownProfileError,
   EnvironmentAuthorizationError,
 ]);
 

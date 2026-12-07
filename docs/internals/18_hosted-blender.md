@@ -402,7 +402,11 @@ and the person-only `HostedProgramProfileConfirmations` write them (see
   shipped profile and stays listed for Reset. It never names the id or the hook, which T3's
   extension code reads; neither may a made profile name T3's `{plugin}` file or an `extension`.
 - A profile's revision hashes everything but its confirmation, so a change to `find`, a hook's
-  arguments or its MCP command unconfirms it as surely as its argv or environment would.
+  arguments or its MCP command unconfirms it as surely as its argv or environment would. The
+  confirmation also records the program `find` resolved to, since the same `find` can name another
+  binary later; launches of a confirmed profile run that program.
+- A profile's `launch.env` and `tempDirEnv` reach its program alone, through the helper's `--env`:
+  never labwc, and never in place of the names the helper and T3 set themselves.
 - Only shipped profiles' `agent.instructions` reach agents' instructions: a made profile's text is
   never put in front of another agent.
 - A shipped profile with T3's own extension (Blender) takes no override: the extension builds its

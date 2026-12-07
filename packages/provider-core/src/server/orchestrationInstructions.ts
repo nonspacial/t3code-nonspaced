@@ -71,6 +71,7 @@ const T3_CODE_HOSTED_PROGRAM_TOOLS = [
   "program_input",
   "program_profiles",
   "program_profile_save",
+  "program_profile_delete",
 ];
 
 const hostedProgramsInstructions = (loadTools: string) => `## T3 Code hosted programs

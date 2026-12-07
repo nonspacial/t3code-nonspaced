@@ -42,6 +42,8 @@ const USAGE: &str = "usage:
                              stream; otherwise windows with a parent never match
       --display KIND         wayland, x11 or both: which display the program is given
                              (default wayland)
+      --env NAME=VALUE       set NAME for the program only (repeatable); never one the
+                             helper sets itself, such as DISPLAY or TMPDIR
       --audio                point the program at the user's PipeWire and PulseAudio
       --width PX --height PX initial display size (default 1280x720)
       --encoder NAME         auto, nvh264enc, vah264enc, x264enc or openh264enc (default auto)
@@ -68,6 +70,8 @@ struct RunArgs {
     bitrate: u32,
     force_screencopy: bool,
     labwc: OsString,
+    /// A profile's own variables, for the program alone.
+    env: Vec<(OsString, OsString)>,
     command: Vec<OsString>,
 }
 
@@ -130,6 +134,7 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
         bitrate: 8000,
         force_screencopy: false,
         labwc: "labwc".into(),
+        env: Vec::new(),
         command: Vec::new(),
     };
     while let Some(arg) = first.take().or_else(|| args.next()) {
@@ -152,6 +157,15 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
             "--app-id" => app_id = Some(value()?.to_string_lossy().into_owned()),
             "--hide-first-window" => hide_first_window = true,
             "--audio" => run.audio = true,
+            "--env" => {
+                let pair = value()?;
+                let (name, value) = pair
+                    .to_str()
+                    .and_then(|pair| pair.split_once('='))
+                    .filter(|(name, _)| !name.is_empty())
+                    .ok_or("--env takes NAME=VALUE")?;
+                run.env.push((name.into(), value.into()));
+            }
             "--fullscreen" => {
                 fullscreen = Some(match value()?.to_str() {
                     Some("on-appear") => Fullscreen::OnAppear,
@@ -385,11 +399,17 @@ fn run(args: RunArgs) -> ExitCode {
         x11: x11.as_deref(),
         audio,
     };
+    // A profile's variables pass the same isolation as the user's; T3's own are set after them.
+    let program_env = display::program_env(
+        parent_env.into_iter().chain(args.env.iter().cloned()),
+        &paths,
+        program_display,
+    );
     let result = session(
         args,
         kind,
         &socket,
-        display::program_env(parent_env, &paths, program_display),
+        program_env,
         x11.clone(),
         &emitter,
         &mut children,
@@ -779,6 +799,7 @@ mod tests {
                 bitrate: 4000,
                 force_screencopy: true,
                 labwc: "labwc".into(),
+                env: Vec::new(),
                 command: args(&["blender", "--factory-startup", "--", "--extra"]),
             })
         );
@@ -852,6 +873,33 @@ mod tests {
                 ]))
                 .is_ok()
             );
+        }
+    }
+
+    #[test]
+    fn parses_a_profiles_variables_for_the_program() {
+        let Cli::Run(run) = parse_args(args(&[
+            "--state-dir",
+            "/s",
+            "--env",
+            "FAKE_HOME=/opt/fake=1",
+            "--env",
+            "EMPTY=",
+            "--",
+            "p",
+        ]))
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            run.env,
+            vec![
+                ("FAKE_HOME".into(), "/opt/fake=1".into()),
+                ("EMPTY".into(), "".into())
+            ]
+        );
+        for bad in ["NOVALUE", "=x"] {
+            assert!(parse_args(args(&["--state-dir", "/s", "--env", bad, "--", "p"])).is_err());
         }
     }
 

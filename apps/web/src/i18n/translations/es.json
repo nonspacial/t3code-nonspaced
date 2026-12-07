@@ -23773,7 +23773,6 @@
   "fd71fd384f173baf": "Eliminar",
   "959cd4009c677554": "¿Eliminar este perfil? Después, ni tú ni los agentes podréis abrirlo.",
   "66fe780bb4fa85a6": "Revisa lo que ejecuta este perfil",
-  "879825a190247b74": "Nadie lo ha confirmado desde que se creó o se cambió por última vez. El comando y el entorno de abajo se ejecutan como tú en este servidor cada vez que se abre. Hasta que los confirmes, los agentes solo lo abren en hilos con acceso total.",
   "bd9fb16e4cca29c6": "Confirmar",
   "4fe7dc71575846bd": "Para confirmar necesitas acceso a la terminal en este servidor.",
   "fb793ea73d848696": "Para cambiar perfiles necesitas acceso a los ajustes y a la terminal en este servidor.",
@@ -23787,5 +23786,26 @@
   "96983ec35b970048": "Guardar",
   "01aae880a05d9548": "Editar",
   "cadcdc7c62ccd6e9": "Cambiado por ti",
-  "85735d42eb8fd461": "T3 Code construye el arranque de este programa por sí mismo, así que su perfil no se puede cambiar aquí."
+  "85735d42eb8fd461": "T3 Code construye el arranque de este programa por sí mismo, así que su perfil no se puede cambiar aquí.",
+  "4cb6d554a673c680": ["Permitir que los agentes usen ", ["program"]],
+  "edafc3f3811b71b3": ["Busca ", { "i": 1, "v": "v" }, "."],
+  "ba9f5a5ec6380928": "Ninguno está ahora en este servidor.",
+  "8e39a81628bf290d": ["En este servidor es ", { "i": 1, "v": "v" }, "."],
+  "467b18c8375d1f69": "Ha cambiado desde que lo confirmaste",
+  "6b8d8646063032f4": "El perfil, o el programa que encuentra, ya no es lo que confirmaste. El programa, el comando y el entorno de abajo se ejecutan como tú en este servidor cada vez que se abre. Hasta que los vuelvas a confirmar, los agentes solo lo abren en hilos con acceso total.",
+  "28454fa413be056d": "Nadie lo ha confirmado desde que se creó o se cambió por última vez. El programa, el comando y el entorno de abajo se ejecutan como tú en este servidor cada vez que se abre. Hasta que los confirmes, los agentes solo lo abren en hilos con acceso total.",
+  "dcf6f95455fa2c8c": "Permitir agentes",
+  "d75f242a0aa86c9b": "Los agentes pueden abrir y manejar este programa con las herramientas de programas de T3 Code.",
+  "5b13bfa9128451b3": "Los agentes no pueden abrir ni manejar este programa; T3 Code rechaza sus herramientas de programas.",
+  "27a6ab4e3e928ef3": ["Ya hay un perfil con el id ", ["id"], ": elige otro."],
+  "4a198c45b5786b12": "Añadir perfil",
+  "f256d224089a7086": "Perfil nuevo",
+  "6b3417fdcb9fe8ef": "Indica cómo encontrar el programa, qué ejecutar y qué abre. Al guardar confirmas lo que ejecuta.",
+  "e76c9881d196ff4d": "Programa",
+  "20d7b4e1a33d6c40": "En el modo Plan no se permite ninguna herramienta: todas cuentan como escritura.",
+  "f32079d9d7f7fd15": [
+    "Permitidas en el modo Plan: ",
+    { "i": 1, "v": "v" },
+    ". Cualquier otra herramienta cuenta como escritura."
+  ]
 }

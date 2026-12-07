@@ -23841,7 +23841,6 @@
   "fd71fd384f173baf": "Löschen",
   "959cd4009c677554": "Dieses Profil löschen? Danach können weder du noch Agenten es öffnen.",
   "66fe780bb4fa85a6": "Prüfe, was dieses Profil ausführt",
-  "879825a190247b74": "Seit es erstellt oder zuletzt geändert wurde, hat es niemand bestätigt. Der Befehl und die Umgebung unten laufen auf diesem Server unter deinem Benutzer, sobald es geöffnet wird. Bis du sie bestätigst, öffnen Agenten es nur in Threads mit Vollzugriff.",
   "bd9fb16e4cca29c6": "Bestätigen",
   "4fe7dc71575846bd": "Zum Bestätigen brauchst du Terminalzugriff auf diesem Server.",
   "fb793ea73d848696": "Zum Ändern von Profilen brauchst du Zugriff auf Einstellungen und Terminal auf diesem Server.",
@@ -23855,5 +23854,26 @@
   "96983ec35b970048": "Speichern",
   "01aae880a05d9548": "Bearbeiten",
   "cadcdc7c62ccd6e9": "Von dir geändert",
-  "85735d42eb8fd461": "T3 Code erstellt den Start dieses Programms selbst, daher lässt sich sein Profil hier nicht ändern."
+  "85735d42eb8fd461": "T3 Code erstellt den Start dieses Programms selbst, daher lässt sich sein Profil hier nicht ändern.",
+  "4cb6d554a673c680": ["Agenten erlauben, ", ["program"], " zu verwenden"],
+  "edafc3f3811b71b3": ["Sucht nach ", { "i": 1, "v": "v" }, "."],
+  "ba9f5a5ec6380928": "Keines davon ist gerade auf diesem Server.",
+  "8e39a81628bf290d": ["Auf diesem Server ist das ", { "i": 1, "v": "v" }, "."],
+  "467b18c8375d1f69": "Seit deiner Bestätigung geändert",
+  "6b8d8646063032f4": "Das Profil oder das Programm, das es findet, ist nicht mehr das, was du bestätigt hast. Programm, Befehl und Umgebung unten laufen auf diesem Server unter deinem Benutzer, sobald es geöffnet wird. Bis du sie erneut bestätigst, öffnen Agenten es nur in Threads mit Vollzugriff.",
+  "28454fa413be056d": "Seit es erstellt oder zuletzt geändert wurde, hat es niemand bestätigt. Programm, Befehl und Umgebung unten laufen auf diesem Server unter deinem Benutzer, sobald es geöffnet wird. Bis du sie bestätigst, öffnen Agenten es nur in Threads mit Vollzugriff.",
+  "dcf6f95455fa2c8c": "Agenten erlauben",
+  "d75f242a0aa86c9b": "Agenten dürfen dieses Programm mit den Programmwerkzeugen von T3 Code öffnen und steuern.",
+  "5b13bfa9128451b3": "Agenten können dieses Programm nicht öffnen oder steuern; T3 Code verweigert seine Programmwerkzeuge.",
+  "27a6ab4e3e928ef3": ["Ein Profil hat bereits die ID ", ["id"], ": wähle eine andere."],
+  "4a198c45b5786b12": "Profil hinzufügen",
+  "f256d224089a7086": "Neues Profil",
+  "6b3417fdcb9fe8ef": "Gib an, wie das Programm gefunden wird, was laufen soll und was es öffnet. Beim Speichern bestätigst du, was es ausführt.",
+  "e76c9881d196ff4d": "Programm",
+  "20d7b4e1a33d6c40": "Im Planungsmodus ist kein Werkzeug erlaubt: Jedes zählt als schreibend.",
+  "f32079d9d7f7fd15": [
+    "Im Planungsmodus erlaubt: ",
+    { "i": 1, "v": "v" },
+    ". Jedes andere Werkzeug zählt als schreibend."
+  ]
 }

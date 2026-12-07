@@ -87,11 +87,33 @@ describe("profile rules", () => {
     }
   });
 
-  it("launches a program without a hook with its window rule and nothing of Blender's", () => {
+  it("launches a program without a hook with its window rule, its variables and nothing of Blender's", () => {
     expect(
       programHelperArguments(
-        { ...HOOKLESS, window: { ...HOOKLESS.window, appIdMatch: "sketcher" } },
-        { stateDir: "/s", program: "/bin/sketcher", file: "/w/a.skt", width: 1280, height: 720 },
+        {
+          ...HOOKLESS,
+          launch: {
+            ...HOOKLESS.launch,
+            // T3's and the helper's own names never reach the helper from a profile.
+            env: {
+              SKETCH_HOME: "/opt/sketch",
+              SKETCH_RUN: "run-{instanceId}",
+              TMPDIR: "/home/user/tmp",
+              T3_PROGRAM_INSTANCE_ID: "spoofed",
+            },
+            tempDirEnv: ["SKETCH_TEMP"],
+          },
+          window: { ...HOOKLESS.window, appIdMatch: "sketcher" },
+        },
+        {
+          stateDir: "/s",
+          privateTemp: "/s/tmp",
+          program: "/bin/sketcher",
+          file: "/w/a.skt",
+          instanceId: "i-1",
+          width: 1280,
+          height: 720,
+        },
       ),
     ).toEqual([
       "--state-dir",
@@ -103,6 +125,12 @@ describe("profile rules", () => {
       "--display",
       "x11",
       "--audio",
+      "--env",
+      "SKETCH_HOME=/opt/sketch",
+      "--env",
+      "SKETCH_RUN=run-i-1",
+      "--env",
+      "SKETCH_TEMP=/s/tmp",
       "--width",
       "1280",
       "--height",

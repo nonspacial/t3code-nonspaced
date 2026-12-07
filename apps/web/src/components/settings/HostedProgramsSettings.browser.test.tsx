@@ -8,6 +8,7 @@ import {
   type HostedBlenderSetupState,
   type HostedProgramListing,
   type HostedProgramProfile,
+  HostedProgramProfileRevision,
   ThreadId,
 } from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
@@ -119,6 +120,7 @@ const state = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   capabilities: {} as Record<string, boolean>,
   commands: [] as Array<{ readonly label: string; readonly value: unknown }>,
+  patches: [] as Array<unknown>,
   // Settings write plus terminal operate, and terminal operate: what the session holds.
   canChangeProfiles: true,
   canConfirmProfiles: true,
@@ -139,6 +141,9 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
 vi.mock(import("./useScopedSettings"), async (original) => ({
   ...(await original()),
   useScopedSettings: (() => ({ ...DEFAULT_UNIFIED_SETTINGS, ...state.settings })) as never,
+  useUpdateScopedSettings: (() => (patch: unknown) => {
+    state.patches.push(patch);
+  }) as never,
 }));
 vi.mock(import("~/state/hostedBlender"), async (original) => {
   const actual = await original();
@@ -193,6 +198,7 @@ import { HostedProgramsSettingsPanel } from "./HostedProgramsSettings";
 const hostingBlender = (settings: Record<string, unknown> = {}) => {
   state.capabilities = { hostedPrograms: true };
   state.commands = [];
+  state.patches = [];
   state.canChangeProfiles = true;
   state.canConfirmProfiles = true;
   state.profiles = [LISTING];
@@ -563,8 +569,9 @@ describe("Settings › Hosted programs", () => {
         { name: "TMPDIR", parts: [{ value: "privateTemp" }] },
       ],
     },
-    revision: "rev-1",
+    revision: HostedProgramProfileRevision.make("rev-1"),
     confirmed: false,
+    program: "/usr/bin/fakecad",
   };
   const fakecadDrawer = () => page.getByRole("dialog", { name: "FakeCAD" });
   const openSettings = () =>
@@ -592,7 +599,14 @@ describe("Settings › Hosted programs", () => {
     await expect
       .element(fakecadDrawer().getByText("Review what this profile runs"))
       .toBeInTheDocument();
-    // The confirm screen is the launch preview itself.
+    // What it finds on this server, then the launch preview itself.
+    await expect
+      .element(
+        fakecadDrawer()
+          .getByText("Looks for fakecad. On this server that is /usr/bin/fakecad.")
+          .first(),
+      )
+      .toBeInTheDocument();
     await expect
       .element(fakecadDrawer().getByText("‹program› ‹file›", { exact: true }))
       .toBeInTheDocument();
@@ -605,7 +619,7 @@ describe("Settings › Hosted programs", () => {
         label: "environment-data:hosted-program:confirm-profile",
         value: {
           environmentId: "environment-1",
-          input: { profile: "fakecad", revision: "rev-1" },
+          input: { profile: "fakecad", revision: "rev-1", program: "/usr/bin/fakecad" },
         },
       },
     ]);
@@ -635,107 +649,73 @@ describe("Settings › Hosted programs", () => {
     void screen;
   });
 
-  it("edits a shipped profile as an override of the changed fields, and resets it", async () => {
+  it("says a confirmed profile changed since, when it or the program it finds did", async () => {
     hostingBlender();
-    const fakeview: HostedProgramProfile = {
-      ...FAKECAD,
-      id: "fakeview",
-      name: "FakeView",
-      origin: "shipped",
-      find: ["/opt/fakeview/run.sh"],
-    };
     state.profiles = [
       LISTING,
       {
         ...FAKECAD_LISTING,
-        profile: fakeview,
-        override: { find: ["/opt/fakeview/run.sh"] },
-        revision: "rev-v",
-        confirmed: true,
+        program: "/home/user/.local/bin/fakecad",
+        changedSinceConfirmed: true,
       },
     ];
     await using screen = await openSettings();
-    // Blender's launch is its extension's: nothing to edit, and it says why.
-    await page.getByRole("button", { name: "Blender" }).click();
+    await page.getByRole("button", { name: "FakeCAD" }).click();
     await expect
-      .element(
-        drawer().getByText(
-          "T3 Code builds this program's launch itself, so its profile can't be changed here.",
-        ),
-      )
+      .element(fakecadDrawer().getByText("Changed since you confirmed it"))
       .toBeInTheDocument();
-    await expect.element(drawer().getByRole("button", { name: "Edit" })).not.toBeInTheDocument();
-    await userEvent.keyboard("{Escape}");
-
-    const viewDrawer = () => page.getByRole("dialog", { name: "FakeView" });
-    await page.getByRole("button", { name: "FakeView" }).click();
-    await expect.element(viewDrawer().getByText("Changed by you")).toBeInTheDocument();
-    await expect
-      .element(viewDrawer().getByText("Review what this profile runs"))
-      .not.toBeInTheDocument();
-    await viewDrawer().getByRole("button", { name: "Edit" }).click();
-    const editor = viewDrawer().getByRole("textbox");
-    await expect
-      .element(editor)
-      .toHaveValue(JSON.stringify({ find: ["/opt/fakeview/run.sh"] }, null, 2));
-    await editor.fill(JSON.stringify({ find: ["/opt/fakeview/run.sh"], launch: { audio: true } }));
-    await viewDrawer().getByRole("button", { name: "Save" }).click();
-    expect(sent("override-profile").map((command) => command.value)).toEqual([
+    await fakecadDrawer().getByRole("button", { name: "Confirm" }).click();
+    expect(sent("confirm-profile").map((command) => command.value)).toEqual([
       {
         environmentId: "environment-1",
         input: {
-          profile: "fakeview",
-          override: { find: ["/opt/fakeview/run.sh"], launch: { audio: true } },
+          profile: "fakecad",
+          revision: "rev-1",
+          program: "/home/user/.local/bin/fakecad",
         },
       },
-    ]);
-    await expect.element(viewDrawer().getByRole("textbox")).not.toBeInTheDocument();
-
-    await viewDrawer().getByRole("button", { name: "Reset" }).click();
-    await expect.element(viewDrawer().getByText("Go back to T3 Code's own profile?")).toBeVisible();
-    expect(sent("reset-profile")).toEqual([]);
-    await viewDrawer().getByRole("button", { name: "Reset" }).click();
-    expect(sent("reset-profile").map((command) => command.value)).toEqual([
-      { environmentId: "environment-1", input: { profile: "fakeview" } },
     ]);
     void screen;
   });
 
-  it("saves a made profile whole, refusing what isn't one, and deletes it once asked twice", async () => {
+  it("switches agents on for a made profile, and shows it in the Agents column", async () => {
     hostingBlender();
     state.profiles = [LISTING, FAKECAD_LISTING];
     await using screen = await openSettings();
+    const row = screen.getByRole("row").filter({ hasText: "FakeCAD" });
+    await expect.element(row.getByText("Off")).toBeInTheDocument();
     await page.getByRole("button", { name: "FakeCAD" }).click();
-    await fakecadDrawer().getByRole("button", { name: "Edit" }).click();
-    const editor = fakecadDrawer().getByRole("textbox");
-    // What T3 sets itself is left out of what the person edits.
-    expect(JSON.parse((editor.element() as HTMLTextAreaElement).value)).not.toHaveProperty(
-      "origin",
-    );
-    await editor.fill("{ not json");
-    await fakecadDrawer().getByRole("button", { name: "Save" }).click();
-    await expect.element(fakecadDrawer().getByText("That isn't valid JSON.")).toBeVisible();
-    const { origin: _origin, ...draft } = FAKECAD;
-    await editor.fill(JSON.stringify({ ...draft, id: "other" }));
-    await fakecadDrawer().getByRole("button", { name: "Save" }).click();
-    await expect.element(fakecadDrawer().getByText("Keep its id, fakecad.")).toBeVisible();
-    await editor.fill(JSON.stringify({ ...draft, find: ["/opt/fakecad/bin/fakecad"] }));
-    await fakecadDrawer().getByRole("button", { name: "Save" }).click();
+    await fakecadDrawer().getByRole("switch", { name: "Allow agents to use FakeCAD" }).click();
+    expect(state.patches).toEqual([
+      { hostedPrograms: { programs: { fakecad: { allowAgents: true } } } },
+    ]);
+    void screen;
+  });
+
+  it("adds a profile from a template, refusing an id another profile has", async () => {
+    hostingBlender();
+    state.profiles = [LISTING, FAKECAD_LISTING];
+    await using screen = await openSettings();
+    await screen.getByRole("button", { name: "Add profile" }).click();
+    const sheet = page.getByRole("dialog", { name: "New profile" });
+    const editor = sheet.getByRole("textbox");
+    const template = JSON.parse((editor.element() as HTMLTextAreaElement).value);
+    expect(template).toMatchObject({ schemaVersion: 1, id: "my-program" });
+    await editor.fill(JSON.stringify({ ...template, id: "fakecad" }));
+    await sheet.getByRole("button", { name: "Save" }).click();
+    await expect
+      .element(sheet.getByText("A profile already has the id fakecad: choose another."))
+      .toBeVisible();
+    expect(sent("save-profile")).toEqual([]);
+    await editor.fill(JSON.stringify({ ...template, id: "krita", name: "Krita", find: ["krita"] }));
+    await sheet.getByRole("button", { name: "Save" }).click();
     expect(sent("save-profile").map((command) => command.value)).toEqual([
       {
         environmentId: "environment-1",
-        input: { profile: { ...draft, find: ["/opt/fakecad/bin/fakecad"] } },
+        input: { profile: { ...template, id: "krita", name: "Krita", find: ["krita"] } },
       },
     ]);
-
-    await fakecadDrawer().getByRole("button", { name: "Delete" }).click();
-    expect(sent("delete-profile")).toEqual([]);
-    await fakecadDrawer().getByRole("button", { name: "Delete" }).click();
-    expect(sent("delete-profile").map((command) => command.value)).toEqual([
-      { environmentId: "environment-1", input: { profile: "fakecad" } },
-    ]);
-    await expect.element(fakecadDrawer()).not.toBeInTheDocument();
-    void screen;
+    await expect.element(sheet).not.toBeInTheDocument();
   });
 });
 

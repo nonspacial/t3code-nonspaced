@@ -1,34 +1,58 @@
 // @effect-diagnostics nodeBuiltinImport:off - a profile's revision is a synchronous hash of it.
 import * as NodeCrypto from "node:crypto";
 
-import type { HostedProgramProfile } from "@t3tools/contracts";
+import { type HostedProgramProfile, HostedProgramProfileRevision } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
+import * as Effect from "effect/Effect";
 
 const canonical = (value: unknown): unknown =>
   Array.isArray(value)
     ? value.map(canonical)
     : typeof value === "object" && value !== null
       ? Object.fromEntries(
-          Object.keys(value)
-            .toSorted()
-            .map((key) => [key, canonical((value as Record<string, unknown>)[key])]),
+          Object.entries(value)
+            .toSorted(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+            .map(([key, entry]) => [key, canonical(entry)]),
         )
       : value;
 
+const brandRevision = HostedProgramProfileRevision.make;
+
 /**
  * Everything the profile is but its confirmation, hashed: what it finds, runs and sets, the hook
- * it loads, and its MCP's command and environment. A changed field of any kind asks the person
- * again.
+ * it loads, and its MCP's command, environment and tools. A changed field of any kind asks the
+ * person again.
  */
-export const revisionOf = (profile: HostedProgramProfile) => {
+export const revisionOf = (profile: HostedProgramProfile): HostedProgramProfileRevision => {
   const { confirmed: _confirmed, ...rest } = profile;
-  return NodeCrypto.createHash("sha256")
-    .update(JSON.stringify(canonical(rest)))
-    .digest("hex");
+  return brandRevision(
+    NodeCrypto.createHash("sha256")
+      .update(JSON.stringify(canonical(rest)))
+      .digest("hex"),
+  );
 };
 
 /**
- * Whether a person stands behind exactly this profile, launch and MCP alike: T3 ships it, or a
- * person approved this revision of it. Gate anything that runs a profile's commands on it.
+ * The program the profile's `find` resolves to on this host now, as a launch finds it: the first
+ * entry that is an executable, by path or on PATH. Undefined when none is.
  */
-export const isConfirmed = (profile: HostedProgramProfile) =>
-  profile.origin === "shipped" || profile.confirmed?.revision === revisionOf(profile);
+export const findProgram = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
+  const resolve = yield* SpawnExecutableResolution;
+  const platform = yield* HostProcess.Platform;
+  const environment = yield* HostProcess.Environment;
+  for (const entry of profile.find) {
+    const found = yield* Effect.promise(async () => resolve(entry, platform, environment));
+    if (found !== undefined) return found;
+  }
+  return undefined;
+});
+
+/**
+ * Whether a person stands behind exactly this profile, launch and MCP alike, with `find`
+ * resolving to `program`, the program it resolves to now: T3 ships it, or a person approved this
+ * revision when it resolved to the same program.
+ */
+export const isConfirmed = (profile: HostedProgramProfile, program: string | undefined) =>
+  profile.origin === "shipped" ||
+  (profile.confirmed?.revision === revisionOf(profile) && profile.confirmed.program === program);

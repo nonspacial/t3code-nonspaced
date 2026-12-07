@@ -159,6 +159,13 @@ export const layerPrograms = McpToolAccess.toLayer(HostedProgramToolkit, {
       ),
     ),
   ),
+  program_profile_delete: McpToolAccess.actsAsCaller((input) =>
+    Effect.flatMap(programCaller, (caller) =>
+      Effect.flatMap(ProgramAgents, (programs) =>
+        programs.deleteProfile({ threadId: caller.threadId, profile: input.profile }),
+      ),
+    ),
+  ),
 });
 
 export const layerProgramImages = McpToolAccess.toLayer(HostedProgramImageToolkit, {

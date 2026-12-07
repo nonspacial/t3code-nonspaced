@@ -113,6 +113,54 @@ export const namePattern = (pattern: string, fills: Readonly<Record<string, stri
   );
 
 /**
+ * Variables T3 and the helper set for every program, which a profile never replaces: the helper
+ * drops the display, runtime and sound ones it sets itself, and these name the launch to its
+ * hook and MCP.
+ */
+const SET_BY_T3: ReadonlySet<string> = new Set([
+  "T3_PROGRAM_PROFILE",
+  "T3_PROGRAM_INSTANCE_ID",
+  "T3_CONTROL_SOCKET",
+  "WAYLAND_DISPLAY",
+  "WAYLAND_SOCKET",
+  "DISPLAY",
+  "XAUTHORITY",
+  "XDG_RUNTIME_DIR",
+  "TMPDIR",
+  "LABWC_UPDATE_ACTIVATION_ENV",
+  "PIPEWIRE_REMOTE",
+  "PIPEWIRE_RUNTIME_DIR",
+  "PULSE_SERVER",
+  "PULSE_RUNTIME_PATH",
+]);
+
+/**
+ * The variables a profile sets for its program: its own `launch.env`, filled as its argv is, and
+ * each `tempDirEnv` name pointed at the program's private temp folder.
+ */
+export const profileVariables = (
+  profile: HostedProgramProfile,
+  launch: {
+    readonly privateTemp: string;
+    readonly file?: string;
+    readonly folder?: string;
+    readonly instanceId?: string;
+  },
+): ReadonlyArray<readonly [string, string]> => {
+  const values = {
+    ...(launch.file === undefined ? {} : { file: launch.file }),
+    ...(launch.folder === undefined ? {} : { folder: launch.folder }),
+    ...(launch.instanceId === undefined ? {} : { instanceId: launch.instanceId }),
+  };
+  return [
+    ...Object.entries(profile.launch.env ?? {}).map(
+      ([name, value]) => [name, fillPlaceholders(value, values)] as const,
+    ),
+    ...(profile.launch.tempDirEnv ?? []).map((name) => [name, launch.privateTemp] as const),
+  ].filter(([name]) => !SET_BY_T3.has(name) && !name.startsWith("T3CODE_"));
+};
+
+/**
  * The hidden display helper's command line for a program without Blender's extension: the
  * profile's command, then the arguments that load its hook's plugin, if it has one.
  */
@@ -120,6 +168,8 @@ export const programHelperArguments = (
   profile: HostedProgramProfile,
   launch: {
     readonly stateDir: string;
+    /** The helper's private temp folder for the program, its `TMPDIR`: `<stateDir>/tmp`. */
+    readonly privateTemp: string;
     /** The executable the profile's `find` located. */
     readonly program: string;
     /** A file project's file, or a folder project's folder; neither for an empty start. */
@@ -141,6 +191,8 @@ export const programHelperArguments = (
     ...(matched && window.hideFirstWindow ? ["--hide-first-window"] : []),
     ...(profile.launch.display === "wayland" ? [] : ["--display", profile.launch.display]),
     ...(profile.launch.audio ? ["--audio"] : []),
+    // The profile's variables reach the program alone, never labwc or the helper.
+    ...profileVariables(profile, launch).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
     "--width",
     String(launch.width),
     "--height",

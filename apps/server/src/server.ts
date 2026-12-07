@@ -884,15 +884,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
   Layer.provideMerge(MilestoneHub.layer),
-  // A person's approvals: layout commands, and profile saves and confirmations. Only the client
-  // RPCs reach them.
-  Layer.provideMerge(
-    Layer.mergeAll(
-      layerTaskFolders,
-      LayoutCommandApprovalWrites.layer,
-      HostedProgramProfileConfirmations.layer,
-    ),
-  ),
+  Layer.provideMerge(Layer.merge(layerTaskFolders, LayoutCommandApprovalWrites.layer)),
   Layer.provideMerge(RuntimeLayer.layerEventInfrastructure),
   // Settlement registers queued settle scripts in PendingSettleScripts; storage cleanup reads them.
   Layer.provideMerge(
@@ -1034,7 +1026,8 @@ const layerMakeRoutes = Layer.mergeAll(
     HostedBlenderStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer,
+    // A person's profile saves and confirmations reach the client RPCs alone, never agents' tools.
+    Ws.layer.pipe(Layer.provide(HostedProgramProfileConfirmations.layer)),
     speechStreamRouteLayer,
   ),
   McpGatewayHttp.layer.pipe(

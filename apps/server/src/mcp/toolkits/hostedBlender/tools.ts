@@ -11,6 +11,8 @@ import {
   HostedProgramToolMasterOpenResult,
   HostedProgramToolOpenInput,
   HostedProgramToolOpenResult,
+  HostedProgramToolProfileDeleteInput,
+  HostedProgramToolProfileDeleteResult,
   HostedProgramToolProfileSaveInput,
   HostedProgramToolProfileSaveResult,
   HostedProgramToolProfilesInput,
@@ -227,7 +229,7 @@ const ProgramProfilesTool = Tool.make("program_profiles", {
 
 const ProgramProfileSaveTool = Tool.make("program_profile_save", {
   description:
-    "Write a profile for a program this host has none for, when the user asks to use it: how to find it, its launch argv, its window and what it opens. Model it on one from `program_profiles`. It saves unconfirmed: the user must confirm it in Settings › Hosted programs before `program_open` starts it outside a Full-access thread, and any later change needs confirming again. You may change or `delete` only an unconfirmed profile an agent made.",
+    "Write a profile for a program this host has none for, when the user asks to use it: how to find it, its launch argv, its window and what it opens. Model it on one from `program_profiles`. It saves unconfirmed: the user must confirm it in Settings › Hosted programs before `program_open` starts it outside a Full-access thread, and any later change needs confirming again. You may change only an unconfirmed profile this thread made.",
   parameters: HostedProgramToolProfileSaveInput,
   success: HostedProgramToolProfileSaveResult,
   failure: HostedBlenderToolFailure,
@@ -240,6 +242,21 @@ const ProgramProfileSaveTool = Tool.make("program_profile_save", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutHostedBlender);
 
+const ProgramProfileDeleteTool = Tool.make("program_profile_delete", {
+  description:
+    "Delete a profile this thread saved with `program_profile_save` that the user hasn't confirmed, such as one that turned out wrong. Any other profile is the user's to delete in Settings › Hosted programs.",
+  parameters: HostedProgramToolProfileDeleteInput,
+  success: HostedProgramToolProfileDeleteResult,
+  failure: HostedBlenderToolFailure,
+  dependencies: programDependencies,
+})
+  .annotate(Tool.Title, "Delete hosted program profile")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutHostedBlender);
+
 export const HostedProgramToolkit = Toolkit.make(
   ProgramOpenTool,
   ProgramMasterOpenTool,
@@ -247,6 +264,7 @@ export const HostedProgramToolkit = Toolkit.make(
   ProgramQuitTool,
   ProgramProfilesTool,
   ProgramProfileSaveTool,
+  ProgramProfileDeleteTool,
 );
 
 /** Answered with image content, so they are registered apart from the JSON tools. */

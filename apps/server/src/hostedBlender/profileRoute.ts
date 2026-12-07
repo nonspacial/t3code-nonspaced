@@ -3,8 +3,8 @@ import {
   type HostedProgramLaunchPreview,
   type HostedProgramLaunchValue,
   type HostedProgramListing,
+  type HostedProgramMcpPreview,
   type HostedProgramProfile,
-  type HostedProgramProfileOverride,
   HostedProgramUnknownProfileError,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
@@ -16,30 +16,41 @@ import { mcpPreview } from "./blenderMcpStdio.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { CONTROL_SOCKET_ENV, hasBlenderExtension } from "./controlHook.ts";
 import type { HostedBlenderReadiness } from "./HostedBlenderSetup.ts";
+import type { ResolvedProfile } from "./HostedProgramProfiles.ts";
 import {
-  hookArguments,
+  fillPlaceholders,
   launchParts,
   markLaunchValue as mark,
-  programCommand,
+  profileVariables,
+  programHelperArguments,
 } from "./programProfile.ts";
 
 const launchValue = (value: HostedProgramLaunchValue) => ({ value });
 
 /**
- * What a launch of a profile without Blender's extension runs, as `programHelperArguments`
- * builds it after the helper's own options, and the variables the server and the helper set.
+ * What a launch of a profile without Blender's extension runs: the argv `programHelperArguments`
+ * hands the helper after its own options, the profile's own variables as it passes them, and the
+ * variables the server and the helper set after them.
  */
 const programLaunchPreview = (profile: HostedProgramProfile): HostedProgramLaunchPreview => {
-  const opened =
-    profile.project.kind === "folder" ? { folder: mark("folder") } : { file: mark("file") };
-  const argv = [
-    ...programCommand(profile, mark("program"), { ...opened, instanceId: mark("instanceId") }),
-    ...hookArguments(profile, {}),
-  ];
+  const launch = {
+    stateDir: mark("privateRuntime"),
+    privateTemp: mark("privateTemp"),
+    program: mark("program"),
+    ...(profile.project.kind === "folder" ? { folder: mark("folder") } : { file: mark("file") }),
+    instanceId: mark("instanceId"),
+    width: 0,
+    height: 0,
+  };
+  const args = programHelperArguments(profile, launch);
   const display = profile.launch.display;
   return {
-    command: argv.map((arg) => ({ parts: launchParts(arg) })),
+    command: args.slice(args.indexOf("--") + 1).map((arg) => ({ parts: launchParts(arg) })),
     env: [
+      ...profileVariables(profile, launch).map(([name, value]) => ({
+        name,
+        parts: launchParts(value),
+      })),
       { name: "T3_PROGRAM_PROFILE", parts: [profile.id] },
       { name: "T3_PROGRAM_INSTANCE_ID", parts: [launchValue("instanceId")] },
       ...(profile.hook === undefined
@@ -63,43 +74,62 @@ const programLaunchPreview = (profile: HostedProgramProfile): HostedProgramLaunc
 };
 
 /**
+ * A made profile's MCP as its fields say, every value a session fills named. Unresolved: the
+ * session registering it says which program runs.
+ */
+const profileMcpPreview = (
+  mcp: NonNullable<HostedProgramProfile["mcp"]>,
+): HostedProgramMcpPreview => {
+  const values = {
+    port: mark("port"),
+    folder: mark("folder"),
+    file: mark("file"),
+    instanceId: mark("instanceId"),
+  };
+  return {
+    command: mcp.command.map((arg) => ({ parts: launchParts(fillPlaceholders(arg, values)) })),
+    env: Object.entries(mcp.env ?? {}).map(([name, value]) => ({
+      name,
+      parts: launchParts(fillPlaceholders(value, values)),
+    })),
+    resolved: false,
+  };
+};
+
+/**
  * A profile as Settings lists it, with what it runs. Blender's MCP is the one setup's
  * `readiness` resolved, as sessions launch it.
  */
 export const profileListing = (
-  {
+  resolved: Pick<
+    ResolvedProfile,
+    "profile" | "revision" | "confirmed" | "program" | "changedSinceConfirmed" | "override"
+  >,
+  readiness: HostedBlenderReadiness | null,
+): HostedProgramListing => {
+  const { profile, revision, confirmed, program, changedSinceConfirmed, override } = resolved;
+  return {
     profile,
     revision,
     confirmed,
-    override,
-  }: {
-    readonly profile: HostedProgramProfile;
-    readonly revision: string;
-    readonly confirmed: boolean;
-    readonly override?: HostedProgramProfileOverride;
-  },
-  readiness: HostedBlenderReadiness | null,
-): HostedProgramListing => ({
-  profile,
-  revision,
-  confirmed,
-  ...(override === undefined ? {} : { override }),
-  ...(hasBlenderExtension(profile)
-    ? {
-        launch: launchPreview(profile),
-        mcp: mcpPreview(
-          readiness?.status === "ok" && readiness.blenderMcp !== null
-            ? { command: readiness.blenderMcp, blenderPath: readiness.blender }
-            : null,
-        ),
-      }
-    : { launch: programLaunchPreview(profile) }),
-});
-
-export const profileListings = (
-  profiles: ReadonlyArray<Parameters<typeof profileListing>[0]>,
-  readiness: HostedBlenderReadiness | null,
-) => profiles.map((resolved) => profileListing(resolved, readiness));
+    ...(program === undefined ? {} : { program }),
+    ...(changedSinceConfirmed ? { changedSinceConfirmed } : {}),
+    ...(override === undefined ? {} : { override }),
+    ...(hasBlenderExtension(profile)
+      ? {
+          launch: launchPreview(profile),
+          mcp: mcpPreview(
+            readiness?.status === "ok" && readiness.blenderMcp !== null
+              ? { command: readiness.blenderMcp, blenderPath: readiness.blender }
+              : null,
+          ),
+        }
+      : {
+          launch: programLaunchPreview(profile),
+          ...(profile.mcp === undefined ? {} : { mcp: profileMcpPreview(profile.mcp) }),
+        }),
+  };
+};
 
 const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [BLENDER_PROFILE];
 
