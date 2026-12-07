@@ -726,10 +726,12 @@ describe("hosted program profiles", () => {
         // Confirming changes nothing it runs, so the mark stays; and a plugin's word now counts.
         yield* person.confirm("fakecad", reviewedOf(saved));
         expect(yield* testedNow).toBeDefined();
+        // A routine close with no screenshot, of the same version and program, keeps the one there.
         yield* ran(saved.profile, "/usr/bin/fakecad", false, "hook");
-        expect((yield* testedNow)?.screenshot).toBe(false);
-        expect(yield* keptFrames).toHaveLength(0);
-        yield* ran(saved.profile, "/usr/bin/fakecad", png);
+        expect((yield* testedNow)?.screenshot).toBe(true);
+        expect((yield* marks.screenshot("fakecad")).screenshot?.data).toBe(
+          Buffer.from(later).toString("base64"),
+        );
         expect(yield* keptFrames).toHaveLength(1);
         // A person's edit changes what it runs: cleared, and changing it back doesn't restore it.
         yield* savePreviewed({ ...FAKECAD, name: "FakeCAD 2" });
@@ -737,17 +739,51 @@ describe("hosted program profiles", () => {
         yield* savePreviewed(FAKECAD);
         expect(yield* testedNow).toBeUndefined();
         expect((yield* marks.screenshot("fakecad")).screenshot).toBeNull();
-        // A cleared mark's frame goes too.
-        expect(yield* keptFrames).toHaveLength(0);
+        // A cleared mark's frame goes too, as settings change.
+        expect(
+          yield* keptFrames.pipe(Effect.repeat({ until: (frames) => frames.length === 0 })),
+        ).toHaveLength(0);
       }).pipe(
         Effect.provide(
           ProgramTestMarks.layer.pipe(
-            Layer.provideMerge(layerWith()),
+            Layer.provideMerge(layerWith({ emitting: true })),
             Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-tested-" })),
             Layer.provideMerge(NodeServices.layer),
           ),
         ),
       ),
+  );
+
+  it.effect("reading a mark's screenshot never changes what is kept", () =>
+    Effect.gen(function* () {
+      const { profiles } = yield* services;
+      const marks = yield* ProgramTestMarks.ProgramTestMarks;
+      const config = yield* ServerConfig.ServerConfig;
+      const fileSystem = yield* FileSystem.FileSystem;
+      const saved = yield* profiles.agentSave(FAKECAD, threadA);
+      yield* marks.mark({
+        profile: saved.profile,
+        program: "/usr/bin/fakecad",
+        threadId: threadA,
+        frame: { png: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 5]), width: 1, height: 1 },
+        evidence: "observed",
+      });
+      // A reader that sees the profile changed under the mark, as a stale one would.
+      yield* storeAsIs({ ...saved.profile, name: "FakeCAD, edited by hand" });
+      expect((yield* marks.screenshot("fakecad")).screenshot).toBeNull();
+      const kept = (yield* fileSystem.readDirectory(
+        NodePath.join(config.stateDir, "hosted-programs", "fakecad"),
+      )).filter((name) => name.endsWith(".png"));
+      expect(kept).toHaveLength(1);
+    }).pipe(
+      Effect.provide(
+        ProgramTestMarks.layer.pipe(
+          Layer.provideMerge(layerWith()),
+          Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-tested-" })),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      ),
+    ),
   );
 
   it.effect(

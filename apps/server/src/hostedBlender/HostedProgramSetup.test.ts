@@ -35,6 +35,7 @@ import * as HostedProgramProfileConfirmations from "./HostedProgramProfileConfir
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
 import * as HostedProgramSetup from "./HostedProgramSetup.ts";
 import { ShippedProfiles } from "./profileRoute.ts";
+import { makeSetupGates, SetupGates } from "./setupGates.ts";
 
 const scratch = ProjectId.make("project-scratch");
 
@@ -88,7 +89,10 @@ const harness = Effect.gen(function* () {
   const gone = new Set<ThreadId>();
   const blender = { installs: 0, checks: 0 };
   const writes = yield* Queue.unbounded<HostedProgramsSettings>();
-  const events = yield* Queue.unbounded<{ readonly threadId: ThreadId } | Settle>();
+  const events = yield* Queue.unbounded<
+    { readonly threadId: ThreadId; readonly type?: "thread.archived" | "thread.deleted" } | Settle
+  >();
+  const gates = makeSetupGates();
   const changes = yield* Queue.unbounded<ServerSettingsValue | Settle>();
   const system = Layer.mergeAll(
     FileSystem.layerNoop({
@@ -191,11 +195,15 @@ const harness = Effect.gen(function* () {
             ? Deferred.succeed(event[SETTLED], undefined).pipe(
                 Effect.as({ type: "settled" } as never),
               )
-            : Effect.succeed({
-                type: "run.updated",
-                threadId: event.threadId,
-                payload: { startedAt: "started", completedAt: "completed" },
-              } as never),
+            : Effect.succeed(
+                (event.type === undefined
+                  ? {
+                      type: "run.updated",
+                      threadId: event.threadId,
+                      payload: { startedAt: "started", completedAt: "completed" },
+                    }
+                  : { type: event.type, threadId: event.threadId, payload: {} }) as never,
+              ),
         ),
       ),
     }),
@@ -211,6 +219,7 @@ const harness = Effect.gen(function* () {
       state: Stream.empty,
     }),
     Layer.succeed(ShippedProfiles, [BLENDER_PROFILE, FAKEVIEW]),
+    Layer.succeed(SetupGates, gates),
     Layer.succeed(SpawnExecutableResolution, (command) => programs.get(command)),
     SecureRandom.layerWebCrypto,
   );
@@ -244,6 +253,9 @@ const harness = Effect.gen(function* () {
     yield* Deferred.await(turns);
     yield* Deferred.await(settingsSeen);
   });
+  // The service's startup work, such as its one prune of setup threads gone while it was down,
+  // is done before a test begins.
+  yield* settle;
   return {
     setup: {
       installWithAgent: (id: string) => within(setup.installWithAgent(id)),
@@ -285,8 +297,19 @@ const harness = Effect.gen(function* () {
     writes,
     /** A turn ends in the thread, whoever started it, and T3 has handled it. */
     endTurn: (threadId: ThreadId) => Queue.offer(events, { threadId }).pipe(Effect.andThen(settle)),
-    /** The person archives or deletes the thread. */
+    /** The thread is gone, unannounced: as T3 finds it on its next lookup. */
     removeThread: (threadId: ThreadId) => Effect.sync(() => gone.add(threadId)),
+    /** The person archives or deletes the thread, which its domain event announces. */
+    archive: (threadId: ThreadId, type: "thread.archived" | "thread.deleted" = "thread.archived") =>
+      Effect.sync(() => gone.add(threadId)).pipe(
+        Effect.andThen(Queue.offer(events, { threadId, type })),
+        Effect.andThen(settle),
+      ),
+    /** A late event for a thread already gone and replaced. */
+    announce: (threadId: ThreadId, type: "thread.archived" | "thread.deleted") =>
+      Queue.offer(events, { threadId, type }).pipe(Effect.andThen(settle)),
+    /** The thread's agent was refused `profile`'s program at the confirmation or Allow agents gate. */
+    gateHit: (threadId: ThreadId, profile: string) => gates.hit(threadId, profile),
   };
 });
 
@@ -496,5 +519,60 @@ describe("HostedProgramSetup", () => {
       yield* confirm("fakeview-extra");
       expect(sent).toEqual([]);
     }).pipe(Effect.scoped),
+  );
+
+  it.effect("hosting off refuses Install with agent even where a setup thread exists", () =>
+    Effect.gen(function* () {
+      const { setup, patch } = yield* harness;
+      yield* setup.installWithAgent("fakeview");
+      yield* patch({ hostedPrograms: { enabled: false } });
+      expect(yield* setup.installWithAgent("fakeview").pipe(Effect.flip)).toMatchObject({
+        reason: "hostingOff",
+      });
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "an archived or deleted setup thread's record goes as it is announced, never a newer one",
+    () =>
+      Effect.gen(function* () {
+        const { setup, setupThreads, archive, announce, removeThread } = yield* harness;
+        const first = yield* setup.installWithAgent("fakeview");
+        yield* archive(first.threadId);
+        expect((yield* setupThreads).fakeview).toBeUndefined();
+        // Gone before the next request, which replaced its record; its event comes late.
+        const second = yield* setup.installWithAgent("fakeview");
+        yield* removeThread(second.threadId);
+        const third = yield* setup.installWithAgent("fakeview");
+        yield* announce(second.threadId, "thread.deleted");
+        expect((yield* setupThreads).fakeview?.threadId).toBe(third.threadId);
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "a Create thread refused at the gate goes on once, even when the person confirmed and allowed agents before its turn ended",
+    () =>
+      Effect.gen(function* () {
+        const { setup, sent, profiles, confirm, allowAgents, programs, endTurn, gateHit } =
+          yield* harness;
+        programs.set("gimp", "/usr/bin/gimp");
+        const { threadId } = yield* setup.createWithAgent({ name: "GIMP", notes: "" });
+        yield* profiles.agentSave({ ...KRITA, id: "gimp", name: "GIMP", find: ["gimp"] }, threadId);
+        // Refused at the gate; the person answers while the agent's hand-back is still streaming.
+        yield* gateHit(threadId, "gimp");
+        yield* confirm("gimp");
+        yield* allowAgents("gimp");
+        expect(sent).toEqual([]);
+        yield* endTurn(threadId);
+        expect(sent).toEqual([
+          {
+            threadId,
+            key: expect.stringMatching(/^hosted-program-confirmed:gimp:/),
+            text: expect.stringContaining("program_open"),
+          },
+        ]);
+        yield* endTurn(threadId);
+        expect(sent).toHaveLength(1);
+      }).pipe(Effect.scoped),
   );
 });

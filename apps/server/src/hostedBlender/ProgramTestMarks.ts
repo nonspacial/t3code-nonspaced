@@ -112,9 +112,24 @@ const make = Effect.gen(function* () {
       const program = testedProgramOf(resolved);
       if (program.program === undefined || program.program !== test.program) return;
       if (program.version !== test.version) return;
+      const at = DateTime.formatIso(yield* DateTime.now);
+      const earlier = (yield* settings.getSettings).hostedPrograms.tested?.[id];
+      // A routine close with no screenshot, of the build a screenshot-backed mark is of, keeps it.
+      if (
+        test.frame === null &&
+        earlier?.frame !== undefined &&
+        earlier.revision === revision &&
+        earlier.program === program.program &&
+        earlier.version === program.version
+      ) {
+        yield* settings.updateHostedProgramProfiles((current) =>
+          Effect.succeed({ tested: { ...current.tested, [id]: { ...earlier, at } } }),
+        );
+        return;
+      }
       const frame = test.frame === null ? undefined : yield* keepFrame(id, test.frame.png);
       const tested: HostedProgramTested = {
-        at: DateTime.formatIso(yield* DateTime.now),
+        at,
         revision,
         ...program,
         threadId: test.threadId,
@@ -136,22 +151,28 @@ const make = Effect.gen(function* () {
     "ProgramTestMarks.screenshot",
   )(
     function* (id) {
-      const current = yield* settings.getSettings;
-      const resolved = yield* resolve(id);
-      const tested = current.hostedPrograms.tested?.[id];
-      if (resolved === undefined || tested === undefined || !testedNow(resolved, tested)) {
-        // A mark no longer of the profile keeps no frame either.
-        yield* lock.withPermits(1)(dropFramesBut(id, undefined));
-        return { screenshot: null };
-      }
-      if (tested.frame === undefined) return { screenshot: null };
-      const png = yield* fileSystem.readFile(framePath(id, tested.frame));
-      return {
-        screenshot: {
-          mimeType: "image/png" as const,
-          data: Buffer.from(png).toString("base64"),
-        },
-      };
+      // Chosen and read under the lock a mark publishes its frame under; reading changes nothing.
+      return yield* lock.withPermits(1)(
+        Effect.gen(function* () {
+          const current = yield* settings.getSettings;
+          const resolved = yield* resolve(id);
+          const tested = current.hostedPrograms.tested?.[id];
+          if (
+            resolved === undefined ||
+            tested?.frame === undefined ||
+            !testedNow(resolved, tested)
+          ) {
+            return { screenshot: null };
+          }
+          const png = yield* fileSystem.readFile(framePath(id, tested.frame));
+          return {
+            screenshot: {
+              mimeType: "image/png" as const,
+              data: Buffer.from(png).toString("base64"),
+            },
+          };
+        }),
+      );
     },
     Effect.orElseSucceed((): HostedProgramTestScreenshot => ({ screenshot: null })),
   );
@@ -161,14 +182,19 @@ const make = Effect.gen(function* () {
     Stream.unwrap(settings.subscribeChanges).pipe(
       Stream.map((next) => next.hostedPrograms.tested ?? {}),
       Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
-      Stream.runForEach((tested) =>
-        fileSystem.readDirectory(path.join(config.stateDir, "hosted-programs")).pipe(
-          Effect.orElseSucceed((): ReadonlyArray<string> => []),
-          Effect.flatMap((ids) =>
-            Effect.forEach(ids, (id) => lock.withPermits(1)(dropFramesBut(id, tested[id]?.frame)), {
+      // The marks as stored once the lock is held, never as this event saw them: a newer mark
+      // may have published its frame since.
+      Stream.runForEach(() =>
+        lock.withPermits(1)(
+          Effect.gen(function* () {
+            const latest = (yield* settings.getSettings).hostedPrograms.tested ?? {};
+            const ids = yield* fileSystem
+              .readDirectory(path.join(config.stateDir, "hosted-programs"))
+              .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+            yield* Effect.forEach(ids, (id) => dropFramesBut(id, latest[id]?.frame), {
               discard: true,
-            }),
-          ),
+            });
+          }),
         ),
       ),
       Effect.catchCause((cause) =>

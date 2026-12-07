@@ -36,6 +36,7 @@ import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.t
 import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
 import * as HostedProgramProfileConfirmations from "../hostedBlender/HostedProgramProfileConfirmations.ts";
 import * as HostedProgramSetup from "../hostedBlender/HostedProgramSetup.ts";
+import { SetupGates } from "../hostedBlender/setupGates.ts";
 import * as HostedProgramProfiles from "../hostedBlender/HostedProgramProfiles.ts";
 import { AgentProfiles, fixedProfiles, ShippedProfiles } from "../hostedBlender/profileRoute.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -1171,6 +1172,8 @@ describe("program_* tools", () => {
         }
         refusedUnconfirmed(yield* openIt);
         expect(opens).toEqual([]);
+        // A setup thread refused here waits on the person, and goes on once they confirm it.
+        expect(yield* (yield* SetupGates).has(threadId, "fakeplay")).toBe(true);
         refusedUnconfirmed(
           yield* call(
             "program_master_open",

@@ -50,6 +50,7 @@ import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
+import { SetupGates } from "./setupGates.ts";
 import * as ProgramBudgets from "./ProgramBudgets.ts";
 
 /** `file` under the workspace as configured, as chat links are matched against it. */
@@ -510,6 +511,7 @@ const make = Effect.gen(function* () {
       reason: "T3 couldn't read this host's hosted program profiles. Try again in a moment.",
     });
   const profiles = profileService.list.pipe(Effect.mapError(unreadable));
+  const setupGates = yield* SetupGates;
   const queue = yield* Effect.serviceOption(HeavyRunQueue.HeavyRunQueue);
   const budgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
   const timings = yield* AgentWaitTimings;
@@ -635,8 +637,16 @@ const make = Effect.gen(function* () {
    * approved, never what `find` resolves to now; T3's built-in programs are found by their setup.
    */
   const startable = Effect.fnUntraced(function* (call: AgentCall, tool: string) {
-    const resolved = yield* changing(call, tool);
-    yield* mayStart(call.threadId, resolved);
+    // Refused while a person has yet to confirm the profile or allow agents: a setup thread
+    // waits on that person.
+    const gated = Effect.gen(function* () {
+      const known = (yield* profiles).find((candidate) => candidate.profile.id === call.profile);
+      if (known === undefined) return;
+      const allowed = yield* agents.programAllowsAgents(call.profile);
+      if (!known.confirmed || !allowed) yield* setupGates.hit(call.threadId, call.profile);
+    }).pipe(Effect.ignore);
+    const resolved = yield* changing(call, tool).pipe(Effect.tapError(() => gated));
+    yield* mayStart(call.threadId, resolved).pipe(Effect.tapError(() => gated));
     if (!hasBlenderExtension(resolved.profile) && resolved.executable === undefined) {
       return yield* new HostedBlenderToolError({
         reason: !resolved.confirmedWithoutProgram

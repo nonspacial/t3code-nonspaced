@@ -39,6 +39,7 @@ import {
   programInstallPrompt,
 } from "./programSetupPrompts.ts";
 import { parseOsRelease } from "./setupChecks.ts";
+import { SetupGates } from "./setupGates.ts";
 import { launchSetupThread } from "./setupThreadLaunch.ts";
 
 /**
@@ -86,6 +87,7 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const blenderSetup = yield* Effect.serviceOption(HostedBlenderSetup.HostedBlenderSetup);
+  const setupGates = yield* SetupGates;
   const launchContext = yield* Effect.context<
     | ManagedProjectFolders.ManagedProjectFolders
     | ProjectService.ProjectService
@@ -116,14 +118,33 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
     Effect.map((current) => current.hostedPrograms.setupThreads ?? {}),
   );
 
-  /** Writes the profile's entry, or drops it with `undefined`. */
-  const writeThread = (id: HostedProgramProfileId, entry: HostedProgramSetupThread | undefined) =>
+  /**
+   * Writes the profile's entry, or drops it with `undefined`. With `of`, only while the stored
+   * entry still names that thread: a late prune or check never touches a newer thread's record.
+   */
+  const writeThread = (
+    id: HostedProgramProfileId,
+    entry: HostedProgramSetupThread | undefined,
+    of?: ThreadId,
+  ) =>
     settings.updateHostedProgramProfiles((current) => {
+      if (of !== undefined && current.setupThreads?.[id]?.threadId !== of) {
+        return Effect.succeed({});
+      }
       const { [id]: _earlier, ...others } = current.setupThreads ?? {};
       return Effect.succeed({
         setupThreads: entry === undefined ? others : { ...others, [id]: entry },
       });
     });
+
+  /** The thread's record goes, wherever it is, and nothing waits on it any more. */
+  const forget = Effect.fnUntraced(function* (threadId: ThreadId) {
+    for (const [id, entry] of Object.entries(yield* recorded)) {
+      if (entry.threadId !== threadId) continue;
+      yield* writeThread(id, undefined, threadId);
+      if (awaiting.get(id) === threadId) awaiting.delete(id);
+    }
+  });
 
   const threadGone = (threadId: ThreadId) =>
     threads.getThreadShell(threadId).pipe(
@@ -138,7 +159,7 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
     const entry = (yield* recorded)[id];
     if (entry === undefined) return undefined;
     if (!(yield* threadGone(entry.threadId))) return entry;
-    yield* writeThread(id, undefined);
+    yield* writeThread(id, undefined, entry.threadId);
     return undefined;
   });
 
@@ -170,50 +191,25 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
       const programFound = resolved?.program !== undefined;
       if (programFound !== (entry.found === true)) {
         const { found: _earlier, ...rest } = entry;
-        yield* writeThread(id, programFound ? { ...rest, found: true } : rest);
+        yield* writeThread(id, programFound ? { ...rest, found: true } : rest, threadId);
       }
       return;
     }
     if (
-      resolved !== undefined &&
-      resolved.tested === undefined &&
-      resolved.profile.madeBy?.threadId === threadId &&
-      (yield* ready(id)) === undefined
+      resolved === undefined ||
+      resolved.tested !== undefined ||
+      resolved.profile.madeBy?.threadId !== threadId
     ) {
+      return;
+    }
+    // Handed back for a person's confirmation or Allow agents, or refused at that gate during
+    // the turn: it waits, and goes on now if the person already did both while it worked.
+    const gated = yield* setupGates.has(threadId, id);
+    if ((yield* ready(id)) === undefined || gated) {
       awaiting.set(id, threadId);
+      yield* resume(id);
     }
   });
-
-  // Every turn's end, in any thread: one lookup against settings for the setup threads alone.
-  yield* forkParked(
-    orchestrator.streamDomainEvents.pipe(
-      Stream.filter(
-        (event) =>
-          event.type === "run.updated" &&
-          event.payload.completedAt !== null &&
-          event.payload.startedAt !== null,
-      ),
-      Stream.runForEach((event) =>
-        turnEnded(event.threadId).pipe(
-          Effect.catchCause((cause) =>
-            Effect.logWarning("Could not check a hosted program after its setup turn", { cause }),
-          ),
-        ),
-      ),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("hosted program setup stopped following turns", { cause }),
-      ),
-    ),
-  );
-
-  // Setup threads archived or deleted while the server was down go from settings once.
-  yield* forkParked(
-    Effect.gen(function* () {
-      for (const [id, entry] of Object.entries(yield* recorded)) {
-        if (yield* threadGone(entry.threadId)) yield* writeThread(id, undefined);
-      }
-    }).pipe(Effect.ignore),
-  );
 
   const start = Effect.fnUntraced(function* (input: {
     readonly id: HostedProgramProfileId;
@@ -252,6 +248,8 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
   )(function* (id) {
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
+        // Off, even an existing thread's agent has no program tools to go on with.
+        if (id !== BLENDER_PROFILE_ID) yield* refuseHostingOff;
         const live = yield* liveThread(id).pipe(Effect.mapError(failLaunch));
         if (live !== undefined) return { threadId: live.threadId };
         // Blender's setup checks far more than its program and writes its own prompt; its thread
@@ -263,7 +261,6 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
           );
           return launched;
         }
-        yield* refuseHostingOff;
         const resolved = yield* profiles.get(id).pipe(Effect.mapError(failLaunch));
         if (resolved === undefined) {
           return yield* new HostedProgramUnknownProfileError({ profile: id });
@@ -346,6 +343,7 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
     const key = `hosted-program-confirmed:${id}:${resolved.revision}`;
     told.add(`${id}:${resolved.revision}`);
     awaiting.delete(id);
+    yield* setupGates.clear(threadId, id);
     yield* threads.sendToThread({
       projectId: shell.projectId,
       commandId: CommandId.make(key),
@@ -382,6 +380,38 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
         Effect.logWarning("hosted program setup stopped following settings", { cause }),
       ),
     ),
+  );
+
+  // Every turn's end, in any thread: one lookup against settings for the setup threads alone.
+  yield* forkParked(
+    orchestrator.streamDomainEvents.pipe(
+      Stream.runForEach((event) =>
+        (event.type === "thread.archived" || event.type === "thread.deleted"
+          ? forget(event.threadId)
+          : event.type === "run.updated" &&
+              event.payload.completedAt !== null &&
+              event.payload.startedAt !== null
+            ? turnEnded(event.threadId)
+            : Effect.void
+        ).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not check a hosted program after its setup turn", { cause }),
+          ),
+        ),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("hosted program setup stopped following turns", { cause }),
+      ),
+    ),
+  );
+
+  // Setup threads archived or deleted while the server was down go from settings once.
+  yield* forkParked(
+    Effect.gen(function* () {
+      for (const [id, entry] of Object.entries(yield* recorded)) {
+        if (yield* threadGone(entry.threadId)) yield* writeThread(id, undefined, entry.threadId);
+      }
+    }).pipe(Effect.ignore),
   );
 
   return HostedProgramSetup.of({ installWithAgent, createWithAgent, confirmed });
