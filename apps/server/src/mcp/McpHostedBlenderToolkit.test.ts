@@ -1093,13 +1093,14 @@ describe("program_* tools", () => {
         expect(opens).toEqual([]);
         // A setup thread refused here waits on the person, and goes on once they confirm it.
         expect(yield* (yield* SetupGates).has(threadId, "fakeplay")).toBe(true);
-        refusedUnconfirmed(
-          yield* call(
-            "program_master_open",
-            { profile: "fakeplay", path: "song.fplay" },
-            programsCaller,
-          ),
+        // Only Blender opens a master, confirmed or not.
+        const master = yield* call(
+          "program_master_open",
+          { profile: "fakeplay", path: "song.fplay" },
+          programsCaller,
         );
+        expect(master.isError).toBe(true);
+        expect(JSON.stringify(master.content)).toContain("Only Blender opens a master");
 
         // Once the user confirms it, the same thread opens it: the program they confirmed.
         yield* confirmAsPerson;
