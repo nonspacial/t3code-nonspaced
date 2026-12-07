@@ -55,6 +55,13 @@ const BlenderStreamMessage = Schema.Union([
     canOperate: Schema.Boolean,
     controller: HostedBlenderController,
   }),
+  /** The last frame as the link went, kept to show behind the notice; null without one. */
+  Schema.Struct({
+    type: Schema.Literal("lastFrame"),
+    frame: Schema.NullOr(
+      Schema.Struct({ dataUrl: Schema.String, width: Schema.Number, height: Schema.Number }),
+    ),
+  }),
   /** The frame on screen as a PNG, or null before one has arrived. */
   Schema.Struct({
     type: Schema.Literal("snapshot"),

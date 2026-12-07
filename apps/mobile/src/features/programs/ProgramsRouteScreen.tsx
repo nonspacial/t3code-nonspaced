@@ -414,17 +414,26 @@ function MasterCard(
     <StateMessage>
       <AppText className="text-center font-t3-medium text-base">{title}</AppText>
       <AppText className="text-center text-sm text-foreground-muted">{detail}</AppText>
+      {/* Android's Button starts itself on its line; a content-wide box centres it. */}
       {onDesktop ? (
         canMove ? (
-          <Button label={gt`Move into T3 Code`} disabled={busy} onPress={() => void run("move")} />
+          <View className="self-center">
+            <Button
+              label={gt`Move into T3 Code`}
+              disabled={busy}
+              onPress={() => void run("move")}
+            />
+          </View>
         ) : null
       ) : canOpen ? (
-        <Button
-          label={gt`Open in T3 Code`}
-          tone="secondary"
-          disabled={busy}
-          onPress={() => void run("open")}
-        />
+        <View className="self-center">
+          <Button
+            label={gt`Open in T3 Code`}
+            tone="secondary"
+            disabled={busy}
+            onPress={() => void run("open")}
+          />
+        </View>
       ) : null}
     </StateMessage>
   );
@@ -574,16 +583,18 @@ function OtherFailedCard(props: Thread & { readonly program: HostedProgram }) {
         {gt`${{ program: props.program.name }} didn't start`}
       </AppText>
       {canOperate ? (
-        <Button
-          label={gt`Dismiss`}
-          tone="text"
-          onPress={() =>
-            void dismiss({
-              environmentId: props.environmentId,
-              input: { threadId: props.threadId, profile: props.program.id },
-            })
-          }
-        />
+        <View className="self-center">
+          <Button
+            label={gt`Dismiss`}
+            tone="text"
+            onPress={() =>
+              void dismiss({
+                environmentId: props.environmentId,
+                input: { threadId: props.threadId, profile: props.program.id },
+              })
+            }
+          />
+        </View>
       ) : null}
     </StateMessage>
   );

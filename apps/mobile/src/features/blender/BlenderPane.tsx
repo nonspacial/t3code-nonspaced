@@ -35,7 +35,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { Pressable, View } from "react-native";
+import { Image, Pressable, StyleSheet, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText } from "../../components/ui/AppText";
@@ -532,6 +532,18 @@ export function ProgramStream({
     props.program.id,
     !watchDenied,
   );
+  // This viewer's access as last fetched: a brief loss of the app's own connection keeps its page,
+  // which notices the network itself and hands back its last frame.
+  const [held, setHeld] = useState<{
+    readonly viewer: string;
+    readonly access: NonNullable<typeof access>;
+  } | null>(null);
+  if (access !== null && (held?.viewer !== viewer || held.access !== access)) {
+    setHeld({ viewer, access });
+  }
+  const pageAccess = access ?? (held?.viewer === viewer ? held.access : null);
+  // The frame showing as the link went: kept behind the notice until the stream plays again.
+  const [lastFrame, setLastFrame] = useState<string | null>(null);
   const accessState = streamAccessState({ watchDenied, failure });
   const denied = accessState === "denied";
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits out the backoff after refused upgrades before the next viewer tries
@@ -577,7 +589,10 @@ export function ProgramStream({
   const onMessage = (message: BlenderStreamMessage) => {
     switch (message.type) {
       case "status":
-        if (message.status === "live") fetchFailures.current = 0;
+        if (message.status === "live") {
+          fetchFailures.current = 0;
+          setLastFrame(null);
+        }
         return dispatch({ type: "status", status: message.status });
       case "control":
         return changeControl({ canOperate: message.canOperate, controller: message.controller });
@@ -590,6 +605,9 @@ export function ProgramStream({
         return setMemoryBytes(message.memoryBytes);
       case "snapshot":
         return onFrame?.(message.frame);
+      case "lastFrame":
+        if (message.frame !== null) setLastFrame(message.frame.dataUrl);
+        return;
       case "unauthorized":
         return restart("refused");
     }
@@ -641,15 +659,15 @@ export function ProgramStream({
   return (
     <View className="flex-1">
       <View
-        className="m-2 flex-1 overflow-hidden rounded-xl"
+        className="m-2 flex-1 overflow-hidden rounded-xl bg-black"
         // A fold changes the view's size; the page sizes the display to it once it settles.
         onLayout={() => streamRef.current?.command({ type: "measure" })}
       >
-        {access && !denied ? (
+        {pageAccess && !denied ? (
           <BlenderStreamWebView
             key={viewer}
             ref={streamRef}
-            access={access}
+            access={pageAccess}
             threadId={props.threadId}
             {...(props.master === true ? { master: true } : {})}
             drag={blender ? "orbit" : "select"}
@@ -663,13 +681,23 @@ export function ProgramStream({
             }}
           />
         ) : null}
+        {lastFrame !== null && status !== "live" && !denied ? (
+          <Image
+            accessibilityIgnoresInvertColors
+            source={{ uri: lastFrame }}
+            resizeMode="contain"
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
         {/* Over any frame a viewer showed before: a denial or a lost ticket outranks it. */}
         {status !== "live" || accessState !== "ready" ? (
           <View
             className={cn(
               "absolute inset-0 items-center justify-center gap-4 px-6",
               // A link that died keeps its last frame, dimmed under the notice.
-              status === "unreachable" && accessState === "ready" ? "bg-black/30" : "bg-black",
+              status === "unreachable" && accessState === "ready" && lastFrame !== null
+                ? "bg-black/40"
+                : "bg-black",
             )}
           >
             {accessState === "denied" ? (
@@ -682,7 +710,7 @@ export function ProgramStream({
                 <AppText accessibilityRole="alert" className="text-center text-sm text-white/80">
                   {gt`Can't reach the stream from this network. Still trying.`}
                 </AppText>
-                <View className="items-center self-stretch">
+                <View className="self-center">
                   <Button label={gt`Reconnect`} tone="secondary" onPress={refresh} />
                 </View>
               </>
@@ -697,7 +725,7 @@ export function ProgramStream({
                   {overlay}
                 </AppText>
                 {status === "error" || status === "full" || status === "unreachable" ? (
-                  <View className="items-center self-stretch">
+                  <View className="self-center">
                     <Button
                       label={gt`Reconnect`}
                       tone="secondary"

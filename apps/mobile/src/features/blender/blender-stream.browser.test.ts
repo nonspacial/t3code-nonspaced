@@ -270,6 +270,16 @@ describe("mobile Blender stream", () => {
       type: "snapshot",
       frame: { dataUrl: "data:image/png;base64,AAAA", width: 1046, height: 2004 },
     });
+
+    // The network goes while it plays: the app keeps the last frame to show, dimmed, behind its
+    // notice, whatever happens to this page while it can't reach the stream.
+    vi.stubGlobal("navigator", { onLine: false });
+    window.dispatchEvent(new Event("offline"));
+    expect(fixture.posted).toContainEqual({ type: "status", status: "unreachable" });
+    expect(fixture.posted).toContainEqual({
+      type: "lastFrame",
+      frame: { dataUrl: "data:image/png;base64,AAAA", width: 1046, height: 2004 },
+    });
   });
 
   it("takes control on the first tap without clicking in Blender, then orbits in stream pixels", () => {

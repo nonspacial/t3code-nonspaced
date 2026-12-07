@@ -133,6 +133,11 @@ export function start(configuration: BlenderStreamConfiguration) {
   };
   // Until a frame is drawn the canvas holds nothing, whatever its size says.
   let framed = false;
+  let playing = false;
+  const frameNow = (type: "image/png" | "image/jpeg") =>
+    framed
+      ? { dataUrl: canvas.toDataURL(type, 0.8), width: canvas.width, height: canvas.height }
+      : null;
   const canvasSink = createCanvasFrameSink(canvas, fit);
   const sink: DeviceFrameSink = {
     present: (source, width, height) => {
@@ -153,6 +158,11 @@ export function start(configuration: BlenderStreamConfiguration) {
         // A WebView can start before it is laid out, with no resize event once it is.
         if (status === "live") resize();
         post({ type: "status", status });
+        // The link went while it played: the app keeps the last frame to show behind its notice,
+        // whatever becomes of this page meanwhile.
+        if (playing && status !== "live")
+          post({ type: "lastFrame", frame: frameNow("image/jpeg") });
+        playing = status === "live";
       },
       onStats: (stats) => post(stats),
       onFrameRate: (rate) => post({ type: "rate", ...rate }),
@@ -238,10 +248,7 @@ export function start(configuration: BlenderStreamConfiguration) {
 
   active = {
     stream: client,
-    snapshot: () =>
-      framed
-        ? { dataUrl: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height }
-        : null,
+    snapshot: () => frameNow("image/png"),
     control: () => control,
     centre: () => ({
       x: Math.round(Math.min(canvas.width, MAX_STREAM_COORDINATE) / 2),
