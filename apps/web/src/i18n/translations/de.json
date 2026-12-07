@@ -23840,10 +23840,7 @@
   "fb793ea73d848696": "Zum Ändern von Profilen brauchst du Zugriff auf Einstellungen und Terminal auf diesem Server.",
   "d2b42fb3c6f4c50e": [
     "Deine Änderungen an ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     " als JSON. Felder, die du weglässt, folgen den Updates von T3 Code."
   ],
   "cb5d16918aa62e4a": "Das ganze Profil als JSON.",
@@ -23852,23 +23849,9 @@
   "cadcdc7c62ccd6e9": "Von dir geändert",
   "85735d42eb8fd461": "T3 Code erstellt den Start dieses Programms selbst, daher lässt sich sein Profil hier nicht ändern.",
   "4cb6d554a673c680": ["Agenten erlauben, ", ["program"], " zu verwenden"],
-  "edafc3f3811b71b3": [
-    "Sucht nach ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
+  "edafc3f3811b71b3": ["Sucht nach ", { "i": 1, "v": "v" }, "."],
   "ba9f5a5ec6380928": "Keines davon ist gerade auf diesem Server.",
-  "8e39a81628bf290d": [
-    "Auf diesem Server ist das ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
+  "8e39a81628bf290d": ["Auf diesem Server ist das ", { "i": 1, "v": "v" }, "."],
   "467b18c8375d1f69": "Seit deiner Bestätigung geändert",
   "6b8d8646063032f4": "Das Profil oder das Programm, das es findet, ist nicht mehr das, was du bestätigt hast. Programm, Befehl und Umgebung unten laufen auf diesem Server unter deinem Benutzer, sobald es geöffnet wird. Bis du sie erneut bestätigst, öffnen Agenten es nur in Threads mit Vollzugriff.",
   "28454fa413be056d": "Seit es erstellt oder zuletzt geändert wurde, hat es niemand bestätigt. Programm, Befehl und Umgebung unten laufen auf diesem Server unter deinem Benutzer, sobald es geöffnet wird. Bis du sie bestätigst, öffnen Agenten es nur in Threads mit Vollzugriff.",
@@ -23883,10 +23866,7 @@
   "20d7b4e1a33d6c40": "Im Planungsmodus ist kein Werkzeug erlaubt: Jedes zählt als schreibend.",
   "f32079d9d7f7fd15": [
     "Im Planungsmodus erlaubt: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     ". Jedes andere Werkzeug zählt als schreibend."
   ],
   "62f022aa4f95a2d6": ["Details zu ", ["program"]],

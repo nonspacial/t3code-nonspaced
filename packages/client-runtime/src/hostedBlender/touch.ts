@@ -61,10 +61,13 @@ const clampDelta = (value: number) => Math.max(-MAX_DELTA, Math.min(MAX_DELTA, v
  * zooms, a long press right-clicks, a tap left-clicks. `slop` (stream pixels) is read per touch.
  * `drag: "select"`, for other programs: one finger drags with the left button, two with the middle.
  */
+/** Blender's one-finger orbit, or another program's left-button drag. */
+export type HostedBlenderTouchDrag = "orbit" | "select";
+
 export function createHostedBlenderTouch(options: {
   readonly send: (message: HostedBlenderInputMessage) => void;
   readonly slop: () => number;
-  readonly drag?: "orbit" | "select";
+  readonly drag?: HostedBlenderTouchDrag;
 }): HostedBlenderTouch {
   const { send, slop } = options;
   const select = options.drag === "select";

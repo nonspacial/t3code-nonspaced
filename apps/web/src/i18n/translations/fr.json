@@ -23889,10 +23889,7 @@
   "fb793ea73d848696": "Modifier des profils nécessite l'accès aux réglages et au terminal sur ce serveur.",
   "d2b42fb3c6f4c50e": [
     "Vos modifications de ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     ", en JSON. Les champs que vous omettez suivent les mises à jour de T3 Code."
   ],
   "cb5d16918aa62e4a": "Le profil complet, en JSON.",
@@ -23901,23 +23898,9 @@
   "cadcdc7c62ccd6e9": "Modifié par vous",
   "85735d42eb8fd461": "T3 Code construit lui-même le lancement de ce programme, son profil ne peut donc pas être modifié ici.",
   "4cb6d554a673c680": ["Autoriser les agents à utiliser ", ["program"]],
-  "edafc3f3811b71b3": [
-    "Cherche ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
+  "edafc3f3811b71b3": ["Cherche ", { "i": 1, "v": "v" }, "."],
   "ba9f5a5ec6380928": "Aucun n'est présent sur ce serveur pour l'instant.",
-  "8e39a81628bf290d": [
-    "Sur ce serveur, c'est ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
+  "8e39a81628bf290d": ["Sur ce serveur, c'est ", { "i": 1, "v": "v" }, "."],
   "467b18c8375d1f69": "Modifié depuis votre confirmation",
   "6b8d8646063032f4": "Le profil, ou le programme qu'il trouve, n'est plus celui que vous avez confirmé. Le programme, la commande et l'environnement ci-dessous s'exécutent sous votre compte sur ce serveur chaque fois qu'il s'ouvre. Tant que vous ne les avez pas confirmés à nouveau, les agents ne l'ouvrent que dans les fils en accès complet.",
   "28454fa413be056d": "Personne ne l'a confirmé depuis sa création ou sa dernière modification. Le programme, la commande et l'environnement ci-dessous s'exécutent sous votre compte sur ce serveur chaque fois qu'il s'ouvre. Tant que vous ne les avez pas confirmés, les agents ne l'ouvrent que dans les fils en accès complet.",
@@ -23932,10 +23915,7 @@
   "20d7b4e1a33d6c40": "Aucun outil n'est autorisé en mode Plan : chacun compte comme une écriture.",
   "f32079d9d7f7fd15": [
     "Autorisés en mode Plan : ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     ". Tout autre outil compte comme une écriture."
   ],
   "62f022aa4f95a2d6": ["Détails de ", ["program"]],

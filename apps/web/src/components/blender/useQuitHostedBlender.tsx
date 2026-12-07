@@ -3,9 +3,11 @@ import {
   type HeldQuit,
   heldQuitOf,
   isDiscardUnconfirmed,
+  isOpenFileChanged,
   isQuitUnanswered,
   quitFileOf,
 } from "@t3tools/client-runtime/state/hosted-blender";
+import { hookAnswers } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_PROFILE_ID,
   type HostedBlenderKeptFile,
@@ -27,7 +29,7 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { hostedBlenderEnvironment, isOpenFileChanged } from "~/state/hostedBlender";
+import { hostedBlenderEnvironment } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -253,6 +255,3 @@ export function useQuitHostedBlender(
     ),
   };
 }
-
-const hookAnswers = (program: HostedProgram, message: "save" | "quit") =>
-  program.hook?.includes(message) === true;

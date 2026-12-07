@@ -68,28 +68,29 @@ export function useHostedBlenderMasterState(
 }
 
 // As the device hub's: each viewer resolves its own ticket, so a return to the screen never
-// reuses one an earlier connection already spent.
-// Keyed by the program and the viewer: each program streams on its own route.
-const programOfKey = (key: string): HostedProgramProfileId => key.slice(0, key.indexOf(":"));
-const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
-  Atom.family((key: string) =>
+// reuses one an earlier connection already spent. Each program streams on its own route.
+const streamAccessAtom = Atom.family(
+  (key: {
+    readonly environmentId: EnvironmentId;
+    readonly profile: HostedProgramProfileId;
+    readonly viewer: string;
+  }) =>
     connectionAtomRuntime
       .atom((get) => {
         const prepared = Option.getOrNull(
-          get(environmentSession.preparedConnectionValueAtom(environmentId)),
+          get(environmentSession.preparedConnectionValueAtom(key.environmentId)),
         );
         return prepared === null
           ? Effect.never
           : resolveDeviceHubAccess({
               prepared, // Read once: a settings change must not mint a new ticket and reconnect the stream.
               hubBasePath: hostedBlenderStreamPath(
-                get.once(environmentServerConfigsAtom).get(environmentId),
-                programOfKey(key),
+                get.once(environmentServerConfigsAtom).get(key.environmentId),
+                key.profile,
               ),
             });
       })
-      .pipe(Atom.withLabel(`mobile-hosted-blender-stream-access:${environmentId}`)),
-  ),
+      .pipe(Atom.withLabel(`mobile-hosted-blender-stream-access:${key.environmentId}`)),
 );
 
 export function useHostedBlenderStreamAccess(
@@ -98,7 +99,23 @@ export function useHostedBlenderStreamAccess(
   program: HostedProgramProfileId = BLENDER_PROFILE_ID,
 ) {
   const prepared = usePreparedConnection(environmentId);
-  const query = useEnvironmentQuery(streamAccessAtom(environmentId)(`${program}:${viewer}`));
+  const query = useEnvironmentQuery(streamAccessAtom({ environmentId, profile: program, viewer }));
   const access = query.data && query.error === null && Option.isSome(prepared) ? query.data : null;
-  return { access, error: query.error, refresh: query.refresh };
+  return { access, error: query.error, failure: query.failure, refresh: query.refresh };
+}
+
+/** Every program running on the environment, each row naming its profile; null until read. */
+export function useRunningHostedPrograms(environmentId: EnvironmentId | null) {
+  return useEnvironmentQuery(
+    environmentId === null
+      ? null
+      : hostedBlenderEnvironment.runningBlenders({ environmentId, input: {} }),
+  );
+}
+
+/** GPUs and each profile's memory budget; null until read, or from a server without budgets. */
+export function useHostedProgramMemory(environmentId: EnvironmentId | null) {
+  return useEnvironmentQuery(
+    environmentId === null ? null : hostedBlenderEnvironment.memory({ environmentId, input: {} }),
+  );
 }

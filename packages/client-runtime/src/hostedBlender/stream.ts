@@ -68,6 +68,24 @@ export interface HostedBlenderStreamClient {
   readonly stop: () => void;
 }
 
+const REFUSALS_BEFORE_UNREACHABLE = 3;
+
+/**
+ * What a viewer does once its upgrade has been refused before the socket opened, `refusals` times
+ * in a row. A ticket may have expired, so the first few fetch a fresh one at once; a fresh ticket
+ * refused again is the network, not the session (minting it needed the session), so it keeps
+ * trying with backoff and says it can't reach the stream.
+ */
+export const refusedStreamRetry = (
+  refusals: number,
+): { readonly status: "connecting" | "unreachable"; readonly delayMs: number } =>
+  refusals <= REFUSALS_BEFORE_UNREACHABLE
+    ? { status: "connecting", delayMs: 0 }
+    : {
+        status: "unreachable",
+        delayMs: Math.min(500 * 2 ** (refusals - REFUSALS_BEFORE_UNREACHABLE - 1), 10_000),
+      };
+
 const ACK = JSON.stringify({ type: "ack" });
 // Long enough for a slow mobile network's TLS and upgrade, short enough not to look stuck.
 const UNREACHABLE_AFTER_MS = 10_000;

@@ -23481,10 +23481,7 @@
   "fb793ea73d848696": "Changing profiles needs settings and terminal access on this server.",
   "d2b42fb3c6f4c50e": [
     "Your changes to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     ", as JSON. Fields you leave out follow T3 Code's updates."
   ],
   "cb5d16918aa62e4a": "The whole profile, as JSON.",
@@ -23493,23 +23490,9 @@
   "cadcdc7c62ccd6e9": "Changed by you",
   "85735d42eb8fd461": "T3 Code builds this program's launch itself, so its profile can't be changed here.",
   "4cb6d554a673c680": ["Allow agents to use ", ["program"]],
-  "edafc3f3811b71b3": [
-    "Looks for ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
+  "edafc3f3811b71b3": ["Looks for ", { "i": 1, "v": "v" }, "."],
   "ba9f5a5ec6380928": "None of them is on this server now.",
-  "8e39a81628bf290d": [
-    "On this server that is ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
+  "8e39a81628bf290d": ["On this server that is ", { "i": 1, "v": "v" }, "."],
   "467b18c8375d1f69": "Changed since you confirmed it",
   "6b8d8646063032f4": "The profile, or the program it finds, is no longer what you confirmed. The program, command and environment below run as you on this server whenever it opens. Until you confirm them again, agents open it only in Full-access threads.",
   "28454fa413be056d": "No one has confirmed it since it was made or last changed. The program, command and environment below run as you on this server whenever it opens. Until you confirm them, agents open it only in Full-access threads.",
@@ -23524,10 +23507,7 @@
   "20d7b4e1a33d6c40": "No tool is allowed in Plan mode: every one counts as writing.",
   "f32079d9d7f7fd15": [
     "Allowed in Plan mode: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     ". Every other tool counts as writing."
   ],
   "62f022aa4f95a2d6": [["program"], " details"],

@@ -62,10 +62,8 @@ import { ReviewCommentComposerSheet } from "./features/review/ReviewCommentCompo
 import { ReviewSheet } from "./features/review/ReviewSheet";
 import { ThreadTerminalRouteScreen } from "./features/terminal/ThreadTerminalRouteScreen";
 import { DevicePreviewRouteScreen } from "./features/devices/DevicePreviewRouteScreen";
-import {
-  BlenderLinkRedirectScreen,
-  ProgramsRouteScreen,
-} from "./features/programs/ProgramsRouteScreen";
+import { ProgramsRouteScreen } from "./features/programs/ProgramsRouteScreen";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
 import { BrowserPreviewRouteScreen } from "./features/browser/BrowserPreviewRouteScreen";
 import { LocalPreviewRouteScreen } from "./features/browser/LocalPreviewRouteScreen";
 import { GitBranchesSheet } from "./features/threads/git/GitBranchesSheet";
@@ -115,10 +113,7 @@ import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsD
 import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
-import {
-  SettingsHostedProgramProfileRouteScreen,
-  SettingsHostedProgramsRouteScreen,
-} from "./features/settings/SettingsHostedProgramsRouteScreen";
+import { SettingsHostedProgramsRouteScreen } from "./features/settings/SettingsHostedProgramsRouteScreen";
 import {
   SettingsIssueTrackerRouteScreen,
   SettingsSourceControlProviderRouteScreen,
@@ -267,17 +262,12 @@ const SETTINGS_SCREENS = {
     linking: "settings/environments/:environmentId",
     options: settingsPage(),
   }),
-  // Old links to New threads and Agent behavior open Threads, which absorbed them.
   SettingsHostedPrograms: createNativeStackScreen({
     screen: SettingsHostedProgramsRouteScreen,
     linking: "settings/environments/:environmentId/hosted-programs",
     options: settingsPage(),
   }),
-  SettingsHostedProgramProfile: createNativeStackScreen({
-    screen: SettingsHostedProgramProfileRouteScreen,
-    linking: "settings/environments/:environmentId/hosted-programs/:profileId",
-    options: settingsPage(),
-  }),
+  // Old links to New threads and Agent behavior open Threads, which absorbed them.
   SettingsEnvironmentNewThreads: createNativeStackScreen({
     screen: SettingsThreadsRouteScreen,
     linking: "settings/new-threads",
@@ -775,10 +765,11 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: `${THREAD_LINKING_PREFIX}/programs`,
       options: immersiveRoute({ hideSystemBars: true }),
     }),
-    // The link apps and notifications from before hosted programs use: it opens Programs.
+    // The old link to a thread's Blender opens Programs, which absorbed it, showing Blender.
     ThreadBlender: createNativeStackScreen({
-      screen: BlenderLinkRedirectScreen,
+      screen: ProgramsRouteScreen,
       linking: `${THREAD_LINKING_PREFIX}/blender`,
+      initialParams: { program: BLENDER_PROFILE_ID },
       options: immersiveRoute({ hideSystemBars: true }),
     }),
     ThreadBrowserPreview: createNativeStackScreen({

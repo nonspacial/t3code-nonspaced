@@ -213,6 +213,12 @@ export const isDiscardUnconfirmed = (cause: Cause.Cause<unknown>) => {
   return isHostedBlenderError(error) && error.reason === "discardUnconfirmed";
 };
 
+/** A quit or discard refused because the program has another file open than the dialog named. */
+export const isOpenFileChanged = (cause: Cause.Cause<unknown>) => {
+  const error = Cause.squash(cause);
+  return isHostedBlenderError(error) && error.reason === "openFileChanged";
+};
+
 /** A quit Blender didn't answer: it stays open, and the quit won't run later on its own. */
 export const isQuitUnanswered = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);

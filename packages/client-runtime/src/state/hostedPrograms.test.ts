@@ -5,7 +5,10 @@ import type {
 } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { activeRailId, launchText, railItems, railTap } from "./hostedPrograms.ts";
+import { EnvironmentScopeRequiredError } from "@t3tools/contracts";
+
+import { RemoteEnvironmentAuthFetchError } from "../rpc/http.ts";
+import { isStreamAccessDenied, launchText, railItems } from "./hostedPrograms.ts";
 
 const running = {
   status: "running",
@@ -68,35 +71,6 @@ describe("railItems", () => {
   });
 });
 
-describe("railTap", () => {
-  const items = railItems({ ...running, others: [touchdesigner] }, master, "working");
-  const blender = items[0]!;
-  const other = items[1]!;
-
-  it("switches on the first tap, even to a program with copies, so switching never opens a menu", () => {
-    expect(railTap({ activeId: "touchdesigner", copiesOpen: false }, blender)).toBe("switch");
-  });
-
-  it("opens the copies sheet on a second tap of the shown program, and closes it on a third", () => {
-    expect(railTap({ activeId: "blender", copiesOpen: false }, blender)).toBe("openCopies");
-    expect(railTap({ activeId: "blender", copiesOpen: true }, blender)).toBe("closeCopies");
-  });
-
-  it("does nothing on a second tap of a program without copies", () => {
-    expect(railTap({ activeId: "touchdesigner", copiesOpen: false }, other)).toBe("none");
-  });
-});
-
-describe("activeRailId", () => {
-  const items = railItems({ ...running, others: [touchdesigner] }, null, "working");
-
-  it("keeps the chosen program while it is on the rail, and falls back to the first", () => {
-    expect(activeRailId(items, "touchdesigner")).toBe("touchdesigner");
-    expect(activeRailId(items, "freecad")).toBe("blender");
-    expect(activeRailId([], "blender")).toBeNull();
-  });
-});
-
 describe("launchText", () => {
   it("writes a launch as it runs: quoted where an argument has spaces, values T3 fills in named", () => {
     expect(
@@ -113,5 +87,27 @@ describe("launchText", () => {
       command: '‹program› --path=‹file› "My Show.toe" --no-patch',
       env: ["FREECAD_USER_TEMP=‹private-temp›"],
     });
+  });
+});
+
+describe("isStreamAccessDenied", () => {
+  it("stops for a session that may not watch, and keeps trying through a network failure", () => {
+    expect(
+      isStreamAccessDenied(
+        new EnvironmentScopeRequiredError({
+          code: "insufficient_scope",
+          requiredScope: "orchestration:read",
+          traceId: "trace-1",
+        }),
+      ),
+    ).toBe(true);
+    expect(
+      isStreamAccessDenied(
+        new RemoteEnvironmentAuthFetchError({
+          message: "fetch failed",
+          cause: new Error("offline"),
+        }),
+      ),
+    ).toBe(false);
   });
 });

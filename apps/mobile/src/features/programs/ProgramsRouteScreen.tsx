@@ -1,10 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import {
-  StackActions,
-  useIsFocused,
-  useNavigation,
-  type StaticScreenProps,
-} from "@react-navigation/native";
+import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   type HostedBlenderControl,
   VIEW_ONLY,
@@ -23,6 +18,8 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   activeRailId,
+  copyTargetOf,
+  hookAnswers,
   railItems,
   railTap,
   type RailItem,
@@ -75,17 +72,13 @@ import {
   StateMessage,
 } from "../blender/BlenderPane";
 import type { BlenderStreamRef } from "../blender/BlenderStreamWebView";
-import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
+import { RailLayout } from "../layout/RailLayout";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { CopiesSheet } from "./CopiesSheet";
 import { askOpenAnyway } from "./openAnyway";
 import { ProgramRail } from "./ProgramRail";
-import {
-  blenderLinkRedirect,
-  programsArrangement,
-  type ProgramsRouteParams,
-} from "./programsLayout";
 import { useCopyBack } from "./useCopyBack";
+import { type ProgramFrame, useProgramScreenshot } from "./useProgramScreenshot";
 import { useQuitProgram } from "./useQuitProgram";
 
 const BLENDER: HostedProgram = { id: BLENDER_PROFILE_ID, name: BLENDER_NAME };
@@ -96,17 +89,13 @@ interface Thread {
   readonly threadId: ThreadId;
 }
 
-/** The old `…/blender` link: replaced by the Programs screen showing Blender. */
-export function BlenderLinkRedirectScreen({
-  route,
-}: StaticScreenProps<{ readonly environmentId: string; readonly threadId: string }>) {
-  const navigation = useNavigation();
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- swaps this route for its replacement on the navigator once it mounts
-  useEffect(() => {
-    navigation.dispatch(StackActions.replace("ThreadPrograms", blenderLinkRedirect(route.params)));
-  }, [navigation, route.params]);
-  return null;
-}
+/** What the Programs screen and its deep link name: the thread, and the program and copy shown. */
+export type ProgramsRouteParams = {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly program?: string;
+  readonly role?: HostedBlenderRole;
+};
 
 /** The thread's hosted programs: one stream at a time, chosen from a row or rail of programs. */
 export function ProgramsRouteScreen({ route }: StaticScreenProps<ProgramsRouteParams>) {
@@ -146,8 +135,6 @@ function ProgramsScreen(
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const { themeVariables } = useAppearancePreferences();
-  const { layout } = useAdaptiveWorkspaceLayout();
-  const arrangement = programsArrangement(layout.variant);
   const working = useHostedBlenderState(props);
   const master = useHostedBlenderMasterState(props).data;
   const items = railItems(working.data, master, props.role);
@@ -161,8 +148,7 @@ function ProgramsScreen(
     hostedBlenderEnvironment.copyBack.permissionAtom(props.environmentId),
   );
   const copyBack = useCopyBack(props);
-  const target =
-    working.data !== null && "copyTarget" in working.data ? working.data.copyTarget : undefined;
+  const target = copyTargetOf(working.data);
   const onTap = (item: RailItem) => {
     switch (railTap({ activeId, copiesOpen }, item)) {
       case "switch":
@@ -176,62 +162,55 @@ function ProgramsScreen(
         return;
     }
   };
-  const rail =
-    items.length === 0 ? null : (
-      <ProgramRail items={items} activeId={activeId} orientation={arrangement} onTap={onTap} />
-    );
-  const content = (
-    <ProgramContent
-      // Each program and copy keeps its own control, details and stream.
-      key={`${activeId ?? "none"}:${props.role}`}
-      {...props}
-      working={working.data}
-      workingError={working.error}
-      onRetry={working.refresh}
-      master={master}
-      activeId={activeId}
-      copies={active?.copies !== null && active?.copies !== undefined}
-    />
-  );
   return (
     <View className="flex-1" style={{ backgroundColor: themeVariables["--color-sheet-solid"] }}>
-      <View className="px-3" style={{ paddingTop: Math.max(insets.top, 12) }}>
-        <GlassSurface className="flex-row items-center gap-1 p-1">
-          <SheetCloseButton accessibilityLabel={gt`Close programs`} onClose={props.onClose} />
-          {arrangement === "row" && rail !== null ? (
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
-              {rail}
-            </ScrollView>
-          ) : (
-            <AppText numberOfLines={1} className="flex-1 px-1 font-t3-medium text-base">
-              {gt`Programs`}
-            </AppText>
-          )}
-        </GlassSurface>
-      </View>
-      {arrangement === "rail" && rail !== null ? (
-        <View className="flex-1 flex-row">
-          {rail}
-          <View className="min-w-0 flex-1">{content}</View>
-        </View>
-      ) : (
-        content
-      )}
+      <RailLayout
+        renderBar={(row) => (
+          <View className="px-3" style={{ paddingTop: Math.max(insets.top, 12) }}>
+            <GlassSurface className="flex-row items-center gap-1 p-1">
+              <SheetCloseButton accessibilityLabel={gt`Close programs`} onClose={props.onClose} />
+              {row === null ? (
+                <AppText numberOfLines={1} className="flex-1 px-1 font-t3-medium text-base">
+                  {gt`Programs`}
+                </AppText>
+              ) : (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
+                  {row}
+                </ScrollView>
+              )}
+            </GlassSurface>
+          </View>
+        )}
+        renderRail={(orientation) =>
+          items.length === 0 ? null : (
+            <ProgramRail
+              items={items}
+              activeId={activeId}
+              orientation={orientation}
+              onTap={onTap}
+            />
+          )
+        }
+      >
+        <ProgramContent
+          // Each program and copy keeps its own control, details and stream.
+          key={`${activeId ?? "none"}:${props.role}`}
+          {...props}
+          working={working.data}
+          workingError={working.error}
+          onRetry={working.refresh}
+          master={master}
+          activeId={activeId}
+          copies={active?.copies !== null && active?.copies !== undefined}
+        />
+      </RailLayout>
       <CopiesSheet
         item={active}
         open={copiesOpen}
         onClose={() => setCopiesOpen(false)}
-        onShowCopy={(role) => {
-          setCopiesOpen(false);
-          props.onShow({ program: BLENDER_PROFILE_ID, role });
-        }}
+        onShowCopy={(role) => props.onShow({ program: BLENDER_PROFILE_ID, role })}
         {...(serves && canCopyBack && target !== undefined
-          ? {
-              onCopyBack: () => {
-                setCopiesOpen(false);
-                copyBack(target);
-              },
-            }
+          ? { onCopyBack: () => copyBack(target) }
           : {})}
       />
     </View>
@@ -519,7 +498,7 @@ function OtherReopenCard(
     copy.file.kind === "untitled"
       ? gt`Untitled`
       : fileName(copy.file.kind === "workspace" ? copy.file.relativePath : copy.file.path);
-  const restores = copy.recovery && program.hook?.includes("restore") === true;
+  const restores = copy.recovery && hookAnswers(program, "restore");
   const run = async (action: "restore" | "fresh" | "dismiss") => {
     setPending(true);
     const input = { threadId: props.threadId, key: copy.key, profile: program.id };
@@ -676,10 +655,32 @@ function RunningProgram(
   const [memoryBytes, setMemoryBytes] = useState<number | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const streamRef = useRef<BlenderStreamRef>(null);
+  // The stream's answer to a frame request, which Screenshot waits on.
+  const frameRequest = useRef<((frame: ProgramFrame | null) => void) | null>(null);
   const blender = props.program.id === BLENDER_PROFILE_ID;
   const { canOperate, controller } = control;
   const locked = props.state.agentActing === true;
   const name = blendFileName(quitFileOf(props.state), gt`Untitled scene`);
+  const screenshot = useProgramScreenshot({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+    ...(props.role === undefined ? {} : { role: props.role }),
+    name,
+    streamFrame: () =>
+      new Promise((resolve) => {
+        const stream = streamRef.current;
+        if (stream === null) return resolve(null);
+        frameRequest.current?.(null);
+        frameRequest.current = resolve;
+        stream.command({ type: "snapshot" });
+        // A page that never answers leaves no screenshot waiting.
+        setTimeout(() => {
+          if (frameRequest.current !== resolve) return;
+          frameRequest.current = null;
+          resolve(null);
+        }, 3_000);
+      }),
+  });
   return (
     <View className="flex-1">
       <StatusLead
@@ -717,11 +718,26 @@ function RunningProgram(
             }
           />
         ) : null}
+        {/* Blender's alone, as on web: it renders its own view; it still works while locked. */}
+        {blender ? (
+          <ControlPill
+            icon="camera"
+            variant={locked ? "pill" : "circle"}
+            {...(locked
+              ? {
+                  label: gt({
+                    context: "button, adds a picture of the program to the message",
+                  })`Screenshot`,
+                }
+              : {})}
+            accessibilityLabel={gt`Screenshot`}
+            disabled={screenshot.taking}
+            onPress={screenshot.take}
+          />
+        ) : null}
         <ControlPill
           icon="info.circle"
-          accessibilityLabel={
-            blender ? gt`Blender details` : gt`${{ program: props.program.name }} details`
-          }
+          accessibilityLabel={gt`${{ program: props.program.name }} details`}
           onPress={() => setDetailsOpen(true)}
         />
       </StatusLead>
@@ -740,6 +756,15 @@ function RunningProgram(
           </View>
         ) : null}
       </View>
+      {screenshot.added ? (
+        <View className="px-3 pt-2">
+          <Notice
+            message={gt`Screenshot added to your message.`}
+            onDismiss={screenshot.dismiss}
+            dismissLabel={gt`Dismiss`}
+          />
+        </View>
+      ) : null}
       {props.state.waitingAtPrompt === undefined ? null : (
         <View className="px-3 pt-2">
           <Notice
@@ -767,6 +792,11 @@ function RunningProgram(
           streamRef={streamRef}
           onControl={setControl}
           onMemory={setMemoryBytes}
+          onFrame={(frame) => {
+            const resolve = frameRequest.current;
+            frameRequest.current = null;
+            resolve?.(frame);
+          }}
           agentActing={locked}
         />
       ) : (
@@ -813,6 +843,18 @@ function ProgramDetails(
   });
   const blender = props.program.id === BLENDER_PROFILE_ID;
   const program = props.program.name;
+  // Navigating or asking over a closing sheet races its dismissal: both wait until it has closed.
+  const afterClose = useRef<(() => void) | null>(null);
+  const choose = (action: () => void) => {
+    afterClose.current = action;
+    props.onClose();
+  };
+  const closed = () => {
+    props.onClose();
+    const action = afterClose.current;
+    afterClose.current = null;
+    action?.();
+  };
   const agentsAllowed =
     config === undefined
       ? false
@@ -831,16 +873,14 @@ function ProgramDetails(
     <PaneSheet
       isOpen={props.open}
       detents={formSheetDetents(0.55, 0.9)}
-      onDismiss={props.onClose}
-      onNativeDismiss={props.onClose}
+      onDismiss={closed}
+      onNativeDismiss={closed}
     >
       <ScrollView
         contentContainerClassName="gap-4 px-5 pt-5"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) }}
       >
-        <AppText className="font-t3-bold text-lg">
-          {blender ? gt`Blender details` : gt`${{ program }} details`}
-        </AppText>
+        <AppText className="font-t3-bold text-lg">{gt`${{ program }} details`}</AppText>
         <View className="gap-1">
           <AppText selectable className="font-mono text-sm">
             {path}
@@ -886,26 +926,24 @@ function ProgramDetails(
               label={gt`Change in Settings`}
               tone="secondary"
               size="compact"
-              onPress={() => {
-                props.onClose();
-                navigation.navigate("SettingsHostedPrograms", {
-                  environmentId: String(props.environmentId),
-                });
-              }}
+              onPress={() =>
+                choose(() =>
+                  navigation.navigate("SettingsHostedPrograms", {
+                    environmentId: String(props.environmentId),
+                  }),
+                )
+              }
             />
           </View>
         </View>
         {quit.canQuit ? (
           <View className="items-start">
             <Button
-              label={blender ? gt`Quit Blender` : gt`Quit ${{ program }}`}
+              label={gt`Quit ${{ program }}`}
               icon="power"
               tone="danger"
               disabled={quit.quitting}
-              onPress={() => {
-                props.onClose();
-                quit.askToQuit(props.state);
-              }}
+              onPress={() => choose(() => quit.askToQuit(props.state))}
             />
           </View>
         ) : null}

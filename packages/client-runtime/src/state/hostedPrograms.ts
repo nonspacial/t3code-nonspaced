@@ -1,13 +1,21 @@
 import {
   BLENDER_PROFILE_ID,
-  type HostedProgramLaunchPart,
-  type HostedProgramLaunchPreview,
-  type HostedProgramLaunchValue,
+  EnvironmentAuthInvalidError,
+  EnvironmentConnectApprovalPendingError,
+  EnvironmentOperationForbiddenError,
+  EnvironmentScopeRequiredError,
   type HostedBlenderMasterState,
   type HostedBlenderRole,
   type HostedBlenderThreadState,
+  type HostedProgram,
+  type HostedProgramCopyTarget,
+  type HostedProgramHookMessage,
+  type HostedProgramLaunchPart,
+  type HostedProgramLaunchPreview,
+  type HostedProgramLaunchValue,
   type HostedProgramState,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 
 import {
   BLENDER_NAME,
@@ -73,7 +81,7 @@ const unsavedOf = (copies: ReadonlyArray<ProgramUnsaved>): ProgramUnsaved | null
  * The thread's Blender on the rail: while either Blender runs, or something of the last one waits
  * to be reopened, or the thread has a master to show.
  */
-export function blenderRailItem(
+function blenderRailItem(
   working: HostedBlenderThreadState | null,
   master: HostedBlenderMasterState | null,
   shown: HostedBlenderRole,
@@ -97,10 +105,7 @@ export function blenderRailItem(
           workingStatus: copyStatus(working),
           master: master.relativePath,
           masterStatus: copyStatus(master),
-          copyBackTo:
-            working !== null && "copyTarget" in working
-              ? (working.copyTarget?.master ?? null)
-              : null,
+          copyBackTo: copyTargetOf(working)?.master ?? null,
         }
       : null,
     ended: null,
@@ -108,7 +113,7 @@ export function blenderRailItem(
 }
 
 /** Another of the thread's programs on the rail: no copies menu, since it opens as it is. */
-export function otherRailItem(state: HostedProgramState): RailItem {
+function otherRailItem(state: HostedProgramState): RailItem {
   const up = state.status === "running" || state.status === "starting";
   return {
     id: state.program.id,
@@ -152,16 +157,51 @@ export function railTap(
 }
 
 /** How a value only a launch knows is written in a command: a short name in ‹›. */
-const valueToken = (value: HostedProgramLaunchValue) =>
+export const launchValueToken = (value: HostedProgramLaunchValue) =>
   `‹${value.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}›`;
 
-const partsText = (parts: ReadonlyArray<HostedProgramLaunchPart>) =>
-  parts.map((part) => (typeof part === "string" ? part : valueToken(part.value))).join("");
+/** One argument or variable value as text, with the values a launch fills in named. */
+export const launchPartsText = (parts: ReadonlyArray<HostedProgramLaunchPart>) =>
+  parts.map((part) => (typeof part === "string" ? part : launchValueToken(part.value))).join("");
 
 const quoted = (arg: string) => (/[\s"']/.test(arg) ? `"${arg.replaceAll('"', '\\"')}"` : arg);
 
+/** A command's arguments as they run, quoted where needed; `conditional` for those only some launches add. */
+export const launchArgs = (command: HostedProgramLaunchPreview["command"]) =>
+  command.map((arg) => ({
+    text: quoted(launchPartsText(arg.parts)),
+    conditional: arg.when !== undefined,
+  }));
+
 /** A profile's launch, or its MCP's, as text: the command as it runs and the variables it adds. */
 export const launchText = (launch: Pick<HostedProgramLaunchPreview, "command" | "env">) => ({
-  command: launch.command.map((arg) => quoted(partsText(arg.parts))).join(" "),
-  env: launch.env.map((variable) => `${variable.name}=${partsText(variable.parts)}`),
+  command: launchArgs(launch.command)
+    .map((arg) => arg.text)
+    .join(" "),
+  env: launch.env.map((variable) => `${variable.name}=${launchPartsText(variable.parts)}`),
 });
+
+/** The thread's copy-back target, in any of its states; undefined without one. */
+export const copyTargetOf = (
+  working: HostedBlenderThreadState | null,
+): HostedProgramCopyTarget | undefined =>
+  working !== null && "copyTarget" in working ? working.copyTarget : undefined;
+
+/** Whether the program's control hook answers `message`; without a hook T3 uses its baseline. */
+export const hookAnswers = (program: HostedProgram, message: HostedProgramHookMessage) =>
+  program.hook?.includes(message) === true;
+
+const isAccessRefusal = Schema.is(
+  Schema.Union([
+    EnvironmentAuthInvalidError,
+    EnvironmentScopeRequiredError,
+    EnvironmentOperationForbiddenError,
+    EnvironmentConnectApprovalPendingError,
+  ]),
+);
+
+/**
+ * Whether minting a stream's ticket failed because this session may not watch, as opposed to the
+ * network: such a stream stops and says so, where a network failure keeps trying.
+ */
+export const isStreamAccessDenied = (failure: unknown) => isAccessRefusal(failure);

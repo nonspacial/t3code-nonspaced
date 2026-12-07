@@ -10,6 +10,7 @@ import {
 } from "@t3tools/client-runtime/hosted-blender/input";
 import {
   createHostedBlenderStreamClient,
+  refusedStreamRetry,
   type HostedBlenderControl,
   type HostedBlenderStreamClient,
   type HostedBlenderStreamStatus,
@@ -1421,6 +1422,8 @@ function BlenderStream(props: {
   const inputRef = useRef<BlenderInput | null>(null);
   const capturedRef = useRef(false);
   const [status, setStatus] = useState<HostedBlenderStreamStatus>("connecting");
+  // Upgrades refused before the socket opened since the stream was last live.
+  const refusalsRef = useRef(0);
   const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
   const { environmentId, threadId, onStats, onControl, handleRef } = props;
   const master = props.master === true;
@@ -1476,14 +1479,28 @@ function BlenderStream(props: {
       onStats((current) => ({ ...current, frameSize }));
       reportFrameSize(frameSize);
     });
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
     const client = createHostedBlenderStreamClient(
       { access, threadId, master, visible: onScreen() },
       sink,
       {
-        onStatus: setStatus,
+        onStatus: (next) => {
+          if (next === "live") refusalsRef.current = 0;
+          // Still unreachable until a fresh ticket's socket opens.
+          setStatus((current) =>
+            current === "unreachable" && next === "connecting" ? current : next,
+          );
+        },
         onStats: (server) => onStats((current) => ({ ...current, server })),
         onFrameRate: (rate) => onStats((current) => ({ ...current, rate })),
-        onUnauthorized: () => refreshHostedBlenderStreamAccess(environmentId, program),
+        onUnauthorized: () => {
+          const retry = refusedStreamRetry(++refusalsRef.current);
+          if (retry.status === "unreachable") setStatus("unreachable");
+          retryTimer = setTimeout(
+            () => refreshHostedBlenderStreamAccess(environmentId, program),
+            retry.delayMs,
+          );
+        },
         onControl: changeControl,
         onCursor: (captured) => {
           capturedRef.current = captured;
@@ -1519,6 +1536,7 @@ function BlenderStream(props: {
     const stopObserving = floating ? () => {} : observeResize(container, resize);
     const stopWatchingRatio = floating ? () => {} : watchDevicePixelRatio(resize);
     return () => {
+      if (retryTimer !== null) clearTimeout(retryTimer);
       document.removeEventListener("visibilitychange", showVisibility);
       stopObserving();
       stopWatchingRatio();

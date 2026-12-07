@@ -2,13 +2,9 @@ import type {
   HostedBlenderMasterState,
   HostedBlenderRole,
   HostedBlenderThreadState,
-  HostedProgramState,
 } from "@t3tools/contracts";
-import {
-  blenderRailItem,
-  otherRailItem,
-  type RailItem,
-} from "@t3tools/client-runtime/state/hosted-programs";
+import type { RailItem } from "@t3tools/client-runtime/state/hosted-programs";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
 import { msg } from "gt-react";
 
 import { profileIconOf } from "./ProfileIcon";
@@ -53,21 +49,8 @@ export const blenderRunning = (
   master: HostedBlenderMasterState | null,
 ) => isUp(working) || isUp(master);
 
-/**
- * The thread's Blender on the rail: while either Blender runs, or something of the last one waits
- * to be reopened, or the thread has a master to show.
- */
-export function blenderRailProgram(
-  working: HostedBlenderThreadState | null,
-  master: HostedBlenderMasterState | null,
-  shown: HostedBlenderRole,
-): RailProgram | null {
-  const item = blenderRailItem(working, master, shown);
-  return item === null ? null : { ...item, icon: Box };
-}
-
-/** Another of the thread's programs on the rail: no copies menu, since it opens as it is. */
-export function otherRailProgram(state: HostedProgramState): RailProgram {
-  const item = otherRailItem(state);
-  return { ...item, icon: profileIconOf(item.icon) };
-}
+/** A rail program as web draws it: the shared model with its lucide icon. */
+export const railProgramOf = (item: RailItem): RailProgram => ({
+  ...item,
+  icon: item.id === BLENDER_PROFILE_ID ? Box : profileIconOf(item.icon),
+});

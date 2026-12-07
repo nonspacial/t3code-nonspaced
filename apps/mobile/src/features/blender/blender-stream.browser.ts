@@ -26,6 +26,12 @@ const MAX_STREAM_COORDINATE = 7680;
 
 interface Viewer {
   readonly stream: HostedBlenderStreamClient;
+  /** The frame on screen as a PNG; null before one has arrived. */
+  readonly snapshot: () => {
+    readonly dataUrl: string;
+    readonly width: number;
+    readonly height: number;
+  } | null;
   readonly control: () => HostedBlenderControl;
   /** The middle of the stream, in stream pixels. */
   readonly centre: () => { readonly x: number; readonly y: number };
@@ -46,6 +52,11 @@ export function command(next: BlenderStreamCommand) {
       return active.stream.send({ type: "takeControl", takeOver: next.takeOver });
     case "releaseControl":
       return active.stream.send({ type: "releaseControl" });
+    case "snapshot": {
+      const message = JSON.stringify({ type: "snapshot", frame: active.snapshot() });
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- The native WebView bridge takes one string.
+      return window.ReactNativeWebView.postMessage(message);
+    }
     case "shadingPie":
       if (active.control().controller !== "you") return;
       // Blender opens the pie only over the 3D viewport, and the tap that took control never
@@ -194,6 +205,10 @@ export function start(configuration: BlenderStreamConfiguration) {
 
   active = {
     stream: client,
+    snapshot: () =>
+      canvas.width > 0 && canvas.height > 0
+        ? { dataUrl: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height }
+        : null,
     control: () => control,
     centre: () => ({
       x: Math.round(Math.min(canvas.width, MAX_STREAM_COORDINATE) / 2),

@@ -1,6 +1,7 @@
 import type { CopyStatus, RailItem } from "@t3tools/client-runtime/state/hosted-programs";
 import type { HostedBlenderRole } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
+import { useRef } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -33,7 +34,8 @@ function StatusDot(props: { readonly status: CopyStatus }) {
 
 /**
  * The copies menu as a bottom sheet: the program's working copy and its master, each with its
- * state and file, and Copy back where the host can. Choosing one shows it and closes the sheet.
+ * state and file, and Copy back where the host can. A choice runs once the sheet has closed:
+ * presenting over a closing sheet races its dismissal.
  */
 export function CopiesSheet(props: {
   readonly item: RailItem | null;
@@ -45,7 +47,18 @@ export function CopiesSheet(props: {
 }) {
   const gt = useGT();
   const insets = useSafeAreaInsets();
+  const afterClose = useRef<(() => void) | null>(null);
   const copies = props.item?.copies ?? null;
+  const choose = (action: () => void) => {
+    afterClose.current = action;
+    props.onClose();
+  };
+  const closed = () => {
+    props.onClose();
+    const action = afterClose.current;
+    afterClose.current = null;
+    action?.();
+  };
   const statusText = (status: CopyStatus) =>
     status === "running"
       ? gt`Running`
@@ -59,8 +72,8 @@ export function CopiesSheet(props: {
     <PaneSheet
       isOpen={props.open}
       detents={formSheetDetents(0.42, 0.6)}
-      onDismiss={props.onClose}
-      onNativeDismiss={props.onClose}
+      onDismiss={closed}
+      onNativeDismiss={closed}
     >
       <View className="gap-4 px-4 pt-5" style={{ paddingBottom: Math.max(insets.bottom, 16) }}>
         <AppText className="px-2 font-t3-bold text-lg">
@@ -72,7 +85,7 @@ export function CopiesSheet(props: {
             leading={<StatusDot status={copies.workingStatus} />}
             description={`${statusText(copies.workingStatus)} · ${copies.working ?? gt`Not open`}`}
             selected={copies.shown === "working"}
-            onPress={() => props.onShowCopy("working")}
+            onPress={() => choose(() => props.onShowCopy("working"))}
           />
           <ListChoiceRow
             label={gt({ context: "the master .blend file" })`Master`}
@@ -85,14 +98,17 @@ export function CopiesSheet(props: {
             }
             selected={copies.shown === "master"}
             separated
-            onPress={() => props.onShowCopy("master")}
+            onPress={() => choose(() => props.onShowCopy("master"))}
           />
         </ListSection>
         {props.onCopyBack === undefined || copies.copyBackTo === null ? null : (
           <ListSection>
             <ListActionRow
               label={gt`Copy back to ${{ master: baseName(copies.copyBackTo) }}`}
-              onPress={props.onCopyBack}
+              onPress={() => {
+                const copyBack = props.onCopyBack;
+                if (copyBack !== undefined) choose(copyBack);
+              }}
             />
           </ListSection>
         )}

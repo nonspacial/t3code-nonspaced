@@ -25488,10 +25488,7 @@
   "fb793ea73d848696": "Zmiana profili wymaga dostępu do ustawień i terminala na tym serwerze.",
   "d2b42fb3c6f4c50e": [
     "Twoje zmiany w ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     " jako JSON. Pola, które pominiesz, podążają za aktualizacjami T3 Code."
   ],
   "cb5d16918aa62e4a": "Cały profil jako JSON.",
@@ -25500,23 +25497,9 @@
   "cadcdc7c62ccd6e9": "Zmienione przez Ciebie",
   "85735d42eb8fd461": "T3 Code sam buduje uruchomienie tego programu, więc jego profilu nie można tu zmienić.",
   "4cb6d554a673c680": ["Pozwól agentom używać ", ["program"]],
-  "edafc3f3811b71b3": [
-    "Szuka ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
+  "edafc3f3811b71b3": ["Szuka ", { "i": 1, "v": "v" }, "."],
   "ba9f5a5ec6380928": "Żadnego z nich nie ma teraz na tym serwerze.",
-  "8e39a81628bf290d": [
-    "Na tym serwerze to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
+  "8e39a81628bf290d": ["Na tym serwerze to ", { "i": 1, "v": "v" }, "."],
   "467b18c8375d1f69": "Zmienione od Twojego potwierdzenia",
   "6b8d8646063032f4": "Profil lub program, który znajduje, nie jest już tym, co potwierdziłeś. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki nie potwierdzisz ich ponownie, agenci otwierają go tylko w wątkach z pełnym dostępem.",
   "28454fa413be056d": "Nikt go nie potwierdził od utworzenia lub ostatniej zmiany. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki ich nie potwierdzisz, agenci otwierają go tylko w wątkach z pełnym dostępem.",
@@ -25531,10 +25514,7 @@
   "20d7b4e1a33d6c40": "W trybie planowania żadne narzędzie nie jest dozwolone: każde liczy się jako zapis.",
   "f32079d9d7f7fd15": [
     "Dozwolone w trybie planowania: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     ". Każde inne narzędzie liczy się jako zapis."
   ],
   "62f022aa4f95a2d6": ["Szczegóły: ", ["program"]],

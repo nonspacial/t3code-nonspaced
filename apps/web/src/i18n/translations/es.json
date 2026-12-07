@@ -23772,10 +23772,7 @@
   "fb793ea73d848696": "Para cambiar perfiles necesitas acceso a los ajustes y a la terminal en este servidor.",
   "d2b42fb3c6f4c50e": [
     "Tus cambios en ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     ", en JSON. Los campos que omitas siguen las actualizaciones de T3 Code."
   ],
   "cb5d16918aa62e4a": "El perfil completo, en JSON.",
@@ -23784,23 +23781,9 @@
   "cadcdc7c62ccd6e9": "Cambiado por ti",
   "85735d42eb8fd461": "T3 Code construye el arranque de este programa por sí mismo, así que su perfil no se puede cambiar aquí.",
   "4cb6d554a673c680": ["Permitir que los agentes usen ", ["program"]],
-  "edafc3f3811b71b3": [
-    "Busca ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
+  "edafc3f3811b71b3": ["Busca ", { "i": 1, "v": "v" }, "."],
   "ba9f5a5ec6380928": "Ninguno está ahora en este servidor.",
-  "8e39a81628bf290d": [
-    "En este servidor es ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
+  "8e39a81628bf290d": ["En este servidor es ", { "i": 1, "v": "v" }, "."],
   "467b18c8375d1f69": "Ha cambiado desde que lo confirmaste",
   "6b8d8646063032f4": "El perfil, o el programa que encuentra, ya no es lo que confirmaste. El programa, el comando y el entorno de abajo se ejecutan como tú en este servidor cada vez que se abre. Hasta que los vuelvas a confirmar, los agentes solo lo abren en hilos con acceso total.",
   "28454fa413be056d": "Nadie lo ha confirmado desde que se creó o se cambió por última vez. El programa, el comando y el entorno de abajo se ejecutan como tú en este servidor cada vez que se abre. Hasta que los confirmes, los agentes solo lo abren en hilos con acceso total.",
@@ -23815,10 +23798,7 @@
   "20d7b4e1a33d6c40": "En el modo Plan no se permite ninguna herramienta: todas cuentan como escritura.",
   "f32079d9d7f7fd15": [
     "Permitidas en el modo Plan: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
+    { "i": 1, "v": "v" },
     ". Cualquier otra herramienta cuenta como escritura."
   ],
   "62f022aa4f95a2d6": ["Detalles de ", ["program"]],

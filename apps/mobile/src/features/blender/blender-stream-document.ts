@@ -1,4 +1,6 @@
 import type { DeviceHubAccess } from "@t3tools/client-runtime/device/hub-access";
+import { refusedStreamRetry } from "@t3tools/client-runtime/hosted-blender/stream";
+import type { HostedBlenderTouchDrag } from "@t3tools/client-runtime/hosted-blender/touch";
 import { HostedBlenderController } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -9,7 +11,7 @@ export interface BlenderStreamConfiguration {
   /** The thread's master Blender instead of its working one. */
   readonly master?: boolean;
   /** Blender's touch orbits on a one-finger drag; another program's drags with the left button. */
-  readonly drag: "orbit" | "select";
+  readonly drag: HostedBlenderTouchDrag;
   readonly colors: { readonly background: string; readonly muted: string };
   /** Translated in React Native: the WebView cannot load the catalogs. */
   readonly labels: { readonly viewport: string };
@@ -20,7 +22,9 @@ export type BlenderStreamCommand =
   | { readonly type: "takeControl"; readonly takeOver: boolean }
   | { readonly type: "releaseControl" }
   /** Z, which opens Blender's shading pie. */
-  | { readonly type: "shadingPie" };
+  | { readonly type: "shadingPie" }
+  /** The frame on screen, which the page answers with a `snapshot` message. */
+  | { readonly type: "snapshot" };
 
 const BlenderStreamMessage = Schema.Union([
   Schema.Struct({
@@ -49,6 +53,13 @@ const BlenderStreamMessage = Schema.Union([
     canOperate: Schema.Boolean,
     controller: HostedBlenderController,
   }),
+  /** The frame on screen as a PNG, or null before one has arrived. */
+  Schema.Struct({
+    type: Schema.Literal("snapshot"),
+    frame: Schema.NullOr(
+      Schema.Struct({ dataUrl: Schema.String, width: Schema.Number, height: Schema.Number }),
+    ),
+  }),
   Schema.Struct({
     type: Schema.Literal("stats"),
     encoder: Schema.String,
@@ -73,24 +84,25 @@ export type BlenderViewerStatus = Extract<
 export interface BlenderViewer {
   readonly viewer: string;
   readonly status: BlenderViewerStatus;
-  /** Tickets refreshed since the stream was last live. */
-  readonly refreshes: number;
+  /** Upgrades refused before the socket opened since the stream was last live. */
+  readonly refusals: number;
+  /** How long to wait before the next viewer, while the stream can't be reached. */
+  readonly retryInMs: number | null;
 }
 
 export type BlenderViewerEvent =
   | { readonly type: "status"; readonly status: BlenderViewerStatus }
-  /** The upgrade was refused: try a fresh ticket in a new viewer. */
-  | { readonly type: "unauthorized"; readonly viewer: string }
+  /** The upgrade was refused before the socket opened: a fresh ticket, now or after a wait. */
+  | { readonly type: "refused"; readonly viewer: string }
+  /** The wait after a refusal is over. */
+  | { readonly type: "retry"; readonly viewer: string }
   | { readonly type: "reconnect"; readonly viewer: string };
-
-// A refusal that keeps coming back is not an expired ticket: a fresh one fails before the socket
-// opens, as on a network that can't reach the stream. Stop and offer Reconnect.
-const MAX_TICKET_REFRESHES = 3;
 
 export const initialBlenderViewer = (viewer: string): BlenderViewer => ({
   viewer,
   status: "connecting",
-  refreshes: 0,
+  refusals: 0,
+  retryInMs: null,
 });
 
 export function blenderViewerReducer(
@@ -99,15 +111,24 @@ export function blenderViewerReducer(
 ): BlenderViewer {
   switch (event.type) {
     case "status":
-      return {
-        ...state,
-        status: event.status,
-        refreshes: event.status === "live" ? 0 : state.refreshes,
-      };
-    case "unauthorized":
-      return state.refreshes >= MAX_TICKET_REFRESHES
-        ? { ...state, status: "unreachable" }
-        : { viewer: event.viewer, status: "connecting", refreshes: state.refreshes + 1 };
+      if (event.status === "live") return { ...state, status: "live", refusals: 0 };
+      // A new viewer connecting hasn't reached the stream yet.
+      if (state.status === "unreachable" && event.status === "connecting") return state;
+      return { ...state, status: event.status };
+    case "refused": {
+      const refusals = state.refusals + 1;
+      const retry = refusedStreamRetry(refusals);
+      return retry.delayMs === 0
+        ? {
+            viewer: event.viewer,
+            status: state.status === "unreachable" ? state.status : retry.status,
+            refusals,
+            retryInMs: null,
+          }
+        : { ...state, status: retry.status, refusals, retryInMs: retry.delayMs };
+    }
+    case "retry":
+      return { ...state, viewer: event.viewer, retryInMs: null };
     case "reconnect":
       return initialBlenderViewer(event.viewer);
   }

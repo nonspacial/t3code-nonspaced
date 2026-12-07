@@ -10,6 +10,7 @@ import {
   quitFileOf,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
+import { isStreamAccessDenied } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_PROFILE_ID,
   type EnvironmentId,
@@ -479,6 +480,7 @@ export function ProgramStream({
   streamRef,
   onControl,
   onMemory,
+  onFrame,
   ...props
 }: {
   readonly environmentId: EnvironmentId;
@@ -492,6 +494,10 @@ export function ProgramStream({
   readonly onControl: (control: HostedBlenderControl) => void;
   /** What the program uses, as the server last measured it, for its details. */
   readonly onMemory?: (bytes: number | null) => void;
+  /** The page's answer to a `snapshot` command: the frame on screen, or null without one. */
+  readonly onFrame?: (
+    frame: { readonly dataUrl: string; readonly width: number; readonly height: number } | null,
+  ) => void;
   /** An agent is acting in the program: touches wait until it lets go. */
   readonly agentActing: boolean;
 }) {
@@ -500,10 +506,16 @@ export function ProgramStream({
   const locale = useFormattingLocale();
   const blender = props.program.id === BLENDER_PROFILE_ID;
   const programName = props.program.name;
-  const [{ viewer, status }, dispatch] = useReducer(blenderViewerReducer, null, () =>
+  const [{ viewer, status, retryInMs }, dispatch] = useReducer(blenderViewerReducer, null, () =>
     initialBlenderViewer(uuidv4()),
   );
-  const { access, error, refresh } = useHostedBlenderStreamAccess(
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits out the backoff after refused upgrades before the next viewer tries
+  useEffect(() => {
+    if (retryInMs === null) return;
+    const timer = setTimeout(() => dispatch({ type: "retry", viewer: uuidv4() }), retryInMs);
+    return () => clearTimeout(timer);
+  }, [retryInMs]);
+  const { access, error, failure, refresh } = useHostedBlenderStreamAccess(
     props.environmentId,
     viewer,
     props.program.id,
@@ -517,10 +529,12 @@ export function ProgramStream({
   const [memoryBytes, setMemoryBytes] = useState<number | null>(null);
   const [takenOver, setTakenOver] = useState(false);
   // A new viewer mints a fresh ticket and starts a new WebView.
-  const restart = (cause: "unauthorized" | "reconnect") => {
+  const restart = (cause: "refused" | "reconnect") => {
     changeControl(VIEW_ONLY);
     dispatch({ type: cause, viewer: uuidv4() });
   };
+  // Minting a ticket was refused: this session may not watch, so nothing retries.
+  const denied = isStreamAccessDenied(failure);
   const changeControl = (next: HostedBlenderControl) => {
     if (control.controller === "you" && next.controller === "another-viewer") setTakenOver(true);
     if (next.controller === "you") setTakenOver(false);
@@ -540,8 +554,10 @@ export function ProgramStream({
       case "stats":
         onMemory?.(message.memoryBytes);
         return setMemoryBytes(message.memoryBytes);
+      case "snapshot":
+        return onFrame?.(message.frame);
       case "unauthorized":
-        return restart("unauthorized");
+        return restart("refused");
     }
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the toolbar lives in the parent; leaving the stream leaves this device view-only there
@@ -569,9 +585,7 @@ export function ProgramStream({
           ? gt`Too many people are watching this Blender. Try again later.`
           : gt`Too many people are watching ${{ program: programName }}. Try again later.`
         : status === "unsupported"
-          ? blender
-            ? gt`This device can't play the Blender stream.`
-            : gt`This device can't play the ${{ program: programName }} stream.`
+          ? gt`This device can't play the ${{ program: programName }} stream.`
           : status === "unreachable"
             ? gt`Can't reach the stream from this network. Still trying.`
             : status === "error"
@@ -604,7 +618,11 @@ export function ProgramStream({
         ) : null}
         {status !== "live" ? (
           <View className="absolute inset-0 items-center justify-center gap-4 bg-black px-6">
-            {error ? (
+            {denied ? (
+              <AppText accessibilityRole="alert" className="text-center text-sm text-white/80">
+                {gt`This session can't watch this program.`}
+              </AppText>
+            ) : error ? (
               <>
                 <AppText selectable className="text-center text-sm text-white/80">
                   {error}
@@ -637,11 +655,7 @@ export function ProgramStream({
       {takenOver ? (
         <View className="px-3">
           <Notice
-            message={
-              blender
-                ? gt`Another device took control of Blender`
-                : gt`Another device took control of ${{ program: programName }}`
-            }
+            message={gt`Another device took control of ${{ program: programName }}`}
             onDismiss={() => setTakenOver(false)}
             dismissLabel={gt`Dismiss`}
           />

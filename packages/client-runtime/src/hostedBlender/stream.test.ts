@@ -3,7 +3,7 @@ import { HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { ViewerFlow } from "../../../../apps/server/src/hostedBlender/ViewerFlow.ts";
-import { avcFrameSize, createHostedBlenderStreamClient } from "./stream.ts";
+import { avcFrameSize, createHostedBlenderStreamClient, refusedStreamRetry } from "./stream.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -637,5 +637,21 @@ describe("the stream client against the server's ViewerFlow", () => {
     expectWhole(run);
     expect(fps(run.presentedAt, steadyFrom, 10_000)).toBeGreaterThanOrEqual(59);
     expect(run.presentedAt.at(-1)).toBeGreaterThanOrEqual(10_000 - 100 + roundTripMs / 2);
+  });
+});
+
+describe("refusedStreamRetry", () => {
+  it("refreshes a refused ticket at once a few times, then backs off saying it can't reach the stream", () => {
+    expect([1, 2, 3].map(refusedStreamRetry)).toEqual([
+      { status: "connecting", delayMs: 0 },
+      { status: "connecting", delayMs: 0 },
+      { status: "connecting", delayMs: 0 },
+    ]);
+    expect([4, 5, 6, 20].map(refusedStreamRetry)).toEqual([
+      { status: "unreachable", delayMs: 500 },
+      { status: "unreachable", delayMs: 1000 },
+      { status: "unreachable", delayMs: 2000 },
+      { status: "unreachable", delayMs: 10_000 },
+    ]);
   });
 });

@@ -1,8 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
-import { useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import type { StaticScreenProps } from "@react-navigation/native";
 import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
 import { launchText } from "@t3tools/client-runtime/state/hosted-programs";
+import { formatBytes } from "@t3tools/shared/formatBytes";
 import {
+  BLENDER_PROFILE_ID,
   EnvironmentId,
   HostedProgramProfileDraft,
   HostedProgramProfileOverride,
@@ -17,23 +19,27 @@ import type * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";
 import { type ReactNode, useState } from "react";
-import { Pressable, View } from "react-native";
+import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
 import { Button } from "../../components/ui/Button";
 import * as Dialog from "../../components/ui/Dialog";
+import { AppBar } from "../../components/ui/AppBar";
 import { NavigationRow } from "../../components/ui/NavigationRow";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
-import { SheetCloseButton } from "../../components/ui/SheetHeader";
-import { cn } from "../../lib/cn";
-import { hostedBlenderEnvironment, useHostedProgramProfiles } from "../../state/hostedBlender";
+import { SheetPane } from "../../components/ui/SheetPane";
+import {
+  hostedBlenderEnvironment,
+  useHostedProgramMemory,
+  useHostedProgramProfiles,
+  useRunningHostedPrograms,
+} from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { environmentServerConfigsAtom, serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useAdaptiveWorkspaceLayout } from "../layout/adaptive-workspace-context";
-import { profilesArrangement } from "../programs/programsLayout";
+import { Inspector, useAdaptiveWorkspaceLayout } from "../layout/AdaptiveWorkspaceLayout";
 import { SettingsScreen } from "./components/SettingsScreen";
 import { SettingsSection } from "./components/SettingsSection";
 import { SettingsSwitchRow } from "./components/SettingsSwitchRow";
@@ -72,155 +78,129 @@ function useHostedProgramsSettings(environmentId: EnvironmentId) {
 }
 
 /**
- * Settings › Hosted programs for one environment: the switch, then its profiles as a list whose
- * rows open full screen on a phone, or web's table and details drawer where there is room.
+ * Settings › Hosted programs for one environment: the switch, then its profiles as one list at
+ * every width. A profile's details open in the workspace's inspector, which the shell shows as a
+ * column where the window has room and as a sheet where it doesn't.
  */
 export function SettingsHostedProgramsRouteScreen({
   route,
 }: StaticScreenProps<{ readonly environmentId: string }>) {
   const gt = useGT();
-  const navigation = useNavigation();
   const insets = useSafeAreaInsets();
+  const { showInspector } = useAdaptiveWorkspaceLayout();
   const environmentId = EnvironmentId.make(route.params.environmentId);
-  const { layout } = useAdaptiveWorkspaceLayout();
-  const arrangement = profilesArrangement(layout.variant);
   const settings = useHostedProgramsSettings(environmentId);
   const serves = servesHostedPrograms(settings.config);
   const profiles = useHostedProgramProfiles(serves ? environmentId : null);
+  const running = useRunningHostedPrograms(serves ? environmentId : null).data ?? [];
+  const memory = useHostedProgramMemory(serves ? environmentId : null).data;
   const [shownId, setShownId] = useState<string | null>(null);
   const listings = profiles.data ?? [];
-  const shown =
-    arrangement === "table"
-      ? (listings.find((listing) => listing.profile.id === shownId) ?? null)
-      : null;
+  const shown = listings.find((listing) => listing.profile.id === shownId) ?? null;
   const enabled = settings.config?.settings.hostedPrograms.enabled === true;
-  const open = (listing: HostedProgramListing) =>
-    arrangement === "table"
-      ? setShownId(listing.profile.id)
-      : navigation.navigate("SettingsHostedProgramProfile", {
-          environmentId: String(environmentId),
-          profileId: listing.profile.id,
-        });
-  const body = !serves ? (
-    <Text className="px-2 text-sm text-foreground-muted">
-      {gt`Update T3 Code on this server to see its program profiles.`}
-    </Text>
-  ) : (
-    <>
-      <SettingsSection>
-        <SettingsSwitchRow
-          label={gt`Hosted programs`}
-          subtitle={gt`Programs run on a hidden display on this server, beside their thread.`}
-          value={enabled}
-          disabled={!settings.canWrite}
-          onValueChange={(value) => settings.write({ hostedPrograms: { enabled: value } })}
-        />
-      </SettingsSection>
-      {profiles.data === null ? (
-        profiles.error === null ? null : (
-          <View className="gap-2 px-2">
-            <Text selectable className="text-sm text-danger-foreground">
-              {profiles.error}
-            </Text>
-            <View className="items-start">
-              <Button
-                label={gt({ context: "tries loading again" })`Retry`}
-                tone="secondary"
-                onPress={profiles.refresh}
-              />
-            </View>
-          </View>
-        )
-      ) : arrangement === "list" ? (
-        <SettingsSection title={gt`Profiles`}>
-          {listings.map((listing) => (
-            <NavigationRow
-              key={listing.profile.id}
-              title={listing.profile.name}
-              subtitle={profileSummary(listing, settings.config?.settings, gt)}
-              trailing={
-                hostedProgramListingConfirmed(listing) ? undefined : (
-                  <Text className="text-xs font-t3-medium text-warning-foreground">
-                    {gt({ context: "the person still has to review a program profile" })`Review`}
-                  </Text>
-                )
-              }
-              onPress={() => open(listing)}
-            />
-          ))}
-        </SettingsSection>
-      ) : (
-        <ProfilesTable
-          listings={listings}
-          settings={settings.config?.settings}
-          shownId={shown?.profile.id ?? null}
-          onOpen={open}
-        />
-      )}
-    </>
-  );
+  const memoryOf = (listing: HostedProgramListing) =>
+    memoryText(listing, running, memory ?? null, gt);
   return (
     <SettingsScreen title={gt`Hosted programs`}>
-      <View className="flex-1 flex-row">
-        <ScreenScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          className="flex-1"
-          contentContainerClassName="gap-6 px-5 pt-4"
-          contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
-        >
-          {body}
-        </ScreenScrollView>
-        {shown === null ? null : (
-          // Web's details drawer, beside the table rather than over it.
-          <View className="w-[420px] border-l border-border-subtle">
-            <View className="flex-row justify-end px-2 pt-2">
-              <SheetCloseButton onClose={() => setShownId(null)} />
-            </View>
-            <ScreenScrollView className="flex-1" contentContainerClassName="gap-5 px-5 pb-8">
-              <ProfileDetails
-                environmentId={environmentId}
-                listing={shown}
-                onChanged={profiles.refresh}
-                onDeleted={() => setShownId(null)}
-              />
-            </ScreenScrollView>
-          </View>
-        )}
-      </View>
-    </SettingsScreen>
-  );
-}
-
-/** One profile's details, full screen: what a phone opens from the list. */
-export function SettingsHostedProgramProfileRouteScreen({
-  route,
-}: StaticScreenProps<{ readonly environmentId: string; readonly profileId: string }>) {
-  const gt = useGT();
-  const navigation = useNavigation();
-  const insets = useSafeAreaInsets();
-  const environmentId = EnvironmentId.make(route.params.environmentId);
-  const profiles = useHostedProgramProfiles(environmentId);
-  const listing =
-    profiles.data?.find((entry) => entry.profile.id === route.params.profileId) ?? null;
-  return (
-    <SettingsScreen title={listing?.profile.name ?? gt`Profile`}>
+      {shown === null ? null : (
+        <Inspector
+          revealKey={shown.profile.id}
+          content={{
+            active: "profile",
+            resetKeys: [shown.profile.id],
+            panes: [
+              {
+                key: "profile",
+                render: () => (
+                  <SheetPane>
+                    <AppBar title={shown.profile.name} />
+                    <ScreenScrollView
+                      className="flex-1"
+                      contentContainerClassName="gap-5 px-5 pt-4"
+                      contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
+                    >
+                      <ProfileDetails
+                        environmentId={environmentId}
+                        listing={shown}
+                        memory={memoryOf(shown)}
+                        budget={budgetText(shown, memory ?? null, gt)}
+                        onChanged={profiles.refresh}
+                        onDeleted={() => setShownId(null)}
+                      />
+                    </ScreenScrollView>
+                  </SheetPane>
+                ),
+              },
+            ],
+          }}
+        />
+      )}
       <ScreenScrollView
         contentInsetAdjustmentBehavior="automatic"
         className="flex-1"
-        contentContainerClassName="gap-5 px-5 pt-4"
+        contentContainerClassName="gap-6 px-5 pt-4"
         contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 18) + 18 }}
       >
-        {listing === null ? (
-          <Text className="text-sm text-foreground-muted">
-            {profiles.data === null ? (profiles.error ?? "") : gt`This profile no longer exists.`}
+        {!serves ? (
+          <Text className="px-2 text-sm text-foreground-muted">
+            {gt`Update T3 Code on this server to see its program profiles.`}
           </Text>
         ) : (
-          <ProfileDetails
-            environmentId={environmentId}
-            listing={listing}
-            onChanged={profiles.refresh}
-            onDeleted={() => navigation.goBack()}
-          />
+          <>
+            <SettingsSection>
+              <SettingsSwitchRow
+                label={gt`Hosted programs`}
+                subtitle={gt`Programs run on a hidden display on this server, beside their thread.`}
+                value={enabled}
+                disabled={!settings.canWrite}
+                onValueChange={(value) => settings.write({ hostedPrograms: { enabled: value } })}
+              />
+            </SettingsSection>
+            {profiles.data === null ? (
+              profiles.error === null ? null : (
+                <View className="gap-2 px-2">
+                  <Text selectable className="text-sm text-danger-foreground">
+                    {profiles.error}
+                  </Text>
+                  <View className="items-start">
+                    <Button
+                      label={gt({ context: "tries loading again" })`Retry`}
+                      tone="secondary"
+                      onPress={profiles.refresh}
+                    />
+                  </View>
+                </View>
+              )
+            ) : (
+              <SettingsSection title={gt`Profiles`}>
+                {listings.map((listing) => (
+                  <NavigationRow
+                    key={listing.profile.id}
+                    title={listing.profile.name}
+                    subtitle={profileSummary(
+                      listing,
+                      settings.config?.settings,
+                      memoryOf(listing),
+                      gt,
+                    )}
+                    trailing={
+                      hostedProgramListingConfirmed(listing) ? undefined : (
+                        <Text className="text-xs font-t3-medium text-warning-foreground">
+                          {gt({
+                            context: "the person still has to review a program profile",
+                          })`Review`}
+                        </Text>
+                      )
+                    }
+                    onPress={() => {
+                      setShownId(listing.profile.id);
+                      showInspector();
+                    }}
+                  />
+                ))}
+              </SettingsSection>
+            )}
+          </>
         )}
       </ScreenScrollView>
     </SettingsScreen>
@@ -229,6 +209,8 @@ export function SettingsHostedProgramProfileRouteScreen({
 
 type GT = ReturnType<typeof useGT>;
 type Settings = NonNullable<ReturnType<typeof useHostedProgramsSettings>["config"]>["settings"];
+type RunningPrograms = NonNullable<ReturnType<typeof useRunningHostedPrograms>["data"]>;
+type MemoryReport = NonNullable<ReturnType<typeof useHostedProgramMemory>["data"]>;
 
 const originText = (origin: HostedProgramProfile["origin"], gt: GT) =>
   origin === "shipped"
@@ -249,70 +231,79 @@ const agentsText = (listing: HostedProgramListing, settings: Settings | undefine
     ? gt`Agents on`
     : gt`Agents off`;
 
-/** A list row's second line: where the profile came from, and what the table's columns say. */
-const profileSummary = (listing: HostedProgramListing, settings: Settings | undefined, gt: GT) =>
+const sum = (values: ReadonlyArray<number>) =>
+  values.length === 0 ? null : values.reduce((total, bytes) => total + bytes, 0);
+
+/**
+ * What the profile's programs use now, as web's table shows it; else its learned or expected
+ * size. A program several threads share counts once.
+ */
+const memoryText = (
+  listing: HostedProgramListing,
+  running: RunningPrograms,
+  report: MemoryReport | null,
+  gt: GT,
+) => {
+  const own = running.filter(
+    (row) => (row.program?.id ?? BLENDER_PROFILE_ID) === listing.profile.id,
+  );
+  const memory = sum(own.flatMap((row) => (row.memoryBytes === null ? [] : [row.memoryBytes])));
+  const gpu = sum(
+    own.flatMap((row) => (row.gpuMemoryBytes === undefined ? [] : [row.gpuMemoryBytes])),
+  );
+  if (memory !== null) {
+    return gpu === null
+      ? formatBytes(memory)
+      : gt`${{ memory: formatBytes(memory) }} · GPU ${{ gpu: formatBytes(gpu) }}`;
+  }
+  const budget = report?.profiles.find((entry) => entry.profile === listing.profile.id);
+  const expected =
+    budget?.measured === true ? budget.memoryBytes : listing.profile.resources?.expectedMemory;
+  return expected === undefined
+    ? gt({ context: "memory use not measured" })`Not measured`
+    : gt`~${{ memory: formatBytes(expected) }}`;
+};
+
+/** What opening it budgets: learned from its runs, else what the profile expects. */
+const budgetText = (listing: HostedProgramListing, report: MemoryReport | null, gt: GT) => {
+  const learned = report?.profiles.find(
+    (entry) => entry.profile === listing.profile.id && entry.measured,
+  );
+  const memory = learned?.memoryBytes ?? listing.profile.resources?.expectedMemory;
+  const gpu = learned?.gpuMemoryBytes ?? listing.profile.resources?.expectedGpuMemory;
+  if (memory === undefined && gpu === undefined) return gt`Not measured yet`;
+  const parts = [
+    memory === undefined
+      ? null
+      : learned !== undefined
+        ? gt`Budgets ${{ size: formatBytes(memory) }} of RAM, learned from its runs`
+        : gt`Expects about ${{ size: formatBytes(memory) }} of RAM`,
+    gpu === undefined || gpu === 0
+      ? null
+      : learned !== undefined
+        ? gt`Budgets ${{ size: formatBytes(gpu) }} of GPU memory, learned from its runs`
+        : gt`Expects about ${{ size: formatBytes(gpu) }} of GPU memory`,
+  ];
+  return parts.filter((part) => part !== null).join("\n");
+};
+
+/** A row's second line: every column of web's table, one after another. */
+const profileSummary = (
+  listing: HostedProgramListing,
+  settings: Settings | undefined,
+  memory: string,
+  gt: GT,
+) =>
   [
     originText(listing.profile.origin, gt),
     installedText(listing, gt),
+    hostedProgramListingConfirmed(listing) ? gt`Confirmed` : null,
+    gt`Not tested yet`,
     agentsText(listing, settings, gt),
+    memory,
   ]
     .filter((part) => part !== null)
     .join(" · ");
-
-/** Web's table: one row per profile, each opening its drawer. */
-function ProfilesTable(props: {
-  readonly listings: ReadonlyArray<HostedProgramListing>;
-  readonly settings: Settings | undefined;
-  readonly shownId: string | null;
-  readonly onOpen: (listing: HostedProgramListing) => void;
-}) {
-  const gt = useGT();
-  const header = (label: string, className?: string) => (
-    <Text className={cn("text-xs font-t3-medium text-foreground-muted", className)}>{label}</Text>
-  );
-  return (
-    <SettingsSection title={gt`Profiles`}>
-      <View className="flex-row gap-3 px-4 py-2">
-        {header(gt`Program`, "flex-[2]")}
-        {header(gt({ context: "a program is installed on this server" })`Installed`, "flex-1")}
-        {header(gt({ context: "a person approved what the program runs" })`Confirmed`, "flex-1")}
-        {header(gt({ context: "whether coding agents may use the program" })`Agents`, "flex-1")}
-      </View>
-      {props.listings.map((listing) => {
-        const confirmed = hostedProgramListingConfirmed(listing);
-        return (
-          <Pressable
-            key={listing.profile.id}
-            accessibilityRole="button"
-            accessibilityLabel={listing.profile.name}
-            accessibilityState={{ selected: props.shownId === listing.profile.id }}
-            onPress={() => props.onOpen(listing)}
-            className={cn(
-              "flex-row items-center gap-3 border-t border-border-subtle px-4 py-3",
-              props.shownId === listing.profile.id ? "bg-subtle-strong" : "bg-grouped-card",
-            )}
-          >
-            <View className="flex-[2]">
-              <Text className="text-sm font-t3-medium">{listing.profile.name}</Text>
-              <Text className="text-xs text-foreground-muted">
-                {originText(listing.profile.origin, gt)}
-              </Text>
-            </View>
-            <Text className="flex-1 text-sm">{installedText(listing, gt) ?? gt`Yes`}</Text>
-            <Text
-              className={cn("flex-1 text-sm", confirmed ? undefined : "text-warning-foreground")}
-            >
-              {confirmed
-                ? gt`Yes`
-                : gt({ context: "the person still has to review a program profile" })`Review`}
-            </Text>
-            <Text className="flex-1 text-sm">{agentsText(listing, props.settings, gt)}</Text>
-          </Pressable>
-        );
-      })}
-    </SettingsSection>
-  );
-}
 
 function Fact(props: { readonly label: string; readonly children: ReactNode }) {
   return (
@@ -374,6 +365,10 @@ function foundText(listing: HostedProgramListing, gt: GT) {
 function ProfileDetails(props: {
   readonly environmentId: EnvironmentId;
   readonly listing: HostedProgramListing;
+  /** What its programs use now, or its size before they run. */
+  readonly memory: string;
+  /** What opening it budgets. */
+  readonly budget: string;
   readonly onChanged: () => void;
   readonly onDeleted: () => void;
 }) {
@@ -447,6 +442,15 @@ function ProfileDetails(props: {
             : profile.window.unsavedTitleMarker !== undefined
               ? gt`From the window title, which shows ${{ marker: profile.window.unsavedTitleMarker }} while there are unsaved changes`
               : gt`Unknown: T3 Code can't read it, so it never assumes the file is saved`}
+        </Text>
+      </Fact>
+      <Fact label={gt({ context: "computer memory (RAM)" })`Memory`}>
+        <Text className="text-sm">{props.memory}</Text>
+        <Text className="text-sm text-foreground-muted">{props.budget}</Text>
+      </Fact>
+      <Fact label={gt({ context: "T3 Code test-launched the program" })`Tested`}>
+        <Text className="text-sm">
+          {gt`Not tested yet. T3 Code marks a profile tested, with its test screenshot, once it has launched and closed it on this version.`}
         </Text>
       </Fact>
       {profile.recovery.note.length === 0 ? null : (
