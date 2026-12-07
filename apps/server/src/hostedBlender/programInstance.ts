@@ -17,7 +17,7 @@ import type { SessionControl } from "../preview/SessionControl.ts";
 import type { AgentListenerState } from "./agentListenerWait.ts";
 import type { BitrateControl } from "./Bitrate.ts";
 import type { ControlConnection, SaveReply } from "./ControlSave.ts";
-import { hasBlenderExtension, type HookAsk, hookSupports } from "./controlHook.ts";
+import { type HookAsk, hookSupports, type ProgramHook } from "./controlHook.ts";
 import type { HeldInput } from "./HeldInput.ts";
 import type { HelperCommand, HelperWindow } from "./HelperProtocol.ts";
 import type {
@@ -183,6 +183,8 @@ export interface Instance {
   readonly blendPath: string;
   /** The program this instance runs, which says how it launches and what it leaves to recover. */
   readonly profile: HostedProgramProfile;
+  /** What its profile's hook means to the service; `CORE_HOOK` without an extension. */
+  readonly hook: ProgramHook;
   /** The program's windows, as the helper last listed them. */
   readonly windows: SubscriptionRef.SubscriptionRef<ReadonlyArray<HelperWindow>>;
   /** The last close T3 sent it, without a hook, and what it has shown since. */
@@ -395,16 +397,17 @@ export interface Instance {
 }
 
 /**
- * Unsaved is the hook's word: Blender's add-on, or another hook that speaks `state` once it has
- * reported on the connection it has now. Until then, and once it is lost, the title says.
+ * Unsaved is the hook's word: one whose `state` speaks for the whole run, or another that speaks
+ * `state` once it has reported on the connection it has now. Until then, and once it is lost, the
+ * title says.
  */
 export const unsavedFromHook = (instance: Instance) =>
   hookSupports(instance.profile, "state") &&
-  (hasBlenderExtension(instance.profile) || instance.stateReported);
+  (instance.hook.stateForWholeRun || instance.stateReported);
 
-/** A hook other than Blender's that quits its program: T3 bounds its own waits on it. */
-export const quitsByOtherHook = (instance: Instance) =>
-  hookSupports(instance.profile, "quit") && !hasBlenderExtension(instance.profile);
+/** A hook that quits its program, whose answers T3 bounds its own waits on. */
+export const quitsByBoundedHook = (instance: Instance) =>
+  hookSupports(instance.profile, "quit") && !instance.hook.untimedAnswers;
 
 /**
  * What T3 asked the hook by this id, while it still waits on it: a save until answered or given
@@ -434,12 +437,12 @@ export const titleSays = (
 };
 
 /**
- * T3 has stopped waiting on this request of another hook (answered, timed out or given up on):
+ * T3 has stopped waiting on this request of a bounded hook (answered, timed out or given up on):
  * no later answer about it counts, however long its quit record is kept for the run's end.
- * Blender's requests keep the lifetimes they always had.
+ * An untimed hook's requests keep the lifetimes they always had.
  */
 export const stopWaiting = (instance: Instance, id: number | undefined) => {
-  if (id === undefined || hasBlenderExtension(instance.profile)) return;
+  if (id === undefined || instance.hook.untimedAnswers) return;
   instance.asked.delete(id);
   instance.requests.delete(id);
   instance.saves.delete(id);

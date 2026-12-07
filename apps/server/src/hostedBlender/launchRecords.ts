@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { hasBlenderExtension, hookSupports } from "./controlHook.ts";
+import { hookSupports, type ProgramHook } from "./controlHook.ts";
 import { StampedProfile } from "./workingCopies.ts";
 
 /**
@@ -92,17 +92,19 @@ export const encodeLaunchRecord = Schema.encodeSync(LaunchRecord);
 export interface Staging {
   readonly profile: string;
   readonly extensions: ReadonlyArray<string>;
-  readonly blender: boolean;
+  /** Its notes are written as the hook's `legacyRecords` say. */
+  readonly legacyNotes: boolean;
   readonly reloads: boolean;
   readonly restores: ReadonlySet<number>;
 }
 export const stagingOf = (
   profile: HostedProgramProfile,
+  hook: ProgramHook,
   restores: ReadonlySet<number> = new Set(),
 ): Staging => ({
   profile: profile.id,
   extensions: profile.project.extensions,
-  blender: hasBlenderExtension(profile),
+  legacyNotes: hook.legacyRecords,
   reloads: hookSupports(profile, "reload"),
   restores,
 });
@@ -115,10 +117,10 @@ export const restoresOf = (text: string): ReadonlySet<number> =>
       .filter((line) => /^\d+$/.test(line))
       .map(Number),
   );
-/** A staged copy's note: Blender's as it always was; another hook's never a project file's name. */
+/** A staged copy's note: a legacy one as it always was; another never a project file's name. */
 export const noteNameOf = (staging: Staging, stem: string) =>
-  `${stem}${staging.blender ? ".json" : ".t3-note.json"}`;
+  `${stem}${staging.legacyNotes ? ".json" : ".t3-note.json"}`;
 export const NOTE_PATTERN = {
-  blender: /^t3-reload-\d+\.json$/,
+  legacy: /^t3-reload-\d+\.json$/,
   hook: /^t3-reload-\d+\.t3-note\.json$/,
 };

@@ -15,30 +15,78 @@ import * as Schema from "effect/Schema";
 export const CONTROL_SOCKET_ENV = "T3_CONTROL_SOCKET";
 
 /**
- * Blender's own extension: its viewport window, Timeline, views and hits, agent grant and guard.
- * Only shipped profiles have extensions; one a user or agent profile names runs as a plain hook.
+ * The extension a profile's hook brings, by name. Only shipped profiles have extensions; one a
+ * user or agent profile names runs as a plain hook.
  */
-export const hasBlenderExtension = (profile: HostedProgramProfile) =>
-  profile.origin === "shipped" && profile.hook?.extension === "blender";
+export const extensionOf = (profile: HostedProgramProfile) =>
+  profile.origin === "shipped" ? profile.hook?.extension : undefined;
 
 /** The profile's hook speaks this core message, and T3 sends it. */
 export const hookSupports = (profile: HostedProgramProfile, message: HostedProgramHookMessage) =>
   profile.hook?.supports.includes(message) === true;
 
-/** What a hook that isn't Blender's may say in `state`; Blender's extension says more. */
-export const stateFromHook = (profile: HostedProgramProfile, state: State): State =>
-  hasBlenderExtension(profile)
-    ? state
-    : {
-        type: state.type,
-        filepath: state.filepath,
-        dirty: state.dirty,
-        ...(state.quitHeld === undefined ? {} : { quitHeld: state.quitHeld }),
-        ...(state.loadedAt === undefined ? {} : { loadedAt: state.loadedAt }),
-        ...(hookSupports(profile, "reload") && state.stale !== undefined
-          ? { stale: state.stale, staleBlocked: state.staleBlocked }
-          : {}),
-      };
+/**
+ * What the hosted-program service asks of a profile's hook beyond the core protocol below, where
+ * an extension (Blender's, in `blenderHook.ts`) differs from every other hook or none
+ * (`CORE_HOOK`). The service reads these and never asks which extension a profile names.
+ */
+export interface ProgramHook {
+  /**
+   * Its `state` speaks for the open file from launch, and still once its connection is lost.
+   * Otherwise a hook's word counts only after its first report on the connection it has now;
+   * before that, and once that connection is lost, the title marker says, or nothing does.
+   */
+  readonly stateForWholeRun: boolean;
+  /**
+   * It says when the program loaded its file, so the files a run leaves count from that load.
+   * Otherwise they count from launch, so one an earlier run left is never taken for this one's.
+   */
+  readonly reportsLoads: boolean;
+  /**
+   * T3 waits on its answers as long as they take, and its requests live as long as they always
+   * have. Otherwise each wait is bounded (`HooklessTimings.hookAnswer`), and an answer to a
+   * request T3 stopped waiting on counts for nothing.
+   */
+  readonly untimedAnswers: boolean;
+  /**
+   * Its word that it is quitting or saving the named file lets a discard stop the program, and a
+   * second unheard discard stops it. T3 never stops another program on its hook's word alone.
+   */
+  readonly stopsOnItsWord: boolean;
+  /**
+   * A direct open of a project file is shared by every thread that opens it so. A hook that
+   * saves and switches files for one thread shares only through its master.
+   */
+  readonly sharesDirectOpens: boolean;
+  /** It puts a kept copy back as its program starts; other hooks restore into a running program. */
+  readonly restoresAtLaunch: boolean;
+  /**
+   * Its launch and recovery records and its staged copies' notes are written as builds before
+   * hosted programs wrote them, so either build reads the other's.
+   */
+  readonly legacyRecords: boolean;
+  /**
+   * Its main window stays hidden, so its windows say nothing: no title marker, prompt or close
+   * outcome is read from them.
+   */
+  readonly hidesMainWindow: boolean;
+  /**
+   * Agents reach its program through a listener the hook opens once T3 grants it for the launch.
+   * Otherwise through the profile's registered MCP, under T3's per-session grant.
+   */
+  readonly ownsAgentListener: boolean;
+  /**
+   * The last thread leaving a master asks the hook to quit if clean. Otherwise T3 closes a
+   * program it knows is clean as a settle does.
+   */
+  readonly quitsIfClean: boolean;
+  /** The requests it answers with `reply`, beside a core `restore`. */
+  readonly requests: ReadonlyArray<ControlRequest["type"]>;
+  /** What T3 takes from its `state`. */
+  readonly stateOf: (profile: HostedProgramProfile, state: State) => State;
+  /** A quit T3 asks of the program, as one line; see `HookQuit`. */
+  readonly quitLine: (quit: HookQuit) => string;
+}
 
 const QuitHeldEdits = Schema.Literals(["images", "catalogs"]);
 
@@ -156,9 +204,9 @@ export const ControlMessage = Schema.Union([
   /** The answer to the request with this `id`: a core `restore`, or Blender's view requests. */
   Schema.Struct({ type: Schema.Literal("reply"), id: Schema.Int, result: Schema.Unknown }),
 ]);
-type State = typeof StateMessage.Type;
+export type State = typeof StateMessage.Type;
 
-type ControlMessage = typeof ControlMessage.Type;
+export type ControlMessage = typeof ControlMessage.Type;
 
 /** What T3 asked a hook, by id: a quit, a Save and quit, a save, or a request answered by `reply`. */
 export type HookAsk = "quit" | "saveAndQuit" | "save" | "request";
@@ -220,19 +268,6 @@ const encodeHookQuit = Schema.encodeSync(
     }),
   ),
 );
-/** Blender's add-on reads a quit's kind from `save`, and only a quit that may leave it open expires. */
-const encodeBlenderQuit = Schema.encodeSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      type: Schema.Literal("quit"),
-      id: Schema.Int,
-      save: Schema.Boolean,
-      filepath: Schema.optionalKey(Schema.String),
-      hold: Schema.optionalKey(Schema.Boolean),
-      deadline: Schema.optionalKey(Schema.Number),
-    }),
-  ),
-);
 /** A quit T3 gave up on is cancelled by its id, so a late one never closes a master joined since. */
 export const encodeQuitRequest = Schema.encodeSync(
   Schema.fromJsonString(
@@ -241,50 +276,58 @@ export const encodeQuitRequest = Schema.encodeSync(
 );
 
 /**
- * A quit T3 asks of the program's hook, as one line. `close` keeps what the program keeps as it
- * quits; a `stop` of one still starting is a close to its hook, since T3 decides what is kept.
+ * A quit T3 asks of the program's hook. `close` keeps what the program keeps as it quits; a
+ * `stop` of one still starting is a close to its hook, since T3 decides what is kept.
  */
-export const quitLine = (
-  profile: HostedProgramProfile,
-  quit: {
-    readonly id: number;
-    readonly kind: "close" | "discard" | "stop" | "save" | "ifClean";
-    readonly filepath?: string | undefined;
-    readonly hold: boolean;
-    readonly deadline: number;
-  },
-) => {
-  const filepath = quit.filepath === undefined ? {} : { filepath: quit.filepath };
-  if (!hasBlenderExtension(profile)) {
-    const kinds = {
-      close: "close",
-      stop: "close",
-      discard: "discard",
-      save: "saveAndQuit",
-      ifClean: "quitIfClean",
-    } as const;
-    return `${encodeHookQuit({
+export interface HookQuit {
+  readonly id: number;
+  readonly kind: "close" | "discard" | "stop" | "save" | "ifClean";
+  readonly filepath?: string | undefined;
+  readonly hold: boolean;
+  readonly deadline: number;
+}
+
+const CORE_QUIT_KINDS = {
+  close: "close",
+  stop: "close",
+  discard: "discard",
+  save: "saveAndQuit",
+  ifClean: "quitIfClean",
+} as const;
+
+/** Every hook but an extension's, and a profile with none: the core protocol and nothing more. */
+export const CORE_HOOK: ProgramHook = {
+  stateForWholeRun: false,
+  reportsLoads: false,
+  untimedAnswers: false,
+  stopsOnItsWord: false,
+  sharesDirectOpens: true,
+  restoresAtLaunch: false,
+  legacyRecords: false,
+  hidesMainWindow: false,
+  ownsAgentListener: false,
+  quitsIfClean: false,
+  requests: [],
+  // Only what the core protocol has a hook say.
+  stateOf: (profile, state) => ({
+    type: state.type,
+    filepath: state.filepath,
+    dirty: state.dirty,
+    ...(state.quitHeld === undefined ? {} : { quitHeld: state.quitHeld }),
+    ...(state.loadedAt === undefined ? {} : { loadedAt: state.loadedAt }),
+    ...(hookSupports(profile, "reload") && state.stale !== undefined
+      ? { stale: state.stale, staleBlocked: state.staleBlocked }
+      : {}),
+  }),
+  quitLine: (quit) =>
+    `${encodeHookQuit({
       type: "quit",
       id: quit.id,
-      kind: kinds[quit.kind],
-      ...filepath,
+      kind: CORE_QUIT_KINDS[quit.kind],
+      ...(quit.filepath === undefined ? {} : { filepath: quit.filepath }),
       ...(quit.hold ? { hold: true } : {}),
       deadline: quit.deadline,
-    })}\n`;
-  }
-  if (quit.kind === "ifClean")
-    return `${encodeQuitRequest({ type: "quitIfClean", id: quit.id })}\n`;
-  if (quit.kind === "save") {
-    return `${encodeBlenderQuit({ type: "quit", id: quit.id, save: true, ...filepath, hold: true })}\n`;
-  }
-  return `${encodeBlenderQuit({
-    type: "quit",
-    id: quit.id,
-    save: false,
-    ...filepath,
-    ...(quit.hold ? { hold: true } : {}),
-    ...(quit.kind === "discard" || quit.hold ? { deadline: quit.deadline } : {}),
-  })}\n`;
+    })}\n`,
 };
 
 /** Core `save`: saves the open file in place, answered `saved` or `saveFailed` by its id. */
@@ -328,28 +371,6 @@ export const RestoreAnswer = Schema.Struct({
   /** When the restore loaded, which marks the scene as holding the restored copy's work. */
   loadedAt: Schema.optional(Schema.Number),
 });
-
-// Blender's extension: words that shape its viewport window.
-export const encodeTimeline = Schema.encodeSync(
-  Schema.fromJsonString(Schema.Struct({ type: Schema.Literal("timeline"), shown: Schema.Boolean })),
-);
-export const encodeViewportWord = Schema.encodeSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      type: Schema.Literals(["viewportExpected", "viewportShown"]),
-      generation: Schema.Int,
-    }),
-  ),
-);
-export const encodeDisplay = Schema.encodeSync(
-  Schema.fromJsonString(
-    Schema.Struct({
-      type: Schema.Literal("display"),
-      width: Schema.NullOr(Schema.Number),
-      height: Schema.NullOr(Schema.Number),
-    }),
-  ),
-);
 
 /** Requests each answered by one `reply`: a core `restore`, or Blender's viewport window's. */
 export const ControlRequest = Schema.Union([
