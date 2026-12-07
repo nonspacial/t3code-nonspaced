@@ -269,11 +269,11 @@ const ACCESS_ENDED =
   "Your access to this thread's hosted Blender ended, so T3 stopped its Blender Lab MCP server. Call blender_status to see why and how to get it back.";
 const SESSION_ENDED = "This agent session ended, so T3 stopped its Blender Lab MCP server.";
 const AGENTS_OFF =
-  'The user switched off "Allow agents to start hosted Blenders" in Settings → Blender, so T3 stopped its Blender Lab MCP server.';
+  'The user switched off "Allow agents to start hosted Blenders" in Settings › Hosted programs, so T3 stopped its Blender Lab MCP server.';
 const CAPTURE_MISSING =
-  "T3 Code has not read Blender Lab's MCP server's tools. Ask the user to press Check again in Settings → Blender.";
+  "T3 Code has not read Blender Lab's MCP server's tools. Ask the user to press Check again in Settings › Hosted programs.";
 const CAPTURE_STALE =
-  "Blender Lab's MCP server changed since T3 Code checked it. Ask the user to press Check again in Settings → Blender.";
+  "Blender Lab's MCP server changed since T3 Code checked it. Ask the user to press Check again in Settings › Hosted programs.";
 const BUILD_CHANGED =
   "Blender Lab's MCP server was reinstalled, so T3 stopped the one this session used. Call the tool again to use the new one.";
 const NOT_ANSWERING =
@@ -415,7 +415,7 @@ const make = Effect.gen(function* () {
       );
       if (!(yield* agents.agentsAllowed)) {
         return yield* refuse(
-          'The user switched off "Allow agents to start hosted Blenders" in Settings → Blender.',
+          'The user switched off "Allow agents to start hosted Blenders" in Settings › Hosted programs.',
         );
       }
       const grant = yield* hostedBlender.agentGrant({

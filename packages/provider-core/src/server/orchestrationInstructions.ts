@@ -84,7 +84,7 @@ T3 runs desktop programs for this thread on a hidden display, shown in the Progr
 
 A program's own steps follow under its name.`;
 
-/** For sessions T3 gave hosted programs: Claude and Codex threads, with agents allowed. */
+/** For sessions T3 gave hosted programs: any provider's, with agents allowed. */
 export const T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS = hostedProgramsInstructions("");
 
 export const T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS_WITH_TOOL_SEARCH = hostedProgramsInstructions(
