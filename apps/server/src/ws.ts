@@ -229,6 +229,8 @@ import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
 import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
 import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
+import * as HostedProgramSetup from "./hostedBlender/HostedProgramSetup.ts";
+import * as ProgramTestMarks from "./hostedBlender/ProgramTestMarks.ts";
 import { forProfile, runningOf, streamForProfile } from "./hostedBlender/profileRoute.ts";
 import * as ProgramBudgets from "./hostedBlender/ProgramBudgets.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
@@ -1659,6 +1661,8 @@ export const layerWsRpc = (
       const hostedProgramProfiles = yield* HostedProgramProfiles.HostedProgramProfiles;
       const profileConfirmations =
         yield* HostedProgramProfileConfirmations.HostedProgramProfileConfirmations;
+      const hostedProgramSetup = yield* HostedProgramSetup.HostedProgramSetup;
+      const programTestMarks = yield* ProgramTestMarks.ProgramTestMarks;
       // The profile's listing as Settings shows it, with what it now runs.
       const listed = (resolved: HostedProgramProfiles.ResolvedProfile) =>
         hostedProgramProfiles.listing(resolved).pipe(Effect.map((listing) => ({ listing })));
@@ -3898,7 +3902,11 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramCheckSetup]: (input) =>
           forProfile(input.profile, hostedBlenderSetup.check),
         [WS_METHODS.hostedProgramInstallWithAgent]: (input) =>
-          forProfile(input.profile, hostedBlenderSetup.installWithAgent),
+          hostedProgramSetup.installWithAgent(input.profile),
+        [WS_METHODS.hostedProgramCreateWithAgent]: (input) =>
+          hostedProgramSetup.createWithAgent(input),
+        [WS_METHODS.hostedProgramTestScreenshot]: (input) =>
+          programTestMarks.screenshot(input.profile),
         [WS_METHODS.hostedProgramCopyBack]: ({ profile, ...input }) =>
           forProfile(profile, hostedBlender.copyBack(input)),
         [WS_METHODS.hostedProgramListProfiles]: (_input) => hostedProgramProfiles.listings,
@@ -3909,7 +3917,11 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramSaveProfile]: (input) =>
           profileConfirmations
             .save(input.profile, { revision: input.revision, program: input.program })
-            .pipe(Effect.flatMap(listed)),
+            .pipe(
+              // A person's save confirms it, which its Create with agent thread waits on.
+              Effect.tap(() => hostedProgramSetup.confirmed(input.profile.id)),
+              Effect.flatMap(listed),
+            ),
         [WS_METHODS.hostedProgramOverrideProfile]: (input) =>
           profileConfirmations
             .override(input.profile, input.override, {
@@ -3925,7 +3937,10 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramConfirmProfile]: (input) =>
           profileConfirmations
             .confirm(input.profile, { revision: input.revision, program: input.program })
-            .pipe(Effect.flatMap(listed)),
+            .pipe(
+              Effect.tap(() => hostedProgramSetup.confirmed(input.profile)),
+              Effect.flatMap(listed),
+            ),
         [WS_METHODS.hostedProgramMemory]: (_input) =>
           Option.isSome(programBudgets)
             ? hostedProgramProfiles.listings.pipe(
@@ -4270,6 +4285,8 @@ export const layer = Layer.unwrap(
     // Given only to this RPC layer, so nothing an agent reaches can yield it.
     const profileConfirmations =
       yield* HostedProgramProfileConfirmations.HostedProgramProfileConfirmations;
+    const hostedProgramSetup = yield* HostedProgramSetup.HostedProgramSetup;
+    const programTestMarks = yield* ProgramTestMarks.ProgramTestMarks;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4380,9 +4397,13 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
               Layer.provide(
-                Layer.succeed(
-                  HostedProgramProfileConfirmations.HostedProgramProfileConfirmations,
-                  profileConfirmations,
+                Layer.mergeAll(
+                  Layer.succeed(
+                    HostedProgramProfileConfirmations.HostedProgramProfileConfirmations,
+                    profileConfirmations,
+                  ),
+                  Layer.succeed(HostedProgramSetup.HostedProgramSetup, hostedProgramSetup),
+                  Layer.succeed(ProgramTestMarks.ProgramTestMarks, programTestMarks),
                 ),
               ),
               Layer.provide(

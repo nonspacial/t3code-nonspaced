@@ -139,6 +139,8 @@ import * as HostedBlenderMcpProxy from "./hostedBlender/HostedBlenderMcpProxy.ts
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
 import * as HostedBlenderStream from "./hostedBlender/HostedBlenderStream.ts";
 import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramSetup from "./hostedBlender/HostedProgramSetup.ts";
+import * as ProgramTestMarks from "./hostedBlender/ProgramTestMarks.ts";
 import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
@@ -625,7 +627,14 @@ const layerProgramBudgets = ProgramBudgets.layer.pipe(
   Layer.provide(layerHeavyRunQueue),
 );
 
+// A launch that matched its window rule and answered a close marks its profile tested.
+const layerProgramTested = Layer.effect(
+  HostedBlender.ProgramTested,
+  ProgramTestMarks.ProgramTestMarks.pipe(Effect.map((marks) => marks.mark)),
+).pipe(Layer.provide(ProgramTestMarks.layer));
+
 const layerHostedBlender = HostedBlender.layer.pipe(
+  Layer.provide(layerProgramTested),
   Layer.provideMerge(layerHostedBlenderSetup),
   Layer.provideMerge(layerProgramBudgets),
   // Where a program other than Blender finds the helper while Blender isn't set up.
@@ -1044,7 +1053,15 @@ const layerMakeRoutes = Layer.mergeAll(
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
     // A person's profile saves and confirmations reach the client RPCs alone, never agents' tools.
-    Ws.layer.pipe(Layer.provide(HostedProgramProfileConfirmations.layer)),
+    Ws.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          HostedProgramProfileConfirmations.layer,
+          HostedProgramSetup.layer,
+          ProgramTestMarks.layer,
+        ),
+      ),
+    ),
     speechStreamRouteLayer,
   ),
   McpGatewayHttp.layer.pipe(

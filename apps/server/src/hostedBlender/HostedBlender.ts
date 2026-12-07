@@ -256,6 +256,24 @@ export const AgentOpenSince = Context.Reference<number | undefined>(
   { defaultValue: () => undefined },
 );
 
+/**
+ * A launch that showed a window its profile's rule matched, then answered a close by exiting or
+ * showing its prompt: what T3 marks a profile tested by. `program` is the executable it ran, and
+ * `frame` the last screenshot taken of it, if any.
+ */
+export interface ProgramTest {
+  readonly profile: HostedProgramProfile;
+  readonly program: string;
+  readonly threadId: ThreadId;
+  readonly frame: ProgramFrame | null;
+}
+
+/** Where a passed test goes; the server records it as the profile's tested mark. */
+export const ProgramTested = Context.Reference<(test: ProgramTest) => Effect.Effect<void>>(
+  "t3/hostedBlender/ProgramTested",
+  { defaultValue: () => () => Effect.void },
+);
+
 export const HoldGate = Context.Reference<(copyPath: string) => Effect.Effect<void>>(
   "t3/hostedBlender/HoldGate",
   { defaultValue: () => () => Effect.void },
@@ -1110,6 +1128,14 @@ interface Instance {
   >;
   /** The size of the agent's latest screenshot, whose pixels `program_input` takes. */
   lastShot: { readonly width: number; readonly height: number } | null;
+  /** The latest screenshot itself, which a passed test keeps. */
+  lastFrame: ProgramFrame | null;
+  /** The executable this launch runs. */
+  readonly program: string;
+  /** The helper captured a window the profile's rule matched. */
+  windowMatched: boolean;
+  /** This launch's test went to `ProgramTested`; one launch is one test. */
+  testReported: boolean;
   /** The keyboard layout a viewer last set, which typing for the agent switches away from. */
   keymap: { readonly layout: string; readonly variant: string } | null;
   /**
@@ -1337,6 +1363,22 @@ const make = Effect.gen(function* () {
   const holdGate = yield* HoldGate;
   const releasedFinishTimeout = yield* ReleasedFinishTimeout;
   const hooklessTimings = yield* HooklessTimings;
+  const programTested = yield* ProgramTested;
+  /**
+   * A close this launch answered, by exiting cleanly or showing its prompt. With a window its
+   * profile's rule matched, the profile passed a test: reported once per launch.
+   */
+  const closeAnswered = (instance: Instance) =>
+    Effect.suspend(() => {
+      if (!instance.windowMatched || instance.testReported) return Effect.void;
+      instance.testReported = true;
+      return programTested({
+        profile: instance.profile,
+        program: instance.program,
+        threadId: instance.threadId,
+        frame: instance.lastFrame,
+      }).pipe(Effect.forkIn(serviceScope), Effect.asVoid);
+    });
   /** How long a quit of this program is given: another hook's, T3's own bound on it. */
   const quitTimeoutOf = (instance: Instance) =>
     quitsByOtherHook(instance) ? hooklessTimings.hookAnswer : QUIT_TIMEOUT;
@@ -3009,6 +3051,7 @@ const make = Effect.gen(function* () {
       }
       case "windowCaptured":
         instance.captureLive = true;
+        instance.windowMatched = true;
         if (instance.shownViewport !== null) instance.shownViewport.captured = true;
         yield* viewportShown(instance);
         return yield* markRunning(instance);
@@ -3123,6 +3166,7 @@ const make = Effect.gen(function* () {
         // Its prompt, however late it came.
         closing.shown = "prompt";
         closing.prompt = prompt.id;
+        yield* closeAnswered(instance);
       } else if (closing.shown === "prompt") {
         // Answered in the pane, however long it then takes to save and exit. Only the person
         // acting in it again says the answer was cancel.
@@ -3519,6 +3563,16 @@ const make = Effect.gen(function* () {
     const request = instance.quits.get(id);
     if (request === undefined) return undefined;
     request.heard = heard;
+    // Its hook took the close: it is quitting, saving, or held by what it can't keep.
+    if (
+      request.kind === "close" &&
+      (heard._tag === "accepted" ||
+        heard._tag === "saving" ||
+        heard._tag === "saved" ||
+        heard._tag === "held")
+    ) {
+      yield* closeAnswered(instance);
+    }
     if (
       heard._tag === "held" ||
       heard._tag === "refused" ||
@@ -4420,6 +4474,19 @@ const make = Effect.gen(function* () {
           if (instance.released) return;
           const intent = quitEndingOf(instance);
           const held = intent.discarded ? copyHeld(instance) : null;
+          // A close it answered by exiting cleanly, as its ✕ would.
+          const exit = instance.blenderExit;
+          if (
+            !hookSupports(instance.profile, "quit") &&
+            closeInEffect(instance.closing) &&
+            intent.stoppedBy === null &&
+            !instance.windowless &&
+            exit !== null &&
+            exit.signal === null &&
+            exit.code === 0
+          ) {
+            yield* closeAnswered(instance);
+          }
           // Only a hook that reloads stages copies there; another program's own files aren't.
           if (
             hookSupports(instance.profile, "reload") ||
@@ -5193,6 +5260,10 @@ const make = Effect.gen(function* () {
       inputLock: yield* Semaphore.make(1),
       frames: new Map(),
       lastShot: null,
+      lastFrame: null,
+      program: tools.program,
+      windowMatched: false,
+      testReported: false,
       keymap: null,
       session: new SessionControl(null),
       held: new HeldInput(),
@@ -6315,6 +6386,7 @@ const make = Effect.gen(function* () {
           // pane shows which, and a prompt window that opens later still counts as the prompt.
           ("noAnswer" as const);
     if (answer !== "ended") closing.shown = answer;
+    if (answer === "prompt") yield* closeAnswered(instance);
     yield* syncOutcome(instance);
     yield* publishNow();
     return answer;
@@ -7221,7 +7293,8 @@ const make = Effect.gen(function* () {
       const png = yield* fileSystem.readFile(file).pipe(Effect.mapError(() => noScreenshot));
       if (!PNG_SIGNATURE.every((byte, index) => png[index] === byte)) return yield* noScreenshot;
       instance.lastShot = size.value;
-      return { png, ...size.value };
+      instance.lastFrame = { png, ...size.value };
+      return instance.lastFrame;
     }).pipe(
       Effect.ensuring(
         Effect.suspend(() => {

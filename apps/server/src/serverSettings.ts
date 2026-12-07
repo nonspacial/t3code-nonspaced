@@ -292,6 +292,8 @@ export interface StoredHostedProgramProfiles {
   readonly profiles: NonNullable<HostedProgramsSettings["profiles"]>;
   readonly overrides: NonNullable<HostedProgramsSettings["overrides"]>;
   readonly programs: HostedProgramsSettings["programs"];
+  readonly tested: NonNullable<HostedProgramsSettings["tested"]>;
+  readonly setupThreads: NonNullable<HostedProgramsSettings["setupThreads"]>;
 }
 
 /** Only what the update returns changes; the rest of `hostedPrograms` stays as it is. */

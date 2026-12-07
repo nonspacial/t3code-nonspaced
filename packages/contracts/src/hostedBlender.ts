@@ -107,6 +107,7 @@ export class HostedBlenderSetupError extends Schema.TaggedError<HostedBlenderSet
     reason: Schema.Literals([
       "unavailable",
       "nothingToInstall",
+      "programInstalled",
       "noProject",
       "noDefaultModel",
       "launchFailed",
@@ -119,6 +120,8 @@ export class HostedBlenderSetupError extends Schema.TaggedError<HostedBlenderSet
         return "Hosted Blender is not available on this host.";
       case "nothingToInstall":
         return "Hosted Blender has everything it needs. Check again if something changed.";
+      case "programInstalled":
+        return "This program is already installed. T3 Code finds it where its profile looks.";
       case "noProject":
         return "This server cannot start threads without a project.";
       case "noDefaultModel":

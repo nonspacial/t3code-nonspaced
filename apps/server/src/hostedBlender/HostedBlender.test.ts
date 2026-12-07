@@ -133,6 +133,8 @@ interface Host {
   readonly fileSystem?: (base: FileSystem.FileSystem) => FileSystem.FileSystem;
   /** How long a program without a hook gets to answer a close, and the rest; shortened. */
   readonly hooklessTimings?: HostedBlender.HooklessTimings;
+  /** Where passed tests go, as the server's tested marks take them. */
+  readonly programTested?: (test: HostedBlender.ProgramTest) => Effect.Effect<void>;
   /** Holds a launch before it writes the helper's pid into its launch record. */
   readonly launchRecordGate?: () => Effect.Effect<void>;
   /**
@@ -325,6 +327,9 @@ const layerFor = (host: Host) =>
         host.hooklessTimings === undefined
           ? Layer.empty
           : Layer.succeed(HostedBlender.HooklessTimings, host.hooklessTimings),
+        host.programTested === undefined
+          ? Layer.empty
+          : Layer.succeed(HostedBlender.ProgramTested, host.programTested),
         host.launchRecordGate === undefined
           ? Layer.empty
           : Layer.succeed(HostedBlender.LaunchRecordGate, host.launchRecordGate),
@@ -9538,6 +9543,7 @@ const fakecad = Effect.fn(function* (
     | "revocations"
     | "budgets"
     | "beforeThreadLookup"
+    | "programTested"
   > & {
     readonly timings?: Partial<HostedBlender.HooklessTimings>;
     /** The host has no Blender MCP: no session holds Blender's, whatever it holds besides. */
@@ -9597,6 +9603,7 @@ const fakecad = Effect.fn(function* (
     ...(host.beforeThreadLookup === undefined
       ? {}
       : { beforeThreadLookup: host.beforeThreadLookup }),
+    ...(host.programTested === undefined ? {} : { programTested: host.programTested }),
   });
   // Where `find` finds the program; moved, the profile runs another executable.
   let programDir = bin;
@@ -9785,6 +9792,56 @@ const waiting = (state: HostedBlenderThreadState) =>
   state.status === "running" && state.waitingAtPrompt !== undefined;
 
 describe("A program without a hook", () => {
+  it.live("passes a test only when a window its rule matched then answers a close", () =>
+    Effect.gen(function* () {
+      const tests = yield* Queue.unbounded<HostedBlender.ProgramTest>();
+      const programTested = (test: HostedBlender.ProgramTest) =>
+        Queue.offer(tests, test).pipe(Effect.asVoid);
+      // Its window matched, and it exits as a close asks: one test, with the last screenshot.
+      const exits = yield* fakecad("tested-exits", { close: "exits" }, FAKECAD, { programTested });
+      yield* exits.openRunning;
+      const frame = yield* exits.service.screenshot({ threadId, profile: FAKECAD.id });
+      yield* exits.service.quit({ threadId, save: false });
+      const passed = yield* Queue.take(tests);
+      expect(passed).toMatchObject({
+        threadId,
+        program: NodePath.join(exits.dir, "bin", "fakecad"),
+        profile: { id: FAKECAD.id },
+      });
+      expect(passed.frame?.png).toEqual(frame.png);
+      // Showing its own prompt answers the close too, with no screenshot taken.
+      const prompts = yield* fakecad("tested-prompts", { close: "prompts", dirty: true }, FAKECAD, {
+        programTested,
+      });
+      yield* prompts.openRunning;
+      yield* prompts.service.closeOnSettle({ threadId });
+      yield* prompts.awaitState(waiting);
+      expect((yield* Queue.take(tests)).frame).toBeNull();
+      // A window its rule never matched: closed, but never a test.
+      const unmatched = yield* fakecad("tested-unmatched", { captured: false }, FAKECAD, {
+        programTested,
+      });
+      yield* unmatched.service.open(
+        { threadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD },
+      );
+      yield* unmatched.awaitState(
+        (state) => state.status === "starting" && state.unsavedUnknown === undefined,
+      );
+      yield* unmatched.service.quit({ threadId, save: false });
+      expect(unmatched.ended()).toBe("closed");
+      // A close it never answers: no test either.
+      const silent = yield* fakecad("tested-silent", { close: "ignores" }, FAKECAD, {
+        programTested,
+      });
+      yield* silent.openRunning;
+      expect((yield* silent.service.quit({ threadId, save: false }).pipe(Effect.flip)).reason).toBe(
+        "quitUnanswered",
+      );
+      expect(yield* Queue.size(tests)).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
   it.live(
     "launches with its profile's window rule and no hook, and reads unsaved from its title",
     () =>
