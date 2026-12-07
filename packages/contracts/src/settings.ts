@@ -2,6 +2,7 @@ import { ReadAloudPreference, ReadAloudSettings } from "./readAloud.ts";
 import { EasDeviceHostConfigs, SimlockDeviceHostConfigs, SshDeviceHostConfigs } from "./device.ts";
 import {
   AuthOrchestrationOperateScope,
+  AuthTerminalOperateScope,
   AuthAccessWriteScope,
   AuthSettingsWriteScope,
   AuthProvidersManageScope,
@@ -2445,6 +2446,14 @@ export function requiredScopesForServerSettingsPatch(
       (program) => program.mcpPath !== undefined,
     )
       ? [AuthOrchestrationOperateScope]
+      : []),
+    // Blender's paths choose what runs, as every other profile's override does.
+    ...(patch.blenderPath !== undefined ||
+    patch.blenderMcpPath !== undefined ||
+    Object.values(patch.hostedPrograms?.programs ?? {}).some(
+      (program) => program.mcpPath !== undefined,
+    )
+      ? [AuthTerminalOperateScope]
       : []),
   ];
 }

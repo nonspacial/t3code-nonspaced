@@ -683,8 +683,6 @@ describe("settings mutation authorization", () => {
           { defaultProjectScripts: scripts },
           { projectScriptOverrides: { [projectId]: scripts } },
           { projectSettingsOverrides: { [projectId]: { defaultProjectScripts: scripts } } },
-          { blenderPath: "/tmp/not-blender" },
-          { blenderMcpPath: "/tmp/not-blender-mcp" },
           // Switching Hosted Blender on runs the setup check's programs, as Check again does.
           { hostedBlenderEnabled: true },
         ];
@@ -716,6 +714,49 @@ describe("settings mutation authorization", () => {
         }
         expect(operator.handled()).toBe(patches.length);
       }),
+  );
+
+  it.effect("a Blender or Blender MCP path is a command, needing terminal operation too", () =>
+    Effect.gen(function* () {
+      const update = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) => {
+        let handled = 0;
+        return RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              group.toLayerHandler(WS_METHODS.serverUpdateSettings, () =>
+                Effect.sync(() => {
+                  handled++;
+                  return DEFAULT_SERVER_SETTINGS;
+                }),
+              ),
+              RpcAuthorization.layer(scopes),
+            ),
+          ),
+          Effect.map((client) => ({ client, handled: () => handled })),
+        );
+      };
+      const patches = [
+        { blenderPath: "/tmp/not-blender" },
+        { blenderMcpPath: "/tmp/not-blender-mcp" },
+        { hostedPrograms: { programs: { blender: { mcpPath: "/tmp/not-blender-mcp" } } } },
+      ];
+      const operator = yield* update([AuthSettingsWriteScope, AuthOrchestrationOperateScope]);
+      for (const patch of patches) {
+        expect(
+          yield* operator.client[WS_METHODS.serverUpdateSettings]({ patch }).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthTerminalOperateScope });
+      }
+      expect(operator.handled()).toBe(0);
+      const terminal = yield* update([
+        AuthSettingsWriteScope,
+        AuthOrchestrationOperateScope,
+        AuthTerminalOperateScope,
+      ]);
+      for (const patch of patches) {
+        yield* terminal.client[WS_METHODS.serverUpdateSettings]({ patch });
+      }
+      expect(terminal.handled()).toBe(patches.length);
+    }),
   );
 
   it.effect("does not let a settings grant send a named secret to a gateway it picks", () =>

@@ -33,7 +33,7 @@ A profile is a command that runs as you on the server, so nothing an agent write
 
 You can only open confirmed profiles. An agent can open a profile without a current confirmation (never confirmed, or changed since) only if an agent in its own thread made that profile, and only in a thread with **Full access**; otherwise it asks you to confirm it first. Even in Full access, Plan mode, **Allow agents**, an administrator's limit on access modes or a restricted link can refuse it. A profile confirmed before its program was installed needs confirming again once it is. A setup thread waiting on you goes on to test the program once you've confirmed its profile and switched on **Allow agents** for it. If T3 Code restarts in between, ask the thread to carry on.
 
-Changing profiles needs settings and terminal access on the server, and confirming needs terminal access.
+Changing profiles, **Blender path** or **Blender MCP path** needs settings and terminal access on the server, and confirming needs terminal access.
 
 ### Tested
 
