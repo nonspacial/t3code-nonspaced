@@ -25600,5 +25600,15 @@
   "1492dd20f1caafbb": ["Brak pasujących plików ", ["extension"], "."],
   "65f1e100324050be": ["Brak plików ", ["extension"], " w tym projekcie."],
   "ef9ba5e6fa4002fe": ["Szukaj plików ", ["extension"], "…"],
-  "4ee13c6ab684f809": ["Nie udało się otworzyć w ", ["program"]]
+  "4ee13c6ab684f809": ["Nie udało się otworzyć w ", ["program"]],
+  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " zaproponuje odzyskanie po ponownym otwarciu."],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " nie odpowiada, więc pozostaje otwarty, a zamknięcie nie wykona się później samo. Spróbuj ponownie, gdy skończy."
+  ],
+  "32bd2f56b3e132f4": [
+    "własny folder tymczasowy tego wątku dla ",
+    { "i": 1, "v": "v" },
+    ", zachowywany po awarii, aby jego odzyskiwanie go znalazło"
+  ]
 }

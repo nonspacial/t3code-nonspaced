@@ -23951,5 +23951,18 @@
   "1492dd20f1caafbb": ["Keine passenden ", ["extension"], "-Dateien."],
   "65f1e100324050be": ["Keine ", ["extension"], "-Dateien in diesem Projekt."],
   "ef9ba5e6fa4002fe": [["extension"], "-Dateien durchsuchen…"],
-  "4ee13c6ab684f809": ["Konnte nicht in ", ["program"], " geöffnet werden"]
+  "4ee13c6ab684f809": ["Konnte nicht in ", ["program"], " geöffnet werden"],
+  "c8b6f597e87c2351": [
+    { "i": 1, "v": "v" },
+    " bietet beim erneuten Öffnen seine Wiederherstellung an."
+  ],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " hat nicht geantwortet und bleibt daher geöffnet; das Beenden wird nicht später von selbst ausgeführt. Versuche es erneut, sobald es fertig ist."
+  ],
+  "32bd2f56b3e132f4": [
+    "der eigene temporäre Ordner dieses Threads für ",
+    { "i": 1, "v": "v" },
+    ", der nach einem Absturz erhalten bleibt, damit dessen Wiederherstellung ihn findet"
+  ]
 }

@@ -31,6 +31,7 @@ import {
   type ProjectId,
   type EnvironmentMachineKind,
   type FilesystemBrowseEntry,
+  type HostedProgramProfileId,
   type KeybindingCommand,
   type SourceControlDiscoveryResult,
   type SourceControlRepositoryInfo,
@@ -83,7 +84,7 @@ export function browseInputEndPaddingClass(input: {
 
 /** A program other than Blender that the `.blend` picker opens its own files in instead. */
 export interface PaletteProgram {
-  readonly id: string;
+  readonly id: HostedProgramProfileId;
   readonly name: string;
   /** With the dot, matched without regard to case. */
   readonly extensions: ReadonlyArray<string>;

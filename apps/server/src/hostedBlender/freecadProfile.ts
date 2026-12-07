@@ -37,11 +37,13 @@ export const FREECAD_PROFILE = {
     fullscreen: "onAppear",
     hideFirstWindow: false,
     unsavedTitleMarker: "*",
+    // Its title shows `*` for about a second while it loads the file.
+    titleSettleMs: 2000,
   },
   project: { kind: "file", extensions: [".FCStd"], defaultOpen: "direct" },
   recovery: {
     files: [],
-    note: "FreeCAD autosaves recovery files into this program's own temporary folder, apart from your desktop FreeCAD's. T3 Code doesn't keep them yet: they go with that folder when the program ends.",
+    note: "FreeCAD autosaves recovery files into this thread's own temporary folder for it, apart from your desktop FreeCAD's. After a crash or a stop, FreeCAD offers to recover them when you open it again in this thread; a clean close or a discard removes them.",
   },
   quit: { saveShortcut: "Ctrl+S" },
   // With a small part open, FreeCAD measured ~510 MB of memory (~710 MB with the hidden display)

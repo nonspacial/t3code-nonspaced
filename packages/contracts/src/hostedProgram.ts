@@ -134,6 +134,8 @@ export const HostedProgram = Schema.Struct({
   name: TrimmedNonEmptyString,
   icon: Schema.optionalKey(TrimmedNonEmptyString),
   hook: Schema.optionalKey(Schema.Array(HostedProgramHookMessage)),
+  /** It offers its own recovery when opened again after a crash, from a folder T3 keeps. */
+  recoversItself: Schema.optionalKey(Schema.Boolean),
 });
 export type HostedProgram = typeof HostedProgram.Type;
 
@@ -167,7 +169,11 @@ export const HostedProgramProfile = closed({
     /** Sound reaches the person's PipeWire. */
     audio: Schema.Boolean,
     sessionBus: Schema.Literals(["private", "user"]),
-    /** Variables pointed at the instance's private temp folder, such as `FREECAD_USER_TEMP`. */
+    /**
+     * Variables pointed at a temp folder of the thread's own for this program, such as
+     * `FREECAD_USER_TEMP`. Kept across relaunches, so the program's own recovery finds it; gone
+     * after a clean close, a discard or the thread's deletion.
+     */
     tempDirEnv: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
   }),
   window: closed({
@@ -179,6 +185,11 @@ export const HostedProgramProfile = closed({
     hideFirstWindow: Schema.Boolean,
     /** Text in the main window's title while the file has unsaved changes, such as `*`. */
     unsavedTitleMarker: Schema.optionalKey(TrimmedNonEmptyString),
+    /**
+     * A program that shows the marker while it loads its file: unsaved is unknown until the
+     * title has named the file without it, or stayed the same this many milliseconds.
+     */
+    titleSettleMs: Schema.optionalKey(PositiveInt),
   }),
   project: closed({
     kind: Schema.Literals(["file", "folder", "none"]),
@@ -282,6 +293,7 @@ export const HostedProgramLaunchValue = Schema.Literals([
   "mcpSnapshot",
   "privateRuntime",
   "privateTemp",
+  "threadTemp",
   "userResources",
   "waylandDisplay",
   "x11Display",

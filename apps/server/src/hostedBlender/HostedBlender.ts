@@ -181,6 +181,8 @@ const MAX_VIEWERS = 4;
 const INITIAL_SIZE = { width: 1280, height: 720 };
 const KEYFRAME_REQUEST_INTERVAL_MS = 250;
 const QUIT_TIMEOUT = Duration.seconds(20);
+/** How long a title that names no document yet keeps a program joinable on its launch file. */
+const TITLE_SPEAKS_WITHIN = Duration.seconds(10);
 const QUIT_ANSWER_MARGIN = Duration.seconds(1);
 // The desktop app kills the server 5 seconds after asking it to stop. Blenders get this long
 // to finish their quit copies, and the rest is left for stopping or releasing them.
@@ -905,10 +907,21 @@ interface Instance {
   /** It has shown a window: it started, whether or not one matched the profile's rule. */
   windowSeen: boolean;
   /**
-   * Its main window's title has named the file it launched with. Until then it is still loading
-   * it (FreeCAD says ` Unnamed` first), so another thread may join it on that file.
+   * Its main window's title has spoken: it named the launch file, or, once settled, any document
+   * (a file that failed to load). Until then, and for `TITLE_SPEAKS_WITHIN` at most, it is still
+   * loading its launch file, which another thread may join it on: FreeCAD says ` Unnamed` first.
    */
-  titleNamedFile: boolean;
+  titleSpoke: boolean;
+  /** When its main window was first listed. */
+  titleSince: number | null;
+  /** Its title's unsaved marker can be trusted; always so without the profile's `titleSettleMs`. */
+  settled: boolean;
+  readonly settledSignal: Deferred.Deferred<void>;
+  settleTimer: Fiber.Fiber<void> | null;
+  /** The title the settle timer runs for. */
+  settleTitle: string | null;
+  /** The thread's own temp folder for the profile's `tempDirEnv`, kept for its own recovery. */
+  programTemp: string | null;
   /** T3 stopped it for running with no window left, which counts as a crash. */
   windowless: boolean;
   readonly ended: Deferred.Deferred<void>;
@@ -1384,6 +1397,10 @@ const make = Effect.gen(function* () {
     path.join(legacyFolders.has(folder) ? legacyRootDir : rootDir, folder);
   const launchesDir = path.join(rootDir, "launches");
   // Thread ids are opaque, so each gets a folder name that can't leave `recovery/`.
+  /** A profile's temp folder of one thread's (or master's) own, kept across its relaunches. */
+  const threadTempOf = (profile: HostedProgramProfile, name: string) =>
+    path.join(stateRootOf(path, config.stateDir, profile.id), "temp", name);
+  const threadTempName = (threadId: string) => Buffer.from(threadId).toString("base64url");
   const recoveryFolder = (threadId: string) =>
     path.join("recovery", Buffer.from(threadId).toString("base64url"));
   // A file's key can be a long path, so its folder is named by the key's hash.
@@ -1803,6 +1820,7 @@ const make = Effect.gen(function* () {
       name: profile.name,
       ...(profile.icon === undefined ? {} : { icon: profile.icon }),
       ...(hook.length === 0 ? {} : { hook }),
+      ...((profile.launch.tempDirEnv?.length ?? 0) > 0 ? { recoversItself: true } : {}),
     };
   };
 
@@ -2958,6 +2976,63 @@ const make = Effect.gen(function* () {
   });
 
   /**
+   * What a program's main title says of its launch: whether it has spoken for a join, and, with
+   * the profile's `titleSettleMs`, whether its unsaved marker can be trusted yet. Naming the launch
+   * file without the marker settles it at once; otherwise the title has to stay the same that
+   * long, read again once it has.
+   */
+  const noteTitle = Effect.fnUntraced(function* (
+    instance: Instance,
+    windows: ReadonlyArray<HelperWindow>,
+  ) {
+    const main = namedMainWindowOf(instance.profile, windows);
+    if (main === undefined) return;
+    instance.titleSince ??= yield* Clock.currentTimeMillis;
+    const namesLaunch =
+      instance.blendPath !== "" && titleNames(instance.profile, main.title, instance.blendPath);
+    const marker = instance.profile.window.unsavedTitleMarker;
+    const settleMs = instance.profile.window.titleSettleMs;
+    if (!instance.settled && settleMs !== undefined) {
+      if (namesLaunch && (marker === undefined || !main.title.includes(marker))) {
+        yield* markSettled(instance);
+      } else if (main.title !== instance.settleTitle) {
+        instance.settleTitle = main.title;
+        if (instance.settleTimer !== null) yield* Fiber.interrupt(instance.settleTimer);
+        instance.settleTimer = yield* Effect.sleep(Duration.millis(settleMs)).pipe(
+          Effect.andThen(
+            Effect.gen(function* () {
+              if (instance.settled || (yield* Deferred.isDone(instance.ended))) return;
+              yield* markSettled(instance);
+              yield* rereadWindows(instance);
+            }),
+          ),
+          Effect.forkIn(serviceScope),
+        );
+      }
+    }
+    if (
+      !instance.titleSpoke &&
+      (namesLaunch || (instance.settled && titledName(instance.profile, main.title) !== undefined))
+    ) {
+      instance.titleSpoke = true;
+    }
+  });
+
+  /** Its windows read again as they are now: a settle period ended with no new title. */
+  const rereadWindows = (instance: Instance): Effect.Effect<void> =>
+    Effect.suspend(() =>
+      SubscriptionRef.get(instance.windows).pipe(
+        Effect.flatMap((windows) => noteWindows(instance, windows)),
+      ),
+    );
+
+  const markSettled = (instance: Instance) =>
+    Effect.suspend(() => {
+      instance.settled = true;
+      return Deferred.succeed(instance.settledSignal, undefined);
+    });
+
+  /**
    * What a program other than Blender shows of itself in its windows: that it started, a prompt
    * answered once its window has gone, and, unless its hook says, unsaved while its main window's
    * title has the profile's marker.
@@ -2978,9 +3053,12 @@ const make = Effect.gen(function* () {
     }
     // Only the window the profile names says anything; without it, unsaved is unknown. A hook's
     // `state` says it instead.
+    yield* noteTitle(instance, windows);
     const clean: Unsaved = unsavedFromHook(instance)
       ? instance.clean
-      : titleSays(instance.profile, windows);
+      : instance.settled
+        ? titleSays(instance.profile, windows)
+        : "unknown";
     if (instance.clean !== clean) {
       instance.clean = clean;
       instance.dirty = clean === false;
@@ -2989,11 +3067,6 @@ const make = Effect.gen(function* () {
       changed = true;
     }
     if (windows.length > 0) instance.windowSeen = true;
-    if (!instance.titleNamedFile && instance.blendPath !== "") {
-      const main = namedMainWindowOf(instance.profile, windows);
-      instance.titleNamedFile =
-        main !== undefined && titleNames(instance.profile, main.title, instance.blendPath);
-    }
     if (inEffect && closing.shown !== "sent") {
       const asked = closing.main;
       const prompt =
@@ -4236,6 +4309,17 @@ const make = Effect.gen(function* () {
       yield* fileSystem.makeDirectory(launchesDir, { recursive: true });
       const stateDir = yield* fileSystem.makeTempDirectory({ directory: launchesDir });
       instance.stateDir = stateDir;
+      if ((instance.profile.launch.tempDirEnv?.length ?? 0) > 0) {
+        const programTemp = threadTempOf(
+          instance.profile,
+          instance.role === "master"
+            ? `master-${NodeCrypto.createHash("sha256").update(instance.blendPath).digest("hex")}`
+            : threadTempName(instance.threadId),
+        );
+        yield* fileSystem.makeDirectory(programTemp, { recursive: true });
+        yield* fileSystem.chmod(programTemp, 0o700);
+        instance.programTemp = programTemp;
+      }
       // Runs once the helper and Blender have stopped: a closed or crashed Blender's quit copy
       // or newest autosave of the file it ended on is kept as that file's copy. A restore that
       // never succeeded leaves the copy it came from alone.
@@ -4258,6 +4342,24 @@ const make = Effect.gen(function* () {
               staging: stagingOf(instance.profile, instance.authorizedRestores),
             });
           }
+          const clean =
+            closeInEffect(instance.closing) && instance.closing?.cleanAsWindowsWent != null
+              ? instance.closing.cleanAsWindowsWent
+              : instance.clean;
+          const ending = !hookSupports(instance.profile, "quit")
+            ? hooklessEndingOf({
+                wasRunning: instance.status === "running",
+                stoppedBy: intent.stoppedBy,
+                windowless: instance.windowless,
+                closing: closeInEffect(instance.closing),
+                exit: instance.blenderExit,
+              })
+            : endingOf({
+                wasRunning: instance.status === "running",
+                ending: intent.ending,
+                quitting: intent.quitting,
+                blenderExit: instance.blenderExit,
+              });
           yield* applyCleanup(
             {
               threadId: ownerOf(instance),
@@ -4270,27 +4372,19 @@ const make = Effect.gen(function* () {
             cleanupOf({
               restore: instance.restore,
               saved: instance.saved,
-              clean:
-                closeInEffect(instance.closing) && instance.closing?.cleanAsWindowsWent != null
-                  ? instance.closing.cleanAsWindowsWent
-                  : instance.clean,
+              clean,
               discarded: intent.discarded,
-              ending: !hookSupports(instance.profile, "quit")
-                ? hooklessEndingOf({
-                    wasRunning: instance.status === "running",
-                    stoppedBy: intent.stoppedBy,
-                    windowless: instance.windowless,
-                    closing: closeInEffect(instance.closing),
-                    exit: instance.blenderExit,
-                  })
-                : endingOf({
-                    wasRunning: instance.status === "running",
-                    ending: intent.ending,
-                    quitting: intent.quitting,
-                    blenderExit: instance.blenderExit,
-                  }),
+              ending,
             }),
           );
+          // Kept after a crash or a stop, where the program's own recovery finds it on the next
+          // open; a clean close or a discard leaves nothing to recover.
+          if (
+            instance.programTemp !== null &&
+            (intent.discarded || (ending === "closed" && (clean === true || instance.saved)))
+          ) {
+            yield* fileSystem.remove(instance.programTemp, { recursive: true, force: true });
+          }
           yield* fileSystem.remove(stateDir, { recursive: true, force: true });
         }).pipe(
           Effect.catch((cause) =>
@@ -4405,7 +4499,10 @@ const make = Effect.gen(function* () {
               T3_PROGRAM_INSTANCE_ID: instance.instanceId,
               // The helper hands its own variables on to the program.
               ...(hooked && !blender ? { [CONTROL_SOCKET_ENV]: controlSocket } : {}),
-              ...tempDirEnvironment(instance.profile, path.join(stateDir, "tmp")),
+              ...tempDirEnvironment(
+                instance.profile,
+                instance.programTemp ?? path.join(stateDir, "tmp"),
+              ),
             },
             stdin: { stream: "pipe", endOnDone: false },
             stdout: "pipe",
@@ -4879,7 +4976,13 @@ const make = Effect.gen(function* () {
       closing: null,
       outcomeLock: yield* Semaphore.make(1),
       windowSeen: false,
-      titleNamedFile: false,
+      titleSpoke: false,
+      titleSince: null,
+      settled: empty || input.profile.window.titleSettleMs === undefined,
+      settledSignal: yield* Deferred.make<void>(),
+      settleTimer: null,
+      settleTitle: null,
+      programTemp: null,
       windowless: false,
       ended: yield* Deferred.make<void>(),
       viewers: [],
@@ -5333,7 +5436,13 @@ const make = Effect.gen(function* () {
     if (instance.blendPath !== blendPath) return false;
     const main = namedMainWindowOf(instance.profile, yield* SubscriptionRef.get(instance.windows));
     if (main === undefined) return instance.status === "starting";
-    return titleNames(instance.profile, main.title, blendPath) || !instance.titleNamedFile;
+    if (titleNames(instance.profile, main.title, blendPath)) return true;
+    const now = yield* Clock.currentTimeMillis;
+    return (
+      !instance.titleSpoke &&
+      instance.titleSince !== null &&
+      now - instance.titleSince < Duration.toMillis(TITLE_SPEAKS_WITHIN)
+    );
   });
 
   /** A main window's title names `blendPath`: whole, or without its extension where it leaves those off. */
@@ -6086,6 +6195,10 @@ const make = Effect.gen(function* () {
     const keys = shortcut === undefined ? null : comboKeys(shortcut);
     if (keys === null) return yield* new HostedBlenderError({ reason: "saveUnsupported" });
     const marker = instance.profile.window.unsavedTitleMarker;
+    // A title still loading its file may lose its marker as the load ends, never by a save.
+    yield* Deferred.await(instance.settledSignal).pipe(
+      Effect.timeoutOption(hooklessTimings.saveConfirm),
+    );
     const titleSaysClean = Effect.map(SubscriptionRef.get(instance.windows), (windows) => {
       const main = namedMainWindowOf(instance.profile, windows);
       return marker !== undefined && main !== undefined && !main.title.includes(marker);
@@ -6331,6 +6444,16 @@ const make = Effect.gen(function* () {
       );
       yield* afterSalvage;
       failedStarts.delete(threadId);
+      // Nothing it could recover from would show again.
+      yield* Effect.forEach(
+        knownProfiles.values(),
+        (profile) =>
+          fileSystem.remove(threadTempOf(profile, threadTempName(threadId)), {
+            recursive: true,
+            force: true,
+          }),
+        { discard: true },
+      ).pipe(Effect.ignore);
       yield* recordLock.withPermits(1)(
         Effect.suspend(() => {
           records.delete(threadId);

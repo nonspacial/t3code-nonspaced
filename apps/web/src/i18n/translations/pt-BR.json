@@ -23902,5 +23902,15 @@
   "1492dd20f1caafbb": ["Nenhum arquivo ", ["extension"], " correspondente."],
   "65f1e100324050be": ["Nenhum arquivo ", ["extension"], " neste projeto."],
   "ef9ba5e6fa4002fe": ["Pesquisar arquivos ", ["extension"], "…"],
-  "4ee13c6ab684f809": ["Não foi possível abrir no ", ["program"]]
+  "4ee13c6ab684f809": ["Não foi possível abrir no ", ["program"]],
+  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " vai oferecer a recuperação quando você reabrir."],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " não respondeu, então continua aberto, e o encerramento não vai acontecer depois por conta própria. Tente de novo quando ele terminar."
+  ],
+  "32bd2f56b3e132f4": [
+    "a pasta temporária própria desta conversa para o ",
+    { "i": 1, "v": "v" },
+    ", mantida após uma falha para que a recuperação dele a encontre"
+  ]
 }

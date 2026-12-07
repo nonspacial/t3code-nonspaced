@@ -23593,5 +23593,15 @@
   "1492dd20f1caafbb": ["No matching ", ["extension"], " files."],
   "65f1e100324050be": ["No ", ["extension"], " files in this project."],
   "ef9ba5e6fa4002fe": ["Search ", ["extension"], " files…"],
-  "4ee13c6ab684f809": ["Couldn't open in ", ["program"]]
+  "4ee13c6ab684f809": ["Couldn't open in ", ["program"]],
+  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " will offer its recovery when you reopen."],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing."
+  ],
+  "32bd2f56b3e132f4": [
+    "this thread's own temporary folder for ",
+    { "i": 1, "v": "v" },
+    ", kept after a crash so its own recovery finds it"
+  ]
 }

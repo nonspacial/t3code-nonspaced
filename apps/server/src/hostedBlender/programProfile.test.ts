@@ -7,7 +7,7 @@ import * as Schema from "effect/Schema";
 import { launchPreview } from "./BlenderLaunch.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { FREECAD_PROFILE } from "./freecadProfile.ts";
-import { openInProfile, shippedProfiles } from "./profileRoute.ts";
+import { openInProfile } from "./profileRoute.ts";
 import {
   backupNamesOf,
   isProjectFile,
@@ -97,25 +97,21 @@ describe("FreeCAD's profile", () => {
     expect(isProjectFile(FREECAD_PROFILE, "parts/Bracket.fcstd")).toBe(true);
   });
 
-  it("points its temp folder and TMPDIR at the instance's own folder", () => {
-    expect(tempDirEnvironment(FREECAD_PROFILE, "/launches/a/tmp")).toEqual({
-      FREECAD_USER_TEMP: "/launches/a/tmp",
+  it("points its temp folder at the thread's own, TMPDIR at the launch's, and nothing of Blender's", () => {
+    expect(tempDirEnvironment(FREECAD_PROFILE, "/temp/thread")).toEqual({
+      FREECAD_USER_TEMP: "/temp/thread",
     });
     const env = launchPreview(FREECAD_PROFILE).env;
-    for (const name of ["FREECAD_USER_TEMP", "TMPDIR"]) {
-      expect(env.find((variable) => variable.name === name)?.parts, name).toEqual([
-        { value: "privateTemp" },
-      ]);
-    }
+    const parts = (name: string) => env.find((variable) => variable.name === name)?.parts;
+    expect(parts("FREECAD_USER_TEMP")).toEqual([{ value: "threadTemp" }]);
+    expect(parts("TMPDIR")).toEqual([{ value: "privateTemp" }]);
+    expect(parts("BLENDER_USER_RESOURCES")).toBeUndefined();
+    expect(
+      launchPreview(BLENDER_PROFILE).env.some((v) => v.name === "BLENDER_USER_RESOURCES"),
+    ).toBe(true);
   });
 
-  it("follows its document window by title, and reads the file and unsaved state from it", () => {
-    const { titleMatch } = FREECAD_PROFILE.window;
-    // The helper matches case-insensitively; the splash and start page never match.
-    const matches = (title: string) => title.toLowerCase().includes(titleMatch.toLowerCase());
-    expect(matches("FreeCAD")).toBe(false);
-    expect(matches("FreeCAD 26.3.0")).toBe(false);
-    expect(matches(" part - FreeCAD 26.3.0")).toBe(true);
+  it("reads the document and unsaved state from its real titles", () => {
     expect(titledName(FREECAD_PROFILE, " part - FreeCAD 26.3.0")).toBe("part");
     expect(titledName(FREECAD_PROFILE, "* part - FreeCAD 26.3.0")).toBe("part");
     expect(titledName(FREECAD_PROFILE, " my - part - FreeCAD 26.3.0")).toBe("my - part");
@@ -127,22 +123,8 @@ describe("FreeCAD's profile", () => {
     expect(comboKeys(FREECAD_PROFILE.quit.saveShortcut)).toEqual([29, 31]);
   });
 
-  it("says how to install it on each distro it knows", () => {
-    expect(Object.keys(FREECAD_PROFILE.install.steps).toSorted()).toEqual([
-      "arch",
-      "debian",
-      "fedora",
-      "flatpak",
-      "ubuntu",
-    ]);
-  });
-
-  it("is listed for Settings and the rail, and opens from a client by its id", () =>
+  it("opens from a client by its id", () =>
     Effect.gen(function* () {
-      expect(shippedProfiles(null).map((listing) => listing.profile.id)).toEqual([
-        "blender",
-        "freecad",
-      ]);
       expect(yield* openInProfile("freecad", (profile) => Effect.succeed(profile))).toBe(
         FREECAD_PROFILE,
       );

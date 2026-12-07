@@ -24001,5 +24001,15 @@
   "1492dd20f1caafbb": ["Aucun fichier ", ["extension"], " correspondant."],
   "65f1e100324050be": ["Aucun fichier ", ["extension"], " dans ce projet."],
   "ef9ba5e6fa4002fe": ["Rechercher des fichiers ", ["extension"], "…"],
-  "4ee13c6ab684f809": ["Impossible d’ouvrir dans ", ["program"]]
+  "4ee13c6ab684f809": ["Impossible d’ouvrir dans ", ["program"]],
+  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " proposera sa récupération à la réouverture."],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " n’a pas répondu : il reste ouvert, et la fermeture ne s’exécutera pas plus tard d’elle-même. Réessayez quand il aura fini."
+  ],
+  "32bd2f56b3e132f4": [
+    "le dossier temporaire propre à ce fil pour ",
+    { "i": 1, "v": "v" },
+    ", conservé après un plantage pour que sa récupération le trouve"
+  ]
 }

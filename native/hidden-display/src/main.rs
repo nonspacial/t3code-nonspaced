@@ -31,7 +31,7 @@ use encoder::{ENCODER_ORDER, Encoder, EncoderKind, SharedOutput};
 const USAGE: &str = "usage:
   t3-hidden-display --state-dir DIR [options] -- COMMAND [ARGS...]
       --state-dir DIR        private runtime, tmp and labwc config live here
-      --user-resources DIR   BLENDER_USER_RESOURCES (default DIR/blender-user)
+      --user-resources DIR   BLENDER_USER_RESOURCES, for Blender alone (default none)
       --window-title TEXT    stream the display while the first window whose title
                              contains TEXT fills it (default: the whole display)
       --app-id ID            ... whose app id (X11: WM_CLASS) is ID; with --window-title,

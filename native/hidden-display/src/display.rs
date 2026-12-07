@@ -30,7 +30,8 @@ pub struct Paths {
     pub runtime: PathBuf,
     pub tmp: PathBuf,
     pub labwc_config: PathBuf,
-    pub user_resources: PathBuf,
+    /// Blender's settings copy, `BLENDER_USER_RESOURCES`; only Blender's launch names one.
+    pub user_resources: Option<PathBuf>,
 }
 
 /// Unix socket paths are capped at 108 bytes, and T3's state directories can be longer, so the
@@ -81,9 +82,7 @@ impl Paths {
             runtime: runtime.to_path_buf(),
             tmp: state.join("tmp"),
             labwc_config: state.join("labwc"),
-            user_resources: user_resources
-                .map(Path::to_path_buf)
-                .unwrap_or_else(|| state.join("blender-user")),
+            user_resources: user_resources.map(Path::to_path_buf),
         }
     }
 
@@ -101,8 +100,10 @@ impl Paths {
             &self.x11_only_runtime(),
             &self.tmp,
             &self.labwc_config,
-            &self.user_resources,
-        ] {
+        ]
+        .into_iter()
+        .chain(&self.user_resources)
+        {
             fs::DirBuilder::new()
                 .recursive(true)
                 .mode(0o700)
@@ -408,12 +409,14 @@ pub fn program_env(
     };
     let mut env = with(
         isolated(parent),
-        &[
-            ("XDG_RUNTIME_DIR", &runtime),
-            ("TMPDIR", &paths.tmp),
-            ("BLENDER_USER_RESOURCES", &paths.user_resources),
-        ],
+        &[("XDG_RUNTIME_DIR", &runtime), ("TMPDIR", &paths.tmp)],
     );
+    if let Some(resources) = &paths.user_resources {
+        env.push((
+            "BLENDER_USER_RESOURCES".into(),
+            resources.clone().into_os_string(),
+        ));
+    }
     match display.wayland {
         Some(socket) => env.push(("WAYLAND_DISPLAY".into(), socket.as_os_str().to_owned())),
         // Toolkits choose Wayland for a Wayland session even without a socket to find.
@@ -654,7 +657,7 @@ mod tests {
                 runtime: "/state/run".into(),
                 tmp: "/state/tmp".into(),
                 labwc_config: "/state/labwc".into(),
-                user_resources: "/state/blender-user".into(),
+                user_resources: None,
             }
         );
         assert_eq!(
@@ -664,7 +667,7 @@ mod tests {
                 Some(Path::new("/copy"))
             )
             .user_resources,
-            PathBuf::from("/copy")
+            Some(PathBuf::from("/copy"))
         );
     }
 
@@ -693,13 +696,25 @@ mod tests {
 
     #[test]
     fn blender_gets_its_private_tmpdir_and_config_and_never_t3_variables() {
+        let blender = Paths::new(
+            Path::new("/state"),
+            Path::new("/state/run"),
+            Some(Path::new("/copy")),
+        );
         let env = program_env(
+            parent(),
+            &blender,
+            wayland(Path::new("/state/run/wayland-0")),
+        );
+        assert_eq!(get(&env, "TMPDIR"), ["/state/tmp"]);
+        assert_eq!(get(&env, "BLENDER_USER_RESOURCES"), ["/copy"]);
+        // Another program, launched without Blender's settings copy, gets none.
+        let other = program_env(
             parent(),
             &paths(),
             wayland(Path::new("/state/run/wayland-0")),
         );
-        assert_eq!(get(&env, "TMPDIR"), ["/state/tmp"]);
-        assert_eq!(get(&env, "BLENDER_USER_RESOURCES"), ["/state/blender-user"]);
+        assert!(get(&other, "BLENDER_USER_RESOURCES").is_empty());
         assert_eq!(get(&env, "XDG_RUNTIME_DIR"), ["/state/run"]);
         assert_eq!(get(&env, "WAYLAND_DISPLAY"), ["/state/run/wayland-0"]);
         assert!(get(&env, "T3CODE_THREAD_ID").is_empty());

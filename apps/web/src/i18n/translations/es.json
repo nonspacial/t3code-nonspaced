@@ -23888,5 +23888,18 @@
   "1492dd20f1caafbb": ["No hay archivos ", ["extension"], " que coincidan."],
   "65f1e100324050be": ["No hay archivos ", ["extension"], " en este proyecto."],
   "ef9ba5e6fa4002fe": ["Buscar archivos ", ["extension"], "…"],
-  "4ee13c6ab684f809": ["No se pudo abrir en ", ["program"]]
+  "4ee13c6ab684f809": ["No se pudo abrir en ", ["program"]],
+  "c8b6f597e87c2351": [
+    { "i": 1, "v": "v" },
+    " ofrecerá su recuperación cuando lo vuelvas a abrir."
+  ],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " no respondió, así que sigue abierto y la salida no se ejecutará más tarde por sí sola. Inténtalo de nuevo cuando termine lo que está haciendo."
+  ],
+  "32bd2f56b3e132f4": [
+    "la carpeta temporal propia de este hilo para ",
+    { "i": 1, "v": "v" },
+    ", que se conserva tras un fallo para que su recuperación la encuentre"
+  ]
 }

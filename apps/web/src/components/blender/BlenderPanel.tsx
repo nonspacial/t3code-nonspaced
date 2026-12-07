@@ -1867,9 +1867,19 @@ function ProgramReopenCard(props: {
           : gt`${{ program: program.name }} was closed`
       }
       description={
-        <T>
-          It had <Var>{name}</Var> open.
-        </T>
+        <>
+          <T>
+            It had <Var>{name}</Var> open.
+          </T>
+          {props.state.status === "crashed" && program.recoversItself === true ? (
+            <>
+              {" "}
+              <T>
+                <Var>{program.name}</Var> will offer its recovery when you reopen.
+              </T>
+            </>
+          ) : null}
+        </>
       }
       action={
         canOperate ? (

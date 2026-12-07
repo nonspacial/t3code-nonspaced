@@ -23739,5 +23739,15 @@
   "1492dd20f1caafbb": ["Inga matchande ", ["extension"], "-filer."],
   "65f1e100324050be": ["Inga ", ["extension"], "-filer i det här projektet."],
   "ef9ba5e6fa4002fe": ["Sök ", ["extension"], "-filer…"],
-  "4ee13c6ab684f809": ["Kunde inte öppna i ", ["program"]]
+  "4ee13c6ab684f809": ["Kunde inte öppna i ", ["program"]],
+  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " erbjuder återställning när du öppnar det igen."],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " svarade inte, så det förblir öppet och avslutet körs inte senare av sig självt. Försök igen när det är klart."
+  ],
+  "32bd2f56b3e132f4": [
+    "den här trådens egen tillfälliga mapp för ",
+    { "i": 1, "v": "v" },
+    ", som behålls efter en krasch så att dess återställning hittar den"
+  ]
 }
