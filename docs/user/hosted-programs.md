@@ -137,7 +137,7 @@ A link to the open `.blend` ending in `#view=` and six numbers, such as `models/
 
 ## On a phone
 
-In the mobile app, the thread's **Programs** button opens the program it names. As on the web, the first tap on a program's icon switches to it, and a second tap on the shown program opens its copies. To open a `.blend`, choose **Open in hosted Blender** from the file's menu in the thread's files. The app opens a program only from a file's link, its default way; to open a folder program, one with no project, or a file the other way, use the web or desktop app, or ask your agent.
+In the mobile app, the thread's **Programs** button opens the program it names. As on the web, the first tap on a program's icon switches to it, and a second tap on the shown program opens its copies. To open a file, choose **Open in hosted Blender**, or **Open in** another program whose profile is confirmed, such as FreeCAD for a `.FCStd` or TouchDesigner for a `.toe`, from the file's menu in the thread's files. The app opens a program only from a file, its default way; to open a folder program, one with no project, or a file the other way, use the web or desktop app, or ask your agent.
 
 Tap the stream, or choose **Take control**, to control the program by touch: a tap clicks, a long-press right-clicks, and a one-finger drag drags with the left button. In Blender a one-finger drag orbits instead, a two-finger drag pans, a pinch zooms, and **Z** in the toolbar opens the shading pie.
 

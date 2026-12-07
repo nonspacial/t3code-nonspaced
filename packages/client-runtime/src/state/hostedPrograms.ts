@@ -324,3 +324,20 @@ export const profileInstalled = (
     : listing.program === undefined
       ? "missing"
       : "ok";
+
+/**
+ * The confirmed profile a workspace file opens in from the file viewer: one whose files it is,
+ * whatever the extension's case. None for a file no confirmed profile names its own.
+ */
+export const fileProgramOf = (
+  listings: ReadonlyArray<HostedProgramListing>,
+  relativePath: string,
+): HostedProgramProfile | undefined => {
+  const lower = relativePath.toLowerCase();
+  return listings.find(
+    ({ profile, confirmed }) =>
+      confirmed === true &&
+      profile.project.kind === "file" &&
+      profile.project.extensions.some((extension) => lower.endsWith(extension.toLowerCase())),
+  )?.profile;
+};

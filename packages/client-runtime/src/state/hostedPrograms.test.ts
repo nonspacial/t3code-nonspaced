@@ -9,6 +9,7 @@ import { EnvironmentScopeRequiredError } from "@t3tools/contracts";
 
 import { RemoteEnvironmentAuthFetchError } from "../rpc/http.ts";
 import {
+  fileProgramOf,
   launchText,
   profileInstalled,
   programsEntry,
@@ -221,5 +222,29 @@ describe("profileInstalled", () => {
   it("reads any other program from whether its find resolves here", () => {
     expect(profileInstalled(listing("user", "/usr/bin/krita"), null)).toBe("ok");
     expect(profileInstalled(listing("user"), null)).toBe("missing");
+  });
+});
+
+describe("fileProgramOf", () => {
+  const listing = (id: string, extensions: ReadonlyArray<string>, confirmed = true) =>
+    ({
+      profile: { id, name: id, project: { kind: "file", extensions, defaultOpen: "direct" } },
+      confirmed,
+    }) as unknown as Parameters<typeof fileProgramOf>[0][number];
+  const listings = [
+    listing("blender", [".blend"]),
+    listing("freecad", [".FCStd"]),
+    listing("touchdesigner", [".toe"]),
+    listing("krita", [".kra"], false),
+    listing("anything", []),
+  ];
+
+  it("opens a file in the confirmed program whose files it is, whatever the extension's case", () => {
+    expect(fileProgramOf(listings, "parts/Bracket.fcstd")?.id).toBe("freecad");
+    expect(fileProgramOf(listings, "show/set.toe")?.id).toBe("touchdesigner");
+    expect(fileProgramOf(listings, "models/hero.blend")?.id).toBe("blender");
+    // Unconfirmed, or a profile that takes any file: the viewer offers nothing.
+    expect(fileProgramOf(listings, "art/cover.kra")).toBeUndefined();
+    expect(fileProgramOf(listings, "notes.txt")).toBeUndefined();
   });
 });

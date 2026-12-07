@@ -14253,5 +14253,7 @@
   ],
   "a918a817532faf51": "Es läuft in deinem eigenen Wine-Prefix und teilt daher die Einstellungen, zuletzt verwendeten Dateien, Lizenz und Start-Komponenten deines TouchDesigner. Ein MCP-Server darin, etwa der von twozero, ist für jeden lokalen Prozess erreichbar, außerhalb der Agentensperre von T3 Code und von „Agenten erlauben“.",
   "ec41e592c0541e12": "Wine zeichnet TouchDesigner 22 px kürzer als das Fenster, daher ist unten im Bereich ein schmaler Streifen zu sehen.",
-  "ff8a239ef06e3d2c": "FreeCAD speichert Wiederherstellungsdateien automatisch in einem eigenen temporären Ordner dieses Threads, getrennt von denen deines Desktop-FreeCAD. Nach einem Absturz oder Stopp bietet FreeCAD an, sie wiederherzustellen, wenn du es in diesem Thread erneut öffnest; ein sauberes Schließen oder Verwerfen entfernt sie."
+  "ff8a239ef06e3d2c": "FreeCAD speichert Wiederherstellungsdateien automatisch in einem eigenen temporären Ordner dieses Threads, getrennt von denen deines Desktop-FreeCAD. Nach einem Absturz oder Stopp bietet FreeCAD an, sie wiederherzustellen, wenn du es in diesem Thread erneut öffnest; ein sauberes Schließen oder Verwerfen entfernt sie.",
+  "4ee13c6ab684f809": ["Konnte nicht in ", ["program"], " geöffnet werden"],
+  "bf620db7bc8c6ef7": ["Öffnen in ", ["program"]]
 }
