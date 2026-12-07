@@ -45,7 +45,7 @@ export const TOUCHDESIGNER_PROFILE = {
   close: { answerTimeoutMs: 8000 },
   recovery: {
     files: [{ name: "{projectDir}/CrashAutoSave.{stem}.toe", sinceOpen: true }],
-    note: "TouchDesigner has no timed autosave. If it crashes it writes CrashAutoSave.<name>.toe beside the project, which opens in safe mode, and T3 Code keeps a copy as the thread's recovery copy. That location is from TouchDesigner's documentation and hasn't been checked under Wine. The hosted TouchDesigner runs in your own Wine prefix, so it shares your preferences, recent files, licence and startup components; an MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents.",
+    note: "TouchDesigner has no timed autosave. If it crashes it writes CrashAutoSave.<name>.toe beside the project, which opens in safe mode, and T3 Code keeps a copy as the thread's recovery copy. That location is from TouchDesigner's documentation and hasn't been checked under Wine. The hosted TouchDesigner runs in your own Wine prefix, so it shares your preferences, recent files, licence and startup components; an MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents. Wine draws TouchDesigner 22 px short of the window, so a thin strip shows at the bottom of the pane.",
   },
   resources: { expectedMemory: 3_000_000_000, expectedGpuMemory: 400_000_000 },
 } satisfies HostedProgramProfile;
