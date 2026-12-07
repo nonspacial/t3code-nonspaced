@@ -116,9 +116,9 @@
       "types": "./src/hostedBlender/stream.ts",
       "default": "./src/hostedBlender/stream.ts"
     },
-    "./state/hosted-blender": {
-      "types": "./src/state/hostedBlender.ts",
-      "default": "./src/state/hostedBlender.ts"
+    "./state/hosted-program-environment": {
+      "types": "./src/state/hostedProgramEnvironment.ts",
+      "default": "./src/state/hostedProgramEnvironment.ts"
     },
     "./state/hosted-programs": {
       "types": "./src/state/hostedPrograms.ts",

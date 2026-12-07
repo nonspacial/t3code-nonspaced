@@ -6,7 +6,10 @@ import {
   type HostedBlenderHeldCopy,
   type HostedBlenderRunningBlender,
 } from "@t3tools/contracts";
-import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  BLENDER_NAME,
+  servesHostedPrograms,
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";

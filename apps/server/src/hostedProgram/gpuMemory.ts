@@ -260,17 +260,15 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
    */
   const drmClientsOf = Effect.fn("GpuMemory.drmClientsOf")(function* (pid: number) {
     const fdDir = path.join(procRoot, String(pid), "fd");
-    const whenGone = <A>(gone: A) =>
-      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(gone));
     const fds = yield* fileSystem.readDirectory(fdDir).pipe(
-      whenGone<ReadonlyArray<string>>([]),
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])),
       Effect.orElseSucceed(() => null),
     );
     if (fds === null) return null;
     const clients = yield* Effect.forEach(fds, (fd) =>
       Effect.gen(function* () {
         const target = yield* fileSystem.readLink(path.join(fdDir, fd)).pipe(
-          whenGone(""),
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed("")),
           Effect.orElseSucceed(() => null),
         );
         if (target === null) return null;

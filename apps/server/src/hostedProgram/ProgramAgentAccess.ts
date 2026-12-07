@@ -18,6 +18,7 @@ import {
   STOP_AGENT_LISTENER,
 } from "./controlHook.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
+import { ProgramAgentSettings } from "./ProgramAgentSettings.ts";
 import type { AgentAccessEnded, HostedProgram } from "./HostedProgram.ts";
 import { isSameAccountPeer } from "./loopbackPeer.ts";
 import { forwardLoopbackPort } from "./portForward.ts";
@@ -71,6 +72,7 @@ export const makeAgentAccess = Effect.fn("ProgramAgentAccess.make")(function* (
   const path = yield* Path.Path;
   const settings = yield* ServerSettings.ServerSettingsService;
   const agents = yield* Effect.serviceOption(HostedBlenderAgents.HostedBlenderAgents);
+  const agentSettings = yield* Effect.serviceOption(ProgramAgentSettings);
   const serviceScope = yield* Effect.scope;
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   // Each master relay gets an identity of its own, which ends with it.
@@ -144,14 +146,14 @@ export const makeAgentAccess = Effect.fn("ProgramAgentAccess.make")(function* (
    * master) has a session holding the profile's MCP.
    */
   const programAccessWanted = Effect.fnUntraced(function* (instance: Instance) {
-    if (Option.isNone(agents)) return false;
+    if (Option.isNone(agentSettings)) return false;
     const allowed = yield* settings.getSettings.pipe(
       Effect.map((value) => hostedProgramAllowsAgents(value, instance.profile.id)),
       Effect.orElseSucceed(() => false),
     );
     if (!allowed) return false;
     const holder = (threadId: ThreadId) =>
-      agents.value.programMcpSession(threadId, instance.profile.id);
+      agentSettings.value.programMcpSession(threadId, instance.profile.id);
     if (instance.role === "working") {
       for (const threadId of [instance.threadId, ...instance.sharers.keys()]) {
         if ((yield* holder(threadId)) !== null) return true;

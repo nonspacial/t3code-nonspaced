@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { StaticScreenProps } from "@react-navigation/native";
-import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
+import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { launchText, profileInstalled } from "@t3tools/client-runtime/state/hosted-programs";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import {

@@ -19,7 +19,7 @@ import {
   hostedProgramSetupAvailable,
   servesHostedProgramsNow,
   setupResultKey,
-} from "./hostedBlender.ts";
+} from "./hostedProgramEnvironment.ts";
 
 const kept = {
   key: "workspace:part.FCStd",

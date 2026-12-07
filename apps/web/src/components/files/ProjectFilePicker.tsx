@@ -21,7 +21,7 @@ import {
 } from "./ProjectFilePicker.logic";
 import { useProjectFilePickerQuery } from "./projectFilesQueryState";
 import { useServerConfigs } from "~/state/entities";
-import { requestHostedBlenderOpen } from "../blender/paletteOpen";
+import { requestProgramOpen } from "../programs/paletteOpen";
 import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
 import type { ProgramToOpen } from "../programs/useOpenInProgram";
 
@@ -170,7 +170,7 @@ function OpenProjectFilePicker(
   const openIn = (relativePath: string) => {
     if (program === undefined)
       return useRightPanelStore.getState().openFile(target.threadRef, relativePath);
-    requestHostedBlenderOpen(
+    requestProgramOpen(
       target.threadRef,
       relativePath,
       props.shownThread,

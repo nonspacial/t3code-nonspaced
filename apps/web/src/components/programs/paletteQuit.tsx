@@ -1,4 +1,4 @@
-import { programOfThread } from "@t3tools/client-runtime/state/hosted-blender";
+import { programOfThread } from "@t3tools/client-runtime/state/hosted-program-environment";
 import type { HostedProgram, ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { create } from "zustand";
@@ -7,7 +7,7 @@ import type { HostedBlenderRole } from "@t3tools/contracts";
 
 import { useHostedBlenderMasterState, useHostedProgramState } from "~/state/hostedProgram";
 
-import { type QuitFile, useQuitHostedBlender } from "./useQuitHostedBlender";
+import { type QuitFile, useQuitHostedBlender } from "../blender/useQuitHostedBlender";
 
 interface QuitRequest {
   readonly id: number;
@@ -27,7 +27,7 @@ const useQuitRequestStore = create<{ readonly request: QuitRequest | null }>(() 
 }));
 
 /** Quits one of the thread's programs as the pane's Quit does, asking first where it can. */
-export function requestHostedBlenderQuit(
+export function requestProgramQuit(
   threadRef: ScopedThreadRef,
   file: QuitFile,
   dirty: boolean,
@@ -48,7 +48,7 @@ export function requestHostedBlenderQuit(
 }
 
 /** Where the palette's Quit hosted Blender asks and runs; mounted beside the palette. */
-export function HostedBlenderQuitRequests() {
+export function ProgramQuitRequests() {
   const request = useQuitRequestStore((state) => state.request);
   return request === null ? null : <PaletteQuit key={request.id} {...request} />;
 }

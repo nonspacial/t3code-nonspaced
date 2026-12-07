@@ -610,7 +610,7 @@ const make = Effect.gen(function* () {
     if (profile.mcp === undefined) return undefined;
     const holder = hookFactsOf(profile).ownsAgentListener
       ? yield* agents.currentSession(threadId)
-      : yield* agents.programMcpSession(threadId, profile.id);
+      : yield* agentSettings.programMcpSession(threadId, profile.id);
     if (holder !== session) return undefined;
     const servers = hostedProgramMcpServers(profile.id);
     return role === "master" ? servers.master : servers.hosted;
@@ -634,7 +634,7 @@ const make = Effect.gen(function* () {
       : yield* hostedPrograms.programGrant({ threadId, role, profile: profile.id, session });
     const current = listener
       ? yield* agents.currentSession(threadId)
-      : yield* agents.programMcpSession(threadId, profile.id);
+      : yield* agentSettings.programMcpSession(threadId, profile.id);
     return grant._tag === "granted" && current === session
       ? null
       : `Your access to this thread's ${profile.name} ended, or you never had it in this session, so T3 sends it no input. Call program_status to see why and how to get it back.`;
@@ -760,7 +760,7 @@ const make = Effect.gen(function* () {
     }
     // The thread's MCP credential, whatever it registered: a host without Blender has no
     // Blender session, and its agents still open other programs.
-    if ((yield* agents.threadMcpSession(target.threadId)) !== target.session) {
+    if ((yield* agentSettings.threadMcpSession(target.threadId)) !== target.session) {
       return yield* new HostedProgramToolError({
         reason: `The agent session that asked for ${target.profile.name} has ended, so T3 opens nothing for it.`,
       });

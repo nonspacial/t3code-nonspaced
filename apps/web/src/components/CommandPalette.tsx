@@ -115,7 +115,7 @@ import {
   chatHostedBlenderThread,
   otherPrograms,
   quitFileOf,
-} from "@t3tools/client-runtime/state/hosted-blender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
@@ -276,8 +276,8 @@ import {
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
-import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
-import { HostedBlenderOpenRequests, requestHostedBlenderOpen } from "./blender/paletteOpen";
+import { ProgramQuitRequests, requestProgramQuit } from "./programs/paletteQuit";
+import { ProgramOpenRequests, requestProgramOpen } from "./programs/paletteOpen";
 import {
   BLENDER_TO_OPEN,
   programOpenOf,
@@ -426,8 +426,8 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           blendProgram={state.blendProgram}
         />
       </CommandDialog>
-      <HostedBlenderQuitRequests />
-      <HostedBlenderOpenRequests />
+      <ProgramQuitRequests />
+      <ProgramOpenRequests />
     </ComposerHandleContext>
   );
 }
@@ -1844,7 +1844,7 @@ function OpenCommandPaletteDialog(props: {
           title: gt`Open ${{ program: toOpen.name }}`,
           icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
           run: async () => {
-            requestHostedBlenderOpen(threadRef, undefined, threadRef, undefined, toOpen);
+            requestProgramOpen(threadRef, undefined, threadRef, undefined, toOpen);
           },
         });
         continue;
@@ -1925,7 +1925,7 @@ function OpenCommandPaletteDialog(props: {
       description: blendFileName(quitFileOf(quitFile), gt`Untitled scene`),
       icon: <PowerIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        requestHostedBlenderQuit(threadRef, quitFile, dirty, role);
+        requestProgramQuit(threadRef, quitFile, dirty, role);
       },
     });
   }
@@ -1942,7 +1942,7 @@ function OpenCommandPaletteDialog(props: {
         description: blendFileName(quitFileOf(other), gt`Untitled`),
         icon: <PowerIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
-          requestHostedBlenderQuit(threadRef, other, other.dirty, "working", other.program);
+          requestProgramQuit(threadRef, other, other.dirty, "working", other.program);
         },
       });
     }

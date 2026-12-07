@@ -272,6 +272,18 @@ const layerFor = (host: Host) =>
             ),
         }),
         Layer.mock(ProjectService.ProjectService)({}),
+        Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
+          programMcpSession: (id, profile) =>
+            (host.beforeProgramMcpSession?.() ?? Effect.void).pipe(
+              Effect.andThen(
+                Effect.sync(() =>
+                  host.programMcpSession === undefined
+                    ? "session-1"
+                    : host.programMcpSession(id, profile),
+                ),
+              ),
+            ),
+        }),
         Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
           listenerPort: () => Effect.succeed(host.agentPort ?? null),
           masterListenerPort: (id) =>
@@ -289,16 +301,6 @@ const layerFor = (host: Host) =>
               : Effect.succeed(host.privatePort),
           ).pipe(Effect.provide(NetService.layer)),
           agentsAllowed: Effect.succeed(host.agentsAllowed ?? true),
-          programMcpSession: (id, profile) =>
-            (host.beforeProgramMcpSession?.() ?? Effect.void).pipe(
-              Effect.andThen(
-                Effect.sync(() =>
-                  host.programMcpSession === undefined
-                    ? "session-1"
-                    : host.programMcpSession(id, profile),
-                ),
-              ),
-            ),
           programAccessEnded: (end) =>
             Effect.sync(() => {
               host.programAccessEnds?.push(end);
@@ -9602,12 +9604,12 @@ const fakecad = Effect.fn(function* (
           Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
             programAllowsAgents: (id) =>
               Queue.offer(allowChecks, id).pipe(Effect.map(() => allowed.has(id))),
-          }),
-          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-            currentSession: () => Effect.sync(() => (host.noBlenderMcp === true ? null : session)),
             threadMcpSession: () => Effect.sync(() => session),
             programMcpSession: (_thread, id) =>
               Effect.sync(() => (heldMcps.has(id) ? "session-1" : null)),
+          }),
+          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+            currentSession: () => Effect.sync(() => (host.noBlenderMcp === true ? null : session)),
           }),
           Layer.mock(ProgramMcpProxy.ProgramMcpProxy)({
             unavailable: () => Effect.succeed(null),
@@ -15815,10 +15817,10 @@ const twoPrograms = Effect.fn(function* (
         Layer.mergeAll(
           Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
             programAllowsAgents: () => Effect.succeed(true),
+            threadMcpSession: () => Effect.succeed("session-1"),
           }),
           Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
             currentSession: () => Effect.succeed("session-1"),
-            threadMcpSession: () => Effect.succeed("session-1"),
           }),
           Layer.mock(ProgramMcpProxy.ProgramMcpProxy)({
             unavailable: () => Effect.succeed(null),

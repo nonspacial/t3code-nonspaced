@@ -28,7 +28,7 @@ import {
   blenderUnsaved,
   otherPrograms,
   type ProgramUnsaved,
-} from "./hostedBlender.ts";
+} from "./hostedProgramEnvironment.ts";
 
 /** Whether one copy's program is up. */
 export type CopyStatus = "running" | "starting" | "failed" | "off";

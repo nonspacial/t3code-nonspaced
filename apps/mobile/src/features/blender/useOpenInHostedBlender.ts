@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import { stillSavingText } from "@t3tools/client-runtime/state/hosted-blender";
+import { stillSavingText } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   BLENDER_PROFILE_ID,

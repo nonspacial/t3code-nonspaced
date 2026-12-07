@@ -595,15 +595,16 @@ describe("HostedBlenderAgents.programMcpCapture", () => {
         programMcps: [{ profile: "fakecad", readOnlyTools: ["inspect"] }],
       });
       // The thread's credential, with no Blender MCP at all.
-      assert.strictEqual(yield* agents.threadMcpSession(threadId), "provider-session-fakecad");
+      const sessions = yield* ProgramAgentSettings.ProgramAgentSettings;
+      assert.strictEqual(yield* sessions.threadMcpSession(threadId), "provider-session-fakecad");
       assert.isUndefined(yield* agents.sessionLaunch(threadId));
       assert.strictEqual(
-        yield* agents.programMcpSession(threadId, "fakecad"),
+        yield* sessions.programMcpSession(threadId, "fakecad"),
         "provider-session-fakecad",
       );
       // Its confirmation withdrawn, the stored registration holds nothing.
       yield* profiles.set([BLENDER_PROFILE, { ...FAKECAD_WITH_MCP, origin: "user" }]);
-      assert.isNull(yield* agents.programMcpSession(threadId, "fakecad"));
+      assert.isNull(yield* sessions.programMcpSession(threadId, "fakecad"));
       assert.isNull(yield* agents.programMcpRevision("fakecad"));
     }).pipe(
       Effect.provide(

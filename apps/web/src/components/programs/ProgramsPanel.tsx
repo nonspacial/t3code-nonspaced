@@ -4,7 +4,7 @@ import {
   BLENDER_NAME,
   hostedProgramSetupAvailable,
   servesHostedPrograms,
-} from "@t3tools/client-runtime/state/hosted-blender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import {
   activeRailId,
   copyTargetFor,
@@ -47,7 +47,7 @@ import { ProgramRail } from "./ProgramRail";
 import { useCopyBack } from "./useCopyBack";
 import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 
-import { requestHostedBlenderOpen } from "../blender/paletteOpen";
+import { requestProgramOpen } from "./paletteOpen";
 import { otherOpenLabel, programOpenOf } from "./useOpenInProgram";
 import { railProgramOf } from "./railProgram";
 
@@ -183,7 +183,7 @@ function OpenProgramMenu(props: {
             // A folder or file program picks what to open; one with no project just starts.
             const openPicked = (workingCopy?: boolean) =>
               program?.kind === "none"
-                ? requestHostedBlenderOpen(props.threadRef, undefined, shown, undefined, program)
+                ? requestProgramOpen(props.threadRef, undefined, shown, undefined, program)
                 : openCommandPalette({
                     open: "program-files",
                     target: props.target,

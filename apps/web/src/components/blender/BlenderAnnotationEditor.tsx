@@ -5,7 +5,7 @@ import type {
   ProjectId,
   ScopedThreadRef,
 } from "@t3tools/contracts";
-import { isSceneChanged } from "@t3tools/client-runtime/state/hosted-blender";
+import { isSceneChanged } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { useGT } from "gt-react";
 import { useRef, useState } from "react";
 

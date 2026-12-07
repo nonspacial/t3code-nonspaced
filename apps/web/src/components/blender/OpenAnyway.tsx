@@ -1,4 +1,4 @@
-import { notEnoughMemoryQuestion } from "@t3tools/client-runtime/state/hosted-blender";
+import { notEnoughMemoryQuestion } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { T, useLocale, useMessages } from "gt-react";
 import { useState } from "react";
 

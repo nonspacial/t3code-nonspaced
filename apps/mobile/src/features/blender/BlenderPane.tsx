@@ -9,7 +9,7 @@ import {
   isRestoreReplacingUnsaved,
   quitFileOf,
   stillSavingText,
-} from "@t3tools/client-runtime/state/hosted-blender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import { unreachableRetryDelay } from "@t3tools/client-runtime/hosted-blender/stream";
 import { streamAccessState } from "@t3tools/client-runtime/state/hosted-programs";
 import {

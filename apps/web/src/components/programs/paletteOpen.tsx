@@ -5,8 +5,8 @@ import { create } from "zustand";
 
 import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 
-import { type ProgramToOpen, useOpenInProgram } from "../programs/useOpenInProgram";
-import { useOpenInHostedBlender } from "./OpenInHostedBlender";
+import { type ProgramToOpen, useOpenInProgram } from "./useOpenInProgram";
+import { useOpenInHostedBlender } from "../blender/OpenInHostedBlender";
 
 interface OpenRequest {
   readonly id: number;
@@ -67,7 +67,7 @@ const settle = (id: number) =>
  * Opens a `.blend` in the thread's hosted Blender as the file preview's button does, or a file or
  * folder in the thread's `program`, or nothing for a program with no project.
  */
-export function requestHostedBlenderOpen(
+export function requestProgramOpen(
   threadRef: ScopedThreadRef,
   relativePath: string | undefined,
   shownThread: ScopedThreadRef | null,
@@ -97,7 +97,7 @@ export function requestHostedBlenderOpen(
 }
 
 /** Where the palette's Open Blender… and other programs' opens run and ask; beside the palette. */
-export function HostedBlenderOpenRequests() {
+export function ProgramOpenRequests() {
   const request = useOpenRequestStore((state) => state.queue[0] ?? null);
   if (request === null) return null;
   return request.program === undefined ? (

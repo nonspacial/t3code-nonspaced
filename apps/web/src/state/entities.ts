@@ -1,6 +1,6 @@
 import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
-import { environmentHostedBlenderOn } from "@t3tools/client-runtime/state/hosted-blender";
+import { environmentHostedBlenderOn } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
 import { useAtomValue } from "@effect/atom-react";
 import type {

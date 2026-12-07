@@ -1,4 +1,4 @@
-import { blenderHosting } from "@t3tools/client-runtime/state/hosted-blender";
+import { blenderHosting } from "@t3tools/client-runtime/state/hosted-program-environment";
 import {
   blenderInstallCheck,
   launchArgs,

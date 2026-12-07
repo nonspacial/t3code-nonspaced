@@ -515,7 +515,7 @@ it("+ at the rail's foot opens a folder program's folder picker, and starts one 
   using _app = startup();
   palette.opened = [];
   const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
-  const { HostedBlenderOpenRequests } = await import("../blender/paletteOpen");
+  const { ProgramOpenRequests } = await import("./paletteOpen");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
     .spyOn(hostedProgramEnvironment.open, "permissionAtom")
@@ -545,7 +545,7 @@ it("+ at the rail's foot opens a folder program's folder picker, and starts one 
   ];
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
-      <HostedBlenderOpenRequests />
+      <ProgramOpenRequests />
       <ProgramsPanel
         threadRef={threadRef}
         visible
