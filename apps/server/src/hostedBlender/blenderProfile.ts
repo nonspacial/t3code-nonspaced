@@ -77,5 +77,9 @@ export const BLENDER_PROFILE = {
     readOnlyTools: BLENDER_MCP_READ_ONLY_TOOLS,
     portStaysOpenWarning: false,
   },
+  // Seeds until Blender's first run is measured, which then scales with the scenes opened. The
+  // hidden display with labwc and NVENC measured ~440 MB of GPU memory; a headless EEVEE render
+  // peaked at ~1.2 GB of memory and ~850 MB of GPU memory.
+  resources: { expectedMemory: 1.5 * 1024 ** 3, expectedGpuMemory: 1.25 * 1024 ** 3 },
   agent: { instructions: BLENDER_INSTRUCTIONS },
 } satisfies HostedProgramProfile;

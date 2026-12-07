@@ -24,6 +24,27 @@ export const HeavyRun = Schema.Struct({
 });
 export type HeavyRun = typeof HeavyRun.Type;
 
+/**
+ * A hosted program holding memory: heavy runs wait for it, and nothing stops it for memory. A
+ * program several threads share is one holder naming them all.
+ */
+export const HeavyRunProgram = Schema.Struct({
+  id: Schema.String,
+  /** The threads using it. */
+  holder: Schema.String,
+  /** The program, and its file when it has one. */
+  program: Schema.String,
+  /** What it may grow to: its profile's learned peak, else its expected size. */
+  budgetBytes: NonNegativeInt,
+  /** Memory it uses now, once measured. */
+  usedBytes: Schema.optionalKey(NonNegativeInt),
+  gpuBudgetBytes: Schema.optionalKey(NonNegativeInt),
+  /** GPU memory it uses now, where the GPU can be read. */
+  gpuUsedBytes: Schema.optionalKey(NonNegativeInt),
+  since: IsoDateTime,
+});
+export type HeavyRunProgram = typeof HeavyRunProgram.Type;
+
 export const HeavyRunQueueStatus = Schema.Struct({
   /** False where runs can't be measured one by one (no systemd user scopes): commands run directly. */
   queueing: Schema.Boolean,
@@ -32,6 +53,8 @@ export const HeavyRunQueueStatus = Schema.Struct({
   floorBytes: NonNegativeInt,
   running: Schema.Array(HeavyRun),
   waiting: Schema.Array(HeavyRun),
+  /** Hosted programs holding memory; absent from servers older than them. */
+  programs: Schema.optionalKey(Schema.Array(HeavyRunProgram)),
 });
 export type HeavyRunQueueStatus = typeof HeavyRunQueueStatus.Type;
 

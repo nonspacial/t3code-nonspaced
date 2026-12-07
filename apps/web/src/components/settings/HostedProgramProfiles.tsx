@@ -9,7 +9,9 @@ import {
   type HostedProgramLaunchPart,
   type HostedProgramLaunchPreview,
   type HostedProgramLaunchValue,
+  type HostedProgramGpu,
   type HostedProgramListing,
+  type HostedProgramMemoryReport,
   type HostedProgramProfile,
   hostedProgramMcpServers,
 } from "@t3tools/contracts";
@@ -21,6 +23,7 @@ import { type ReactNode, useState } from "react";
 import { formatBytes } from "~/lib/formatBytes";
 import {
   useHostedBlenderSetupState,
+  useHostedProgramMemory,
   useHostedProgramProfiles,
   useRunningHostedBlenders,
 } from "~/state/hostedBlender";
@@ -53,12 +56,22 @@ const installedCheck = (
   return setup.result.checks.find((check) => check.item === "blender") ?? null;
 };
 
-const runningMemory = (running: HostedBlenderRunningList) => {
-  const known = running.flatMap((program) =>
-    program.memoryBytes === null ? [] : [program.memoryBytes],
-  );
-  return known.length === 0 ? null : known.reduce((sum, bytes) => sum + bytes, 0);
-};
+const sum = (values: ReadonlyArray<number>) =>
+  values.length === 0 ? null : values.reduce((total, bytes) => total + bytes, 0);
+
+/** What a profile's running programs use now; a program several threads share counts once. */
+const runningUse = (running: HostedBlenderRunningList) => ({
+  memory: sum(
+    running.flatMap((program) => (program.memoryBytes === null ? [] : [program.memoryBytes])),
+  ),
+  gpu: sum(
+    running.flatMap((program) =>
+      program.gpuMemoryBytes === undefined ? [] : [program.gpuMemoryBytes],
+    ),
+  ),
+});
+
+type ProfileBudget = HostedProgramMemoryReport["profiles"][number];
 
 /** Every profile the environment can host, as a table whose rows open their details. */
 export function HostedProgramProfiles(props: {
@@ -74,6 +87,7 @@ export function HostedProgramProfiles(props: {
   // Watching never runs a check, so the last result shows even while hosting is off.
   const setup = useHostedBlenderSetupState(props.environmentId);
   const running = useRunningHostedBlenders(props.environmentId) ?? [];
+  const memory = useHostedProgramMemory(props.servesHostedPrograms ? props.environmentId : null);
   const [shownId, setShownId] = useState<string | null>(null);
   const shown = profiles.listings?.find((listing) => listing.profile.id === shownId) ?? null;
 
@@ -143,7 +157,8 @@ export function HostedProgramProfiles(props: {
                   installed={installedCheck(profile, setup)?.status ?? null}
                   agents={hostingOn && agentsAllowed(profile, settings)}
                   running={own.length > 0}
-                  memory={runningMemory(own)}
+                  use={runningUse(own)}
+                  budget={budgetOf(memory, profile)}
                   onOpen={() => setShownId(profile.id)}
                 />
               );
@@ -160,10 +175,12 @@ export function HostedProgramProfiles(props: {
               installed={installedCheck(shown.profile, setup)}
               hostingOn={hostingOn}
               setup={setup}
+              budget={budgetOf(memory, shown.profile)}
             />
           )}
         </SheetPopup>
       </Sheet>
+      {memory === null ? null : <GpuMemory report={memory} />}
     </SettingsSection>
   );
 }
@@ -184,12 +201,14 @@ function ProfileRow(props: {
   readonly installed: HostedBlenderSetupCheck["status"] | null;
   readonly agents: boolean;
   readonly running: boolean;
-  readonly memory: number | null;
+  readonly use: ReturnType<typeof runningUse>;
+  readonly budget: ProfileBudget | null;
   readonly onOpen: () => void;
 }) {
   const gt = useGT();
-  const { profile } = props;
-  const expected = profile.resources?.expectedMemory;
+  const { profile, use, budget } = props;
+  const expected =
+    budget?.measured === true ? budget.memoryBytes : profile.resources?.expectedMemory;
   return (
     // The whole row opens the details; the name is its button for keyboards, whose click bubbles.
     <TableRow className="cursor-pointer" onClick={props.onOpen}>
@@ -258,8 +277,12 @@ function ProfileRow(props: {
       </TableCell>
       <TableCell className="text-right">
         <span className="tabular-nums">
-          {props.memory !== null ? (
-            formatBytes(props.memory)
+          {use.memory !== null ? (
+            use.gpu === null ? (
+              formatBytes(use.memory)
+            ) : (
+              gt`${{ memory: formatBytes(use.memory) }} · GPU ${{ gpu: formatBytes(use.gpu) }}`
+            )
           ) : expected !== undefined ? (
             gt`~${{ memory: formatBytes(expected) }}`
           ) : (
@@ -583,8 +606,10 @@ function ProfileDetails(props: {
   readonly installed: HostedBlenderSetupCheck | null;
   readonly hostingOn: boolean;
   readonly setup: HostedBlenderSetupState | null;
+  readonly budget: ProfileBudget | null;
 }) {
   const { profile, launch, mcp } = props.listing;
+  const learned = props.budget?.measured === true ? props.budget : null;
   const { installed } = props;
   const memory = profile.resources?.expectedMemory;
   const gpuMemory = profile.resources?.expectedGpuMemory;
@@ -726,7 +751,30 @@ function ProfileDetails(props: {
           <RecoveryNote profile={profile} />
         </Fact>
         <Fact label={<T context="computer memory (RAM)">Memory</T>}>
-          {memory === undefined && gpuMemory === undefined ? (
+          {learned !== null ? (
+            <>
+              <span className="block">
+                <T>
+                  Budgets <Var>{formatBytes(learned.memoryBytes ?? 0)}</Var> of RAM, learned from
+                  its runs
+                </T>
+              </span>
+              {learned.gpuMemoryBytes === undefined || learned.gpuMemoryBytes === 0 ? null : (
+                <span className="block">
+                  <T>
+                    Budgets <Var>{formatBytes(learned.gpuMemoryBytes)}</Var> of GPU memory, learned
+                    from its runs
+                  </T>
+                </span>
+              )}
+              <span className="block text-muted-foreground">
+                <T>
+                  Opening it waits or asks when the computer can't fit that. T3 Code never stops a
+                  running program to free memory.
+                </T>
+              </span>
+            </>
+          ) : memory === undefined && gpuMemory === undefined ? (
             <T>Not measured yet</T>
           ) : (
             <>
@@ -752,5 +800,122 @@ function ProfileDetails(props: {
         </Fact>
       </dl>
     </>
+  );
+}
+
+/** Budgets read once per profile from the report; none from a server without budgets. */
+function budgetOf(
+  report: HostedProgramMemoryReport | null,
+  profile: HostedProgramProfile,
+): ProfileBudget | null {
+  return report?.profiles.find((budget) => budget.profile === profile.id) ?? null;
+}
+
+function GpuSource(props: { readonly gpu: HostedProgramGpu }) {
+  const { gpu } = props;
+  if (gpu.integrated) {
+    return <T>Integrated: its memory is system memory, counted there</T>;
+  }
+  switch (gpu.source) {
+    case "nvidiaSmi":
+      return <T>NVIDIA (nvidia-smi)</T>;
+    case "drmFdinfo":
+      return <T>Kernel (DRM fdinfo)</T>;
+    case undefined:
+      return <T>Can't be read: only system memory counts</T>;
+  }
+}
+
+/** What T3 Code can't read of a GPU, and what that means for opening programs. */
+function GpuUnreadable(props: {
+  readonly reason: NonNullable<HostedProgramGpu["unreadable"]>;
+  readonly driver: string;
+}) {
+  switch (props.reason) {
+    case "nvidiaSmiFailed":
+      return <T>nvidia-smi didn't answer, so only system memory counts.</T>;
+    case "driverUnsupported":
+      return (
+        <T>
+          T3 Code can't read <Var>{props.driver}</Var>'s memory, so only system memory counts.
+        </T>
+      );
+    case "cardSizeUnknown":
+      return (
+        <T>
+          <Var>{props.driver}</Var> doesn't report the card's memory size, so opening isn't checked
+          against this card.
+        </T>
+      );
+    case "cardUseUnknown":
+      return (
+        <T>
+          <Var>{props.driver}</Var> doesn't report the card's total use, so opening isn't checked
+          against this card.
+        </T>
+      );
+  }
+}
+
+/** Each GPU opening a program is checked against, and what T3 Code can't read of it. */
+function GpuMemory(props: { readonly report: HostedProgramMemoryReport }) {
+  const { report } = props;
+  return (
+    <div className="mt-4 flex flex-col gap-2 text-sm">
+      <h3 className="font-medium">
+        <T context="heading, memory on graphics cards">GPU memory</T>
+      </h3>
+      {!report.budgets ? (
+        <p className="text-muted-foreground">
+          <T>
+            This server has no heavy-run queue, so opening a program isn't checked against its
+            memory.
+          </T>
+        </p>
+      ) : null}
+      {report.gpus.length === 0 ? (
+        <p className="text-muted-foreground">
+          <T>No GPU found: only system memory counts.</T>
+        </p>
+      ) : (
+        <ul className="flex flex-col gap-2">
+          {report.gpus.map((gpu) => (
+            <li key={gpu.name} className="flex flex-col gap-0.5">
+              <span className="flex flex-wrap items-baseline gap-x-2">
+                <span>{gpu.name}</span>
+                {gpu.totalBytes === undefined ? null : (
+                  <span className="text-muted-foreground tabular-nums">
+                    {gpu.usedBytes === undefined ? (
+                      formatBytes(gpu.totalBytes)
+                    ) : (
+                      <T>
+                        <Var>{formatBytes(gpu.usedBytes)}</Var> of{" "}
+                        <Var>{formatBytes(gpu.totalBytes)}</Var> used
+                      </T>
+                    )}
+                  </span>
+                )}
+              </span>
+              <span className="text-muted-foreground">
+                <GpuSource gpu={gpu} />
+              </span>
+              {gpu.unreadable === undefined ? null : (
+                <span className="text-warning-foreground">
+                  <GpuUnreadable reason={gpu.unreadable} driver={gpu.driver} />
+                </span>
+              )}
+              {gpu.note === undefined ? null : (
+                <span className="text-muted-foreground">
+                  <T>
+                    AMD doesn't say which GPUs are integrated, so one with under 2 GB of its own
+                    memory counts as integrated, and one given more counts as a separate card.
+                  </T>
+                </span>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

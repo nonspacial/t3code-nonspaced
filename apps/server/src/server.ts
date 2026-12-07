@@ -131,6 +131,8 @@ import * as DesktopBlender from "./hostedBlender/DesktopBlender.ts";
 import * as HeavyRunHost from "./heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "./heavyRun/HeavyRunQueue.ts";
 import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
+import * as GpuMemory from "./hostedBlender/gpuMemory.ts";
+import * as ProgramBudgets from "./hostedBlender/ProgramBudgets.ts";
 import * as HostedBlenderAgents from "./hostedBlender/HostedBlenderAgents.ts";
 import { layerAgentProfiles } from "./hostedBlender/profileRoute.ts";
 import * as HostedBlenderMcpProxy from "./hostedBlender/HostedBlenderMcpProxy.ts";
@@ -606,8 +608,24 @@ const layerHostedBlenderSetup = HostedBlenderSetup.layer.pipe(
   Layer.provide(ProcessRunner.layer),
 );
 
+// The machine's heavy-run queue, shared with other T3 homes and `t3 heavy-run`. A state folder
+// it can't open leaves blender_status without heavy runs rather than stopping the server.
+const layerHeavyRunQueue = HeavyRunQueue.layerMachine.pipe(
+  Layer.provide(HeavyRunHost.layer),
+  Layer.catchTag("HeavyRunStateError", (error) =>
+    Layer.effectDiscard(Effect.logWarning("The heavy-run queue is unavailable.", error)),
+  ),
+);
+
+// Hosted programs against the machine's memory and GPU memory, as holders in that queue.
+const layerProgramBudgets = ProgramBudgets.layer.pipe(
+  Layer.provide(GpuMemory.layer),
+  Layer.provide(layerHeavyRunQueue),
+);
+
 const layerHostedBlender = HostedBlender.layer.pipe(
   Layer.provideMerge(layerHostedBlenderSetup),
+  Layer.provideMerge(layerProgramBudgets),
   // Where a program other than Blender finds the helper while Blender isn't set up.
   Layer.provide(HiddenDisplayBinary.layer),
   // Read when a master opens and asked to save and quit by Move into T3; never otherwise.
@@ -616,15 +634,6 @@ const layerHostedBlender = HostedBlender.layer.pipe(
   Layer.provide(BlendFileWatcher.layer),
   Layer.provide(WorkspacePaths.layer),
   Layer.provide(NetService.layer),
-);
-
-// The machine's heavy-run queue, shared with other T3 homes and `t3 heavy-run`. A state folder
-// it can't open leaves blender_status without heavy runs rather than stopping the server.
-const layerHeavyRunQueue = HeavyRunQueue.layerMachine.pipe(
-  Layer.provide(HeavyRunHost.layer),
-  Layer.catchTag("HeavyRunStateError", (error) =>
-    Layer.effectDiscard(Effect.logWarning("The heavy-run queue is unavailable.", error)),
-  ),
 );
 
 // Below provider sessions, which give threads its MCP; setup's readiness is fed in from above.
@@ -1041,6 +1050,7 @@ const layerMakeRoutes = Layer.mergeAll(
     // One Blender Lab server per agent session and role, started on its first call.
     Layer.provide(HostedBlenderMcpProxy.layer),
     Layer.provide(layerHeavyRunQueue),
+    Layer.provide(layerProgramBudgets),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),

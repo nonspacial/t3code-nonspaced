@@ -23635,7 +23635,14 @@
   "62f022aa4f95a2d6": ["Detaljer om ", ["program"]],
   "940f3716f842de77": "Programvarukodning: GPU:ns kodare avvisade den här strömmen, så processorn kodar den",
   "83c6a510a3f5c830": "Titta i minispelaren",
-  "0208f851369dd82c": ["Startar ", { "i": 1, "v": "v" }, "…"],
+  "0208f851369dd82c": [
+    "Startar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
   "4f222bf28f382486": "Programvarukodning",
   "7d0fd0bf8ce51b3b": [["program"], "s minne ", ["size"]],
   "3b2feb5ce6093c9a": ["Ingen GPU: ", ["program"], " blir långsam"],
@@ -23652,7 +23659,14 @@
   "c6b6b783ac727e95": [["program"], " kraschade"],
   "927c81eb5825bd63": [["program"], " stängdes"],
   "66a4b3aec42cc2d4": [["program"], " startade inte"],
-  "0a03b9da46ed467c": ["Den hade ", { "i": 1, "v": "v" }, " öppen."],
+  "0a03b9da46ed467c": [
+    "Den hade ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " öppen."
+  ],
   "f403f10da44df991": ["Det gick inte att avsluta ", ["program"]],
   "5804247e7831d26e": [["program"], " har ", ["name"], " öppen nu."],
   "ffd02c71306f0d1c": [
@@ -23667,5 +23681,77 @@
   ],
   "0c6e0932901b0505": "kraschade",
   "7b63495f8c115dc2": "startade inte",
-  "4598c88ce585c67f": "stängd"
+  "4598c88ce585c67f": "stängd",
+  "2697aa88cbd3254b": ["GPU-minne ", ["size"]],
+  "4b671857d16e9b4c": "andra program",
+  "343f99f40870463d": "Öppna ändå?",
+  "aa72bc1e339bcd88": "Det kan göra datorn långsam. T3 Code stoppar aldrig ett program som körs för att frigöra minne: avsluta ett för att göra plats.",
+  "e87f189d912286c8": "Öppna ändå",
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "cf62c1f22370cfea": [
+    "Budgeterar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " RAM, lärt från dess körningar"
+  ],
+  "9d61424aaa5f14c9": [
+    "Budgeterar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " GPU-minne, lärt från dess körningar"
+  ],
+  "8d007b29329d4d97": "Öppningen väntar eller frågar när datorn inte rymmer det. T3 Code stoppar aldrig ett program som körs för att frigöra minne.",
+  "c394f1fcbb9ca055": "Integrerad: dess minne är systemminne och räknas där",
+  "e02f0888611a89f2": "Kan inte läsas: bara systemminnet räknas",
+  "c6129d1782ea8b0b": "GPU-minne",
+  "7a25612a41e31e01": "Den här servern har ingen kö för tunga körningar, så att öppna ett program kontrolleras inte mot dess minne.",
+  "3edf63ee006af6f7": "Ingen GPU hittades: bara systemminnet räknas.",
+  "7c7a92e1302bb9ab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " av",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " använt"
+  ],
+  "11de6c63caf4db34": [["name"], " använder ", ["size"], " GPU-minne"],
+  "d5536e98e28776fb": [["name"], " använder ", ["size"]],
+  "49413c98411cc711": ["Inte tillräckligt med GPU-minne: ", ["holders"], ". Öppna ändå?"],
+  "7ed7658fb45e1d05": ["Inte tillräckligt med minne: ", ["holders"], ". Öppna ändå?"],
+  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
+  "9e55463a3cb05793": "Kärnan (DRM fdinfo)",
+  "b4720fa307ac2528": "nvidia-smi svarade inte, så bara systemminnet räknas.",
+  "3c09ff93712fe71b": [
+    "T3 Code kan inte läsa minnet för ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", så bara systemminnet räknas."
+  ],
+  "c131277156b1638a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " rapporterar inte kortets minnesstorlek, så öppning kontrolleras inte mot kortet."
+  ],
+  "b8c5c15ba9cee8e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " rapporterar inte kortets totala användning, så öppning kontrolleras inte mot kortet."
+  ],
+  "af0da5c6f27129af": "AMD anger inte vilka GPU:er som är integrerade, så en med under 2 GB eget minne räknas som integrerad och en med mer som ett eget kort.",
+  "1f440f44aec6dbec": ["GPU ", ["size"]]
 }

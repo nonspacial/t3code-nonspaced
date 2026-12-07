@@ -13574,5 +13574,12 @@
   ],
   "dde09928785b0105": "Hosted Blender is switched off. Switch on Hosted programs in Settings › Hosted programs in T3 Code on the web or desktop.",
   "38455f5aa03c44de": "T3 Code hasn't checked this server yet. Check it in Settings › Hosted programs in T3 Code on the web or desktop.",
-  "ba85d801732e90c2": [["program"], " is waiting for you to save or discard."]
+  "ba85d801732e90c2": [["program"], " is waiting for you to save or discard."],
+  "11de6c63caf4db34": [["name"], " holds ", ["size"], " of GPU memory"],
+  "d5536e98e28776fb": [["name"], " holds ", ["size"]],
+  "4b671857d16e9b4c": "other programs",
+  "49413c98411cc711": ["Not enough GPU memory: ", ["holders"], ". Open anyway?"],
+  "7ed7658fb45e1d05": ["Not enough memory: ", ["holders"], ". Open anyway?"],
+  "e52ee429378519eb": "Open anyway?",
+  "6a0dfd9f2ccbc4bc": "Open anyway"
 }

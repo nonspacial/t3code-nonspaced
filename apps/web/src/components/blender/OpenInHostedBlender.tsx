@@ -34,6 +34,7 @@ import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useBlenderRoleStore } from "./blenderRole";
+import { useOpenAnyway } from "./OpenAnyway";
 import { fileName } from "./useQuitHostedBlender";
 
 const isHostedBlenderError = Schema.is(HostedBlenderError);
@@ -84,6 +85,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     reportFailure: false,
   });
   const [pending, setPending] = useState(false);
+  const memory = useOpenAnyway();
   // The desktop Blender has the file open: whether with unsaved changes, while the person chooses.
   const [onDesktop, setOnDesktop] = useState<{
     readonly relativePath: string;
@@ -96,7 +98,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
   const available = canOpen && state !== null && state.status !== "unavailable";
 
   const showPane = () => useRightPanelStore.getState().open(threadRef, "programs");
-  const showMaster = async (relativePath: string) => {
+  const showMaster = async (relativePath: string, openAnyway = false) => {
     useBlenderRoleStore.getState().setRole(threadRef, "master");
     // As the Master side's Open in T3 Code; one on the desktop is left for that side to move.
     if (
@@ -106,10 +108,16 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
       setPending(true);
       const result = await openMaster({
         environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId },
+        input: { threadId: threadRef.threadId, ...(openAnyway ? { openAnyway } : {}) },
       });
       setPending(false);
       const error = result._tag === "Failure" ? squashAtomCommandFailure(result) : null;
+      // A yes opens it as this request would have, and settles it the same way when done.
+      const yes = () =>
+        void showMaster(relativePath, true).then((asked) => {
+          if (asked !== true) onSettled?.();
+        });
+      if (memory.ask(error, yes, onSettled)) return true;
       // A copy of the master was kept meanwhile: the Master side shows its card first.
       if (
         result._tag === "Failure" &&
@@ -134,8 +142,9 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     workingCopy?: boolean,
     desktop?: DesktopChoice,
     desktopDirty = false,
+    openAnyway = false,
   ) => {
-    const asked = await attempt(relativePath, workingCopy, desktop, desktopDirty);
+    const asked = await attempt(relativePath, workingCopy, desktop, desktopDirty, openAnyway);
     if (asked !== true) onSettled?.();
   };
   /**
@@ -147,6 +156,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     workingCopy: boolean | undefined,
     desktop: DesktopChoice | undefined,
     desktopDirty: boolean,
+    openAnyway: boolean,
   ): Promise<boolean | void> => {
     if (state === null || state.status === "unavailable") return;
     const name = fileName(relativePath);
@@ -178,6 +188,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
         relativePath: relativePath,
         ...(desktop === undefined ? {} : { desktop }),
         ...(workingCopy === undefined ? {} : { workingCopy }),
+        ...(openAnyway ? { openAnyway } : {}),
       },
     });
     setPending(false);
@@ -197,6 +208,16 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     }
     if (result._tag === "Success") return showPane();
     const error = squashAtomCommandFailure(result);
+    // Asked, never queued: on yes it opens regardless of memory.
+    if (
+      memory.ask(
+        error,
+        () => void openFile(relativePath, workingCopy, desktop, desktopDirty, true),
+        onSettled,
+      )
+    ) {
+      return true;
+    }
     if (
       isHostedBlenderError(error) &&
       (error.reason === "desktopOpen" || error.reason === "desktopUnsaved")
@@ -282,5 +303,15 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
       </AlertDialogPopup>
     </AlertDialog>
   );
-  return { available, pending, open: openFile, dialog };
+  return {
+    available,
+    pending,
+    open: openFile,
+    dialog: (
+      <>
+        {dialog}
+        {memory.dialog}
+      </>
+    ),
+  };
 }
