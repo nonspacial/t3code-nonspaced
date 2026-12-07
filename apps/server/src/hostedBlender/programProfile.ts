@@ -113,30 +113,9 @@ export const namePattern = (pattern: string, fills: Readonly<Record<string, stri
   );
 
 /**
- * Variables T3 and the helper set for every program, which a profile never replaces: the helper
- * drops the display, runtime and sound ones it sets itself, and these name the launch to its
- * hook and MCP.
- */
-const SET_BY_T3: ReadonlySet<string> = new Set([
-  "T3_PROGRAM_PROFILE",
-  "T3_PROGRAM_INSTANCE_ID",
-  "T3_CONTROL_SOCKET",
-  "WAYLAND_DISPLAY",
-  "WAYLAND_SOCKET",
-  "DISPLAY",
-  "XAUTHORITY",
-  "XDG_RUNTIME_DIR",
-  "TMPDIR",
-  "LABWC_UPDATE_ACTIVATION_ENV",
-  "PIPEWIRE_REMOTE",
-  "PIPEWIRE_RUNTIME_DIR",
-  "PULSE_SERVER",
-  "PULSE_RUNTIME_PATH",
-]);
-
-/**
- * The variables a profile sets for its program: its own `launch.env`, filled as its argv is, and
- * each `tempDirEnv` name pointed at the program's private temp folder.
+ * The variables a profile sets for its program, each name once with the value that takes effect:
+ * its own `launch.env`, filled as its argv is, then each `tempDirEnv` name pointed at the
+ * program's private temp folder. The profile's schema keeps out names T3 sets itself.
  */
 export const profileVariables = (
   profile: HostedProgramProfile,
@@ -152,12 +131,14 @@ export const profileVariables = (
     ...(launch.folder === undefined ? {} : { folder: launch.folder }),
     ...(launch.instanceId === undefined ? {} : { instanceId: launch.instanceId }),
   };
-  return [
+  // As the helper applies them, a later assignment of a name replaces an earlier one.
+  const effective = new Map<string, string>([
     ...Object.entries(profile.launch.env ?? {}).map(
       ([name, value]) => [name, fillPlaceholders(value, values)] as const,
     ),
     ...(profile.launch.tempDirEnv ?? []).map((name) => [name, launch.privateTemp] as const),
-  ].filter(([name]) => !SET_BY_T3.has(name) && !name.startsWith("T3CODE_"));
+  ]);
+  return [...effective];
 };
 
 /**

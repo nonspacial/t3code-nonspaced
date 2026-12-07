@@ -1,6 +1,6 @@
 import {
   BLENDER_PROFILE_ID,
-  type HostedBlenderError,
+  HostedBlenderError,
   type HostedBlenderKeptFile,
   type HostedBlenderRole,
   HostedBlenderToolError,
@@ -311,6 +311,25 @@ export class ProgramAgents extends Context.Service<
   }
 >()("t3/hostedBlender/ProgramAgents") {}
 
+const HIDDEN = "‹hidden›";
+const hideValues = (variables: Readonly<Record<string, string>> | undefined) =>
+  variables === undefined
+    ? undefined
+    : Object.fromEntries(Object.keys(variables).map((name) => [name, HIDDEN]));
+
+/** The profile with its variables named and their values hidden. */
+const withValuesHidden = (profile: HostedProgramProfile): HostedProgramProfile => {
+  const env = hideValues(profile.launch.env);
+  const mcpEnv = hideValues(profile.mcp?.env);
+  return {
+    ...profile,
+    launch: { ...profile.launch, ...(env === undefined ? {} : { env }) },
+    ...(profile.mcp === undefined
+      ? {}
+      : { mcp: { ...profile.mcp, ...(mcpEnv === undefined ? {} : { env: mcpEnv }) } }),
+  };
+};
+
 /** A refusal whose own message says what the agent can do. */
 const refusal = (error: { readonly message: string }) =>
   new HostedBlenderToolError({ reason: error.message });
@@ -445,17 +464,60 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * A call that starts the program: also refused for an unconfirmed profile below Full access. A
-   * confirmed profile a person or agent made runs the program the person confirmed, so a `find`
-   * resolving elsewhere later never runs something no one approved.
+   * The profile as the agent may start it now: allowed, outside Plan mode, confirmed or in a
+   * Full-access thread, and with a program to run. A confirmed profile runs the program its person
+   * approved, never what `find` resolves to now; T3's built-in programs are found by their setup.
    */
-  const starting = Effect.fnUntraced(function* (call: AgentCall, tool: string) {
+  const startable = Effect.fnUntraced(function* (call: AgentCall, tool: string) {
     const resolved = yield* changing(call, tool);
     yield* mayStart(call.threadId, resolved);
-    const confirmedProgram = resolved.confirmed ? resolved.profile.confirmed?.program : undefined;
-    return confirmedProgram === undefined
-      ? resolved.profile
-      : { ...resolved.profile, find: [confirmedProgram] };
+    if (!hasBlenderExtension(resolved.profile) && resolved.executable === undefined) {
+      return yield* new HostedBlenderToolError({
+        reason: resolved.confirmed
+          ? `The user confirmed "${resolved.profile.id}" while its program wasn't on this host, so T3 runs nothing for it. Ask them to install ${resolved.profile.name} and confirm the profile again in Settings › Hosted programs.`
+          : `"${resolved.profile.id}"'s find names no program on this host. Install ${resolved.profile.name}, or fix the profile's find if your thread made it.`,
+      });
+    }
+    return resolved;
+  });
+
+  /**
+   * A call that starts the program, and the same checks again under the launch reservation: an
+   * open that waited (a copy, a slow workspace) starts nothing a change meanwhile would refuse,
+   * and runs the same revision and executable it was allowed.
+   */
+  const starting = Effect.fnUntraced(function* (call: AgentCall, tool: string) {
+    const allowed = yield* startable(call, tool);
+    let refusedAtLaunch: HostedBlenderToolError | undefined;
+    const authorize = startable(call, tool).pipe(
+      Effect.flatMap((now) =>
+        now.revision === allowed.revision && now.executable === allowed.executable
+          ? Effect.void
+          : Effect.fail(
+              new HostedBlenderToolError({
+                reason: `"${allowed.profile.id}" changed while it was opening, so T3 started nothing. Call program_profiles, then ${tool} again.`,
+              }),
+            ),
+      ),
+      Effect.catchTags({
+        HostedBlenderToolError: (refusal) => {
+          refusedAtLaunch = refusal;
+          return Effect.fail(new HostedBlenderError({ reason: "unavailable" }));
+        },
+      }),
+      Effect.provideContext(context),
+    );
+    return {
+      profile: allowed.profile,
+      launch: {
+        profile: allowed.profile,
+        ...(allowed.executable === undefined ? {} : { program: allowed.executable }),
+        authorize,
+      },
+      /** The open's refusal in the agent's words: the launch-time check's own, if it refused. */
+      refusal: (error: HostedBlenderError) =>
+        refusedAtLaunch ?? programError(allowed.profile, tool)(error),
+    };
   });
 
   /** `requested`, relative to the thread's workspace, which it must have. */
@@ -470,7 +532,8 @@ const make = Effect.gen(function* () {
   });
 
   const open: ProgramAgents["Service"]["open"] = Effect.fn("ProgramAgents.open")(function* (call) {
-    const profile = yield* starting(call, "program_open");
+    const start = yield* starting(call, "program_open");
+    const { profile } = start;
     if (profile.project.kind === "file" && call.path === undefined) {
       return yield* new HostedBlenderToolError({
         reason: `${profile.name} opens a file: pass it as \`path\`.`,
@@ -518,9 +581,9 @@ const make = Effect.gen(function* () {
           ...(at === undefined ? {} : { relativePath: at.relativePath }),
           ...(call.workingCopy === undefined ? {} : { workingCopy: call.workingCopy }),
         },
-        { profile },
+        start.launch,
       )
-      .pipe(Effect.mapError(programError(profile, "program_open")));
+      .pipe(Effect.mapError(start.refusal));
     const thread = Option.getOrUndefined(
       yield* Stream.runHead(hostedBlender.threadState(call.threadId)),
     );
@@ -546,7 +609,8 @@ const make = Effect.gen(function* () {
 
   const masterOpen: ProgramAgents["Service"]["masterOpen"] = Effect.fn("ProgramAgents.masterOpen")(
     function* (call) {
-      const profile = yield* starting(call, "program_master_open");
+      const start = yield* starting(call, "program_master_open");
+      const { profile } = start;
       if (profile.id === BLENDER_PROFILE_ID) {
         const opened = yield* openAgentMaster({
           threadId: call.threadId,
@@ -557,8 +621,8 @@ const make = Effect.gen(function* () {
       }
       const at = yield* inWorkspace(call.threadId, call.path);
       const opened = yield* hostedBlender
-        .openMaster({ threadId: call.threadId, relativePath: at.relativePath }, { profile })
-        .pipe(Effect.mapError(programError(profile, "program_master_open")));
+        .openMaster({ threadId: call.threadId, relativePath: at.relativePath }, start.launch)
+        .pipe(Effect.mapError(start.refusal));
       const state = Option.getOrUndefined(
         yield* Stream.runHead(hostedBlender.masterState(call.threadId)),
       );
@@ -799,9 +863,19 @@ const make = Effect.gen(function* () {
           };
         }),
       );
+      // In full only while the user lets agents use it, and its variables' values only for the
+      // thread that wrote them: another's may hold what that thread or the user put there.
+      const shown =
+        named === undefined || !(yield* agents.programAllowsAgents(named.profile.id))
+          ? undefined
+          : named.profile.origin === "agent" &&
+              named.profile.madeBy?.threadId === call.threadId &&
+              named.profile.confirmed === undefined
+            ? named.profile
+            : withValuesHidden(named.profile);
       return {
         profiles: listed,
-        ...(named === undefined ? {} : { profile: named.profile }),
+        ...(shown === undefined ? {} : { profile: shown }),
       } satisfies HostedProgramToolProfilesResult;
     },
   );

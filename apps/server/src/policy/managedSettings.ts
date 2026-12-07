@@ -304,6 +304,15 @@ export function listManageableSettings() {
     .toSorted(([left], [right]) => left.localeCompare(right));
 }
 
+/**
+ * Settings only a person writes, through the hosted program profile RPCs that confirm what a
+ * profile runs. A policy naming them, or holding them in `hostedPrograms`, has them dropped.
+ */
+const PERSON_ONLY_PATHS: ReadonlyArray<string> = [
+  "hostedPrograms.profiles",
+  "hostedPrograms.overrides",
+];
+
 /** Build the overlay for a policy's settings, or describe the first entry this build cannot apply. */
 export function makeManagedSettings(
   settings: Readonly<Record<string, ManagedPolicySetting>>,
@@ -336,7 +345,17 @@ export function makeManagedSettings(
         reason: `"${head}" follows "${source}"; manage "${source}" instead`,
       };
     }
-    (setting.locked ? locks : defaults).push({ path, segments, value: setting.value });
+    // Only a person saves or confirms a hosted program profile: a policy never supplies one.
+    if (PERSON_ONLY_PATHS.some((only) => path === only || path.startsWith(`${only}.`))) continue;
+    const value =
+      path === "hostedPrograms" && isRecord(setting.value)
+        ? Object.fromEntries(
+            Object.entries(setting.value).filter(
+              ([key]) => !PERSON_ONLY_PATHS.includes(`hostedPrograms.${key}`),
+            ),
+          )
+        : setting.value;
+    (setting.locked ? locks : defaults).push({ path, segments, value });
   }
 
   for (const lock of locks) {

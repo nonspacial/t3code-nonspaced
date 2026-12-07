@@ -56,4 +56,29 @@ describe("HostedProgramProfile", () => {
     const own = { ...hook, plugin: { arguments: ["--load", "/home/me/t3hook.py"] } };
     expect(decode({ ...minimal, hook: own })._tag).toBe("Success");
   });
+
+  it("takes only plain variable names, never one T3 sets itself, and no NUL in a value", () => {
+    const withEnv = (env: object, tempDirEnv?: ReadonlyArray<string>) =>
+      decode({
+        ...minimal,
+        launch: {
+          ...minimal.launch,
+          env,
+          ...(tempDirEnv === undefined ? {} : { tempDirEnv }),
+        },
+      })._tag;
+    expect(withEnv({ FREECAD_HOME: "/opt/freecad", _X1: "" }, ["FREECAD_USER_TEMP"])).toBe(
+      "Success",
+    );
+    // A name with `=` would show as one variable and apply as another.
+    for (const name of ["FOO=DISPLAY", "1ABC", "A-B", "", "A B"]) {
+      expect(withEnv({ [name]: "x" }), name).toBe("Failure");
+      expect(withEnv({}, [name]), name).toBe("Failure");
+    }
+    for (const reserved of ["DISPLAY", "TMPDIR", "T3_PROGRAM_INSTANCE_ID", "T3CODE_HOME"]) {
+      expect(withEnv({ [reserved]: "x" }), reserved).toBe("Failure");
+      expect(withEnv({}, [reserved]), reserved).toBe("Failure");
+    }
+    expect(withEnv({ FREECAD_HOME: "/opt\u0000/evil" })).toBe("Failure");
+  });
 });

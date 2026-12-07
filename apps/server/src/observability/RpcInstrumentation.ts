@@ -325,6 +325,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.hostedProgramCheckSetup]: "hostedProgram",
   [WS_METHODS.hostedProgramInstallWithAgent]: "hostedProgram",
   [WS_METHODS.hostedProgramListProfiles]: "hostedProgram",
+  [WS_METHODS.hostedProgramPreviewProfile]: "hostedProgram",
   [WS_METHODS.hostedProgramSaveProfile]: "hostedProgram",
   [WS_METHODS.hostedProgramOverrideProfile]: "hostedProgram",
   [WS_METHODS.hostedProgramResetProfile]: "hostedProgram",

@@ -420,6 +420,7 @@ import {
   HostedProgramConfirmProfileInput,
   HostedProgramListing,
   HostedProgramOverrideProfileInput,
+  HostedProgramPreviewProfileInput,
   HostedProgramProfileChangeResult,
   HostedProgramProfileError,
   HostedProgramProfileId,
@@ -705,6 +706,7 @@ export const WS_METHODS = {
   hostedProgramCheckSetup: "hostedProgram.checkSetup",
   hostedProgramInstallWithAgent: "hostedProgram.installWithAgent",
   hostedProgramListProfiles: "hostedProgram.listProfiles",
+  hostedProgramPreviewProfile: "hostedProgram.previewProfile",
   hostedProgramSaveProfile: "hostedProgram.saveProfile",
   hostedProgramOverrideProfile: "hostedProgram.overrideProfile",
   hostedProgramResetProfile: "hostedProgram.resetProfile",
@@ -2728,6 +2730,13 @@ const HostedProgramProfileFailure = Schema.Union([
   EnvironmentAuthorizationError,
 ]);
 
+/** Changes nothing; gated as saving is, since it resolves programs on the host. */
+const WsHostedProgramPreviewProfileRpc = Rpc.make(WS_METHODS.hostedProgramPreviewProfile, {
+  payload: HostedProgramPreviewProfileInput,
+  success: HostedProgramListing,
+  error: HostedProgramProfileFailure,
+});
+
 const WsHostedProgramSaveProfileRpc = Rpc.make(WS_METHODS.hostedProgramSaveProfile, {
   payload: HostedProgramSaveProfileInput,
   success: HostedProgramProfileChangeResult,
@@ -3426,6 +3435,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsHostedProgramCheckSetupRpc,
   WsHostedProgramInstallWithAgentRpc,
   WsHostedProgramListProfilesRpc,
+  WsHostedProgramPreviewProfileRpc,
   WsHostedProgramSaveProfileRpc,
   WsHostedProgramOverrideProfileRpc,
   WsHostedProgramResetProfileRpc,

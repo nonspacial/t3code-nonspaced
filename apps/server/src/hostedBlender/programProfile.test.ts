@@ -94,12 +94,11 @@ describe("profile rules", () => {
           ...HOOKLESS,
           launch: {
             ...HOOKLESS.launch,
-            // T3's and the helper's own names never reach the helper from a profile.
+            // A name in both is set once, to the value that takes effect: the temp folder's.
             env: {
               SKETCH_HOME: "/opt/sketch",
               SKETCH_RUN: "run-{instanceId}",
-              TMPDIR: "/home/user/tmp",
-              T3_PROGRAM_INSTANCE_ID: "spoofed",
+              SKETCH_TEMP: "/home/user/tmp",
             },
             tempDirEnv: ["SKETCH_TEMP"],
           },

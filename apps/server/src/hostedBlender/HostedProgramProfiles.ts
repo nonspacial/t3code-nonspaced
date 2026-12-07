@@ -1,4 +1,5 @@
 import {
+  type HostedProgramConfirmation,
   HostedProgramProfile,
   HostedProgramProfileAgentMayNotError,
   type HostedProgramProfileDraft,
@@ -8,7 +9,9 @@ import {
   type HostedProgramProfileRevision,
   HostedProgramProfileShippedError,
   type HostedProgramListing,
+  type HostedProgramPreviewProfileInput,
   type HostedProgramsSettings,
+  type HostedProgramStoredOverride,
   HostedProgramUnknownProfileError,
   hostedProgramBuiltIn,
   ServerSettingsError,
@@ -24,7 +27,7 @@ import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
-import { findProgram, isConfirmed, revisionOf } from "./profileConfirmation.ts";
+import { findProgram, isConfirmedAs, revisionOf } from "./profileConfirmation.ts";
 import { AgentProfiles, profileListing } from "./profileRoute.ts";
 
 /** A profile as T3 runs it now, with whether a person stands behind what it runs. */
@@ -32,10 +35,15 @@ export interface ResolvedProfile {
   readonly profile: HostedProgramProfile;
   /** Names everything the profile runs: any change gives another. */
   readonly revision: HostedProgramProfileRevision;
-  /** Shipped, or a person approved this revision with `find` resolving to `program`. */
+  /** Shipped as is, or a person approved this revision with `find` resolving to `program`. */
   readonly confirmed: boolean;
   /** What the profile's `find` resolves to here now; none for T3's built-in programs. */
   readonly program?: string;
+  /**
+   * The program a launch runs: the one a person approved for a confirmed profile, never a fresh
+   * `find`; what `find` resolves to now otherwise. None when there is nothing to run.
+   */
+  readonly executable?: string;
   /** A person confirmed it, but it, or the program `find` resolves to, changed since. */
   readonly changedSinceConfirmed: boolean;
   /** A shipped profile's fields a person changed. */
@@ -49,49 +57,73 @@ const decodeOption = Schema.decodeUnknownOption(HostedProgramProfile);
 export const shippedProfile = (id: HostedProgramProfileId) =>
   AgentProfiles.pipe(Effect.map((shipped) => shipped.find((profile) => profile.id === id)));
 
-/**
- * A profile as T3 runs it, `find` resolved now. Built-in programs' setup finds them instead. What
- * this build ships is T3's own, confirmed by shipping it whatever its origin says.
- */
-const resolve = Effect.fnUntraced(function* (
+/** A profile a person or an agent stands behind, if `confirmation` is of it as it is now. */
+const resolveConfirmed = Effect.fnUntraced(function* (
   profile: HostedProgramProfile,
-  options: { readonly shipped: boolean; readonly override?: HostedProgramProfileOverride },
+  confirmation: HostedProgramConfirmation | undefined,
+  override?: HostedProgramProfileOverride,
 ) {
-  const { override } = options;
-  const program = hostedProgramBuiltIn(profile) ? undefined : yield* findProgram(profile);
-  const confirmed = options.shipped || isConfirmed(profile, program);
+  const program = yield* findProgram(profile);
+  const revision = revisionOf(profile);
+  const confirmed = isConfirmedAs(confirmation, revision, program);
+  const executable = confirmed ? confirmation?.program : program;
   return {
     profile,
-    revision: revisionOf(profile),
+    revision,
     confirmed,
     ...(program === undefined ? {} : { program }),
-    changedSinceConfirmed: !confirmed && profile.confirmed !== undefined,
+    ...(executable === undefined ? {} : { executable }),
+    changedSinceConfirmed: !confirmed && confirmation !== undefined,
     ...(override === undefined ? {} : { override }),
   } satisfies ResolvedProfile;
 });
 
+/** A profile a person or an agent made, confirmed by its own record. */
+const resolveMade = (profile: HostedProgramProfile) => resolveConfirmed(profile, profile.confirmed);
+
+/**
+ * A profile this build ships: T3's own, confirmed by shipping it whatever its origin says, until
+ * a person overrides it. Overridden, it is confirmed only by the person's approval of the profile
+ * the two make together. Built-in programs' setup finds them, and they take no override.
+ */
+const resolveShipped = Effect.fnUntraced(function* (
+  base: HostedProgramProfile,
+  stored: HostedProgramStoredOverride | undefined,
+) {
+  const override = hostedProgramBuiltIn(base) ? undefined : stored;
+  if (override === undefined) {
+    const program = hostedProgramBuiltIn(base) ? undefined : yield* findProgram(base);
+    return {
+      profile: base,
+      revision: revisionOf(base),
+      confirmed: true,
+      ...(program === undefined ? {} : { program, executable: program }),
+      changedSinceConfirmed: false,
+    } satisfies ResolvedProfile;
+  }
+  // An override a T3 update left invalid falls back to the shipped profile, listed for Reset.
+  const merged = Option.getOrElse(
+    decodeOption(withProfileOverride(base, override.fields)),
+    () => base,
+  );
+  return yield* resolveConfirmed(merged, override.confirmed, override.fields);
+});
+
 /**
  * Shipped profiles with any person's override laid over them, then the profiles people and agents
- * made. An override a T3 update left invalid falls back to the shipped profile, still listed so
- * Reset can remove it; a made profile never takes a shipped profile's id.
+ * made; a made profile never takes a shipped profile's id.
  */
 const resolveProfiles = Effect.fnUntraced(function* (hostedPrograms: HostedProgramsSettings) {
   const shipped = yield* AgentProfiles;
   const shippedIds = new Set(shipped.map((profile) => profile.id));
-  const shippedResolved = yield* Effect.forEach(shipped, (base) => {
-    // T3's extension builds a built-in program's launch, which an override would only misstate.
-    const override = hostedProgramBuiltIn(base) ? undefined : hostedPrograms.overrides?.[base.id];
-    const merged =
-      override === undefined
-        ? base
-        : Option.getOrElse(decodeOption(withProfileOverride(base, override)), () => base);
-    return resolve(merged, { shipped: true, ...(override === undefined ? {} : { override }) });
-  });
+  const shippedResolved = yield* Effect.forEach(shipped, (base) =>
+    resolveShipped(base, hostedPrograms.overrides?.[base.id]),
+  );
   const made = yield* Effect.forEach(
     Object.values(hostedPrograms.profiles ?? {}).filter(
       (profile) => !shippedIds.has(profile.id) && profile.origin !== "shipped",
     ),
-    (profile) => resolve(profile, { shipped: false }),
+    resolveMade,
   );
   return [...shippedResolved, ...made];
 });
@@ -124,14 +156,42 @@ export const writtenProfile = (
   const written = hostedPrograms.profiles?.[id];
   return written === undefined
     ? Effect.fail(new HostedProgramUnknownProfileError({ profile: id }))
-    : resolve(written, { shipped: false });
+    : resolveMade(written);
 };
 
 /** A made profile as T3 stores it: valid as a whole, or refused. */
-export const checkedProfile = (profile: unknown) =>
+const checkedProfile = (profile: unknown) =>
   decodeProfile(profile).pipe(
     Effect.mapError((cause) => new HostedProgramProfileError({ reason: "invalid", cause })),
   );
+
+/** A profile a person saves, as T3 stores it: an agent's stays the agent's, and its thread's. */
+export const personProfile = (
+  draft: HostedProgramProfileDraft,
+  current: HostedProgramsSettings,
+) => {
+  const earlier = current.profiles?.[draft.id];
+  return checkedProfile({
+    ...draft,
+    origin: earlier?.origin === "agent" ? "agent" : "user",
+    ...(earlier?.madeBy === undefined ? {} : { madeBy: earlier.madeBy }),
+  });
+};
+
+/** A shipped profile with a person's override laid over it, valid as a whole or refused. */
+export const overriddenProfile = Effect.fnUntraced(function* (
+  id: HostedProgramProfileId,
+  fields: HostedProgramProfileOverride,
+) {
+  const shipped = yield* shippedProfile(id);
+  if (shipped === undefined) {
+    return yield* new HostedProgramProfileError({ reason: "notShipped" });
+  }
+  if (hostedProgramBuiltIn(shipped)) {
+    return yield* new HostedProgramProfileError({ reason: "builtIn" });
+  }
+  return yield* checkedProfile(withProfileOverride(shipped, fields));
+});
 
 const without = <V>(record: Readonly<Record<string, V>> | undefined, id: string) =>
   Object.fromEntries(Object.entries(record ?? {}).filter(([key]) => key !== id));
@@ -171,6 +231,16 @@ export class HostedProgramProfiles extends Context.Service<
     /** Every profile as Settings lists it; the shipped ones alone while settings can't be read. */
     readonly listings: Effect.Effect<ReadonlyArray<HostedProgramListing>>;
     readonly listing: (resolved: ResolvedProfile) => Effect.Effect<HostedProgramListing>;
+    /**
+     * What saving would make, unsaved and so unconfirmed: what it would run, its revision and
+     * the program its `find` resolves to, for a person to review before saving.
+     */
+    readonly preview: (
+      input: HostedProgramPreviewProfileInput,
+    ) => Effect.Effect<
+      ResolvedProfile,
+      HostedProgramProfileError | HostedProgramProfileShippedError
+    >;
     /** An agent's profile, new or its thread's own unconfirmed one changed: always unconfirmed. */
     readonly agentSave: (
       draft: HostedProgramProfileDraft,
@@ -207,7 +277,7 @@ const make = Effect.gen(function* () {
   /** The shipped profiles alone, for when settings can't be read. */
   const shippedOnly = AgentProfiles.pipe(
     Effect.flatMap((shipped) =>
-      Effect.forEach(shipped, (profile) => resolve(profile, { shipped: true })),
+      Effect.forEach(shipped, (profile) => resolveShipped(profile, undefined)),
     ),
   );
 
@@ -264,6 +334,23 @@ const make = Effect.gen(function* () {
     return profiles.map((resolved) => profileListing(resolved, ready));
   });
 
+  const preview: HostedProgramProfiles["Service"]["preview"] = Effect.fn(
+    "HostedProgramProfiles.preview",
+  )(function* (input) {
+    if ("shipped" in input) {
+      return yield* resolveConfirmed(
+        yield* overriddenProfile(input.shipped, input.override),
+        undefined,
+        input.override,
+      );
+    }
+    yield* refuseShipped(input.profile.id);
+    const current = yield* settings.getSettings.pipe(
+      Effect.mapError((cause) => new HostedProgramProfileError({ reason: "notSaved", cause })),
+    );
+    return yield* resolveMade(yield* personProfile(input.profile, current.hostedPrograms));
+  });
+
   const refuseShipped = Effect.fnUntraced(function* (id: HostedProgramProfileId) {
     if ((yield* shippedProfile(id)) !== undefined) {
       return yield* new HostedProgramProfileShippedError({ profile: id });
@@ -317,7 +404,7 @@ const make = Effect.gen(function* () {
       yield* writeProfiles(settings, (current) =>
         Effect.succeed({ overrides: without(current.overrides, id) }),
       );
-      return yield* resolve(shipped, { shipped: true });
+      return yield* resolveShipped(shipped, undefined);
     },
   );
 
@@ -345,6 +432,7 @@ const make = Effect.gen(function* () {
     get,
     listings,
     listing,
+    preview,
     agentSave,
     agentDelete,
     reset,

@@ -3884,11 +3884,21 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramCopyBack]: ({ profile, ...input }) =>
           forProfile(profile, hostedBlender.copyBack(input)),
         [WS_METHODS.hostedProgramListProfiles]: (_input) => hostedProgramProfiles.listings,
-        // A person's session, behind settings:write plus terminal:operate; saving confirms.
+        // A person's session, behind settings:write plus terminal:operate. A preview shows what
+        // saving would run; saving confirms exactly what was previewed.
+        [WS_METHODS.hostedProgramPreviewProfile]: (input) =>
+          hostedProgramProfiles.preview(input).pipe(Effect.flatMap(hostedProgramProfiles.listing)),
         [WS_METHODS.hostedProgramSaveProfile]: (input) =>
-          profileConfirmations.save(input.profile).pipe(Effect.flatMap(listed)),
+          profileConfirmations
+            .save(input.profile, { revision: input.revision, program: input.program })
+            .pipe(Effect.flatMap(listed)),
         [WS_METHODS.hostedProgramOverrideProfile]: (input) =>
-          profileConfirmations.override(input.profile, input.override).pipe(Effect.flatMap(listed)),
+          profileConfirmations
+            .override(input.profile, input.override, {
+              revision: input.revision,
+              program: input.program,
+            })
+            .pipe(Effect.flatMap(listed)),
         [WS_METHODS.hostedProgramResetProfile]: (input) =>
           hostedProgramProfiles.reset(input.profile).pipe(Effect.flatMap(listed)),
         [WS_METHODS.hostedProgramDeleteProfile]: (input) =>
@@ -3896,7 +3906,7 @@ export const layerWsRpc = (
         // The one place a confirmation is recorded: a person's client session, terminal:operate.
         [WS_METHODS.hostedProgramConfirmProfile]: (input) =>
           profileConfirmations
-            .confirm(input.profile, input.revision, input.program)
+            .confirm(input.profile, { revision: input.revision, program: input.program })
             .pipe(Effect.flatMap(listed)),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>

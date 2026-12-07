@@ -1,4 +1,5 @@
 import {
+  type HostedProgramConfirmation,
   type HostedProgramProfile,
   type HostedProgramProfileDraft,
   HostedProgramProfileError,
@@ -7,8 +8,6 @@ import {
   type HostedProgramProfileRevision,
   HostedProgramProfileShippedError,
   HostedProgramUnknownProfileError,
-  hostedProgramBuiltIn,
-  withProfileOverride,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -17,8 +16,9 @@ import * as Layer from "effect/Layer";
 
 import * as ServerSettings from "../serverSettings.ts";
 import {
-  checkedProfile,
   HostedProgramProfiles,
+  overriddenProfile,
+  personProfile,
   type ResolvedProfile,
   shippedProfile,
   writeProfiles,
@@ -31,49 +31,66 @@ type PersonChangeError =
   | HostedProgramProfileShippedError
   | HostedProgramUnknownProfileError;
 
+/** What the person read: the profile's revision and the program its `find` resolved to. */
+export interface Reviewed {
+  readonly revision: HostedProgramProfileRevision;
+  readonly program: string | undefined;
+}
+
 /**
- * What only a person does to a profile, each confirming what it runs: saving one in Settings,
- * overriding a shipped one, and approving one an agent made. Only the WebSocket RPC layer is
- * given this service, so nothing an agent reaches can yield it; agents read profiles and save
- * unconfirmed ones through `HostedProgramProfiles`.
+ * What only a person does to a profile, each confirming what it runs as they reviewed it: saving
+ * one they wrote or edited, overriding a shipped one, and approving one an agent made. Only the
+ * WebSocket RPC layer is given this service, so nothing an agent reaches can yield it; agents
+ * read profiles and save unconfirmed ones through `HostedProgramProfiles`.
  */
 export class HostedProgramProfileConfirmations extends Context.Service<
   HostedProgramProfileConfirmations,
   {
     readonly save: (
       draft: HostedProgramProfileDraft,
+      reviewed: Reviewed,
     ) => Effect.Effect<ResolvedProfile, PersonChangeError>;
     readonly override: (
       id: HostedProgramProfileId,
       override: HostedProgramProfileOverride,
+      reviewed: Reviewed,
     ) => Effect.Effect<ResolvedProfile, PersonChangeError>;
     /**
-     * Refused with `changed` unless `revision` is the profile's as it stands and `program` what
-     * its `find` resolves to now (undefined: none).
+     * Approves a profile someone made, or a shipped one's override, as it stands. Refused with
+     * `changed` unless `reviewed` is its revision and the program its `find` resolves to now.
      */
     readonly confirm: (
       id: HostedProgramProfileId,
-      revision: HostedProgramProfileRevision,
-      program: string | undefined,
+      reviewed: Reviewed,
     ) => Effect.Effect<ResolvedProfile, PersonChangeError>;
   }
 >()("t3/hostedBlender/HostedProgramProfileConfirmations") {}
 
-/** The profile with a person's approval of this revision, `find` resolving to `program`. */
-const approved = (
+/**
+ * The person's approval of `profile` as they reviewed it, refused with `changed` when it, or the
+ * program its `find` resolves to, is no longer what they read.
+ */
+const approval = Effect.fnUntraced(function* (
   profile: HostedProgramProfile,
+  reviewed: Reviewed,
   at: string,
-  program: string | undefined,
-): HostedProgramProfile => {
-  const { confirmed: _earlier, ...rest } = profile;
+) {
+  if (
+    revisionOf(profile) !== reviewed.revision ||
+    (yield* findProgram(profile)) !== reviewed.program
+  ) {
+    return yield* new HostedProgramProfileError({ reason: "changed" });
+  }
   return {
-    ...rest,
-    confirmed: {
-      at,
-      revision: revisionOf(profile),
-      ...(program === undefined ? {} : { program }),
-    },
-  };
+    at,
+    revision: reviewed.revision,
+    ...(reviewed.program === undefined ? {} : { program: reviewed.program }),
+  } satisfies HostedProgramConfirmation;
+});
+
+const withApproval = (profile: HostedProgramProfile, confirmed: HostedProgramConfirmation) => {
+  const { confirmed: _earlier, ...rest } = profile;
+  return { ...rest, confirmed };
 };
 
 const isEmpty = (override: HostedProgramProfileOverride) =>
@@ -84,51 +101,8 @@ const make = Effect.gen(function* () {
   const profiles = yield* HostedProgramProfiles;
   const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
-  const save: HostedProgramProfileConfirmations["Service"]["save"] = Effect.fn(
-    "HostedProgramProfileConfirmations.save",
-  )(function* (draft) {
-    if ((yield* shippedProfile(draft.id)) !== undefined) {
-      return yield* new HostedProgramProfileShippedError({ profile: draft.id });
-    }
-    const at = yield* now;
-    const written = yield* writeProfiles(settings, (current) =>
-      Effect.gen(function* () {
-        // An agent's profile stays the agent's, now one a person stands behind.
-        const earlier = current.profiles?.[draft.id];
-        const profile = yield* checkedProfile({
-          ...draft,
-          origin: earlier?.origin === "agent" ? "agent" : "user",
-          ...(earlier?.madeBy === undefined ? {} : { madeBy: earlier.madeBy }),
-        });
-        return {
-          profiles: {
-            ...current.profiles,
-            [draft.id]: approved(profile, at, yield* findProgram(profile)),
-          },
-        };
-      }),
-    );
-    return yield* writtenProfile(written, draft.id);
-  });
-
-  const override: HostedProgramProfileConfirmations["Service"]["override"] = Effect.fn(
-    "HostedProgramProfileConfirmations.override",
-  )(function* (id, fields) {
-    const shipped = yield* shippedProfile(id);
-    if (shipped === undefined) {
-      return yield* new HostedProgramProfileError({ reason: "notShipped" });
-    }
-    if (hostedProgramBuiltIn(shipped)) {
-      return yield* new HostedProgramProfileError({ reason: "builtIn" });
-    }
-    yield* checkedProfile(withProfileOverride(shipped, fields));
-    yield* writeProfiles(settings, (current) => {
-      const others = Object.fromEntries(
-        Object.entries(current.overrides ?? {}).filter(([key]) => key !== id),
-      );
-      // Nothing changed is no override: the profile follows T3's updates whole again.
-      return Effect.succeed({ overrides: isEmpty(fields) ? others : { ...others, [id]: fields } });
-    });
+  /** The shipped profile `id` as it reads after a write. */
+  const shippedNow = Effect.fnUntraced(function* (id: HostedProgramProfileId) {
     const resolved = yield* profiles
       .get(id)
       .pipe(
@@ -139,25 +113,72 @@ const make = Effect.gen(function* () {
       : resolved;
   });
 
-  const confirm: HostedProgramProfileConfirmations["Service"]["confirm"] = Effect.fn(
-    "HostedProgramProfileConfirmations.confirm",
-  )(function* (id, revision, program) {
-    if ((yield* shippedProfile(id)) !== undefined) {
-      return yield* new HostedProgramProfileShippedError({ profile: id });
+  const save: HostedProgramProfileConfirmations["Service"]["save"] = Effect.fn(
+    "HostedProgramProfileConfirmations.save",
+  )(function* (draft, reviewed) {
+    if ((yield* shippedProfile(draft.id)) !== undefined) {
+      return yield* new HostedProgramProfileShippedError({ profile: draft.id });
     }
     const at = yield* now;
+    const written = yield* writeProfiles(settings, (current) =>
+      Effect.gen(function* () {
+        const profile = yield* personProfile(draft, current);
+        const confirmed = yield* approval(profile, reviewed, at);
+        return { profiles: { ...current.profiles, [draft.id]: withApproval(profile, confirmed) } };
+      }),
+    );
+    return yield* writtenProfile(written, draft.id);
+  });
+
+  const override: HostedProgramProfileConfirmations["Service"]["override"] = Effect.fn(
+    "HostedProgramProfileConfirmations.override",
+  )(function* (id, fields, reviewed) {
+    const merged = yield* overriddenProfile(id, fields);
+    const at = yield* now;
+    yield* writeProfiles(settings, (current) =>
+      Effect.gen(function* () {
+        const others = Object.fromEntries(
+          Object.entries(current.overrides ?? {}).filter(([key]) => key !== id),
+        );
+        // Nothing changed is no override: the profile is T3's again, whole and as it ships.
+        if (isEmpty(fields)) return { overrides: others };
+        const confirmed = yield* approval(merged, reviewed, at);
+        return { overrides: { ...others, [id]: { fields, confirmed } } };
+      }),
+    );
+    return yield* shippedNow(id);
+  });
+
+  const confirm: HostedProgramProfileConfirmations["Service"]["confirm"] = Effect.fn(
+    "HostedProgramProfileConfirmations.confirm",
+  )(function* (id, reviewed) {
+    const at = yield* now;
+    if ((yield* shippedProfile(id)) !== undefined) {
+      // A shipped profile is T3's until a person overrides it; then its override is approved.
+      yield* writeProfiles(settings, (current) =>
+        Effect.gen(function* () {
+          const stored = current.overrides?.[id];
+          if (stored === undefined) {
+            return yield* new HostedProgramProfileShippedError({ profile: id });
+          }
+          const confirmed = yield* approval(
+            yield* overriddenProfile(id, stored.fields),
+            reviewed,
+            at,
+          );
+          return { overrides: { ...current.overrides, [id]: { ...stored, confirmed } } };
+        }),
+      );
+      return yield* shippedNow(id);
+    }
     const written = yield* writeProfiles(settings, (current) =>
       Effect.gen(function* () {
         const existing = current.profiles?.[id];
         if (existing === undefined) {
           return yield* new HostedProgramUnknownProfileError({ profile: id });
         }
-        // What the person read is what they approve: the profile, and the program `find`
-        // resolved to. A change to either since asks them again.
-        if (revisionOf(existing) !== revision || (yield* findProgram(existing)) !== program) {
-          return yield* new HostedProgramProfileError({ reason: "changed" });
-        }
-        return { profiles: { ...current.profiles, [id]: approved(existing, at, program) } };
+        const confirmed = yield* approval(existing, reviewed, at);
+        return { profiles: { ...current.profiles, [id]: withApproval(existing, confirmed) } };
       }),
     );
     return yield* writtenProfile(written, id);

@@ -88,6 +88,7 @@ import {
 import { SessionControl } from "../preview/SessionControl.ts";
 import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 import { heldRecordsRootOf, legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
@@ -470,6 +471,19 @@ export type HostedBlenderAttachResult =
   | { readonly _tag: "stopped" }
   | { readonly _tag: "full" };
 
+/** How an open launches its program, beside what it opens. */
+export interface LaunchOptions {
+  /** The program to open it in; Blender's profile by default. */
+  readonly profile?: HostedProgramProfile;
+  /** The exact executable to run, never one `find` resolves at launch. */
+  readonly program?: string;
+  /**
+   * Checked under the launch reservation, after every slower step of the open: a refusal here
+   * starts nothing, whatever changed while the open waited.
+   */
+  readonly authorize?: Effect.Effect<void, HostedBlenderError>;
+}
+
 /**
  * A thread's hosted Blender: labwc, Blender and T3's control add-on, run by the hidden display
  * helper, and the viewers watching its viewport window.
@@ -484,11 +498,7 @@ export class HostedBlender extends Context.Service<
      */
     readonly open: (
       input: HostedBlenderOpenFileInput,
-      options?: {
-        readonly agentWorkingCopy?: boolean;
-        /** The program to open it in; Blender's profile by default. */
-        readonly profile?: HostedProgramProfile;
-      },
+      options?: LaunchOptions & { readonly agentWorkingCopy?: boolean },
     ) => Effect.Effect<void, HostedBlenderError>;
     /**
      * Copies the thread's working copy, as saved, whole over its master. Asks (`masterChanged`)
@@ -623,11 +633,9 @@ export class HostedBlender extends Context.Service<
      */
     readonly openMaster: (
       input: HostedBlenderOpenInput,
-      options?: {
+      options?: LaunchOptions & {
         /** The provider session whose agent asked; access lasts only while it is current. */
         readonly agentSession?: string;
-        /** The program it opens in: the thread's known master's, else Blender's. */
-        readonly profile?: HostedProgramProfile;
       },
     ) => Effect.Effect<
       | { readonly _tag: "desktop" }
@@ -4551,6 +4559,27 @@ const make = Effect.gen(function* () {
     return { helper, program: yield* findProgram(profile) };
   });
 
+  /**
+   * The profile `launched` is now: a reopen runs today's settings, never the ones of the launch
+   * it reopens, and nothing for a profile since deleted. Read from the caller's context; without
+   * the profiles service (a narrow test), the launch's own.
+   */
+  const currentProfileOf = Effect.fnUntraced(function* (launched: HostedProgramProfile) {
+    const profiles = yield* Effect.serviceOption(HostedProgramProfiles.HostedProgramProfiles);
+    if (Option.isNone(profiles)) return launched;
+    const current = yield* profiles.value
+      .get(launched.id)
+      .pipe(Effect.mapError(() => new HostedBlenderError({ reason: "unavailable" })));
+    if (current === undefined) return yield* new HostedBlenderError({ reason: "profileDeleted" });
+    knownProfiles.set(current.profile.id, current.profile);
+    return current.profile;
+  });
+
+  /** The open's own check under the launch reservation; none lets every launch through. */
+  const authorizeOf = (
+    options: LaunchOptions | undefined,
+  ): Effect.Effect<void, HostedBlenderError> => options?.authorize ?? Effect.void;
+
   // Runs inside open's or openMaster's span.
   const checkedBlend = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -4835,7 +4864,12 @@ const make = Effect.gen(function* () {
       threadId,
       target ?? "",
       Effect.gen(function* () {
-        const file = yield* checkedBlend(threadId, target, profile);
+        const checked = yield* checkedBlend(threadId, target, profile);
+        // The exact executable its caller approved, never one `find` resolves now.
+        const file =
+          options?.program === undefined
+            ? checked
+            : { ...checked, tools: { ...checked.tools, program: options.program } };
         if (releasedHolds(threadId, copyKeyOf(file.profile.id, workingFileOf(file)))) {
           return yield* new HostedBlenderError({ reason: "stillSaving" });
         }
@@ -4850,7 +4884,10 @@ const make = Effect.gen(function* () {
         }
         const selecting = yield* copyToSelect(threadId, file, false);
         yield* claimLock.withPermits(1)(
-          startWorking(threadId, file, null, false, options?.agentWorkingCopy === true, !copy),
+          Effect.andThen(
+            authorizeOf(options),
+            startWorking(threadId, file, null, false, options?.agentWorkingCopy === true, !copy),
+          ),
         );
         if (selecting !== undefined) yield* commitCopy(threadId, selecting, file.root);
       }),
@@ -5248,10 +5285,11 @@ const make = Effect.gen(function* () {
         });
       }
       failedRestores.delete(copyId(MASTER_OWNER, key));
+      const masterProfile = yield* currentProfileOf(copy.known.profile);
       // Restored in the master Blender, which this thread joins; others then join it as usual.
       return yield* openMasterFile(
         { threadId, relativePath: copy.known.relativePath },
-        undefined,
+        { profile: masterProfile },
         restore && copy.record.recovery ? sessionPath(MASTER_OWNER, key) : null,
       ).pipe(
         Effect.tap(() => Effect.sync(() => missingOriginals.delete(copyId(MASTER_OWNER, key)))),
@@ -5272,10 +5310,11 @@ const make = Effect.gen(function* () {
       (copy) => copy.threadId === threadId && copy.relativePath === file.relativePath,
     );
     if (options?.profile !== undefined) knownProfiles.set(options.profile.id, options.profile);
-    const profile =
+    const profile = yield* currentProfileOf(
       options?.profile ??
-      profileNamed(record?.profile ?? heldRecord?.profile ?? BLENDER_PROFILE.id) ??
-      BLENDER_PROFILE;
+        profileNamed(record?.profile ?? heldRecord?.profile ?? BLENDER_PROFILE.id) ??
+        BLENDER_PROFILE,
+    );
     // Only Blender's hook restores kept changes as its program starts; otherwise the copy stays
     // where it is (another hook restores into a running program).
     if (restore && record?.recovery === true && !hasBlenderExtension(profile)) {
@@ -7239,11 +7278,10 @@ const make = Effect.gen(function* () {
     { threadId, relativePath }: { readonly threadId: ThreadId; readonly relativePath: string },
     /** `desktopOnly`: the preview's Move, which goes ahead only while the desktop Blender has it. */
     options:
-      | {
+      | (LaunchOptions & {
           readonly agentSession?: string;
           readonly desktopOnly?: boolean;
-          readonly profile?: HostedProgramProfile;
-        }
+        })
       | undefined,
     recover: string | null | undefined,
   ) {
@@ -7254,7 +7292,12 @@ const make = Effect.gen(function* () {
       options?.profile ??
       (known?.relativePath === relativePath ? known.profile : undefined) ??
       BLENDER_PROFILE;
-    const file = yield* checkedBlend(threadId, relativePath, profile);
+    const checked = yield* checkedBlend(threadId, relativePath, profile);
+    // The exact executable its caller approved, never one `find` resolves now.
+    const file =
+      options?.program === undefined
+        ? checked
+        : { ...checked, tools: { ...checked.tools, program: options.program } };
     if (releasedHolds(MASTER_OWNER, copyKeyOf(profile.id, masterFileOf(file.blendPath)))) {
       return yield* new HostedBlenderError({ reason: "stillSaving" });
     }
@@ -7291,7 +7334,7 @@ const make = Effect.gen(function* () {
         heldStale = true;
         yield* checkMasters(file.blendPath).pipe(Effect.forkIn(serviceScope));
         return yield* inMasterQueue(file.blendPath)(
-          joinMaster(threadId, file, recover, options?.desktopOnly === true),
+          joinMaster(threadId, file, recover, options?.desktopOnly === true, authorizeOf(options)),
         );
       }),
     );
@@ -7308,6 +7351,8 @@ const make = Effect.gen(function* () {
     recover: string | null | undefined = undefined,
     /** Starts and joins nothing unless the desktop Blender still has the file. */
     desktopOnly = false,
+    /** Checked under the launch reservation, as an open's `authorize` is. */
+    authorize: Effect.Effect<void, HostedBlenderError> = Effect.void,
   ) {
     // Switched off while it waited in the master's queue.
     if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
@@ -7371,22 +7416,25 @@ const make = Effect.gen(function* () {
       if (desktopOnly) return yield* new HostedBlenderError({ reason: desktopGone(probe) });
       failedMasters.delete(file.blendPath);
       const instance = yield* claimLock.withPermits(1)(
-        Effect.suspend(() => {
-          reserved.delete(file.blendPath);
-          return startInstance(
-            {
-              role: "master",
-              threadId,
-              profile: file.profile,
-              relativePath: file.relativePath,
-              blendPath: file.blendPath,
-              agentWorkingCopy: false,
-              workspaceRoot: file.root,
-              recover: recover ?? null,
-            },
-            file.tools,
-          );
-        }),
+        Effect.andThen(
+          authorize,
+          Effect.suspend(() => {
+            reserved.delete(file.blendPath);
+            return startInstance(
+              {
+                role: "master",
+                threadId,
+                profile: file.profile,
+                relativePath: file.relativePath,
+                blendPath: file.blendPath,
+                agentWorkingCopy: false,
+                workspaceRoot: file.root,
+                recover: recover ?? null,
+              },
+              file.tools,
+            );
+          }),
+        ),
       );
       // A desktop Blender nobody could ask, or one that didn't answer in time.
       instance.desktopUnchecked = Option.isNone(probe) || probe.value._tag === "noAddon";

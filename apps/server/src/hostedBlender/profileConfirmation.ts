@@ -1,7 +1,11 @@
 // @effect-diagnostics nodeBuiltinImport:off - a profile's revision is a synchronous hash of it.
 import * as NodeCrypto from "node:crypto";
 
-import { type HostedProgramProfile, HostedProgramProfileRevision } from "@t3tools/contracts";
+import {
+  type HostedProgramConfirmation,
+  type HostedProgramProfile,
+  HostedProgramProfileRevision,
+} from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
@@ -49,10 +53,12 @@ export const findProgram = Effect.fnUntraced(function* (profile: HostedProgramPr
 });
 
 /**
- * Whether a person stands behind exactly this profile, launch and MCP alike, with `find`
- * resolving to `program`, the program it resolves to now: T3 ships it, or a person approved this
- * revision when it resolved to the same program.
+ * Whether `confirmation` approves a profile of `revision` whose `find` resolves to `program` now:
+ * the profile as it is, with the same program. A shipped profile needs none until a person
+ * overrides it; `HostedProgramProfiles` says which applies (`get(id).confirmed`, `executable`).
  */
-export const isConfirmed = (profile: HostedProgramProfile, program: string | undefined) =>
-  profile.origin === "shipped" ||
-  (profile.confirmed?.revision === revisionOf(profile) && profile.confirmed.program === program);
+export const isConfirmedAs = (
+  confirmation: HostedProgramConfirmation | undefined,
+  revision: HostedProgramProfileRevision,
+  program: string | undefined,
+) => confirmation?.revision === revision && confirmation.program === program;

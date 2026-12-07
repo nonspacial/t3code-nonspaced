@@ -84,16 +84,62 @@ const installFields = {
   steps: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
 };
 
+/**
+ * Variables T3 and the helper set for every program, which a profile never sets: the helper's
+ * display, runtime and sound ones, and those that name the launch to its hook and MCP.
+ */
+const HOSTED_PROGRAM_RESERVED_ENV: ReadonlySet<string> = new Set([
+  "T3_PROGRAM_PROFILE",
+  "T3_PROGRAM_INSTANCE_ID",
+  "T3_CONTROL_SOCKET",
+  "WAYLAND_DISPLAY",
+  "WAYLAND_SOCKET",
+  "DISPLAY",
+  "XAUTHORITY",
+  "XDG_RUNTIME_DIR",
+  "TMPDIR",
+  "LABWC_UPDATE_ACTIVATION_ENV",
+  "PIPEWIRE_REMOTE",
+  "PIPEWIRE_RUNTIME_DIR",
+  "PULSE_SERVER",
+  "PULSE_RUNTIME_PATH",
+]);
+
+const isProgramVariableName = (name: string) =>
+  /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) &&
+  !HOSTED_PROGRAM_RESERVED_ENV.has(name) &&
+  !name.startsWith("T3CODE_");
+const VARIABLE_NAME_MESSAGE =
+  "A variable's name is letters, digits and _, not starting with a digit, and never one T3 Code sets itself";
+
+/** A variable a profile sets for its program: a plain name, as the helper's `--env` takes it. */
+const ProgramVariableName = Schema.String.check(
+  Schema.makeFilter(isProgramVariableName, { message: VARIABLE_NAME_MESSAGE }),
+);
+// Checked whole: a record's key schema would drop a bad name rather than refuse it.
+const ProgramVariables = Schema.Record(Schema.String, Schema.String).check(
+  Schema.makeFilter(
+    (variables: Readonly<Record<string, string>>) =>
+      Object.keys(variables).every(isProgramVariableName),
+    { message: VARIABLE_NAME_MESSAGE },
+  ),
+  Schema.makeFilter(
+    (variables: Readonly<Record<string, string>>) =>
+      Object.values(variables).every((value) => !value.includes("\u0000")),
+    { message: "A variable's value can't hold a NUL character" },
+  ),
+);
+
 const launchFields = {
   /** The first element is replaced by the program `find` located. */
   command: Argv,
-  env: Schema.optionalKey(Environment),
+  env: Schema.optionalKey(ProgramVariables),
   display: Schema.Literals(["wayland", "x11", "both"]),
   /** Sound reaches the person's PipeWire. */
   audio: Schema.Boolean,
   sessionBus: Schema.Literals(["private", "user"]),
   /** Variables pointed at the instance's private temp folder, such as `FREECAD_USER_TEMP`. */
-  tempDirEnv: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  tempDirEnv: Schema.optionalKey(Schema.Array(ProgramVariableName)),
 };
 
 const windowFields = {
@@ -226,6 +272,18 @@ export type HostedProgramProfileRevision = typeof HostedProgramProfileRevision.T
 export type HostedProgramProfileOrigin = typeof HostedProgramProfileOrigin.Type;
 
 /**
+ * A person's approval: the `revision` of everything the profile runs, and the program its `find`
+ * resolved to as they read it. A launch runs that program and no other.
+ */
+export const HostedProgramConfirmation = closed({
+  at: IsoDateTime,
+  revision: HostedProgramProfileRevision,
+  /** Absent when `find` named no program here: nothing launches until it is confirmed again. */
+  program: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type HostedProgramConfirmation = typeof HostedProgramConfirmation.Type;
+
+/**
  * How to find, install, launch, show, quit and reach one desktop program that T3 hosts on a
  * hidden display for a thread. Shipped profiles are server constants.
  */
@@ -239,14 +297,7 @@ export const HostedProgramProfile = closed({
    * `find` resolved to as they read it. Any later change, or `find` resolving elsewhere, makes it
    * unconfirmed.
    */
-  confirmed: Schema.optionalKey(
-    closed({
-      at: IsoDateTime,
-      revision: HostedProgramProfileRevision,
-      /** Absent when `find` named no program here. */
-      program: Schema.optionalKey(TrimmedNonEmptyString),
-    }),
-  ),
+  confirmed: Schema.optionalKey(HostedProgramConfirmation),
 }).check(onlyShippedMayUse);
 export type HostedProgramProfile = typeof HostedProgramProfile.Type;
 
@@ -277,6 +328,16 @@ export const HostedProgramProfileOverride = closed({
   agent: Schema.optionalKey(partial(agentFields)),
 });
 export type HostedProgramProfileOverride = typeof HostedProgramProfileOverride.Type;
+
+/**
+ * An override as settings keep it: its fields, and the person's approval of the profile they
+ * make together with T3's. A T3 update to the shipped profile asks for that approval again.
+ */
+export const HostedProgramStoredOverride = closed({
+  fields: HostedProgramProfileOverride,
+  confirmed: Schema.optionalKey(HostedProgramConfirmation),
+});
+export type HostedProgramStoredOverride = typeof HostedProgramStoredOverride.Type;
 
 /**
  * A shipped profile with a person's override laid over it, one level deep: a group's fields the
@@ -350,9 +411,7 @@ export const HostedProgramsSettings = Schema.Struct({
    */
   profiles: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramProfile)),
   /** People's overrides of shipped profiles, by id; written as `profiles` is. */
-  overrides: Schema.optionalKey(
-    Schema.Record(HostedProgramProfileId, HostedProgramProfileOverride),
-  ),
+  overrides: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramStoredOverride)),
 });
 export type HostedProgramsSettings = typeof HostedProgramsSettings.Type;
 
@@ -490,15 +549,33 @@ export const hostedProgramListingConfirmed = (listing: HostedProgramListing) =>
  * A person saves a profile they or an agent made, new or edited, which confirms it as saved. A
  * shipped profile's id is refused: its changes are an override.
  */
-export const HostedProgramSaveProfileInput = Schema.Struct({ profile: HostedProgramProfileDraft });
+export const HostedProgramSaveProfileInput = Schema.Struct({
+  profile: HostedProgramProfileDraft,
+  /** What the person reviewed in its preview: refused with `changed` if it no longer is. */
+  revision: HostedProgramProfileRevision,
+  program: Schema.optionalKey(TrimmedNonEmptyString),
+});
 export type HostedProgramSaveProfileInput = typeof HostedProgramSaveProfileInput.Type;
 
 /** A person's override of the shipped profile `profile`, replacing any earlier one. */
 export const HostedProgramOverrideProfileInput = Schema.Struct({
   profile: HostedProgramProfileId,
   override: HostedProgramProfileOverride,
+  /** What the person reviewed in its preview: refused with `changed` if it no longer is. */
+  revision: HostedProgramProfileRevision,
+  program: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type HostedProgramOverrideProfileInput = typeof HostedProgramOverrideProfileInput.Type;
+
+/**
+ * What saving would make, before anything is saved: a profile a person wrote, or a shipped one
+ * with their override. The answer's listing shows what it would run, its revision and program.
+ */
+export const HostedProgramPreviewProfileInput = Schema.Union([
+  Schema.Struct({ profile: HostedProgramProfileDraft }),
+  Schema.Struct({ shipped: HostedProgramProfileId, override: HostedProgramProfileOverride }),
+]);
+export type HostedProgramPreviewProfileInput = typeof HostedProgramPreviewProfileInput.Type;
 
 /** Reset removes a shipped profile's override; delete removes a user or agent profile. */
 export const HostedProgramProfileTarget = Schema.Struct({ profile: HostedProgramProfileId });

@@ -238,7 +238,10 @@ export const HostedProgramToolProfilesResult = Schema.Struct({
       mcp: Schema.optionalKey(Schema.String),
     }),
   ),
-  /** The profile named in the input, in full. */
+  /**
+   * The profile named in the input, while the user lets agents use it. Its variables' values
+   * show only for an unconfirmed profile your thread made.
+   */
   profile: Schema.optionalKey(HostedProgramProfile),
 });
 export type HostedProgramToolProfilesResult = typeof HostedProgramToolProfilesResult.Type;

@@ -135,6 +135,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.hostedProgramInstallWithAgent]: AuthOrchestrationOperateScope,
   // A profile is a command the host runs for agents and people: settings:write plus
   // terminal:operate, below. Confirming one approves its exact command, as a terminal runs it.
+  [WS_METHODS.hostedProgramPreviewProfile]: AuthTerminalOperateScope,
   [WS_METHODS.hostedProgramSaveProfile]: AuthTerminalOperateScope,
   [WS_METHODS.hostedProgramOverrideProfile]: AuthTerminalOperateScope,
   [WS_METHODS.hostedProgramResetProfile]: AuthTerminalOperateScope,
@@ -151,6 +152,8 @@ export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 
 /** Saving, overriding, resetting or deleting a profile changes what the host runs. */
 const HOSTED_PROGRAM_PROFILE_WRITES: ReadonlySet<string> = new Set([
+  // A preview resolves programs on the host for an editor about to save: saving's grant.
+  WS_METHODS.hostedProgramPreviewProfile,
   WS_METHODS.hostedProgramSaveProfile,
   WS_METHODS.hostedProgramOverrideProfile,
   WS_METHODS.hostedProgramResetProfile,

@@ -2,6 +2,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   type HostedProgramProfile,
   type HostedProgramProfileDraft,
+  type HostedProgramProfileOverride,
   type ServerSettings as ServerSettingsType,
   ThreadId,
 } from "@t3tools/contracts";
@@ -91,6 +92,27 @@ const services = Effect.all({
   settings: ServerSettings.ServerSettingsService,
 });
 
+/** What a person reviews before saving: the preview's revision and program. */
+const reviewedOf = (resolved: HostedProgramProfiles.ResolvedProfile) => ({
+  revision: resolved.revision,
+  program: resolved.program,
+});
+
+/** A person's save in Settings: previewed, then saved as reviewed. */
+const savePreviewed = (draft: HostedProgramProfileDraft) =>
+  Effect.gen(function* () {
+    const { profiles, person } = yield* services;
+    const preview = yield* profiles.preview({ profile: draft });
+    return yield* person.save(draft, reviewedOf(preview));
+  });
+
+const overridePreviewed = (id: string, fields: HostedProgramProfileOverride) =>
+  Effect.gen(function* () {
+    const { profiles, person } = yield* services;
+    const preview = yield* profiles.preview({ shipped: id, override: fields });
+    return yield* person.override(id, fields, reviewedOf(preview));
+  });
+
 const stored = Effect.flatMap(ServerSettings.ServerSettingsService, (settings) =>
   settings.getSettings.pipe(Effect.map((current) => current.hostedPrograms)),
 );
@@ -108,13 +130,17 @@ describe("hosted program profiles", () => {
     "an override stores only the fields changed, follows T3's updates for the rest, and reset removes it",
     () =>
       Effect.gen(function* () {
-        const { profiles, person } = yield* services;
-        yield* person.override("fakeview", {
+        const { profiles } = yield* services;
+        yield* overridePreviewed("fakeview", {
           find: ["/opt/fakeview/run.sh"],
           launch: { audio: true },
         });
+        // Its fields, and the person's approval of the profile they make with T3's.
         expect((yield* stored).overrides).toEqual({
-          fakeview: { find: ["/opt/fakeview/run.sh"], launch: { audio: true } },
+          fakeview: {
+            fields: { find: ["/opt/fakeview/run.sh"], launch: { audio: true } },
+            confirmed: { at: expect.any(String), revision: expect.any(String) },
+          },
         });
         const overridden = yield* profiles.get("fakeview");
         // The group's other fields are T3's.
@@ -149,22 +175,20 @@ describe("hosted program profiles", () => {
     "refuses an override that is invalid or that no launch would read, saying nothing of it",
     () =>
       Effect.gen(function* () {
-        const { person, profiles } = yield* services;
-        const refused = yield* person
-          .override("fakeview", {
-            launch: { display: "x12" as never, env: { API_TOKEN: "s3cret-value" } },
-          })
-          .pipe(Effect.flip);
+        const { profiles } = yield* services;
+        const refused = yield* overridePreviewed("fakeview", {
+          launch: { display: "x12" as never, env: { API_TOKEN: "s3cret-value" } },
+        }).pipe(Effect.flip);
         expect(refused).toMatchObject({ _tag: "HostedProgramProfileError", reason: "invalid" });
         // Its message is the reason's alone: an override's env can hold secrets.
         expect(refused.message).not.toContain("s3cret-value");
         // Blender's extension builds its launch: an override would show what never runs.
         expect(
-          yield* person.override("blender", { find: ["/opt/blender/blender"] }).pipe(Effect.flip),
+          yield* overridePreviewed("blender", { find: ["/opt/blender/blender"] }).pipe(Effect.flip),
         ).toMatchObject({ reason: "builtIn" });
-        expect(yield* person.override("fakecad", { name: "Mine" }).pipe(Effect.flip)).toMatchObject(
-          { reason: "notShipped" },
-        );
+        expect(
+          yield* overridePreviewed("fakecad", { name: "Mine" }).pipe(Effect.flip),
+        ).toMatchObject({ reason: "notShipped" });
         expect((yield* stored).overrides ?? {}).toEqual({});
         expect((yield* profiles.get("blender"))?.profile).toEqual(BLENDER_PROFILE);
       }).pipe(Effect.provide(layerWith())),
@@ -174,14 +198,14 @@ describe("hosted program profiles", () => {
     "a person's save confirms what runs, the program it finds included, and any change unconfirms it",
     () =>
       Effect.gen(function* () {
-        const { profiles, person } = yield* services;
+        const { profiles } = yield* services;
         const mcp = {
           command: ["fakecad-mcp", "--port", "{port}"],
           env: { FAKECAD_HOME: "/opt/fakecad" },
           readOnlyTools: ["get_document"],
           portStaysOpenWarning: false,
         } as const;
-        const saved = yield* person.save({
+        const saved = yield* savePreviewed({
           ...FAKECAD,
           launch: { ...FAKECAD.launch, env: { A: "1" } },
           mcp,
@@ -226,10 +250,13 @@ describe("hosted program profiles", () => {
         // The person read a different program than the one `find` resolves to now.
         expect(
           yield* person
-            .confirm("fakecad", saved.revision, "/opt/fakecad/bin/fakecad")
+            .confirm("fakecad", { revision: saved.revision, program: "/opt/fakecad/bin/fakecad" })
             .pipe(Effect.flip),
         ).toMatchObject({ reason: "changed" });
-        const confirmed = yield* person.confirm("fakecad", saved.revision, "/usr/bin/fakecad");
+        const confirmed = yield* person.confirm("fakecad", {
+          revision: saved.revision,
+          program: "/usr/bin/fakecad",
+        });
         expect(confirmed).toMatchObject({ confirmed: true, changedSinceConfirmed: false });
         expect(confirmed.profile.confirmed?.program).toBe("/usr/bin/fakecad");
 
@@ -240,11 +267,10 @@ describe("hosted program profiles", () => {
           changedSinceConfirmed: true,
           program: "/home/user/.local/bin/fakecad",
         });
-        const again = yield* person.confirm(
-          "fakecad",
-          saved.revision,
-          "/home/user/.local/bin/fakecad",
-        );
+        const again = yield* person.confirm("fakecad", {
+          revision: saved.revision,
+          program: "/home/user/.local/bin/fakecad",
+        });
         expect(again).toMatchObject({ confirmed: true });
       }).pipe(Effect.provide(layerWith({ host })));
     },
@@ -266,7 +292,7 @@ describe("hosted program profiles", () => {
       expect(yield* Queue.take(seen)).toEqual(["blender:yes", "fakeview:yes"]);
       const saved = yield* profiles.agentSave(FAKECAD, threadA);
       expect(yield* Queue.take(seen)).toEqual(["blender:yes", "fakeview:yes", "fakecad:no"]);
-      yield* person.confirm("fakecad", saved.revision, saved.program);
+      yield* person.confirm("fakecad", { revision: saved.revision, program: saved.program });
       expect(yield* Queue.take(seen)).toEqual(["blender:yes", "fakeview:yes", "fakecad:yes"]);
       yield* profiles.delete("fakecad");
       expect(yield* Queue.take(seen)).toEqual(["blender:yes", "fakeview:yes"]);
@@ -280,22 +306,28 @@ describe("hosted program profiles", () => {
       // The agent changed it after the person read it.
       yield* profiles.agentSave({ ...FAKECAD, name: "FakeCAD 2" }, threadA);
       expect(
-        yield* person.confirm("fakecad", saved.revision, saved.program).pipe(Effect.flip),
+        yield* person
+          .confirm("fakecad", { revision: saved.revision, program: saved.program })
+          .pipe(Effect.flip),
       ).toMatchObject({ reason: "changed" });
       expect((yield* stored).profiles?.fakecad?.confirmed).toBeUndefined();
 
       const current = yield* profiles.get("fakecad");
-      yield* person.confirm("fakecad", current!.revision, current!.program);
+      yield* person.confirm("fakecad", { revision: current!.revision, program: current!.program });
       expect(yield* profiles.get("fakecad")).toMatchObject({
         confirmed: true,
         // Still the agent's and its thread's, now one a person stands behind.
         profile: { origin: "agent", madeBy: { threadId: threadA }, name: "FakeCAD 2" },
       });
       expect(
-        yield* person.confirm("blender", saved.revision, undefined).pipe(Effect.flip),
+        yield* person
+          .confirm("blender", { revision: saved.revision, program: undefined })
+          .pipe(Effect.flip),
       ).toMatchObject({ _tag: "HostedProgramProfileShippedError" });
       expect(
-        yield* person.confirm("nope", saved.revision, undefined).pipe(Effect.flip),
+        yield* person
+          .confirm("nope", { revision: saved.revision, program: undefined })
+          .pipe(Effect.flip),
       ).toMatchObject({ _tag: "HostedProgramUnknownProfileError" });
     }).pipe(Effect.provide(layerWith())),
   );
@@ -329,7 +361,7 @@ describe("hosted program profiles", () => {
 
         // Once a person confirms it, it is theirs to change.
         const again = yield* profiles.agentSave(FAKECAD, threadA);
-        yield* person.confirm("fakecad", again.revision, again.program);
+        yield* person.confirm("fakecad", { revision: again.revision, program: again.program });
         expect(
           yield* profiles.agentSave({ ...FAKECAD, find: ["/tmp/x"] }, threadA).pipe(Effect.flip),
         ).toMatchObject({ _tag: "HostedProgramProfileAgentMayNotError" });
@@ -338,7 +370,7 @@ describe("hosted program profiles", () => {
         });
 
         // A person's own profile, too, and a person deletes either.
-        yield* person.save({ ...FAKECAD, id: "mine", name: "Mine" });
+        yield* savePreviewed({ ...FAKECAD, id: "mine", name: "Mine" });
         expect(
           yield* profiles.agentSave({ ...FAKECAD, id: "mine" }, threadA).pipe(Effect.flip),
         ).toMatchObject({ _tag: "HostedProgramProfileAgentMayNotError" });
@@ -347,4 +379,93 @@ describe("hosted program profiles", () => {
         expect((yield* stored).profiles ?? {}).toEqual({});
       }).pipe(Effect.provide(layerWith())),
   );
+
+  it.effect(
+    "an override is confirmed by its own approval: a T3 update asks again, and reset makes it T3's",
+    () => {
+      const host = hostWith({ fakecad: "/usr/bin/fakecad", fakeview: "/usr/bin/fakeview" });
+      return Effect.gen(function* () {
+        const { profiles, person } = yield* services;
+        // As shipped, T3's: confirmed, running what `find` resolves to.
+        expect(yield* profiles.get("fakeview")).toMatchObject({
+          confirmed: true,
+          executable: "/usr/bin/fakeview",
+        });
+        yield* overridePreviewed("fakeview", { launch: { audio: true } });
+        expect(yield* profiles.get("fakeview")).toMatchObject({
+          confirmed: true,
+          executable: "/usr/bin/fakeview",
+          override: { launch: { audio: true } },
+        });
+        // A T3 update changes the profile the override makes: the person approves it again.
+        const updated = { ...FAKEVIEW, minVersion: "2.0" };
+        const afterUpdate = yield* profiles
+          .get("fakeview")
+          .pipe(Effect.provideService(AgentProfiles, [BLENDER_PROFILE, updated]));
+        expect(afterUpdate).toMatchObject({ confirmed: false, changedSinceConfirmed: true });
+        const reconfirmed = yield* person
+          .confirm("fakeview", reviewedOf(afterUpdate!))
+          .pipe(Effect.provideService(AgentProfiles, [BLENDER_PROFILE, updated]));
+        expect(reconfirmed).toMatchObject({ confirmed: true });
+
+        // Saved against a preview the program moved since: nothing changes.
+        const preview = yield* profiles.preview({
+          shipped: "fakeview",
+          override: { launch: { audio: false } },
+        });
+        host.set("fakeview", "/tmp/fakeview");
+        expect(
+          yield* person
+            .override("fakeview", { launch: { audio: false } }, reviewedOf(preview))
+            .pipe(Effect.flip),
+        ).toMatchObject({ reason: "changed" });
+        expect((yield* stored).overrides?.fakeview?.fields).toEqual({ launch: { audio: true } });
+
+        // Reset: T3's again, trusted as it ships.
+        yield* profiles.reset("fakeview");
+        expect(yield* profiles.get("fakeview")).toMatchObject({
+          confirmed: true,
+          executable: "/tmp/fakeview",
+        });
+        expect(
+          yield* person
+            .confirm("fakeview", { revision: preview.revision, program: undefined })
+            .pipe(Effect.flip),
+        ).toMatchObject({ _tag: "HostedProgramProfileShippedError" });
+      }).pipe(Effect.provide(layerWith({ host })));
+    },
+  );
+
+  it.effect("a person's save confirms only what its preview showed", () => {
+    const host = hostWith({});
+    return Effect.gen(function* () {
+      const { profiles, person } = yield* services;
+      // Confirmed while its program is missing: nothing to run until confirmed again.
+      const missing = yield* savePreviewed(FAKECAD);
+      expect(missing).toMatchObject({ confirmed: true });
+      expect(missing.executable).toBeUndefined();
+
+      host.set("fakecad", "/usr/bin/fakecad");
+      const preview = yield* profiles.preview({ profile: FAKECAD });
+      expect(preview).toMatchObject({ confirmed: false, program: "/usr/bin/fakecad" });
+      // The profile edited after its preview: refused, and nothing saved.
+      expect(
+        yield* person
+          .save({ ...FAKECAD, find: ["/tmp/fakecad"] }, reviewedOf(preview))
+          .pipe(Effect.flip),
+      ).toMatchObject({ reason: "changed" });
+      // The program moved after its preview: refused too.
+      host.set("fakecad", "/home/user/.local/bin/fakecad");
+      expect(yield* person.save(FAKECAD, reviewedOf(preview)).pipe(Effect.flip)).toMatchObject({
+        reason: "changed",
+      });
+      expect((yield* stored).profiles?.fakecad?.confirmed?.program).toBeUndefined();
+
+      const saved = yield* savePreviewed(FAKECAD);
+      expect(saved).toMatchObject({
+        confirmed: true,
+        executable: "/home/user/.local/bin/fakecad",
+      });
+    }).pipe(Effect.provide(layerWith({ host })));
+  });
 });

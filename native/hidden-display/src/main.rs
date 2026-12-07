@@ -90,6 +90,15 @@ enum Cli {
     },
 }
 
+/// A plain variable name, as T3 checks a profile's: never one holding `=` or starting with a digit.
+fn is_variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+        && chars.all(|rest| rest == '_' || rest.is_ascii_alphanumeric())
+}
+
 fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
     let mut args = args.into_iter();
     let mut first = args.next();
@@ -162,8 +171,8 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
                 let (name, value) = pair
                     .to_str()
                     .and_then(|pair| pair.split_once('='))
-                    .filter(|(name, _)| !name.is_empty())
-                    .ok_or("--env takes NAME=VALUE")?;
+                    .filter(|(name, _)| is_variable_name(name))
+                    .ok_or("--env takes NAME=VALUE, NAME letters, digits and _")?;
                 run.env.push((name.into(), value.into()));
             }
             "--fullscreen" => {
@@ -904,7 +913,7 @@ mod tests {
                 ("EMPTY".into(), "".into())
             ]
         );
-        for bad in ["NOVALUE", "=x"] {
+        for bad in ["NOVALUE", "=x", "1ABC=x", "A-B=x", "A B=x", "\u{e9}T\u{e9}=x"] {
             assert!(parse_args(args(&["--state-dir", "/s", "--env", bad, "--", "p"])).is_err());
         }
     }
