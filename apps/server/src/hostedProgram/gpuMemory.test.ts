@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import type * as Scope from "effect/Scope";
 
 import * as GpuMemory from "./gpuMemory.ts";
@@ -68,6 +69,9 @@ const machine = Effect.fnUntraced(function* (options?: {
       .makeDirectory(path.dirname(file), { recursive: true })
       .pipe(Effect.andThen(fs.writeFileString(file, text)));
   const smiCalls: Array<ReadonlyArray<string>> = [];
+  // Opened again before the folder is removed.
+  const fdMode = (dir: string, mode: number) =>
+    Effect.acquireRelease(fs.chmod(dir, mode), () => fs.chmod(dir, 0o755).pipe(Effect.ignore));
   return {
     smiCalls,
     /** The reader, made once the machine's cards are in place, as the server makes it at start. */
@@ -117,6 +121,10 @@ const machine = Effect.fnUntraced(function* (options?: {
     /** The fdinfo of `pid`'s open file `fd` can't be read, as when the kernel refuses it. */
     unreadableFdinfo: (pid: number, fd: number) =>
       fs.remove(path.join(procRoot, String(pid), "fdinfo", String(fd))),
+    /** `pid`'s open files can't be listed, until the test ends. */
+    unlisted: (pid: number) => fdMode(path.join(procRoot, String(pid), "fd"), 0o000),
+    /** `pid`'s open files are listed, but what each is can't be read, until the test ends. */
+    unnamed: (pid: number) => fdMode(path.join(procRoot, String(pid), "fd"), 0o444),
     /** An open file that isn't a GPU's. */
     otherFile: Effect.fnUntraced(function* (pid: number, fd: number) {
       yield* fs.makeDirectory(path.join(procRoot, String(pid), "fd"), { recursive: true });
@@ -316,13 +324,40 @@ describe("GpuMemory", () => {
           // A live process whose DRM file's fdinfo can't be read.
           yield* fake.drmClient(603, 5, `${amd}drm-client-id:\t4\ndrm-resident-vram:\t1024 KiB\n`);
           yield* fake.unreadableFdinfo(603, 5);
-          const gpus = yield* fake.gpus();
-          expect(yield* gpus.processes([600, 601, 602, 603])).toEqual(
+          // Processes whose open files the kernel won't list, or won't name.
+          yield* fake.drmClient(604, 5, `${amd}drm-client-id:\t5\ndrm-resident-vram:\t1024 KiB\n`);
+          yield* fake.drmClient(605, 5, `${amd}drm-client-id:\t6\ndrm-resident-vram:\t1024 KiB\n`);
+          yield* fake.unlisted(604);
+          yield* fake.unnamed(605);
+          // One closed its file mid-walk: what it still holds counts.
+          yield* fake.drmClient(606, 5, `${amd}drm-client-id:\t7\ndrm-resident-vram:\t1024 KiB\n`);
+          yield* fake.drmClient(606, 6, `${amd}drm-client-id:\t8\ndrm-resident-vram:\t1024 KiB\n`);
+          const fs = yield* FileSystem.FileSystem;
+          const gpus = yield* fake.gpus().pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              readLink: (link) =>
+                link.endsWith("/606/fd/6")
+                  ? Effect.fail(
+                      PlatformError.systemError({
+                        _tag: "NotFound",
+                        module: "FileSystem",
+                        method: "readLink",
+                        pathOrDescriptor: link,
+                      }),
+                    )
+                  : fs.readLink(link),
+            }),
+          );
+          expect(yield* gpus.processes([600, 601, 602, 603, 604, 605, 606])).toEqual(
             new Map([
               [600, null],
               [601, null],
               [602, 0],
               [603, null],
+              [604, null],
+              [605, null],
+              [606, 1024 * 1024],
             ]),
           );
         }),
