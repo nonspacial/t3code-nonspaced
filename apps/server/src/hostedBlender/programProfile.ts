@@ -84,12 +84,25 @@ export const recoveryStemOf = (profile: HostedProgramProfile, name: string) => {
 };
 
 /**
- * Without its own pattern, a profile's copy is `<stem>.wip-<tag>-<profile>` with its first
+ * The extension `name` ends with, as written there: the profile's that matches it, or with none
+ * declared (any file) its own. Empty when it has none.
+ */
+const extensionOf = (profile: HostedProgramProfile, name: string) => {
+  const { extensions } = profile.project;
+  if (extensions.length === 0) {
+    const dot = name.lastIndexOf(".");
+    return dot > 0 ? name.slice(dot) : "";
+  }
+  const lower = name.toLowerCase();
+  const match = extensions.find((candidate) => lower.endsWith(candidate.toLowerCase()));
+  return match === undefined ? "" : name.slice(name.length - match.length);
+};
+
+/**
+ * Without its own pattern, a profile's copy is `<stem>.wip-<tag>-<profile>` with its master's
  * extension, so programs sharing an extension never share a copy. Blender's names its own.
  */
-const workingCopyPattern = (profile: HostedProgramProfile) =>
-  profile.project.workingCopyName ??
-  `{stem}.wip-{tag}-${profile.id}${profile.project.extensions[0] ?? ""}`;
+const defaultInfix = (profile: HostedProgramProfile, tag: string) => `.wip-${tag}-${profile.id}`;
 
 /** The working copy of `masterName` for the thread tagged `tag`, beside its master. */
 export const workingCopyNameOf = (
@@ -97,25 +110,58 @@ export const workingCopyNameOf = (
   masterName: string,
   tag: string,
 ) => {
-  const lower = masterName.toLowerCase();
-  const extension = profile.project.extensions.find((candidate) =>
-    lower.endsWith(candidate.toLowerCase()),
-  );
-  const stem = extension === undefined ? masterName : masterName.slice(0, -extension.length);
-  return fillPlaceholders(workingCopyPattern(profile), { stem, tag });
+  const extension = extensionOf(profile, masterName);
+  const stem = masterName.slice(0, masterName.length - extension.length);
+  const pattern = profile.project.workingCopyName;
+  return pattern === undefined
+    ? `${stem}${defaultInfix(profile, tag)}${extension}`
+    : fillPlaceholders(pattern, { stem, tag });
 };
 
-/** What every working copy of the thread tagged `tag` ends with, after its master's stem. */
-export const workingCopySuffixOf = (profile: HostedProgramProfile, tag: string) =>
-  fillPlaceholders(workingCopyPattern(profile).slice("{stem}".length), { tag });
+/**
+ * The name earlier builds gave a copy without its own pattern, with the profile's first
+ * extension whatever the master's; undefined where that is today's name.
+ */
+export const earlierWorkingCopyNameOf = (
+  profile: HostedProgramProfile,
+  masterName: string,
+  tag: string,
+) => {
+  const { extensions, workingCopyName } = profile.project;
+  // A file profile took no file at all without extensions then.
+  if (workingCopyName !== undefined || extensions.length === 0) return undefined;
+  const extension = extensionOf(profile, masterName);
+  const stem = masterName.slice(0, masterName.length - extension.length);
+  const earlier = `${stem}${defaultInfix(profile, tag)}${extensions[0]}`;
+  return earlier === workingCopyNameOf(profile, masterName, tag) ? undefined : earlier;
+};
+
+/** The extensions a master of the copy named `copyName` may have. */
+export const masterExtensionsOf = (profile: HostedProgramProfile, copyName: string) =>
+  profile.project.extensions.length === 0
+    ? [extensionOf(profile, copyName)]
+    : profile.project.extensions;
+
+/** The stem of the master `name` is the thread's working copy of, or undefined when it is none. */
+export const copyStemOf = (profile: HostedProgramProfile, name: string, tag: string) => {
+  const pattern = profile.project.workingCopyName;
+  if (pattern !== undefined) {
+    const suffix = fillPlaceholders(pattern.slice("{stem}".length), { tag });
+    return name.endsWith(suffix) ? name.slice(0, name.length - suffix.length) : undefined;
+  }
+  const infix = defaultInfix(profile, tag);
+  const named = name.slice(0, name.length - extensionOf(profile, name).length);
+  return named.endsWith(infix) ? named.slice(0, named.length - infix.length) : undefined;
+};
 
 /** Blender keeps at most 32 save versions, the most a backup's `#` stands for. */
 const SAVE_VERSIONS = 32;
 
-/** A user or agent profile's pattern may name `..` or a path; backups only sit beside the copy. */
-const isBesideCopy = (name: string) => name !== "." && name !== ".." && !/[\\/]/.test(name);
-
-/** Every backup a save may leave beside the copy named `copyName`, numbered ones first to last. */
+/**
+ * Every backup a save may leave beside the copy named `copyName`, numbered ones first to last.
+ * Only names made from the copy's whole name count, never the copy's own or a path: a profile
+ * stored before T3 checked its patterns may still name another file.
+ */
 export const backupNamesOf = (profile: HostedProgramProfile, copyName: string) =>
   (profile.project.backups ?? [])
     .flatMap((pattern) => {
@@ -125,7 +171,7 @@ export const backupNamesOf = (profile: HostedProgramProfile, copyName: string) =
         ? pieces
         : Array.from({ length: SAVE_VERSIONS }, (_, index) => pieces.join(String(index + 1)));
     })
-    .filter(isBesideCopy);
+    .filter((name) => name !== copyName && name.includes(copyName) && !/[\\/]/.test(name));
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -218,6 +264,8 @@ export const programHelperArguments = (
     ...(profile.launch.audio && launch.userRuntime !== undefined
       ? ["--user-runtime", launch.userRuntime]
       : []),
+    // The helper fails the launch rather than hand a program the person's bus in its own's place.
+    ...(profile.launch.sessionBus === "private" ? ["--session-bus", "private"] : []),
     // The profile's variables reach the program alone, never labwc or the helper.
     ...profileVariables(profile, launch).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
     "--width",

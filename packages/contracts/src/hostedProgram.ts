@@ -297,6 +297,27 @@ const onlyShippedMayUse = Schema.makeFilter(
   },
 );
 
+/**
+ * Names a save leaves beside the copy: the copy's a plain name, and every backup made from the
+ * copy's whole name and more. Checked as a profile is saved, so one stored before still reads.
+ */
+const namesBesideCopy = Schema.makeFilter(
+  (profile: {
+    readonly project: {
+      readonly workingCopyName?: string;
+      readonly backups?: ReadonlyArray<string>;
+    };
+  }) =>
+    !/[\\/]/.test(profile.project.workingCopyName ?? "") &&
+    (profile.project.backups ?? []).every(
+      (pattern) => pattern.includes("{name}") && pattern !== "{name}" && !/[\\/]/.test(pattern),
+    ),
+  {
+    message:
+      "A working copy's name is a plain file name, and each backup is {name} with more around it, never a path",
+  },
+);
+
 export const HostedProgramProfileOrigin = Schema.Literals(["shipped", "user", "agent"]);
 
 /** A hash of everything a profile runs; a person's confirmation is of one revision. */
@@ -336,8 +357,14 @@ export const HostedProgramProfile = closed({
 }).check(onlyShippedMayUse);
 export type HostedProgramProfile = typeof HostedProgramProfile.Type;
 
+/** A profile as T3 saves it: what it stores, with the names its copies leave checked too. */
+export const HostedProgramProfileToSave = HostedProgramProfile.check(namesBesideCopy);
+
 /** A user or agent profile as a person or an agent writes it. */
-export const HostedProgramProfileDraft = closed(draftFields).check(onlyShippedMayUse);
+export const HostedProgramProfileDraft = closed(draftFields).check(
+  onlyShippedMayUse,
+  namesBesideCopy,
+);
 export type HostedProgramProfileDraft = typeof HostedProgramProfileDraft.Type;
 
 const partial = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
@@ -442,7 +469,7 @@ export type HostedProgramSetupThread = typeof HostedProgramSetupThread.Type;
 export const HostedProgramSettings = Schema.Struct({
   /** Agents may start and drive it. Off until the person switches it on. */
   allowAgents: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
-  /** Replaces the program its profile's MCP command runs. Empty runs the profile's own. */
+  /** Blender's only: replaces the program its MCP runs. Empty runs the profile's own. */
   mcpPath: TrimmedString.pipe(Schema.withDecodingDefaultKey(Effect.succeed(""))),
 });
 export type HostedProgramSettings = typeof HostedProgramSettings.Type;
@@ -491,7 +518,21 @@ export type HostedProgramsSettings = typeof HostedProgramsSettings.Type;
 
 export const HostedProgramsSettingsPatch = Schema.Struct({
   enabled: Schema.optionalKey(Schema.Boolean),
-  programs: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramSettingsPatch)),
+  /**
+   * Only Blender's MCP path, which its setup check finds: another profile's MCP command is part of
+   * what a person confirmed, and a path beside it would change what runs unconfirmed.
+   */
+  programs: Schema.optionalKey(
+    Schema.Record(HostedProgramProfileId, HostedProgramSettingsPatch).check(
+      Schema.makeFilter(
+        (programs: Readonly<Record<string, { readonly mcpPath?: string }>>) =>
+          Object.entries(programs).every(
+            ([id, program]) => id === BLENDER_PROFILE_ID || program.mcpPath === undefined,
+          ),
+        { message: "Only Blender takes an MCP path; change another program's MCP in its profile" },
+      ),
+    ),
+  ),
   extensions: Schema.optionalKey(
     Schema.Struct({
       blender: Schema.optionalKey(Schema.Struct({ timeline: Schema.optionalKey(Schema.Boolean) })),
@@ -499,6 +540,12 @@ export const HostedProgramsSettingsPatch = Schema.Struct({
   ),
 });
 export type HostedProgramsSettingsPatch = typeof HostedProgramsSettingsPatch.Type;
+
+/** The person's path for the profile's MCP: Blender's alone, which its setup finds. */
+export const hostedProgramMcpPath = (
+  hostedPrograms: HostedProgramsSettings,
+  profile: HostedProgramProfileId,
+) => (profile === BLENDER_PROFILE_ID ? (hostedPrograms.programs[profile]?.mcpPath ?? "") : "");
 
 /** Whether agents may use the profile's program, which needs hosted programs on as well. */
 export const hostedProgramAllowsAgents = (

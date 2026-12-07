@@ -323,9 +323,11 @@ export const make = Effect.gen(function* () {
       });
       const extensions = input.imageOnly
         ? WorkspaceSearchIndex.IMAGE_EXTENSIONS
-        : input.extension === undefined
-          ? undefined
-          : [input.extension];
+        : input.extensions !== undefined
+          ? input.extensions
+          : input.extension === undefined
+            ? undefined
+            : [input.extension];
       const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "paths");
       markSearched(indexKey, yield* Clock.currentTimeMillis);
       const result = yield* Effect.gen(function* () {

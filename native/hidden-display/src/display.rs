@@ -1,8 +1,8 @@
 //! The hidden display: private directories, a T3-owned labwc config, and the two children.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io;
+use std::io::{self, BufRead};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::CommandExt;
@@ -385,6 +385,16 @@ pub fn labwc_env(
     env
 }
 
+/// The private session bus's environment: isolated as labwc's is, in the private runtime dir.
+pub fn bus_env(parent: impl IntoIterator<Item = (OsString, OsString)>, paths: &Paths) -> Env {
+    let mut env = with(
+        isolated(parent),
+        &[("XDG_RUNTIME_DIR", &paths.runtime), ("TMPDIR", &paths.tmp)],
+    );
+    env.retain(|(key, _)| key != "DBUS_SESSION_BUS_ADDRESS");
+    env
+}
+
 /// How the program reaches the display and audio.
 pub struct ProgramDisplay<'a> {
     /// labwc's Wayland socket, or `None` to keep the program on X11.
@@ -395,6 +405,9 @@ pub struct ProgramDisplay<'a> {
     pub audio: Env,
     /// Blender's settings copy, as `BLENDER_USER_RESOURCES`; `None` for every other program.
     pub user_resources: Option<&'a Path>,
+    /// The address of the program's own session bus (`start_private_bus`); `None` keeps the
+    /// person's, as their environment names it.
+    pub session_bus: Option<&'a OsStr>,
 }
 
 /// labwc drops `TMPDIR` from programs it starts, so the program is started by the helper instead,
@@ -430,7 +443,67 @@ pub fn program_env(
         env.push(("DISPLAY".into(), x11.into()));
     }
     env.extend(display.audio);
+    if let Some(address) = display.session_bus {
+        env.retain(|(key, _)| key != "DBUS_SESSION_BUS_ADDRESS");
+        env.push(("DBUS_SESSION_BUS_ADDRESS".into(), address.to_owned()));
+    }
     env
+}
+
+/// A session bus of the program's own: a `dbus-daemon` listening in `dir`, which dies with the
+/// helper. Its address once it listens, or why there is none, so a program that asked for its own
+/// bus never falls back to the person's.
+pub fn start_private_bus(
+    dbus_daemon: &OsStr,
+    dir: &Path,
+    env: Env,
+) -> io::Result<(Child, OsString)> {
+    let mut address = OsString::from("--address=unix:dir=");
+    address.push(dir);
+    let mut command = Command::new(dbus_daemon);
+    command
+        .args([
+            "--session",
+            "--nofork",
+            "--nopidfile",
+            "--nosyslog",
+            "--print-address",
+        ])
+        .arg(address)
+        .env_clear()
+        .envs(env)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(io::stderr());
+    unsafe {
+        command.pre_exec(|| {
+            if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
+        });
+    }
+    let mut daemon = command.spawn().map_err(|error| {
+        io::Error::new(
+            error.kind(),
+            format!("the program asks for a private session bus, and dbus-daemon could not start: {error}"),
+        )
+    })?;
+    let mut line = String::new();
+    let read = daemon
+        .stdout
+        .take()
+        .map(|stdout| io::BufReader::new(stdout).read_line(&mut line));
+    let address = line.trim();
+    if matches!(read, Some(Ok(_))) && !address.is_empty() {
+        return Ok((daemon, address.into()));
+    }
+    let _ = daemon.kill();
+    let _ = daemon.wait();
+    Err(io::Error::other(
+        "the program asks for a private session bus, and dbus-daemon gave no address",
+    ))
 }
 
 pub fn has_render_node() -> bool {
@@ -693,6 +766,7 @@ mod tests {
             x11: None,
             audio: Vec::new(),
             user_resources: None,
+            session_bus: None,
         }
     }
 
@@ -739,6 +813,7 @@ mod tests {
                 x11: Some(":4"),
                 audio: Vec::new(),
                 user_resources: None,
+                session_bus: None,
             },
         );
         assert_eq!(get(&x11, "DISPLAY"), [":4"]);
@@ -756,6 +831,7 @@ mod tests {
                 x11: Some(":4"),
                 audio: Vec::new(),
                 user_resources: None,
+                session_bus: None,
             },
         );
         assert_eq!(get(&both, "DISPLAY"), [":4"]);
@@ -792,6 +868,71 @@ mod tests {
         assert_eq!(get(&program, "WAYLAND_DISPLAY"), ["/s/wayland-0"]);
     }
 
+    #[test]
+    fn a_private_session_bus_replaces_the_users_and_user_keeps_it() {
+        let mut parent = parent();
+        parent.push((
+            "DBUS_SESSION_BUS_ADDRESS".into(),
+            "unix:path=/run/user/1000/bus".into(),
+        ));
+        let socket = Path::new("/state/run/wayland-0");
+        let user = program_env(parent.clone(), &paths(), wayland(socket));
+        assert_eq!(
+            get(&user, "DBUS_SESSION_BUS_ADDRESS"),
+            ["unix:path=/run/user/1000/bus"]
+        );
+        let private = program_env(
+            parent,
+            &paths(),
+            ProgramDisplay {
+                session_bus: Some(std::ffi::OsStr::new("unix:path=/state/run/bus")),
+                ..wayland(socket)
+            },
+        );
+        assert_eq!(
+            get(&private, "DBUS_SESSION_BUS_ADDRESS"),
+            ["unix:path=/state/run/bus"]
+        );
+    }
+
+    #[test]
+    fn a_private_bus_is_a_daemon_of_its_own_or_a_clear_refusal() {
+        let dir = tempfile::tempdir().unwrap();
+        let env = isolated(std::env::vars_os());
+        let missing =
+            start_private_bus("/nonexistent/dbus-daemon".as_ref(), dir.path(), env.clone())
+                .map(|_| ())
+                .unwrap_err();
+        assert!(missing.to_string().contains("dbus-daemon"), "{missing}");
+        let installed = std::env::var_os("PATH").is_some_and(|paths| {
+            std::env::split_paths(&paths).any(|dir| dir.join("dbus-daemon").is_file())
+        });
+        if !installed {
+            return;
+        }
+        let (mut daemon, address) =
+            start_private_bus("dbus-daemon".as_ref(), dir.path(), env).unwrap();
+        let address = address.to_string_lossy().into_owned();
+        assert!(
+            address.starts_with(&format!("unix:path={}/", dir.path().display())),
+            "{address}"
+        );
+        let listed = Command::new("dbus-send")
+            .args([
+                &format!("--bus={address}"),
+                "--print-reply",
+                "--dest=org.freedesktop.DBus",
+                "/org/freedesktop/DBus",
+                "org.freedesktop.DBus.ListNames",
+            ])
+            .output();
+        let _ = daemon.kill();
+        let _ = daemon.wait();
+        if let Ok(listed) = listed {
+            assert!(listed.status.success(), "{listed:?}");
+        }
+    }
+
     fn listen(path: &Path) -> std::os::unix::net::UnixListener {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::os::unix::net::UnixListener::bind(path).unwrap()
@@ -825,6 +966,7 @@ mod tests {
                 x11: None,
                 audio: both,
                 user_resources: None,
+                session_bus: None,
             },
         );
         assert_eq!(get(&program, "PULSE_SERVER"), [pulse.as_str()]);

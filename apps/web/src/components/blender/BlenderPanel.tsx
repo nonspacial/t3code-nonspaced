@@ -1009,7 +1009,10 @@ function RunningBlender(
       )}
       {props.state.reloadBlocked === undefined ? null : (
         <ReloadBlockedNotice
-          name={blendFileName(quitFileOf(props.state), gt`Untitled scene`)}
+          name={blendFileName(
+            quitFileOf(props.state),
+            program === undefined ? gt`Untitled scene` : gt`Untitled`,
+          )}
           blocker={props.state.reloadBlocked}
         />
       )}
@@ -1160,7 +1163,10 @@ function BlenderToolbar(props: {
     ScrollingSetting,
   );
   // The file Blender has open, which File > Open can have changed since it started.
-  const name = blendFileName(quitFileOf(props.state), gt`Untitled scene`);
+  const name = blendFileName(
+    quitFileOf(props.state),
+    props.program.id === BLENDER_PROFILE_ID ? gt`Untitled scene` : gt`Untitled`,
+  );
   const { canOperate, controller } = props.control;
   const locked = props.state.agentActing === true;
   const quit = props.quit;

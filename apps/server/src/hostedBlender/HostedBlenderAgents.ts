@@ -1,6 +1,7 @@
 import {
   BLENDER_PROFILE_ID,
   hostedProgramAllowsAgents,
+  hostedProgramMcpPath,
   type HostedProgramProfile,
   type HostedProgramProfileId,
   type ThreadId,
@@ -292,7 +293,7 @@ const make = Effect.gen(function* () {
 
   const mcpPathOf = (profile: HostedProgramProfileId) =>
     settings.getSettings.pipe(
-      Effect.map((value) => value.hostedPrograms.programs[profile]?.mcpPath ?? ""),
+      Effect.map((value) => hostedProgramMcpPath(value.hostedPrograms, profile)),
       Effect.orElseSucceed(() => ""),
     );
 
@@ -496,7 +497,7 @@ const make = Effect.gen(function* () {
           const mcp = confirmedMcp(profile);
           const mcpPath = Option.match(value, {
             onNone: () => "",
-            onSome: (current) => current.hostedPrograms.programs[profile.id]?.mcpPath ?? "",
+            onSome: (current) => hostedProgramMcpPath(current.hostedPrograms, profile.id),
           });
           return [
             profile.id,

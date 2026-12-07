@@ -27,7 +27,10 @@ import type { ProgramToOpen } from "../programs/useOpenInProgram";
 
 interface ProjectFilePickerProps {
   readonly setOpen: (open: boolean) => void;
-  /** Lists only that program's files and opens the one picked in the thread's hosted program. */
+  /**
+   * Lists only what that program opens, its files or folders, and opens the one picked in the
+   * thread's hosted program.
+   */
   readonly opensIn?: ProgramToOpen;
   /**
    * The project and thread to pick for, such as the Programs pane's own; null where that thread
@@ -66,8 +69,9 @@ function getEmptyStateMessage(
   error: string | null,
   isPending: boolean,
   resolve: MessageResolver,
-  /** The one kind of file a program lists, with its dot. */
+  /** The kinds of file a program lists, with their dots, as one text. */
   extension: string | undefined,
+  folders: boolean,
 ): string {
   if (error) return error;
   const isSearching = query.trim().length > 0;
@@ -75,6 +79,11 @@ function getEmptyStateMessage(
     return isSearching
       ? resolve(msg("Searching workspace files…"))
       : resolve(msg("Indexing workspace files…"));
+  if (folders) {
+    return isSearching
+      ? resolve(msg("No matching folders."))
+      : resolve(msg("No folders in this project."));
+  }
   if (extension !== undefined) {
     return isSearching
       ? resolve(msg`No matching ${{ extension }} files.`)
@@ -114,33 +123,75 @@ function OpenProjectFilePicker(
   const [query, setQuery] = useState("");
   const [highlightedItemValue, setHighlightedItemValue] = useState<string | null>(null);
   const program = props.opensIn;
-  const extension = program?.extension;
-  // Decided once per host: a host from before `extension` ignores it, so it gets the extension
-  // as its query, as many results as one search returns, and the check below. Only Blender's
-  // files were ever listed from such a host.
-  const byExtension =
-    useServerConfigs().get(target.environmentId)?.environment?.capabilities.searchByExtension ===
-    true;
-  const oldHost = extension !== undefined && !byExtension;
+  const folders = program?.kind === "folder";
+  const extensions = program?.kind === "file" ? program.extensions : [];
+  const shownExtensions = extensions.length === 0 ? undefined : extensions.join(", ");
+  const single = extensions.length === 1 ? extensions[0] : undefined;
+  // Decided once per host: a host from before `extension` (or `extensions`) ignores it, so it
+  // gets as many results as one search returns, and the check below; with one extension, the
+  // extension as its query. Only Blender's files were ever listed from such a host.
+  const capabilities = useServerConfigs().get(target.environmentId)?.environment?.capabilities;
+  const filtered =
+    single !== undefined
+      ? capabilities?.searchByExtension === true
+      : capabilities?.searchByExtensions === true;
+  const oldHost = extensions.length > 0 && !filtered;
   const result = useProjectFilePickerQuery(
     target.environmentId,
     target.cwd,
-    oldHost && query.trim() === "" ? extension : query,
+    oldHost && single !== undefined && query.trim() === "" ? single : query,
     oldHost ? PROJECT_SEARCH_ENTRIES_MAX_LIMIT : PROJECT_FILE_PICKER_RESULT_LIMIT,
-    extension !== undefined && byExtension ? { extension } : undefined,
+    {
+      ...(folders ? { folders } : {}),
+      ...(!filtered || extensions.length === 0
+        ? {}
+        : single !== undefined
+          ? { extension: single }
+          : { extensions }),
+    },
     messages,
   );
   const { resolvedTheme } = useTheme();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const matches = getProjectFilePickerMatches(
-    extension !== undefined
-      ? result.entries.filter((entry) => entry.path.toLowerCase().endsWith(extension.toLowerCase()))
+    extensions.length > 0
+      ? result.entries.filter((entry) =>
+          extensions.some((extension) =>
+            entry.path.toLowerCase().endsWith(extension.toLowerCase()),
+          ),
+        )
       : result.entries,
     result.matchedQuery,
+    PROJECT_FILE_PICKER_RESULT_LIMIT,
+    folders ? "directory" : "file",
   );
   // The old host's extension query highlights nothing the person typed.
   const hasMatchedQuery = /\S/.test(result.matchedQuery) && (!oldHost || /\S/.test(query));
-  const items: CommandPaletteActionItem[] = matches.map((match) => ({
+  const openIn = (relativePath: string) => {
+    if (program === undefined)
+      return useRightPanelStore.getState().openFile(target.threadRef, relativePath);
+    requestHostedBlenderOpen(
+      target.threadRef,
+      relativePath,
+      props.shownThread,
+      props.workingCopy,
+      program.id === BLENDER_PROFILE_ID ? undefined : program,
+    );
+  };
+  // A folder program may open the workspace itself.
+  const workspaceItem: CommandPaletteActionItem | null =
+    folders && query.trim() === ""
+      ? {
+          kind: "action",
+          value: "folder:.",
+          searchTerms: [target.projectName],
+          title: gt`This workspace`,
+          description: target.cwd,
+          icon: <PierreEntryIcon pathValue="." kind="directory" theme={resolvedTheme} />,
+          run: async () => openIn("."),
+        }
+      : null;
+  const matchItems: CommandPaletteActionItem[] = matches.map((match) => ({
     kind: "action",
     value: `file:${match.path}`,
     searchTerms: [match.name, match.path],
@@ -158,19 +209,16 @@ function OpenProjectFilePicker(
         indices={match.pathMatchIndices}
       />
     ),
-    icon: <PierreEntryIcon pathValue={match.path} kind="file" theme={resolvedTheme} />,
-    run: async () => {
-      if (program !== undefined) {
-        requestHostedBlenderOpen(
-          target.threadRef,
-          match.path,
-          props.shownThread,
-          props.workingCopy,
-          program.id === BLENDER_PROFILE_ID ? undefined : program,
-        );
-      } else useRightPanelStore.getState().openFile(target.threadRef, match.path);
-    },
+    icon: (
+      <PierreEntryIcon
+        pathValue={match.path}
+        kind={folders ? "directory" : "file"}
+        theme={resolvedTheme}
+      />
+    ),
+    run: async () => openIn(match.path),
   }));
+  const items = workspaceItem === null ? matchItems : [workspaceItem, ...matchItems];
 
   // Kept rows never re-trigger the primitive's auto-highlight event, so default to the first row.
   const activeItemValue = items.some((item) => item.value === highlightedItemValue)
@@ -182,7 +230,8 @@ function OpenProjectFilePicker(
     result.error,
     result.isPending,
     messages,
-    extension,
+    shownExtensions,
+    folders,
   );
   const openLabel =
     program === undefined
@@ -198,10 +247,11 @@ function OpenProjectFilePicker(
       escapeLabel={gt({ context: "button, leaves the file picker" })`Back`}
       footerActionLabel={openLabel ?? gt`Open file`}
       inputProps={{
-        placeholder:
-          program === undefined
+        placeholder: folders
+          ? gt`Search folders…`
+          : shownExtensions === undefined
             ? gt`Search files…`
-            : gt`Search ${{ extension: program.extension }} files…`,
+            : gt`Search ${{ extension: shownExtensions }} files…`,
       }}
       mode="none"
       items={items.map((item) => item.value)}

@@ -55,7 +55,7 @@ import { startAgentWorkingCopy } from "./agentWorkingCopy.ts";
 import { runningOf } from "./profileRoute.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { FREECAD_PROFILE } from "./freecadProfile.ts";
-import { WorkingCopyRecord, workingCopyName } from "./workingCopies.ts";
+import { threadTag, WorkingCopyRecord, workingCopyName } from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
 import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
@@ -11776,6 +11776,24 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("a file profile with no extensions opens any file, and a folder one the workspace", () =>
+    Effect.gen(function* () {
+      const ANY_FILE: HostedProgramProfile = {
+        ...FAKECAD,
+        project: { kind: "file", extensions: [], defaultOpen: "direct" },
+      };
+      const anyFile = yield* fakecad("mode-any-file", {}, ANY_FILE);
+      NodeFS.writeFileSync(NodePath.join(anyFile.dir, "notes.txt"), "notes\n");
+      yield* anyFile.service.open({ threadId, relativePath: "notes.txt" }, { profile: ANY_FILE });
+      expect(yield* anyFile.awaitState(isRunning)).toMatchObject({ relativePath: "notes.txt" });
+
+      const workspace = yield* fakecad("mode-folder-workspace", {}, FAKECAD_FOLDER);
+      yield* workspace.service.open({ threadId, relativePath: "." }, { profile: FAKECAD_FOLDER });
+      yield* workspace.awaitState(isRunning);
+      expect(workspace.launches()[0]?.program.at(-1)).toBe(NodeFS.realpathSync(workspace.dir));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("a profile with no project starts empty", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState, launches } = yield* fakecad(
@@ -12068,6 +12086,123 @@ describe("Open modes and working copies for any program", () => {
       yield* service.reopen({ threadId, key: shown.copies[0].key, restore: false });
       expect(yield* awaitState(isRunning)).toMatchObject({ relativePath: copyName });
       expect(NodeFS.readFileSync(NodePath.join(dir, copyName), "utf8")).toBe("drawing\n");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a held copy's cleanup takes only backups named from the copy, never its master", () =>
+    Effect.gen(function* () {
+      // As a profile saved before T3 checked its backups may still name them.
+      const STORED: HostedProgramProfile = {
+        ...FAKECAD,
+        project: { ...FAKECAD.project, backups: ["drawing.fcad", "{name}", "{name}.bak"] },
+      };
+      const { dir, service, awaitState } = yield* fakecad(
+        "held-backups",
+        { close: "exits" },
+        STORED,
+      );
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: STORED },
+      );
+      yield* awaitState(isRunning);
+      NodeFS.writeFileSync(NodePath.join(dir, `${copyName}.bak`), "backup");
+      yield* service.closeOnSettle({ threadId });
+      yield* service.heldCopies.pipe(
+        Stream.filter((list) => list.length > 0),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe("drawing\n");
+      expect(NodeFS.existsSync(NodePath.join(dir, `${copyName}.bak`))).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("copy-back never follows a copy that has become a link", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState } = yield* fakecad("copy-back-link", {}, FAKECAD, {
+        threadSettled: () => false,
+      });
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: FAKECAD },
+      );
+      yield* awaitState(knownClean);
+      yield* service.quit({ threadId, save: false }, { profile: "fakecad" });
+      yield* awaitState((state) => state.status !== "running");
+      const copy = NodePath.join(dir, copyName);
+      NodeFS.writeFileSync(NodePath.join(dir, "elsewhere.fcad"), "someone else's\n");
+      NodeFS.rmSync(copy);
+      NodeFS.symlinkSync(NodePath.join(dir, "elsewhere.fcad"), copy);
+      const refused = yield* service
+        .copyBack({ profile: "fakecad", threadId, copy: yield* copyTargetOf(service, threadId) })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("copyNotSeparate");
+      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe("drawing\n");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a copy name reaching out of the master's folder writes nothing there", () =>
+    Effect.gen(function* () {
+      // As a profile saved before T3 took only a plain name may still hold it.
+      const ESCAPING: HostedProgramProfile = {
+        ...FAKECAD,
+        project: {
+          ...FAKECAD.project,
+          workingCopyName: "{stem}.wip-{tag}/../../escaped-{tag}.fcad",
+        },
+      };
+      const { dir, service } = yield* fakecad("copy-escapes", {}, ESCAPING);
+      const outside = NodePath.join(NodePath.dirname(dir), `escaped-${threadTag(threadId)}.fcad`);
+      yield* Effect.addFinalizer(() => Effect.sync(() => NodeFS.rmSync(outside, { force: true })));
+      const refused = yield* service
+        .open({ threadId, relativePath: "drawing.fcad", workingCopy: true }, { profile: ESCAPING })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("notInWorkspace");
+      expect(NodeFS.existsSync(outside)).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("masters alike but for their extension each get their own copy", () =>
+    Effect.gen(function* () {
+      const TWO_KINDS: HostedProgramProfile = {
+        ...FAKECAD,
+        project: { ...FAKECAD.project, extensions: [".fcad", ".fcd"] },
+      };
+      const otherCopy = `drawing.wip-${threadTag(threadId)}-fakecad.fcd`;
+      const { dir, service, awaitState } = yield* fakecad("copy-extension", {}, TWO_KINDS, {
+        threadSettled: () => false,
+      });
+      NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcd"), "other kind\n");
+      const openCopy = (relativePath: string) =>
+        service.open({ threadId, relativePath, workingCopy: true }, { profile: TWO_KINDS });
+      yield* openCopy("drawing.fcad");
+      expect(yield* awaitState(isRunning)).toMatchObject({ relativePath: copyName });
+      yield* service.quit({ threadId, save: false }, { profile: "fakecad" });
+      yield* awaitState((state) => state.status !== "running");
+      yield* openCopy("drawing.fcd");
+      expect(yield* awaitState(isRunning)).toMatchObject({ relativePath: otherCopy });
+      expect(NodeFS.readFileSync(NodePath.join(dir, otherCopy), "utf8")).toBe("other kind\n");
+      expect(NodeFS.readFileSync(NodePath.join(dir, copyName), "utf8")).toBe("drawing\n");
+
+      // A copy this version recorded under the first extension is still the one that opens.
+      const earlier = yield* fakecad("copy-extension-earlier", {}, TWO_KINDS);
+      const real = NodeFS.realpathSync(earlier.dir);
+      NodeFS.writeFileSync(NodePath.join(earlier.dir, "drawing.fcd"), "other kind\n");
+      yield* earlier.service.makeWorkingCopy({
+        threadId,
+        master: NodePath.join(real, "drawing.fcd"),
+        path: NodePath.join(real, copyName),
+        relativePath: copyName,
+        profile: TWO_KINDS,
+      });
+      NodeFS.writeFileSync(NodePath.join(earlier.dir, copyName), "earlier work\n");
+      yield* earlier.service.open(
+        { threadId, relativePath: "drawing.fcd", workingCopy: true },
+        { profile: TWO_KINDS },
+      );
+      expect(yield* earlier.awaitState(isRunning)).toMatchObject({ relativePath: copyName });
+      expect(NodeFS.existsSync(NodePath.join(earlier.dir, otherCopy))).toBe(false);
     }).pipe(Effect.scoped),
   );
 
@@ -12555,13 +12690,14 @@ describe("Open modes and working copies for any program", () => {
         { hook: {} },
         HOOKED,
         {
+          // The copy is saved once copy-back has opened it, as its staging folder is made.
           fileSystem: (base) => ({
             ...base,
-            copyFile: (from, to) =>
-              base.copyFile(from, to).pipe(
+            makeTempDirectoryScoped: (options) =>
+              base.makeTempDirectoryScoped(options).pipe(
                 Effect.tap(() =>
                   Effect.sync(() => {
-                    if (from === copy && to.includes(".t3-copy-back-")) {
+                    if (options?.prefix === ".t3-copy-back-" && copy !== "") {
                       NodeFS.appendFileSync(copy, "saved meanwhile\n");
                     }
                   }),
@@ -12971,19 +13107,16 @@ describe("Open modes and working copies for any program", () => {
           threadSettled: () => false,
           fileSystem: (base) => ({
             ...base,
-            // Staged, it gives the thread a while to move on to another copy before going on.
-            copyFile: (from, to) =>
-              to.includes(".t3-copy-back-")
-                ? base
-                    .copyFile(from, to)
-                    .pipe(
-                      Effect.andThen(Deferred.succeed(staging, undefined)),
-                      Effect.andThen(
-                        Deferred.await(movedOn).pipe(Effect.timeoutOption(Duration.seconds(3))),
-                      ),
-                      Effect.asVoid,
-                    )
-                : base.copyFile(from, to),
+            // Staging, it gives the thread a while to move on to another copy before going on.
+            makeTempDirectoryScoped: (options) =>
+              options?.prefix === ".t3-copy-back-"
+                ? base.makeTempDirectoryScoped(options).pipe(
+                    Effect.tap(() => Deferred.succeed(staging, undefined)),
+                    Effect.tap(() =>
+                      Deferred.await(movedOn).pipe(Effect.timeoutOption(Duration.seconds(3))),
+                    ),
+                  )
+                : base.makeTempDirectoryScoped(options),
             rename: (from, to) =>
               base
                 .rename(from, to)
@@ -13514,6 +13647,153 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         // Kept for the person who runs this proof: T3's own copy of what the test showed.
         const proof = hostEnvironment.T3_TESTED_PROOF_PNG;
         if (proof !== undefined) NodeFS.writeFileSync(proof, frame.png);
+      }).pipe(Effect.scoped),
+  );
+
+  /** A real KWrite's service over a workspace holding note.txt, its settings in the test's folder. */
+  const realKWrite = Effect.fn(function* (prefix: string) {
+    const dir = yield* tempDir(prefix);
+    const workspace = NodePath.join(dir, "work");
+    NodeFS.mkdirSync(workspace, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(workspace, "note.txt"), "hello\n");
+    const xdg = Object.fromEntries(
+      ["CONFIG", "DATA", "CACHE", "STATE"].map((kind) => {
+        const folder = NodePath.join(dir, kind.toLowerCase());
+        NodeFS.mkdirSync(folder);
+        return [`XDG_${kind}_HOME`, folder];
+      }),
+    );
+    const service = yield* serviceFor(
+      layerFor({
+        env: {
+          PATH: hostEnvironment.PATH,
+          XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR,
+          // The person's own bus, which a private one must never hand on.
+          ...(hostEnvironment.DBUS_SESSION_BUS_ADDRESS === undefined
+            ? {}
+            : { DBUS_SESSION_BUS_ADDRESS: hostEnvironment.DBUS_SESSION_BUS_ADDRESS }),
+          ...xdg,
+        },
+        helper: helperBuild,
+        workspaceRoot: workspace,
+        baseDir: dir,
+        // The thread goes on working, so a quit leaves its copy in the project.
+        threadSettled: () => false,
+      }),
+    );
+    const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+    yield* service.threadState(threadId).pipe(
+      Stream.map(shownProgram),
+      Stream.runForEach((state) => Queue.offer(states, state)),
+      Effect.forkScoped,
+    );
+    const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
+      Queue.take(states).pipe(Effect.repeat({ until }));
+    /** Kept for whoever runs this proof: a frame of the run, under `T3_REAL_RUN_FRAMES`. */
+    const keepFrame = (name: string, png: Uint8Array) => {
+      const frames = hostEnvironment.T3_REAL_RUN_FRAMES;
+      if (frames !== undefined) NodeFS.writeFileSync(NodePath.join(frames, `${name}.png`), png);
+    };
+    return { dir, workspace, service, awaitState, keepFrame };
+  });
+
+  it.live("a real KWrite asking for a private session bus gets its own, for its lifetime", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, keepFrame } = yield* realKWrite("real-kwrite-bus");
+      // KWrite started through a launcher that records the bus it was given.
+      const seen = NodePath.join(dir, "bus");
+      const launcher = NodePath.join(dir, "kwrite-launcher");
+      NodeFS.writeFileSync(
+        launcher,
+        `#!/bin/sh\nprintf '%s\\n' "$DBUS_SESSION_BUS_ADDRESS" > "$BUS_SEEN"\nexec kwrite "$@"\n`,
+        { mode: 0o755 },
+      );
+      const PRIVATE: HostedProgramProfile = {
+        ...KWRITE,
+        find: [launcher],
+        launch: { ...KWRITE.launch, env: { BUS_SEEN: seen }, sessionBus: "private" },
+      };
+      yield* service.open({ threadId, relativePath: "note.txt" }, { profile: PRIVATE });
+      yield* awaitState(
+        (state) => state.status === "running" && state.unsavedUnknown === undefined,
+      );
+      const address = NodeFS.readFileSync(seen, "utf8").trim();
+      expect(address).toMatch(/^unix:path=/);
+      expect(address).not.toBe(hostEnvironment.DBUS_SESSION_BUS_ADDRESS ?? "");
+      const listNames = () =>
+        NodeChildProcess.spawnSync("dbus-send", [
+          `--bus=${address}`,
+          "--print-reply",
+          "--dest=org.freedesktop.DBus",
+          "/org/freedesktop/DBus",
+          "org.freedesktop.DBus.ListNames",
+        ]).status;
+      // KWrite is on it, and no one else's program is.
+      expect(listNames()).toBe(0);
+      keepFrame(
+        "private-bus-running",
+        (yield* service.screenshot({ threadId, profile: "kwrite" })).png,
+      );
+      yield* service.quit({ threadId, save: false }, { profile: "kwrite" });
+      yield* awaitState((state) => state.status === "stopped");
+      // Gone with the program.
+      expect(listNames()).not.toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a real KWrite's copy-back never follows a link, and an escaping copy name writes nothing",
+    () =>
+      Effect.gen(function* () {
+        const { dir, workspace, service, awaitState, keepFrame } =
+          yield* realKWrite("real-kwrite-copies");
+        const COPIES: HostedProgramProfile = {
+          ...KWRITE,
+          project: { ...KWRITE.project, defaultOpen: "workingCopy" },
+        };
+        const copy = NodePath.join(workspace, workingCopyName("note.txt", threadId, COPIES));
+        const master = NodePath.join(workspace, "note.txt");
+        yield* service.open({ threadId, relativePath: "note.txt" }, { profile: COPIES });
+        yield* awaitState(
+          (state) => state.status === "running" && state.unsavedUnknown === undefined,
+        );
+        keepFrame(
+          "working-copy-running",
+          (yield* service.screenshot({ threadId, profile: "kwrite" })).png,
+        );
+        yield* service.quit({ threadId, save: false }, { profile: "kwrite" });
+        yield* awaitState((state) => state.status === "stopped");
+        const target = yield* copyTargetOf(service, threadId, "kwrite");
+        // The copy has become a link to another file: copy-back refuses, the master stays.
+        NodeFS.writeFileSync(NodePath.join(workspace, "elsewhere.txt"), "someone else's\n");
+        NodeFS.rmSync(copy);
+        NodeFS.symlinkSync(NodePath.join(workspace, "elsewhere.txt"), copy);
+        const refused = yield* service
+          .copyBack({ profile: "kwrite", threadId, copy: target })
+          .pipe(Effect.flip);
+        expect(refused.reason).toBe("copyNotSeparate");
+        expect(NodeFS.readFileSync(master, "utf8")).toBe("hello\n");
+        // A file of its own there again copies back.
+        NodeFS.rmSync(copy);
+        NodeFS.writeFileSync(copy, "edited\n");
+        expect(yield* service.copyBack({ profile: "kwrite", threadId, copy: target })).toEqual({
+          status: "copied",
+        });
+        expect(NodeFS.readFileSync(master, "utf8")).toBe("edited\n");
+        // A stored profile naming its copy outside the master's folder is refused before any write.
+        const ESCAPING: HostedProgramProfile = {
+          ...COPIES,
+          id: "kwrite-escaping",
+          project: {
+            ...COPIES.project,
+            workingCopyName: "{stem}.wip-{tag}/../../escaped-{tag}.txt",
+          },
+        };
+        const refusedName = yield* service
+          .open({ threadId, relativePath: "note.txt" }, { profile: ESCAPING })
+          .pipe(Effect.flip);
+        expect(refusedName.reason).toBe("notInWorkspace");
+        expect(NodeFS.readdirSync(dir).filter((name) => name.startsWith("escaped-"))).toEqual([]);
       }).pipe(Effect.scoped),
   );
 

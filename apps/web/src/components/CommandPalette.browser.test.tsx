@@ -29,8 +29,10 @@ const entities = vi.hoisted(() => ({
   masterState: null as unknown,
   commands: [] as Array<{ readonly label: string; readonly value: unknown }>,
   /** What a project file search answers, and what it was asked. */
-  files: [] as Array<{ readonly path: string; readonly kind: "file" }>,
+  files: [] as Array<{ readonly path: string; readonly kind: "file" | "directory" }>,
   fileQueries: [] as string[],
+  /** The extensions each search was kept to, as it asked. */
+  extensionSearches: [] as Array<ReadonlyArray<string>>,
   /** Folders searched for `.blend` files. */
   blendSearches: [] as string[],
 }));
@@ -49,6 +51,7 @@ vi.mock("../state/queries", async (original) => {
         kind?: string;
         imageOnly?: boolean;
         extension?: string;
+        extensions?: ReadonlyArray<string>;
       },
       limit: number,
     ) => {
@@ -59,16 +62,20 @@ vi.mock("../state/queries", async (original) => {
         ...(target.kind ? { kind: target.kind } : {}),
         ...(target.imageOnly ? { imageOnly: true } : {}),
         ...(target.extension ? { extension: target.extension } : {}),
+        ...(target.extensions ? { extensions: target.extensions } : {}),
       };
       entities.fileQueries.push(input.query);
+      const kept = input.extensions ?? (input.extension === undefined ? [] : [input.extension]);
+      if (kept.length > 0) entities.extensionSearches.push(kept);
       if (input.extension === ".blend") entities.blendSearches.push(input.cwd);
       // As the server does: an extension is kept to before the page is limited. An older host
       // ignores it.
       const entries = entities.files.filter(
         (entry) =>
-          input.extension === undefined ||
-          !entities.searchByExtension ||
-          entry.path.toLowerCase().endsWith(input.extension.toLowerCase()),
+          (input.kind === undefined || entry.kind === input.kind) &&
+          (kept.length === 0 ||
+            !entities.searchByExtension ||
+            kept.some((extension) => entry.path.toLowerCase().endsWith(extension.toLowerCase()))),
       );
       return valid(input)
         ? { entries, error: null, isPending: false, searchedQuery: input.query }
@@ -147,7 +154,9 @@ vi.mock("../state/entities", async (original) => ({
                 },
                 environment: {
                   capabilities: {
-                    ...(entities.searchByExtension ? { searchByExtension: true } : {}),
+                    ...(entities.searchByExtension
+                      ? { searchByExtension: true, searchByExtensions: true }
+                      : {}),
                     ...(entities.hostedPrograms ? { hostedPrograms: true } : {}),
                   },
                 },
@@ -173,6 +182,7 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.commands = [];
   entities.files = state.files ?? [];
   entities.fileQueries = [];
+  entities.extensionSearches = [];
   entities.blendSearches = [];
   entities.searchByExtension = state.searchByExtension ?? true;
   entities.hostedPrograms = state.hostedPrograms ?? false;
@@ -420,6 +430,82 @@ describe("S1: Hosted Blender in the command palette", () => {
           workingCopy: true,
         },
       }),
+    );
+  });
+
+  it("opens a program by what its project is: any of its files, a folder, or nothing", async () => {
+    const project = makeProject("acme");
+    const thread = makeThreadFixture({
+      environmentId: project.environmentId,
+      id: ThreadId.make("program-thread"),
+      projectId: project.id,
+    });
+    setup({
+      projects: [project],
+      activeThread: thread,
+      hostedBlender: true,
+      hostedPrograms: true,
+      blenderState: { status: "stopped" },
+      profiles: [
+        { id: "blender", name: "Blender", project: { kind: "file", extensions: [".blend"] } },
+        {
+          id: "fakecad",
+          name: "FakeCAD",
+          project: { kind: "file", extensions: [".fcad", ".step"], defaultOpen: "direct" },
+        },
+        {
+          id: "sampler",
+          name: "Sampler",
+          project: { kind: "folder", extensions: [], defaultOpen: "direct" },
+        },
+        {
+          id: "scope",
+          name: "Scope",
+          project: { kind: "none", extensions: [], defaultOpen: "direct" },
+        },
+      ],
+      files: [
+        { path: "parts/bracket.fcad", kind: "file" },
+        { path: "parts/bracket.step", kind: "file" },
+        { path: "notes.md", kind: "file" },
+        { path: "sets", kind: "directory" },
+      ],
+    });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    const opened = () =>
+      entities.commands
+        .filter(({ label }) => label === "environment-data:hosted-program:open")
+        .map(({ value }) => (value as { readonly input: unknown }).input);
+    // A file program lists every kind of file it opens.
+    openCommandPalette({ query: "Open FakeCAD" });
+    await page.getByRole("option", { name: /Open FakeCAD…/ }).click();
+    await expect.element(page.getByRole("option", { name: /bracket\.step/ })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: /bracket\.fcad/ })).toBeVisible();
+    expect(page.getByRole("option").elements()).toHaveLength(2);
+    expect(entities.extensionSearches.at(-1)).toEqual([".fcad", ".step"]);
+    await page.getByRole("option", { name: /bracket\.step/ }).click();
+    await vi.waitFor(() =>
+      expect(opened()).toEqual([
+        { threadId: thread.id, profile: "fakecad", relativePath: "parts/bracket.step" },
+      ]),
+    );
+    // A folder program picks a folder, or the workspace itself.
+    openCommandPalette({ query: "Open Sampler" });
+    await page.getByRole("option", { name: /Open Sampler…/ }).click();
+    await expect.element(page.getByRole("option", { name: /^sets/ })).toBeVisible();
+    await page.getByRole("option", { name: /This workspace/ }).click();
+    await vi.waitFor(() =>
+      expect(opened().at(-1)).toEqual({
+        threadId: thread.id,
+        profile: "sampler",
+        relativePath: ".",
+      }),
+    );
+    // A program with no project starts with nothing to pick.
+    openCommandPalette({ query: "Open Scope" });
+    await page.getByRole("option", { name: /^Open Scope/ }).click();
+    await vi.waitFor(() =>
+      expect(opened().at(-1)).toEqual({ threadId: thread.id, profile: "scope" }),
     );
   });
 

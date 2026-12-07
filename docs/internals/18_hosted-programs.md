@@ -35,8 +35,9 @@ constraints that make them hold:
   arguments or the MCP command unconfirms it as surely as a change to argv or env. The confirmation
   also pins the absolute program `find` resolved to, since the same `find` can name another binary
   later; one confirmed while `find` found nothing runs nothing until confirmed again. The MCP
-  command's program is not pinned: it is resolved when the MCP runs, from its MCP path setting or
-  the command's first word.
+  command's program is not pinned: it is resolved when the MCP runs, from the command's first
+  word. Only Blender's MCP path setting may replace it: Blender's MCP is found by its setup, while
+  any other profile's command is what a person confirmed.
 - An override replaces only the fields it names, one group deep, and the rest follow T3's updates.
   It needs its own confirmation, and never names the id or the hook, which T3's extension code
   reads. A made profile never names T3's own plugin file or an extension. Blender takes no override:
@@ -115,6 +116,10 @@ never strands it; a master the person chose meanwhile stands. The target changes
 copy-back's rename takes. A file named or recorded as a copy opens as itself only once it is a file
 of its own, never a link to its master.
 
+A profile's copy name and backup patterns are checked as it is saved, but one stored before still
+loads, so where files are written T3 checks again: a copy is made or put back only in its master's
+folder, and a backup is only a name made from the copy's whole name, never the master or the copy.
+
 A program belongs to its thread: it quits when that thread settles, is archived or deleted, when T3
 stops, or when the person or agent quits it. A master program is the exception, shared by the
 threads that chose its master and kept until the last leaves, and then only if it has nothing
@@ -144,7 +149,8 @@ worktree. Agents can't delete held copies.
 ### Copy-back
 
 Whole-file copy-back replaces the thread's copy-back target's master with the copy as saved, staged
-beside the master and renamed over it under the claim lock. The program with the copy open must have
+beside the master from a handle opened without following links and renamed over it under the claim
+lock only while the copy's path is still that file. The program with the copy open must have
 said it is saved; unknown is refused. A program without a hook that reports state can't say what it
 has open, so copy-back from it needs the program closed. It goes ahead only while the master is
 still the revision the copy was made from (or last copied back over); otherwise it replaces only the
@@ -316,7 +322,8 @@ The helper ([`native/hidden-display`](../../native/hidden-display)) runs a headl
 An X11 program gets labwc's XWayland display, no `XAUTHORITY`, and a runtime dir with no Wayland
 socket, so GTK and Qt really land on X11. labwc is kept from publishing its display into the
 person's session. With audio on, the program gets the person's PipeWire and Pulse sockets and nothing
-else of their runtime dir.
+else of their runtime dir. A profile asking for a private session bus gets a `dbus-daemon` of its
+own for the program's lifetime, or the launch fails: never the person's bus in its place.
 
 A window rule (title and app-id match, the same in labwc and the helper) picks the main window;
 dialogs are never made fullscreen. Wine hangs a window made fullscreen as it maps, so TouchDesigner

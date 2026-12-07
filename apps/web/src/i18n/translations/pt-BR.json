@@ -24041,7 +24041,6 @@
   "5f14529bf58c5504": "Criar com um agente…",
   "2ffa86fd5748d588": "Não salvo: não se sabe",
   "8ed195c2190a21ae": "Não é possível saber se há alterações não salvas",
-  "22efd30d8d0c7f3e": "Chega com mais programas",
   "79a6d392fcd082b7": ["Abrir ", ["program"], " diretamente…"],
   "9da136cbb0d3062b": "Abre o próprio arquivo, não uma cópia de trabalho",
   "d6375d3122590f06": ["Abrir ", ["program"], " como cópia de trabalho…"],
@@ -24397,5 +24396,10 @@
     ["program"],
     " primeiro: o T3 Code não consegue saber o que está aberto nele."
   ],
-  "c093113f5576866d": "O FreeCAD salva automaticamente arquivos de recuperação em uma pasta temporária própria desta thread, separada dos arquivos do seu FreeCAD de desktop. Após uma falha ou parada, o FreeCAD oferece recuperá-los quando você o abre de novo nesta thread; um fechamento normal ou descartar os remove."
+  "c093113f5576866d": "O FreeCAD salva automaticamente arquivos de recuperação em uma pasta temporária própria desta thread, separada dos arquivos do seu FreeCAD de desktop. Após uma falha ou parada, o FreeCAD oferece recuperá-los quando você o abre de novo nesta thread; um fechamento normal ou descartar os remove.",
+  "215c717abc5a958c": ["Abrir ", ["program"]],
+  "d80dfb81289585f5": "Nenhuma pasta correspondente.",
+  "703e82a33fd9c1c1": "Nenhuma pasta neste projeto.",
+  "c757d8c8479b22d8": "Este espaço de trabalho",
+  "6322650d6d36b024": "Pesquisar pastas…"
 }

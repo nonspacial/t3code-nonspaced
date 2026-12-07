@@ -123,7 +123,9 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
       ? file.relativePath
       : file.kind === "outside"
         ? file.path
-        : gt`Untitled scene`;
+        : blender
+          ? gt`Untitled scene`
+          : gt`Untitled`;
   return (
     <div className="flex flex-col gap-3 text-xs">
       <div className="flex flex-col gap-1">

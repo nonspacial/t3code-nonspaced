@@ -107,6 +107,38 @@ export const readFileRevision = (filePath: string) =>
     NodeFSP.stat(filePath, { bigint: true }).then(mediaFileRevision, () => null),
   );
 
+/** As `readFileRevision`, of the path itself: null unless it is a regular file, never a link. */
+export const readOwnFileRevision = (filePath: string) =>
+  Effect.promise(() =>
+    NodeFSP.lstat(filePath, { bigint: true }).then(
+      (info) => (info.isFile() ? mediaFileRevision(info) : null),
+      () => null,
+    ),
+  );
+
+/** Writes an opened file's whole contents to a new file at `to`, synced to the disk. */
+export const copyOpenFile = (file: OpenMediaFile, to: string) =>
+  Effect.tryPromise({
+    try: async () => {
+      const out = await NodeFSP.open(to, "wx");
+      try {
+        const buffer = Buffer.allocUnsafe(1 << 20);
+        for (let position = 0; ;) {
+          const { bytesRead } = await file.handle.read(buffer, 0, buffer.length, position);
+          if (bytesRead === 0) break;
+          for (let written = 0; written < bytesRead;) {
+            written += (await out.write(buffer, written, bytesRead - written)).bytesWritten;
+          }
+          position += bytesRead;
+        }
+        await out.sync();
+      } finally {
+        await out.close();
+      }
+    },
+    catch: (cause) => new MediaFileReadError({ path: to, cause }),
+  });
+
 export const readMediaFileHeader = (filePath: string, file: OpenMediaFile, byteCount: number) =>
   Effect.tryPromise({
     try: async () => {

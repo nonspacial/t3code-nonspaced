@@ -496,9 +496,77 @@ it("+ at the rail's foot offers each file program's other open mode, picking fro
       open: "blend-files",
       target,
       workingCopy: true,
-      program: { id: "fakecad", name: "FakeCAD", extension: ".fcad" },
+      program: { id: "fakecad", name: "FakeCAD", kind: "file", extensions: [".fcad"] },
     },
   ]);
+});
+
+it("+ at the rail's foot opens a folder program's folder picker, and starts one with no project", async () => {
+  using _app = startup();
+  palette.opened = [];
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { HostedBlenderOpenRequests } = await import("./paletteOpen");
+  const { Atom } = await import("effect/reactivity");
+  using _open = vi
+    .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  using _openProgram = vi
+    .spyOn(hostedBlenderEnvironment.openProgram, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  stream.state = { status: "stopped" };
+  const none = { kind: "none", extensions: [], defaultOpen: "direct" };
+  stream.profiles = [
+    { profile: { id: "blender", name: "Blender", icon: "box", project: BLENDER_PROJECT } },
+    {
+      profile: {
+        id: "sampler",
+        name: "Sampler",
+        icon: "music",
+        project: { ...none, kind: "folder" },
+      },
+    },
+    { profile: { id: "scope", name: "Scope", icon: "activity", project: none } },
+  ];
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <HostedBlenderOpenRequests />
+      <ProgramsPanel
+        threadRef={threadRef}
+        visible
+        composerTarget={threadRef}
+        workspaceRoot="/work/acme"
+        projectName="Acme"
+      />
+    </div>,
+  );
+  await screen.getByRole("button", { name: "Open a program" }).click();
+  // A folder is never copied: it has one way to open.
+  await expect
+    .element(page.getByRole("menuitem", { name: /^Open Sampler (directly|as working copy)/ }))
+    .not.toBeInTheDocument();
+  await page.getByRole("menuitem", { name: /^Sampler/ }).click();
+  expect(palette.opened).toEqual([
+    {
+      open: "blend-files",
+      target: {
+        environmentId: threadRef.environmentId,
+        cwd: "/work/acme",
+        projectName: "Acme",
+        threadRef,
+      },
+      program: { id: "sampler", name: "Sampler", kind: "folder", extensions: [] },
+    },
+  ]);
+  await screen.getByRole("button", { name: "Open a program" }).click();
+  await page.getByRole("menuitem", { name: /^Scope/ }).click();
+  await vi.waitFor(() =>
+    expect(
+      stream.commands
+        .filter((command) => command.label.endsWith("hosted-program:open"))
+        .map((command) => (command.value as { readonly input: unknown }).input),
+    ).toEqual([{ threadId: threadRef.threadId, profile: "scope" }]),
+  );
+  expect(document.body.textContent).not.toContain("Coming with more programs");
 });
 
 it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread, and offers Create with agent", async () => {
@@ -515,7 +583,14 @@ it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread
   stream.state = { status: "stopped" };
   stream.profiles = [
     { profile: { id: "blender", name: "Blender", icon: "box", project: BLENDER_PROJECT } },
-    { profile: { id: "krita", name: "Krita", icon: "brush" } },
+    {
+      profile: {
+        id: "krita",
+        name: "Krita",
+        icon: "brush",
+        project: { kind: "file", extensions: [".kra"], defaultOpen: "direct" },
+      },
+    },
   ];
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
@@ -529,9 +604,9 @@ it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread
     </div>,
   );
   await screen.getByRole("button", { name: "Open a program" }).click();
-  // The host's profiles, by their own names and icons; only Blender opens from here so far.
+  // The host's profiles, by their own names and icons.
   const krita = page.getByRole("menuitem", { name: /^Krita/ });
-  await expect.element(krita).toHaveAttribute("aria-disabled", "true");
+  await expect.element(krita).not.toHaveAttribute("aria-disabled", "true");
   expect(krita.element().querySelector(".lucide-brush")).not.toBeNull();
   expect(
     page
@@ -2233,6 +2308,16 @@ it("quits a program without a hook by asking its window to close, with no Save o
     ]),
   );
   await expect.element(page.getByRole("button", { name: "Save and quit" })).not.toBeInTheDocument();
+});
+
+it("names another program's file with no name Untitled, keeping Blender's word scene", async () => {
+  using _app = startup();
+  twoPrograms({ relativePath: "", openFile: { kind: "untitled" } });
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "FakeCAD" }).click();
+  await screen.getByRole("button", { name: "FakeCAD details" }).click();
+  await expect.element(page.getByText("Untitled", { exact: true }).first()).toBeVisible();
+  expect(document.body.textContent).not.toContain("Untitled scene");
 });
 
 it("shows a crashed program's card on the rail beside a running Blender, and reopens it by its profile", async () => {

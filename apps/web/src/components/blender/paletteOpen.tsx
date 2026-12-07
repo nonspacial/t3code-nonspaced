@@ -11,7 +11,8 @@ import { useOpenInHostedBlender } from "./OpenInHostedBlender";
 interface OpenRequest {
   readonly id: number;
   readonly threadRef: ScopedThreadRef;
-  readonly relativePath: string;
+  /** None for a program with no project. */
+  readonly relativePath: string | undefined;
   /** How it opens; without it, the profile's default. */
   readonly workingCopy: boolean | undefined;
   /** The program it opens in; Blender without one. */
@@ -28,7 +29,7 @@ const START_DEADLINE_MS = 5_000;
 const sameFile = (
   request: OpenRequest,
   threadRef: ScopedThreadRef,
-  relativePath: string,
+  relativePath: string | undefined,
   program: ProgramToOpen | undefined,
 ) =>
   scopedThreadKey(request.threadRef) === scopedThreadKey(threadRef) &&
@@ -63,12 +64,12 @@ const settle = (id: number) =>
   }));
 
 /**
- * Opens a `.blend` in the thread's hosted Blender as the file preview's button does, or a file in
- * the thread's `program`.
+ * Opens a `.blend` in the thread's hosted Blender as the file preview's button does, or a file or
+ * folder in the thread's `program`, or nothing for a program with no project.
  */
 export function requestHostedBlenderOpen(
   threadRef: ScopedThreadRef,
-  relativePath: string,
+  relativePath: string | undefined,
   shownThread: ScopedThreadRef | null,
   workingCopy?: boolean,
   program?: ProgramToOpen,
@@ -108,7 +109,12 @@ export function HostedBlenderOpenRequests() {
 
 function PaletteOpen(props: OpenRequest) {
   const opener = useOpenInHostedBlender(props.threadRef, () => settle(props.id));
-  useStartWhenReady(props, opener);
+  useStartWhenReady(props, {
+    available: opener.available,
+    // Blender always opens a file.
+    open: async (relativePath, workingCopy) =>
+      relativePath === undefined ? settle(props.id) : opener.open(relativePath, workingCopy),
+  });
   return opener.dialog;
 }
 
@@ -123,7 +129,7 @@ function useStartWhenReady(
   props: OpenRequest,
   opener: {
     readonly available: boolean;
-    readonly open: (relativePath: string, workingCopy?: boolean) => Promise<void>;
+    readonly open: (relativePath: string | undefined, workingCopy?: boolean) => Promise<void>;
   },
 ) {
   const shown = useActiveProjectTarget()?.threadRef ?? null;

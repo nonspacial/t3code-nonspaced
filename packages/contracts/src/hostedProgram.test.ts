@@ -1,7 +1,12 @@
 import { describe, expect, it } from "@effect/vitest";
 import * as Schema from "effect/Schema";
 
-import { HostedProgramProfile } from "./hostedProgram.ts";
+import {
+  HostedProgramProfile,
+  HostedProgramProfileDraft,
+  HostedProgramProfileToSave,
+  HostedProgramsSettingsPatch,
+} from "./hostedProgram.ts";
 
 const decode = Schema.decodeUnknownExit(HostedProgramProfile);
 
@@ -49,6 +54,29 @@ describe("HostedProgramProfile", () => {
     ).toBe("Failure");
   });
 
+  it("saves a copy and its backups only by names beside the copy, each from its whole name", () => {
+    const project = { ...minimal.project, defaultOpen: "workingCopy" };
+    const save = Schema.decodeUnknownExit(HostedProgramProfileToSave);
+    const draft = Schema.decodeUnknownExit(HostedProgramProfileDraft);
+    const { origin: _, ...unsaved } = minimal;
+    for (const bad of [
+      { workingCopyName: "{stem}/../{tag}.FCStd" },
+      { workingCopyName: "{stem}.wip-{tag}\\x.FCStd" },
+      { backups: ["drawing.FCStd"] },
+      { backups: ["{name}"] },
+      { backups: ["#.bak"] },
+      { backups: ["{name}/x"] },
+    ]) {
+      expect(save({ ...minimal, project: { ...project, ...bad } })._tag).toBe("Failure");
+      expect(draft({ ...unsaved, project: { ...project, ...bad } })._tag).toBe("Failure");
+      // A profile already stored so still reads, and T3 guards its names where it uses them.
+      expect(decode({ ...minimal, project: { ...project, ...bad } })._tag).toBe("Success");
+    }
+    const good = { workingCopyName: "{stem}.wip-{tag}.FCStd", backups: ["{name}#", "{name}.bak"] };
+    expect(save({ ...minimal, project: { ...project, ...good } })._tag).toBe("Success");
+    expect(draft({ ...unsaved, project: { ...project, ...good } })._tag).toBe("Success");
+  });
+
   it("lets only a shipped profile's hook name {plugin}, the file T3 writes for it", () => {
     const hook = { plugin: { arguments: ["--load", "{plugin}"] }, supports: ["state"] };
     expect(decode({ ...minimal, hook })._tag).toBe("Failure");
@@ -88,5 +116,14 @@ describe("HostedProgramProfile", () => {
       expect(withEnv({}, [reserved]), reserved).toBe("Failure");
     }
     expect(withEnv({ FREECAD_HOME: "/opt\u0000/evil" })).toBe("Failure");
+  });
+});
+
+describe("HostedProgramsSettingsPatch", () => {
+  it("takes an MCP path for Blender alone, whose MCP is found by its setup", () => {
+    const patch = Schema.decodeUnknownExit(HostedProgramsSettingsPatch);
+    expect(patch({ programs: { blender: { mcpPath: "/opt/blender-mcp" } } })._tag).toBe("Success");
+    expect(patch({ programs: { fakecad: { allowAgents: true } } })._tag).toBe("Success");
+    expect(patch({ programs: { fakecad: { mcpPath: "/opt/other-mcp" } } })._tag).toBe("Failure");
   });
 });

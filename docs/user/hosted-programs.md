@@ -1,6 +1,6 @@
 # Hosted programs
 
-A hosted program is a desktop program, such as Blender, TouchDesigner or FreeCAD, that T3 Code runs for a thread on the computer it's connected to. It draws to a hidden display rather than your screen, and the side panel's **Programs** tab shows it live, with an icon for each running program on the tab's rail. You can watch it, take control of it, and let the thread's agent work in it. It's separate from any copy of the program you run yourself: T3 Code never opens, closes or changes your own Blender, FreeCAD or TouchDesigner, or their settings, except when you choose [Move into T3 Code](#move-into-t3-code). TouchDesigner is the exception for settings: it runs in your own Wine prefix, so it shares your preferences, recent files and licence.
+A hosted program is a desktop program, such as Blender, TouchDesigner or FreeCAD, that T3 Code runs for a thread on the computer it's connected to. It draws to a hidden display rather than your screen, and the side panel's **Programs** tab shows it live, with an icon for each running program on the tab's rail. You can watch it, take control of it, and let the thread's agent work in it. It runs apart from any copy of the program you run yourself: T3 Code never opens, closes or changes your own running Blender, FreeCAD or TouchDesigner, except when you choose [Move into T3 Code](#move-into-t3-code). What it shares with your own install depends on the program. Hosted Blender runs on its own copy of your Blender settings, so changes made there stay out of your desktop Blender. FreeCAD uses your own preferences and recent files; only its recovery files are kept apart. TouchDesigner runs in your own Wine prefix, so it shares your preferences, recent files and licence.
 
 Hosted programs are off until you switch them on, and work when T3 Code runs on Linux. The Programs tab works on web, desktop and mobile, including over a remote connection or T3 Connect.
 
@@ -29,7 +29,7 @@ You can also change a shipped profile, say to point TouchDesigner at your own la
 
 ### Confirming what runs
 
-A profile is a command that runs as you on the server, so nothing an agent writes runs on its own say. A profile someone else wrote shows **Review** until you confirm it: its details show the program its search finds on this server and the exact command, environment and MCP server it runs, and **Confirm** approves that version of the profile and the program it found. The program an MCP server runs is looked up each time it starts, from the profile's MCP path setting or the first word of its command. When you add or edit a profile, **Preview** shows the same before **Save**, and saving confirms what the preview showed. If the profile changes later, or its search finds a different program, it shows **Changed since you confirmed it** and needs confirming again.
+A profile is a command that runs as you on the server, so nothing an agent writes runs on its own say. A profile someone else wrote shows **Review** until you confirm it: its details show the program its search finds on this server and the exact command, environment and MCP server it runs, and **Confirm** approves that version of the profile and the program it found. The program an MCP server runs is looked up each time it starts, from the first word of its command; only Blender's can point elsewhere, with **Blender MCP path**. When you add or edit a profile, **Preview** shows the same before **Save**, and saving confirms what the preview showed. If the profile changes later, or its search finds a different program, it shows **Changed since you confirmed it** and needs confirming again.
 
 You can only open confirmed profiles. Agents can open a profile without a current confirmation (never confirmed, or changed since) only in a thread with **Full access**; in any other thread they ask you to confirm it first. Even in Full access, Plan mode, **Allow agents**, an administrator's limit on access modes or a restricted link can refuse it. A profile confirmed before its program was installed needs confirming again once it is. A setup thread waiting on you goes on to test the program once you've confirmed its profile and switched on **Allow agents** for it. If T3 Code restarts in between, ask the thread to carry on.
 
@@ -43,13 +43,13 @@ Changing profiles needs settings and terminal access on the server, and confirmi
 
 Open a program from:
 
-- **+** at the foot of the rail, or the command palette: **Open** followed by the program's name, with its other way of opening beside it (**…as working copy…** or **…directly…**);
+- **+** at the foot of the rail, or the command palette: **Open** followed by the program's name. A program that opens files lists every kind of file its profile names, or any file if it names none, with its other way of opening beside it (**…as working copy…** or **…directly…**). One that opens a folder lets you pick a folder or **This workspace**, and one with no project starts empty;
 - a `.blend` in the file tree or a file link: choose **Open in hosted Blender** above its preview;
 - your agent: ask it to "open TouchDesigner in the hosted pane", or to change a file in a program.
 
 If the computer is short of memory or GPU memory, T3 Code names what is holding it and asks **Open anyway?**. An agent's open waits its turn instead. See [Heavy runs](./heavy-runs.md#hosted-programs-hold-memory-too).
 
-Only files inside the thread's project or worktree can be opened. A program whose profile works on a folder, or starts with no file, opens through your agent for now: it opens the real folder, or starts empty so you save wherever you like.
+Only files and folders inside the thread's project or worktree can be opened. A folder program works on the real folder, and one with no project starts empty, so you save wherever you like.
 
 A thread runs one of each program at once, so Blender and TouchDesigner can sit side by side, each with its own icon on the rail. To open a different file in the same program, quit it first. If another thread opens the same file directly in TouchDesigner or FreeCAD, both threads share the one running program, so the project never ends up open twice.
 
@@ -137,7 +137,7 @@ A link to the open `.blend` ending in `#view=` and six numbers, such as `models/
 
 ## On a phone
 
-In the mobile app, the thread's **Programs** button opens the program it names. As on the web, the first tap on a program's icon switches to it, and a second tap on the shown program opens its copies. To open a `.blend`, choose **Open in hosted Blender** from the file's menu in the thread's files.
+In the mobile app, the thread's **Programs** button opens the program it names. As on the web, the first tap on a program's icon switches to it, and a second tap on the shown program opens its copies. To open a `.blend`, choose **Open in hosted Blender** from the file's menu in the thread's files. The app opens a program only from a file's link, its default way; to open a folder program, one with no project, or a file the other way, use the web or desktop app, or ask your agent.
 
 Tap the stream, or choose **Take control**, to control the program by touch: a tap clicks, a long-press right-clicks, and a one-finger drag drags with the left button. In Blender a one-finger drag orbits instead, a two-finger drag pans, a pinch zooms, and **Z** in the toolbar opens the shading pie.
 

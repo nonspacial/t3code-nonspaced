@@ -24100,7 +24100,6 @@
   "5f14529bf58c5504": "Mit Agent erstellen…",
   "2ffa86fd5748d588": "Ungespeichert: unklar",
   "8ed195c2190a21ae": "Nicht erkennbar, ob ungespeichert",
-  "22efd30d8d0c7f3e": "Kommt mit weiteren Programmen",
   "79a6d392fcd082b7": [["program"], " direkt öffnen…"],
   "9da136cbb0d3062b": "Öffnet die Datei selbst, keine Arbeitskopie",
   "d6375d3122590f06": [["program"], " als Arbeitskopie öffnen…"],
@@ -24454,5 +24453,10 @@
     ["program"],
     ": T3 Code kann nicht erkennen, was dort geöffnet ist."
   ],
-  "c093113f5576866d": "FreeCAD speichert Wiederherstellungsdateien automatisch in einem eigenen temporären Ordner dieses Threads, getrennt von denen deines Desktop-FreeCAD. Nach einem Absturz oder Stopp bietet FreeCAD an, sie wiederherzustellen, wenn du es in diesem Thread erneut öffnest; ein sauberes Schließen oder Verwerfen entfernt sie."
+  "c093113f5576866d": "FreeCAD speichert Wiederherstellungsdateien automatisch in einem eigenen temporären Ordner dieses Threads, getrennt von denen deines Desktop-FreeCAD. Nach einem Absturz oder Stopp bietet FreeCAD an, sie wiederherzustellen, wenn du es in diesem Thread erneut öffnest; ein sauberes Schließen oder Verwerfen entfernt sie.",
+  "215c717abc5a958c": [["program"], " öffnen"],
+  "d80dfb81289585f5": "Keine passenden Ordner.",
+  "703e82a33fd9c1c1": "Keine Ordner in diesem Projekt.",
+  "c757d8c8479b22d8": "Dieser Arbeitsbereich",
+  "6322650d6d36b024": "Ordner durchsuchen…"
 }

@@ -134,6 +134,8 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   hostedPrograms: Schema.optionalKey(Schema.Boolean),
   /** Keeps project entry searches to their `extension` before limiting the page. */
   searchByExtension: Schema.optionalKey(Schema.Boolean),
+  /** The same for a list of `extensions`, such as every kind of file a program opens. */
+  searchByExtensions: Schema.optionalKey(Schema.Boolean),
   /** Sent by macOS servers, which honor the fastWorktreeCheckout setting. */
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   threadAutoSettlementScope: Schema.optionalKey(Schema.Boolean),

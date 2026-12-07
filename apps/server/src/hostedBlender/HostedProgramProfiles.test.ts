@@ -9,6 +9,7 @@ import {
   type ServerSettings as ServerSettingsType,
   ThreadId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -92,6 +93,7 @@ const layerWith = (
   options: {
     readonly emitting?: boolean;
     readonly host?: Map<string, string>;
+    readonly shipped?: ReadonlyArray<HostedProgramProfile>;
   } = {},
 ) => {
   const host = options.host ?? hostWith({ fakecad: "/usr/bin/fakecad" });
@@ -102,7 +104,9 @@ const layerWith = (
     ),
     Layer.provideMerge(HostedProgramProfiles.layer),
     Layer.provideMerge(options.emitting === true ? emittingSettings : testSettings),
-    Layer.provideMerge(Layer.succeed(ShippedProfiles, [BLENDER_PROFILE, FAKEVIEW])),
+    Layer.provideMerge(
+      Layer.succeed(ShippedProfiles, options.shipped ?? [BLENDER_PROFILE, FAKEVIEW]),
+    ),
     Layer.provideMerge(Layer.succeed(SpawnExecutableResolution, (command) => host.get(command))),
   );
 };
@@ -244,6 +248,65 @@ describe("hosted program profiles", () => {
       expect(launch.program).toBeUndefined();
       expect(yield* launch.authorize.pipe(Effect.flip)).toMatchObject({ reason: "notSetUp" });
     }).pipe(Effect.provide(layerWith({ host: hostWith({}) }))),
+  );
+
+  it.effect("getting one profile resolves that profile's program alone", () => {
+    const host = hostWith({ fakecad: "/usr/bin/fakecad", fakeview: "/usr/bin/fakeview" });
+    const looked: Array<string> = [];
+    const counting = new Map(host);
+    counting.get = (command: string) => {
+      looked.push(command);
+      return host.get(command);
+    };
+    return Effect.gen(function* () {
+      const { profiles } = yield* services;
+      yield* savePreviewed(FAKECAD);
+      looked.length = 0;
+      expect(yield* profiles.get("fakecad")).toMatchObject({
+        confirmed: true,
+        executable: "/usr/bin/fakecad",
+      });
+      expect(looked).toEqual(["fakecad"]);
+      looked.length = 0;
+      expect(yield* profiles.get("fakeview")).toMatchObject({ executable: "/usr/bin/fakeview" });
+      expect(looked).toEqual(["fakeview"]);
+      expect(yield* profiles.get("missing")).toBeUndefined();
+    }).pipe(Effect.provide(layerWith({ host: counting })));
+  });
+
+  it.effect(
+    "a `~/` program is found in the person's home by Settings, confirmation and launch",
+    () =>
+      Effect.gen(function* () {
+        const { profiles, person } = yield* services;
+        const home = "/home/someone/.local/bin/fakeview";
+        const shipped = (yield* profiles.get("fakeview"))!;
+        expect(shipped).toMatchObject({ program: home, executable: home });
+        expect((yield* HostedProgramProfiles.personLaunch(profiles, "fakeview")).program).toBe(
+          home,
+        );
+        // Overridden, a person confirms the program it finds there, and a launch runs that one.
+        const override: HostedProgramProfileOverride = { name: "My FakeView" };
+        const preview = yield* profiles.preview({ shipped: "fakeview", override });
+        expect(preview.program).toBe(home);
+        yield* person.override("fakeview", override, reviewedOf(preview));
+        const launch = yield* HostedProgramProfiles.personLaunch(profiles, "fakeview");
+        expect(launch.program).toBe(home);
+        yield* launch.authorize;
+      }).pipe(
+        Effect.provide(
+          layerWith({
+            host: hostWith({
+              "/home/someone/.local/bin/fakeview": "/home/someone/.local/bin/fakeview",
+            }),
+            shipped: [
+              BLENDER_PROFILE,
+              { ...FAKEVIEW, find: ["fakeview", "~/.local/bin/fakeview"] },
+            ],
+          }),
+        ),
+        Effect.provideService(HostProcess.Environment, { HOME: "/home/someone", PATH: "/usr/bin" }),
+      ),
   );
 
   it.effect(

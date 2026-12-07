@@ -12,8 +12,15 @@ import * as Path from "effect/Path";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
+import { copyOpenFile, type OpenMediaFile } from "../assets/MediaFile.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { backupNamesOf, workingCopyNameOf, workingCopySuffixOf } from "./programProfile.ts";
+import {
+  backupNamesOf,
+  copyStemOf,
+  earlierWorkingCopyNameOf,
+  masterExtensionsOf,
+  workingCopyNameOf,
+} from "./programProfile.ts";
 
 /** Nothing is held longer than this from when it was held, whatever the person answered. */
 export const HELD_COPY_LIMIT = Duration.days(30);
@@ -133,14 +140,17 @@ export const notOwnCopy = Effect.fnUntraced(function* (
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const masterName = path.basename(record.master);
+  const tag = threadTag(record.threadId);
   if (
     profile === null ||
     record.path === record.master ||
-    record.path !==
-      path.join(
-        path.dirname(record.master),
-        workingCopyName(path.basename(record.master), record.threadId, profile),
-      )
+    ![
+      workingCopyNameOf(profile, masterName, tag),
+      earlierWorkingCopyNameOf(profile, masterName, tag),
+    ].some(
+      (name) => name !== undefined && record.path === path.join(path.dirname(record.master), name),
+    )
   ) {
     return "misplaced" as const;
   }
@@ -367,17 +377,29 @@ export const copyBack = Effect.fnUntraced(function* (held: string, to: string) {
   );
 });
 
-/** The backups a save left beside a copy that passed `notOwnCopy` (Blender's `.blend1`…), regular files only. */
+/**
+ * The backups a save left beside a copy that passed `notOwnCopy` (Blender's `.blend1`…), regular
+ * files only, and never its master or the copy by any name.
+ */
 export const removeBackups = Effect.fnUntraced(function* (
   copy: string,
+  master: string,
   profile: HostedProgramProfile = BLENDER_PROFILE,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const kept = yield* Effect.forEach([copy, master], (file) =>
+    fileSystem.stat(file).pipe(Effect.option),
+  );
   for (const name of backupNamesOf(profile, path.basename(copy))) {
     const backup = path.join(path.dirname(copy), name);
+    if (backup === copy || backup === master) continue;
     const info = yield* fileSystem.lstat(backup).pipe(Effect.option);
-    if (Option.isSome(info) && info.value.type === "File") {
+    if (
+      Option.isSome(info) &&
+      info.value.type === "File" &&
+      !kept.some((file) => Option.isSome(file) && sameFile(file.value, info.value))
+    ) {
       yield* fileSystem.remove(backup, { force: true });
     }
   }
@@ -429,10 +451,10 @@ export const namedCopyMasters = Effect.fnUntraced(function* (
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const suffix = workingCopySuffixOf(profile, tag);
   const name = path.basename(copy);
-  if (!name.endsWith(suffix)) return [];
-  const stem = name.slice(0, -suffix.length);
+  const stem = copyStemOf(profile, name, tag);
+  if (stem === undefined) return [];
+  const extensions = masterExtensionsOf(profile, name);
   const siblings = yield* fileSystem
     .readDirectory(path.dirname(copy))
     .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
@@ -440,7 +462,7 @@ export const namedCopyMasters = Effect.fnUntraced(function* (
     .filter(
       (entry) =>
         entry.startsWith(stem) &&
-        profile.project.extensions.some(
+        extensions.some(
           (extension) => entry.slice(stem.length).toLowerCase() === extension.toLowerCase(),
         ),
     )
@@ -477,20 +499,19 @@ export const createWorkingCopy = Effect.fnUntraced(function* (master: string, wo
 });
 
 /**
- * Stages the working copy's saved file beside its master, written out to the disk, for the
- * caller to rename over the master once it has checked again: a crash leaves the master as it
- * was or as the copy, never half. Gone with the scope unless renamed.
+ * Stages the working copy's saved file, opened without following links, beside its master and
+ * written out to the disk, for the caller to rename over the master once it has checked again: a
+ * crash leaves the master as it was or as the copy, never half. Gone with the scope unless renamed.
  */
-export const stageBesideMaster = Effect.fnUntraced(function* (copy: string, master: string) {
+export const stageBesideMaster = Effect.fnUntraced(function* (copy: OpenMediaFile, master: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const couldNotCopy = () => new WorkingCopyFailure({ reason: "couldNotCopy" });
   const staging = yield* fileSystem
     .makeTempDirectoryScoped({ directory: path.dirname(master), prefix: ".t3-copy-back-" })
-    .pipe(Effect.mapError(() => new WorkingCopyFailure({ reason: "couldNotCopy" })));
+    .pipe(Effect.mapError(couldNotCopy));
   const partial = path.join(staging, "master");
-  yield* fileSystem.copyFile(copy, partial).pipe(
-    Effect.andThen(syncFile(fileSystem, partial)),
-    Effect.mapError(() => new WorkingCopyFailure({ reason: "couldNotCopy" })),
-  );
+  // A save meanwhile changes what is copied; the caller's check of the copy's revision sees it.
+  yield* copyOpenFile(copy, partial).pipe(Effect.mapError(couldNotCopy));
   return partial;
 });
