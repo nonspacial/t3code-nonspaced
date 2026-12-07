@@ -1085,9 +1085,19 @@ const make = Effect.gen(function* () {
     NodeCrypto.createHash("sha256").update(`${threadId}\n${copyPath}`).digest("hex");
   const workingCopyDir = (id: string) => path.join(workingCopiesDir, id);
   // In T3's state: copies held by earlier builds, and those whose master is across a mount.
-  const heldFileOf = (id: string) => path.join(workingCopyDir(id), "copy.blend");
+  /** Its file held in T3's state, beside its record; a name from disk stays a name there. */
+  const heldFileOf = (id: string, record: WorkingCopyRecord) => {
+    const named = record.heldName;
+    return path.join(
+      workingCopyDir(id),
+      named === undefined || named === "." || named === ".." || /[\\/]/.test(named)
+        ? "copy.blend"
+        : named,
+    );
+  };
   /** Where a held copy's file is, or goes while it is being held. */
-  const payloadOf = (id: string, record: WorkingCopyRecord) => record.heldFile ?? heldFileOf(id);
+  const payloadOf = (id: string, record: WorkingCopyRecord) =>
+    record.heldFile ?? heldFileOf(id, record);
   const heldExpiry = (record: WorkingCopyRecord) =>
     (record.heldAt ?? 0) + Duration.toMillis(HELD_COPY_LIMIT);
 
@@ -2188,8 +2198,8 @@ const make = Effect.gen(function* () {
     );
   const removeHeldFile = (id: string, record: WorkingCopyRecord) =>
     Effect.all([
-      fileSystem.remove(heldFileOf(id), { force: true }),
-      fileSystem.remove(`${heldFileOf(id)}.partial`, { force: true }),
+      fileSystem.remove(heldFileOf(id, record), { force: true }),
+      fileSystem.remove(`${heldFileOf(id, record)}.partial`, { force: true }),
       record.heldFile === undefined ? Effect.void : removeHeldPayload(record.heldFile),
     ]);
 
@@ -7710,7 +7720,9 @@ const make = Effect.gen(function* () {
       masterRevision: yield* readFileRevision(record.master),
       bytes: Number(info.size),
       threadTitle: shell?.title ?? "",
-      ...(root === null ? {} : { heldFile: path.join(root, HELD_FOLDER, id, "copy.blend") }),
+      ...(root === null
+        ? {}
+        : { heldFile: path.join(root, HELD_FOLDER, id, WorkingCopies.heldNameOf(record)) }),
     };
     const stayLive = writeWorkingCopy(liveRecord(record));
     yield* writeWorkingCopy(holding);
@@ -7727,9 +7739,9 @@ const make = Effect.gen(function* () {
       // Across drives (a master reached through a mount): copied into T3's own state instead.
       yield* removeHeldFile(id, holding);
       const { heldFile: _, ...inState } = holding;
-      holding = inState;
+      holding = { ...inState, heldName: WorkingCopies.heldNameOf(record) };
       yield* writeWorkingCopy(holding);
-      const copied = yield* copyOut(record.path, heldFileOf(id)).pipe(
+      const copied = yield* copyOut(record.path, heldFileOf(id, holding)).pipe(
         Effect.tapError(() => stayLive),
       );
       // The copy-out can take a while: a thread made active meanwhile keeps its copy in the project.

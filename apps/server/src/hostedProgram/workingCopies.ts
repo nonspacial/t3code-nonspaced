@@ -53,6 +53,10 @@ export const heldFolderInside = Effect.fnUntraced(function* (root: string) {
   return true;
 });
 
+/** What a copy is held as: `copy` with its master's extension. */
+export const heldNameOf = (record: WorkingCopyRecord) =>
+  `copy${/\.[^./]+$/.exec(record.master)?.[0] ?? ""}`;
+
 /** Makes the workspace's held folder, ignored by git without touching the project's own rules. */
 export const prepareHeldFolder = Effect.fnUntraced(function* (root: string, held: string) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -90,7 +94,7 @@ export const StampedProfile = HostedProgramProfileId.pipe(
 /**
  * A working copy T3 made for a thread, kept in T3's state from when `blender_start` makes it.
  * `holding` and `returning` are a move under way: the side that is whole is the one a crash
- * keeps. Held, the copy is at `heldFile`, or `copy.blend` beside this record without one.
+ * keeps. Held, the copy is at `heldFile`, or beside this record without one.
  */
 export const WorkingCopyRecord = Schema.Struct({
   profile: StampedProfile,
@@ -114,6 +118,8 @@ export const WorkingCopyRecord = Schema.Struct({
    * when T3's state was the only place (copies held before, or a master across a mount).
    */
   heldFile: Schema.optional(Schema.String),
+  /** The held file's name beside this record; `copy.blend` without one, as older builds named it. */
+  heldName: Schema.optional(Schema.String),
   /** Where a hold across drives set the project's file aside to check it, until it is back. */
   aside: Schema.optional(Schema.String),
   /**
