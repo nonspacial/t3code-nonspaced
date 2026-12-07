@@ -23907,5 +23907,6 @@
       "v": "v"
     },
     " är inte installerat här. Slå på Hosted programs ovan, så kan en agent installera det i en ny tråd."
-  ]
+  ],
+  "c093113f5576866d": "FreeCAD sparar återställningsfiler automatiskt i en egen tillfällig mapp för den här tråden, skild från din skrivbords-FreeCADs. Efter en krasch eller ett stopp erbjuder FreeCAD att återställa dem när du öppnar det igen i den här tråden; en vanlig stängning eller ett förkastande tar bort dem."
 }

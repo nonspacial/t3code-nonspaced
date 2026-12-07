@@ -1,6 +1,6 @@
 # Hosted programs
 
-A hosted program is a desktop program, such as Blender, TouchDesigner or FreeCAD, that T3 Code runs for a thread on the computer it's connected to. It draws to a hidden display rather than your screen, and the side panel's **Programs** tab shows it live, with an icon for each running program on the tab's rail. You can watch it, take control of it, and let the thread's agent work in it. It's separate from any copy of the program you run yourself: T3 Code never opens, closes or changes your own Blender, FreeCAD or TouchDesigner, or their settings, except when you choose [Move into T3 Code](#move-into-t3-code).
+A hosted program is a desktop program, such as Blender, TouchDesigner or FreeCAD, that T3 Code runs for a thread on the computer it's connected to. It draws to a hidden display rather than your screen, and the side panel's **Programs** tab shows it live, with an icon for each running program on the tab's rail. You can watch it, take control of it, and let the thread's agent work in it. It's separate from any copy of the program you run yourself: T3 Code never opens, closes or changes your own Blender, FreeCAD or TouchDesigner, or their settings, except when you choose [Move into T3 Code](#move-into-t3-code). TouchDesigner is the exception for settings: it runs in your own Wine prefix, so it shares your preferences, recent files and licence.
 
 Hosted programs are off until you switch them on, and work when T3 Code runs on Linux. The Programs tab works on web, desktop and mobile, including over a remote connection or T3 Connect.
 
@@ -8,9 +8,9 @@ Hosted programs are off until you switch them on, and work when T3 Code runs on 
 
 Open **Settings › Hosted programs** and switch on **Hosted programs**. The **Profiles** table below the switch lists every program T3 Code knows how to host on this server, whether it's installed, whether it's confirmed and tested, whether agents may use it, and how much memory it takes. Choose a row to see its details: the exact command and environment it runs, how it opens files, how T3 Code tells it has unsaved changes, what it keeps after a crash, and what it shares with your own install of the program.
 
-If a program T3 Code ships a profile for isn't installed, its details show how to install it for your Linux distribution, and **Install with agent** starts a thread where an agent installs it for you, with the steps T3 Code ships. If you changed the profile, the agent shows you its steps first and runs them only once you agree. When a command needs your password, the agent asks for it in a private card, never in the chat, and it asks you before it installs any other code. T3 Code checks again whether the program is installed when the agent's turn ends.
+If a program T3 Code ships a profile for isn't installed, its details show how to install it for your Linux distribution, and **Install with agent** starts a thread where an agent installs it with the steps T3 Code ships for your distribution (**Open setup thread** goes back to it). If no steps match your distribution, or you changed the profile, the agent shows you what it would run and runs it only once you agree. When a command needs your password, the agent asks for it in a private card, never in the chat. It installs other third-party code only if you named it or approve it. T3 Code checks again whether the program is installed when the agent's turn ends.
 
-Blender needs more than the program, so it has a setup check of its own. When you switch hosted programs on, T3 Code checks the server for Blender 4.5 or later, labwc, GStreamer 1.24 or later with an H.264 encoder (and its OpenGL plugin on NVIDIA), access to the GPU, and the official Blender Lab MCP server, and runs a one-second test encode. The result stays until you choose **Check again**, so check again after you install or change something. If something is missing, choose **Install with an agent** or **Show me the commands**, which shows `pacman`, `apt` or `dnf` commands to run yourself. T3 Code never installs system packages itself. If T3 Code doesn't find `blender-mcp` on your PATH or in `~/.local/bin`, set **Blender MCP path**.
+Blender needs more than the program, so it has a setup check of its own. When you switch hosted programs on, T3 Code checks the server for Blender 4.5 or later, labwc, GStreamer 1.24 or later with an H.264 encoder (and its OpenGL plugin on NVIDIA), access to the GPU, and the official Blender Lab MCP server, and runs a one-second test encode. The result stays until you choose **Check again**, so check again after you install or change something. Every program needs this check to pass apart from Blender itself, so if another program won't open, look here first. If something is missing, choose **Install with an agent** or, for Blender's setup only, **Show me the commands**, which shows `pacman`, `apt` or `dnf` commands to run yourself. T3 Code never installs system packages itself. If T3 Code doesn't find `blender-mcp` on your PATH or in `~/.local/bin`, set **Blender MCP path**.
 
 Without a GPU, or without access to it, hosted programs still work, but slowly; Settings and the pane say so.
 
@@ -29,15 +29,15 @@ You can also change a shipped profile, say to point TouchDesigner at your own la
 
 ### Confirming what runs
 
-A profile is a command that runs as you on the server, so nothing an agent writes runs on its own say. A profile someone else wrote shows **Review** until you confirm it: its details show the program its search finds on this server and the exact command, environment and MCP server it runs, and **Confirm** approves exactly those. When you add or edit a profile, **Preview** shows the same before **Save**, and saving confirms what the preview showed. If the profile changes later, or its search finds a different program, it shows **Changed since you confirmed it** and needs confirming again.
+A profile is a command that runs as you on the server, so nothing an agent writes runs on its own say. A profile someone else wrote shows **Review** until you confirm it: its details show the program its search finds on this server and the exact command, environment and MCP server it runs, and **Confirm** approves that version of the profile and the program it found. The program an MCP server runs is looked up each time it starts, from the profile's MCP path setting or the first word of its command. When you add or edit a profile, **Preview** shows the same before **Save**, and saving confirms what the preview showed. If the profile changes later, or its search finds a different program, it shows **Changed since you confirmed it** and needs confirming again.
 
-You can only open confirmed profiles. Agents can open a profile no one has confirmed only in a thread with **Full access**; in any other thread they ask you to confirm it first. A setup thread waiting on you goes on to test the program once you've confirmed its profile and switched on **Allow agents** for it. If T3 Code restarts in between, ask the thread to carry on.
+You can only open confirmed profiles. Agents can open a profile no one has confirmed only in a thread with **Full access**; in any other thread they ask you to confirm it first. Even in Full access, Plan mode, **Allow agents**, an administrator's limit on access modes or a restricted link can refuse it. A profile confirmed before its program was installed needs confirming again once it is. A setup thread waiting on you goes on to test the program once you've confirmed its profile and switched on **Allow agents** for it. If T3 Code restarts in between, ask the thread to carry on.
 
 Changing profiles needs settings and terminal access on the server, and confirming needs terminal access.
 
 ### Tested
 
-**Tested** means T3 Code saw the program work: a launch of this exact version of the profile showed the window its profile names and answered a close. T3 Code marks it itself, never on an agent's word, and keeps a screenshot the agent took during that launch in the profile's details. Any change to the profile clears the mark until it's tested again, and so does updating Blender to another version.
+**Tested** means T3 Code saw the program work: a launch of this exact version of the profile, yours or an agent's, showed the window its profile names and answered a close. T3 Code marks it itself, never on an agent's word. If an agent took a screenshot during that launch, the profile's details show the latest one; a later test without one keeps the earlier screenshot. Any change to the profile clears the mark until it's tested again, and so does updating Blender to another version.
 
 ## Open a program
 
@@ -84,17 +84,17 @@ Programs play sound through your computer's audio when their profile has **Audio
 
 Agents can work in a program when its profile's **Allow agents** is on. Switching it off cuts off T3 Code's program tools and the program's MCP server for agents at once; the program keeps running, and the switch's text says when something else, such as an MCP server an agent wired to the program itself, stays connected.
 
-An agent drives a program through the program's own MCP server when its profile has one (Blender's does), or otherwise through screenshots and clicks and keys, as you would. While its call runs, the status row says **Agent is working: input refused**: your clicks and keys don't reach the program until the call ends, but **Screenshot** still works.
+An agent drives a program through the program's own MCP server when its profile has one (Blender's does), or otherwise through screenshots and clicks and keys, as you would. While the program reports the agent at work, the status row says **Agent is working: input refused**: your clicks and keys don't reach the program until it's done, but **Screenshot** still works.
 
 What the agent may do without asking follows the thread's access mode. In Plan mode it can only look: it can't open, drive or quit a program.
 
 ## When a program closes
 
-A thread's programs close when it settles, is archived or is deleted, and every program closes when T3 Code stops. A program closes the way its window's ✕ closes it, so if it has unsaved changes its own save prompt appears in the pane and you answer it there. When a thread settles, T3 Code closes a program it knows is saved, and leaves one with unsaved changes, or one that can't say, open at its own prompt until you save or discard. When T3 Code stops, it asks each program to close, waits briefly, then stops it; what each program keeps then is in its profile's **Recovery** details. Blender is the exception: it [asks in T3 Code](#quitting-blender).
+When a thread settles or is archived, T3 Code asks its programs to close and never forces them. A program closes the way its window's ✕ closes it, so if it has unsaved changes its own save prompt appears in the pane and you answer it there. T3 Code closes a program it knows is saved, leaves one with unsaved changes, or one that can't say, open at its own prompt, and leaves running one another thread still uses or one that doesn't answer. Deleting a thread does the same, but stops a program only that thread was using if it doesn't close in time, unless it has your project's own file open. When T3 Code stops, it asks each program to close, waits briefly, then stops it; what each program keeps then is in its profile's **Recovery** details. Blender is the exception: it [asks in T3 Code](#quitting-blender).
 
 To quit a program yourself, choose **Quit** under ⓘ in the pane, the program's **Quit** in the command palette, or **Quit** beside it in **Settings › Hosted programs › Running programs**, which lists every program running on the server.
 
-If a program crashes, or keeps running with no window for a minute, it stops and the pane says so. **Reopen** opens the file again, with any recovery the program keeps: Blender restores its autosave, FreeCAD offers its own document recovery, and TouchDesigner's crash save is kept as the thread's copy.
+If a program crashes, or keeps running with no window for a minute, it stops and the pane says so. **Reopen** opens the file again. Only Blender puts kept changes back itself. FreeCAD offers its own document recovery as it opens. TouchDesigner opens the project as last saved; a crash save T3 Code kept stays where its card says (**Copy path**), and where TouchDesigner writes it under Wine hasn't been confirmed.
 
 ## Blender
 
@@ -104,11 +104,11 @@ Blender in a hosted pane works as on a desktop, with a few things of its own.
 
 The pane shows a 3D Viewport window of its own, with its header and menus and Blender's Timeline along the bottom. Blender's other windows, such as the render view or Preferences, float in front of it. To hide the Timeline, untick **Timeline** in the pane's menu or in **Settings › Hosted programs**; that applies to every hosted Blender on the server.
 
-The first time a hosted Blender starts, T3 Code copies your newest Blender settings (from `~/.config/blender`) into a copy of its own, so your preferences and add-ons come along; changes a hosted Blender makes stay in its copy. Python scripts embedded in `.blend` files follow your **Auto Run Python Scripts** preference only in Full access threads, and never run in a master Blender.
+The first time a hosted Blender starts, T3 Code copies your newest Blender settings (from `~/.config/blender`) into a copy of its own, so your preferences and add-ons come along; changes a hosted Blender makes stay in its copy. Python scripts embedded in `.blend` files follow your **Auto Run Python Scripts** preference only in a working Blender started from a Full access thread outside Plan mode; otherwise they never run.
 
 ### The agent's working copy
 
-Ask the agent to change a `.blend`, say `models/hero.blend`. It edits a working copy beside it, and posts a link to the copy when it's done or when you ask to watch; the link opens the pane. Each piece of code the agent runs in Blender is one undo step, so **Ctrl+Z** in the pane undoes its edits, and its edits count as unsaved changes, so Blender autosaves them and asks before quitting. In threads below Full access, the agent asks before it runs code or writes files. To have the agent work in your own Blender instead, say so.
+Ask the agent to change a `.blend`, say `models/hero.blend`. It edits a working copy beside it, and posts a link to the copy when it's done or when you ask to watch; the link opens the pane. T3 Code records each piece of code the agent runs in Blender as an undo step where it can, so **Ctrl+Z** in the pane undoes its edits and they count as unsaved changes, which Blender autosaves and asks about before quitting. When Blender can't confirm the step or the unsaved change, such as with undo turned off, the agent is told. In threads below Full access, the agent asks before it runs code or writes files. To have the agent work in your own Blender instead, say so.
 
 Only the working copy the agent started takes its calls. Opening another file in that Blender, saving the copy under another name, or switching **Allow agents** off ends the agent's access to it until the agent starts it again; Blender keeps running and you can still use it.
 
@@ -126,7 +126,7 @@ When something else changes the `.blend` a hosted Blender has open, such as an a
 
 ### Quitting Blender
 
-Quitting Blender asks in T3 Code, with **Save and quit** and **Quit without saving**. A Blender with unsaved image or asset catalog edits, which a `.blend` copy can't hold, stays open when a thread settles and says which edits to save. **Save and quit** saves them as Blender's own quit does. If Blender is too busy to answer, such as during a long render, it's left running with its changes rather than stopped.
+Quitting Blender asks in T3 Code, with **Save and quit** and **Quit without saving**. A Blender with unsaved image or asset catalog edits, which a `.blend` copy can't hold, stays open when a thread settles and says which edits to save. **Save and quit** saves them as Blender's own quit does. If Blender is too busy to answer, such as during a long render, it's left running with its changes rather than stopped. That includes **Quit without saving**; choosing it again stops Blender, keeping only what it last autosaved.
 
 When Blender closes with unsaved changes, it keeps them as a copy of that file in T3 Code's own folder. The pane offers **Reopen**, which opens the file with those changes restored, or **Open as last saved**. Saving the file, or **Discard**, removes the copy.
 

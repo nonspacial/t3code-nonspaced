@@ -13794,5 +13794,14 @@
   "09948079f5f4440c": [
     ["program"],
     " isn't installed here. Turn on Hosted programs above, and an agent can install it in a new thread."
-  ]
+  ],
+  "0c8c6c563f09aa00": "Blender writes quit.blend as it quits and autosaves every few minutes. T3 Code keeps the newest as the thread's recovery copy.",
+  "b4c2f56f8abd15a7": [
+    "TouchDesigner has no timed autosave. If it crashes it writes ",
+    ["file"],
+    " beside the project, which opens in safe mode, and T3 Code keeps a copy as the thread's recovery copy. That location is from TouchDesigner's documentation and hasn't been checked under Wine."
+  ],
+  "a918a817532faf51": "It runs in your own Wine prefix, so it shares your TouchDesigner's preferences, recent files, licence and startup components. An MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents.",
+  "ec41e592c0541e12": "Wine draws TouchDesigner 22 px short of the window, so a thin strip shows at the bottom of the pane.",
+  "ff8a239ef06e3d2c": "FreeCAD autosaves recovery files into this thread's own temporary folder for it, apart from your desktop FreeCAD's. After a crash or a stop, FreeCAD offers to recover them when you open it again in this thread; a clean close or a discard removes them."
 }

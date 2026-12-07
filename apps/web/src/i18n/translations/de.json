@@ -24130,5 +24130,6 @@
       "v": "v"
     },
     " ist hier nicht installiert. Schalte oben Hosted programs ein, dann kann ein Agent es in einem neuen Thread installieren."
-  ]
+  ],
+  "c093113f5576866d": "FreeCAD speichert Wiederherstellungsdateien automatisch in einem eigenen temporären Ordner dieses Threads, getrennt von denen deines Desktop-FreeCAD. Nach einem Absturz oder Stopp bietet FreeCAD an, sie wiederherzustellen, wenn du es in diesem Thread erneut öffnest; ein sauberes Schließen oder Verwerfen entfernt sie."
 }

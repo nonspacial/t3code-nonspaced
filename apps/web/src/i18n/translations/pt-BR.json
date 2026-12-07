@@ -24080,5 +24080,6 @@
       "v": "v"
     },
     " não está instalado aqui. Ative Hosted programs acima e um agente poderá instalá-lo em uma nova thread."
-  ]
+  ],
+  "c093113f5576866d": "O FreeCAD salva automaticamente arquivos de recuperação em uma pasta temporária própria desta thread, separada dos arquivos do seu FreeCAD de desktop. Após uma falha ou parada, o FreeCAD oferece recuperá-los quando você o abre de novo nesta thread; um fechamento normal ou descartar os remove."
 }

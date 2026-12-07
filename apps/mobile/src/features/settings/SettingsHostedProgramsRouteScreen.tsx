@@ -6,6 +6,7 @@ import { formatBytes } from "@t3tools/shared/formatBytes";
 import {
   BLENDER_PROFILE_ID,
   EnvironmentId,
+  FREECAD_PROFILE_ID,
   HostedProgramProfileDraft,
   HostedProgramProfileOverride,
   type HostedProgramListing,
@@ -14,6 +15,7 @@ import {
   hostedProgramBuiltIn,
   hostedProgramListingConfirmed,
   type ServerSettingsPatch,
+  TOUCHDESIGNER_PROFILE_ID,
 } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
@@ -485,7 +487,7 @@ function ProfileDetails(props: {
       </Fact>
       {profile.recovery.note.length === 0 ? null : (
         <Fact label={gt`Recovery`}>
-          <Text className="text-sm">{profile.recovery.note}</Text>
+          <Text className="text-sm">{recoveryNoteOf(profile, gt)}</Text>
         </Fact>
       )}
       <ProfileActions {...props} />
@@ -974,4 +976,23 @@ function ProfileActions(props: {
       {error === null ? null : <Notice tone="danger" message={error} />}
     </View>
   );
+}
+
+/** A shipped profile's recovery note in the person's language; others' as their author wrote it. */
+function recoveryNoteOf(profile: HostedProgramProfile, gt: ReturnType<typeof useGT>): string {
+  if (profile.origin === "shipped") {
+    switch (profile.id) {
+      case BLENDER_PROFILE_ID:
+        return gt`Blender writes quit.blend as it quits and autosaves every few minutes. T3 Code keeps the newest as the thread's recovery copy.`;
+      case TOUCHDESIGNER_PROFILE_ID:
+        return [
+          gt`TouchDesigner has no timed autosave. If it crashes it writes ${{ file: "CrashAutoSave.<name>.toe" }} beside the project, which opens in safe mode, and T3 Code keeps a copy as the thread's recovery copy. That location is from TouchDesigner's documentation and hasn't been checked under Wine.`,
+          gt`It runs in your own Wine prefix, so it shares your TouchDesigner's preferences, recent files, licence and startup components. An MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents.`,
+          gt`Wine draws TouchDesigner 22 px short of the window, so a thin strip shows at the bottom of the pane.`,
+        ].join(" ");
+      case FREECAD_PROFILE_ID:
+        return gt`FreeCAD autosaves recovery files into this thread's own temporary folder for it, apart from your desktop FreeCAD's. After a crash or a stop, FreeCAD offers to recover them when you open it again in this thread; a clean close or a discard removes them.`;
+    }
+  }
+  return profile.recovery.note;
 }

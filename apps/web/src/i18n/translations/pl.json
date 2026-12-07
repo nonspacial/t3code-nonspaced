@@ -25778,5 +25778,6 @@
       "v": "v"
     },
     " nie jest tu zainstalowany. Włącz Hosted programs powyżej, a agent będzie mógł go zainstalować w nowym wątku."
-  ]
+  ],
+  "c093113f5576866d": "FreeCAD automatycznie zapisuje pliki odzyskiwania we własnym folderze tymczasowym tego wątku, oddzielnie od plików Twojego FreeCAD na pulpicie. Po awarii lub zatrzymaniu FreeCAD zaproponuje ich odzyskanie, gdy otworzysz go ponownie w tym wątku; zwykłe zamknięcie lub odrzucenie je usuwa."
 }

@@ -1,4 +1,4 @@
-import type { HostedProgramProfile } from "@t3tools/contracts";
+import { FREECAD_PROFILE_ID, type HostedProgramProfile } from "@t3tools/contracts";
 
 /**
  * FreeCAD, opened directly on its file, with no hook: unsaved comes from its title, and a save
@@ -7,7 +7,7 @@ import type { HostedProgramProfile } from "@t3tools/contracts";
  */
 export const FREECAD_PROFILE = {
   schemaVersion: 1,
-  id: "freecad",
+  id: FREECAD_PROFILE_ID,
   name: "FreeCAD",
   icon: "ruler",
   origin: "shipped",

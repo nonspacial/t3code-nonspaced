@@ -34,7 +34,9 @@ constraints that make them hold:
 - A profile's revision hashes everything but its confirmation, so a change to `find`, a hook's
   arguments or the MCP command unconfirms it as surely as a change to argv or env. The confirmation
   also pins the absolute program `find` resolved to, since the same `find` can name another binary
-  later; one confirmed while `find` found nothing runs nothing until confirmed again.
+  later; one confirmed while `find` found nothing runs nothing until confirmed again. The MCP
+  command's program is not pinned: it is resolved when the MCP runs, from its MCP path setting or
+  the command's first word.
 - An override replaces only the fields it names, one group deep, and the rest follow T3's updates.
   It needs its own confirmation, and never names the id or the hook, which T3's extension code
   reads. A made profile never names T3's own plugin file or an extension. Blender takes no override:
@@ -76,9 +78,9 @@ or deleted, so a second request from any device reopens it. T3 checks the progra
 the thread's turns ends, the person's included, since the install usually happens in the turn after
 "go ahead".
 
-- Only an unmodified shipped profile's install steps reach the agent as steps to run. Any other
-  profile's steps were written by a person or an agent, so the prompt makes them a proposal the
-  agent shows and runs only once the person agrees.
+- Only an unmodified shipped profile's install steps for this distro reach the agent as steps to
+  run. Any other profile's steps were written by a person or an agent, so the prompt makes them a
+  proposal the agent shows and runs only once the person agrees.
 - A Create thread whose agent was refused its profile (unconfirmed, or Allow agents off) has handed
   back ([`setupGates.ts`](../../apps/server/src/hostedBlender/setupGates.ts)). Once the profile is
   both confirmed and allowed to agents, the thread whose agent made it is told once per revision to
@@ -154,10 +156,10 @@ through its MCP and its profile's instructions.
 ### One record per quit
 
 Every quit T3 asks of a program is one `QuitRequest` in
-[`HostedBlender.ts`](../../apps/server/src/hostedBlender/HostedBlender.ts): its kind, who asked, the
-file it named, its deadline, its phase and what the program said of it. Whether the program stays
-open, a close is owed, a discard counts, and whether the run ended closed or stopped are read from
-those records, in one place each. Do not add flags beside them. An answer to a quit nothing still
+[`HostedBlender.ts`](../../apps/server/src/hostedBlender/HostedBlender.ts), so an answer is matched
+to the quit it answers and a late one to a quit T3 gave up on. Whether the program stays open, a
+close is owed, a discard counts, and whether the run ended closed or stopped are read from those
+records, in one place each. Do not add flags beside them. An answer to a quit nothing still
 waits on changes nothing.
 
 Only the person's own discard ends a run without keeping unsaved work. Every other quit without
@@ -182,18 +184,23 @@ marker of the window the rule names, or unknown, which never counts as clean; a 
 reads unknown, not clean. A save through the profile's shortcut counts only once the marker clears
 or the file's revision moves.
 
-A settle closes a known-clean program and leaves an unsaved or unknown one open at its own prompt,
-saying so. T3 stopping closes, waits briefly, then stops, recorded as T3's stop rather than a crash.
+A settle asks and never forces: it closes a known-clean program, leaves an unsaved or unknown one
+open at its own prompt, saying so, and leaves running one another thread uses or one whose close
+goes unanswered. A deleted thread and T3 stopping close, wait briefly, then stop, recorded as T3's
+stop rather than a crash. A deleted thread only leaves a program another thread still uses and
+leaves a project file opened directly at its prompt; T3 stopping releases one already saving (see
+Recovery).
 
 ### The control hook
 
 A control hook is a plugin inside the program speaking the core protocol in
 [`controlHook.ts`](../../apps/server/src/hostedBlender/controlHook.ts) (`ControlMessage` is what a
-plugin sends; the encoders below it are what T3 sends) over the Unix socket named by `T3_CONTROL_SOCKET`. The
-profile lists what the hook supports; T3 sends it nothing else and falls back to the ✕ close above for
-the rest, so a hook with only state and save is saved through the hook and closed by its window's ✕.
-Blender's add-on is the first hook, and its viewport handshake, Timeline, view links, agent grant
-and Move into T3 are its extension, which only shipped profiles have.
+plugin sends; the encoders below it are what T3 sends) over the Unix socket named by
+`T3_CONTROL_SOCKET`. The profile lists what the hook supports; T3 sends it nothing else and falls
+back to the ✕ close above for the rest, so a hook with only state and save is saved through the hook
+and closed by its window's ✕. Blender's add-on is the first hook, and its viewport handshake,
+Timeline, view links, agent grant and Move into T3 are its extension, which only shipped profiles
+have.
 
 What a plugin author must honour:
 
@@ -213,8 +220,8 @@ What a plugin author must honour:
 
 A run that ends with unsaved work keeps it as its file's recovery copy, offered by the pane as
 Reopen. Where a working copy exists, recovery copies, held copies and quit records apply to any
-program. Without a hook a program can't restore kept changes in place, so Reopen with restore says
-where the kept copy is rather than opening the file as saved.
+program. Only Blender's hook restores kept changes as its program starts. Any other program
+reopens its file as saved, and its card says where the kept copy is.
 
 A program's own recovery is kept apart from the person's desktop copy of it, through the profile's
 recovery rules and per-launch temp folders. FreeCAD's recovery folder is one per thread and profile
@@ -255,8 +262,9 @@ An agent's open waits in the queue and, once admitted, the program's hold takes 
 the same id, so it counts once with no gap. An open admitted after its call answered checks again
 that the agent still may, and settling marks the thread before anything waits, so either nothing
 starts or settlement finds the program. A person's open is never queued: it is reserved in the same
-transaction that finds it fits, before any working copy is touched, or refused with the holders, which
-the client words as "Open anyway?". Restores, starts after a crash and Move into T3 are never refused.
+transaction that finds it fits, before any working copy is touched, or refused with the holders,
+which the client words as "Open anyway?". Restores, starts after a crash and Move into T3 are never
+refused.
 
 GPU memory is a second budget, against the roomiest card, since a program's card isn't known. NVIDIA
 is read through `nvidia-smi`, which lists graphics clients as well as compute ones, not NVML through
@@ -269,14 +277,14 @@ counts as integrated. Only NVIDIA is proven on hardware.
 
 A profile's MCP command ([`programMcp.ts`](../../apps/server/src/hostedBlender/programMcp.ts)) is
 served through T3's authenticated MCP endpoint as `<profile>-hosted` and `<profile>-master`
-([`HostedBlenderMcpProxy.ts`](../../apps/server/src/hostedBlender/HostedBlenderMcpProxy.ts)) on every
-provider ([Providers](./03_providers.md)). A session that never touches the program starts nothing:
-`initialize` and the lists come from a capture. An unconfirmed MCP never runs, capture included. A
-tool call starts the session's own server only under a live grant (the program running for the
-thread, and for a master only the session that opened it), and one event ends every matching server
-whenever access ends. Calls in flight recheck the MCP's revision and the grant under the proxy lock.
-The credential picks the session and T3's records pick the port: nothing a caller sends selects a
-program.
+([`HostedBlenderMcpProxy.ts`](../../apps/server/src/hostedBlender/HostedBlenderMcpProxy.ts)) on
+every provider ([Providers](./03_providers.md)). `initialize` and the lists come from a capture,
+which runs the MCP command as soon as it is confirmed or changes, before any agent uses the program
+and even with Allow agents off. An unconfirmed MCP never runs, capture included. A tool call starts
+the session's own server only under a live grant (the program running for the thread, and for a
+master only the session that opened it), and one event ends every matching server whenever access
+ends. Calls in flight recheck the MCP's revision and the grant under the proxy lock. The credential
+picks the session and T3's records pick the port: nothing a caller sends selects a program.
 
 ## Agent tools and the agent lock
 
@@ -289,10 +297,11 @@ the profile's read-only tools through its registered MCP, on every provider.
 
 - A screenshot is a single new frame from the helper, never the stream's last, so it is current with
   nobody watching.
-- Every agent call that touches a program's input (input, a saving quit, T3's close request, and
-  every call to its registered MCP, read-only ones included) holds the agent lock: viewers' held
-  keys are let go first, and viewer input and takeovers are refused as they are sent, not as they
-  are queued.
+- Agent input, a saving quit and every call to a registered MCP, read-only ones included, hold the
+  agent lock. Blender's are the exception: Blender Lab's code runs outside the proxy and the add-on
+  reports when it acts. A close without saving only takes its turn with input, through the helper.
+  While the program reports the lock, viewers' held keys are let go first, and viewer input and
+  takeovers are refused as they are sent, not as they are queued.
 - Calls take turns per program and recheck access when it is their turn. Keys are sent as a plain US
   keyboard types them, so T3 switches the helper's keymap for the call and back after.
 
@@ -332,11 +341,12 @@ window once a quit is queued, since a Blender closing with a command unread can 
 
 What Blender keeps is the `.blend` alone, so a close the person or a settle asks for is held while
 Blender has unsaved image or asset catalog edits, and says which. The agent keeps its access through
-a held quit, to save what holds it. A discard stops Blender only once Blender has said it is quitting
-or saving that file; unheard, Blender stays open and the discard is reported unconfirmed. A settle,
-archive or switch-off left unanswered is owed and runs again once that Blender answers anything,
-unless the person or agent has used it since. Both choices of the save/discard dialog carry the file
-it named, and the add-on refuses either if another file is open by then.
+a held quit, to save what holds it. A discard stops Blender only once Blender has said it is
+quitting or saving that file; unheard, Blender stays open and the discard is reported unconfirmed. A
+second unheard discard stops it, ended as a crash so its last autosave is kept. A settle, archive or
+switch-off left unanswered is owed and runs again once that Blender answers anything, unless the
+person or agent has used it since. Both choices of the save/discard dialog carry the file it named,
+and the add-on refuses either if another file is open by then.
 
 ### A change on disk Blender didn't make
 
@@ -385,5 +395,6 @@ deferred part can change the file. Only Blender Lab's renders count as read-only
 
 Because the guard reaches into Blender Lab's internals, nothing is enabled unless the snapshot's
 manifest version is in `TESTED_BLENDER_LAB_MCP_VERSIONS`. When Blender Lab releases a version, check
-that `_accept_clients`, `_Client`, `_ExecResult`, `_state`, `_execute_code(code, strict_json)` and
-`deferred_tool._deferred_clients` still mean what the guard assumes, and only then add it.
+that the internals the guard patches in
+[`agentGuard.ts`](../../apps/server/src/hostedBlender/agentGuard.ts) still mean what it assumes,
+and only then add it.

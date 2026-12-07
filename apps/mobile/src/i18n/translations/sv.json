@@ -13883,5 +13883,14 @@
   "09948079f5f4440c": [
     ["program"],
     " är inte installerat här. Slå på Hosted programs ovan, så kan en agent installera det i en ny tråd."
-  ]
+  ],
+  "0c8c6c563f09aa00": "Blender skriver quit.blend när det avslutas och sparar automatiskt med några minuters mellanrum. T3 Code behåller den senaste som trådens återställningskopia.",
+  "b4c2f56f8abd15a7": [
+    "TouchDesigner har ingen tidsstyrd autosparning. Om det kraschar skriver det ",
+    ["file"],
+    " bredvid projektet, som öppnas i felsäkert läge, och T3 Code behåller en kopia som trådens återställningskopia. Den platsen kommer från TouchDesigners dokumentation och har inte kontrollerats under Wine."
+  ],
+  "a918a817532faf51": "Det körs i ditt eget Wine-prefix, så det delar ditt TouchDesigners inställningar, senaste filer, licens och startkomponenter. En MCP-server i det, som twozeros, kan nås av alla lokala processer, utanför T3 Codes agentlås och Tillåt agenter.",
+  "ec41e592c0541e12": "Wine ritar TouchDesigner 22 px kortare än fönstret, så en smal remsa syns längst ned i panelen.",
+  "ff8a239ef06e3d2c": "FreeCAD sparar återställningsfiler automatiskt i en egen tillfällig mapp för den här tråden, skild från din skrivbords-FreeCADs. Efter en krasch eller ett stopp erbjuder FreeCAD att återställa dem när du öppnar det igen i den här tråden; en vanlig stängning eller ett förkastande tar bort dem."
 }

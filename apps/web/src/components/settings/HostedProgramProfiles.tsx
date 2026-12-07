@@ -9,6 +9,7 @@ import {
 import {
   BLENDER_PROFILE_ID,
   type EnvironmentId,
+  FREECAD_PROFILE_ID,
   TOUCHDESIGNER_PROFILE_ID,
   type HostedBlenderRunningList,
   type HostedBlenderSetupCheck,
@@ -731,6 +732,14 @@ function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
               bottom of the pane.
             </T>
           </>
+        );
+      case FREECAD_PROFILE_ID:
+        return (
+          <T>
+            FreeCAD autosaves recovery files into this thread's own temporary folder for it, apart
+            from your desktop FreeCAD's. After a crash or a stop, FreeCAD offers to recover them
+            when you open it again in this thread; a clean close or a discard removes them.
+          </T>
         );
     }
   }
