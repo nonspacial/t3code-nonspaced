@@ -1072,15 +1072,13 @@ const make = Effect.gen(function* () {
   const prepareHeldFolder = (root: string, held: string) =>
     withFiles(WorkingCopies.prepareHeldFolder(root, held));
   const heldFolderInside = (root: string) => withFiles(WorkingCopies.heldFolderInside(root));
-  // Only after `notOwnCopy` passed, which only a known profile does.
-  const removeBackups = (record: WorkingCopyRecord) =>
-    withFiles(
-      WorkingCopies.removeBackups(
-        record.path,
-        record.master,
-        profileNamed(record.profile) ?? BLENDER_PROFILE,
-      ),
-    );
+  // Only after `notOwnCopy` passed, which only a known profile does: an unknown one names none.
+  const removeBackups = (record: WorkingCopyRecord) => {
+    const profile = profileNamed(record.profile);
+    return profile === null
+      ? Effect.void
+      : withFiles(WorkingCopies.removeBackups(record.path, record.master, profile));
+  };
   const workingCopyId = (threadId: string, copyPath: string) =>
     NodeCrypto.createHash("sha256").update(`${threadId}\n${copyPath}`).digest("hex");
   const workingCopyDir = (id: string) => path.join(workingCopiesDir, id);
@@ -4376,7 +4374,10 @@ const make = Effect.gen(function* () {
     launched: HostedProgramProfile | null,
   ) {
     const profiles = yield* Effect.serviceOption(HostedProgramProfiles.HostedProgramProfiles);
-    if (Option.isNone(profiles)) return launched ?? profileNamed(id) ?? BLENDER_PROFILE;
+    if (Option.isNone(profiles)) {
+      const known = launched ?? profileNamed(id);
+      return known ?? (yield* new HostedProgramError({ reason: "profileDeleted" }));
+    }
     const current = yield* profiles.value
       .get(id)
       .pipe(Effect.mapError(() => new HostedProgramError({ reason: "unavailable" })));
@@ -4947,8 +4948,10 @@ const make = Effect.gen(function* () {
     yield* inThreadQueue(threadId)(
       Effect.gen(function* () {
         const previous = masterOf(threadId, record.profile);
-        // Chosen meanwhile, after the check above: the person's choice stands.
-        if (previous !== undefined) return;
+        const profile = profileNamed(record.profile);
+        // Chosen meanwhile, after the check above: the person's choice stands. A program this
+        // server doesn't know has no master to open.
+        if (previous !== undefined || profile === null) return;
         setMaster({
           threadId,
           filePath: record.master,
@@ -4958,7 +4961,7 @@ const make = Effect.gen(function* () {
           desktopPath: null,
           agentSession: null,
           chosen: false,
-          profile: profileNamed(record.profile) ?? BLENDER_PROFILE,
+          profile,
         });
         heldStale = true;
         yield* publishNow();
@@ -8001,7 +8004,10 @@ const make = Effect.gen(function* () {
     copyPath: string,
     profileId: string,
   ) {
-    yield* toolsFor(profileNamed(profileId) ?? BLENDER_PROFILE);
+    // A program this server doesn't know has no rules to start it by.
+    const profile = profileNamed(profileId);
+    if (profile === null) return yield* new HostedProgramError({ reason: "profileDeleted" });
+    yield* toolsFor(profile);
     const running = instanceFor(threadId, undefined, profileId);
     if (running !== undefined && running.threadId === threadId && running.filePath !== copyPath) {
       return yield* new HostedProgramError({ reason: "otherFileOpen" });
@@ -8086,7 +8092,9 @@ const make = Effect.gen(function* () {
         // One that is gone is the open's to report, as for any file that is gone.
         const there = Option.isSome(yield* fileSystem.lstat(copyPath).pipe(Effect.option));
         if (recorded !== undefined && there) {
-          const profile = profileNamed(recorded.profile) ?? BLENDER_PROFILE;
+          // A program this server doesn't know names no copies: none is provably separate.
+          const profile = profileNamed(recorded.profile);
+          if (profile === null) return yield* new HostedProgramError({ reason: "copyNotSeparate" });
           const masters = yield* withFiles(
             WorkingCopies.namedCopyMasters(
               copyPath,

@@ -12840,6 +12840,37 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live(
+    "a held copy of a program T3 no longer knows stays held, never put back as Blender's",
+    () =>
+      Effect.gen(function* () {
+        const { dir, layer } = yield* fakecad("held-unknown-profile", { close: "exits" });
+        yield* Effect.gen(function* () {
+          const first = yield* serviceFor(layer);
+          yield* first.open(
+            { threadId, relativePath: "drawing.fcad", workingCopy: true },
+            { profile: FAKECAD },
+          );
+          yield* first.threadState(threadId).pipe(
+            Stream.map((state) => programEntry(state, "fakecad")),
+            Stream.filter(isRunning),
+            Stream.runHead,
+          );
+          yield* first.closeOnSettle({ threadId });
+          yield* first.heldCopies.pipe(
+            Stream.filter((list) => list.length > 0),
+            Stream.runHead,
+          );
+        }).pipe(Effect.scoped);
+        // After a restart that hasn't seen FakeCAD, its rules are unknown: never Blender's.
+        const service = yield* serviceFor(layer);
+        const copy = NodePath.join(NodeFS.realpathSync(dir), copyName);
+        const refused = yield* service.putBackHeld({ threadId, path: copy }).pipe(Effect.flip);
+        expect(refused.reason).toBe("profileDeleted");
+        expect(NodeFS.existsSync(copy)).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
   it.live("another program never opens a program's copy directly, nor takes it as its own", () =>
     Effect.gen(function* () {
       const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
