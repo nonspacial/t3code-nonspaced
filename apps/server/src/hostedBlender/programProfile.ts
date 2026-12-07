@@ -83,9 +83,13 @@ export const recoveryStemOf = (profile: HostedProgramProfile, name: string) => {
   return extension === undefined ? name : name.slice(0, -extension.length);
 };
 
-/** Without its own pattern, a profile's copy is `<stem>.wip-<tag>` with its first extension. */
+/**
+ * Without its own pattern, a profile's copy is `<stem>.wip-<tag>-<profile>` with its first
+ * extension, so programs sharing an extension never share a copy. Blender's names its own.
+ */
 const workingCopyPattern = (profile: HostedProgramProfile) =>
-  profile.project.workingCopyName ?? `{stem}.wip-{tag}${profile.project.extensions[0] ?? ""}`;
+  profile.project.workingCopyName ??
+  `{stem}.wip-{tag}-${profile.id}${profile.project.extensions[0] ?? ""}`;
 
 /** The working copy of `masterName` for the thread tagged `tag`, beside its master. */
 export const workingCopyNameOf = (

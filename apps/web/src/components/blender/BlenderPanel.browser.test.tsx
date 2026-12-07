@@ -201,7 +201,9 @@ vi.mock(import("~/state/entities"), async (original) => ({
         {
           environment: { capabilities: stream.servesPrograms ? { hostedPrograms: true } : {} },
           // Hosted programs on, as a thread using the pane has them.
-          settings: { hostedPrograms: { enabled: true } },
+          settings: {
+            hostedPrograms: { enabled: true, extensions: { blender: { timeline: true } } },
+          },
         },
       ],
     ])) as never,
@@ -449,7 +451,7 @@ it("shows one status row above the stream: program, which copy, unsaved and deta
 /** Blender's shipped project fields: it opens a working copy unless asked otherwise. */
 const BLENDER_PROJECT = { kind: "file", extensions: [".blend"], defaultOpen: "workingCopy" };
 
-it("+ at the rail's foot offers Blender's other open mode, which picks a file to open directly", async () => {
+it("+ at the rail's foot offers each file program's other open mode, picking from its own files", async () => {
   using _app = startup();
   palette.opened = [];
   const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
@@ -460,6 +462,12 @@ it("+ at the rail's foot offers Blender's other open mode, which picks a file to
   stream.state = { status: "stopped" };
   stream.profiles = [
     { profile: { id: "blender", name: "Blender", icon: "box", project: BLENDER_PROJECT } },
+    {
+      profile: {
+        ...FAKECAD,
+        project: { kind: "file", extensions: [".fcad"], defaultOpen: "direct" },
+      },
+    },
   ];
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
@@ -474,16 +482,21 @@ it("+ at the rail's foot offers Blender's other open mode, which picks a file to
   );
   await screen.getByRole("button", { name: "Open a program" }).click();
   await page.getByRole("menuitem", { name: /^Open Blender directly/ }).click();
+  await screen.getByRole("button", { name: "Open a program" }).click();
+  await page.getByRole("menuitem", { name: /^Open FakeCAD as working copy/ }).click();
+  const target = {
+    environmentId: threadRef.environmentId,
+    cwd: "/work/acme",
+    projectName: "Acme",
+    threadRef,
+  };
   expect(palette.opened).toEqual([
+    { open: "blend-files", target, workingCopy: false },
     {
       open: "blend-files",
-      target: {
-        environmentId: threadRef.environmentId,
-        cwd: "/work/acme",
-        projectName: "Acme",
-        threadRef,
-      },
-      workingCopy: false,
+      target,
+      workingCopy: true,
+      program: { id: "fakecad", name: "FakeCAD", extension: ".fcad" },
     },
   ]);
 });
@@ -2086,7 +2099,14 @@ it("copies the thread's copy-back target from the copies menu, asking first once
     status: "running",
     relativePath: "models/hero.wip-1a2b3c4d.blend",
     dirty: false,
-    copyTarget: { copy: "copy-1", master: "models/hero.blend" },
+    copyTargets: [
+      {
+        copy: "copy-1",
+        master: "models/hero.blend",
+        profile: "blender",
+        relativePath: "models/hero.wip-1a2b3c4d.blend",
+      },
+    ],
   };
   stream.master = {
     status: "notOpen",
@@ -2133,6 +2153,70 @@ it("copies the thread's copy-back target from the copies menu, asking first once
   ]);
 });
 
+it("names the program it shows, with no Timeline, and copies back only the copy it shows", async () => {
+  using _app = startup();
+  const copyTargets = [
+    {
+      copy: "copy-1",
+      master: "drawings/part.fcad",
+      profile: "fakecad",
+      relativePath: "drawings/part.wip-1a2b.fcad",
+    },
+  ];
+  // FakeCAD has another file open than its copy: its ⓘ offers no Copy back.
+  twoPrograms({ relativePath: "drawings/other.fcad", dirty: false }, { copyTargets });
+  // The thread's master is FakeCAD's: Blender's rail item has no copies menu for it.
+  stream.master = {
+    status: "notOpen",
+    relativePath: "drawings/part.fcad",
+    desktop: null,
+    desktopDirty: false,
+    profile: "fakecad",
+  };
+  stream.copyBack = async () => ({ status: "copied" });
+  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { Atom } = await import("effect/reactivity");
+  using _copyBack = vi
+    .spyOn(hostedBlenderEnvironment.copyBack, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  using _timeline = vi
+    .spyOn(hostedBlenderEnvironment.setTimeline, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  await using screen = await render(programsPane());
+  const rail = screen.getByRole("navigation", { name: "Hosted programs" });
+  await expect
+    .element(rail.getByRole("button", { name: "Blender", exact: true }))
+    .not.toHaveAttribute("aria-haspopup");
+  await rail.getByRole("button", { name: "FakeCAD" }).click();
+  await control({ canOperate: true, controller: "unclaimed" });
+  const row = screen.getByRole("group", { name: "FakeCAD status" });
+  await row.getByRole("button", { name: "FakeCAD menu" }).click();
+  await expect.element(page.getByRole("menuitem", { name: "Keyboard layout" })).toBeVisible();
+  expect(page.getByRole("menuitemcheckbox", { name: "Timeline" }).elements()).toHaveLength(0);
+  await userEvent.keyboard("{Escape}");
+  await row.getByRole("button", { name: "FakeCAD details" }).click();
+  const details = page.getByRole("dialog", { name: "FakeCAD details" });
+  await expect.element(details.getByText("drawings/other.fcad")).toBeVisible();
+  expect(details.getByRole("button", { name: /^Copy back/ }).elements()).toHaveLength(0);
+  await userEvent.keyboard("{Escape}");
+
+  // Showing its copy, Copy back is in its copies menu and its ⓘ.
+  twoPrograms({ relativePath: "drawings/part.wip-1a2b.fcad", dirty: false }, { copyTargets });
+  await screen.rerender(programsPane());
+  await rail.getByRole("button", { name: "FakeCAD" }).click();
+  await page.getByRole("menuitem", { name: "Copy back to part.fcad" }).click();
+  await row.getByRole("button", { name: "FakeCAD details" }).click();
+  await details.getByRole("button", { name: "Copy back to part.fcad" }).click();
+  const input = { threadId: threadRef.threadId, profile: "fakecad", copy: "copy-1" };
+  await vi.waitFor(() =>
+    expect(
+      stream.commands
+        .filter((command) => command.label.endsWith(":copy-back"))
+        .map((command) => (command.value as { readonly input: unknown }).input),
+    ).toEqual([input, input]),
+  );
+});
+
 it("offers no copy-back while the server names no target for the thread", async () => {
   using _app = startup();
   stream.state = {
@@ -2160,11 +2244,15 @@ it("offers no copy-back while the server names no target for the thread", async 
 const FAKECAD = { id: "fakecad", name: "FakeCAD", icon: "ruler" } as const;
 
 /** Blender and FakeCAD in the thread: Blender's state, with FakeCAD's own among the others. */
-const twoPrograms = (fakecad: Record<string, unknown> = {}) => {
+const twoPrograms = (
+  fakecad: Record<string, unknown> = {},
+  thread: Record<string, unknown> = {},
+) => {
   stream.state = {
     status: "running",
     relativePath: "models/hero.blend",
     dirty: false,
+    ...thread,
     others: [
       {
         status: "running",
@@ -2180,6 +2268,25 @@ const streamedPrograms = () =>
   stream.targets.map((target) =>
     (target as { readonly access: { readonly wsBase: string } }).access.wsBase.split("/").at(-1),
   );
+
+it("asks about held copies above whichever program shows, as with FakeCAD alone", async () => {
+  using _app = startup();
+  stream.state = {
+    status: "stopped",
+    heldBehind: {
+      copies: [{ id: "held-a", heldAt: 1 }],
+      master: "drawings/part.fcad",
+      threadTitles: ["Part pass"],
+      bytes: 1024,
+      expiresAt: new Date(2026, 11, 20).getTime(),
+    },
+    others: [
+      { status: "running", relativePath: "drawings/part.fcad", dirty: false, program: FAKECAD },
+    ],
+  };
+  await using screen = await render(programsPane());
+  await expect.element(screen.getByText(/part\.fcad has changed since T3 Code held/)).toBeVisible();
+});
 
 it("lists every program the thread runs on the rail, and streams only the one shown", async () => {
   using _app = startup();

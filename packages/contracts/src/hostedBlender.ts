@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { HostedProgram } from "./hostedProgram.ts";
+import { HostedProgram, HostedProgramProfileId } from "./hostedProgram.ts";
 import {
   PreviewAnnotationCameraViewSchema,
   PreviewAnnotationHitSchema,
@@ -283,12 +283,15 @@ export const HostedBlenderHeldInput = Schema.Struct({
 export type HostedBlenderHeldInput = typeof HostedBlenderHeldInput.Type;
 
 /**
- * The working copy the thread opened last, which copy-back takes: its id, which the request
- * names, and its master relative to the workspace, which the menu names.
+ * The working copy the thread opened last in one program, which copy-back takes: its id, which
+ * the request names, its master relative to the workspace, which the menu names, and the copy
+ * itself, by which a client tells it is the file the program shows.
  */
 export const HostedProgramCopyTarget = Schema.Struct({
   copy: Schema.String,
   master: TrimmedNonEmptyString,
+  profile: HostedProgramProfileId,
+  relativePath: TrimmedNonEmptyString,
 });
 export type HostedProgramCopyTarget = typeof HostedProgramCopyTarget.Type;
 
@@ -309,7 +312,8 @@ export type HostedProgramState = typeof HostedProgramState.Type;
 
 const heldBehind = {
   heldBehind: Schema.optionalKey(HostedBlenderHeldBehind),
-  copyTarget: Schema.optionalKey(HostedProgramCopyTarget),
+  /** At most one per program: opening a working copy in one program leaves the others'. */
+  copyTargets: Schema.optionalKey(Schema.NonEmptyArray(HostedProgramCopyTarget)),
   /**
    * The thread's other programs, one per profile, each with its own state. The state itself is
    * always Blender's, so a client from before them never shows another program as Blender.
@@ -319,7 +323,7 @@ const heldBehind = {
 
 /**
  * A thread's hosted Blender. `unavailable` is a host that can never run one (not Linux);
- * `notSetUp` is a Linux host missing `missing`. `heldBehind` and `copyTarget`, in any state: see their types.
+ * `notSetUp` is a Linux host missing `missing`. `heldBehind` and `copyTargets`, in any state: see their types.
  */
 export const HostedBlenderThreadState = Schema.Union([
   Schema.Struct({
@@ -353,6 +357,12 @@ export const HostedBlenderRole = Schema.Literals(["working", "master"]);
 export type HostedBlenderRole = typeof HostedBlenderRole.Type;
 
 /**
+ * The program the master opens in. This server always names it; one from before other programs
+ * had masters names none, and its master is Blender's.
+ */
+const MasterProfile = Schema.optionalKey(HostedProgramProfileId);
+
+/**
  * The thread's master file and where it is open. `none`: the thread has named no master yet.
  * `notOpen`: no master Blender has it; `desktop` is what T3 last found in the user's desktop
  * Blender: `open` there (Move into T3 can take it), or `noAddon`, a desktop Blender T3 can't ask.
@@ -365,18 +375,25 @@ export const HostedBlenderMasterState = Schema.Union([
     desktop: Schema.NullOr(Schema.Literals(["open", "noAddon"])),
     /** The desktop Blender has unsaved changes in it, which Move into T3 saves. */
     desktopDirty: Schema.Boolean,
+    profile: MasterProfile,
   }),
-  Schema.Struct({ status: Schema.Literal("failed"), relativePath: TrimmedNonEmptyString }),
+  Schema.Struct({
+    status: Schema.Literal("failed"),
+    relativePath: TrimmedNonEmptyString,
+    profile: MasterProfile,
+  }),
   /** No master Blender running, and the one copy the last one left of the master file. */
   Schema.Struct({
     status: Schema.Literals(["closed", "crashed"]),
     relativePath: TrimmedNonEmptyString,
     copies: Schema.NonEmptyArray(HostedBlenderKeptCopy),
+    profile: MasterProfile,
   }),
   Schema.Struct({
     ...HostedBlenderRunningState.fields,
     /** A desktop Blender T3 couldn't ask was running when it opened, and may have it open too. */
     desktopUnchecked: Schema.optionalKey(Schema.Boolean),
+    profile: MasterProfile,
   }),
 ]);
 export type HostedBlenderMasterState = typeof HostedBlenderMasterState.Type;
@@ -621,6 +638,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "noWorkingCopy",
       "copyUnsaved",
       "copyUnsavedUnknown",
+      "programOpen",
       "masterOpen",
       "restoreUnavailable",
       "copyNotCurrent",
@@ -641,6 +659,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
     images: Schema.optionalKey(Schema.Array(Schema.String)),
     /** With `restoreUnavailable`: where the kept copy is on the server. */
     copyPath: Schema.optionalKey(Schema.String),
+    /** With `programOpen`: the program to quit first, by its name. */
+    program: Schema.optionalKey(Schema.String),
     /** With `inputUnsupported`: the key or character T3 can't send. */
     key: Schema.optionalKey(Schema.String),
     /** With `notEnoughMemory`: who holds the memory, each with how much. */
@@ -768,6 +788,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "The working copy has unsaved changes. Save it first, then copy it back.";
       case "copyUnsavedUnknown":
         return "T3 Code can't tell whether the working copy has unsaved changes. Save it in its pane, or quit it, then copy it back.";
+      case "programOpen":
+        return `Quit ${this.program ?? "the program"} first: T3 Code can't tell what it has open.`;
       case "copyNotCurrent":
         return "This thread's working copy changed since you chose to copy it back. Check its copies menu and try again.";
       case "copyChanged":

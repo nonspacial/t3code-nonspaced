@@ -13795,6 +13795,7 @@
     ["program"],
     " isn't installed here. Turn on Hosted programs above, and an agent can install it in a new thread."
   ],
+  "5ed7b67466a88197": ["Quit ", ["program"], " first: T3 Code can't tell what it has open."],
   "0c8c6c563f09aa00": "Blender writes quit.blend as it quits and autosaves every few minutes. T3 Code keeps the newest as the thread's recovery copy.",
   "b4c2f56f8abd15a7": [
     "TouchDesigner has no timed autosave. If it crashes it writes ",

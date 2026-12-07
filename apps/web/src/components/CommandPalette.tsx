@@ -48,7 +48,6 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  BLENDER_PROFILE_ID,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
@@ -277,7 +276,12 @@ import {
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
 import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
-import { BLENDER_TO_OPEN, type ProgramToOpen } from "./programs/useOpenInProgram";
+import {
+  BLENDER_TO_OPEN,
+  fileOpenOf,
+  otherOpenLabel,
+  type ProgramToOpen,
+} from "./programs/useOpenInProgram";
 import {
   hostedBlenderEnvironment,
   useHostedBlenderMasterState,
@@ -632,7 +636,7 @@ function OpenCommandPaletteDialog(props: {
       : (store.roles[scopedThreadKey(blenderThreadRef)] ?? "working"),
   );
   // A host that serves hosted programs lists them: each that opens one kind of file gets its own
-  // "Open <program>…".
+  // "Open <program>…", and its other open mode beside it.
   const otherFilePrograms = (
     useHostedProgramProfiles(
       blenderThreadRef !== null && servesHostedPrograms(activeThreadServerConfig)
@@ -640,10 +644,10 @@ function OpenCommandPaletteDialog(props: {
         : null,
     ).listings ?? []
   ).flatMap(({ profile }) => {
-    const extension = profile.project.kind === "file" ? profile.project.extensions[0] : undefined;
-    return profile.id === BLENDER_PROFILE_ID || extension === undefined
+    const opens = fileOpenOf(profile);
+    return opens?.program === undefined
       ? []
-      : [{ id: profile.id, name: profile.name, icon: profile.icon, extension }];
+      : [{ toOpen: opens.program, icon: profile.icon, otherWorkingCopy: opens.otherWorkingCopy }];
   });
   const canOpenBlender = useAtomValue(
     hostedBlenderEnvironment.open.permissionAtom(
@@ -1795,20 +1799,37 @@ function OpenCommandPaletteDialog(props: {
       });
     }
     // Every other program the host can open a file in, picked from that program's files.
-    for (const program of otherFilePrograms) {
+    for (const { toOpen, icon, otherWorkingCopy } of otherFilePrograms) {
       actionItems.push({
         kind: "action",
-        value: `action:open-program:${program.id}`,
-        searchTerms: [program.name, "hosted", "program", "open", program.extension],
-        title: gt`Open ${{ program: program.name }}…`,
-        icon: <ProfileIcon icon={program.icon} className={ITEM_ICON_CLASS} />,
+        value: `action:open-program:${toOpen.id}`,
+        searchTerms: [toOpen.name, "hosted", "program", "open", toOpen.extension],
+        title: gt`Open ${{ program: toOpen.name }}…`,
+        icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
-          openChildSearch("blend-files", { query, linkedThreadSearch }, undefined, {
-            id: program.id,
-            name: program.name,
-            extension: program.extension,
-          });
+          openChildSearch("blend-files", { query, linkedThreadSearch }, undefined, toOpen);
+        },
+      });
+      actionItems.push({
+        kind: "action",
+        value: `action:open-program-${otherWorkingCopy ? "as-working-copy" : "directly"}:${toOpen.id}`,
+        searchTerms: [
+          toOpen.name,
+          "hosted",
+          "program",
+          "open",
+          ...(otherWorkingCopy ? ["working copy", "copy"] : ["directly", "original"]),
+          toOpen.extension,
+        ],
+        title: otherOpenLabel(gt, toOpen.name, otherWorkingCopy),
+        description: otherWorkingCopy
+          ? gt`Opens a copy beside the file, to copy back when it's ready`
+          : gt`Opens the file itself, not a working copy`,
+        icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        run: async () => {
+          openChildSearch("blend-files", { query, linkedThreadSearch }, otherWorkingCopy, toOpen);
         },
       });
     }

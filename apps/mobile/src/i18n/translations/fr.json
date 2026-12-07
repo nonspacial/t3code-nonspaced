@@ -14084,6 +14084,11 @@
     ["program"],
     " n'est pas installé ici. Activez Hosted programs ci-dessus, et un agent pourra l'installer dans un nouveau fil."
   ],
+  "5ed7b67466a88197": [
+    "Quittez d’abord ",
+    ["program"],
+    " : T3 Code ne peut pas savoir ce qui y est ouvert."
+  ],
   "0c8c6c563f09aa00": "Blender écrit quit.blend en quittant et enregistre automatiquement toutes les quelques minutes. T3 Code garde la plus récente comme copie de récupération du fil.",
   "b4c2f56f8abd15a7": [
     "TouchDesigner n’a pas d’enregistrement automatique périodique. S’il plante, il écrit ",

@@ -2783,6 +2783,7 @@ const workflowTags = [
   WS_METHODS.workflowsAnswer,
   WS_METHODS.workflowsResume,
   WS_METHODS.workflowsCancel,
+  WS_METHODS.hostedProgramCopyBack,
 ] as const;
 const workflowRpcs = WsRpcGroup.omit(
   ...[...WsRpcGroup.requests.keys()].filter(
@@ -2825,7 +2826,10 @@ const workflowStep: WorkflowStep = {
   endedAt: "2026-11-01T00:01:00.000Z",
 };
 
-/** A client for the workflow RPCs whose session holds `scopes`; `calls` records what reached the service. */
+/**
+ * A client for the workflow RPCs and copy-back whose session holds `scopes`; `calls` records what
+ * reached the services.
+ */
 const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
   calls: Array<unknown>,
@@ -2862,6 +2866,12 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
         Effect.sync(() => calls.push({ answer: [runId, name], value, answeredBy })),
       resume: (runId) => Effect.sync(() => calls.push({ resume: runId })),
       cancel: (runId, reason) => Effect.sync(() => calls.push({ cancel: runId, reason })),
+    }),
+    Layer.mock(HostedBlender.HostedBlender)({
+      copyBack: (input) =>
+        Effect.sync(() => calls.push({ copyBack: input })).pipe(
+          Effect.as({ status: "copied" as const }),
+        ),
     }),
   );
   return yield* RpcTest.makeClient(workflowRpcs).pipe(
@@ -3005,5 +3015,15 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
       Array.from({ length: 3 }, () => "EnvironmentAuthorizationError"),
     );
     assert.deepEqual(calls, []);
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+it.effect("copy-back reaches the service, with its program, for a program other than Blender", () =>
+  Effect.gen(function* () {
+    const calls: Array<unknown> = [];
+    const client = yield* makeWorkflowClient([AuthOrchestrationOperateScope], calls);
+    const input = { threadId: ThreadId.make("thread:freecad"), profile: "freecad", copy: "copy-1" };
+    assert.deepEqual(yield* client[WS_METHODS.hostedProgramCopyBack](input), { status: "copied" });
+    assert.deepEqual(calls, [{ copyBack: input }]);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );

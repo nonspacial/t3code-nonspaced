@@ -43,8 +43,7 @@ Changing profiles needs settings and terminal access on the server, and confirmi
 
 Open a program from:
 
-- **+** at the foot of the rail, which lists the programs on this server and lets you pick a file for one;
-- the command palette: **Open** followed by the program's name, and for Blender **Open Blender directly…**;
+- **+** at the foot of the rail, or the command palette: **Open** followed by the program's name, with its other way of opening beside it (**…as working copy…** or **…directly…**);
 - a `.blend` in the file tree or a file link: choose **Open in hosted Blender** above its preview;
 - your agent: ask it to "open TouchDesigner in the hosted pane", or to change a file in a program.
 
@@ -56,11 +55,11 @@ A thread runs one of each program at once, so Blender and TouchDesigner can sit 
 
 ### Working copies
 
-Each program has its own default. TouchDesigner and FreeCAD open your file directly, so you keep working in your real project with the program's own undo and saves. Blender opens a working copy: T3 Code copies the file to `<name>.wip-<id>.blend` beside it and opens the copy, so the agent's work never touches the file you chose until you copy it back. That file is the copy's master.
+Each program has its own default. TouchDesigner and FreeCAD open your file directly, so you keep working in your real project with the program's own undo and saves. Blender opens a working copy: T3 Code copies the file beside it and opens the copy, so the agent's work never touches the file you chose until you copy it back. That file is the copy's master. Any program can open either way: choose it from **+** or the palette, or tell the agent "open that as a working copy and let me check". The mobile app opens each program its default way.
 
-You can have any program open a working copy: tell the agent "open that as a working copy and let me check". **Open Blender directly…** does the opposite for Blender. A program with a working copy and a master shows a `›` beside its icon on the rail. When it's the program showing, click its icon to open its menu: **Working copy**, **Master** and **Copy back**. (When another program is showing, the first click switches to it and the second opens the menu.)
+Each program in a thread has its own working copy and master. Blender's copy is `<name>.wip-<id>.blend`; other programs' copies carry the program in their name, such as `part.wip-<id>-freecad.FCStd`. A program with a working copy shows a `›` beside its icon on the rail. When it's the program showing, click its icon to open its menu: **Working copy**, **Master** (Blender only) and **Copy back**. (When another program is showing, the first click switches to it and the second opens the menu.) **Copy back** is under ⓘ too, and on a phone in the copies sheet.
 
-**Copy back** replaces the master with the working copy as last saved, once the program has said it's saved. If the master changed since the copy was made, T3 Code asks first, and what changed in it meanwhile is lost if you agree. A program that has the master open has to be closed first.
+**Copy back** replaces the master with the whole working copy as last saved, and waits while T3 Code can't tell whether the copy is saved. If the master changed since the copy was made, T3 Code asks first, and what changed in it meanwhile is lost if you agree. FreeCAD and TouchDesigner can't tell T3 Code what they have open, so quit them first; Blender can stay open. To copy back only what changed in Blender, ask the agent, which copies back object by object through Blender's add-on (see [The master and copying back](#the-master-and-copying-back)). If you dismissed a closed program's card, **Copy back** returns when you open that program again.
 
 Once a thread settles or is archived and its programs have closed, T3 Code moves each working copy out of your project into a hidden `.t3/held-working-copies` folder at the root of the thread's workspace, so your project only keeps the files you made. The folder ignores itself in git, so it never shows in `git status`, but `git clean -fdx` deletes it. **Settings › Hosted programs** lists the copies T3 Code holds under **Held working copies**, with their thread and master, and **Delete** removes one for good. Opening that thread's program again puts the copy back. T3 Code deletes a held copy 30 days after it held it, and deleting a thread deletes its copy. Once the master has changed since a copy was held, the pane of a thread working on that master asks once whether to delete those copies or keep them.
 

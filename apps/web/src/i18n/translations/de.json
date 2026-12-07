@@ -22233,9 +22233,6 @@
   "3530f8f9c35d9746": "Steuerung übernehmen",
   "43411429dcf45859": "Steuerung übernehmen",
   "34803d3b77414328": "Vollbild",
-  "32034d507bf201fd": "Blender-Menü",
-  "921084857192ecc5": "Ein anderes Gerät hat die Steuerung von Blender übernommen",
-  "b43f18ef86381949": "Blender-Viewport",
   "2151790bc5e65b31": "Auf diesem Host nicht verfügbar",
   "b94f5fc6d71bc852": "Einrichtung erforderlich",
   "61363df2a96b100b": "Dateien öffnen",
@@ -22394,8 +22391,6 @@
   "8884c1281f2a2db4": "Mausrad",
   "295182c176fc7bd0": "Trackpad",
   "8b290ab856b8f02b": "Blender beenden",
-  "6b30f7f4ebd659d7": "Zu viele Personen sehen diesem Blender gerade zu. Versuche es später erneut.",
-  "1681e6f089782b9d": "Dieser Browser kann den Blender-Stream nicht abspielen.",
   "7579927020ad5107": "Du hast die Steuerung",
   "67ab7e22612414d0": "Ein anderes Gerät hat die Steuerung",
   "81f3ce1d88ecf7bb": "Zuschauen",
@@ -22740,7 +22735,6 @@
   "a5fe3dee0a941705": "Nicht von Blender Lab",
   "8becfcfe3e575a76": "Test fehlgeschlagen",
   "76b81a9f9a2687ed": "Startet nicht",
-  "7174ef3cfccc7a54": "Führt Blender auf dem verborgenen Display aus und streamt es.",
   "59e399ec181acb63": "Das Hilfsprogramm von T3 Code fehlt in dieser Installation. Aktualisiere T3 Code oder installiere es neu.",
   "bd9b31f3a3d3e99f": [
     "Version ",
@@ -22760,22 +22754,6 @@
   ],
   "2cf31d1c821751ac": "Installiere Blender 4.5 oder neuer oder lege den Pfad unter Einstellungen › Allgemein › 3D-Vorschauen fest.",
   "5d52dcf7276c5199": "Der Compositor hinter dem verborgenen Display.",
-  "f5390a8da105988d": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", aufgenommen mit wlr-screencopy. labwc 0.9 oder neuer nimmt nur das Fenster von Blender auf."
-  ],
-  "8bea0756574da117": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Hosted Blender benötigt GStreamer 1.24 oder neuer."
-  ],
   "f400a2435a7c9972": "GStreamer 1.24 oder neuer kodiert den Stream.",
   "e75d4bc5ca4114c8": [
     "Die einsekündige Testkodierung verwendete ",
@@ -22787,11 +22765,7 @@
   ],
   "154b8f20f1645434": "Ein H.264-Encoder ist installiert, aber keiner hat die einsekündige Testkodierung bestanden. Wenn die GPU ausgelastet war, prüfe erneut.",
   "ba5e2c560dd26d57": "Kein H.264-Encoder hat die Testkodierung bestanden. Installiere die GStreamer-Plugins: nvh264enc, vah264enc, x264enc oder openh264enc.",
-  "2ab5a1fabca22fd0": "Der NVIDIA-Encoder liest die Frames von Blender direkt aus der GPU.",
   "fce6aa0c10874b0c": "Der NVIDIA-Encoder benötigt das OpenGL-Plugin von GStreamer.",
-  "040d82d74fa9b290": "Blender zeichnet mit der GPU.",
-  "b1f3a29faa7594ff": "Dieser Server hat eine GPU, aber T3 Code kann nicht darauf zugreifen. Füge deinen Benutzer den Gruppen render und video hinzu. Bis dahin wird Blender langsam sein.",
-  "e4f914bd5e6899bf": "Keine GPU gefunden. Hosted Blender funktioniert trotzdem, aber Blender wird langsam sein.",
   "92a109e51e23881d": {
     "i": 1,
     "v": "v"
@@ -23783,7 +23757,6 @@
   "cefb0f560771dc8b": [["program"], " beenden"],
   "402ce4ed6f3a8b47": "Gehostete Programme sind auf diesem Host nicht verfügbar.",
   "4b31d93e30e2b7f8": "Programme",
-  "ffc86b764868bbd7": "Blender-Status",
   "2c5102e714104f27": "Blender-Details",
   "80dfb3287e18cb1f": "Nichts läuft",
   "c54da0ae00065824": "Öffne mit + unten in der Leiste ein Programm, oder öffne eine .blend-Datei in der Dateivorschau und wähle „In Hosted Blender öffnen“.",
@@ -24130,6 +24103,54 @@
       "v": "v"
     },
     " ist hier nicht installiert. Schalte oben Hosted programs ein, dann kann ein Agent es in einem neuen Thread installieren."
+  ],
+  "42b2b9d39ca85525": "Öffnet eine Kopie neben der Datei, die du zurückkopierst, wenn sie fertig ist",
+  "1309e9f0d9f09f96": ["Menü von ", ["program"]],
+  "9acbcc028772929f": ["Status von ", ["program"]],
+  "814948136b002ada": ["Viewport von ", ["program"]],
+  "ae77f454ef4cf912": "Führt gehostete Programme auf dem verborgenen Display aus und streamt sie.",
+  "56fc8e139ab92d05": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", aufgenommen mit wlr-screencopy. labwc 0.9 oder neuer nimmt nur das Fenster des Programms auf."
+  ],
+  "e38e2f8dd5fecbd4": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Gehostete Programme benötigen GStreamer 1.24 oder neuer."
+  ],
+  "2a1c1f489e6714b0": "Der NVIDIA-Encoder liest die Frames jedes Programms direkt aus der GPU.",
+  "b6490beed2cb936a": "Gehostete Programme zeichnen mit der GPU.",
+  "9165a8ccefc66d44": "Dieser Server hat eine GPU, aber T3 Code kann nicht darauf zugreifen. Füge deinen Benutzer den Gruppen render und video hinzu. Bis dahin sind gehostete Programme langsam.",
+  "6b6a59977bc6fafc": "Keine GPU gefunden. Gehostete Programme funktionieren trotzdem, aber langsam.",
+  "5716bc5d74bb044a": ["Ein anderes Gerät hat die Steuerung von ", ["program"], " übernommen"],
+  "03d86051cacc5a58": [
+    "Zu viele Personen sehen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " gerade zu. Versuche es später erneut."
+  ],
+  "c117184ffff5f6c5": [
+    "Dieser Browser kann den Stream von ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nicht abspielen."
+  ],
+  "b8d091bf70ddf1bc": ["Arbeitskopie in ", ["program"], " öffnen"],
+  "5ed7b67466a88197": [
+    "Beende zuerst ",
+    ["program"],
+    ": T3 Code kann nicht erkennen, was dort geöffnet ist."
   ],
   "c093113f5576866d": "FreeCAD speichert Wiederherstellungsdateien automatisch in einem eigenen temporären Ordner dieses Threads, getrennt von denen deines Desktop-FreeCAD. Nach einem Absturz oder Stopp bietet FreeCAD an, sie wiederherzustellen, wenn du es in diesem Thread erneut öffnest; ein sauberes Schließen oder Verwerfen entfernt sie."
 }

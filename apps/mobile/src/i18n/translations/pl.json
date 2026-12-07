@@ -15148,6 +15148,11 @@
     ["program"],
     " nie jest tu zainstalowany. Włącz Hosted programs powyżej, a agent będzie mógł go zainstalować w nowym wątku."
   ],
+  "5ed7b67466a88197": [
+    "Najpierw zamknij program ",
+    ["program"],
+    ": T3 Code nie wie, co jest w nim otwarte."
+  ],
   "0c8c6c563f09aa00": "Blender zapisuje quit.blend przy zamykaniu i co kilka minut zapisuje automatycznie. T3 Code zachowuje najnowszy plik jako kopię odzyskiwania wątku.",
   "b4c2f56f8abd15a7": [
     "TouchDesigner nie ma okresowego autozapisu. Gdy ulegnie awarii, zapisuje ",

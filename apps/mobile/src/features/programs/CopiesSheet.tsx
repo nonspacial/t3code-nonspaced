@@ -107,6 +107,7 @@ export function CopiesSheet(props: {
               </AppText>
             }
             selected={copies.shown === "master"}
+            disabled={!copies.showsMaster}
             separated
             onPress={() => choose(() => props.onShowCopy("master"))}
           />

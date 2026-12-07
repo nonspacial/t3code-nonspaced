@@ -108,9 +108,10 @@ file is the project's, not a thread's.
 
 ### Working copies and masters
 
-Each thread has one master and one copy-back target, published to the pane. Opening a recorded copy
-runs every start check before the thread leaves its old master, so a refused open never strands it;
-a master the person chose meanwhile stands. The target changes only under the claim lock that
+A thread has one master and one copy-back target per program, published to the pane, so a working
+copy opened in one program never takes another program's target or closes its master. Opening a
+recorded copy runs every start check before the thread leaves its old master, so a refused open
+never strands it; a master the person chose meanwhile stands. The target changes only under the claim lock that
 copy-back's rename takes. A file named or recorded as a copy opens as itself only once it is a file
 of its own, never a link to its master.
 
@@ -143,13 +144,14 @@ worktree. Agents can't delete held copies.
 ### Copy-back
 
 Whole-file copy-back replaces the thread's copy-back target's master with the copy as saved, staged
-beside the master and renamed over it under the claim lock. The program with the copy open must
-have said it is saved; unknown is refused. It goes ahead only while the master is still the revision
-the copy was made from (or last copied back over); otherwise it replaces only the revision the
-person saw, once they agree, so a change made meanwhile is never overwritten unseen. A save of the
-copy between staging and the rename leaves the master alone. A hosted program with the master open
-refuses it, since its next save would undo it. Blender's object-by-object copy-back is the agent's,
-through its MCP and its profile's instructions.
+beside the master and renamed over it under the claim lock. The program with the copy open must have
+said it is saved; unknown is refused. A program without a hook that reports state can't say what it
+has open, so copy-back from it needs the program closed. It goes ahead only while the master is
+still the revision the copy was made from (or last copied back over); otherwise it replaces only the
+revision the person saw, once they agree, so a change made meanwhile is never overwritten unseen. A
+save of the copy between staging and the rename leaves the master alone. A hosted program with the
+master open refuses it, since its next save would undo it. Blender's object-by-object copy-back is
+the agent's, through its MCP and its profile's instructions.
 
 ## Quits
 

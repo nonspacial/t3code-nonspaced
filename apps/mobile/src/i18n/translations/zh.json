@@ -12844,6 +12844,7 @@
     ["program"],
     " 未安装在此处。在上方打开 Hosted programs 后，智能体即可在新会话中安装它。"
   ],
+  "5ed7b67466a88197": ["请先退出 ", ["program"], "：T3 Code 无法知道其中打开了什么。"],
   "0c8c6c563f09aa00": "Blender 退出时会写入 quit.blend，并每隔几分钟自动保存。T3 Code 会保留最新的一份作为线程的恢复副本。",
   "b4c2f56f8abd15a7": [
     "TouchDesigner 没有定时自动保存。崩溃时它会把 ",

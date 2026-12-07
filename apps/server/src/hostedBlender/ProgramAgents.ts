@@ -1097,7 +1097,7 @@ const make = Effect.gen(function* () {
       }
       const opened = room.value;
       const state = Option.getOrUndefined(
-        yield* Stream.runHead(hostedBlender.masterState(call.threadId)),
+        yield* Stream.runHead(hostedBlender.masterState(call.threadId, profile.id)),
       );
       return {
         profile: profile.id,

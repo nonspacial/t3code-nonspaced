@@ -784,8 +784,8 @@ export class HostedProgramProfileAgentMayNotError extends Schema.TaggedError<Hos
 }
 
 /**
- * Copies the thread's working copy `copy`, as its state's `copyTarget` names it, whole over its
- * master; refused once it is no longer the thread's target. `masterRevision` is the master's
+ * Copies the thread's working copy `copy`, as its state's `copyTargets` names it for the
+ * request's program, whole over its master; refused once it is no longer that program's target. `masterRevision` is the master's
  * version the person agreed to replace, as a `masterChanged` answer named it.
  */
 export const HostedProgramCopyBackInput = Schema.Struct({

@@ -14021,6 +14021,11 @@
     ["program"],
     " não está instalado aqui. Ative Hosted programs acima e um agente poderá instalá-lo em uma nova thread."
   ],
+  "5ed7b67466a88197": [
+    "Feche o ",
+    ["program"],
+    " primeiro: o T3 Code não consegue saber o que está aberto nele."
+  ],
   "0c8c6c563f09aa00": "O Blender grava quit.blend ao sair e salva automaticamente a cada poucos minutos. O T3 Code guarda o mais recente como cópia de recuperação da thread.",
   "b4c2f56f8abd15a7": [
     "O TouchDesigner não tem salvamento automático periódico. Se ele travar, grava ",

@@ -11,7 +11,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
-import { InfoIcon, PictureInPicture2Icon, PowerIcon } from "lucide-react";
+import { CopyCheckIcon, InfoIcon, PictureInPicture2Icon, PowerIcon } from "lucide-react";
 import { T, useGT, Var } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -27,6 +27,7 @@ import {
 } from "~/state/hostedBlender";
 
 import { useBlenderRoleStore } from "./blenderRole";
+import { fileName } from "./useQuitHostedBlender";
 
 import type { StatsFeed } from "./streamStats";
 import type { useQuitHostedBlender } from "./useQuitHostedBlender";
@@ -55,6 +56,8 @@ interface BlenderDetailsProps {
   readonly quit: ReturnType<typeof useQuitHostedBlender>;
   /** The program shown: Blender, or another of the thread's programs. */
   readonly program: HostedProgram;
+  /** Copies the program's working copy back over `master`; absent where it can't. */
+  readonly copyBack?: { readonly master: string; readonly run: () => void };
 }
 
 /**
@@ -217,6 +220,14 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
           </Button>
         </div>
       </div>
+      {props.copyBack === undefined ? null : (
+        <div>
+          <Button variant="outline" size="xs" onClick={props.copyBack.run}>
+            <CopyCheckIcon />
+            {gt`Copy back to ${{ master: fileName(props.copyBack.master) }}`}
+          </Button>
+        </div>
+      )}
       {props.canQuit ? (
         <div>
           <Button
