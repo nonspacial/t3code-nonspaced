@@ -59,19 +59,21 @@ const sizeOf = (value: string) => {
 
 /**
  * A client's dedicated memory: amdgpu's `vram`, i915's `localN`, xe's `vramN`. Resident when the
- * driver says, else amdgpu's older `drm-memory-*`, else everything it allocated there.
+ * driver says, else amdgpu's older `drm-memory-*`, else everything it allocated there. Null with
+ * no such counter or one that can't be read: unknown, never none.
  */
 const dedicatedBytes = (fields: ReadonlyMap<string, string>) => {
-  const byRegion = new Map<string, number>();
+  const byRegion = new Map<string, number | null>();
   for (const kind of ["resident", "memory", "total"]) {
     for (const [key, value] of fields) {
       const region = new RegExp(`^drm-${kind}-((?:vram|local)\\d*)$`).exec(key)?.[1];
-      if (region === undefined || byRegion.has(region)) continue;
-      const bytes = sizeOf(value);
-      if (bytes !== undefined) byRegion.set(region, bytes);
+      if (region === undefined || (byRegion.get(region) ?? null) !== null) continue;
+      byRegion.set(region, sizeOf(value) ?? null);
     }
   }
-  return [...byRegion.values()].reduce((sum, bytes) => sum + bytes, 0);
+  const sizes = [...byRegion.values()];
+  if (sizes.length === 0 || sizes.includes(null)) return null;
+  return sizes.reduce<number>((sum, bytes) => sum + (bytes ?? 0), 0);
 };
 
 interface DrmCard {
