@@ -1523,14 +1523,38 @@ const make = Effect.gen(function* () {
     rememberRecord(record);
   });
 
+  /** The card of the file `instance` runs: the one record that may name its folder too. */
+  const ownCardOf = (instance: Instance) =>
+    records.get(ownerOf(instance))?.get(copyKeyOf(instance.profile.id, instance.endFile.file));
+
   /**
-   * Removes a program's own temp folder, unless a running program other than `except` still uses
-   * it, and every record naming it stops offering its recovery. Under `recordLock`.
+   * A program's own temp folder belongs to the cards that name it and the programs running in
+   * it: whether anything but `except` still does.
+   */
+  const programTempInUse = (
+    folder: string,
+    except: { readonly instance?: Instance; readonly card?: RecoveryRecord | undefined } = {},
+  ) =>
+    [...instances.values()].some(
+      (other) => other !== except.instance && other.programTemp === folder,
+    ) ||
+    [...records.values()].some((kept) =>
+      [...kept.values()].some((record) => record !== except.card && record.programTemp === folder),
+    );
+
+  /**
+   * `except`'s own card stops naming its folder, and the folder goes once nothing else uses it.
+   * Under `recordLock`.
    */
   const dropProgramTemp = Effect.fnUntraced(function* (folder: string, except?: Instance) {
-    if ([...instances.values()].some((other) => other !== except && other.programTemp === folder)) {
-      return false;
+    const card = except === undefined ? undefined : ownCardOf(except);
+    let changed = false;
+    if (card?.programTemp === folder) {
+      const { programTemp: _gone, ...rest } = card;
+      yield* writeRecord(rest).pipe(Effect.ignore);
+      changed = true;
     }
+    if (programTempInUse(folder, { instance: except })) return changed;
     yield* fileSystem
       .remove(folder, { recursive: true, force: true })
       .pipe(
@@ -1538,33 +1562,18 @@ const make = Effect.gen(function* () {
           Effect.logWarning("couldn't remove a hosted program's temp folder", { cause }),
         ),
       );
-    let changed = false;
-    for (const kept of records.values()) {
-      for (const record of kept.values()) {
-        if (record.programTemp !== folder) continue;
-        const { programTemp: _gone, ...rest } = record;
-        yield* writeRecord(rest).pipe(Effect.ignore);
-        changed = true;
-      }
-    }
     return changed;
   });
 
   /**
-   * `wanted`, or the first of `wanted-2`, `wanted-3`… that no other running program uses and no
-   * other thread's card names: a program never shares its lock and autosave files with another,
-   * nor finds another thread's recovery as its own.
+   * `wanted`, or the first of `wanted-2`, `wanted-3`… that nothing but the run's own card uses:
+   * a program never shares its lock and autosave files with another, nor finds another file's
+   * recovery as its own.
    */
   const reserveProgramTemp = (instance: Instance, wanted: string) => {
-    const owner = ownerOf(instance);
-    const taken = (folder: string) =>
-      [...instances.values()].some((other) => other !== instance && other.programTemp === folder) ||
-      [...records].some(
-        ([thread, kept]) =>
-          thread !== owner && [...kept.values()].some((record) => record.programTemp === folder),
-      );
+    const except = { instance, card: ownCardOf(instance) };
     let folder = wanted;
-    for (let n = 2; taken(folder); n++) folder = `${wanted}-${n}`;
+    for (let n = 2; programTempInUse(folder, except); n++) folder = `${wanted}-${n}`;
     return folder;
   };
 
@@ -6172,12 +6181,7 @@ const make = Effect.gen(function* () {
             ),
           ]);
           records.delete(threadId);
-          for (const temp of temps) {
-            const namedElsewhere = [...records.values()].some((kept) =>
-              [...kept.values()].some((record) => record.programTemp === temp),
-            );
-            if (!namedElsewhere) yield* dropProgramTemp(temp);
-          }
+          for (const temp of temps) yield* dropProgramTemp(temp);
           const folder = recoveryFolder(threadId);
           for (const legacy of legacyFolders) {
             if (legacy.startsWith(`${folder}${path.sep}`)) legacyFolders.delete(legacy);

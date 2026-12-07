@@ -9924,6 +9924,48 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live(
+    "another file's clean close in the same thread never takes a crashed file's recovery folder",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, awaitState, answer, launches } = yield* fakecad(
+          "temp-two-files",
+          {},
+          RECOVERING,
+        );
+        NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+        yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
+        yield* awaitState((state) => state.status === "running");
+        const temp = launches()[0]?.temp;
+        assert(typeof temp === "string");
+        answer("crash");
+        const crashed = yield* awaitState((state) => state.status === "crashed");
+        assert(crashed.status === "crashed");
+        // Another file in the same thread gets a folder of its own, and its clean close
+        // removes only that.
+        yield* service.open({ threadId, relativePath: "other.fcad" }, { profile: RECOVERING });
+        yield* awaitState(
+          (state) => state.status === "running" && state.relativePath === "other.fcad",
+        );
+        const other = launches().at(-1)?.temp;
+        assert(typeof other === "string");
+        expect(other).not.toBe(temp);
+        yield* service.quit({ threadId, save: false }, { profile: "fakecad" });
+        yield* awaitState((state) => state.status !== "running");
+        expect(NodeFS.existsSync(other)).toBe(false);
+        expect(NodeFS.existsSync(temp)).toBe(true);
+        const [card] = (yield* service.keptCopies(threadId)).filter(
+          (copy) => copy.key === crashed.copies[0]!.key,
+        );
+        expect(card).toMatchObject({ programRecovery: true });
+        yield* service.reopen({ threadId, key: card!.key, restore: false, profile: "fakecad" });
+        yield* awaitState(
+          (state) => state.status === "running" && state.relativePath === "drawing.fcad",
+        );
+        expect(launches().at(-1)?.temp).toBe(temp);
+      }).pipe(Effect.scoped),
+  );
+
   it.live("T3 stopping a program leaves its recovery folder only with a card that offers it", () =>
     Effect.gen(function* () {
       const stopped = Effect.fn(function* (prefix: string, dirty: boolean) {
