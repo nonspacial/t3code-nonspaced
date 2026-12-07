@@ -52,8 +52,9 @@ import { type KeptFile, keptFileOf } from "./Recovery.ts";
 import { legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
 
 /**
- * Blender's own extension: its viewport window, Timeline, views and hits, agent grant and guard,
- * and Move into T3. Only the shipped Blender profile has it.
+ * Blender's own extension: its viewport window and Timeline, views and hits, its launch with
+ * Blender Lab's checked copy, and the desktop Blender's checks and Move into T3. Only the shipped
+ * Blender profile has it.
  */
 export const hasBlenderExtension = (profile: HostedProgramProfile) =>
   extensionOf(profile) === "blender";
@@ -317,7 +318,6 @@ export const make: (
   ) =>
     runOf(instance).words.withPermits(1)(
       Effect.gen(function* () {
-        if (!hasBlenderExtension(instance.profile)) return false;
         const line = yield* make;
         const control = instance.control;
         if (line === null || control === null || host.wordsClosed(instance)) return false;
@@ -1006,7 +1006,13 @@ export const make: (
   yield* settingsChanges.pipe(
     Stream.map((value) => value.hostedPrograms.extensions.blender.timeline),
     Stream.changes,
-    Stream.runForEach(() => Effect.forEach([...host.instances()], sendTimeline, { discard: true })),
+    Stream.runForEach(() =>
+      Effect.forEach(
+        [...host.instances()].filter((instance) => hasBlenderExtension(instance.profile)),
+        sendTimeline,
+        { discard: true },
+      ),
+    ),
     Effect.forkIn(host.serviceScope),
   );
 
