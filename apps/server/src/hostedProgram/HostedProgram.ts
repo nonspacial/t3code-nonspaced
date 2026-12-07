@@ -941,13 +941,16 @@ const make = Effect.gen(function* () {
   const copyDir = (threadId: string, key: string) => placed(copyFolder(threadId, key));
   /** Where the copy kept for `key` is: by its record's own name, `session.blend` without one. */
   const sessionPath = (threadId: string, key: string, record?: RecoveryRecord) => {
-    const named = (record ?? records.get(threadId)?.get(key))?.copyName;
-    // A name from disk is only ever a file beside the record.
+    const known = record ?? records.get(threadId)?.get(key);
+    const named = known?.copyName;
+    // A name from disk is only ever a file in the record's folder or its `copy/`.
     const name =
       named === undefined || named === "" || named === "." || named === ".." || /[\\/]/.test(named)
         ? "session.blend"
         : named;
-    return path.join(copyDir(threadId, key), name);
+    return known?.inCopyFolder === true
+      ? path.join(copyDir(threadId, key), "copy", name)
+      : path.join(copyDir(threadId, key), name);
   };
   const {
     workingCopies,
@@ -1546,7 +1549,9 @@ const make = Effect.gen(function* () {
           kind: input.kind,
           recovery: true,
           // A legacy record's copy stays `session.blend`, as older builds read it.
-          ...(hookOf(input.profile).legacyRecords ? {} : { copyName: path.basename(from) }),
+          ...(hookOf(input.profile).legacyRecords
+            ? {}
+            : { copyName: path.basename(from), inCopyFolder: true }),
           keptAt: captured,
           ...master,
         },
@@ -2431,7 +2436,9 @@ const make = Effect.gen(function* () {
     }
     // Record, move, then note, so a crash at any step leaves salvage what it needs to finish;
     // the copy is offered only once both are in place.
-    yield* fileSystem.makeDirectory(copyDir(owner, key), { recursive: true });
+    yield* fileSystem.makeDirectory(path.dirname(sessionPath(owner, key, record)), {
+      recursive: true,
+    });
     yield* writeRecordFile(record);
     // On the same disk a rename, which costs nothing however large the file is.
     yield* fileSystem

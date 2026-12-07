@@ -26,6 +26,11 @@ export const RecoveryRecord = Schema.Struct({
    * file: the snapshot's name (`CrashAutoSave.<name>.toe`). `session.blend` without one.
    */
   copyName: Schema.optional(Schema.String),
+  /**
+   * The copy is in `copy/` beside the record, never among T3's own files, whatever its name.
+   * Without it, an earlier build kept it beside the record.
+   */
+  inCopyFolder: Schema.optional(Schema.Literal(true)),
   /** When the copy was kept, epoch ms; the pane lists the newest first. */
   keptAt: Schema.Number,
   /** Kept as Blender reloaded the file from disk, so the file there is newer than this. */
@@ -75,8 +80,8 @@ const LaunchRecord = Schema.fromJsonString(
         files: Schema.Array(
           Schema.Struct({
             name: Schema.String,
-            untitled: Schema.optional(Schema.String),
-            sinceOpen: Schema.optional(Schema.Boolean),
+            untitled: Schema.optionalKey(Schema.String),
+            sinceOpen: Schema.optionalKey(Schema.Boolean),
           }),
         ),
         extensions: Schema.Array(Schema.String),

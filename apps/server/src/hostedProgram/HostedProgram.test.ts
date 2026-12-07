@@ -971,7 +971,12 @@ const recoveryOf = (hostedDir: string, key = CUBE, thread: string = threadId) =>
     const recordKey = profile === "blender" ? fileKey : `${profile}|${fileKey}`;
     if (recordKey !== key) continue;
     // Another program's copy keeps its snapshot's own name.
-    const session = NodePath.join(root, folder, record.copyName ?? "session.blend");
+    const session = NodePath.join(
+      root,
+      folder,
+      record.inCopyFolder === true ? "copy" : "",
+      record.copyName ?? "session.blend",
+    );
     return {
       record,
       session,
@@ -1985,6 +1990,60 @@ describe("Salvaging what a stopped server left", () => {
           "autosaved work",
         );
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("an autosave named record.json survives two starts byte for byte", () =>
+    Effect.gen(function* () {
+      const dir = yield* tempDir("salvage-record-json");
+      const real = NodeFS.realpathSync(dir);
+      const launchDir = NodePath.join(
+        dir,
+        "userdata",
+        "hosted-programs",
+        "fakecad",
+        "launches",
+        "left",
+      );
+      NodeFS.mkdirSync(NodePath.join(launchDir, "tmp"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
+      const rules = { files: [{ name: "record.json" }], extensions: [".fcad"] };
+      NodeFS.writeFileSync(
+        NodePath.join(launchDir, "launch.json"),
+        JSON.stringify({
+          threadId,
+          relativePath: "drawing.fcad",
+          role: "working",
+          workspaceRoot: real,
+          profile: "fakecad",
+          recovery: rules,
+        }),
+      );
+      const autosave = NodeCrypto.randomBytes(4096);
+      NodeFS.writeFileSync(NodePath.join(launchDir, "tmp", "record.json"), autosave);
+      const named: HostedProgramProfile = {
+        ...FAKECAD,
+        recovery: { files: rules.files, note: "FakeCAD autosaves as record.json." },
+      };
+      const bin = fakeTools(dir);
+      const layer = layerFor({
+        env: { PATH: bin },
+        helper: NodePath.join(bin, "helper"),
+        workspaceRoot: dir,
+        baseDir: dir,
+      }).pipe(Layer.provide(Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, named]))));
+      for (const start of [1, 2]) {
+        const copies = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const service = yield* serviceFor(layer);
+            yield* service.threadState(threadId).pipe(Stream.runHead);
+            return yield* service.keptCopies(threadId);
+          }),
+        );
+        const [copy] = copies.filter((kept) => kept.recovery);
+        assert(copy?.copyPath !== undefined, `start ${start}`);
+        expect(NodeFS.readFileSync(copy.copyPath).equals(autosave), `start ${start}`).toBe(true);
+      }
+    }).pipe(Effect.scoped),
   );
 
   it.effect(
@@ -12197,6 +12256,47 @@ describe("Open modes and working copies for any program", () => {
           }),
         ).toEqual({ status: "copied" });
         expect(read(master)).toBe("third\n");
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "copy-back that can't give the master's owner to what replaces it leaves the master",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, awaitState } = yield* fakecad(
+          "copy-back-owner",
+          { hook: {} },
+          HOOKED,
+          {
+            fileSystem: (base) => ({
+              ...base,
+              chown: (path) => Effect.fail(systemError("chown", path, "EPERM")),
+            }),
+          },
+        );
+        yield* service.open(
+          { threadId, relativePath: "drawing.fcad", workingCopy: true },
+          { profile: HOOKED },
+        );
+        yield* awaitState(knownClean);
+        const master = NodePath.join(dir, "drawing.fcad");
+        const before = NodeFS.statSync(master);
+        NodeFS.writeFileSync(NodePath.join(dir, copyName), "mine\n");
+        const refused = yield* service
+          .copyBack({ profile: "fakecad", threadId, copy: yield* copyTargetOf(service, threadId) })
+          .pipe(Effect.flip);
+        expect(refused.reason).toBe("masterAccessNotKept");
+        const after = NodeFS.statSync(master);
+        expect(NodeFS.readFileSync(master, "utf8")).toBe("drawing\n");
+        expect([after.ino, after.uid, after.gid, after.mode]).toEqual([
+          before.ino,
+          before.uid,
+          before.gid,
+          before.mode,
+        ]);
+        expect(NodeFS.readdirSync(dir).filter((name) => name.startsWith(".t3-copy-back-"))).toEqual(
+          [],
+        );
       }).pipe(Effect.scoped),
   );
 

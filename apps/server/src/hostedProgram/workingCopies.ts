@@ -1,3 +1,5 @@
+import * as NodeModule from "node:module";
+
 import {
   BLENDER_PROFILE_ID,
   type HostedProgramProfile,
@@ -9,7 +11,6 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import type * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
@@ -520,31 +521,79 @@ export const stageBesideMaster = Effect.fnUntraced(function* (copy: OpenMediaFil
     .makeTempDirectoryScoped({ directory: path.dirname(master), prefix: ".t3-copy-back-" })
     .pipe(Effect.mapError(couldNotCopy));
   const partial = path.join(staging, "master");
-  const { mode, gid } = yield* fileSystem.stat(master).pipe(Effect.mapError(couldNotCopy));
+  const { mode, uid, gid } = yield* fileSystem.stat(master).pipe(Effect.mapError(couldNotCopy));
+  if (Option.isNone(uid) || Option.isNone(gid)) return yield* accessNotKept();
+  const acl = yield* Effect.try({ try: () => posixAcl().get(master), catch: accessNotKept });
   // A save meanwhile changes what is copied; the caller's check of the copy's revision sees it.
   yield* copyOpenFile(copy, partial, mode & 0o7777).pipe(Effect.mapError(couldNotCopy));
-  // Whoever may read the master may read what replaces it, and nobody else: its group, then its
-  // mode again with any POSIX ACL, which GNU cp copies as the mode. One not kept refuses.
-  const staged = yield* fileSystem.stat(partial).pipe(Effect.mapError(accessNotKept));
-  if (Option.isSome(gid) && Option.isSome(staged.uid) && !Option.contains(staged.gid, gid.value)) {
-    yield* fileSystem
-      .chown(partial, staged.uid.value, gid.value)
-      .pipe(Effect.mapError(accessNotKept));
-  }
-  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
-  const copied = yield* spawner
-    .exitCode(
-      ChildProcess.make("cp", ["--attributes-only", "--preserve=mode", "--", master, partial], {
-        stdin: "ignore",
-        stdout: "ignore",
-        stderr: "ignore",
-      }),
-    )
-    .pipe(Effect.mapError(accessNotKept));
-  if (copied !== 0) return yield* accessNotKept();
+  // Whoever may read the master may read what replaces it, and nobody else: its owner and group,
+  // then its mode, which a change of owner may clear set-id bits from, then its ACL, which sets the
+  // group bits. Any one not kept refuses.
+  yield* fileSystem.chown(partial, uid.value, gid.value).pipe(Effect.mapError(accessNotKept));
+  yield* fileSystem.chmod(partial, mode & 0o7777).pipe(Effect.mapError(accessNotKept));
+  yield* Effect.try({ try: () => posixAcl().set(partial, acl), catch: accessNotKept });
   const kept = yield* fileSystem.stat(partial).pipe(Effect.mapError(accessNotKept));
-  if (Option.getOrNull(kept.gid) !== Option.getOrNull(gid) || kept.mode !== mode) {
+  const keptAcl = yield* Effect.try({ try: () => posixAcl().get(partial), catch: accessNotKept });
+  if (
+    !Option.contains(kept.uid, uid.value) ||
+    !Option.contains(kept.gid, gid.value) ||
+    kept.mode !== mode ||
+    (acl === null ? keptAcl !== null : keptAcl === null || !acl.equals(keptAcl))
+  ) {
     return yield* accessNotKept();
   }
   return partial;
 });
+
+const ACL_ACCESS = "system.posix_acl_access";
+// ENODATA: the file has none; ENOTSUP: its drive keeps none.
+const NO_ACL = new Set([61, 95]);
+const ERANGE = 34;
+// A single-executable server resolves packages on disk only through `require`.
+const requireForFfi = NodeModule.createRequire(import.meta.url);
+
+/** A file's POSIX access ACL, as the kernel stores it, read and written without following links. */
+interface PosixAcl {
+  readonly get: (file: string) => Buffer | null;
+  readonly set: (file: string, acl: Buffer | null) => void;
+}
+let loadedAcl: PosixAcl | undefined;
+const posixAcl = (): PosixAcl => {
+  if (loadedAcl !== undefined) return loadedAcl;
+  const koffi = requireForFfi("koffi") as typeof import("koffi");
+  const libc = koffi.load("libc.so.6");
+  const lgetxattr = libc.func(
+    "long lgetxattr(const char *path, const char *name, _Out_ uint8_t *value, size_t size)",
+  );
+  const lsetxattr = libc.func(
+    "int lsetxattr(const char *path, const char *name, const uint8_t *value, size_t size, int flags)",
+  );
+  const lremovexattr = libc.func("int lremovexattr(const char *path, const char *name)");
+  const failed = (call: string) => new Error(`${call} failed with errno ${koffi.errno()}`);
+  loadedAcl = {
+    get: (file) => {
+      for (;;) {
+        const size: number = lgetxattr(file, ACL_ACCESS, null, 0);
+        if (size < 0) {
+          if (NO_ACL.has(koffi.errno())) return null;
+          throw failed("lgetxattr");
+        }
+        const value = Buffer.alloc(size);
+        const read: number = lgetxattr(file, ACL_ACCESS, value, size);
+        if (read >= 0) return value.subarray(0, read);
+        // It grew between the two calls.
+        if (koffi.errno() !== ERANGE) throw failed("lgetxattr");
+      }
+    },
+    set: (file, acl) => {
+      if (acl === null) {
+        if (lremovexattr(file, ACL_ACCESS) < 0 && !NO_ACL.has(koffi.errno())) {
+          throw failed("lremovexattr");
+        }
+      } else if (lsetxattr(file, ACL_ACCESS, acl, acl.length, 0) < 0) {
+        throw failed("lsetxattr");
+      }
+    },
+  };
+  return loadedAcl;
+};
