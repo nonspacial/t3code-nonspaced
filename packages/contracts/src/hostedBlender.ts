@@ -7,6 +7,7 @@ import {
   PreviewAnnotationHitSchema,
   PreviewAnnotationVectorSchema,
 } from "./ipc.ts";
+import { HostedProgramMemoryHolder } from "./hostedProgram.ts";
 
 export const HOSTED_BLENDER_STREAM_PATH = "/api/hosted-blender-stream";
 /** The thread has no hosted Blender running, or it stopped while being watched. */
@@ -381,6 +382,19 @@ export type HostedBlenderMasterState = typeof HostedBlenderMasterState.Type;
 export const HostedBlenderSubscribeInput = Schema.Struct({ threadId: ThreadId });
 export type HostedBlenderSubscribeInput = typeof HostedBlenderSubscribeInput.Type;
 
+/**
+ * The person answered "Open anyway?": a program that would pass the machine's memory or GPU
+ * memory budget opens regardless. Without it such an open is refused with `notEnoughMemory`.
+ */
+const OpenAnyway = Schema.optionalKey(Schema.Boolean);
+
+/** Opens the thread's master; `openAnyway` as for an open. */
+export const HostedBlenderOpenMasterInput = Schema.Struct({
+  threadId: ThreadId,
+  openAnyway: OpenAnyway,
+});
+export type HostedBlenderOpenMasterInput = typeof HostedBlenderOpenMasterInput.Type;
+
 export const HostedBlenderOpenInput = Schema.Struct({
   threadId: ThreadId,
   /** A `.blend` relative to the thread's workspace or worktree. */
@@ -404,6 +418,7 @@ export const HostedBlenderOpenFileInput = Schema.Struct({
    * one with none is never copied.
    */
   workingCopy: Schema.optionalKey(Schema.Boolean),
+  openAnyway: OpenAnyway,
 });
 export type HostedBlenderOpenFileInput = typeof HostedBlenderOpenFileInput.Type;
 
@@ -464,6 +479,8 @@ export const HostedBlenderRunningBlender = Schema.Struct({
   /** The file Blender has open now, once it has said. */
   openFile: Schema.optionalKey(HostedBlenderKeptFile),
   memoryBytes: Schema.NullOr(Schema.Number),
+  /** GPU memory it uses, where the GPU can be read. */
+  gpuMemoryBytes: Schema.optionalKey(Schema.Number),
   /** A quit was held by these unsaved edits outside the .blend, which are still unsaved. */
   quitHeld: Schema.optionalKey(Schema.Literals(["images", "catalogs"])),
   /** A master Blender's own key, which Quit takes: it may have no thread left. */
@@ -611,6 +628,9 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "masterInOtherProgram",
       "hookPluginUnwritten",
       "quitInProgress",
+      "notEnoughMemory",
+      "needsAdmission",
+      "threadEnded",
       "programNotFound",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
@@ -619,6 +639,10 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
     copyPath: Schema.optionalKey(Schema.String),
     /** With `inputUnsupported`: the key or character T3 can't send. */
     key: Schema.optionalKey(Schema.String),
+    /** With `notEnoughMemory`: who holds the memory, each with how much. */
+    memoryHolders: Schema.optionalKey(Schema.Array(HostedProgramMemoryHolder)),
+    /** With `notEnoughMemory`: whether system memory or the GPU's is short. */
+    memoryShort: Schema.optionalKey(Schema.Literals(["memory", "gpuMemory"])),
   },
 ) {
   override get message(): string {
@@ -714,6 +738,14 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "The program this profile runs isn't installed on this host, or isn't where its profile looks. Install it, or point its profile at it in Settings › Hosted programs.";
       case "quitInProgress":
         return "The program said it is quitting but hasn't finished, so T3 Code leaves it running. Check it in the pane.";
+      case "threadEnded":
+        return "This thread settled while its program waited to open, so it didn't open.";
+      case "needsAdmission":
+        return "Opening this would start a new program, which has to wait for memory first.";
+      case "notEnoughMemory":
+        return this.memoryShort === "gpuMemory"
+          ? "Not enough GPU memory to open this program."
+          : "Not enough memory to open this program.";
       case "noWindowToClose":
         return "The program has no main window T3 Code can ask to close. Quit it in its pane.";
       case "workingCopyUnsupported":
@@ -826,6 +858,7 @@ export const HostedBlenderStreamServerMessage = Schema.Union([
      */
     target: Schema.Literals(["window", "output"]),
     memoryBytes: Schema.NullOr(Schema.Number),
+    gpuMemoryBytes: Schema.optionalKey(Schema.Number),
     /** The hardware encoder refused a session, so this stream encodes on the CPU. */
     softwareEncode: Schema.optionalKey(Schema.Boolean),
   }),
@@ -901,8 +934,21 @@ export const HostedBlenderToolStatusResult = Schema.Struct({
   blenders: Schema.Array(
     Schema.Struct({
       role: HostedBlenderRole,
-      /** `held`: the working copy is held outside the project; `blender_start` puts it back. */
-      status: Schema.Literals(["starting", "running", "failed", "closed", "crashed", "held"]),
+      /**
+       * `held`: the working copy is held outside the project; `blender_start` puts it back.
+       * `waiting`: a `blender_start` or `blender_master_open` waiting for memory.
+       */
+      status: Schema.Literals([
+        "waiting",
+        "starting",
+        "running",
+        "failed",
+        "closed",
+        "crashed",
+        "held",
+      ]),
+      /** With `waiting`: who holds the memory it waits for. */
+      waiting: Schema.optionalKey(Schema.String),
       /** The file's absolute path; absent for a start that failed or an untitled scene. */
       file: Schema.optionalKey(Schema.String),
       /** Closed or crashed: a recovery copy of its session that Reopen in the pane can restore. */

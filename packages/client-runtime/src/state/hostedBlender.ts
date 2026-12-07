@@ -235,6 +235,32 @@ export const stillSavingText = (
     : null;
 };
 
+/**
+ * An open refused because the machine can't fit the program: "Not enough memory: <holders>. Open
+ * anyway?", worded in the person's language from the server's figures; null for any other
+ * failure. `list` joins the holders as the language does.
+ */
+export const notEnoughMemoryQuestion = (
+  error: unknown,
+  formatSize: (bytes: number) => string,
+  resolve: M = mFallback,
+  list: (items: ReadonlyArray<string>) => string = (items) => items.join(", "),
+): string | null => {
+  if (!isHostedBlenderError(error) || error.reason !== "notEnoughMemory") return null;
+  const gpu = error.memoryShort === "gpuMemory";
+  const items = (error.memoryHolders ?? []).map((holder) =>
+    gpu
+      ? resolve(
+          msg`${{ name: holder.name }} holds ${{ size: formatSize(holder.gpuBytes ?? 0) }} of GPU memory`,
+        )
+      : resolve(msg`${{ name: holder.name }} holds ${{ size: formatSize(holder.bytes ?? 0) }}`),
+  );
+  const holders = items.length === 0 ? resolve(msg("other programs")) : list(items);
+  return gpu
+    ? resolve(msg`Not enough GPU memory: ${{ holders }}. Open anyway?`)
+    : resolve(msg`Not enough memory: ${{ holders }}. Open anyway?`);
+};
+
 /** The scene changed since an annotation's picture, so its marks name no objects. */
 export const isSceneChanged = (cause: Cause.Cause<unknown>) => {
   const error = Cause.squash(cause);
@@ -541,6 +567,15 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
     profiles: createEnvironmentRpcQueryAtomFamily(runtime, {
       label: "environment-data:hosted-program:profiles",
       tag: WS_METHODS.hostedProgramListProfiles,
+      refreshTrigger: ({ environmentId }) => setupResultSignal(environmentId),
+    }),
+    /**
+     * GPUs and each profile's memory budget, for Settings. Only a server with memory budgets
+     * answers; read again as setup's result changes, as profiles are.
+     */
+    memory: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:hosted-program:memory",
+      tag: WS_METHODS.hostedProgramMemory,
       refreshTrigger: ({ environmentId }) => setupResultSignal(environmentId),
     }),
     installWithAgent: createEnvironmentRpcCommand(runtime, {

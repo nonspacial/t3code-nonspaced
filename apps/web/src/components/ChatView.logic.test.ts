@@ -876,5 +876,9 @@ describe("shouldRenderPreviewMiniPlayer for the hosted Blender", () => {
     const blender = { kind: "blender", program: "blender" } as const;
     expect(shouldRenderPreviewMiniPlayer(blender, programs)).toBe(false);
     expect(shouldRenderPreviewMiniPlayer(blender, programs, "fakecad")).toBe(true);
+    // Blender with no id named is still Blender: it floats while the pane shows another program.
+    const unnamed = { kind: "blender" } as const;
+    expect(shouldRenderPreviewMiniPlayer(unnamed, programs, "fakecad")).toBe(true);
+    expect(shouldRenderPreviewMiniPlayer(unnamed, programs, "blender")).toBe(false);
   });
 });

@@ -7,6 +7,7 @@ import {
   type HostedBlenderRunningList,
   type HostedBlenderSetupState,
   type HostedProgramListing,
+  type HostedProgramMemoryReport,
   type HostedProgramProfile,
   ThreadId,
 } from "@t3tools/contracts";
@@ -114,6 +115,7 @@ const state = vi.hoisted(() => ({
   running: [] as HostedBlenderRunningList,
   profiles: null as ReadonlyArray<HostedProgramListing> | null,
   profilesError: null as string | null,
+  memory: null as HostedProgramMemoryReport | null,
   refreshProfiles: vi.fn(),
   setup: null as HostedBlenderSetupState | null,
   settings: {} as Record<string, unknown>,
@@ -151,6 +153,7 @@ vi.mock(import("~/state/hostedBlender"), async (original) => {
         () => state.held,
       )) as never,
     useRunningHostedBlenders: (() => state.running) as never,
+    useHostedProgramMemory: (() => state.memory) as never,
     useHostedProgramProfiles: (() => ({
       listings: state.profiles,
       error: state.profilesError,
@@ -189,6 +192,7 @@ const hostingBlender = (settings: Record<string, unknown> = {}) => {
   state.profilesError = null;
   state.held = [];
   state.running = [];
+  state.memory = null;
   state.setup = {
     result: {
       status: "checked",
@@ -248,6 +252,7 @@ describe("Settings › Hosted programs", () => {
 
   it("quits another program's master by its own profile and the master's key", async () => {
     hostingBlender();
+    state.commands = [];
     const master = "master:/home/user/acme/app/drawings/part.fcad";
     state.running = [
       {
@@ -281,6 +286,41 @@ describe("Settings › Hosted programs", () => {
     );
   });
 
+  it("asks before quitting a program whose hook saves but doesn't quit, and saves when asked", async () => {
+    hostingBlender();
+    state.commands = [];
+    state.running = [
+      {
+        threadId: ThreadId.make("thread-a"),
+        status: "running",
+        relativePath: "drawings/part.fcad",
+        memoryBytes: null,
+        dirty: true,
+        program: { id: "fakecad", name: "FakeCAD", hook: ["save"] },
+      },
+    ];
+    const quits = () => state.commands.filter((command) => command.label.endsWith(":quit"));
+    await using screen = await render(<HostedProgramsSettingsPanel />);
+    await screen.getByRole("button", { name: /Running programs/ }).click();
+    await screen.getByRole("button", { name: "Quit", exact: true }).click();
+    // Its own prompt answers a close, so the dialog offers a save first or a plain Quit.
+    await expect.element(screen.getByRole("button", { name: "Save and quit" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Quit without saving" }))
+      .not.toBeInTheDocument();
+    expect(quits()).toEqual([]);
+    await screen.getByRole("button", { name: "Save and quit" }).click();
+    await vi.waitFor(() =>
+      expect(quits()).toEqual([
+        expect.objectContaining({
+          value: expect.objectContaining({
+            input: { threadId: "thread-a", save: true, profile: "fakecad" },
+          }),
+        }),
+      ]),
+    );
+  });
+
   it("lists Blender from the server's profile, with what is known of it and nothing invented", async () => {
     hostingBlender();
     state.running = [
@@ -303,6 +343,93 @@ describe("Settings › Hosted programs", () => {
     // Allow agents is off: the MCP is named, and marked off.
     await expect.element(cells.nth(4)).toHaveTextContent("blender-hostedOff");
     await expect.element(cells.nth(5)).toHaveTextContent("2.00 GB");
+  });
+
+  it("shows each program's memory and GPU use, its learned budget, and which GPUs it can't read", async () => {
+    hostingBlender();
+    state.running = [
+      {
+        threadId: ThreadId.make("thread-a"),
+        status: "running",
+        relativePath: "models/hero.wip-3c4d5e6f.blend",
+        memoryBytes: 2 * 1024 ** 3,
+        gpuMemoryBytes: 512 * 1024 ** 2,
+        dirty: false,
+      },
+    ];
+    state.memory = {
+      budgets: true,
+      gpus: [
+        {
+          name: "NVIDIA GeForce RTX 4090",
+          driver: "nvidia",
+          source: "nvidiaSmi",
+          integrated: false,
+          totalBytes: 24 * 1024 ** 3,
+          usedBytes: 6 * 1024 ** 3,
+        },
+        { name: "Intel GPU (card1)", driver: "i915", source: "drmFdinfo", integrated: true },
+        {
+          name: "AMD GPU (card3)",
+          driver: "amdgpu",
+          source: "drmFdinfo",
+          integrated: true,
+          note: "integratedByVramSize",
+        },
+        {
+          name: "card2 (nouveau)",
+          driver: "nouveau",
+          integrated: false,
+          unreadable: "driverUnsupported",
+        },
+      ],
+      profiles: [
+        {
+          profile: "blender",
+          memoryBytes: 3 * 1024 ** 3,
+          gpuMemoryBytes: 1024 ** 3,
+          measured: true,
+        },
+      ],
+    };
+    {
+      await using screen = await render(<HostedProgramsSettingsPanel />);
+      const row = screen.getByRole("row").filter({ hasText: "Blender" });
+      await expect.element(row.getByRole("cell").nth(5)).toHaveTextContent("2.00 GB · GPU 512 MB");
+      await expect.element(screen.getByText("NVIDIA (nvidia-smi)")).toBeVisible();
+      // Each running program's own use, GPU beside RAM.
+      await screen.getByRole("button", { name: "Running programs (1)" }).click();
+      await expect
+        .element(
+          screen.getByText("Blender · models/hero.wip-3c4d5e6f.blend · 2.00 GB · GPU 512 MB"),
+        )
+        .toBeVisible();
+      await expect
+        .element(screen.getByText(/one with under 2 GB of its own memory counts as integrated/))
+        .toBeVisible();
+      await expect.element(screen.getByText("6.00 GB of 24.0 GB used")).toBeVisible();
+      await expect
+        .element(screen.getByText("Integrated: its memory is system memory, counted there").first())
+        .toBeVisible();
+      await expect
+        .element(screen.getByText("Can't be read: only system memory counts"))
+        .toBeVisible();
+      await expect
+        .element(
+          screen.getByText("T3 Code can't read nouveau's memory, so only system memory counts."),
+        )
+        .toBeVisible();
+    }
+    // Quit, it shows the budget learned from its runs, here and in its details.
+    state.running = [];
+    await using screen = await render(<HostedProgramsSettingsPanel />);
+    const row = screen.getByRole("row").filter({ hasText: "Blender" });
+    await expect.element(row.getByRole("cell").nth(5)).toHaveTextContent("~3.00 GB");
+    await row.getByRole("button", { name: "Blender" }).click();
+    await expect.element(drawerFact("Budgets 3.00 GB of RAM, learned from its runs")).toBeVisible();
+    await expect
+      .element(drawerFact("Budgets 1.00 GB of GPU memory, learned from its runs"))
+      .toBeVisible();
   });
 
   it("says plainly what it can't know yet: a server that wasn't checked, and one too old to list profiles", async () => {

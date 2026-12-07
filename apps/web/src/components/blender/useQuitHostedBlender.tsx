@@ -183,8 +183,9 @@ export function useQuitHostedBlender(
   };
   return {
     quitting: saving || discarding,
+    // Without a choice to offer, Quit is the close itself.
     request: (dirty: boolean) =>
-      (dirty || file.quitHeld !== undefined) && discards
+      (dirty || file.quitHeld !== undefined) && (saves || discards)
         ? setConfirming(true)
         : void quitWithoutSaving(false),
     dialog: (
@@ -200,7 +201,9 @@ export function useQuitHostedBlender(
                     : gt`${{ program: program.name }} has ${{ name }} open now.`}{" "}
                 </>
               ) : null}
-              {program !== undefined ? (
+              {program !== undefined && !discards ? (
+                gt`Quit closes ${{ program: program.name }} as its ✕ does, and it asks about changes it hasn't saved.`
+              ) : program !== undefined ? (
                 gt`Changes ${{ program: program.name }} hasn't saved are lost if you quit without saving.`
               ) : shownHeld === null ? (
                 <T>Changes Blender hasn't saved are lost if you quit without saving.</T>
@@ -220,14 +223,25 @@ export function useQuitHostedBlender(
               <T>Cancel</T>
             </AlertDialogClose>
             {/* Open while a save waits in a busy Blender: the way out of a save that never ends. */}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={discarding}
-              onClick={() => void quitWithoutSaving(true)}
-            >
-              <T>Quit without saving</T>
-            </Button>
+            {discards ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={discarding}
+                onClick={() => void quitWithoutSaving(true)}
+              >
+                <T>Quit without saving</T>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={saving || discarding}
+                onClick={() => void quitWithoutSaving(false)}
+              >
+                <T>Quit</T>
+              </Button>
+            )}
             {saves ? (
               <Button size="sm" disabled={saving || discarding} onClick={() => void saveAndQuit()}>
                 <T>Save and quit</T>

@@ -65,6 +65,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as PubSub from "effect/PubSub";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -88,6 +89,8 @@ import {
 import { SessionControl } from "../preview/SessionControl.ts";
 import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { worthReporting } from "../heavyRun/HeavyRunQueue.ts";
+import * as ProgramBudgets from "./ProgramBudgets.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 import { heldRecordsRootOf, legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
@@ -175,7 +178,6 @@ import {
 
 const MAX_VIEWERS = 4;
 const INITIAL_SIZE = { width: 1280, height: 720 };
-const MEMORY_SAMPLE_INTERVAL = Duration.seconds(5);
 const KEYFRAME_REQUEST_INTERVAL_MS = 250;
 const QUIT_TIMEOUT = Duration.seconds(20);
 const QUIT_ANSWER_MARGIN = Duration.seconds(1);
@@ -222,6 +224,33 @@ export const HeldWords = Context.Reference<
 export const LaunchRecordGate = Context.Reference<() => Effect.Effect<void>>(
   "t3/hostedBlender/LaunchRecordGate",
   { defaultValue: () => () => Effect.void },
+);
+
+/**
+ * `ask`: a person's open, reserving its memory as it finds it fits. `skip`: "Open anyway", an
+ * agent's admitted open, a restore or a Move into T3. `join`: an agent's open let through
+ * because it joins a running program, so starting one is refused (`needsAdmission`).
+ */
+export const MemoryCheck = Context.Reference<"ask" | "skip" | "join">(
+  "t3/hostedBlender/MemoryCheck",
+  { defaultValue: () => "skip" },
+);
+
+/**
+ * The id an agent's open waited in the heavy-run queue under, once admitted: the program's own
+ * hold takes that place over, so it counts once from admission on.
+ */
+export const AdmittedHold = Context.Reference<string | undefined>("t3/hostedBlender/AdmittedHold", {
+  defaultValue: () => undefined,
+});
+
+/**
+ * An agent's admitted open, by the `endedMark` it waited from: its thread settling since means
+ * nothing starts for it, decided as the launch registers.
+ */
+export const AgentOpenSince = Context.Reference<number | undefined>(
+  "t3/hostedBlender/AgentOpenSince",
+  { defaultValue: () => undefined },
 );
 
 export const HoldGate = Context.Reference<(copyPath: string) => Effect.Effect<void>>(
@@ -443,6 +472,9 @@ export interface RunningProgram {
   readonly instanceId: string;
   /** Where its MCP listens, once T3 gave it a port. */
   readonly port: number | null;
+  /** What it uses now, once sampled; GPU memory only where the GPU can be read. */
+  readonly memoryBytes: number | null;
+  readonly gpuMemoryBytes: number | null;
   /** The hardware encoder refused its stream a session, so it encodes on the CPU. */
   readonly softwareEncode: boolean;
 }
@@ -679,6 +711,21 @@ export class HostedBlender extends Context.Service<
     ) => Effect.Effect<ProgramFrame, HostedBlenderError | E>;
     /** The programs running for the thread, its working ones first, as an agent's status shows them. */
     readonly programs: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<RunningProgram>>;
+    /** Each thread as it settles, is archived or is deleted. */
+    readonly endedThreads: Stream.Stream<ThreadId>;
+    /** A count of threads' endings so far, for an agent's open to wait from (`AgentOpenSince`). */
+    readonly endedMark: Effect.Effect<number>;
+    /**
+     * Whether opening `relativePath` joins a program already running, which takes no more
+     * memory: a master open in its master program, or a direct open of a file a shareable
+     * program has.
+     */
+    readonly joinsRunning: (input: {
+      readonly threadId: ThreadId;
+      readonly profile: HostedProgramProfile;
+      readonly role: HostedBlenderRole;
+      readonly relativePath: string;
+    }) => Effect.Effect<boolean>;
     /**
      * What the thread's programs left while none of that role runs: failed starts, kept and held
      * copies, each with its profile.
@@ -872,6 +919,10 @@ interface Instance {
     readonly softwareEncode?: true;
   } | null;
   memoryBytes: number | null;
+  /** Null where no GPU can be read. */
+  gpuMemoryBytes: number | null;
+  /** Its place in the heavy-run queue: an admitted open's, else its own instance id. */
+  readonly holdId: string;
   viewport: { readonly width: number; readonly height: number } | null;
   /** The hidden display's output size, which a captured window fills once fullscreen. */
   output: { readonly width: number; readonly height: number } | null;
@@ -1206,6 +1257,16 @@ const make = Effect.gen(function* () {
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const agents = yield* Effect.serviceOption(HostedBlenderAgents.HostedBlenderAgents);
   const desktop = yield* Effect.serviceOption(DesktopBlender.DesktopBlender);
+  const budgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
+  // Threads settled, archived or deleted: what they asked for that hasn't started never starts.
+  const endedThreads = yield* PubSub.unbounded<ThreadId>();
+  let endings = 0;
+  const endedAt = new Map<ThreadId, number>();
+  /** Marked before anything waits, so a launch registering after it sees it. */
+  const markEnded = (threadId: ThreadId) =>
+    Effect.sync(() => {
+      endedAt.set(threadId, ++endings);
+    }).pipe(Effect.andThen(PubSub.publish(endedThreads, threadId)));
   // Where setup finds the helper, for a program other than Blender when Blender isn't set up.
   const hiddenDisplay = yield* Effect.serviceOption(HiddenDisplayBinary.HiddenDisplayBinary);
   const lookupContext = yield* Effect.context<
@@ -1591,6 +1652,7 @@ const make = Effect.gen(function* () {
           dirty: instance.dirty,
           ...openFileOf(instance),
           memoryBytes: instance.memoryBytes,
+          ...(instance.gpuMemoryBytes === null ? {} : { gpuMemoryBytes: instance.gpuMemoryBytes }),
           ...(instance.heldEdits === null ? {} : { quitHeld: instance.heldEdits }),
           // A master may have no thread left, so Quit names it by its own key.
           ...(instance.role === "master" ? { master: instance.key } : {}),
@@ -2724,7 +2786,12 @@ const make = Effect.gen(function* () {
   const statsMessage = (instance: Instance): HostedBlenderStreamServerMessage | null =>
     instance.stats === null
       ? null
-      : { type: "stats", ...instance.stats, memoryBytes: instance.memoryBytes };
+      : {
+          type: "stats",
+          ...instance.stats,
+          memoryBytes: instance.memoryBytes,
+          ...(instance.gpuMemoryBytes === null ? {} : { gpuMemoryBytes: instance.gpuMemoryBytes }),
+        };
 
   // Keyframe requests, packets, control lines, memory samples and viewer detaches run many times
   // per instance; they share its `HostedBlender.run` span instead of each opening one.
@@ -3959,20 +4026,36 @@ const make = Effect.gen(function* () {
       ),
   );
 
-  // Settings lists every Blender's memory, so it is sampled whether or not anyone watches.
-  const sampleMemory = Effect.fnUntraced(function* (instance: Instance) {
-    if (instance.pid === null) return;
-    const status = yield* fileSystem
-      .readFileString(`/proc/${instance.pid}/status`)
-      .pipe(Effect.orElseSucceed(() => ""));
-    const kilobytes = /^VmRSS:\s+(\d+)\s+kB$/m.exec(status)?.[1];
-    const memoryBytes = kilobytes === undefined ? null : Number(kilobytes) * 1024;
-    if (memoryBytes === instance.memoryBytes) return;
+  // Every client watching the running list hears each change: only one worth showing is sent.
+  const showMemory = Effect.fnUntraced(function* (
+    instance: Instance,
+    memoryBytes: number,
+    gpuMemoryBytes: number | null,
+  ) {
+    const moved = (now: number | null, before: number | null) =>
+      now === null || before === null ? now !== before : worthReporting(now, before);
+    if (
+      !moved(memoryBytes, instance.memoryBytes) &&
+      !moved(gpuMemoryBytes, instance.gpuMemoryBytes)
+    ) {
+      return;
+    }
     instance.memoryBytes = memoryBytes;
+    instance.gpuMemoryBytes = gpuMemoryBytes;
     yield* publishRunning();
     const stats = statsMessage(instance);
     if (stats && instance.viewers.length > 0) yield* broadcast(instance, stats);
   });
+
+  /** Every thread using the program, which counts once however many share it. */
+  const holdersOf = (instance: Instance) =>
+    [
+      ...new Set([
+        ...(instance.role === "working" ? [instance.threadId] : []),
+        ...instance.sharers.keys(),
+        ...instance.masterThreads,
+      ]),
+    ].join(", ");
 
   // Links are skipped, so nothing in the copy leads back to the desktop Blender's files.
   // Each folder level shares the first-use copy's span.
@@ -4124,6 +4207,19 @@ const make = Effect.gen(function* () {
   const run = Effect.fn("HostedBlender.run")(
     function* (instance: Instance, tools: { readonly helper: string; readonly program: string }) {
       yield* Effect.annotateCurrentSpan({ threadId: instance.threadId });
+      // First, before anything waits: it takes over an admitted open's place at once, and lets
+      // go last, once the program has ended. Sampled from the helper down once it has started.
+      if (Option.isSome(budgets)) {
+        yield* budgets.value.track({
+          id: instance.holdId,
+          profile: instance.profile,
+          program: ProgramBudgets.programLabel(instance.profile, instance.blendPath),
+          holder: () => holdersOf(instance),
+          root: () => instance.helperPid,
+          onSample: (sample) =>
+            showMemory(instance, sample.memoryBytes, sample.gpuMemoryBytes ?? null),
+        });
+      }
       // Everything a launch writes (labwc config, Blender's TMPDIR) goes when it ends, once
       // what it leaves to reopen is kept. Until then, the next start can still salvage it.
       yield* fileSystem.makeDirectory(launchesDir, { recursive: true });
@@ -4423,10 +4519,6 @@ const make = Effect.gen(function* () {
         Stream.runForEach(() => checkDisk(instance)),
         Effect.forkScoped,
       );
-      yield* sampleMemory(instance).pipe(
-        Effect.repeat(Schedule.spaced(MEMORY_SAMPLE_INTERVAL)),
-        Effect.forkScoped,
-      );
       const exitCode = yield* Effect.raceFirst(
         handle.exitCode,
         Effect.raceFirst(
@@ -4656,7 +4748,70 @@ const make = Effect.gen(function* () {
     return undefined;
   });
 
-  const startInstance = Effect.fnUntraced(function* (
+  /** Reserves a person's open under `id`, or refuses it with who holds what it needs. */
+  const reserveFor = Effect.fnUntraced(function* (
+    profile: HostedProgramProfile,
+    id: string,
+    threadId: ThreadId,
+    file: string | undefined,
+  ) {
+    if (Option.isNone(budgets)) return;
+    const shortfall = yield* budgets.value.reserve({
+      id,
+      profile,
+      program: ProgramBudgets.programLabel(profile, file ?? null),
+      holder: threadId,
+    });
+    if (shortfall !== undefined) {
+      return yield* new HostedBlenderError({
+        reason: "notEnoughMemory",
+        memoryShort: shortfall.short,
+        memoryHolders: shortfall.holders,
+      });
+    }
+  });
+
+  /**
+   * Runs a person's open on memory reserved for it first, under the id its launch takes over.
+   * The release is in place before the reservation is made, and lets go only of a reservation
+   * nothing took over.
+   */
+  const reserving = <A, E, R>(
+    profile: HostedProgramProfile,
+    threadId: ThreadId,
+    file: string | undefined,
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E | HostedBlenderError, R> =>
+    Option.isNone(budgets)
+      ? effect
+      : Effect.acquireUseRelease(
+          Effect.gen(function* () {
+            const id = `reserved-${NodeCrypto.randomUUID()}`;
+            yield* reserveFor(profile, id, threadId, file);
+            return id;
+          }),
+          (id) =>
+            effect.pipe(
+              Effect.provideService(MemoryCheck, "skip"),
+              Effect.provideService(AdmittedHold, id),
+            ),
+          (id) => budgets.value.unreserve(id),
+        );
+
+  const startInstance: (
+    input: {
+      readonly role: HostedBlenderRole;
+      readonly threadId: ThreadId;
+      readonly profile: HostedProgramProfile;
+      readonly relativePath: string;
+      readonly blendPath: string;
+      readonly agentWorkingCopy: boolean;
+      readonly workspaceRoot: string;
+      readonly recover: string | null;
+      readonly shareable?: boolean;
+    },
+    tools: { readonly helper: string; readonly program: string },
+  ) => Effect.Effect<Instance, HostedBlenderError> = Effect.fnUntraced(function* (
     input: {
       readonly role: HostedBlenderRole;
       readonly threadId: ThreadId;
@@ -4676,6 +4831,21 @@ const make = Effect.gen(function* () {
     // Checked as the launch is reserved, with no wait since: a switch-off scan either sees it
     // or it never starts.
     if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
+    const memoryCheck = yield* MemoryCheck;
+    if (memoryCheck === "join") return yield* new HostedBlenderError({ reason: "needsAdmission" });
+    // A person is asked before a program that would crowd the machine opens; never queued. What
+    // it needs is reserved first, and the launch takes the reservation over.
+    if (Option.isSome(budgets) && memoryCheck === "ask") {
+      return yield* reserving(
+        input.profile,
+        input.threadId,
+        input.blendPath,
+        startInstance(input, tools),
+      );
+    }
+    const admittedHold = yield* AdmittedHold;
+    const agentSince = yield* AgentOpenSince;
+    const instanceId = NodeCrypto.randomUUID();
     const empty = input.blendPath === "";
     const launchFile: KeptFile =
       input.role === "master"
@@ -4715,6 +4885,8 @@ const make = Effect.gen(function* () {
       pid: null,
       stats: null,
       memoryBytes: null,
+      gpuMemoryBytes: null,
+      holdId: admittedHold ?? instanceId,
       viewport: null,
       output: null,
       shownViewport: null,
@@ -4781,7 +4953,7 @@ const make = Effect.gen(function* () {
       workspaceRoot: input.workspaceRoot,
       mcpVersion: null,
       agentActing: false,
-      instanceId: NodeCrypto.randomUUID(),
+      instanceId,
       agentCalls: 0,
       inputLock: yield* Semaphore.make(1),
       frames: new Map(),
@@ -4800,6 +4972,11 @@ const make = Effect.gen(function* () {
     const waiting = records.get(ownerOf(instance))?.get(copyKeyOf(input.profile.id, launchFile));
     if (input.recover === null && waiting?.reloaded === true && waiting.recovery) {
       instance.reloadKept = { key: copyKeyOf(input.profile.id, launchFile), at: waiting.keptAt };
+    }
+    // With no wait since the check: a settlement either marked the thread first, and nothing
+    // starts, or finds this program registered and closes it.
+    if (agentSince !== undefined && (endedAt.get(input.threadId) ?? 0) > agentSince) {
+      return yield* new HostedBlenderError({ reason: "threadEnded" });
     }
     instances.set(instance.key, instance);
     yield* publishNow();
@@ -4827,8 +5004,12 @@ const make = Effect.gen(function* () {
       }
       // The master is stored by the path the workspace check gives, which the Move must name.
       const chosen = (yield* checkedBlend(threadId, relativePath, BLENDER_PROFILE)).relativePath;
-      yield* openMasterFile({ threadId, relativePath: chosen }, { desktopOnly: true }, undefined);
-      return yield* moveIntoT3({ threadId, relativePath: chosen });
+      // Moving was agreed as the exception: never asked about memory, before or after the desktop
+      // Blender saves and quits.
+      return yield* Effect.gen(function* () {
+        yield* openMasterFile({ threadId, relativePath: chosen }, { desktopOnly: true }, undefined);
+        return yield* moveIntoT3({ threadId, relativePath: chosen });
+      }).pipe(Effect.provideService(MemoryCheck, "skip"));
     }
     // The profile's default unless the open says: a folder (gigabytes of media, perhaps) or an
     // empty start is never copied, and asked for, a copy is refused.
@@ -4838,6 +5019,38 @@ const make = Effect.gen(function* () {
     if (workingCopy === true && !copy) {
       return yield* new HostedBlenderError({ reason: "workingCopyUnsupported" });
     }
+    // A person's open that will start a program reserves its memory before any copy is made or
+    // moved back, so a refusal leaves nothing changed on disk. The launch then takes it over.
+    const asking = Option.isSome(budgets) && (yield* MemoryCheck) === "ask";
+    const rest = opening(threadId, relativePath, choice, copy, profile, options);
+    if (!asking) return yield* rest;
+    const reused =
+      instanceFor(threadId, undefined, profile.id) !== undefined ||
+      (!copy &&
+        relativePath !== undefined &&
+        (yield* joinsRunning({ threadId, profile, role: "working", relativePath })));
+    if (!reused) return yield* reserving(profile, threadId, relativePath, rest);
+    // Expected to reuse a running program, which the launch confirms under its locks: one that
+    // has gone meanwhile is opened again, on memory reserved before its copy is touched.
+    return yield* rest.pipe(
+      Effect.provideService(MemoryCheck, "join"),
+      Effect.catchIf(
+        (error) => error.reason === "needsAdmission",
+        () => reserving(profile, threadId, relativePath, rest),
+      ),
+    );
+  });
+
+  /** The rest of an open, once its memory is settled. */
+  // Runs inside open's span.
+  const opening = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    relativePath: string | undefined,
+    choice: HostedBlenderOpenFileInput["desktop"],
+    copy: boolean,
+    profile: HostedProgramProfile,
+    options: Parameters<HostedBlender["Service"]["open"]>[1],
+  ) {
     const target = copy ? yield* prepareWorkingCopy(threadId, relativePath, profile) : relativePath;
     yield* openingCopy(
       threadId,
@@ -6098,6 +6311,7 @@ const make = Effect.gen(function* () {
     "HostedBlender.closeOnSettle",
   )(function* ({ threadId }) {
     yield* Effect.annotateCurrentSpan({ threadId });
+    yield* markEnded(threadId);
     const running = workingOf(threadId);
     // With a program, its end holds the copy, however long a held close keeps it open.
     if (running.length === 0)
@@ -6111,6 +6325,7 @@ const make = Effect.gen(function* () {
     "HostedBlender.forgetThread",
   )(function* ({ threadId }) {
     yield* Effect.annotateCurrentSpan({ threadId });
+    yield* markEnded(threadId);
     const owned: Array<Instance> = [];
     for (const found of workingOf(threadId)) {
       if (!(yield* leaveShared(found, threadId))) owned.push(found);
@@ -6932,6 +7147,8 @@ const make = Effect.gen(function* () {
               instanceId: instance.instanceId,
               port: instance.mcpPort,
               softwareEncode: instance.stats?.softwareEncode === true,
+              memoryBytes: instance.memoryBytes,
+              gpuMemoryBytes: instance.gpuMemoryBytes,
             },
           ];
         },
@@ -7784,6 +8001,8 @@ const make = Effect.gen(function* () {
         }),
       );
     },
+    // Moving was agreed as the exception: the desktop Blender's memory only moves across.
+    Effect.provideService(MemoryCheck, "skip"),
   );
 
   /** The thread as T3 knows it; none when the lookup failed, null when there is no such thread. */
@@ -8384,7 +8603,28 @@ const make = Effect.gen(function* () {
       Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
     );
 
+  const joinsRunning: HostedBlender["Service"]["joinsRunning"] = Effect.fn(
+    "HostedBlender.joinsRunning",
+  )(function* (input) {
+    const file = yield* checkedBlend(input.threadId, input.relativePath, input.profile).pipe(
+      Effect.option,
+    );
+    if (Option.isNone(file)) return false;
+    const { blendPath } = file.value;
+    if (input.role === "master") return instances.has(masterKey(blendPath));
+    return [...instances.values()].some(
+      (instance) =>
+        instance.role === "working" &&
+        instance.shareable &&
+        instance.profile.id === input.profile.id &&
+        instance.blendPath === blendPath,
+    );
+  });
+
   return HostedBlender.of({
+    joinsRunning,
+    endedThreads: Stream.fromPubSub(endedThreads),
+    endedMark: Effect.sync(() => endings),
     openMaster,
     reopenMaster,
     knowMaster,

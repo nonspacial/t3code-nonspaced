@@ -1,0 +1,369 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import type * as Scope from "effect/Scope";
+
+import * as GpuMemory from "./gpuMemory.ts";
+
+const MiB = 1024 ** 2;
+const GiB = 1024 ** 3;
+
+const PIDS = ["-q", "-d", "PIDS"];
+const CARDS = "--query-gpu=name,memory.total,memory.used";
+
+/** `nvidia-smi -q -d PIDS` as the driver prints it: graphics and compute, on two GPUs. */
+const PIDS_OUTPUT = `
+==============NVSMI LOG==============
+
+Attached GPUs                                          : 2
+GPU 00000000:65:00.0
+    Processes
+        GPU instance ID                   : N/A
+        Compute instance ID               : N/A
+        Process ID                        : 4788
+            Type                          : C+G
+            Name                          : /usr/bin/kwin_wayland --x11-display : 0
+            Used GPU Memory               : 347 MiB
+        GPU instance ID                   : N/A
+        Compute instance ID               : N/A
+        Process ID                        : 6520
+            Type                          : G
+            Name                          : /usr/bin/Xwayland
+            Used GPU Memory               : 8 MiB
+        GPU instance ID                   : N/A
+        Compute instance ID               : N/A
+        Process ID                        : 70670
+            Type                          : C
+            Name                          : /usr/bin/blender
+            Used GPU Memory               : 1271 MiB
+        GPU instance ID                   : N/A
+        Compute instance ID               : N/A
+        Process ID                        : 7000
+            Type                          : G
+            Name                          : /usr/bin/td
+            Used GPU Memory               : N/A
+GPU 00000000:66:00.0
+    Processes
+        GPU instance ID                   : N/A
+        Compute instance ID               : N/A
+        Process ID                        : 4788
+            Type                          : G
+            Name                          : /usr/bin/kwin_wayland
+            Used GPU Memory               : 20 MiB
+`;
+
+/** A fake machine: its /proc and /sys under one folder, and nvidia-smi as told. */
+const machine = Effect.fnUntraced(function* (options?: {
+  readonly nvidiaSmi?: (args: ReadonlyArray<string>) => string | undefined;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-gpu-memory-test-" });
+  const procRoot = path.join(root, "proc");
+  const sysRoot = path.join(root, "sys");
+  const write = (file: string, text: string) =>
+    fs
+      .makeDirectory(path.dirname(file), { recursive: true })
+      .pipe(Effect.andThen(fs.writeFileString(file, text)));
+  const smiCalls: Array<ReadonlyArray<string>> = [];
+  return {
+    smiCalls,
+    /** The reader, made once the machine's cards are in place, as the server makes it at start. */
+    gpus: () =>
+      GpuMemory.make({
+        procRoot,
+        sysRoot,
+        nvidiaSmi: (args) =>
+          Effect.suspend(() => {
+            smiCalls.push(args);
+            const answer = options?.nvidiaSmi?.(args);
+            return answer === undefined
+              ? Effect.fail("nvidia-smi: not found")
+              : Effect.succeed(answer);
+          }),
+      }),
+    /** A PCI GPU at `pdev` with its driver, as /sys/class/drm/cardN shows it. */
+    card: Effect.fnUntraced(function* (
+      card: string,
+      pdev: string,
+      driver: string,
+      files: Record<string, string> = {},
+    ) {
+      const device = path.join(sysRoot, "devices", "pci0000:00", pdev);
+      yield* write(path.join(device, "vendor"), "0x1002\n");
+      for (const [name, text] of Object.entries(files)) yield* write(path.join(device, name), text);
+      yield* fs.makeDirectory(path.join(sysRoot, "bus", "pci", "drivers", driver), {
+        recursive: true,
+      });
+      yield* fs.symlink(path.join(sysRoot, "bus", "pci", "drivers", driver), `${device}/driver`);
+      yield* fs.makeDirectory(path.join(sysRoot, "class", "drm", card), { recursive: true });
+      yield* fs.symlink(device, path.join(sysRoot, "class", "drm", card, "device"));
+    }),
+    /** A connector or a virtual card, which isn't a GPU. */
+    virtualCard: Effect.fnUntraced(function* (card: string) {
+      yield* fs.makeDirectory(path.join(sysRoot, "class", "drm", card, "device"), {
+        recursive: true,
+      });
+    }),
+    nvidiaDriver: write(path.join(procRoot, "driver", "nvidia", "version"), "NVRM 580\n"),
+    /** An open DRM file of `pid`, with its fdinfo. */
+    drmClient: Effect.fnUntraced(function* (pid: number, fd: number, fdinfo: string) {
+      yield* fs.makeDirectory(path.join(procRoot, String(pid), "fd"), { recursive: true });
+      yield* fs.symlink("/dev/dri/renderD128", path.join(procRoot, String(pid), "fd", String(fd)));
+      yield* write(path.join(procRoot, String(pid), "fdinfo", String(fd)), fdinfo);
+    }),
+    /** An open file that isn't a GPU's. */
+    otherFile: Effect.fnUntraced(function* (pid: number, fd: number) {
+      yield* fs.makeDirectory(path.join(procRoot, String(pid), "fd"), { recursive: true });
+      yield* fs.symlink(
+        "/home/user/scene.blend",
+        path.join(procRoot, String(pid), "fd", String(fd)),
+      );
+      yield* write(path.join(procRoot, String(pid), "fdinfo", String(fd)), "pos:\t0\nflags:\t0\n");
+    }),
+  };
+});
+
+const run = <A, E>(body: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
+  body.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+describe("GpuMemory", () => {
+  it.effect(
+    "reads NVIDIA's processes with one nvidia-smi call per reading, and its cards' totals",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const fake = yield* machine({
+            nvidiaSmi: (args) =>
+              args.includes(CARDS)
+                ? "NVIDIA GeForce RTX 4090, 24564, 6614\nNVIDIA GeForce RTX 4090, 24564, 1000\n"
+                : args.join(" ") === PIDS.join(" ")
+                  ? PIDS_OUTPUT
+                  : undefined,
+          });
+          yield* fake.nvidiaDriver;
+          yield* fake.card("card0", "0000:01:00.0", "nvidia");
+          const gpus = yield* fake.gpus();
+          const used = yield* gpus.processes([70670, 4788, 6520, 7000, 5]);
+          // Graphics-only clients (a viewport) count as compute ones do; one the driver can't
+          // measure is unknown, never none.
+          expect(used).toEqual(
+            new Map([
+              [4788, 347 * MiB + 20 * MiB],
+              [6520, 8 * MiB],
+              [70670, 1271 * MiB],
+              [7000, null],
+            ]),
+          );
+          expect(fake.smiCalls).toEqual([PIDS]);
+          // Two of one model are told apart by Settings.
+          expect(yield* gpus.cards).toEqual([
+            {
+              name: "NVIDIA GeForce RTX 4090",
+              driver: "nvidia",
+              source: "nvidiaSmi",
+              integrated: false,
+              totalBytes: 24564 * MiB,
+              usedBytes: 6614 * MiB,
+            },
+            {
+              name: "NVIDIA GeForce RTX 4090 #2",
+              driver: "nvidia",
+              source: "nvidiaSmi",
+              integrated: false,
+              totalBytes: 24564 * MiB,
+              usedBytes: 1000 * MiB,
+            },
+          ]);
+        }),
+      ),
+  );
+
+  it.effect("states an NVIDIA card nvidia-smi can't read, and reads no processes from it", () =>
+    run(
+      Effect.gen(function* () {
+        const fake = yield* machine();
+        yield* fake.nvidiaDriver;
+        yield* fake.card("card0", "0000:01:00.0", "nvidia");
+        const gpus = yield* fake.gpus();
+        expect(yield* gpus.cards).toEqual([
+          {
+            name: "NVIDIA GPU (card0)",
+            driver: "nvidia",
+            integrated: false,
+            unreadable: "nvidiaSmiFailed",
+          },
+        ]);
+        expect(yield* gpus.processes([100])).toBeUndefined();
+      }),
+    ),
+  );
+
+  it.effect("reads an nvidia-smi that answers nothing whole as unknown, never as none", () =>
+    run(
+      Effect.gen(function* () {
+        // It ran, but printed no process listing, or no card: an incomplete probe.
+        const fake = yield* machine({ nvidiaSmi: () => "" });
+        yield* fake.nvidiaDriver;
+        yield* fake.card("card0", "0000:01:00.0", "nvidia");
+        const gpus = yield* fake.gpus();
+        expect(yield* gpus.processes([100, 200])).toBeUndefined();
+        expect(yield* gpus.cards).toEqual([
+          {
+            name: "NVIDIA GPU (card0)",
+            driver: "nvidia",
+            integrated: false,
+            unreadable: "nvidiaSmiFailed",
+          },
+        ]);
+      }),
+    ),
+  );
+
+  it.effect("reads an AMD card's totals from sysfs and each process's VRAM from fdinfo", () =>
+    run(
+      Effect.gen(function* () {
+        const fake = yield* machine();
+        yield* fake.card("card0", "0000:03:00.0", "amdgpu", {
+          mem_info_vram_total: `${16 * GiB}\n`,
+          mem_info_vram_used: `${3 * GiB}\n`,
+        });
+        yield* fake.virtualCard("card1");
+        // Newer amdgpu: resident VRAM; two files of one client count once.
+        const client = [
+          "drm-driver:\tamdgpu",
+          "drm-pdev:\t0000:03:00.0",
+          "drm-client-id:\t7",
+          "drm-total-vram:\t900000 KiB",
+          "drm-resident-vram:\t819200 KiB",
+          "drm-total-gtt:\t2048 KiB",
+          "",
+        ].join("\n");
+        yield* fake.drmClient(200, 5, client);
+        yield* fake.drmClient(200, 6, client);
+        yield* fake.otherFile(200, 3);
+        // An older amdgpu says drm-memory-vram.
+        yield* fake.drmClient(
+          201,
+          4,
+          "drm-driver:\tamdgpu\ndrm-pdev:\t0000:03:00.0\ndrm-client-id:\t8\ndrm-memory-vram:\t1024 KiB\ndrm-memory-gtt:\t4096 KiB\n",
+        );
+        const gpus = yield* fake.gpus();
+        expect(yield* gpus.cards).toEqual([
+          {
+            name: "AMD GPU (card0)",
+            driver: "amdgpu",
+            source: "drmFdinfo",
+            integrated: false,
+            totalBytes: 16 * GiB,
+            usedBytes: 3 * GiB,
+            note: "integratedByVramSize",
+          },
+        ]);
+        expect(yield* gpus.processes([200, 201])).toEqual(
+          new Map([
+            [200, 800 * MiB],
+            [201, 1 * MiB],
+          ]),
+        );
+        expect(fake.smiCalls).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("counts an integrated GPU as system memory, never as a GPU budget", () =>
+    run(
+      Effect.gen(function* () {
+        const fake = yield* machine();
+        // Intel's integrated GPU always sits at 00:02.0; an AMD APU has only a small carve-out.
+        yield* fake.card("card0", "0000:00:02.0", "i915");
+        yield* fake.card("card1", "0000:c5:00.0", "amdgpu", {
+          mem_info_vram_total: `${512 * MiB}\n`,
+          mem_info_vram_used: `${300 * MiB}\n`,
+        });
+        yield* fake.drmClient(
+          300,
+          5,
+          "drm-driver:\ti915\ndrm-pdev:\t0000:00:02.0\ndrm-client-id:\t3\ndrm-resident-system0:\t400 MiB\n",
+        );
+        const gpus = yield* fake.gpus();
+        expect(yield* gpus.cards).toEqual([
+          { name: "Intel GPU (card0)", driver: "i915", source: "drmFdinfo", integrated: true },
+          {
+            name: "AMD GPU (card1)",
+            driver: "amdgpu",
+            source: "drmFdinfo",
+            integrated: true,
+            note: "integratedByVramSize",
+          },
+        ]);
+        // Nothing to read: system memory already counts it.
+        expect(yield* gpus.processes([300])).toBeUndefined();
+      }),
+    ),
+  );
+
+  it.effect("reads a discrete Intel xe card's VRAM size, saying its use isn't reported", () =>
+    run(
+      Effect.gen(function* () {
+        const fake = yield* machine();
+        yield* fake.card("card0", "0000:03:00.0", "xe", {
+          "tile0/physical_vram_size_bytes": `${12 * GiB}\n`,
+        });
+        yield* fake.drmClient(
+          400,
+          5,
+          "drm-driver:\txe\ndrm-pdev:\t0000:03:00.0\ndrm-client-id:\t11\ndrm-total-vram0:\t2 GiB\ndrm-resident-vram0:\t1 GiB\ndrm-total-gtt:\t64 MiB\n",
+        );
+        const gpus = yield* fake.gpus();
+        expect(yield* gpus.processes([400])).toEqual(new Map([[400, 1 * GiB]]));
+        expect(yield* gpus.cards).toEqual([
+          {
+            name: "Intel GPU (card0)",
+            driver: "xe",
+            source: "drmFdinfo",
+            integrated: false,
+            totalBytes: 12 * GiB,
+            unreadable: "cardUseUnknown",
+          },
+        ]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "says when a discrete i915 card's size can't be read, and still reads its clients",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const fake = yield* machine();
+          yield* fake.card("card0", "0000:03:00.0", "i915");
+          yield* fake.card("card1", "0000:04:00.0", "nouveau");
+          yield* fake.drmClient(
+            500,
+            5,
+            "drm-driver:\ti915\ndrm-pdev:\t0000:03:00.0\ndrm-client-id:\t1\ndrm-resident-local0:\t256 MiB\n",
+          );
+          const gpus = yield* fake.gpus();
+          expect(yield* gpus.cards).toEqual([
+            {
+              name: "Intel GPU (card0)",
+              driver: "i915",
+              source: "drmFdinfo",
+              integrated: false,
+              unreadable: "cardSizeUnknown",
+            },
+            {
+              name: "card1 (nouveau)",
+              driver: "nouveau",
+              integrated: false,
+              unreadable: "driverUnsupported",
+            },
+          ]);
+          expect(yield* gpus.processes([500])).toEqual(new Map([[500, 256 * MiB]]));
+        }),
+      ),
+  );
+});

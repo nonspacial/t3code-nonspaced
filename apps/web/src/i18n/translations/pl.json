@@ -25477,7 +25477,14 @@
   "62f022aa4f95a2d6": ["Szczegóły: ", ["program"]],
   "940f3716f842de77": "Kodowanie programowe: koder GPU odrzucił ten strumień, więc koduje go procesor",
   "83c6a510a3f5c830": "Oglądaj w miniodtwarzaczu",
-  "0208f851369dd82c": ["Uruchamianie: ", { "i": 1, "v": "v" }, "…"],
+  "0208f851369dd82c": [
+    "Uruchamianie: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
   "4f222bf28f382486": "Kodowanie programowe",
   "7d0fd0bf8ce51b3b": ["Pamięć ", ["program"], "a: ", ["size"]],
   "3b2feb5ce6093c9a": ["Brak GPU: ", ["program"], " będzie działał wolno"],
@@ -25494,7 +25501,14 @@
   "c6b6b783ac727e95": [["program"], " uległ awarii"],
   "927c81eb5825bd63": [["program"], " został zamknięty"],
   "66a4b3aec42cc2d4": [["program"], " się nie uruchomił"],
-  "0a03b9da46ed467c": ["Był otwarty plik ", { "i": 1, "v": "v" }, "."],
+  "0a03b9da46ed467c": [
+    "Był otwarty plik ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "f403f10da44df991": ["Nie udało się zamknąć: ", ["program"]],
   "5804247e7831d26e": [["program"], " ma teraz otwarty plik ", ["name"], "."],
   "ffd02c71306f0d1c": [
@@ -25502,9 +25516,86 @@
     ["program"],
     " zostaną utracone, jeśli zamkniesz bez zapisywania."
   ],
+  "5ddb2a81922744cf": [
+    "„Zamknij” zamyka ",
+    ["program"],
+    " tak jak jego ✕, a program zapyta o niezapisane zmiany."
+  ],
   "0c6e0932901b0505": "awaria",
   "7b63495f8c115dc2": "nie uruchomił się",
   "4598c88ce585c67f": "zamknięty",
+  "2697aa88cbd3254b": ["Pamięć GPU ", ["size"]],
+  "4b671857d16e9b4c": "inne programy",
+  "343f99f40870463d": "Otworzyć mimo to?",
+  "aa72bc1e339bcd88": "Może to spowolnić komputer. T3 Code nigdy nie zatrzymuje działającego programu, by zwolnić pamięć: zamknij któryś, aby zrobić miejsce.",
+  "e87f189d912286c8": "Otwórz mimo to",
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "cf62c1f22370cfea": [
+    "Budżet ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " RAM, wyuczony z jego uruchomień"
+  ],
+  "9d61424aaa5f14c9": [
+    "Budżet ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " pamięci GPU, wyuczony z jego uruchomień"
+  ],
+  "8d007b29329d4d97": "Otwieranie czeka lub pyta, gdy komputer tego nie pomieści. T3 Code nigdy nie zatrzymuje działającego programu, by zwolnić pamięć.",
+  "c394f1fcbb9ca055": "Zintegrowany: jego pamięć to pamięć systemowa, liczona tam",
+  "e02f0888611a89f2": "Nie da się odczytać: liczy się tylko pamięć systemowa",
+  "c6129d1782ea8b0b": "Pamięć GPU",
+  "7a25612a41e31e01": "Ten serwer nie ma kolejki ciężkich uruchomień, więc otwarcie programu nie jest sprawdzane względem jego pamięci.",
+  "3edf63ee006af6f7": "Nie znaleziono GPU: liczy się tylko pamięć systemowa.",
+  "7c7a92e1302bb9ab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " z",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " zajęte"
+  ],
+  "11de6c63caf4db34": [["name"], " zajmuje ", ["size"], " pamięci GPU"],
+  "d5536e98e28776fb": [["name"], " zajmuje ", ["size"]],
+  "49413c98411cc711": ["Za mało pamięci GPU: ", ["holders"], ". Otworzyć mimo to?"],
+  "7ed7658fb45e1d05": ["Za mało pamięci: ", ["holders"], ". Otworzyć mimo to?"],
+  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
+  "9e55463a3cb05793": "Jądro (DRM fdinfo)",
+  "b4720fa307ac2528": "nvidia-smi nie odpowiedziało, więc liczy się tylko pamięć systemowa.",
+  "3c09ff93712fe71b": [
+    "T3 Code nie może odczytać pamięci ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", więc liczy się tylko pamięć systemowa."
+  ],
+  "c131277156b1638a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nie podaje rozmiaru pamięci karty, więc otwieranie nie jest sprawdzane względem niej."
+  ],
+  "b8c5c15ba9cee8e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nie podaje całkowitego użycia karty, więc otwieranie nie jest sprawdzane względem niej."
+  ],
+  "af0da5c6f27129af": "AMD nie podaje, które GPU są zintegrowane, więc GPU z mniej niż 2 GB własnej pamięci liczy się jako zintegrowane, a z większą jako osobna karta.",
+  "1f440f44aec6dbec": ["GPU ", ["size"]],
   "bf620db7bc8c6ef7": ["Otwórz w programie ", ["program"]],
   "1492dd20f1caafbb": ["Brak pasujących plików ", ["extension"], "."],
   "65f1e100324050be": ["Brak plików ", ["extension"], " w tym projekcie."],

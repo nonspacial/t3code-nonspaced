@@ -23761,7 +23761,14 @@
   "62f022aa4f95a2d6": ["Detalles de ", ["program"]],
   "940f3716f842de77": "Codificación por software: el codificador de la GPU rechazó esta transmisión, así que la codifica la CPU",
   "83c6a510a3f5c830": "Ver en el minirreproductor",
-  "0208f851369dd82c": ["Iniciando ", { "i": 1, "v": "v" }, "…"],
+  "0208f851369dd82c": [
+    "Iniciando ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
   "4f222bf28f382486": "Codificación por software",
   "7d0fd0bf8ce51b3b": ["Memoria de ", ["program"], " ", ["size"]],
   "3b2feb5ce6093c9a": ["Sin GPU: ", ["program"], " irá lento"],
@@ -23778,7 +23785,14 @@
   "c6b6b783ac727e95": [["program"], " se cerró inesperadamente"],
   "927c81eb5825bd63": [["program"], " se cerró"],
   "66a4b3aec42cc2d4": [["program"], " no se inició"],
-  "0a03b9da46ed467c": ["Tenía ", { "i": 1, "v": "v" }, " abierto."],
+  "0a03b9da46ed467c": [
+    "Tenía ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " abierto."
+  ],
   "f403f10da44df991": ["No se pudo cerrar ", ["program"]],
   "5804247e7831d26e": [["program"], " tiene ", ["name"], " abierto ahora."],
   "ffd02c71306f0d1c": [
@@ -23786,9 +23800,90 @@
     ["program"],
     " no ha guardado se pierden si cierras sin guardar."
   ],
+  "5ddb2a81922744cf": [
+    "«Salir» cierra ",
+    ["program"],
+    " como su ✕, y te pregunta por los cambios que no ha guardado."
+  ],
   "0c6e0932901b0505": "se cerró inesperadamente",
   "7b63495f8c115dc2": "no se inició",
   "4598c88ce585c67f": "cerrado",
+  "2697aa88cbd3254b": ["Memoria de GPU ", ["size"]],
+  "4b671857d16e9b4c": "otros programas",
+  "343f99f40870463d": "¿Abrir de todos modos?",
+  "aa72bc1e339bcd88": "Abrirlo puede ralentizar el equipo. T3 Code nunca detiene un programa en ejecución para liberar memoria: cierra uno para hacer sitio.",
+  "e87f189d912286c8": "Abrir de todos modos",
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "cf62c1f22370cfea": [
+    "Reserva ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de RAM, aprendido de sus ejecuciones"
+  ],
+  "9d61424aaa5f14c9": [
+    "Reserva ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de memoria de GPU, aprendido de sus ejecuciones"
+  ],
+  "8d007b29329d4d97": "Al abrirlo, espera o pregunta cuando el equipo no tiene sitio. T3 Code nunca detiene un programa en ejecución para liberar memoria.",
+  "c394f1fcbb9ca055": "Integrada: su memoria es memoria del sistema y se cuenta allí",
+  "e02f0888611a89f2": "No se puede leer: solo cuenta la memoria del sistema",
+  "c6129d1782ea8b0b": "Memoria de GPU",
+  "7a25612a41e31e01": "Este servidor no tiene cola de ejecuciones pesadas, así que abrir un programa no se comprueba contra su memoria.",
+  "3edf63ee006af6f7": "No se encontró GPU: solo cuenta la memoria del sistema.",
+  "7c7a92e1302bb9ab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " usados"
+  ],
+  "11de6c63caf4db34": [["name"], " ocupa ", ["size"], " de memoria de GPU"],
+  "d5536e98e28776fb": [["name"], " ocupa ", ["size"]],
+  "49413c98411cc711": [
+    "No hay suficiente memoria de GPU: ",
+    ["holders"],
+    ". ¿Abrir de todos modos?"
+  ],
+  "7ed7658fb45e1d05": ["No hay suficiente memoria: ", ["holders"], ". ¿Abrir de todos modos?"],
+  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
+  "9e55463a3cb05793": "Kernel (DRM fdinfo)",
+  "b4720fa307ac2528": "nvidia-smi no respondió, así que solo cuenta la memoria del sistema.",
+  "3c09ff93712fe71b": [
+    "T3 Code no puede leer la memoria de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", así que solo cuenta la memoria del sistema."
+  ],
+  "c131277156b1638a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " no informa del tamaño de memoria de la tarjeta, así que al abrir no se comprueba contra ella."
+  ],
+  "b8c5c15ba9cee8e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " no informa del uso total de la tarjeta, así que al abrir no se comprueba contra ella."
+  ],
+  "af0da5c6f27129af": "AMD no indica qué GPU son integradas, así que una con menos de 2 GB de memoria propia cuenta como integrada, y una con más, como tarjeta aparte.",
+  "1f440f44aec6dbec": ["GPU ", ["size"]],
   "bf620db7bc8c6ef7": ["Abrir en ", ["program"]],
   "1492dd20f1caafbb": ["No hay archivos ", ["extension"], " que coincidan."],
   "65f1e100324050be": ["No hay archivos ", ["extension"], " en este proyecto."],

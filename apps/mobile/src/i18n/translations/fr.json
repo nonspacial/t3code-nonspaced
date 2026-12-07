@@ -13856,5 +13856,12 @@
   "ba85d801732e90c2": [
     ["program"],
     " attend que vous enregistriez ou abandonniez les modifications."
-  ]
+  ],
+  "11de6c63caf4db34": [["name"], " occupe ", ["size"], " de mémoire GPU"],
+  "d5536e98e28776fb": [["name"], " occupe ", ["size"]],
+  "4b671857d16e9b4c": "d'autres programmes",
+  "49413c98411cc711": ["Mémoire GPU insuffisante : ", ["holders"], ". Ouvrir quand même ?"],
+  "7ed7658fb45e1d05": ["Mémoire insuffisante : ", ["holders"], ". Ouvrir quand même ?"],
+  "e52ee429378519eb": "Ouvrir quand même ?",
+  "6a0dfd9f2ccbc4bc": "Ouvrir quand même"
 }
