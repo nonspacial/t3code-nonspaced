@@ -1,5 +1,6 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import type { ActiveProjectTarget } from "../hooks/useActiveProjectTarget";
+import type { ProgramToOpen } from "./programs/useOpenInProgram";
 import {
   foldSearchQuery,
   PALETTE_SECONDARY_LIMIT,
@@ -31,7 +32,6 @@ import {
   type ProjectId,
   type EnvironmentMachineKind,
   type FilesystemBrowseEntry,
-  type HostedProgramProfileId,
   type KeybindingCommand,
   type SourceControlDiscoveryResult,
   type SourceControlRepositoryInfo,
@@ -82,14 +82,6 @@ export function browseInputEndPaddingClass(input: {
   return "*:data-[slot=autocomplete-input]:pe-24!";
 }
 
-/** A program other than Blender that the `.blend` picker opens its own files in instead. */
-export interface PaletteProgram {
-  readonly id: HostedProgramProfileId;
-  readonly name: string;
-  /** With the dot, matched without regard to case. */
-  readonly extensions: ReadonlyArray<string>;
-}
-
 /** A picker the palette swaps to; `blend-files` opens a `.blend` in the thread's hosted Blender. */
 export type ChildSearchMode = "files" | "content" | "blend-files";
 export type SearchOverlayMode = "command" | ChildSearchMode;
@@ -127,7 +119,7 @@ export interface CommandPaletteUiState {
   /** How the `.blend` picker opens its file; without it, the profile's default. */
   readonly blendWorkingCopy?: boolean;
   /** The program the picker lists and opens files for, when not Blender. */
-  readonly blendProgram?: PaletteProgram;
+  readonly blendProgram?: ProgramToOpen;
 }
 
 export type CommandPaletteUiAction =
@@ -146,7 +138,7 @@ export type CommandPaletteUiAction =
       readonly _tag: "OpenBlendFiles";
       readonly target?: ActiveProjectTarget | null;
       readonly workingCopy?: boolean;
-      readonly program?: PaletteProgram;
+      readonly program?: ProgramToOpen;
     }
   | {
       readonly _tag: "OpenChildSearch";
@@ -154,6 +146,8 @@ export type CommandPaletteUiAction =
       readonly context: CommandPaletteReturnContext;
       /** With `blend-files`: how the picked file opens. */
       readonly workingCopy?: boolean;
+      /** With `blend-files`: the program it lists and opens files for; Blender without one. */
+      readonly program?: ProgramToOpen;
     }
   | { readonly _tag: "BackToCommand" };
 
@@ -201,6 +195,7 @@ export function reduceCommandPaletteUiState(
         session: state.open ? session : session + 1,
         parentSearch: action.context,
         ...(action.workingCopy === undefined ? {} : { blendWorkingCopy: action.workingCopy }),
+        ...(action.program === undefined ? {} : { blendProgram: action.program }),
       };
     case "BackToCommand":
       return state.open && state.mode !== "command"

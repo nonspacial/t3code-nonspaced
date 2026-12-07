@@ -24094,7 +24094,6 @@
   "01f341e237c574d7": "Otwórz także tutaj",
   "9fb42df7c6181ae9": "Nie udało się zamknąć Blendera",
   "a505fa8cd85bdc88": "Blender nie odpowiedział, więc pozostaje otwarty ze swoimi zmianami. Jeśli nadal nie odpowiada, ponowne wybranie Zamknij bez zapisywania zatrzyma go i zachowa ostatni autozapis Blendera.",
-  "6e3405b92f1c0411": "Blender nie odpowiedział, więc pozostaje otwarty, a zamknięcie nie nastąpi później samo. Spróbuj ponownie, gdy Blender skończy to, co robi.",
   "1975bdf66ced8acb": ["Zapisać zmiany w ", ["name"], " przed zamknięciem?"],
   "08a7ed3559914bbc": ["Blender ma teraz otwarty plik ", ["name"], "."],
   "0110e029908031b5": [
@@ -25425,7 +25424,6 @@
     },
     " czeka, aż zapiszesz lub odrzucisz zmiany."
   ],
-  "b184a19a85d3f181": "Otwórz w Blenderze",
   "e8a5faf95f2c080a": ["Otwórz ", ["program"], "…"],
   "abb7a84a908b76ad": "Pokaż programy",
   "cefb0f560771dc8b": ["Zamknij ", ["program"]],
@@ -25448,9 +25446,6 @@
   ],
   "27f3cda02607c690": "Używa GPU",
   "443f5bebd629aa63": "Zmień w ustawieniach",
-  "c37f829c3d80a3fa": "Brak pasujących plików .blend.",
-  "419e2eb9277fd73c": "Brak plików .blend w tym projekcie.",
-  "2de7c2ddafb96fd6": "Szukaj plików .blend…",
   "9954c1c910b45117": "niezapisane zmiany",
   "d64484531a5bf4d1": "nie wiadomo, czy są niezapisane zmiany",
   "7d9ae5f8b20b842a": "agent pracuje",
@@ -25507,7 +25502,10 @@
   "fb793ea73d848696": "Zmiana profili wymaga dostępu do ustawień i terminala na tym serwerze.",
   "d2b42fb3c6f4c50e": [
     "Twoje zmiany w ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " jako JSON. Pola, które pominiesz, podążają za aktualizacjami T3 Code."
   ],
   "cb5d16918aa62e4a": "Cały profil jako JSON.",
@@ -25516,9 +25514,23 @@
   "cadcdc7c62ccd6e9": "Zmienione przez Ciebie",
   "85735d42eb8fd461": "T3 Code sam buduje uruchomienie tego programu, więc jego profilu nie można tu zmienić.",
   "4cb6d554a673c680": ["Pozwól agentom używać ", ["program"]],
-  "edafc3f3811b71b3": ["Szuka ", { "i": 1, "v": "v" }, "."],
+  "edafc3f3811b71b3": [
+    "Szuka ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "ba9f5a5ec6380928": "Żadnego z nich nie ma teraz na tym serwerze.",
-  "8e39a81628bf290d": ["Na tym serwerze to ", { "i": 1, "v": "v" }, "."],
+  "8e39a81628bf290d": [
+    "Na tym serwerze to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "467b18c8375d1f69": "Zmienione od Twojego potwierdzenia",
   "6b8d8646063032f4": "Profil lub program, który znajduje, nie jest już tym, co potwierdziłeś. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki nie potwierdzisz ich ponownie, agenci otwierają go tylko w wątkach z pełnym dostępem.",
   "28454fa413be056d": "Nikt go nie potwierdził od utworzenia lub ostatniej zmiany. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki ich nie potwierdzisz, agenci otwierają go tylko w wątkach z pełnym dostępem.",
@@ -25533,7 +25545,10 @@
   "20d7b4e1a33d6c40": "W trybie planowania żadne narzędzie nie jest dozwolone: każde liczy się jako zapis.",
   "f32079d9d7f7fd15": [
     "Dozwolone w trybie planowania: ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ". Każde inne narzędzie liczy się jako zapis."
   ],
   "62f022aa4f95a2d6": ["Szczegóły: ", ["program"]],
@@ -25663,16 +25678,56 @@
   "ac96efea42be2681": "Wyświetl podgląd, aby zobaczyć, co uruchamia. Zapisanie potwierdza dokładnie to.",
   "dfcf005a46ec9975": "Zapisanie potwierdza, że to będzie uruchamiane jako ty na tym serwerze przy każdym otwarciu:",
   "7dd084b02f7c4f50": "Podgląd",
-  "bf620db7bc8c6ef7": ["Otwórz w ", ["program"]],
+  "bf620db7bc8c6ef7": ["Otwórz w programie ", ["program"]],
+  "0a92f0797df25fbe": [
+    "Program ",
+    ["program"],
+    " jeszcze nie odpowiedział. Sprawdź panel, zanim spróbujesz ponownie."
+  ],
+  "90b1c42d991f78b2": [
+    "Program ",
+    ["program"],
+    " nie odpowiedział, więc pozostaje otwarty, a zamknięcie nie wykona się później samo. Spróbuj ponownie, gdy skończy to, co robi."
+  ],
   "1492dd20f1caafbb": ["Brak pasujących plików ", ["extension"], "."],
   "65f1e100324050be": ["Brak plików ", ["extension"], " w tym projekcie."],
   "ef9ba5e6fa4002fe": ["Szukaj plików ", ["extension"], "…"],
-  "4ee13c6ab684f809": ["Nie udało się otworzyć w ", ["program"]],
-  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " zaproponuje odzyskanie po ponownym otwarciu."],
-  "90b1c42d991f78b2": [
+  "04c4a6e6f2566efd": [
+    "Program ",
     ["program"],
-    " nie odpowiada, więc pozostaje otwarty, a zamknięcie nie wykona się później samo. Spróbuj ponownie, gdy skończy."
+    " w tym wątku ma już otwarty inny plik. Najpierw go zamknij."
   ],
+  "25c0d0601257771a": ["Ten plik jest już otwarty w programie ", ["program"], " w innym wątku."],
+  "08fa29934d5a2211": [
+    "W programie ",
+    ["program"],
+    " można otwierać tylko pliki z przestrzeni roboczej wątku."
+  ],
+  "64a1960fdfcbfa4d": ["Program ", ["program"], " nie może otworzyć tego rodzaju pliku."],
+  "a5333d7e8019b3e3": [
+    "Przed otwarciem potwierdź program ",
+    ["program"],
+    " w Ustawienia › Hostowane programy."
+  ],
+  "751362f7f26edbb9": [
+    "Program ",
+    ["program"],
+    " nie jest zainstalowany na tym hoście albo nie ma go tam, gdzie szuka go profil."
+  ],
+  "4ee13c6ab684f809": ["Nie udało się otworzyć w programie ", ["program"]],
+  "ebf8596a7df168df": [
+    "TouchDesigner nie ma okresowego autozapisu. Gdy ulegnie awarii, zapisuje",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " obok projektu; plik ten otwiera się w trybie awaryjnym, a T3 Code zachowuje jego kopię jako kopię odzyskiwania wątku. To położenie pochodzi z dokumentacji TouchDesigner i nie zostało sprawdzone pod Wine."
+  ],
+  "89ad2d1e3395a5d9": "Wine rysuje TouchDesigner o 22 px krótszy niż okno, więc na dole panelu widać wąski pasek.",
+  "9b513d02f23c1de0": "Współdzielone",
+  "2404114e3108bd96": "Działa w Twoim własnym prefiksie Wine, więc współdzieli ustawienia, ostatnie pliki, licencję i komponenty startowe Twojego TouchDesigner. Serwer MCP działający w nim, na przykład twozero, jest dostępny dla każdego lokalnego procesu, poza blokadą agentów T3 Code i ustawieniem Zezwalaj agentom.",
+  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " zaproponuje odzyskanie po ponownym otwarciu."],
   "32bd2f56b3e132f4": [
     "własny folder tymczasowy tego wątku dla ",
     { "i": 1, "v": "v" },

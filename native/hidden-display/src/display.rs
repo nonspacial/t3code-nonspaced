@@ -1133,6 +1133,23 @@ mod tests {
             false
         )));
         assert!(!both.matches(&facts("TouchDesigner", "steam_proton", false, false)));
+        // TouchDesigner's shipped rule: only its main window's title names a project.
+        let touchdesigner = rule(Some(".toe"), None, Fullscreen::AfterAppear);
+        assert!(touchdesigner.matches(&facts(
+            "TouchDesigner 2025.32460: z:/work/set.toe*",
+            "steam_proton",
+            false,
+            false
+        )));
+        for other in [
+            "TouchDesigner",
+            "C:\\Program Files\\TouchDesigner 2025.32460\\bin\\TouchDesigner.exe",
+        ] {
+            assert!(
+                !touchdesigner.matches(&facts(other, "steam_proton", true, false)),
+                "{other}"
+            );
+        }
     }
 
     #[test]

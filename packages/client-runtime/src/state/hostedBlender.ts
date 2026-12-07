@@ -4,7 +4,6 @@ import {
   HostedBlenderError,
   type EnvironmentId,
   type HostedBlenderKeptFile,
-  type HostedBlenderOpenFileInput,
   type HostedBlenderSetupState,
   type HostedProgramsSettings,
   type HostedBlenderSubscribeInput,
@@ -415,15 +414,6 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
-    /** Opens a file in any program the host lists; only a host serving hosted programs has one. */
-    openProgram: createEnvironmentRpcCommand(runtime, {
-      label: "environment-data:hosted-program:open",
-      tag: WS_METHODS.hostedProgramOpen,
-      execute: (input: HostedBlenderOpenFileInput & { readonly profile: HostedProgramProfileId }) =>
-        requestGuarded(WS_METHODS.hostedProgramOpen, input),
-      scheduler,
-      concurrency,
-    }),
     // Quit, Reopen and Discard name the program; a server from before hosted programs runs only
     // Blender, which its `hostedBlender.*` means.
     quit: createEnvironmentRpcCommand(runtime, {
@@ -584,6 +574,16 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
     copyBack: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-program:copy-back",
       tag: WS_METHODS.hostedProgramCopyBack,
+      scheduler,
+      concurrency,
+    }),
+    /**
+     * Opens a file in another profile's program, in the thread's lane. Only a server that lists
+     * profiles has any other.
+     */
+    openProgram: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:open",
+      tag: WS_METHODS.hostedProgramOpen,
       scheduler,
       concurrency,
     }),

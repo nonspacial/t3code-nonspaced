@@ -229,12 +229,7 @@ import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
 import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
 import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
-import {
-  forProfile,
-  openInProfile,
-  runningOf,
-  streamForProfile,
-} from "./hostedBlender/profileRoute.ts";
+import { forProfile, runningOf, streamForProfile } from "./hostedBlender/profileRoute.ts";
 import * as ProgramBudgets from "./hostedBlender/ProgramBudgets.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
@@ -3861,8 +3856,10 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderCheckSetup]: (_input) => hostedBlenderSetup.check,
         [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) => hostedBlenderSetup.installWithAgent,
         [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
-          openInProfile(profile, (shipped) =>
-            personOpens(input, hostedBlender.open(input, { profile: shipped })),
+          HostedProgramProfiles.openableProfile(hostedProgramProfiles, profile).pipe(
+            Effect.flatMap((opened) =>
+              personOpens(input, hostedBlender.open(input, { profile: opened })),
+            ),
           ),
         // Quit, Reopen and Discard act on what a thread already runs or kept, so they take any
         // profile, as the thread's state names its programs; one it has nothing of is a no-op.

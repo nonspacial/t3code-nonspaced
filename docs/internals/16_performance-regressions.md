@@ -63,9 +63,8 @@ per switch" in
 in one thread, a pane switching between them, only the shown one resumed and streaming, and one
 keyframe per switch. A change that streams a program in the background, or asks for more than one
 keyframe when the pane switches, fails it. It is a service test rather than a `report:client` case
-for now: a client can open only shipped profiles, so a seeded server needs a second real program
-installed to run one, and `report:client` would also need stand-ins for every hosted-program setup
-check.
+for now: a seeded server needs a second real program installed for a client to open one, and
+`report:client` would also need stand-ins for every hosted-program setup check.
 
 ## Server process metrics
 

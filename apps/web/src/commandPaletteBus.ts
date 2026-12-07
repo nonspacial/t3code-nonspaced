@@ -1,8 +1,8 @@
 import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@t3tools/contracts";
 
-import type { PaletteProgram } from "./components/CommandPalette.logic";
 import type { DraftId } from "./composerDraftStore";
 import type { ActiveProjectTarget } from "./hooks/useActiveProjectTarget";
+import type { ProgramToOpen } from "./components/programs/useOpenInProgram";
 import { dispatchCommandPalette, isCommandPaletteMounted } from "./commandPaletteStore";
 
 export interface CommandPaletteLinkedThreads {
@@ -16,8 +16,8 @@ export interface CommandPaletteOpenDetail {
   readonly target?: ActiveProjectTarget | null;
   /** With blend-files: how the picked file opens; without it, the profile's default. */
   readonly workingCopy?: boolean;
-  /** With blend-files: the program other than Blender whose files it lists and opens. */
-  readonly program?: PaletteProgram;
+  /** With blend-files: the program whose files it lists and opens; Blender without one. */
+  readonly program?: ProgramToOpen;
   /** With add-project: the draft the new project is picked for. */
   readonly draftId?: DraftId | null;
   readonly query?: string;

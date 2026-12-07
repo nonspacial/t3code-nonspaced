@@ -1,7 +1,11 @@
+import "~/index.css";
+
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, HostedBlenderError, ThreadId } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import { StrictMode } from "react";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 
 import { act, render } from "../../../test/render";
 
@@ -14,6 +18,9 @@ const fake = vi.hoisted(() => ({
   available: true,
   ask: false,
   opens: [] as string[],
+  /** What another program's opens sent, and what each answers in turn (else success). */
+  programCalls: [] as Array<{ readonly input: unknown }>,
+  programResults: [] as unknown[],
   modes: [] as Array<boolean | undefined>,
   mounted: 0,
   answers: [] as Array<() => void>,
@@ -63,6 +70,28 @@ vi.mock("./OpenInHostedBlender", async () => {
     },
   };
 });
+// Another program's open runs for real, over a faked command and a thread with nothing running.
+vi.mock("../../state/use-atom-command", () => ({
+  useAtomCommand: (() => async (value: { readonly input: unknown }) => {
+    fake.programCalls.push(value);
+    return fake.programResults.shift() ?? { _tag: "Success", value: undefined };
+  }) as never,
+}));
+vi.mock("../../state/hostedBlender", async (original) => {
+  const actual = await original<typeof import("../../state/hostedBlender")>();
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    useHostedBlenderState: (() => ({ status: "stopped" })) as never,
+    hostedBlenderEnvironment: {
+      ...actual.hostedBlenderEnvironment,
+      openProgram: {
+        ...actual.hostedBlenderEnvironment.openProgram,
+        permissionAtom: () => Atom.make(true),
+      },
+    },
+  };
+});
 vi.mock("~/hooks/useActiveProjectTarget", async () => {
   const { useSyncExternalStore } = await import("react");
   const subscribe = (listener: () => void) => {
@@ -83,6 +112,8 @@ const startup = () => {
   fake.available = true;
   fake.ask = false;
   fake.opens = [];
+  fake.programCalls = [];
+  fake.programResults = [];
   fake.modes = [];
   fake.answers = [];
   fake.shown = blenderThread;
@@ -167,4 +198,49 @@ it("drops a pick still waiting for the thread's Blender once another thread show
   await vi.waitFor(() => expect(fake.mounted).toBe(0));
   await act(() => setAvailable(true));
   expect(fake.opens).toEqual([]);
+});
+
+it("asks before opening a program the memory won't fit, holding the queue until answered", async () => {
+  startup();
+  fake.programResults = [
+    {
+      _tag: "Failure",
+      cause: Cause.fail(
+        new HostedBlenderError({
+          reason: "notEnoughMemory",
+          memoryShort: "memory",
+          memoryHolders: [
+            { kind: "program", name: "Blender (city.blend)", holder: "t", bytes: 30 * 1024 ** 3 },
+          ],
+        }),
+      ),
+    },
+  ];
+  const touchDesigner = { id: "touchdesigner", name: "TouchDesigner", extension: ".toe" };
+  await using _screen = await render(<HostedBlenderOpenRequests />);
+  await act(() =>
+    requestHostedBlenderOpen(
+      blenderThread,
+      "sets/live.toe",
+      blenderThread,
+      undefined,
+      touchDesigner,
+    ),
+  );
+  await pick("models/hero.blend");
+  const dialog = page.getByRole("alertdialog");
+  await expect.element(dialog).toMatchTextContent(/Open anyway\?/);
+  // The pick behind it waits for the person's answer.
+  expect(fake.opens).toEqual([]);
+  await dialog.getByRole("button", { name: "Open anyway" }).click();
+  await vi.waitFor(() => expect(fake.opens).toEqual(["models/hero.blend"]));
+  const asked = {
+    threadId: blenderThread.threadId,
+    profile: "touchdesigner",
+    relativePath: "sets/live.toe",
+  };
+  expect(fake.programCalls.map((call) => call.input)).toEqual([
+    asked,
+    { ...asked, openAnyway: true },
+  ]);
 });

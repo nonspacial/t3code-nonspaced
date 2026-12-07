@@ -1,13 +1,12 @@
 import { HostedProgramProfile } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
-import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { FREECAD_PROFILE } from "./freecadProfile.ts";
 import { revisionOf } from "./profileConfirmation.ts";
-import { openInProfile, profileListing } from "./profileRoute.ts";
+import { profileListing } from "./profileRoute.ts";
 import {
   backupNamesOf,
   isProjectFile,
@@ -19,6 +18,7 @@ import {
   workingCopySuffixOf,
 } from "./programProfile.ts";
 import { comboKeys } from "./programInput.ts";
+import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
 import {
   cleanupOf,
   decodeRunFacts,
@@ -57,10 +57,12 @@ const HOOKLESS: HostedProgramProfile = {
 const encodeProfile = Schema.encodeSync(HostedProgramProfile);
 const decodeProfile = Schema.decodeUnknownSync(HostedProgramProfile);
 
-describe("Blender's profile", () => {
-  it("is a valid profile, the same after a round trip through its schema", () => {
-    const encoded = encodeProfile(BLENDER_PROFILE);
-    expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(BLENDER_PROFILE);
+describe("shipped profiles", () => {
+  it("are valid profiles, the same after a round trip through their schema", () => {
+    for (const profile of [BLENDER_PROFILE, TOUCHDESIGNER_PROFILE]) {
+      const encoded = encodeProfile(profile);
+      expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(profile);
+    }
   });
 });
 
@@ -109,15 +111,14 @@ describe("FreeCAD's profile", () => {
       profileListing(
         { profile, revision: revisionOf(profile), confirmed: true, changedSinceConfirmed: false },
         null,
-      );
-    const env = listing(FREECAD_PROFILE).launch.env;
+        { pipewire: false, pulse: false },
+      ).launch?.env ?? [];
+    const env = listing(FREECAD_PROFILE);
     const parts = (name: string) => env.find((variable) => variable.name === name)?.parts;
     expect(parts("FREECAD_USER_TEMP")).toEqual([{ value: "threadTemp" }]);
     expect(parts("TMPDIR")).toEqual([{ value: "privateTemp" }]);
     expect(parts("BLENDER_USER_RESOURCES")).toBeUndefined();
-    expect(
-      listing(BLENDER_PROFILE).launch.env.some((v) => v.name === "BLENDER_USER_RESOURCES"),
-    ).toBe(true);
+    expect(listing(BLENDER_PROFILE).some((v) => v.name === "BLENDER_USER_RESOURCES")).toBe(true);
   });
 
   it("reads the document and unsaved state from its real titles", () => {
@@ -131,18 +132,6 @@ describe("FreeCAD's profile", () => {
     expect(FREECAD_PROFILE.quit.saveShortcut).toBe("Ctrl+S");
     expect(comboKeys(FREECAD_PROFILE.quit.saveShortcut)).toEqual([29, 31]);
   });
-
-  it("opens from a client by its id", () =>
-    Effect.gen(function* () {
-      expect(yield* openInProfile("freecad", (profile) => Effect.succeed(profile))).toBe(
-        FREECAD_PROFILE,
-      );
-      expect(yield* openInProfile("blender", (profile) => Effect.succeed(profile))).toBe(
-        BLENDER_PROFILE,
-      );
-      const refused = yield* Effect.flip(openInProfile("sketcher", Effect.succeed));
-      expect(refused._tag).toBe("HostedProgramUnknownProfileError");
-    }).pipe(Effect.runPromise));
 });
 
 describe("profile rules", () => {
@@ -226,6 +215,24 @@ describe("profile rules", () => {
       "--port={port}",
       "/w/a.skt",
     ]);
+  });
+
+  it("reads the document a main window's title names, by the profile's format", () => {
+    const freecadLike: HostedProgramProfile = {
+      ...HOOKLESS,
+      window: { ...HOOKLESS.window, titleMatch: " - FakeCAD", unsavedTitleMarker: "*" },
+      project: { ...HOOKLESS.project, extensions: [".fcad"] },
+    };
+    for (const [profile, title, named] of [
+      [freecadLike, "* drawing - FakeCAD", "drawing"],
+      [freecadLike, "Start Page", undefined],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner 2025.32460: z:/w/My Set.toe*", "My Set.toe"],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner 2025.32460: C:\\Users\\me\\set.toe", "set.toe"],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner 2025: set.toe", "set.toe"],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner", undefined],
+    ] as const) {
+      expect(titledName(profile, title), title).toBe(named);
+    }
   });
 
   it("opens only the profile's own files, whatever their case", () => {

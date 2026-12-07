@@ -22475,7 +22475,6 @@
   "01f341e237c574d7": "Auch hier öffnen",
   "9fb42df7c6181ae9": "Blender konnte nicht beendet werden",
   "a505fa8cd85bdc88": "Blender hat nicht geantwortet und bleibt deshalb mit seinen Änderungen geöffnet. Antwortet es weiterhin nicht, beendet ein erneutes „Ohne Speichern beenden“ Blender und behält, was Blender zuletzt automatisch gespeichert hat.",
-  "6e3405b92f1c0411": "Blender hat nicht geantwortet, bleibt also geöffnet, und das Beenden wird später nicht von selbst ausgeführt. Versuche es erneut, sobald Blender fertig ist mit dem, was es gerade tut.",
   "1975bdf66ced8acb": ["Änderungen an ", ["name"], " vor dem Beenden speichern?"],
   "08a7ed3559914bbc": ["Blender hat jetzt ", ["name"], " geöffnet."],
   "0110e029908031b5": [
@@ -23779,7 +23778,6 @@
     },
     " wartet darauf, dass du speicherst oder verwirfst."
   ],
-  "b184a19a85d3f181": "In Blender öffnen",
   "e8a5faf95f2c080a": [["program"], " öffnen…"],
   "abb7a84a908b76ad": "Programme anzeigen",
   "cefb0f560771dc8b": [["program"], " beenden"],
@@ -23802,9 +23800,6 @@
   ],
   "27f3cda02607c690": "Nutzt die GPU",
   "443f5bebd629aa63": "In den Einstellungen ändern",
-  "c37f829c3d80a3fa": "Keine passenden .blend-Dateien.",
-  "419e2eb9277fd73c": "Keine .blend-Dateien in diesem Projekt.",
-  "2de7c2ddafb96fd6": ".blend-Dateien suchen…",
   "9954c1c910b45117": "ungespeicherte Änderungen",
   "d64484531a5bf4d1": "nicht erkennbar, ob ungespeichert",
   "7d9ae5f8b20b842a": "Agent arbeitet",
@@ -23859,7 +23854,10 @@
   "fb793ea73d848696": "Zum Ändern von Profilen brauchst du Zugriff auf Einstellungen und Terminal auf diesem Server.",
   "d2b42fb3c6f4c50e": [
     "Deine Änderungen an ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " als JSON. Felder, die du weglässt, folgen den Updates von T3 Code."
   ],
   "cb5d16918aa62e4a": "Das ganze Profil als JSON.",
@@ -23868,9 +23866,23 @@
   "cadcdc7c62ccd6e9": "Von dir geändert",
   "85735d42eb8fd461": "T3 Code erstellt den Start dieses Programms selbst, daher lässt sich sein Profil hier nicht ändern.",
   "4cb6d554a673c680": ["Agenten erlauben, ", ["program"], " zu verwenden"],
-  "edafc3f3811b71b3": ["Sucht nach ", { "i": 1, "v": "v" }, "."],
+  "edafc3f3811b71b3": [
+    "Sucht nach ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "ba9f5a5ec6380928": "Keines davon ist gerade auf diesem Server.",
-  "8e39a81628bf290d": ["Auf diesem Server ist das ", { "i": 1, "v": "v" }, "."],
+  "8e39a81628bf290d": [
+    "Auf diesem Server ist das ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "467b18c8375d1f69": "Seit deiner Bestätigung geändert",
   "6b8d8646063032f4": "Das Profil oder das Programm, das es findet, ist nicht mehr das, was du bestätigt hast. Programm, Befehl und Umgebung unten laufen auf diesem Server unter deinem Benutzer, sobald es geöffnet wird. Bis du sie erneut bestätigst, öffnen Agenten es nur in Threads mit Vollzugriff.",
   "28454fa413be056d": "Seit es erstellt oder zuletzt geändert wurde, hat es niemand bestätigt. Programm, Befehl und Umgebung unten laufen auf diesem Server unter deinem Benutzer, sobald es geöffnet wird. Bis du sie bestätigst, öffnen Agenten es nur in Threads mit Vollzugriff.",
@@ -23885,7 +23897,10 @@
   "20d7b4e1a33d6c40": "Im Planungsmodus ist kein Werkzeug erlaubt: Jedes zählt als schreibend.",
   "f32079d9d7f7fd15": [
     "Im Planungsmodus erlaubt: ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ". Jedes andere Werkzeug zählt als schreibend."
   ],
   "62f022aa4f95a2d6": ["Details zu ", ["program"]],
@@ -24014,18 +24029,59 @@
   "ac96efea42be2681": "Zeige eine Vorschau an, um zu sehen, was es ausführt. Speichern bestätigt genau das.",
   "dfcf005a46ec9975": "Speichern bestätigt, dass dies bei jedem Öffnen als du auf diesem Server ausgeführt wird:",
   "7dd084b02f7c4f50": "Vorschau",
-  "bf620db7bc8c6ef7": ["In ", ["program"], " öffnen"],
-  "1492dd20f1caafbb": ["Keine passenden ", ["extension"], "-Dateien."],
-  "65f1e100324050be": ["Keine ", ["extension"], "-Dateien in diesem Projekt."],
-  "ef9ba5e6fa4002fe": [["extension"], "-Dateien durchsuchen…"],
-  "4ee13c6ab684f809": ["Konnte nicht in ", ["program"], " geöffnet werden"],
-  "c8b6f597e87c2351": [
-    { "i": 1, "v": "v" },
-    " bietet beim erneuten Öffnen seine Wiederherstellung an."
+  "bf620db7bc8c6ef7": ["Öffnen in ", ["program"]],
+  "0a92f0797df25fbe": [
+    ["program"],
+    " hat noch nicht geantwortet. Sieh im Bereich nach, bevor du es erneut versuchst."
   ],
   "90b1c42d991f78b2": [
     ["program"],
-    " hat nicht geantwortet und bleibt daher geöffnet; das Beenden wird nicht später von selbst ausgeführt. Versuche es erneut, sobald es fertig ist."
+    " hat nicht geantwortet und bleibt deshalb offen; das Beenden wird später nicht von selbst ausgeführt. Versuche es erneut, sobald es fertig ist."
+  ],
+  "1492dd20f1caafbb": ["Keine passenden ", ["extension"], "-Dateien."],
+  "65f1e100324050be": ["Keine ", ["extension"], "-Dateien in diesem Projekt."],
+  "ef9ba5e6fa4002fe": [["extension"], "-Dateien suchen…"],
+  "04c4a6e6f2566efd": [
+    "Das ",
+    ["program"],
+    " dieses Threads hat bereits eine andere Datei geöffnet. Beende es zuerst."
+  ],
+  "25c0d0601257771a": [
+    "Diese Datei ist bereits im ",
+    ["program"],
+    " eines anderen Threads geöffnet."
+  ],
+  "08fa29934d5a2211": [
+    "Nur Dateien im Workspace des Threads können in ",
+    ["program"],
+    " geöffnet werden."
+  ],
+  "64a1960fdfcbfa4d": [["program"], " kann diese Art von Datei nicht öffnen."],
+  "a5333d7e8019b3e3": [
+    "Bestätige ",
+    ["program"],
+    " unter Einstellungen › Gehostete Programme, bevor du es öffnest."
+  ],
+  "751362f7f26edbb9": [
+    ["program"],
+    " ist auf diesem Host nicht installiert oder liegt nicht dort, wo sein Profil sucht."
+  ],
+  "4ee13c6ab684f809": ["Konnte nicht in ", ["program"], " geöffnet werden"],
+  "ebf8596a7df168df": [
+    "TouchDesigner hat keine zeitgesteuerte automatische Speicherung. Wenn es abstürzt, schreibt es",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " neben das Projekt, das im abgesicherten Modus geöffnet wird, und T3 Code behält eine Kopie als Wiederherstellungskopie des Threads. Dieser Speicherort stammt aus der Dokumentation von TouchDesigner und wurde unter Wine nicht überprüft."
+  ],
+  "89ad2d1e3395a5d9": "Wine zeichnet TouchDesigner 22 px kürzer als das Fenster, daher ist unten im Bereich ein schmaler Streifen zu sehen.",
+  "9b513d02f23c1de0": "Geteilt",
+  "2404114e3108bd96": "Es läuft in deinem eigenen Wine-Prefix und teilt daher die Einstellungen, zuletzt verwendeten Dateien, Lizenz und Start-Komponenten deines TouchDesigner. Ein MCP-Server darin, etwa der von twozero, ist für jeden lokalen Prozess erreichbar, außerhalb der Agentensperre von T3 Code und von „Agenten erlauben“.",
+  "c8b6f597e87c2351": [
+    { "i": 1, "v": "v" },
+    " bietet beim erneuten Öffnen seine Wiederherstellung an."
   ],
   "32bd2f56b3e132f4": [
     "der eigene temporäre Ordner dieses Threads für ",

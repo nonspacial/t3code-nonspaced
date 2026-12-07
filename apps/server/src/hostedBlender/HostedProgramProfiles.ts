@@ -1,4 +1,5 @@
 import {
+  HostedBlenderError,
   type HostedProgramConfirmation,
   HostedProgramProfile,
   HostedProgramProfileAgentMayNotError,
@@ -19,16 +20,19 @@ import {
   withProfileOverride,
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { findProgram, isConfirmedAs, revisionOf } from "./profileConfirmation.ts";
-import { AgentProfiles, profileListing, ShippedProfiles } from "./profileRoute.ts";
+import { AgentProfiles, profileListing, ShippedProfiles, soundSocketsIn } from "./profileRoute.ts";
 
 /** A profile as T3 runs it now, with whether a person stands behind what it runs. */
 export interface ResolvedProfile {
@@ -332,8 +336,23 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  /** The person's sound sockets the helper would find, read from the caller's context too. */
+  const sound = Effect.all([
+    Effect.serviceOption(FileSystem.FileSystem),
+    Effect.serviceOption(Path.Path),
+    HostProcess.Environment,
+  ]).pipe(
+    Effect.flatMap(([fileSystem, path, environment]) =>
+      Option.isSome(fileSystem) && Option.isSome(path)
+        ? soundSocketsIn(fileSystem.value, path.value, environment.XDG_RUNTIME_DIR)
+        : Effect.succeed({ pipewire: false, pulse: false }),
+    ),
+  );
+
   const listing = (resolved: ResolvedProfile) =>
-    readiness.pipe(Effect.map((ready) => profileListing(resolved, ready)));
+    Effect.all([readiness, sound]).pipe(
+      Effect.map(([ready, sockets]) => profileListing(resolved, ready, sockets)),
+    );
 
   const listings = Effect.gen(function* () {
     const profiles = yield* list.pipe(
@@ -345,7 +364,8 @@ const make = Effect.gen(function* () {
       }),
     );
     const ready = yield* readiness;
-    return profiles.map((resolved) => profileListing(resolved, ready));
+    const sockets = yield* sound;
+    return profiles.map((resolved) => profileListing(resolved, ready, sockets));
   });
 
   const preview: HostedProgramProfiles["Service"]["preview"] = Effect.fn(
@@ -465,6 +485,20 @@ const agentProfileOf = (resolved: ResolvedProfile): HostedProgramProfile => {
   const { mcp: _unapproved, ...rest } = resolved.profile;
   return rest;
 };
+
+/**
+ * The profile a person's open runs: as Settings resolves it, overrides included, and only once
+ * confirmed. T3's shipped profiles are confirmed as they are.
+ */
+export const openableProfile = Effect.fn("HostedProgramProfiles.openableProfile")(function* (
+  profiles: HostedProgramProfiles["Service"],
+  id: string,
+) {
+  const resolved = yield* profiles.get(id).pipe(Effect.orDie);
+  if (resolved === undefined) return yield* new HostedProgramUnknownProfileError({ profile: id });
+  if (!resolved.confirmed) return yield* new HostedBlenderError({ reason: "profileUnconfirmed" });
+  return resolved.profile;
+});
 
 /**
  * Keeps `AgentProfiles` the profiles as settings hold them now: each save, delete, override,

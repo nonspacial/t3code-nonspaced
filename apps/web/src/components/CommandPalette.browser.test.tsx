@@ -22,6 +22,9 @@ const entities = vi.hoisted(() => ({
   hostedBlender: false,
   /** The host keeps project searches to an extension; older ones ignore it. */
   searchByExtension: true,
+  /** The host serves hosted programs, and lists these profiles. */
+  hostedPrograms: false,
+  profiles: [] as ReadonlyArray<unknown>,
   blenderState: null as unknown,
   masterState: null as unknown,
   commands: [] as Array<{ readonly label: string; readonly value: unknown }>,
@@ -86,8 +89,14 @@ vi.mock("../state/hostedBlender", async (original) => {
     hostedBlenderEnvironment: {
       ...actual.hostedBlenderEnvironment,
       open: { ...actual.hostedBlenderEnvironment.open, ...allowed },
+      openProgram: { ...actual.hostedBlenderEnvironment.openProgram, ...allowed },
       quit: { ...actual.hostedBlenderEnvironment.quit, ...allowed },
     },
+    useHostedProgramProfiles: ((environmentId: unknown) => ({
+      listings: environmentId === null ? null : entities.profiles.map((profile) => ({ profile })),
+      error: null,
+      refresh: () => {},
+    })) as never,
   };
 });
 vi.mock("../state/use-atom-command", () => ({
@@ -132,9 +141,15 @@ vi.mock("../state/entities", async (original) => ({
             [
               entities.activeThread.environmentId,
               {
-                settings: { hostedBlenderEnabled: entities.hostedBlender },
+                settings: {
+                  hostedBlenderEnabled: entities.hostedBlender,
+                  hostedPrograms: { enabled: entities.hostedBlender },
+                },
                 environment: {
-                  capabilities: entities.searchByExtension ? { searchByExtension: true } : {},
+                  capabilities: {
+                    ...(entities.searchByExtension ? { searchByExtension: true } : {}),
+                    ...(entities.hostedPrograms ? { hostedPrograms: true } : {}),
+                  },
                 },
               } as never,
             ],
@@ -160,6 +175,8 @@ function setup(state: Partial<typeof entities> = {}) {
   entities.fileQueries = [];
   entities.blendSearches = [];
   entities.searchByExtension = state.searchByExtension ?? true;
+  entities.hostedPrograms = state.hostedPrograms ?? false;
+  entities.profiles = state.profiles ?? [];
 }
 
 function makeProject(title: string): Project {
@@ -343,6 +360,53 @@ describe("S1: Hosted Blender in the command palette", () => {
       );
     },
   );
+
+  it("Open <program>… lists another program's files and opens the one picked in it", async () => {
+    const project = makeProject("acme");
+    const thread = makeThreadFixture({
+      environmentId: project.environmentId,
+      id: ThreadId.make("program-thread"),
+      projectId: project.id,
+    });
+    setup({
+      projects: [project],
+      activeThread: thread,
+      hostedBlender: true,
+      hostedPrograms: true,
+      blenderState: { status: "stopped" },
+      profiles: [
+        { id: "blender", name: "Blender", project: { kind: "file", extensions: [".blend"] } },
+        {
+          id: "touchdesigner",
+          name: "TouchDesigner",
+          icon: "workflow",
+          project: { kind: "file", extensions: [".toe"] },
+        },
+      ],
+      files: [
+        { path: "sets/live.toe", kind: "file" },
+        { path: "models/hero.blend", kind: "file" },
+      ],
+    });
+    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    openCommandPalette({ query: "Open TouchDesigner" });
+    await page.getByRole("option", { name: /Open TouchDesigner…/ }).click();
+    await expect.element(page.getByRole("dialog", { name: "Open in TouchDesigner" })).toBeVisible();
+    await expect.element(page.getByRole("option", { name: /live\.toe/ })).toBeVisible();
+    expect(page.getByRole("option").elements()).toHaveLength(1);
+    await page.getByRole("option", { name: /live\.toe/ }).click();
+    await vi.waitFor(() =>
+      expect(entities.commands).toEqual([
+        {
+          label: "environment-data:hosted-program:open",
+          value: {
+            environmentId: thread.environmentId,
+            input: { threadId: thread.id, profile: "touchdesigner", relativePath: "sets/live.toe" },
+          },
+        },
+      ]),
+    );
+  });
 
   const blenderThread = makeThreadFixture({
     environmentId: EnvironmentId.make("local"),

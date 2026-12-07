@@ -22522,7 +22522,6 @@
   "01f341e237c574d7": "Ouvrir aussi ici",
   "9fb42df7c6181ae9": "Impossible de quitter Blender",
   "a505fa8cd85bdc88": "Blender n’a pas répondu ; il reste donc ouvert avec ses modifications. S’il ne répond toujours pas, choisir à nouveau « Quitter sans enregistrer » l’arrête et conserve la dernière sauvegarde automatique de Blender.",
-  "6e3405b92f1c0411": "Blender n’a pas répondu : il reste ouvert, et la fermeture ne se fera pas plus tard d’elle-même. Réessayez une fois que Blender aura fini ce qu’il est en train de faire.",
   "1975bdf66ced8acb": ["Enregistrer les modifications de ", ["name"], " avant de quitter ?"],
   "08a7ed3559914bbc": ["Blender a maintenant ", ["name"], " ouvert."],
   "0110e029908031b5": [
@@ -23828,7 +23827,6 @@
     },
     " attend que vous enregistriez ou abandonniez les modifications."
   ],
-  "b184a19a85d3f181": "Ouvrir dans Blender",
   "e8a5faf95f2c080a": ["Ouvrir ", ["program"], "…"],
   "abb7a84a908b76ad": "Afficher les programmes",
   "cefb0f560771dc8b": ["Quitter ", ["program"]],
@@ -23851,9 +23849,6 @@
   ],
   "27f3cda02607c690": "Utilise le GPU",
   "443f5bebd629aa63": "Modifier dans les paramètres",
-  "c37f829c3d80a3fa": "Aucun fichier .blend correspondant.",
-  "419e2eb9277fd73c": "Aucun fichier .blend dans ce projet.",
-  "2de7c2ddafb96fd6": "Rechercher des fichiers .blend…",
   "9954c1c910b45117": "modifications non enregistrées",
   "d64484531a5bf4d1": "impossible de savoir s'il y a des modifications non enregistrées",
   "7d9ae5f8b20b842a": "agent au travail",
@@ -23908,7 +23903,10 @@
   "fb793ea73d848696": "Modifier des profils nécessite l'accès aux réglages et au terminal sur ce serveur.",
   "d2b42fb3c6f4c50e": [
     "Vos modifications de ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", en JSON. Les champs que vous omettez suivent les mises à jour de T3 Code."
   ],
   "cb5d16918aa62e4a": "Le profil complet, en JSON.",
@@ -23917,9 +23915,23 @@
   "cadcdc7c62ccd6e9": "Modifié par vous",
   "85735d42eb8fd461": "T3 Code construit lui-même le lancement de ce programme, son profil ne peut donc pas être modifié ici.",
   "4cb6d554a673c680": ["Autoriser les agents à utiliser ", ["program"]],
-  "edafc3f3811b71b3": ["Cherche ", { "i": 1, "v": "v" }, "."],
+  "edafc3f3811b71b3": [
+    "Cherche ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "ba9f5a5ec6380928": "Aucun n'est présent sur ce serveur pour l'instant.",
-  "8e39a81628bf290d": ["Sur ce serveur, c'est ", { "i": 1, "v": "v" }, "."],
+  "8e39a81628bf290d": [
+    "Sur ce serveur, c'est ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "467b18c8375d1f69": "Modifié depuis votre confirmation",
   "6b8d8646063032f4": "Le profil, ou le programme qu'il trouve, n'est plus celui que vous avez confirmé. Le programme, la commande et l'environnement ci-dessous s'exécutent sous votre compte sur ce serveur chaque fois qu'il s'ouvre. Tant que vous ne les avez pas confirmés à nouveau, les agents ne l'ouvrent que dans les fils en accès complet.",
   "28454fa413be056d": "Personne ne l'a confirmé depuis sa création ou sa dernière modification. Le programme, la commande et l'environnement ci-dessous s'exécutent sous votre compte sur ce serveur chaque fois qu'il s'ouvre. Tant que vous ne les avez pas confirmés, les agents ne l'ouvrent que dans les fils en accès complet.",
@@ -23934,7 +23946,10 @@
   "20d7b4e1a33d6c40": "Aucun outil n'est autorisé en mode Plan : chacun compte comme une écriture.",
   "f32079d9d7f7fd15": [
     "Autorisés en mode Plan : ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ". Tout autre outil compte comme une écriture."
   ],
   "62f022aa4f95a2d6": ["Détails de ", ["program"]],
@@ -24065,15 +24080,52 @@
   "dfcf005a46ec9975": "L'enregistrer confirme que ceci s'exécute en votre nom sur ce serveur à chaque ouverture :",
   "7dd084b02f7c4f50": "Prévisualiser",
   "bf620db7bc8c6ef7": ["Ouvrir dans ", ["program"]],
+  "0a92f0797df25fbe": [
+    ["program"],
+    " n’a pas encore répondu. Regardez le panneau avant de réessayer."
+  ],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " n’a pas répondu : il reste ouvert, et la fermeture ne se fera pas plus tard d’elle-même. Réessayez quand il aura terminé."
+  ],
   "1492dd20f1caafbb": ["Aucun fichier ", ["extension"], " correspondant."],
   "65f1e100324050be": ["Aucun fichier ", ["extension"], " dans ce projet."],
   "ef9ba5e6fa4002fe": ["Rechercher des fichiers ", ["extension"], "…"],
-  "4ee13c6ab684f809": ["Impossible d’ouvrir dans ", ["program"]],
-  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " proposera sa récupération à la réouverture."],
-  "90b1c42d991f78b2": [
+  "04c4a6e6f2566efd": [
+    "Le ",
     ["program"],
-    " n’a pas répondu : il reste ouvert, et la fermeture ne s’exécutera pas plus tard d’elle-même. Réessayez quand il aura fini."
+    " de ce fil a déjà un autre fichier ouvert. Quittez-le d’abord."
   ],
+  "25c0d0601257771a": ["Ce fichier est déjà ouvert dans le ", ["program"], " d’un autre fil."],
+  "08fa29934d5a2211": [
+    "Seuls les fichiers de l’espace de travail du fil peuvent être ouverts dans ",
+    ["program"],
+    "."
+  ],
+  "64a1960fdfcbfa4d": [["program"], " ne peut pas ouvrir ce type de fichier."],
+  "a5333d7e8019b3e3": [
+    "Confirmez ",
+    ["program"],
+    " dans Réglages › Programmes hébergés avant de l’ouvrir."
+  ],
+  "751362f7f26edbb9": [
+    ["program"],
+    " n’est pas installé sur cet hôte, ou n’est pas là où son profil le cherche."
+  ],
+  "4ee13c6ab684f809": ["Impossible d’ouvrir dans ", ["program"]],
+  "ebf8596a7df168df": [
+    "TouchDesigner n’a pas d’enregistrement automatique périodique. S’il plante, il écrit",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " à côté du projet, qui s’ouvre en mode sans échec, et T3 Code en garde une copie comme copie de récupération du fil. Cet emplacement vient de la documentation de TouchDesigner et n’a pas été vérifié sous Wine."
+  ],
+  "89ad2d1e3395a5d9": "Wine dessine TouchDesigner 22 px plus court que la fenêtre : une fine bande apparaît en bas du panneau.",
+  "9b513d02f23c1de0": "Partagé",
+  "2404114e3108bd96": "Il s’exécute dans votre propre préfixe Wine : il partage donc les préférences, les fichiers récents, la licence et les composants de démarrage de votre TouchDesigner. Un serveur MCP qui s’y trouve, comme celui de twozero, est accessible à tout processus local, en dehors du verrou des agents de T3 Code et d’Autoriser les agents.",
+  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " proposera sa récupération à la réouverture."],
   "32bd2f56b3e132f4": [
     "le dossier temporaire propre à ce fil pour ",
     { "i": 1, "v": "v" },

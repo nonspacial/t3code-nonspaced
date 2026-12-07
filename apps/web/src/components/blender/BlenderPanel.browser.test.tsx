@@ -407,7 +407,7 @@ it("+ at the rail's foot offers Blender's other open mode, which picks a file to
   ]);
 });
 
-it("+ at the rail's foot opens each shipped program's file picker for the pane's own thread, and offers Create with agent as coming", async () => {
+it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread, and offers Create with agent as coming", async () => {
   using _app = startup();
   palette.opened = [];
   const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
@@ -419,15 +419,6 @@ it("+ at the rail's foot opens each shipped program's file picker for the pane's
   stream.profiles = [
     { profile: { id: "blender", name: "Blender", icon: "box", project: BLENDER_PROJECT } },
     { profile: { id: "krita", name: "Krita", icon: "brush" } },
-    {
-      profile: {
-        id: "freecad",
-        name: "FreeCAD",
-        icon: "ruler",
-        origin: "shipped",
-        project: { kind: "file", extensions: [".FCStd"], defaultOpen: "direct" },
-      },
-    },
   ];
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
@@ -441,7 +432,7 @@ it("+ at the rail's foot opens each shipped program's file picker for the pane's
     </div>,
   );
   await screen.getByRole("button", { name: "Open a program" }).click();
-  // The host's profiles, by their own names and icons; only shipped ones open from here so far.
+  // The host's profiles, by their own names and icons; only Blender opens from here so far.
   const krita = page.getByRole("menuitem", { name: /^Krita/ });
   await expect.element(krita).toHaveAttribute("aria-disabled", "true");
   expect(krita.element().querySelector(".lucide-brush")).not.toBeNull();
@@ -455,20 +446,15 @@ it("+ at the rail's foot opens each shipped program's file picker for the pane's
   await expect.element(create).toHaveAttribute("aria-disabled", "true");
   expect(create.element().textContent).toContain("Coming with profile setup");
   await page.getByRole("menuitem", { name: /^Blender/ }).click();
-  await screen.getByRole("button", { name: "Open a program" }).click();
-  await page.getByRole("menuitem", { name: /^FreeCAD/ }).click();
-  const target = {
-    environmentId: threadRef.environmentId,
-    cwd: "/work/acme",
-    projectName: "Acme",
-    threadRef,
-  };
   expect(palette.opened).toEqual([
-    { open: "blend-files", target },
     {
       open: "blend-files",
-      target,
-      program: { id: "freecad", name: "FreeCAD", extensions: [".FCStd"] },
+      target: {
+        environmentId: threadRef.environmentId,
+        cwd: "/work/acme",
+        projectName: "Acme",
+        threadRef,
+      },
     },
   ]);
 });

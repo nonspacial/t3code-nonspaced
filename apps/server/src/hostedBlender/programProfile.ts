@@ -38,6 +38,34 @@ export const programCommand = (
   values: Placeholders,
 ) => [program, ...fill(profile.launch.command.slice(1), values)];
 
+/**
+ * The document a main window's title names, without the unsaved marker the title read looks for:
+ * the project file ending it, after its path or a `: ` (TouchDesigner's `TouchDesigner <build>:
+ * <path>`), else what comes before its `titleMatch` (`<doc> - FreeCAD`). None without either.
+ */
+export const titledName = (profile: HostedProgramProfile, title: string) => {
+  const { titleMatch, unsavedTitleMarker: marker } = profile.window;
+  if (titleMatch === undefined) return undefined;
+  const unmarked = (text: string) => {
+    let named = text.trim();
+    if (marker !== undefined && named.startsWith(marker)) named = named.slice(marker.length).trim();
+    if (marker !== undefined && named.endsWith(marker))
+      named = named.slice(0, -marker.length).trim();
+    return named;
+  };
+  // A Windows program under Wine names it by its Windows path.
+  const last = (
+    unmarked(title)
+      .split(/[\\/:]/)
+      .at(-1) ?? ""
+  ).trim();
+  if (isProjectFile(profile, last)) return last;
+  const end = title.lastIndexOf(titleMatch);
+  if (end < 0) return undefined;
+  const named = unmarked(title.slice(0, end));
+  return named === "" ? undefined : named;
+};
+
 /** The arguments that load the profile's hook plugin, if it has one. */
 export const hookArguments = (profile: HostedProgramProfile, values: Placeholders) =>
   profile.hook === undefined ? [] : fill(profile.hook.plugin.arguments, values);
@@ -163,6 +191,8 @@ export const programHelperArguments = (
     readonly file?: string;
     readonly folder?: string;
     readonly instanceId?: string;
+    /** The person's own runtime directory, where their sound server's sockets are. */
+    readonly userRuntime?: string;
     /** Where its MCP listens, for a profile that registers one. */
     readonly port?: number;
     readonly width: number;
@@ -180,6 +210,10 @@ export const programHelperArguments = (
     ...(matched && window.hideFirstWindow ? ["--hide-first-window"] : []),
     ...(profile.launch.display === "wayland" ? [] : ["--display", profile.launch.display]),
     ...(profile.launch.audio ? ["--audio"] : []),
+    // The helper's own XDG_RUNTIME_DIR is the private folder T3 gives it.
+    ...(profile.launch.audio && launch.userRuntime !== undefined
+      ? ["--user-runtime", launch.userRuntime]
+      : []),
     // The profile's variables reach the program alone, never labwc or the helper.
     ...profileVariables(profile, launch).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
     "--width",
@@ -195,21 +229,6 @@ export const programHelperArguments = (
     }),
     ...hookArguments(profile, {}),
   ];
-};
-
-/**
- * The document a main window's title names, by the profile's format: what comes before its
- * `titleMatch`, without the unsaved marker the title read looks for. None without that format.
- */
-export const titledName = (profile: HostedProgramProfile, title: string) => {
-  const { titleMatch, unsavedTitleMarker: marker } = profile.window;
-  if (titleMatch === undefined) return undefined;
-  const end = title.lastIndexOf(titleMatch);
-  if (end < 0) return undefined;
-  let named = title.slice(0, end).trim();
-  if (marker !== undefined && named.startsWith(marker)) named = named.slice(marker.length).trim();
-  if (marker !== undefined && named.endsWith(marker)) named = named.slice(0, -marker.length).trim();
-  return named === "" ? undefined : named;
 };
 
 // Marks a value only a launch knows inside an argument, so a preview can name it.

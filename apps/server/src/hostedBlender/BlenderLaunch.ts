@@ -5,7 +5,7 @@ import {
 } from "@t3tools/contracts";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { CONTROL_SOCKET_ENV, hasBlenderExtension } from "./controlHook.ts";
+import { CONTROL_SOCKET_ENV } from "./controlHook.ts";
 import {
   fillPlaceholders,
   hookArguments,
@@ -155,13 +155,11 @@ export const launchPreview = (profile: HostedProgramProfile): HostedProgramLaunc
       })),
       ...(profile.launch.tempDirEnv ?? []).map((name) => ({
         name,
-        parts: [{ value: "threadTemp" as const }],
+        parts: [{ value: "privateTemp" as const }],
       })),
       { name: "XDG_RUNTIME_DIR", parts: [{ value: "privateRuntime" }] },
       { name: "TMPDIR", parts: [{ value: "privateTemp" }] },
-      ...(hasBlenderExtension(profile)
-        ? [{ name: "BLENDER_USER_RESOURCES", parts: [{ value: "userResources" as const }] }]
-        : []),
+      { name: "BLENDER_USER_RESOURCES", parts: [{ value: "userResources" }] },
       ...(display === "x11"
         ? [{ name: "XDG_SESSION_TYPE", parts: ["x11"] }]
         : [{ name: "WAYLAND_DISPLAY", parts: [{ value: "waylandDisplay" as const }] }]),
