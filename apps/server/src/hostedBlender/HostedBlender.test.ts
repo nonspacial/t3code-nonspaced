@@ -12211,6 +12211,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         );
         const states = yield* Queue.unbounded<HostedBlenderThreadState>();
         yield* service.threadState(threadId).pipe(
+          Stream.map(shownProgram),
           Stream.runForEach((state) => Queue.offer(states, state)),
           Effect.forkScoped,
         );
