@@ -5886,7 +5886,7 @@ const make = Effect.gen(function* () {
       workingCopyNameOf(profile, path.basename(master.blendPath), tag),
     );
     const copyRelative = path.relative(master.root, copyPath);
-    yield* putBackHeld({ threadId, path: copyPath });
+    yield* putBackOwned(threadId, copyPath, { profile: profile.id, master: master.blendPath });
     yield* makeWorkingCopy({
       threadId,
       master: master.blendPath,
@@ -8295,6 +8295,18 @@ const make = Effect.gen(function* () {
     if (releasedHolds(MASTER_OWNER, copyKeyOf(profile.id, masterFileOf(file.blendPath)))) {
       return yield* new HostedBlenderError({ reason: "stillSaving" });
     }
+    // Another program's working copy is never this program's master: checked under the copy's
+    // lock, before any master changes or anything starts.
+    yield* copyLocks.withLock(
+      file.blendPath,
+      Effect.suspend(() =>
+        [...workingCopies.values()].some(
+          (copy) => copy.path === file.blendPath && copy.profile !== file.profile.id,
+        )
+          ? Effect.fail(new HostedBlenderError({ reason: "copyNotSeparate" }))
+          : Effect.void,
+      ),
+    );
     return yield* inThreadQueue(threadId)(
       Effect.gen(function* () {
         // A refused Move leaves the thread's master as it was.
@@ -9143,15 +9155,29 @@ const make = Effect.gen(function* () {
   const putBackHeld: HostedBlender["Service"]["putBackHeld"] = Effect.fn(
     "HostedBlender.putBackHeld",
   )(function* ({ threadId, path: copyPath }) {
+    return yield* putBackOwned(threadId, copyPath);
+  });
+
+  /**
+   * Puts the thread's held copy at `copyPath` back. With `owner`, only that program's copy of that
+   * master: another's is refused under the copy's lock, before anything moves.
+   */
+  const putBackOwned = Effect.fnUntraced(function* (
+    threadId: ThreadId,
+    copyPath: string,
+    owner?: { readonly profile: string; readonly master: string },
+  ) {
     yield* afterSalvage;
     const id = workingCopyId(threadId, copyPath);
     return (
       (yield* onCopy(id, (record) =>
-        record.state === "held"
-          ? launchPreflight(threadId, copyPath, record.profile).pipe(
-              Effect.andThen(putBack(id, record)),
-            )
-          : putBack(id, record),
+        owner !== undefined && (record.profile !== owner.profile || record.master !== owner.master)
+          ? Effect.fail(new HostedBlenderError({ reason: "copyNotSeparate" }))
+          : record.state === "held"
+            ? launchPreflight(threadId, copyPath, record.profile).pipe(
+                Effect.andThen(putBack(id, record)),
+              )
+            : putBack(id, record),
       ).pipe(
         Effect.catchIf(
           (error) => !isHostedBlenderError(error),
@@ -9416,8 +9442,13 @@ const make = Effect.gen(function* () {
     if (running.dirty || running.pendingSave !== null || quitLive(running.quit)) {
       return yield* new HostedBlenderError({ reason: "copyUnsaved" });
     }
-    const shown =
-      (running.openFile === undefined ? running.blendPath : running.openRealPath) === record.path;
+    // Blender's add-on, as before; another hook only on its word since this launch, while it is
+    // connected: a title marker or a path it named before going quiet says nothing now.
+    const shown = hasBlenderExtension(running.profile)
+      ? (running.openFile === undefined ? running.blendPath : running.openRealPath) === record.path
+      : running.stateReported &&
+        running.openFile !== undefined &&
+        running.openRealPath === record.path;
     if (running.status !== "running" || running.clean !== true || !shown) {
       return yield* new HostedBlenderError({ reason: "copyUnsavedUnknown" });
     }
