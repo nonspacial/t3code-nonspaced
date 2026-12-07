@@ -2,6 +2,7 @@ import type {
   HostedBlenderMasterState,
   HostedBlenderRole,
   HostedBlenderThreadState,
+  HostedProgramState,
 } from "@t3tools/contracts";
 import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
 import {
@@ -10,6 +11,8 @@ import {
   type ProgramUnsaved,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { msg } from "gt-react";
+
+import { profileIconOf } from "./ProfileIcon";
 import { Box, type LucideIcon } from "lucide-react";
 
 /** Why Create with agent is off until profile setup lands. */
@@ -40,6 +43,8 @@ export interface RailProgram {
   readonly unsaved: ProgramUnsaved | null;
   readonly agentWorking: boolean;
   readonly copies: ProgramCopies | null;
+  /** How its last run ended, while that is what it shows: a card to reopen, or a failed start. */
+  readonly ended?: "closed" | "crashed" | "failed" | null;
 }
 
 type Up = Extract<HostedBlenderThreadState, { readonly status: "running" | "starting" }>;
@@ -119,5 +124,20 @@ export function blenderRailProgram(
               : null,
         }
       : null,
+  };
+}
+
+/** Another of the thread's programs on the rail: no copies menu, since it opens as it is. */
+export function otherRailProgram(state: HostedProgramState): RailProgram {
+  const up = state.status === "running" || state.status === "starting";
+  return {
+    id: state.program.id,
+    name: state.program.name,
+    icon: profileIconOf(state.program.icon),
+    running: up,
+    unsaved: up ? blenderUnsaved(state) : null,
+    agentWorking: up && state.agentActing === true,
+    copies: null,
+    ended: up ? null : state.status,
   };
 }

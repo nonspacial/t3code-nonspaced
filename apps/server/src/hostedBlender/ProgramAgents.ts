@@ -388,7 +388,7 @@ const make = Effect.gen(function* () {
     if (profile.mcp === undefined) return null;
     const blender = hasBlenderExtension(profile);
     const grant = blender
-      ? yield* hostedBlender.agentGrant({ threadId, role, session })
+      ? yield* hostedBlender.agentGrant({ threadId, role, session, profile: profile.id })
       : yield* hostedBlender.programGrant({ threadId, role, profile: profile.id, session });
     const current = blender
       ? yield* agents.currentSession(threadId)
@@ -475,9 +475,16 @@ const make = Effect.gen(function* () {
         { profile },
       )
       .pipe(Effect.mapError(programError(profile, "program_open")));
-    const state = Option.getOrUndefined(
+    const thread = Option.getOrUndefined(
       yield* Stream.runHead(hostedBlender.threadState(call.threadId)),
     );
+    // The program it opened: Blender's is the thread's own state, any other is among its others.
+    const state =
+      thread === undefined || thread.status === "unavailable"
+        ? undefined
+        : profile.id === BLENDER_PROFILE_ID
+          ? thread
+          : thread.others?.find((other) => other.program.id === profile.id);
     const opened =
       state?.status === "starting" || state?.status === "running" ? state.relativePath : undefined;
     return {
@@ -608,6 +615,7 @@ const make = Effect.gen(function* () {
           ...(folder === undefined ? {} : { folder }),
           unsaved: program.unsaved,
           ...(program.waitingAtPrompt ? { waitingAtPrompt: true } : {}),
+          ...(program.softwareEncode ? { softwareEncode: true } : {}),
           hook: HostedProgramHookMessage.literals.filter((message) =>
             hookSupports(profile, message),
           ),

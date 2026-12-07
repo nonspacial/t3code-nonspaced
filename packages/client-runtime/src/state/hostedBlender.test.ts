@@ -1,5 +1,5 @@
 import { it as effectIt } from "@effect/vitest";
-import type { ServerConfig } from "@t3tools/contracts";
+import type { HostedBlenderThreadState, ServerConfig } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -14,9 +14,18 @@ import {
   chatHostedBlenderThread,
   hostedBlenderLane,
   hostedBlenderStreamPath,
+  otherPrograms,
+  programOfThread,
   servesHostedProgramsNow,
   setupResultKey,
 } from "./hostedBlender.ts";
+
+const kept = {
+  key: "workspace:part.FCStd",
+  kind: "crashed",
+  file: { kind: "workspace", relativePath: "part.FCStd" },
+  recovery: false,
+} as const;
 
 describe("setupResultKey", () => {
   const checked = (checkedAt: number) => ({
@@ -80,6 +89,8 @@ describe("each server generation's Blender", () => {
     expect(chatHostedBlenderThread(newer, thread)).toBe(thread);
     expect(blenderTimelineShown(newer)).toBe(false);
     expect(hostedBlenderStreamPath(newer)).toBe("/api/hosted-program-stream/blender");
+    // Each of a thread's programs streams under its own profile.
+    expect(hostedBlenderStreamPath(newer, "freecad")).toBe("/api/hosted-program-stream/freecad");
     // An older server has only the old keys; the new ones decode to their defaults.
     const older = {
       ...OLDER,
@@ -165,6 +176,23 @@ describe("each server generation's Blender", () => {
         expect(yield* asked(null), "not connected").toBe(false);
       }),
   );
+});
+
+describe("programOfThread", () => {
+  it("finds another program by its profile, and Blender is the state itself", () => {
+    const program = { id: "freecad", name: "FreeCAD" };
+    const freecad = { status: "crashed", copies: [kept], program } as const;
+    const state: HostedBlenderThreadState = {
+      status: "running",
+      relativePath: "cube.blend",
+      dirty: false,
+      others: [freecad],
+    };
+    expect(programOfThread(state, "freecad")).toEqual(freecad);
+    expect(programOfThread(state, "krita")).toBeNull();
+    expect(otherPrograms({ status: "unavailable" })).toEqual([]);
+    expect(otherPrograms(null)).toEqual([]);
+  });
 });
 
 describe("hostedBlenderLane", () => {

@@ -228,6 +228,7 @@ import {
   usePreviewMiniPlayerStore,
 } from "../previewMiniPlayerStore";
 import { decideFloatingBlender } from "./blender/floatingBlender";
+import { useBlenderRoleStore } from "./blender/blenderRole";
 import { agentWorkingInBlender, workingInBlenderBannerItem } from "./blender/workingInBlender";
 import {
   chatHostedBlenderThread,
@@ -1316,9 +1317,13 @@ export default function ChatView(props: ChatViewProps) {
   const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
   const renderedRightPanelSurface = rightPanelPresence.value?.activeSurface ?? null;
   const renderedRightPanelSurfaces = rightPanelPresence.value?.surfaces ?? [];
+  const programsPaneShows = useBlenderRoleStore((store) =>
+    activeThreadKey === null ? undefined : store.programs[activeThreadKey],
+  );
   const previewMiniPlayerVisible = shouldRenderPreviewMiniPlayer(
     activePreviewMiniPlayer?.source ?? null,
     renderedRightPanelSurface,
+    programsPaneShows,
   );
   const canMaximizeRightPanel = rightPanelOpen;
   // An embedded side chat has no panel; a stale maximized flag would hide its own column.

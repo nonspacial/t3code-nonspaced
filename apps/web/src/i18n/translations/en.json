@@ -21879,7 +21879,6 @@
   "32034d507bf201fd": "Blender menu",
   "921084857192ecc5": "Another device took control of Blender",
   "b43f18ef86381949": "Blender viewport",
-  "9e8876ae75bebc29": ["Blender memory ", ["size"]],
   "2151790bc5e65b31": "Not available on this host",
   "b94f5fc6d71bc852": "Setup needed",
   "61363df2a96b100b": "Open Files",
@@ -22045,8 +22044,6 @@
   "67ab7e22612414d0": "Another device is in control",
   "81f3ce1d88ecf7bb": "Watching",
   "3906097eebf88153": "Showing the whole display",
-  "27ea83219396f796": "No GPU: Blender will be slow",
-  "156c7543e861dda6": "No GPU access: Blender will be slow",
   "7f38426f6d0dd3cb": [
     [
       "count",
@@ -23445,9 +23442,6 @@
     }
   ],
   "27f3cda02607c690": "Uses the GPU",
-  "00603393c426aee6": "Agents can use Blender",
-  "a381f928a62c52a0": "Agents can't use Blender",
-  "b32ae9d5f1fee368": "Allow agents covers T3 Code's Blender tools. An MCP an agent wired up itself isn't covered.",
   "443f5bebd629aa63": "Change in Settings",
   "c37f829c3d80a3fa": "No matching .blend files.",
   "419e2eb9277fd73c": "No .blend files in this project.",
@@ -23491,5 +23485,41 @@
     ["name"],
     " with the working copy, and what changed in it since is lost."
   ],
-  "fbf914272f5242ba": ["Replace ", ["name"]]
+  "fbf914272f5242ba": ["Replace ", ["name"]],
+  "62f022aa4f95a2d6": [["program"], " details"],
+  "940f3716f842de77": "Software encode: the GPU's encoder refused this stream, so the CPU encodes it",
+  "83c6a510a3f5c830": "Watch in mini-player",
+  "0208f851369dd82c": ["Starting ", { "i": 1, "v": "v" }, "…"],
+  "4f222bf28f382486": "Software encode",
+  "7d0fd0bf8ce51b3b": [["program"], " memory ", ["size"]],
+  "3b2feb5ce6093c9a": ["No GPU: ", ["program"], " will be slow"],
+  "56fc52ba2e222448": ["No GPU access: ", ["program"], " will be slow"],
+  "bd6a58395e1d19d4": ["Agents can use ", ["program"]],
+  "20e9f5a5845c66cd": ["Agents can't use ", ["program"]],
+  "19115238378aaf50": [
+    "Allow agents covers T3 Code's ",
+    ["program"],
+    " tools. An MCP an agent wired up itself isn't covered."
+  ],
+  "9c774c025c34022c": "Untitled",
+  "570542000af2d870": ["Couldn't reopen ", ["program"]],
+  "c6b6b783ac727e95": [["program"], " crashed"],
+  "927c81eb5825bd63": [["program"], " was closed"],
+  "66a4b3aec42cc2d4": [["program"], " didn't start"],
+  "0a03b9da46ed467c": ["It had ", { "i": 1, "v": "v" }, " open."],
+  "f403f10da44df991": ["Couldn't quit ", ["program"]],
+  "5804247e7831d26e": [["program"], " has ", ["name"], " open now."],
+  "ffd02c71306f0d1c": [
+    "Changes ",
+    ["program"],
+    " hasn't saved are lost if you quit without saving."
+  ],
+  "5ddb2a81922744cf": [
+    "Quit closes ",
+    ["program"],
+    " as its ✕ does, and it asks about changes it hasn't saved."
+  ],
+  "0c6e0932901b0505": "crashed",
+  "7b63495f8c115dc2": "didn't start",
+  "4598c88ce585c67f": "closed"
 }

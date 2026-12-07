@@ -13,6 +13,9 @@ import {
   type EnvironmentId,
   type HostedBlenderHeldList,
   type HostedBlenderRunningList,
+  BLENDER_PROFILE_ID,
+  hostedProgramAllowsAgents,
+  type HostedProgramProfileId,
   HostedBlenderError,
   type HostedBlenderMasterState,
   type HostedBlenderRole,
@@ -124,21 +127,27 @@ export function useHostedProgramProfiles(environmentId: EnvironmentId | null): {
   return { listings: query.data, error: query.error, refresh: query.refresh };
 }
 
-const streamAccessAtom = Atom.family((environmentId: EnvironmentId) =>
-  connectionAtomRuntime
-    .atom((get) => {
-      const prepared = Option.getOrNull(
-        get(environmentSession.preparedConnectionValueAtom(environmentId)),
-      );
-      if (prepared === null) return Effect.never;
-      return resolveDeviceHubAccess({
-        prepared, // Read once: a settings change must not mint a new ticket and reconnect the stream.
-        hubBasePath: hostedBlenderStreamPath(
-          get.once(environmentServerConfigsAtom).get(environmentId),
-        ),
-      });
-    })
-    .pipe(Atom.setIdleTTL(60_000), Atom.withLabel(`hosted-blender-stream-access:${environmentId}`)),
+/** One per program: each of a thread's programs streams under its own profile's route. */
+const streamAccessAtom = Atom.family(
+  (key: { readonly environmentId: EnvironmentId; readonly profile: HostedProgramProfileId }) =>
+    connectionAtomRuntime
+      .atom((get) => {
+        const prepared = Option.getOrNull(
+          get(environmentSession.preparedConnectionValueAtom(key.environmentId)),
+        );
+        if (prepared === null) return Effect.never;
+        return resolveDeviceHubAccess({
+          prepared, // Read once: a settings change must not mint a new ticket and reconnect the stream.
+          hubBasePath: hostedBlenderStreamPath(
+            get.once(environmentServerConfigsAtom).get(key.environmentId),
+            key.profile,
+          ),
+        });
+      })
+      .pipe(
+        Atom.setIdleTTL(60_000),
+        Atom.withLabel(`hosted-blender-stream-access:${key.environmentId}:${key.profile}`),
+      ),
 );
 
 /** Whether agents may use the environment's hosted Blenders: changes only with that setting. */
@@ -155,14 +164,39 @@ export function useBlenderAgentsAllowed(environmentId: EnvironmentId): boolean {
   return useAtomValue(blenderAgentsAllowedAtom(environmentId));
 }
 
-export function useHostedBlenderStreamAccess(environmentId: EnvironmentId): DeviceHubAccess | null {
-  const result = useAtomValue(streamAccessAtom(environmentId));
+/** Whether agents may use the environment's hosted `profile` programs. */
+const programAgentsAllowedAtom = Atom.family(
+  (key: { readonly environmentId: EnvironmentId; readonly profile: HostedProgramProfileId }) =>
+    Atom.make((get) => {
+      const config = get(environmentServerConfigsAtom).get(key.environmentId);
+      return config !== undefined && hostedProgramAllowsAgents(config.settings, key.profile);
+    }),
+);
+
+/** Blender's switch as the server keeps it, or another program's own Allow agents. */
+export function useProgramAgentsAllowed(
+  environmentId: EnvironmentId,
+  profile: HostedProgramProfileId,
+): boolean {
+  const blender = useBlenderAgentsAllowed(environmentId);
+  const other = useAtomValue(programAgentsAllowedAtom({ environmentId, profile }));
+  return profile === BLENDER_PROFILE_ID ? blender : other;
+}
+
+export function useHostedBlenderStreamAccess(
+  environmentId: EnvironmentId,
+  profile: HostedProgramProfileId = BLENDER_PROFILE_ID,
+): DeviceHubAccess | null {
+  const result = useAtomValue(streamAccessAtom({ environmentId, profile }));
   return AsyncResult.isSuccess(result) ? result.value : null;
 }
 
 /** A refused upgrade means the ticket expired; this mints a fresh one. */
-export function refreshHostedBlenderStreamAccess(environmentId: EnvironmentId): void {
-  appAtomRegistry.refresh(streamAccessAtom(environmentId));
+export function refreshHostedBlenderStreamAccess(
+  environmentId: EnvironmentId,
+  profile: HostedProgramProfileId = BLENDER_PROFILE_ID,
+): void {
+  appAtomRegistry.refresh(streamAccessAtom({ environmentId, profile }));
 }
 
 /** Reads the thread's hosted Blender once, for a click; null when the server doesn't answer. */

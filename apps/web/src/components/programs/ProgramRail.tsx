@@ -55,6 +55,13 @@ export function ProgramRail(props: {
               ? gt`can't tell if unsaved`
               : null,
           program.agentWorking ? gt`agent working` : null,
+          program.ended === "crashed"
+            ? gt`crashed`
+            : program.ended === "failed"
+              ? gt`didn't start`
+              : program.ended === "closed"
+                ? gt`closed`
+                : null,
         ].filter((state) => state !== null);
         return (
           <div key={program.id} className="relative">
@@ -100,6 +107,15 @@ export function ProgramRail(props: {
                   data-mark="running"
                   aria-hidden
                   className="absolute top-1 right-1 size-1.5 rounded-full bg-success"
+                />
+              ) : program.ended != null ? (
+                <span
+                  data-mark={program.ended}
+                  aria-hidden
+                  className={cn(
+                    "absolute top-1 right-1 size-1.5 rounded-full",
+                    program.ended === "closed" ? "bg-muted-foreground/60" : "bg-destructive",
+                  )}
                 />
               ) : null}
               {program.unsaved === "yes" || program.unsaved === "unknown" ? (

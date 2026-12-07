@@ -23789,7 +23789,6 @@
   "32034d507bf201fd": "Menu Blendera",
   "921084857192ecc5": "Inne urządzenie przejęło kontrolę nad Blenderem",
   "b43f18ef86381949": "Rzutnia Blendera",
-  "9e8876ae75bebc29": ["Pamięć Blendera: ", ["size"]],
   "2151790bc5e65b31": "Niedostępne na tym hoście",
   "b94f5fc6d71bc852": "Wymagana konfiguracja",
   "61363df2a96b100b": "Otwórz pliki",
@@ -23961,8 +23960,6 @@
   "67ab7e22612414d0": "Inne urządzenie ma kontrolę",
   "81f3ce1d88ecf7bb": "Oglądanie",
   "3906097eebf88153": "Wyświetlanie całego ekranu",
-  "27ea83219396f796": "Brak GPU: Blender będzie działał wolno",
-  "156c7543e861dda6": "Brak dostępu do GPU: Blender będzie działał wolno",
   "7f38426f6d0dd3cb": [
     [
       "count",
@@ -25450,9 +25447,6 @@
     }
   ],
   "27f3cda02607c690": "Używa GPU",
-  "00603393c426aee6": "Agenci mogą używać Blendera",
-  "a381f928a62c52a0": "Agenci nie mogą używać Blendera",
-  "b32ae9d5f1fee368": "Zezwolenie agentom obejmuje narzędzia Blendera w T3 Code. MCP, które agent podłączył sam, nie jest objęte.",
   "443f5bebd629aa63": "Zmień w ustawieniach",
   "c37f829c3d80a3fa": "Brak pasujących plików .blend.",
   "419e2eb9277fd73c": "Brak plików .blend w tym projekcie.",
@@ -25498,5 +25492,41 @@
     ["name"],
     " kopią roboczą, a zmiany wprowadzone w nim od tego czasu przepadną."
   ],
-  "fbf914272f5242ba": ["Zastąp ", ["name"]]
+  "fbf914272f5242ba": ["Zastąp ", ["name"]],
+  "62f022aa4f95a2d6": ["Szczegóły: ", ["program"]],
+  "940f3716f842de77": "Kodowanie programowe: koder GPU odrzucił ten strumień, więc koduje go procesor",
+  "83c6a510a3f5c830": "Oglądaj w miniodtwarzaczu",
+  "0208f851369dd82c": ["Uruchamianie: ", { "i": 1, "v": "v" }, "…"],
+  "4f222bf28f382486": "Kodowanie programowe",
+  "7d0fd0bf8ce51b3b": ["Pamięć ", ["program"], "a: ", ["size"]],
+  "3b2feb5ce6093c9a": ["Brak GPU: ", ["program"], " będzie działał wolno"],
+  "56fc52ba2e222448": ["Brak dostępu do GPU: ", ["program"], " będzie działał wolno"],
+  "bd6a58395e1d19d4": ["Agenci mogą używać ", ["program"], "a"],
+  "20e9f5a5845c66cd": ["Agenci nie mogą używać ", ["program"], "a"],
+  "19115238378aaf50": [
+    "Zezwolenie agentom obejmuje narzędzia ",
+    ["program"],
+    "a w T3 Code. MCP, które agent podłączył sam, nie jest objęte."
+  ],
+  "9c774c025c34022c": "Bez tytułu",
+  "570542000af2d870": ["Nie udało się ponownie otworzyć: ", ["program"]],
+  "c6b6b783ac727e95": [["program"], " uległ awarii"],
+  "927c81eb5825bd63": [["program"], " został zamknięty"],
+  "66a4b3aec42cc2d4": [["program"], " się nie uruchomił"],
+  "0a03b9da46ed467c": ["Był otwarty plik ", { "i": 1, "v": "v" }, "."],
+  "f403f10da44df991": ["Nie udało się zamknąć: ", ["program"]],
+  "5804247e7831d26e": [["program"], " ma teraz otwarty plik ", ["name"], "."],
+  "ffd02c71306f0d1c": [
+    "Zmiany niezapisane w ",
+    ["program"],
+    " zostaną utracone, jeśli zamkniesz bez zapisywania."
+  ],
+  "5ddb2a81922744cf": [
+    "„Zamknij” zamyka ",
+    ["program"],
+    " tak jak jego ✕, a program zapyta o niezapisane zmiany."
+  ],
+  "0c6e0932901b0505": "awaria",
+  "7b63495f8c115dc2": "nie uruchomił się",
+  "4598c88ce585c67f": "zamknięty"
 }

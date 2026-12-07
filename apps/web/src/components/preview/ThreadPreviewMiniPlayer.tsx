@@ -77,6 +77,7 @@ import {
   resolvePreviewMiniPlayerSourceSize,
 } from "./previewMiniPlayerLayout";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { useBlenderRoleStore } from "../blender/blenderRole";
 
 interface Props {
   readonly threadRef: ScopedThreadRef;
@@ -257,8 +258,10 @@ function BlenderMiniPlayer({ threadRef, miniPlayer }: Props) {
   const streamed = useStreamedSourceSize((state) =>
     state?.key === viewportKey ? state.viewport : null,
   );
+  const program = miniPlayer.source.kind === "blender" ? miniPlayer.source.program : undefined;
   const openInPanel = () => {
     usePreviewMiniPlayerStore.getState().close(threadRef);
+    if (program !== undefined) useBlenderRoleStore.getState().setProgram(threadRef, program);
     useRightPanelStore.getState().open(threadRef, "programs");
   };
   return (
@@ -277,6 +280,7 @@ function BlenderMiniPlayer({ threadRef, miniPlayer }: Props) {
           <Suspense fallback={null}>
             <FloatingBlender
               threadRef={threadRef}
+              {...(program === undefined ? {} : { program })}
               onFrameSize={(viewport) =>
                 useStreamedSourceSize.setState(
                   (state) =>

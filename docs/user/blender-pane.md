@@ -77,6 +77,8 @@ The pane opens view-only. The status strip shows who's in control, the stream's 
 
 The stream costs nothing while nobody can see it. When no open pane is on screen, because it's closed, Settings or Usage covers it, its tab is in the background or the window is minimized, Blender stops being captured and encoded, though it keeps running. It picks up again the moment a pane is back on screen. Hiding a pane doesn't give up control.
 
+A thread can run one program of each kind at once, Blender and another hosted program side by side, each with its own icon on the rail. Only the program the pane shows is captured; switching programs starts the other's stream. To keep an eye on one while you work in the other, choose **Watch in mini-player** under ⓘ: it floats over the chat, watch-only, and the pane switches to the other program. When the computer's GPU encoder has no room for another stream, T3 Code encodes it on the CPU instead and the status strip says **Software encode**; it tries the GPU again the next time the pane shows that program.
+
 Blender's display is sized to the pane of whoever is in control, or else to the pane opened or brought back most recently, at your screen's real pixel size so it stays sharp on high-resolution screens. Resizing that pane resizes Blender. The bitrate adjusts to how quickly that device's frames arrive, so a slow connection gets a smoother, softer picture instead of a stalled one. Up to four devices can watch one hosted Blender at a time.
 
 ### While the agent works
