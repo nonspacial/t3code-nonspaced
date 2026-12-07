@@ -12987,6 +12987,55 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("discards a master's copy while another program's master of that file runs", () =>
+    Effect.gen(function* () {
+      const OTHERCAD: HostedProgramProfile = { ...FAKECAD, id: "othercad", name: "OtherCAD" };
+      const { dir, layer } = yield* fakecad("master-discard-other-program", {});
+      const drawing = NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad");
+      // OtherCAD's master program crashed on drawing.fcad, leaving its copy.
+      const key = `othercad|outside:${drawing}`;
+      const copy = NodePath.join(
+        dir,
+        "userdata",
+        "hosted-programs",
+        "blender",
+        "recovery",
+        Buffer.from("t3:master").toString("base64url"),
+        NodeCrypto.createHash("sha256").update(key).digest("hex"),
+      );
+      NodeFS.mkdirSync(copy, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(copy, "session.blend"), "unsaved work\n");
+      NodeFS.writeFileSync(
+        NodePath.join(copy, "record.json"),
+        JSON.stringify({
+          profile: "othercad",
+          threadId: "t3:master",
+          file: { kind: "outside", path: drawing },
+          kind: "crashed",
+          recovery: true,
+          keptAt: 1,
+        }),
+      );
+      const service = yield* serviceFor(layer);
+      // Another thread has drawing.fcad open as FakeCAD's master.
+      yield* service.openMaster(
+        { threadId: otherThreadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD },
+      );
+      yield* service.masterState(otherThreadId, "fakecad").pipe(
+        Stream.filter((state) => state.status === "running"),
+        Stream.runHead,
+      );
+      yield* service.knowMaster({ threadId, relativePath: "drawing.fcad" }, { profile: OTHERCAD });
+      expect(yield* firstMaster(service, threadId, "othercad")).toMatchObject({
+        status: "crashed",
+      });
+      // FakeCAD's running master is not OtherCAD's: the person's Discard goes ahead.
+      yield* service.dismiss({ threadId, key, role: "master", profile: "othercad" });
+      expect(NodeFS.existsSync(NodePath.join(copy, "record.json"))).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("a master without a hook can't restore its kept changes either, and says where", () =>
     Effect.gen(function* () {
       const { dir, layer } = yield* fakecad("restore-master-hookless", {});

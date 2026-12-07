@@ -6328,7 +6328,7 @@ const make = Effect.gen(function* () {
       if (role === "master") {
         const copy = masterCopyNamed(threadId, key, profile);
         if (copy === undefined || copy.key !== key) return;
-        if (instances.has(masterKey(copy.known.blendPath))) return;
+        if (masterInstanceOf(copy.known) !== undefined) return;
         // A copy kept since the person chose to discard is one they never saw: it stays.
         if (yield* forgetCopy(MASTER_OWNER, copy.key, keptAt)) yield* publishNow();
         return;
@@ -8330,7 +8330,7 @@ const make = Effect.gen(function* () {
           const before = known.agentSession;
           known.agentSession = options.agentSession;
           // Another session's open moves the master's grant: the one before loses it.
-          const master = instances.get(masterKey(file.blendPath));
+          const master = masterInstanceOf(known);
           if (master !== undefined && before !== null && before !== options.agentSession) {
             yield* endProgramAccess(master, { threadId, role: "master", session: before });
           }
@@ -9468,7 +9468,9 @@ const make = Effect.gen(function* () {
     );
     if (Option.isNone(file)) return false;
     const { blendPath } = file.value;
-    if (input.role === "master") return instances.has(masterKey(blendPath));
+    if (input.role === "master") {
+      return instances.get(masterKey(blendPath))?.profile.id === input.profile.id;
+    }
     return [...instances.values()].some(
       (instance) =>
         instance.role === "working" &&
