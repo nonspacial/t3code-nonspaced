@@ -95,7 +95,7 @@ export function ProgramsPanel(props: {
                   }
                 : null
             }
-            running={blender?.running === true}
+            running={programs.flatMap((program) => (program.running ? [program.id] : []))}
           />
         }
       />
@@ -116,7 +116,8 @@ function OpenProgramMenu(props: {
   readonly threadRef: ScopedThreadRef;
   /** The pane's own thread and project: its files open in its Blender, whatever thread shows. */
   readonly target: ActiveProjectTarget | null;
-  readonly running: boolean;
+  /** The profiles of the programs running in the pane's thread. */
+  readonly running: ReadonlyArray<string>;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -150,6 +151,8 @@ function OpenProgramMenu(props: {
           </MenuGroupLabel>
           {profiles.map((profile) => {
             const blender = profile.id === BLENDER_PROFILE_ID;
+            // A shipped profile opens from here; a person's or an agent's only through an agent.
+            const opens = blender || ("origin" in profile && profile.origin === "shipped");
             // The mode the profile doesn't open in by default, offered beside it; only a host
             // that lists profiles has open modes, and only a file is ever copied.
             const other =
@@ -164,17 +167,31 @@ function OpenProgramMenu(props: {
             return (
               <Fragment key={profile.id}>
                 <MenuItem
-                  disabled={!blender || unavailable}
-                  onClick={() => openCommandPalette({ open: "blend-files", target: props.target })}
+                  disabled={!opens || unavailable}
+                  onClick={() =>
+                    openCommandPalette({
+                      open: "blend-files",
+                      target: props.target,
+                      ...(blender || !("project" in profile)
+                        ? {}
+                        : {
+                            program: {
+                              id: profile.id,
+                              name: profile.name,
+                              extensions: profile.project.extensions,
+                            },
+                          }),
+                    })
+                  }
                 >
                   <ProfileIcon icon={profile.icon} />
                   {profile.name}
                   <MenuItemDetail>
-                    {!blender ? (
+                    {!opens ? (
                       messages(OPENS_LATER)
                     ) : unavailable ? (
                       <T>Not available on this host</T>
-                    ) : props.running ? (
+                    ) : props.running.includes(profile.id) ? (
                       gt`Running`
                     ) : null}
                   </MenuItemDetail>
@@ -210,5 +227,5 @@ function OpenProgramMenu(props: {
   );
 }
 
-/** Only Blender opens from the pane so far. */
+/** Only shipped profiles open from the pane so far. */
 const OPENS_LATER = msg("Coming with more programs");

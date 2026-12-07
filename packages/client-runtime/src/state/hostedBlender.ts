@@ -4,6 +4,7 @@ import {
   HostedBlenderError,
   type EnvironmentId,
   type HostedBlenderKeptFile,
+  type HostedBlenderOpenFileInput,
   type HostedBlenderSetupState,
   type HostedBlenderSubscribeInput,
   type HostedBlenderThreadState,
@@ -361,6 +362,15 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
           () => requestGuarded(WS_METHODS.hostedProgramOpen, asBlender(input)),
           () => requestGuarded(WS_METHODS.hostedBlenderOpen, input),
         ),
+      scheduler,
+      concurrency,
+    }),
+    /** Opens a file in any program the host lists; only a host serving hosted programs has one. */
+    openProgram: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:open",
+      tag: WS_METHODS.hostedProgramOpen,
+      execute: (input: HostedBlenderOpenFileInput & { readonly profile: HostedProgramProfileId }) =>
+        requestGuarded(WS_METHODS.hostedProgramOpen, input),
       scheduler,
       concurrency,
     }),

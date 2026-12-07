@@ -81,6 +81,14 @@ export function browseInputEndPaddingClass(input: {
   return "*:data-[slot=autocomplete-input]:pe-24!";
 }
 
+/** A program other than Blender that the `.blend` picker opens its own files in instead. */
+export interface PaletteProgram {
+  readonly id: string;
+  readonly name: string;
+  /** With the dot, matched without regard to case. */
+  readonly extensions: ReadonlyArray<string>;
+}
+
 /** A picker the palette swaps to; `blend-files` opens a `.blend` in the thread's hosted Blender. */
 export type ChildSearchMode = "files" | "content" | "blend-files";
 export type SearchOverlayMode = "command" | ChildSearchMode;
@@ -117,6 +125,8 @@ export interface CommandPaletteUiState {
   readonly blendTarget?: ActiveProjectTarget | null;
   /** How the `.blend` picker opens its file; without it, the profile's default. */
   readonly blendWorkingCopy?: boolean;
+  /** The program the picker lists and opens files for, when not Blender. */
+  readonly blendProgram?: PaletteProgram;
 }
 
 export type CommandPaletteUiAction =
@@ -135,6 +145,7 @@ export type CommandPaletteUiAction =
       readonly _tag: "OpenBlendFiles";
       readonly target?: ActiveProjectTarget | null;
       readonly workingCopy?: boolean;
+      readonly program?: PaletteProgram;
     }
   | {
       readonly _tag: "OpenChildSearch";
@@ -153,6 +164,7 @@ const closing = (state: CommandPaletteUiState): CommandPaletteUiState => ({
   session: state.session,
   ...(state.blendTarget === undefined ? {} : { blendTarget: state.blendTarget }),
   ...(state.blendWorkingCopy === undefined ? {} : { blendWorkingCopy: state.blendWorkingCopy }),
+  ...(state.blendProgram === undefined ? {} : { blendProgram: state.blendProgram }),
 });
 
 export function reduceCommandPaletteUiState(
@@ -224,6 +236,7 @@ export function reduceCommandPaletteUiState(
         session: session + 1,
         ...(action.target === undefined ? {} : { blendTarget: action.target }),
         ...(action.workingCopy === undefined ? {} : { blendWorkingCopy: action.workingCopy }),
+        ...(action.program === undefined ? {} : { blendProgram: action.program }),
       };
   }
 }

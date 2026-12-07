@@ -50,7 +50,8 @@ A file opened as it is (not as a working copy) in a program without Blender's ho
 exception, whatever the profile's default: every thread opening it so joins the program the first
 opened, while that program still has that file open (without a hook, while its main window's
 title, as the profile's rule names it, still names the whole file name, read by the same
-format and marker the unsaved read uses, or while it starts with no title yet), and it publishes its state to each and counts once. Blender's hook saves, quits and switches files for one thread, so Blender keeps one
+format and marker the unsaved read uses, or until its title first names its launch file, since
+FreeCAD shows ` Unnamed` while it loads), and it publishes its state to each and counts once. Blender's hook saves, quits and switches files for one thread, so Blender keeps one
 thread per file and shares only through its master. A thread's quit, settle or delete only takes that thread out; the thread
 that started it passes it on, launch record and agent access included, so a crash after keeps its
 copy for a thread that still exists. The launch record is written whole from the instance by one

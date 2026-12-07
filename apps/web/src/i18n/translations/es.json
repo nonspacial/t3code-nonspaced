@@ -23788,5 +23788,10 @@
   ],
   "0c6e0932901b0505": "se cerró inesperadamente",
   "7b63495f8c115dc2": "no se inició",
-  "4598c88ce585c67f": "cerrado"
+  "4598c88ce585c67f": "cerrado",
+  "bf620db7bc8c6ef7": ["Abrir en ", ["program"]],
+  "1492dd20f1caafbb": ["No hay archivos ", ["extension"], " que coincidan."],
+  "65f1e100324050be": ["No hay archivos ", ["extension"], " en este proyecto."],
+  "ef9ba5e6fa4002fe": ["Buscar archivos ", ["extension"], "…"],
+  "4ee13c6ab684f809": ["No se pudo abrir en ", ["program"]]
 }

@@ -23856,5 +23856,10 @@
   ],
   "0c6e0932901b0505": "abgestürzt",
   "7b63495f8c115dc2": "nicht gestartet",
-  "4598c88ce585c67f": "geschlossen"
+  "4598c88ce585c67f": "geschlossen",
+  "bf620db7bc8c6ef7": ["In ", ["program"], " öffnen"],
+  "1492dd20f1caafbb": ["Keine passenden ", ["extension"], "-Dateien."],
+  "65f1e100324050be": ["Keine ", ["extension"], "-Dateien in diesem Projekt."],
+  "ef9ba5e6fa4002fe": [["extension"], "-Dateien durchsuchen…"],
+  "4ee13c6ab684f809": ["Konnte nicht in ", ["program"], " geöffnet werden"]
 }

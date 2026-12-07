@@ -1,14 +1,20 @@
 import { HostedProgramProfile } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
+import { launchPreview } from "./BlenderLaunch.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { FREECAD_PROFILE } from "./freecadProfile.ts";
+import { openInProfile, shippedProfiles } from "./profileRoute.ts";
 import {
   backupNamesOf,
   isProjectFile,
   programCommand,
   programHelperArguments,
+  tempDirEnvironment,
+  titledName,
   workingCopyNameOf,
   workingCopySuffixOf,
 } from "./programProfile.ts";
@@ -56,6 +62,96 @@ describe("Blender's profile", () => {
     const encoded = encodeProfile(BLENDER_PROFILE);
     expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(BLENDER_PROFILE);
   });
+});
+
+describe("FreeCAD's profile", () => {
+  it("is a valid profile, the same after a round trip through its schema", () => {
+    const encoded = encodeProfile(FREECAD_PROFILE);
+    expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(FREECAD_PROFILE);
+  });
+
+  it("opens its file directly on Wayland, never handing it to a desktop FreeCAD", () => {
+    const args = programHelperArguments(FREECAD_PROFILE, {
+      stateDir: "/s",
+      program: "/usr/bin/freecad",
+      file: "/w/part.FCStd",
+      instanceId: "i1",
+      width: 1280,
+      height: 720,
+    });
+    expect(args).toEqual([
+      "--state-dir",
+      "/s",
+      "--window-title",
+      "- FreeCAD",
+      "--width",
+      "1280",
+      "--height",
+      "720",
+      "--",
+      "/usr/bin/freecad",
+      "/w/part.FCStd",
+    ]);
+    expect(args.some((arg) => arg.includes("single-instance"))).toBe(false);
+    expect(FREECAD_PROFILE.project.defaultOpen).toBe("direct");
+    expect(isProjectFile(FREECAD_PROFILE, "parts/Bracket.fcstd")).toBe(true);
+  });
+
+  it("points its temp folder and TMPDIR at the instance's own folder", () => {
+    expect(tempDirEnvironment(FREECAD_PROFILE, "/launches/a/tmp")).toEqual({
+      FREECAD_USER_TEMP: "/launches/a/tmp",
+    });
+    const env = launchPreview(FREECAD_PROFILE).env;
+    for (const name of ["FREECAD_USER_TEMP", "TMPDIR"]) {
+      expect(env.find((variable) => variable.name === name)?.parts, name).toEqual([
+        { value: "privateTemp" },
+      ]);
+    }
+  });
+
+  it("follows its document window by title, and reads the file and unsaved state from it", () => {
+    const { titleMatch } = FREECAD_PROFILE.window;
+    // The helper matches case-insensitively; the splash and start page never match.
+    const matches = (title: string) => title.toLowerCase().includes(titleMatch.toLowerCase());
+    expect(matches("FreeCAD")).toBe(false);
+    expect(matches("FreeCAD 26.3.0")).toBe(false);
+    expect(matches(" part - FreeCAD 26.3.0")).toBe(true);
+    expect(titledName(FREECAD_PROFILE, " part - FreeCAD 26.3.0")).toBe("part");
+    expect(titledName(FREECAD_PROFILE, "* part - FreeCAD 26.3.0")).toBe("part");
+    expect(titledName(FREECAD_PROFILE, " my - part - FreeCAD 26.3.0")).toBe("my - part");
+    expect(titledName(FREECAD_PROFILE, "FreeCAD 26.3.0")).toBeUndefined();
+    expect("* part - FreeCAD 26.3.0".includes(FREECAD_PROFILE.window.unsavedTitleMarker)).toBe(
+      true,
+    );
+    expect(FREECAD_PROFILE.quit.saveShortcut).toBe("Ctrl+S");
+    expect(comboKeys(FREECAD_PROFILE.quit.saveShortcut)).toEqual([29, 31]);
+  });
+
+  it("says how to install it on each distro it knows", () => {
+    expect(Object.keys(FREECAD_PROFILE.install.steps).toSorted()).toEqual([
+      "arch",
+      "debian",
+      "fedora",
+      "flatpak",
+      "ubuntu",
+    ]);
+  });
+
+  it("is listed for Settings and the rail, and opens from a client by its id", () =>
+    Effect.gen(function* () {
+      expect(shippedProfiles(null).map((listing) => listing.profile.id)).toEqual([
+        "blender",
+        "freecad",
+      ]);
+      expect(yield* openInProfile("freecad", (profile) => Effect.succeed(profile))).toBe(
+        FREECAD_PROFILE,
+      );
+      expect(yield* openInProfile("blender", (profile) => Effect.succeed(profile))).toBe(
+        BLENDER_PROFILE,
+      );
+      const refused = yield* Effect.flip(openInProfile("sketcher", Effect.succeed));
+      expect(refused._tag).toBe("HostedProgramUnknownProfileError");
+    }).pipe(Effect.runPromise));
 });
 
 describe("profile rules", () => {

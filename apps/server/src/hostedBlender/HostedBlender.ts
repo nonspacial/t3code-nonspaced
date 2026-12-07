@@ -137,6 +137,8 @@ import {
   isProjectFile,
   programHelperArguments,
   recoveryStemOf,
+  tempDirEnvironment,
+  titledName,
   workingCopyNameOf,
   workingCopySuffixOf,
 } from "./programProfile.ts";
@@ -855,6 +857,11 @@ interface Instance {
   readonly outcomeLock: Semaphore.Semaphore;
   /** It has shown a window: it started, whether or not one matched the profile's rule. */
   windowSeen: boolean;
+  /**
+   * Its main window's title has named the file it launched with. Until then it is still loading
+   * it (FreeCAD says ` Unnamed` first), so another thread may join it on that file.
+   */
+  titleNamedFile: boolean;
   /** T3 stopped it for running with no window left, which counts as a crash. */
   windowless: boolean;
   readonly ended: Deferred.Deferred<void>;
@@ -2915,6 +2922,11 @@ const make = Effect.gen(function* () {
       changed = true;
     }
     if (windows.length > 0) instance.windowSeen = true;
+    if (!instance.titleNamedFile && instance.blendPath !== "") {
+      const main = namedMainWindowOf(instance.profile, windows);
+      instance.titleNamedFile =
+        main !== undefined && titleNames(instance.profile, main.title, instance.blendPath);
+    }
     if (inEffect && closing.shown !== "sent") {
       const asked = closing.main;
       const prompt =
@@ -4297,6 +4309,7 @@ const make = Effect.gen(function* () {
               T3_PROGRAM_INSTANCE_ID: instance.instanceId,
               // The helper hands its own variables on to the program.
               ...(hooked && !blender ? { [CONTROL_SOCKET_ENV]: controlSocket } : {}),
+              ...tempDirEnvironment(instance.profile, path.join(stateDir, "tmp")),
             },
             stdin: { stream: "pipe", endOnDone: false },
             stdout: "pipe",
@@ -4696,6 +4709,7 @@ const make = Effect.gen(function* () {
       closing: null,
       outcomeLock: yield* Semaphore.make(1),
       windowSeen: false,
+      titleNamedFile: false,
       windowless: false,
       ended: yield* Deferred.make<void>(),
       viewers: [],
@@ -5095,7 +5109,7 @@ const make = Effect.gen(function* () {
   /**
    * Whether a program has `blendPath` open now, for another thread to join it. A hook says which
    * file; without one only its main window's title, as the profile's rule names it, can: it must
-   * still name the file, or, while it starts with no title yet, its launch file is the one.
+   * still name the file. Until its title first names its launch file, that file is the one.
    */
   const stillOpen = Effect.fnUntraced(function* (instance: Instance, blendPath: string) {
     if (unsavedFromHook(instance)) {
@@ -5106,31 +5120,18 @@ const make = Effect.gen(function* () {
     if (instance.blendPath !== blendPath) return false;
     const main = namedMainWindowOf(instance.profile, yield* SubscriptionRef.get(instance.windows));
     if (main === undefined) return instance.status === "starting";
-    const named = titledName(instance.profile, main.title);
+    return titleNames(instance.profile, main.title, blendPath) || !instance.titleNamedFile;
+  });
+
+  /** A main window's title names `blendPath`: whole, or without its extension where it leaves those off. */
+  const titleNames = (profile: HostedProgramProfile, title: string, blendPath: string) => {
+    const named = titledName(profile, title);
     const name = path.basename(blendPath);
-    // The whole name; without its extension only where the title leaves extensions off.
     return (
       named !== undefined &&
       (named === name ||
-        (!isProjectFile(instance.profile, named) &&
-          named === recoveryStemOf(instance.profile, name)))
+        (!isProjectFile(profile, named) && named === recoveryStemOf(profile, name)))
     );
-  });
-
-  /**
-   * The document a main window's title names, by the profile's format: what comes before its
-   * `titleMatch`, without the unsaved marker the title read looks for. None without that format.
-   */
-  const titledName = (profile: HostedProgramProfile, title: string) => {
-    const { titleMatch, unsavedTitleMarker: marker } = profile.window;
-    if (titleMatch === undefined) return undefined;
-    const end = title.lastIndexOf(titleMatch);
-    if (end < 0) return undefined;
-    let named = title.slice(0, end).trim();
-    if (marker !== undefined && named.startsWith(marker)) named = named.slice(marker.length).trim();
-    if (marker !== undefined && named.endsWith(marker))
-      named = named.slice(0, -marker.length).trim();
-    return named === "" ? undefined : named;
   };
 
   const startWorking = Effect.fnUntraced(function* (

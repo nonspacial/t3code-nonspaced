@@ -250,6 +250,7 @@ import {
   remoteProjectInputPlaceholder,
   reduceCommandPaletteSearchState,
   type ChildSearchMode,
+  type PaletteProgram,
   type SearchOverlayMode,
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
@@ -410,6 +411,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           initialContext={state.restoredSearch}
           blendTarget={state.blendTarget}
           blendWorkingCopy={state.blendWorkingCopy}
+          blendProgram={state.blendProgram}
         />
       </CommandDialog>
       <HostedBlenderQuitRequests />
@@ -431,6 +433,7 @@ function CommandPaletteDialog(props: {
   readonly initialContext: CommandPaletteReturnContext | undefined;
   readonly blendTarget: ActiveProjectTarget | null | undefined;
   readonly blendWorkingCopy: boolean | undefined;
+  readonly blendProgram: PaletteProgram | undefined;
 }) {
   const gt = useGT();
   const composerHandleRef = useComposerHandleContext();
@@ -441,7 +444,9 @@ function CommandPaletteDialog(props: {
         props.mode === "files"
           ? gt`File picker`
           : props.mode === "blend-files"
-            ? gt`Open in Blender`
+            ? props.blendProgram === undefined
+              ? gt`Open in Blender`
+              : gt`Open in ${{ program: props.blendProgram.name }}`
             : props.mode === "content"
               ? gt`Search project contents`
               : gt`Command palette`
@@ -472,6 +477,7 @@ function CommandPaletteDialog(props: {
           opensIn="blender"
           {...(props.blendTarget === undefined ? {} : { target: props.blendTarget })}
           {...(props.blendWorkingCopy === undefined ? {} : { workingCopy: props.blendWorkingCopy })}
+          {...(props.blendProgram === undefined ? {} : { program: props.blendProgram })}
         />
       ) : props.mode === "content" ? (
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />

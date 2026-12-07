@@ -23804,5 +23804,10 @@
   ],
   "0c6e0932901b0505": "travou",
   "7b63495f8c115dc2": "não iniciou",
-  "4598c88ce585c67f": "fechado"
+  "4598c88ce585c67f": "fechado",
+  "bf620db7bc8c6ef7": ["Abrir no ", ["program"]],
+  "1492dd20f1caafbb": ["Nenhum arquivo ", ["extension"], " correspondente."],
+  "65f1e100324050be": ["Nenhum arquivo ", ["extension"], " neste projeto."],
+  "ef9ba5e6fa4002fe": ["Pesquisar arquivos ", ["extension"], "…"],
+  "4ee13c6ab684f809": ["Não foi possível abrir no ", ["program"]]
 }

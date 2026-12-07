@@ -11,6 +11,7 @@ import * as Stream from "effect/Stream";
 import { launchPreview } from "./BlenderLaunch.ts";
 import { mcpPreview } from "./blenderMcpStdio.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { FREECAD_PROFILE } from "./freecadProfile.ts";
 import type { HostedBlenderReadiness } from "./HostedBlenderSetup.ts";
 
 /**
@@ -27,9 +28,10 @@ export const shippedProfiles = (readiness: HostedBlenderReadiness | null) => [
         : null,
     ),
   },
+  { profile: FREECAD_PROFILE, launch: launchPreview(FREECAD_PROFILE) },
 ];
 
-const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [BLENDER_PROFILE];
+const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [BLENDER_PROFILE, FREECAD_PROFILE];
 
 /** The profiles agents may open by id: the shipped ones until people and agents can add more. */
 export const AgentProfiles = Context.Reference<ReadonlyArray<HostedProgramProfile>>(
@@ -48,11 +50,21 @@ export const hostedProgramInstructions = (generic: string): ReadonlyArray<string
   ),
 ];
 
+/** A client's open names any shipped profile, which it runs in; any other id is refused. */
+export const openInProfile = <A, E, R>(
+  profile: string,
+  open: (shipped: HostedProgramProfile) => Effect.Effect<A, E, R>,
+) => {
+  const shipped = SHIPPED_PROFILES.find((candidate) => candidate.id === profile);
+  return shipped === undefined
+    ? Effect.fail(new HostedProgramUnknownProfileError({ profile }))
+    : open(shipped);
+};
+
 /**
- * Requests that start a program or use Blender's own features (opening, masters, views, hits,
- * the Timeline, held copies) take only Blender's profile: a client can't open another profile
- * yet. Quit, Reopen and Discard act on what a thread already runs or kept, so ws.ts passes any
- * profile to them.
+ * Requests that use Blender's own features (masters, views, hits, the Timeline, held copies)
+ * take only Blender's profile. Quit, Reopen and Discard act on what a thread already runs or
+ * kept, so ws.ts passes any profile to them.
  */
 export const forProfile = <A, E, R>(profile: string, effect: Effect.Effect<A, E, R>) =>
   profile === BLENDER_PROFILE_ID

@@ -155,6 +155,25 @@ export const programHelperArguments = (
   ];
 };
 
+/** The profile's `tempDirEnv` variables, each pointed at the instance's own temp folder. */
+export const tempDirEnvironment = (profile: HostedProgramProfile, tmpDir: string) =>
+  Object.fromEntries((profile.launch.tempDirEnv ?? []).map((name) => [name, tmpDir]));
+
+/**
+ * The document a main window's title names, by the profile's format: what comes before its
+ * `titleMatch`, without the unsaved marker the title read looks for. None without that format.
+ */
+export const titledName = (profile: HostedProgramProfile, title: string) => {
+  const { titleMatch, unsavedTitleMarker: marker } = profile.window;
+  if (titleMatch === undefined) return undefined;
+  const end = title.lastIndexOf(titleMatch);
+  if (end < 0) return undefined;
+  let named = title.slice(0, end).trim();
+  if (marker !== undefined && named.startsWith(marker)) named = named.slice(marker.length).trim();
+  if (marker !== undefined && named.endsWith(marker)) named = named.slice(0, -marker.length).trim();
+  return named === "" ? undefined : named;
+};
+
 // Marks a value only a launch knows inside an argument, so a preview can name it.
 const MARK = "\u0000";
 export const markLaunchValue = (value: HostedProgramLaunchValue) => `${MARK}${value}${MARK}`;
