@@ -13996,7 +13996,6 @@
   "fe03ccdada3a7d95": "Unbekannt: T3 Code kann es nicht lesen und geht daher nie davon aus, dass die Datei gespeichert ist",
   "25936100ad4c20fa": "Arbeitsspeicher",
   "00178c135390228c": "Getestet",
-  "c4c5f9dfa8cc300f": "Noch nicht getestet. T3 Code markiert ein Profil mit seinem Test-Screenshot als getestet, sobald es das Programm in dieser Version gestartet und geschlossen hat.",
   "4388902a8ba62a8c": "Wiederherstellung",
   "16f7d48cb24828d3": "Seit deiner Bestätigung geändert",
   "8e519a26f8375206": "Prüfe, was dieses Profil ausführt",
@@ -14048,5 +14047,21 @@
   "f919dc8b99588226": "Keines davon ist gerade auf diesem Server.",
   "beca1a61a61aaf50": ["Auf diesem Server ist das ", ["program"], "."],
   "371f005cf0a097e0": "Agents an",
-  "0a8c3f60f85d2786": "Agents aus"
+  "0a8c3f60f85d2786": "Agents aus",
+  "5b307d75015026d3": "Noch nicht getestet. T3 Code markiert es als getestet, sobald ein Start dieser Version das im Profil genannte Fenster zeigt und auf ein Schließen antwortet.",
+  "12a749b5c956114d": [
+    "Getestet ",
+    ["when"],
+    ": Sein Fenster passte, und es hat auf ein Schließen geantwortet."
+  ],
+  "172c7da3688031b6": "Thread öffnen, der es getestet hat",
+  "0bcfef40855e4734": [["program"], ", wie T3 Code es getestet hat"],
+  "f178367e9b09783b": "Der Einrichtungs-Thread konnte nicht gestartet werden",
+  "fea9003c236b773f": [
+    ["program"],
+    " ist hier nicht installiert. Ein Agent kann es in einem neuen Thread installieren. Er fragt dein Passwort in einer privaten Karte ab, nie im Chat, und fragt dich, bevor er anderen Code installiert."
+  ],
+  "85f1f5dc0406cea7": "Mit Agent installieren",
+  "c17b828ef77837c8": "Einrichtungs-Thread öffnen",
+  "97340799ddada2af": "Getestet"
 }

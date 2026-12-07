@@ -15068,7 +15068,6 @@
   "fe03ccdada3a7d95": "Nieznany: T3 Code nie może tego odczytać, więc nigdy nie zakłada, że plik jest zapisany",
   "25936100ad4c20fa": "Pamięć",
   "00178c135390228c": "Przetestowany",
-  "c4c5f9dfa8cc300f": "Jeszcze nie przetestowano. T3 Code oznacza profil jako przetestowany, ze zrzutem ekranu z testu, gdy uruchomi go i zamknie w tej wersji.",
   "4388902a8ba62a8c": "Odzyskiwanie",
   "16f7d48cb24828d3": "Zmienione od Twojego potwierdzenia",
   "8e519a26f8375206": "Sprawdź, co uruchamia ten profil",
@@ -15120,5 +15119,21 @@
   "f919dc8b99588226": "Żadnego z nich nie ma teraz na tym serwerze.",
   "beca1a61a61aaf50": ["Na tym serwerze to ", ["program"], "."],
   "371f005cf0a097e0": "Agenci włączeni",
-  "0a8c3f60f85d2786": "Agenci wyłączeni"
+  "0a8c3f60f85d2786": "Agenci wyłączeni",
+  "5b307d75015026d3": "Jeszcze nie przetestowano. T3 Code oznacza go jako przetestowany, gdy uruchomienie tej wersji pokaże okno wskazane w profilu i odpowie na zamknięcie.",
+  "12a749b5c956114d": [
+    "Przetestowano ",
+    ["when"],
+    ": jego okno pasowało i odpowiedział na zamknięcie."
+  ],
+  "172c7da3688031b6": "Otwórz wątek, który go przetestował",
+  "0bcfef40855e4734": [["program"], ", jak przetestował go T3 Code"],
+  "f178367e9b09783b": "Nie udało się uruchomić wątku konfiguracji",
+  "fea9003c236b773f": [
+    ["program"],
+    " nie jest tu zainstalowany. Agent może go zainstalować w nowym wątku: poprosi o hasło w prywatnej karcie, nigdy na czacie, i zapyta cię przed zainstalowaniem jakiegokolwiek innego kodu."
+  ],
+  "85f1f5dc0406cea7": "Zainstaluj z agentem",
+  "c17b828ef77837c8": "Otwórz wątek konfiguracji",
+  "97340799ddada2af": "Przetestowany"
 }

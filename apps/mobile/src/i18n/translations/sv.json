@@ -13808,7 +13808,6 @@
   "fe03ccdada3a7d95": "Okänt: T3 Code kan inte läsa det och antar därför aldrig att filen är sparad",
   "25936100ad4c20fa": "Minne",
   "00178c135390228c": "Testat",
-  "c4c5f9dfa8cc300f": "Inte testad än. T3 Code markerar en profil som testad, med en skärmbild från testet, när den har startat och stängt den i den här versionen.",
   "4388902a8ba62a8c": "Återställning",
   "16f7d48cb24828d3": "Ändrad sedan du bekräftade den",
   "8e519a26f8375206": "Granska vad den här profilen kör",
@@ -13860,5 +13859,17 @@
   "f919dc8b99588226": "Inget av dem finns på den här servern nu.",
   "beca1a61a61aaf50": ["På den här servern är det ", ["program"], "."],
   "371f005cf0a097e0": "Agenter på",
-  "0a8c3f60f85d2786": "Agenter av"
+  "0a8c3f60f85d2786": "Agenter av",
+  "5b307d75015026d3": "Inte testat än. T3 Code markerar det som testat när en start av den här versionen visar fönstret som profilen anger och svarar på en stängning.",
+  "12a749b5c956114d": ["Testat ", ["when"], ": fönstret matchade och det svarade på en stängning."],
+  "172c7da3688031b6": "Öppna tråden som testade det",
+  "0bcfef40855e4734": [["program"], ", som T3 Code testade det"],
+  "f178367e9b09783b": "Det gick inte att starta konfigurationstråden",
+  "fea9003c236b773f": [
+    ["program"],
+    " är inte installerat här. En agent kan installera det i en ny tråd. Den ber om ditt lösenord i ett privat kort, aldrig i chatten, och frågar dig innan den installerar annan kod."
+  ],
+  "85f1f5dc0406cea7": "Installera med agent",
+  "c17b828ef77837c8": "Öppna konfigurationstråden",
+  "97340799ddada2af": "Testat"
 }

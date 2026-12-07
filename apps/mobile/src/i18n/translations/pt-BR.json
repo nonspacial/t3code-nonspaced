@@ -13941,7 +13941,6 @@
   "fe03ccdada3a7d95": "Desconhecido: o T3 Code não consegue ler, então nunca presume que o arquivo está salvo",
   "25936100ad4c20fa": "Memória",
   "00178c135390228c": "Testado",
-  "c4c5f9dfa8cc300f": "Ainda não testado. O T3 Code marca um perfil como testado, com a captura do teste, depois de abri-lo e fechá-lo nesta versão.",
   "4388902a8ba62a8c": "Recuperação",
   "16f7d48cb24828d3": "Alterado desde que você o confirmou",
   "8e519a26f8375206": "Revise o que este perfil executa",
@@ -13993,5 +13992,21 @@
   "f919dc8b99588226": "Nenhum deles está neste servidor agora.",
   "beca1a61a61aaf50": ["Neste servidor, é ", ["program"], "."],
   "371f005cf0a097e0": "Agentes ativados",
-  "0a8c3f60f85d2786": "Agentes desativados"
+  "0a8c3f60f85d2786": "Agentes desativados",
+  "5b307d75015026d3": "Ainda não testado. O T3 Code o marca como testado quando uma execução desta versão mostra a janela que o perfil indica e responde a um fechamento.",
+  "12a749b5c956114d": [
+    "Testado em ",
+    ["when"],
+    ": a janela correspondeu e respondeu a um fechamento."
+  ],
+  "172c7da3688031b6": "Abrir a thread que o testou",
+  "0bcfef40855e4734": [["program"], " como o T3 Code o testou"],
+  "f178367e9b09783b": "Não foi possível iniciar a thread de configuração",
+  "fea9003c236b773f": [
+    ["program"],
+    " não está instalado aqui. Um agente pode instalá-lo em uma nova thread, pedindo sua senha em um cartão privado, nunca no chat, e perguntando antes de instalar qualquer outro código."
+  ],
+  "85f1f5dc0406cea7": "Instalar com agente",
+  "c17b828ef77837c8": "Abrir thread de configuração",
+  "97340799ddada2af": "Testado"
 }

@@ -39,6 +39,18 @@ export function useHostedProgramProfiles(environmentId: EnvironmentId | null) {
   );
 }
 
+/** The screenshot T3 kept with a profile's tested mark; asked only while `profile` is given. */
+export function useHostedProgramTestScreenshot(
+  environmentId: EnvironmentId,
+  profile: HostedProgramProfileId | null,
+) {
+  return useEnvironmentQuery(
+    profile === null
+      ? null
+      : hostedBlenderEnvironment.testScreenshot({ environmentId, input: { profile } }),
+  );
+}
+
 /** The thread's hosted Blender, or null until the server answers. */
 export function useHostedBlenderState(
   thread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null,

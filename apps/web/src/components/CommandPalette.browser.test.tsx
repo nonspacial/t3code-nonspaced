@@ -453,19 +453,18 @@ describe("S1: Hosted Blender in the command palette", () => {
     expect(new Set(entities.blendSearches)).toEqual(new Set(["/work/pane-worktree"]));
   });
 
-  it("lists Create a program profile with an agent as coming with profile setup", async () => {
+  it("opens Create with agent's form in Settings, for the active thread's environment", async () => {
     setup({ activeThread: blenderThread, hostedBlender: true, blenderState: unsaved });
-    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
+    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
     openCommandPalette({ query: "program profile" });
-    const row = page.getByText("Create a program profile with an agent");
-    await expect.element(row).toBeVisible();
-    expect(row.element().parentElement?.closest("div")?.textContent).toContain(
-      "Coming with profile setup",
+    await page.getByRole("option", { name: /Create a program profile with an agent/ }).click();
+    await vi.waitFor(() =>
+      expect(screen.router?.state.location.pathname).toBe("/settings/hosted-programs"),
     );
-    // Listed, but nothing to choose yet.
-    await expect
-      .element(page.getByRole("option", { name: /Create a program profile/ }))
-      .not.toBeInTheDocument();
+    expect(screen.router?.state.location.search).toEqual({
+      machine: blenderThread.environmentId,
+      create: true,
+    });
   });
 
   it.each([

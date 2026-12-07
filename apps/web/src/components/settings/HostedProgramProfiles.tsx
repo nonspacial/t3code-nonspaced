@@ -28,7 +28,7 @@ import {
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, Var } from "gt-react";
-import { MicIcon } from "lucide-react";
+import { BotIcon, MicIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { formatBytes } from "~/lib/formatBytes";
@@ -49,6 +49,7 @@ import {
   ProfileReview,
   useProfileDrafts,
 } from "./HostedProgramProfileActions";
+import { CreateWithAgentForm, InstallWithAgent, TestedDetails } from "./HostedProgramSetup";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
@@ -89,6 +90,9 @@ type ProfileBudget = HostedProgramMemoryReport["profiles"][number];
 export function HostedProgramProfiles(props: {
   readonly environmentId: EnvironmentId | null;
   readonly servesHostedPrograms: boolean;
+  /** Create with agent's form is open, as the rail's `+` and the palette open it. */
+  readonly creating?: boolean;
+  readonly onCreatingChange?: (open: boolean) => void;
 }) {
   const gt = useGT();
   const settings = useScopedSettings();
@@ -105,6 +109,12 @@ export function HostedProgramProfiles(props: {
   const canAdd = useAtomValue(
     hostedBlenderEnvironment.saveProfile.permissionAtom(props.environmentId),
   );
+  const canCreate = useAtomValue(
+    hostedBlenderEnvironment.createWithAgent.permissionAtom(props.environmentId),
+  );
+  const [creatingHere, setCreatingHere] = useState(false);
+  const creating = props.creating ?? creatingHere;
+  const setCreating = props.onCreatingChange ?? setCreatingHere;
   const drafts = useProfileDrafts(props.environmentId);
   const shown = profiles.listings?.find((listing) => listing.profile.id === shownId) ?? null;
 
@@ -155,11 +165,19 @@ export function HostedProgramProfiles(props: {
 
   return (
     <SettingsSection id="hosted-program-profiles" title={gt`Profiles`} variant="plain">
-      {canAdd ? (
-        <div className="mb-2 flex justify-end">
-          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
-            <T context="create a new program profile">Add profile</T>
-          </Button>
+      {canAdd || canCreate ? (
+        <div className="mb-2 flex justify-end gap-2">
+          {canCreate ? (
+            <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
+              <BotIcon />
+              <T context="an agent makes a program profile">Create with agent</T>
+            </Button>
+          ) : null}
+          {canAdd ? (
+            <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+              <T context="create a new program profile">Add profile</T>
+            </Button>
+          ) : null}
         </div>
       ) : null}
       <div className="rounded-xl border">
@@ -197,6 +215,7 @@ export function HostedProgramProfiles(props: {
                   key={profile.id}
                   profile={profile}
                   confirmed={hostedProgramListingConfirmed(listing)}
+                  tested={listing.tested !== undefined}
                   installed={profileInstalled(listing, setup)}
                   agents={hostingOn && agentsAllowed(profile, settings)}
                   running={own.length > 0}
@@ -224,6 +243,24 @@ export function HostedProgramProfiles(props: {
               budget={budgetOf(memory, shown.profile)}
             />
           )}
+        </SheetPopup>
+      </Sheet>
+      <Sheet open={creating && canCreate} onOpenChange={(open) => !open && setCreating(false)}>
+        <SheetPopup side="right" layer="dialog" className="max-w-lg">
+          <SheetHeader>
+            <SheetTitle>
+              <T context="an agent makes a program profile">Create with agent</T>
+            </SheetTitle>
+            <SheetDescription>
+              <T>Name a program no profile covers yet, and an agent sets it up in a new thread.</T>
+            </SheetDescription>
+          </SheetHeader>
+          {creating && canCreate ? (
+            <CreateWithAgentForm
+              environmentId={props.environmentId}
+              onCancel={() => setCreating(false)}
+            />
+          ) : null}
         </SheetPopup>
       </Sheet>
       <Sheet open={adding} onOpenChange={(open) => !open && setAdding(false)}>
@@ -271,6 +308,7 @@ function OriginLabel(props: { readonly origin: HostedProgramProfile["origin"] })
 function ProfileRow(props: {
   readonly profile: HostedProgramProfile;
   readonly confirmed: boolean;
+  readonly tested: boolean;
   readonly installed: HostedBlenderSetupCheck["status"] | null;
   readonly agents: boolean;
   readonly running: boolean;
@@ -332,7 +370,13 @@ function ProfileRow(props: {
         )}
       </TableCell>
       <TableCell>
-        <T context="the program has not been tested">Not yet</T>
+        {props.tested ? (
+          <Badge variant="success">
+            <T>Yes</T>
+          </Badge>
+        ) : (
+          <T context="the program has not been tested">Not yet</T>
+        )}
       </TableCell>
       <TableCell>
         <span className="flex items-center gap-1">
@@ -759,9 +803,15 @@ function ProfileDetails(props: {
                 <T context="a shipped program profile the person changed">Changed by you</T>
               </Badge>
             )}
-            <Badge variant="outline">
-              <T>Not tested yet</T>
-            </Badge>
+            {props.listing.tested === undefined ? (
+              <Badge variant="outline">
+                <T>Not tested yet</T>
+              </Badge>
+            ) : (
+              <Badge variant="success">
+                <T context="T3 Code test-launched the program">Tested</T>
+              </Badge>
+            )}
           </span>
           {path === undefined ? null : (
             <span className="mt-2 block text-xs">
@@ -772,6 +822,9 @@ function ProfileDetails(props: {
           )}
         </SheetDescription>
       </SheetHeader>
+      {!builtIn && props.listing.program === undefined ? (
+        <InstallWithAgent environmentId={props.environmentId} listing={props.listing} />
+      ) : null}
       <ProfileReview
         environmentId={props.environmentId}
         listing={props.listing}
@@ -956,7 +1009,7 @@ function ProfileDetails(props: {
           )}
         </Fact>
         <Fact label={<T context="T3 Code test-launched the program">Tested</T>}>
-          <T>Not tested yet</T>
+          <TestedDetails environmentId={props.environmentId} listing={props.listing} />
         </Fact>
       </dl>
       <ProfileActions

@@ -139,6 +139,20 @@ export function useHostedProgramProfiles(environmentId: EnvironmentId | null): {
   return { listings: query.data, error: query.error, refresh: query.refresh };
 }
 
+/** The screenshot T3 kept with a profile's tested mark; asked only while `profile` is given. */
+export function useHostedProgramTestScreenshot(
+  environmentId: EnvironmentId,
+  profile: HostedProgramProfileId | null,
+) {
+  const resolve = useMessages();
+  return useEnvironmentQuery(
+    profile === null
+      ? null
+      : hostedBlenderEnvironment.testScreenshot({ environmentId, input: { profile } }),
+    resolve,
+  ).data?.screenshot;
+}
+
 /**
  * GPUs and each profile's memory budget; null until read, or from a server without memory
  * budgets, which answers nothing.

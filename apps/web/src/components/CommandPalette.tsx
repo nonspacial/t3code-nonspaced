@@ -276,7 +276,6 @@ import {
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
 import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
-import { CREATE_WITH_AGENT_COMING } from "./programs/railProgram";
 import { BLENDER_TO_OPEN, type ProgramToOpen } from "./programs/useOpenInProgram";
 import {
   hostedBlenderEnvironment,
@@ -1817,10 +1816,13 @@ function OpenCommandPaletteDialog(props: {
       value: "action:create-program-profile",
       searchTerms: ["program", "profile", "create", "agent", "hosted"],
       title: gt`Create a program profile with an agent`,
-      description: messages(CREATE_WITH_AGENT_COMING),
-      disabled: true,
       icon: <BotIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {},
+      run: async () => {
+        void navigate({
+          to: "/settings/hosted-programs",
+          search: { machine: threadRef.environmentId, create: true },
+        });
+      },
     });
     actionItems.push({
       kind: "action",

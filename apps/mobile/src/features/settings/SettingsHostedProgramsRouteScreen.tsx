@@ -19,7 +19,7 @@ import type * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";
 import { type ReactNode, useState } from "react";
-import { View } from "react-native";
+import { Image, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
@@ -30,8 +30,12 @@ import { NavigationRow } from "../../components/ui/NavigationRow";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { SheetPane } from "../../components/ui/SheetPane";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useThreadShell } from "../../state/entities";
+import { useOpenThread } from "../threads/thread-inspector-navigation";
 import {
   hostedBlenderEnvironment,
+  useHostedProgramTestScreenshot,
   useHostedProgramMemory,
   useHostedProgramProfiles,
   useHostedProgramsSetup,
@@ -313,7 +317,7 @@ const profileSummary = (
     originText(listing.profile.origin, gt),
     installedText(listing, setup, gt),
     hostedProgramListingConfirmed(listing) ? gt`Confirmed` : null,
-    gt`Not tested yet`,
+    listing.tested === undefined ? gt`Not tested yet` : gt`Tested`,
     agentsText(listing, settings, gt),
     memory,
   ]
@@ -408,6 +412,9 @@ function ProfileDetails(props: {
         <Text className="text-lg font-t3-bold">{profile.name}</Text>
         <Text className="text-xs text-foreground-muted">{badges.join(" · ")}</Text>
       </View>
+      {!builtIn && listing.program === undefined ? (
+        <InstallWithAgent environmentId={props.environmentId} listing={listing} />
+      ) : null}
       <ProfileReview {...props} />
       <SettingsSection>
         <SettingsSwitchRow
@@ -468,9 +475,7 @@ function ProfileDetails(props: {
         <Text className="text-sm text-foreground-muted">{props.budget}</Text>
       </Fact>
       <Fact label={gt({ context: "T3 Code test-launched the program" })`Tested`}>
-        <Text className="text-sm">
-          {gt`Not tested yet. T3 Code marks a profile tested, with its test screenshot, once it has launched and closed it on this version.`}
-        </Text>
+        <TestedFact environmentId={props.environmentId} listing={listing} />
       </Fact>
       {profile.recovery.note.length === 0 ? null : (
         <Fact label={gt`Recovery`}>
@@ -479,6 +484,94 @@ function ProfileDetails(props: {
       )}
       <ProfileActions {...props} />
     </>
+  );
+}
+
+/** T3's tested mark: when, the thread whose program it was, and the screenshot it kept. */
+function TestedFact(props: {
+  readonly environmentId: EnvironmentId;
+  readonly listing: HostedProgramListing;
+}) {
+  const gt = useGT();
+  const { tested, profile } = props.listing;
+  const openThread = useOpenThread();
+  const thread = useThreadShell(
+    tested === undefined ? null : scopeThreadRef(props.environmentId, tested.threadId),
+  );
+  const shot = useHostedProgramTestScreenshot(
+    props.environmentId,
+    tested?.screenshot === true ? profile.id : null,
+  ).data?.screenshot;
+  if (tested === undefined) {
+    return (
+      <Text className="text-sm">
+        {gt`Not tested yet. T3 Code marks it tested once a launch of this version shows the window its profile names and answers a close.`}
+      </Text>
+    );
+  }
+  return (
+    <View className="gap-2">
+      <Text className="text-sm">
+        {gt`Tested ${{ when: new Date(tested.at).toLocaleString() }}: its window matched and it answered a close.`}
+      </Text>
+      <Button
+        label={thread?.title ?? gt`Open the thread that tested it`}
+        tone="text"
+        onPress={() =>
+          openThread({ environmentId: props.environmentId, threadId: tested.threadId })
+        }
+      />
+      {shot === undefined || shot === null ? null : (
+        <Image
+          accessibilityLabel={gt`${{ program: profile.name }} as T3 Code tested it`}
+          source={{ uri: `data:${shot.mimeType};base64,${shot.data}` }}
+          resizeMode="contain"
+          style={{ width: "100%", aspectRatio: 16 / 10 }}
+        />
+      )}
+    </View>
+  );
+}
+
+/** Install with agent for a profile whose program isn't on this server, or its setup thread. */
+function InstallWithAgent(props: {
+  readonly environmentId: EnvironmentId;
+  readonly listing: HostedProgramListing;
+}) {
+  const gt = useGT();
+  const openThread = useOpenThread();
+  const canStart = useAtomValue(
+    hostedBlenderEnvironment.installProgramWithAgent.permissionAtom(props.environmentId),
+  );
+  const install = useAtomCommand(hostedBlenderEnvironment.installProgramWithAgent, {
+    reportFailure: false,
+  });
+  const [starting, setStarting] = useState(false);
+  const { profile, setupThread } = props.listing;
+  if (!canStart) return null;
+  const start = async () => {
+    setStarting(true);
+    const result = await install({
+      environmentId: props.environmentId,
+      input: { profile: profile.id },
+    });
+    setStarting(false);
+    if (result._tag === "Success") {
+      return openThread({ environmentId: props.environmentId, threadId: result.value.threadId });
+    }
+    Dialog.alert(gt`Couldn't start the setup thread`, formatEnvironmentQueryError(result.cause));
+  };
+  return (
+    <View className="gap-2">
+      <Text className="text-sm">
+        {gt`${{ program: profile.name }} isn't installed here. An agent can install it in a new thread, asking for your password in a private card, never in chat, and asking you before it installs any other code.`}
+      </Text>
+      <Button
+        label={setupThread === undefined ? gt`Install with agent` : gt`Open setup thread`}
+        disabled={starting}
+        onPress={() => void start()}
+      />
+    </View>
   );
 }
 

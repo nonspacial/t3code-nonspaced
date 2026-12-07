@@ -13954,7 +13954,6 @@
   "fe03ccdada3a7d95": "Desconocido: T3 Code no puede leerlo, así que nunca da por guardado el archivo",
   "25936100ad4c20fa": "Memoria",
   "00178c135390228c": "Probado",
-  "c4c5f9dfa8cc300f": "Aún sin probar. T3 Code marca un perfil como probado, con su captura de prueba, cuando lo ha abierto y cerrado en esta versión.",
   "4388902a8ba62a8c": "Recuperación",
   "16f7d48cb24828d3": "Ha cambiado desde que lo confirmaste",
   "8e519a26f8375206": "Revisa lo que ejecuta este perfil",
@@ -14006,5 +14005,17 @@
   "f919dc8b99588226": "Ninguno está ahora en este servidor.",
   "beca1a61a61aaf50": ["En este servidor es ", ["program"], "."],
   "371f005cf0a097e0": "Agentes activados",
-  "0a8c3f60f85d2786": "Agentes desactivados"
+  "0a8c3f60f85d2786": "Agentes desactivados",
+  "5b307d75015026d3": "Aún sin probar. T3 Code lo marca como probado cuando un inicio de esta versión muestra la ventana que indica su perfil y responde a un cierre.",
+  "12a749b5c956114d": ["Probado el ", ["when"], ": su ventana coincidió y respondió a un cierre."],
+  "172c7da3688031b6": "Abrir el hilo que lo probó",
+  "0bcfef40855e4734": [["program"], " tal como lo probó T3 Code"],
+  "f178367e9b09783b": "No se pudo iniciar el hilo de configuración",
+  "fea9003c236b773f": [
+    ["program"],
+    " no está instalado aquí. Un agente puede instalarlo en un hilo nuevo; te pedirá la contraseña en una tarjeta privada, nunca en el chat, y te preguntará antes de instalar cualquier otro código."
+  ],
+  "85f1f5dc0406cea7": "Instalar con un agente",
+  "c17b828ef77837c8": "Abrir hilo de configuración",
+  "97340799ddada2af": "Probado"
 }
