@@ -1879,6 +1879,12 @@ const make = Effect.gen(function* () {
       : { known, key: newest[0], record: newest[1], own: newest[0] === ownKey };
   };
 
+  /** The master copy `key` names: of the named program's master, else of any of the thread's. */
+  const masterCopyNamed = (threadId: ThreadId, key: string | undefined, profileId?: string) =>
+    (profileId === undefined ? mastersOf(threadId) : [masterOf(threadId, profileId)])
+      .map(masterCopyOf)
+      .find((copy) => copy?.key === key);
+
   // A running Blender outranks what an earlier one left to reopen, and that outranks a failed
   // start, so a restore that fails to start still offers its recovery copy.
   const masterStateOf = (known: KnownMaster): HostedBlenderMasterState => {
@@ -6071,7 +6077,7 @@ const make = Effect.gen(function* () {
       return yield* restoreInPlace(running, key, restore, replaceUnsaved === true);
     }
     if (role === "master") {
-      const copy = masterCopyOf(masterOf(threadId, named ?? options?.profile?.id));
+      const copy = masterCopyNamed(threadId, key, named ?? options?.profile?.id);
       if (copy === undefined || copy.key !== key) {
         return yield* new HostedBlenderError({ reason: "nothingToReopen" });
       }
@@ -6275,7 +6281,7 @@ const make = Effect.gen(function* () {
         return yield* new HostedBlenderError({ reason: "stillSaving" });
       }
       if (role === "master") {
-        const copy = masterCopyOf(masterOf(threadId, profile));
+        const copy = masterCopyNamed(threadId, key, profile);
         if (copy === undefined || copy.key !== key) return;
         if (instances.has(masterKey(copy.known.blendPath))) return;
         // A copy kept since the person chose to discard is one they never saw: it stays.
