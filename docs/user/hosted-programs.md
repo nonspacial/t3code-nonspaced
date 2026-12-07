@@ -81,7 +81,7 @@ Programs play sound through your computer's audio when their profile has **Audio
 
 ## Agents in hosted programs
 
-Agents can work in a program when its profile's **Allow agents** is on. Switching it off cuts off T3 Code's program tools and the program's MCP server for agents at once; the program keeps running, and the switch's text says when something else, such as an MCP server an agent wired to the program itself, stays connected.
+Agents can work in a program when its profile's **Allow agents** is on. Switching it off cuts off T3 Code's program tools and the program's MCP server for agents at once; the program keeps running, and its profile's details say when something else, such as an MCP server an agent wired to the program itself or the program's own port, stays connected.
 
 An agent drives a program through the program's own MCP server when its profile has one (Blender's does), or otherwise through screenshots and clicks and keys, as you would. While the program reports the agent at work, the status row says **Agent is working: input refused**: your clicks and keys don't reach the program until it's done, but **Screenshot** still works.
 

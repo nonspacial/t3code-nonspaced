@@ -16,8 +16,9 @@ own state. The helper and the wire tags keep their hosted Blender names.
 A profile's launches, temp folders and held-copy records go under `hosted-programs/<profile>/` in
 T3's state folder. Every program's recovery cards go under Blender's, `hosted-programs/blender/`,
 named by thread and file. What an older build kept under `hosted-blender/` is read where it is and
-changed there, so a copy and its record never end up in different folders. Where both folders hold a copy of one file, the newer is offered and neither
-is removed until it is discarded. Blender's held-copy records stay in `hosted-blender/` while an
+changed there, so a copy and its record never end up in different folders. Where both folders hold
+a copy of one file, the newer is offered and neither is removed until it is discarded. Blender's
+held-copy records stay in `hosted-blender/` while an
 older build may still run: both builds hold a copy at the same `.t3/held-working-copies/` path, and
 a build that couldn't see the other's record would hold over it. Every other profile's go under its
 own folder, never Blender's, whose older sweep deletes a record it can't read as Blender's with its
@@ -110,8 +111,10 @@ it is joined only on the launch file and only briefly. Blender's hook saves, qui
 files for one thread, so Blender keeps one thread per file and shares only through its master. A
 working copy, or an agent's own launch, is never shared. A thread's quit, settle or delete only takes
 that thread out, and the thread that started it hands it on, launch record and agent access
-included. The last to leave closes it as a settle does, at its own prompt even when deleted: the
-file is the project's, not a thread's.
+included. Each sharer names the file from its own workspace root, which may be nested in another's,
+so a handoff renames the open file from the next owner's root and rewrites everything salvage reads
+under that owner. The last to leave closes it as a settle does, at its own prompt even when deleted:
+the file is the project's, not a thread's.
 
 ### Working copies and masters
 
@@ -149,9 +152,9 @@ name, and each move leaves the copy whole on one side or the other, which whatev
 finishes from. Each copy's moves run under a lock that every open of a recorded copy also takes. An
 answer to a hold names when it was held, so it never reaches a later hold.
 
-Whether the master moved on is read only where T3 reads that master anyway; nothing watches it. The daily pass forgets a copy whose file is
-gone only while its workspace root and master are there: an unmounted drive looks like a removed
-worktree. Agents can't delete held copies.
+Whether the master moved on is read only where T3 reads that master anyway; nothing watches it.
+The daily pass forgets a copy whose file is gone only while its workspace root and master are
+there: an unmounted drive looks like a removed worktree. Agents can't delete held copies.
 
 ### Copy-back
 
@@ -194,19 +197,16 @@ comes from the window list and the exit, and labwc reports a window closed when 
 the exit says the program ended. A program left running with no window is stopped as a crash after
 a grace, so a Wine program that swallowed its crash doesn't run forever.
 
-Such a close is sent once and runs on nobody's clock: a prompt answered stays the close however long
-the program then takes. Only an exit T3 heard counts, and the launch folder's outcome is rewritten at
-every change, so a start after T3 dies reads what T3 knew. Without a hook, unsaved is the title
-marker of the window the rule names, or unknown, which never counts as clean; a title still loading
-reads unknown, not clean. A save through the profile's shortcut counts only once the marker clears
-or the file's revision moves.
+Such a close is sent once and runs on nobody's clock. Only an exit T3 heard counts, and the launch
+folder records the close's outcome as it changes, so a start after T3 dies reads what T3 knew.
+Without a hook, unsaved is the title marker of the window the rule names, or unknown, which never
+counts as clean; a save through the profile's shortcut counts only once the marker clears or the
+file's revision moves.
 
-A settle asks and never forces: it closes a known-clean program, leaves an unsaved or unknown one
-open at its own prompt, saying so, and leaves running one another thread uses or one whose close
-goes unanswered. A deleted thread and T3 stopping close, wait briefly, then stop, recorded as T3's
-stop rather than a crash. A deleted thread only leaves a program another thread still uses and
-leaves one opened to be shared at its prompt. A program that has agreed to save or quit may finish
-after the deadline, at shutdown too (see Recovery).
+A settle never forces a close. Only a deleted thread and T3 stopping stop a program whose close went
+unanswered, recorded as T3's stop rather than a crash, and a deleted thread never stops one another
+thread still uses. A program that has agreed to save or quit may finish after the deadline, at
+shutdown too (see Recovery).
 
 ### The control hook
 
@@ -252,17 +252,16 @@ reopens its file as saved, and its card says where the kept copy is; a program w
 reopens empty from its untitled card, which keeps its copy.
 
 A program's own recovery is kept apart from the person's desktop copy of it, through the profile's
-recovery rules and per-launch temp folders. FreeCAD's recovery folder is reserved for a run
-before anything waits, so two FreeCADs never share lock or autosave files. It belongs to the
-recovery card that names it, by one rule that a run's end, startup salvage and an open all apply:
-an open launches on its file's own card's folder (Reopen or not), never one another card, running
-program or launch left running at shutdown uses, and the folder goes only once none of them does.
-A run that may have left recovery names its folder on its file's card, a run that left none lets it
-go, and a start that never ran leaves its card's folder as it was. The launch record names the
-folder, so salvage after T3 died names it the same way. Each run that leaves recovery moves the
-card's time on, so an old Discard can't delete newer work. Crash files beside the project count only
-if written after launch and only as regular files, and are copied, never moved. A card's copy sits in
-`copy/` beside its record, so a program's file named like T3's own never lands on it.
+recovery rules and per-launch temp folders, reserved before anything waits so two FreeCADs never
+share lock or autosave files. A recovery folder belongs to the card that names it, by one rule that
+a run's end, startup salvage and an open all apply: an open launches on its file's own card's
+folder, never one another card, a running program or a launch left at shutdown uses, and a folder
+goes only once none of them does. A start that never ran leaves its card's folder as it was, even
+when its launcher exited 0: an exit status says nothing about a program that never showed a
+window. Each run that leaves recovery moves the card's time on, so an old Discard can't delete newer
+work. Crash files beside the project count only if written after launch and only as regular files,
+and are copied, never moved. A card's copy sits in `copy/` beside its record, so a program's file
+named like T3's own never lands on it.
 
 The launch record holds the recovery rules the run started with, and salvage reads the run's files
 by those, so a profile edited while its program ran never makes salvage miss the run's autosave and
@@ -270,9 +269,8 @@ delete it with the launch folder. A record from before the rules were written ke
 it holds anything.
 
 At shutdown, a program that has said it is saving or quitting is released, never killed while it
-writes what may be the only copy of its latest work: the helper detaches and stays until the program
-exits, and the next start's salvage waits for it. Meanwhile its open file stays claimed, so an open
-of it fails at once saying it is still saving.
+writes what may be the only copy of its latest work; the next start's salvage waits for it, and its
+open file stays claimed until then.
 
 ## Streaming only what is shown
 
