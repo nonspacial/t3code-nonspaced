@@ -487,7 +487,7 @@ function ProfileDetails(props: {
       </Fact>
       {profile.recovery.note.length === 0 ? null : (
         <Fact label={gt`Recovery`}>
-          <Text className="text-sm">{recoveryNoteOf(profile, gt)}</Text>
+          <Text className="text-sm">{recoveryNoteOf(listing, gt)}</Text>
         </Fact>
       )}
       <ProfileActions {...props} />
@@ -978,9 +978,10 @@ function ProfileActions(props: {
   );
 }
 
-/** A shipped profile's recovery note in the person's language; others' as their author wrote it. */
-function recoveryNoteOf(profile: HostedProgramProfile, gt: ReturnType<typeof useGT>): string {
-  if (profile.origin === "shipped") {
+/** A shipped profile's own recovery note in the person's language; any other as its author wrote it. */
+function recoveryNoteOf(listing: HostedProgramListing, gt: GT): string {
+  const { profile, override } = listing;
+  if (profile.origin === "shipped" && override?.recovery?.note === undefined) {
     switch (profile.id) {
       case BLENDER_PROFILE_ID:
         return gt`Blender writes quit.blend as it quits and autosaves every few minutes. T3 Code keeps the newest as the thread's recovery copy.`;

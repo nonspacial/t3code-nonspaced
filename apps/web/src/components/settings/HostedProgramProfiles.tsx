@@ -707,10 +707,11 @@ function McpUnresolved(props: {
   );
 }
 
-/** A shipped profile's recovery note in the person's language; others' as their author wrote it. */
-function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
-  if (props.profile.origin === "shipped") {
-    switch (props.profile.id) {
+/** A shipped profile's own recovery note in the person's language; any other as its author wrote it. */
+function RecoveryNote(props: { readonly listing: HostedProgramListing }) {
+  const { profile, override } = props.listing;
+  if (profile.origin === "shipped" && override?.recovery?.note === undefined) {
+    switch (profile.id) {
       case BLENDER_PROFILE_ID:
         return (
           <T>
@@ -743,7 +744,7 @@ function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
         );
     }
   }
-  return props.profile.recovery.note;
+  return profile.recovery.note;
 }
 
 /** What saving a draft would run, as the server previewed it: the program, launch and MCP. */
@@ -974,7 +975,7 @@ function ProfileDetails(props: {
           )}
         </Fact>
         <Fact label={<T>Recovery</T>}>
-          <RecoveryNote profile={profile} />
+          <RecoveryNote listing={props.listing} />
         </Fact>
         {profile.origin === "shipped" && profile.id === TOUCHDESIGNER_PROFILE_ID ? (
           <Fact

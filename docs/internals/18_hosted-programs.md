@@ -164,8 +164,9 @@ waits on changes nothing.
 
 Only the person's own discard ends a run without keeping unsaved work. Every other quit without
 saving is a close, so what the program reports as it quits decides what is kept. A program is never
-stopped while it may hold unsaved work, except by T3 stopping or a deleted thread: one busy past a
-quit's deadline is left running, and nothing T3 gave up on runs later.
+stopped while it may hold unsaved work, except by T3 stopping, a deleted thread or Blender's second
+unanswered discard: one busy past a quit's deadline is left running, and nothing T3 gave up on runs
+later.
 
 ### Without a hook, a close is the ✕
 
@@ -188,8 +189,8 @@ A settle asks and never forces: it closes a known-clean program, leaves an unsav
 open at its own prompt, saying so, and leaves running one another thread uses or one whose close
 goes unanswered. A deleted thread and T3 stopping close, wait briefly, then stop, recorded as T3's
 stop rather than a crash. A deleted thread only leaves a program another thread still uses and
-leaves a project file opened directly at its prompt; T3 stopping releases one already saving (see
-Recovery).
+leaves one opened to be shared at its prompt. A program that has agreed to save or quit may finish
+after the deadline, at shutdown too (see Recovery).
 
 ### The control hook
 
@@ -279,12 +280,13 @@ A profile's MCP command ([`programMcp.ts`](../../apps/server/src/hostedBlender/p
 served through T3's authenticated MCP endpoint as `<profile>-hosted` and `<profile>-master`
 ([`HostedBlenderMcpProxy.ts`](../../apps/server/src/hostedBlender/HostedBlenderMcpProxy.ts)) on
 every provider ([Providers](./03_providers.md)). `initialize` and the lists come from a capture,
-which runs the MCP command as soon as it is confirmed or changes, before any agent uses the program
-and even with Allow agents off. An unconfirmed MCP never runs, capture included. A tool call starts
-the session's own server only under a live grant (the program running for the thread, and for a
-master only the session that opened it), and one event ends every matching server whenever access
-ends. Calls in flight recheck the MCP's revision and the grant under the proxy lock. The credential
-picks the session and T3's records pick the port: nothing a caller sends selects a program.
+which runs the MCP command in the background as soon as it is confirmed or changes, even with Allow
+agents off; one already confirmed when the server starts is captured on first use. An unconfirmed
+MCP never runs, capture included. A tool call starts the session's own server only under a live
+grant (the program running for the thread, and for a master only the session that opened it), and
+one event ends every matching server whenever access ends. Calls in flight recheck the MCP's
+revision and the grant under the proxy lock. The credential picks the session and T3's records pick
+the port: nothing a caller sends selects a program.
 
 ## Agent tools and the agent lock
 
@@ -298,8 +300,9 @@ the profile's read-only tools through its registered MCP, on every provider.
 - A screenshot is a single new frame from the helper, never the stream's last, so it is current with
   nobody watching.
 - Agent input, a saving quit and every call to a registered MCP, read-only ones included, hold the
-  agent lock. Blender's are the exception: Blender Lab's code runs outside the proxy and the add-on
-  reports when it acts. A close without saving only takes its turn with input, through the helper.
+  agent lock. Calls to Blender Lab's MCP are the exception: its code runs outside the proxy lock and
+  the add-on reports when it acts. T3's window close for a program without a quit hook only waits
+  its turn with input.
   While the program reports the lock, viewers' held keys are let go first, and viewer input and
   takeovers are refused as they are sent, not as they are queued.
 - Calls take turns per program and recheck access when it is their turn. Keys are sent as a plain US
@@ -343,10 +346,10 @@ What Blender keeps is the `.blend` alone, so a close the person or a settle asks
 Blender has unsaved image or asset catalog edits, and says which. The agent keeps its access through
 a held quit, to save what holds it. A discard stops Blender only once Blender has said it is
 quitting or saving that file; unheard, Blender stays open and the discard is reported unconfirmed. A
-second unheard discard stops it, ended as a crash so its last autosave is kept. A settle, archive or
-switch-off left unanswered is owed and runs again once that Blender answers anything, unless the
-person or agent has used it since. Both choices of the save/discard dialog carry the file it named,
-and the add-on refuses either if another file is open by then.
+second discard that also goes unheard stops it, ended as a crash so its last autosave is kept. A
+settle, archive or switch-off left unanswered is owed and runs again once that Blender answers
+anything, unless the person or agent has used it since. Both choices of the save/discard dialog
+carry the file it named, and the add-on refuses either if another file is open by then.
 
 ### A change on disk Blender didn't make
 
@@ -389,9 +392,10 @@ snapshot of the person's copy; a startup script T3 writes strips any Blender Lab
 settings and leaves proof it ran, and the add-on grants nothing without that proof, if a Blender Lab
 module was already imported, or if a listener already runs. Once granted, it replaces two functions
 Blender Lab's `poll()` looks up by name: accepting applies the check above, and before agent code
-runs it reads what T3 has sent and runs nothing if access ended. After the code it pushes an undo
-step, which is what marks the file unsaved (the data API alone leaves it clean), plus another when a
-deferred part can change the file. Only Blender Lab's renders count as read-only.
+runs it reads what T3 has sent and runs nothing if access ended. After the code it tries to push an
+undo step, which is what marks the file unsaved (the data API alone leaves it clean), plus another
+when a deferred part can change the file, and tells the agent when it can't confirm undo or the
+unsaved state. Only Blender Lab's renders count as read-only.
 
 Because the guard reaches into Blender Lab's internals, nothing is enabled unless the snapshot's
 manifest version is in `TESTED_BLENDER_LAB_MCP_VERSIONS`. When Blender Lab releases a version, check

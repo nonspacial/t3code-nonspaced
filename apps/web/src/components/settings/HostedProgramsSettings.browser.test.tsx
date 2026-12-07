@@ -623,6 +623,28 @@ describe("Settings › Hosted programs", () => {
       .toBeInTheDocument();
   });
 
+  it("shows a person's own recovery note on a shipped profile as they wrote it", async () => {
+    hostingBlender();
+    const note = "My launcher keeps its saves in ~/td-saves.";
+    state.profiles = [
+      {
+        ...LISTING,
+        profile: {
+          ...BLENDER,
+          id: "touchdesigner",
+          name: "TouchDesigner",
+          recovery: { files: [], note },
+        },
+        override: { recovery: { note } },
+      },
+    ];
+    await using _screen = await render(<HostedProgramsSettingsPanel />);
+    await page.getByRole("button", { name: "TouchDesigner" }).click();
+    await expect
+      .element(page.getByRole("dialog", { name: "TouchDesigner" }).getByText(note))
+      .toBeInTheDocument();
+  });
+
   it("says when the server's profiles couldn't load, and tries again", async () => {
     hostingBlender();
     state.profiles = null;
