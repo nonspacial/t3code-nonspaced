@@ -72,6 +72,32 @@ const keptName = (copy: HostedBlenderKeptCopy, untitled: string) =>
       ? fileName(copy.file.path)
       : untitled;
 
+/** A card's other kept copies, each a tap from being the one it shows. */
+export function OtherKeptCopies(props: {
+  readonly others: ReadonlyArray<HostedBlenderKeptCopy>;
+  readonly untitled: string;
+  readonly disabled: boolean;
+  readonly onSelect: (copy: HostedBlenderKeptCopy) => void;
+}) {
+  const gt = useGT();
+  if (props.others.length === 0) return null;
+  return (
+    <View className="flex-row flex-wrap items-center justify-center gap-x-1">
+      <AppText className="text-sm text-foreground-muted">{gt`Also kept:`}</AppText>
+      {props.others.map((other) => (
+        <Button
+          key={other.key}
+          label={keptName(other, props.untitled)}
+          tone="text"
+          size="compact"
+          disabled={props.disabled}
+          onPress={() => props.onSelect(other)}
+        />
+      ))}
+    </View>
+  );
+}
+
 /** A reload that kept Blender's unsaved changes, which Restore changes puts back, or one held. */
 export function ReloadNotices(props: {
   readonly environmentId: EnvironmentId;
@@ -443,21 +469,12 @@ export function KeptCopyCard(props: {
       <AppText selectable className="text-center text-sm text-foreground-muted">
         {detail}
       </AppText>
-      {others.length === 0 ? null : (
-        <View className="flex-row flex-wrap items-center justify-center gap-x-1">
-          <AppText className="text-sm text-foreground-muted">{gt`Also kept:`}</AppText>
-          {others.map((other) => (
-            <Button
-              key={other.key}
-              label={keptName(other, untitled)}
-              tone="text"
-              size="compact"
-              disabled={pending}
-              onPress={() => setSelected(other.key)}
-            />
-          ))}
-        </View>
-      )}
+      <OtherKeptCopies
+        others={others}
+        untitled={untitled}
+        disabled={pending}
+        onSelect={(other) => setSelected(other.key)}
+      />
       {canOperate ? (
         <View className="flex-row flex-wrap justify-center gap-2">
           {actions.map((action, index) => (

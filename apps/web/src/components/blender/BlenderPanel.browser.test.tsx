@@ -2381,6 +2381,49 @@ it("shows a crashed program's card on the rail beside a running Blender, reopens
   );
 });
 
+it("a stopped program's card picks among its copies, discards the one picked, and never offers a restore the server refuses", async () => {
+  using _app = startup();
+  await canReopen();
+  stream.state = {
+    status: "stopped",
+    others: [
+      {
+        status: "crashed",
+        copies: [
+          { ...kept("crashed", "drawings/part.fcad", true), keptAt: 7 },
+          { ...kept("closed", "drawings/base.fcad", true), keptAt: 3 },
+        ],
+        program: { ...FAKECAD, hook: ["state", "restore"] },
+      },
+    ],
+  };
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "FakeCAD" }).click();
+  await expect.element(screen.getByText("FakeCAD crashed")).toBeVisible();
+  // Its hook restores only into a running program: stopped, Reopen is the way back.
+  await expect
+    .element(screen.getByRole("button", { name: "Restore changes" }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "base.fcad" }).click();
+  await expect.element(screen.getByText(/It had base\.fcad open/)).toBeVisible();
+  await screen.getByRole("button", { name: "Discard" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Discard" }).click();
+  await vi.waitFor(() =>
+    expect(stream.commands.filter((command) => command.label.endsWith(":dismiss"))).toEqual([
+      expect.objectContaining({
+        value: expect.objectContaining({
+          input: {
+            threadId: "thread-1",
+            key: "workspace:drawings/base.fcad",
+            profile: "fakecad",
+            keptAt: 3,
+          },
+        }),
+      }),
+    ]),
+  );
+});
+
 it("watches the shown program in the mini-player, which another program in the pane leaves up", async () => {
   using _app = startup();
   twoPrograms();

@@ -13,20 +13,26 @@ import { create } from "zustand";
  * here, not in the pane, which unmounts whenever the right panel shows something else.
  */
 export const useKeptCopySelection = create<{
+  /** By `selectionKey`: Blender's by thread, every other program's by thread and profile. */
   readonly byThread: Readonly<Record<string, string>>;
-  readonly select: (threadRef: ScopedThreadRef, key: string) => void;
+  readonly select: (threadRef: ScopedThreadRef, key: string, profile?: string) => void;
   readonly dismissedReloads: Readonly<Record<string, number>>;
   readonly dismissReload: (threadRef: ScopedThreadRef, master: boolean, at: number) => void;
 }>((set) => ({
   byThread: {},
-  select: (threadRef, key) =>
-    set((state) => ({ byThread: { ...state.byThread, [scopedThreadKey(threadRef)]: key } })),
+  select: (threadRef, key, profile) =>
+    set((state) => ({
+      byThread: { ...state.byThread, [selectionKey(threadRef, profile)]: key },
+    })),
   dismissedReloads: {},
   dismissReload: (threadRef, master, at) =>
     set((state) => ({
       dismissedReloads: { ...state.dismissedReloads, [reloadKey(threadRef, master)]: at },
     })),
 }));
+
+export const selectionKey = (threadRef: ScopedThreadRef, profile?: string) =>
+  profile === undefined ? scopedThreadKey(threadRef) : `${scopedThreadKey(threadRef)}:${profile}`;
 
 export const reloadKey = (threadRef: ScopedThreadRef, master: boolean) =>
   `${scopedThreadKey(threadRef)}:${master ? "master" : "working"}`;
