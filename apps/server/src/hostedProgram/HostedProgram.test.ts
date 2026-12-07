@@ -14464,23 +14464,26 @@ const realFreecad = Effect.fn(function* (
       `doc.saveAs(${JSON.stringify(part)})`,
     ].join("\n"),
   );
-  const service = yield* serviceFor(
-    layerFor({
-      env: { PATH: hostEnvironment.PATH, XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR, ...xdg },
-      helper: helperBuild,
-      workspaceRoot: workspace,
-      baseDir: dir,
-      ...host,
-    }),
-  );
-  const states = yield* Queue.unbounded<HostedBlenderThreadState>();
-  yield* service.threadState(threadId).pipe(
-    Stream.map((state) => programEntry(state, "freecad")),
-    Stream.runForEach((state) => Queue.offer(states, state)),
-    Effect.forkScoped,
-  );
-  const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
-    Queue.take(states).pipe(Effect.repeat({ until }));
+  const layer = layerFor({
+    env: { PATH: hostEnvironment.PATH, XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR, ...xdg },
+    helper: helperBuild,
+    workspaceRoot: workspace,
+    baseDir: dir,
+    ...host,
+  });
+  const service = yield* serviceFor(layer);
+  /** How `of` shows the thread's FreeCAD, from now on. */
+  const watch = Effect.fn(function* (of: HostedProgram.HostedProgram["Service"]) {
+    const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+    yield* of.threadState(threadId).pipe(
+      Stream.map((state) => programEntry(state, "freecad")),
+      Stream.runForEach((state) => Queue.offer(states, state)),
+      Effect.forkScoped,
+    );
+    return (until: (state: HostedBlenderThreadState) => boolean) =>
+      Queue.take(states).pipe(Effect.repeat({ until }));
+  });
+  const awaitState = yield* watch(service);
   const target = { threadId, profile: "freecad" } as const;
   /** Every file under `root`, by its path from there. */
   const filesUnder = (root: string): ReadonlyArray<string> =>
@@ -14493,7 +14496,9 @@ const realFreecad = Effect.fn(function* (
     dir,
     xdg,
     part,
+    layer,
     service,
+    watch,
     target,
     awaitState,
     console,
@@ -14728,6 +14733,115 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
     );
 
     it.live(
+      "a Reopen that fails to start keeps FreeCAD's recovery, which the next Reopen offers",
+      () =>
+        Effect.gen(function* () {
+          const freecad = yield* realFreecad("real-freecad-failed-reopen");
+          yield* openAndEdit(freecad);
+          const temp = freecad.threadTemp();
+          const recovery = () =>
+            freecad.filesUnder(temp).filter((name) => name.endsWith("fc_recovery_file.fcstd"));
+          yield* appearsUnder(temp, () => recovery().length > 0);
+          process.kill(freecad.freecadPid(temp), "SIGKILL");
+          const crashed = yield* freecad.awaitState((state) => state.status === "crashed");
+          assert(crashed.status === "crashed");
+          const [copy] = crashed.copies;
+          const input = { threadId, key: copy.key, restore: false, profile: "freecad" } as const;
+          // Its program exits before any window: the start fails, and the card keeps its folder.
+          yield* freecad.service
+            .reopen(input, { profile: FREECAD_PROFILE, program: "/usr/bin/false" })
+            .pipe(Effect.ignore);
+          yield* freecad.awaitState((state) => state.status === "starting");
+          const after = yield* freecad.awaitState((state) => state.status === "crashed");
+          assert(after.status === "crashed");
+          expect(after.copies[0]).toMatchObject({ key: copy.key, programRecovery: true });
+          expect(recovery()).toHaveLength(1);
+          yield* freecad.service.reopen(input, { profile: FREECAD_PROFILE });
+          yield* freecad.awaitState(knownClean);
+          yield* freecad.frame("freecad-193-01-recovery-after-failed-reopen");
+        }).pipe(Effect.scoped),
+    );
+
+    it.live(
+      "after T3 died with a file open, another file's run leaves its recovery for Reopen",
+      () =>
+        Effect.gen(function* () {
+          const freecad = yield* realFreecad("real-freecad-restart");
+          freecad.console(
+            [
+              "import FreeCAD as App",
+              'doc = App.newDocument("other")',
+              'doc.addObject("Part::Cylinder", "Cylinder")',
+              "doc.recompute()",
+              `doc.saveAs(${JSON.stringify(NodePath.join(NodePath.dirname(freecad.part), "other.FCStd"))})`,
+            ].join("\n"),
+          );
+          const temp = freecad.threadTemp();
+          const recovery = () =>
+            freecad.filesUnder(temp).filter((name) => name.endsWith("fc_recovery_file.fcstd"));
+          const launches = NodePath.join(
+            freecad.dir,
+            "userdata",
+            "hosted-programs",
+            "freecad",
+            "launches",
+          );
+          const left = NodePath.join(freecad.dir, "left-launch");
+          let launchName = "";
+          yield* Effect.gen(function* () {
+            const first = yield* serviceFor(freecad.layer);
+            yield* openAndEdit({
+              ...freecad,
+              service: first,
+              awaitState: yield* freecad.watch(first),
+            });
+            yield* appearsUnder(temp, () => recovery().length > 0);
+            // T3 dies here: its launch folder is what it leaves, and no card.
+            launchName = NodeFS.readdirSync(launches)[0]!;
+            NodeFS.cpSync(NodePath.join(launches, launchName), left, { recursive: true });
+            process.kill(freecad.freecadPid(temp), "SIGKILL");
+          }).pipe(Effect.scoped);
+          NodeFS.rmSync(
+            NodePath.join(freecad.dir, "userdata", "hosted-programs", "blender", "recovery"),
+            {
+              recursive: true,
+              force: true,
+            },
+          );
+          NodeFS.cpSync(left, NodePath.join(launches, launchName), { recursive: true });
+          expect(recovery()).toHaveLength(1);
+          const second = yield* serviceFor(freecad.layer);
+          const awaitState = yield* freecad.watch(second);
+          // Another file of the thread opens and closes cleanly in a folder of its own.
+          yield* second.open(
+            { threadId, relativePath: "other.FCStd" },
+            { profile: FREECAD_PROFILE },
+          );
+          yield* awaitState(knownClean);
+          yield* second.quit({ threadId, save: false }, { profile: "freecad" });
+          yield* awaitState((state) => state.status !== "running" && state.status !== "starting");
+          expect(recovery()).toHaveLength(1);
+          const card = (yield* second.keptCopies(threadId)).find(
+            (kept) => kept.file.kind === "workspace" && kept.file.relativePath === "part.FCStd",
+          );
+          expect(card).toMatchObject({ programRecovery: true });
+          yield* second.reopen(
+            { threadId, key: card!.key, restore: false, profile: "freecad" },
+            { profile: FREECAD_PROFILE },
+          );
+          yield* awaitState(knownClean);
+          const frame = yield* second.screenshot(freecad.target);
+          const proof = hostEnvironment["T3_PROGRAM_PROOF_DIR"];
+          if (proof !== undefined) {
+            NodeFS.writeFileSync(
+              NodePath.join(proof, "freecad-193-02-recovery-after-restart.png"),
+              frame.png,
+            );
+          }
+        }).pipe(Effect.scoped),
+    );
+
+    it.live(
       "a person's working copy, edited and saved, copies back over the part, asking first once the part changed",
       () =>
         Effect.gen(function* () {
@@ -14744,6 +14858,20 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
                 'print("OBJECTS", " ".join(o.Name for o in doc.Objects))',
               ].join("\n"),
             );
+          // Shared through its group and an ACL entry: whoever could read it still can after copy-back.
+          const group = (process.getgroups?.() ?? []).find((gid) => gid !== process.getegid?.());
+          if (group !== undefined) NodeFS.chownSync(freecad.part, -1, group);
+          NodeFS.chmodSync(freecad.part, 0o640);
+          NodeChildProcess.execFileSync("setfacl", ["-m", "u:nobody:r", freecad.part]);
+          const access = () => ({
+            gid: NodeFS.statSync(freecad.part).gid,
+            mode: NodeFS.statSync(freecad.part).mode & 0o7777,
+            acl: NodeChildProcess.execFileSync("getfacl", ["-p", "--omit-header", freecad.part], {
+              encoding: "utf8",
+            }),
+          });
+          const shared = access();
+          expect(shared.acl).toContain("user:nobody:r--");
           yield* service.open(
             { threadId, relativePath: "part.FCStd", workingCopy: true },
             { profile: FREECAD_PROFILE },
@@ -14794,6 +14922,14 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
             status: "copied",
           });
           expect(objects()).toMatch(/OBJECTS\s*$/m);
+          expect(access()).toEqual(shared);
+          const proof = hostEnvironment["T3_PROGRAM_PROOF_DIR"];
+          if (proof !== undefined) {
+            NodeFS.writeFileSync(
+              NodePath.join(proof, "freecad-copy-back-access.json"),
+              JSON.stringify({ group, before: shared, after: access() }, null, 2),
+            );
+          }
 
           // The part changed meanwhile: copy-back asks, and replaces it only once agreed.
           freecad.console(
