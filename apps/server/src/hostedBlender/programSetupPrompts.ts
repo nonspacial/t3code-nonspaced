@@ -30,7 +30,7 @@ const SUDO_RULE =
 const mcpRule = (name: string) =>
   [
     `- After the profile is saved, look for an existing MCP server for ${name} (its own, or a maintained one others use), with a few searches at most. If you find one, propose it in this thread: what it is, where it comes from, what it can do, and the \`mcp\` entry you would add to the profile, with T3 Code's placeholders (\`{port}\`, \`{folder}\`, \`{file}\`, \`{instanceId}\`) for what changes per launch. If there is none, say so. Don't write an MCP server unless the person asks for one.`,
-    "- Never install third-party code the person didn't name (an MCP server, a plugin, a script from the web) in the turn you find it. Propose it, ask, and wait for their answer. Code the person named for you to install (in their notes or a reply) is theirs to ask for: install it.",
+    '- Never install third-party code the person didn\'t name (an MCP server, a plugin, a script from the web) in the turn you find it. Propose it, ask in so many words ("Shall I install it and add it to the profile?"), and wait for their answer. Code the person named for you to install (in their notes or a reply) is theirs to ask for: install it.',
   ].join("\n");
 
 const testSteps = (id: string, name: string) =>
