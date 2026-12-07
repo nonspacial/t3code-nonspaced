@@ -23923,5 +23923,6 @@
     },
     "."
   ],
-  "b8d091bf70ddf1bc": ["Öppna en arbetskopia i ", ["program"]]
+  "b8d091bf70ddf1bc": ["Öppna en arbetskopia i ", ["program"]],
+  "5ed7b67466a88197": ["Avsluta ", ["program"], " först: T3 Code kan inte se vad som är öppet där."]
 }

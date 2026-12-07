@@ -24079,5 +24079,10 @@
     },
     "."
   ],
-  "b8d091bf70ddf1bc": ["Abrir una copia de trabajo en ", ["program"]]
+  "b8d091bf70ddf1bc": ["Abrir una copia de trabajo en ", ["program"]],
+  "5ed7b67466a88197": [
+    "Cierra ",
+    ["program"],
+    " primero: T3 Code no puede saber qué tiene abierto."
+  ]
 }

@@ -24146,5 +24146,10 @@
     },
     " nicht abspielen."
   ],
-  "b8d091bf70ddf1bc": ["Arbeitskopie in ", ["program"], " öffnen"]
+  "b8d091bf70ddf1bc": ["Arbeitskopie in ", ["program"], " öffnen"],
+  "5ed7b67466a88197": [
+    "Beende zuerst ",
+    ["program"],
+    ": T3 Code kann nicht erkennen, was dort geöffnet ist."
+  ]
 }

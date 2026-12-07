@@ -25794,5 +25794,10 @@
     },
     "."
   ],
-  "b8d091bf70ddf1bc": ["Otwórz kopię roboczą w programie ", ["program"]]
+  "b8d091bf70ddf1bc": ["Otwórz kopię roboczą w programie ", ["program"]],
+  "5ed7b67466a88197": [
+    "Najpierw zamknij program ",
+    ["program"],
+    ": T3 Code nie wie, co jest w nim otwarte."
+  ]
 }

@@ -13883,5 +13883,6 @@
   "09948079f5f4440c": [
     ["program"],
     " är inte installerat här. Slå på Hosted programs ovan, så kan en agent installera det i en ny tråd."
-  ]
+  ],
+  "5ed7b67466a88197": ["Avsluta ", ["program"], " först: T3 Code kan inte se vad som är öppet där."]
 }

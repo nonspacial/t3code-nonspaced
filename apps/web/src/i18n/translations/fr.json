@@ -24192,5 +24192,10 @@
     },
     "."
   ],
-  "b8d091bf70ddf1bc": ["Ouvrir une copie de travail dans ", ["program"]]
+  "b8d091bf70ddf1bc": ["Ouvrir une copie de travail dans ", ["program"]],
+  "5ed7b67466a88197": [
+    "Quittez d’abord ",
+    ["program"],
+    " : T3 Code ne peut pas savoir ce qui y est ouvert."
+  ]
 }

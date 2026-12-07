@@ -147,7 +147,9 @@ program's target is another copy, or the copy isn't that program's; it replaces 
 the copy as saved: staged beside the master and renamed over it, one master at a time in
 the queue master opens wait in, with the last checks and the rename under the claim lock no open
 passes. The program with the copy open must have said it is saved, before staging and again before
-the rename; nothing said yet counts as unknown. A save of the copy meanwhile (its revision moved
+the rename; nothing said yet counts as unknown. A program without Blender's add-on or a hook
+reporting state can't say what it has open, so copy-back from it needs the program closed: while
+the thread runs any of it, the answer is `programOpen`. A save of the copy meanwhile (its revision moved
 between staging and the rename) leaves the master as it was and says so (`copyChanged`). It goes ahead only while the master is still the
 revision the copy was made from (or last copied back over); otherwise, or when the record has none,
 it answers `masterChanged` naming the master, the copy and the revision there now, and replaces

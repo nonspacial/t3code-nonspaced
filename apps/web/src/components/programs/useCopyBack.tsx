@@ -1,8 +1,11 @@
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
+  HostedBlenderError,
   type HostedProgramCopyBackResult,
   type HostedProgramCopyTarget,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -24,6 +27,8 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { fileName } from "../blender/useQuitHostedBlender";
 
 type CopyToCopyBack = Pick<HostedProgramCopyTarget, "copy" | "master" | "profile">;
+
+const isHostedBlenderError = Schema.is(HostedBlenderError);
 
 /** The question, with the program of the copy it is about. */
 type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChanged" }> &
@@ -56,11 +61,18 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
     setPending(false);
     setAsked(null);
     if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      // A program without a hook may have anything open: it has to be closed first.
+      const open =
+        isHostedBlenderError(error) && error.reason === "programOpen" ? error.program : undefined;
       toastManager.add(
         stackedThreadToast({
           type: "error",
           title: gt`Couldn't copy back to ${{ master: fileName(master) }}`,
-          description: formatEnvironmentQueryError(result.cause, m),
+          description:
+            open === undefined
+              ? formatEnvironmentQueryError(result.cause, m)
+              : gt`Quit ${{ program: open }} first: T3 Code can't tell what it has open.`,
         }),
       );
       return;

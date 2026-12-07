@@ -638,6 +638,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "noWorkingCopy",
       "copyUnsaved",
       "copyUnsavedUnknown",
+      "programOpen",
       "masterOpen",
       "restoreUnavailable",
       "copyNotCurrent",
@@ -658,6 +659,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
     images: Schema.optionalKey(Schema.Array(Schema.String)),
     /** With `restoreUnavailable`: where the kept copy is on the server. */
     copyPath: Schema.optionalKey(Schema.String),
+    /** With `programOpen`: the program to quit first, by its name. */
+    program: Schema.optionalKey(Schema.String),
     /** With `inputUnsupported`: the key or character T3 can't send. */
     key: Schema.optionalKey(Schema.String),
     /** With `notEnoughMemory`: who holds the memory, each with how much. */
@@ -785,6 +788,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "The working copy has unsaved changes. Save it first, then copy it back.";
       case "copyUnsavedUnknown":
         return "T3 Code can't tell whether the working copy has unsaved changes. Save it in its pane, or quit it, then copy it back.";
+      case "programOpen":
+        return `Quit ${this.program ?? "the program"} first: T3 Code can't tell what it has open.`;
       case "copyNotCurrent":
         return "This thread's working copy changed since you chose to copy it back. Check its copies menu and try again.";
       case "copyChanged":

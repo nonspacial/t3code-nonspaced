@@ -5678,6 +5678,7 @@ const make = Effect.gen(function* () {
     yield* openingCopy(
       threadId,
       target ?? "",
+      profile.id,
       Effect.gen(function* () {
         const checked = yield* checkedBlend(threadId, target, profile);
         // The exact executable its caller approved, never one `find` resolves now.
@@ -6193,6 +6194,7 @@ const make = Effect.gen(function* () {
     yield* openingCopy(
       threadId,
       file.relativePath,
+      profile.id,
       Effect.gen(function* () {
         const found = yield* checkedBlend(threadId, file.relativePath, profile).pipe(
           Effect.tapError((error) => noteMissing(error, threadId, key)),
@@ -8297,14 +8299,8 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         // A refused Move leaves the thread's master as it was.
         if (options?.desktopOnly === true) yield* desktopMoveTarget(file.blendPath);
-        // The thread's master is that file in one program; asked for in another, it is refused.
-        if (
-          mastersOf(threadId).some(
-            (other) => other.blendPath === file.blendPath && other.profile.id !== file.profile.id,
-          )
-        ) {
-          return yield* new HostedBlenderError({ reason: "masterInOtherProgram" });
-        }
+        // A remembered master reserves nothing: only a running master of the file in another
+        // program refuses it, as `joinMaster` checks.
         const previous = masterOf(threadId, file.profile.id);
         if (previous !== undefined && previous.blendPath !== file.blendPath) {
           yield* leave(previous);
@@ -9173,6 +9169,8 @@ const make = Effect.gen(function* () {
   const openingCopy = Effect.fnUntraced(function* <A, E, R>(
     threadId: ThreadId,
     relativePath: string,
+    /** The program opening it: a copy recorded for another opens only in its own. */
+    profileId: string,
     opening: Effect.Effect<A, E, R>,
   ) {
     const name = path.basename(relativePath);
@@ -9188,6 +9186,14 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const id = workingCopyId(threadId, copyPath);
         const record = workingCopies.get(id);
+        // Checked before the copy is put back or any master changes.
+        if (
+          [...workingCopies.values()].some(
+            (copy) => copy.path === copyPath && copy.profile !== profileId,
+          )
+        ) {
+          return yield* new HostedBlenderError({ reason: "copyNotSeparate" });
+        }
         if (record !== undefined) {
           yield* launchPreflight(threadId, copyPath, record.profile);
           yield* putBack(id, record);
@@ -9383,10 +9389,26 @@ const make = Effect.gen(function* () {
   );
 
   /**
-   * The working copy as saved is all copy-back takes, so the program with it open must have said
-   * it is saved: unsaved work, a save under way, or nothing said yet each wait.
+   * The working copy as saved is all copy-back takes. Blender's add-on and a hook that reports
+   * state say which file is open and whether it is saved: unsaved work, a save under way, or
+   * nothing said yet each wait. A program without either may have anything open (another tab,
+   * a renamed document, the master itself), so copy-back waits until the thread runs none of it.
    */
   const refuseUnsavedCopy = Effect.fnUntraced(function* (record: WorkingCopyRecord) {
+    const profile = profileNamed(record.profile);
+    if (profile === null || !(hasBlenderExtension(profile) || hookSupports(profile, "state"))) {
+      const open = [...instances.values()].find(
+        (instance) =>
+          instance.blendPath === record.path ||
+          instance.openRealPath === record.path ||
+          (instance.profile.id === record.profile &&
+            (instance.threadId === record.threadId ||
+              instance.sharers.has(record.threadId) ||
+              instance.masterThreads.has(record.threadId))),
+      );
+      if (open === undefined) return;
+      return yield* new HostedBlenderError({ reason: "programOpen", program: open.profile.name });
+    }
     const running = [...instances.values()].find(
       (instance) => instance.blendPath === record.path || instance.openRealPath === record.path,
     );
@@ -9394,29 +9416,11 @@ const make = Effect.gen(function* () {
     if (running.dirty || running.pendingSave !== null || quitLive(running.quit)) {
       return yield* new HostedBlenderError({ reason: "copyUnsaved" });
     }
-    // Saved speaks for the copy only while the program shows it: a clean title of another
-    // document says nothing of the copy's unsaved edits.
-    if (
-      running.status !== "running" ||
-      running.clean !== true ||
-      !(yield* showsFile(running, record.path))
-    ) {
+    const shown =
+      (running.openFile === undefined ? running.blendPath : running.openRealPath) === record.path;
+    if (running.status !== "running" || running.clean !== true || !shown) {
       return yield* new HostedBlenderError({ reason: "copyUnsavedUnknown" });
     }
-  });
-
-  /**
-   * The program shows `file` now: as its hook or add-on last named it, or for a program without
-   * one, as its main window's title names it.
-   */
-  const showsFile = Effect.fnUntraced(function* (instance: Instance, file: string) {
-    if (hasBlenderExtension(instance.profile) || unsavedFromHook(instance)) {
-      return (
-        (instance.openFile === undefined ? instance.blendPath : instance.openRealPath) === file
-      );
-    }
-    const main = namedMainWindowOf(instance.profile, yield* SubscriptionRef.get(instance.windows));
-    return main !== undefined && titleNames(instance.profile, main.title, file);
   });
 
   /** Revisions of the same file with the same size and modification time: its contents. */

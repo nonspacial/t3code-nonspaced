@@ -23777,5 +23777,6 @@
     },
     " stream."
   ],
-  "b8d091bf70ddf1bc": ["Open a working copy in ", ["program"]]
+  "b8d091bf70ddf1bc": ["Open a working copy in ", ["program"]],
+  "5ed7b67466a88197": ["Quit ", ["program"], " first: T3 Code can't tell what it has open."]
 }
