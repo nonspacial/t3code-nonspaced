@@ -112,6 +112,10 @@ interface Host {
   readonly heldWords?: (word: "connected" | "viewportShown") => Effect.Effect<void>;
   /** Whether the thread is settled now; it is unless a test makes it active again. */
   readonly threadSettled?: () => boolean;
+  /** The session holding another profile's MCP for a thread; "session-1" unless a test says. */
+  readonly programMcpSession?: (threadId: ThreadId, profile: string) => string | null;
+  /** Each time another program stops being a thread's or a session's to reach. */
+  readonly programAccessEnds?: Array<HostedBlenderAgents.ProgramAccessEnd>;
   /** Whether the thread is archived now, rather than settled. */
   readonly threadArchived?: () => boolean;
   /** Holds a working copy's hold between copying it out and removing it from the project. */
@@ -244,6 +248,16 @@ const layerFor = (host: Host) =>
               : Effect.succeed(host.privatePort),
           ).pipe(Effect.provide(NetService.layer)),
           agentsAllowed: Effect.succeed(host.agentsAllowed ?? true),
+          programMcpSession: (id, profile) =>
+            Effect.sync(() =>
+              host.programMcpSession === undefined
+                ? "session-1"
+                : host.programMcpSession(id, profile),
+            ),
+          programAccessEnded: (end) =>
+            Effect.sync(() => {
+              host.programAccessEnds?.push(end);
+            }),
           revocations: host.revocations ?? Stream.never,
           agentAccessEnded: (id, role, grant) =>
             host.accessEnded === undefined
@@ -9243,6 +9257,9 @@ const fakecad = Effect.fn(function* (
   NodeFS.mkdirSync(runtime);
   NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
   const commandLog = NodePath.join(dir, "commands.log");
+  // Profiles whose registered MCP the thread's agent session holds.
+  const heldMcps = new Set<string>();
+  const programAccessEnds: Array<HostedBlenderAgents.ProgramAccessEnd> = [];
   const layer = layerFor({
     env: {
       PATH: bin,
@@ -9265,11 +9282,11 @@ const fakecad = Effect.fn(function* (
     ...(host.fileSystem === undefined ? {} : { fileSystem: host.fileSystem }),
     ...(host.launchRecordGate === undefined ? {} : { launchRecordGate: host.launchRecordGate }),
     ...(host.threadSettled === undefined ? {} : { threadSettled: host.threadSettled }),
+    programMcpSession: (_thread, id) => (heldMcps.has(id) ? "session-1" : null),
+    programAccessEnds,
   });
   // The agent tools' service over the same hosted program service, as the MCP server builds it.
   const allowed = new Set<string>([profile.id, BLENDER_PROFILE.id]);
-  // Profiles whose registered MCP the thread's agent session holds.
-  const heldMcps = new Set<string>();
   // Each read of "Allow agents", by profile, in order.
   const allowChecks = yield* Queue.unbounded<string>();
   const built = yield* Layer.build(
@@ -9347,6 +9364,7 @@ const fakecad = Effect.fn(function* (
     service,
     programs,
     settings: Context.get(built, ServerSettings.ServerSettingsService),
+    programAccessEnds,
     /** The services T3's agent tools run with. */
     context: built,
     allowChecks,
@@ -10184,13 +10202,18 @@ describe("A program without a hook", () => {
 });
 
 describe("A program whose hook speaks agentAccess", () => {
-  it.live("opens its own listener only while Allow agents is on for its profile", () =>
+  it.live("opens its own listener only while a session holding its MCP may reach it", () =>
     Effect.gen(function* () {
-      const { dir, openRunning, agentListenerCommands, settings } = yield* fakecad(
-        "hook-agent-access",
-        { hook: {} },
-        { ...HOOKED, hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] } },
-      );
+      const { dir, service, openRunning, agentListenerCommands, settings, holdsMcp } =
+        yield* fakecad(
+          "hook-agent-access",
+          { hook: {} },
+          {
+            ...HOOKED,
+            hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] },
+            mcp: FAKECAD_WITH_MCP.mcp,
+          },
+        );
       yield* openRunning;
       const access = agentListenerCommands;
       const told = (expected: ReadonlyArray<string>) =>
@@ -10200,11 +10223,24 @@ describe("A program whose hook speaks agentAccess", () => {
           () =>
             NodeFS.existsSync(NodePath.join(dir, "hook.log")) && access().length >= expected.length,
         ).pipe(Effect.map(() => expect(access()).toEqual(expected)));
+      const grantChecked = service.programGrant({
+        threadId,
+        role: "working",
+        profile: "fakecad",
+        session: "session-1",
+      });
       yield* told(["stopAgentListener"]);
+      // Switched on, but no session holds its MCP: the listener stays shut.
       yield* settings.updateSettings({
         hostedPrograms: { enabled: true, programs: { fakecad: { allowAgents: true } } },
       });
+      yield* grantChecked;
+      expect(access()).toEqual(["stopAgentListener"]);
+      // A session that holds it, seen when its grant is checked: the listener opens.
+      holdsMcp("fakecad", true);
+      yield* grantChecked;
       yield* told(["stopAgentListener", "grantAgentListener"]);
+      // Switched off: it shuts again.
       yield* settings.updateSettings({
         hostedPrograms: { programs: { fakecad: { allowAgents: false } } },
       });

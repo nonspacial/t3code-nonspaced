@@ -83,6 +83,20 @@ const captureOf = (readiness: HostedBlenderSetup.HostedBlenderReadiness | null) 
   readiness?.status === "ok" ? readiness.blenderMcpCapture : null;
 
 /**
+ * Another profile's program stopped being a thread's or a session's to reach: every server of
+ * that profile matching each field given ends. A launch's end names its grant; a thread leaving
+ * a shared program names the thread and role; a master opened anew by another session names the
+ * session it was opened by.
+ */
+export interface ProgramAccessEnd {
+  readonly profile: HostedProgramProfileId;
+  readonly threadId?: ThreadId;
+  readonly session?: string;
+  readonly role?: HostedBlenderRole;
+  readonly grant?: string;
+}
+
+/**
  * What `routeEnds` streams: one thread's ending, setup no longer vouching for the build whose
  * tools sessions were shown (`staleBuild`), or agents switched off for every thread (null).
  */
@@ -90,7 +104,7 @@ export type HostedBlenderRouteEnded =
   | HostedBlenderRouteEnd
   | { readonly staleBuild: BlenderMcpBuild }
   /** Another profile's program ended, and the grant its launch gave with it. */
-  | { readonly grantEnded: string }
+  | { readonly programAccessEnded: ProgramAccessEnd }
   /** Agents were switched off for another profile, or its MCP command changed. */
   /** Agents were switched off for another profile, its MCP command changed, or it went away. */
   | {
@@ -147,7 +161,7 @@ export class HostedBlenderAgents extends Context.Service<
       profile: HostedProgramProfileId,
     ) => Effect.Effect<string | null>;
     /** Another profile's program ended, so whatever its launch granted ends too. */
-    readonly programGrantEnded: (grant: string) => Effect.Effect<void>;
+    readonly programAccessEnded: (end: ProgramAccessEnd) => Effect.Effect<void>;
     /**
      * For the thread's hosted Blender starting now: a private port, its own, that the official
      * add-on listens on for the thread's agents, or null to keep it off. It listens only while the
@@ -273,7 +287,22 @@ const make = Effect.gen(function* () {
 
   const takeCapture = Effect.fn("HostedBlenderAgents.takeCapture")(
     function* (profile: HostedProgramProfile, again: boolean) {
-      const mcp = confirmedMcp(profile);
+      // A capture that waited its turn reads only the command confirmed now.
+      const current = (yield* profileStore.current).find(
+        (candidate) => candidate.id === profile.id,
+      );
+      if (
+        current === undefined ||
+        encodeJson(current.mcp ?? null) !== encodeJson(profile.mcp ?? null)
+      ) {
+        return yield* captureError(
+          profile,
+          current === undefined
+            ? "its profile was removed"
+            : "its MCP command changed while T3 waited to read it",
+        );
+      }
+      const mcp = confirmedMcp(current);
       if (mcp === undefined) {
         return yield* captureError(
           profile,
@@ -447,7 +476,11 @@ const make = Effect.gen(function* () {
             profile.id,
             {
               profile,
-              mcp: mcp === undefined ? null : encodeJson([mcp.command, mcp.env ?? {}, mcpPath]),
+              // The read-only tools too: a provider approves them as the session started.
+              mcp:
+                mcp === undefined
+                  ? null
+                  : encodeJson([mcp.command, mcp.env ?? {}, mcpPath, mcp.readOnlyTools]),
               allowed: Option.isSome(value) && hostedProgramAllowsAgents(value.value, profile.id),
             },
           ] as const;
@@ -526,8 +559,8 @@ const make = Effect.gen(function* () {
           : null;
       },
     ),
-    programGrantEnded: Effect.fn("HostedBlenderAgents.programGrantEnded")(function* (grant) {
-      yield* PubSub.publish(routeEnded, { grantEnded: grant });
+    programAccessEnded: Effect.fn("HostedBlenderAgents.programAccessEnded")(function* (end) {
+      yield* PubSub.publish(routeEnded, { programAccessEnded: end });
     }),
     listenerPort,
     masterListenerPort,

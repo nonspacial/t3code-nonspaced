@@ -1172,6 +1172,17 @@ export const makeOpenCodeAdapterV2 = Effect.fn("makeOpenCodeAdapterV2")(function
             }),
           );
         }
+        // OpenCode registers MCP servers per directory, so an external server would hand a
+        // hosted program's MCP, and this session's credential, to every client there.
+        if (connection.external && mcpSession !== undefined) {
+          const skipped = McpProviderSession.programMcpHttpServers(mcpSession);
+          if (skipped.length > 0) {
+            yield* Effect.logWarning(
+              "OpenCode on an external server gets no hosted program MCPs: it registers MCP servers for every client in the directory.",
+              { servers: skipped.map((server) => server.name) },
+            );
+          }
+        }
         // A server T3 starts serves this session alone. An external one shares
         // added servers with every client in the directory, including threads
         // that switched them off, so it gets none, like T3's own. One that fails

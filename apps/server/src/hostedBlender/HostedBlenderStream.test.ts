@@ -66,6 +66,7 @@ const serve = (
       deleteHeld: () => Effect.void,
       keepHeld: () => Effect.void,
       programGrant: () => Effect.succeed({ _tag: "none" }),
+      withProgramAgentLock: (_target, effect) => effect,
     });
     const auth = Layer.merge(
       Layer.mock(EnvironmentAuth.EnvironmentAuth, {

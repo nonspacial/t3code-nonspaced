@@ -209,6 +209,12 @@ interface Backend {
     Refusal
   >;
   readonly diagnose: (message: JsonObject) => JsonObject;
+  /** Holds viewers off the program while an admitted call runs; Blender's add-on reports its own. */
+  readonly agentLock: <A, E>(
+    caller: BlenderMcpCaller,
+    role: HostedBlenderAgents.HostedBlenderRole,
+    effect: Effect.Effect<A, E>,
+  ) => Effect.Effect<A, E>;
   readonly text: {
     readonly accessEnded: string;
     readonly sessionEnded: string;
@@ -462,6 +468,7 @@ const make = Effect.gen(function* () {
           admit(caller, role, { launch, build });
       }),
       diagnose: withAgentDiagnostic,
+      agentLock: (_caller, _role, effect) => effect,
       text: {
         accessEnded: ACCESS_ENDED,
         sessionEnded: SESSION_ENDED,
@@ -484,6 +491,20 @@ const make = Effect.gen(function* () {
    */
   const programBackend = (profile: HostedProgramProfile): Backend => {
     const { name } = profile;
+    // What the profile's MCP was when this request read it: its command, variables and
+    // read-only tools, so a call admitted later runs only what is confirmed now.
+    const revision = encodeJson(profile.mcp ?? null);
+    const stillCurrent = Effect.gen(function* () {
+      const current = (yield* profileStore.current).find(
+        (candidate) => candidate.id === profile.id,
+      );
+      return (
+        current !== undefined &&
+        confirmedMcp(current) !== undefined &&
+        encodeJson(current.mcp ?? null) === revision
+      );
+    });
+    const agentsOff = `The user switched off "Allow agents" for ${name} in Settings › Hosted programs.`;
     const readOnlyTools = profile.mcp?.readOnlyTools ?? [];
     const readOnly: ReadonlySet<string> = new Set(readOnlyTools);
     const notAvailableText = `${name}'s MCP is not available to this agent session.`;
@@ -510,6 +531,10 @@ const make = Effect.gen(function* () {
         if (unavailable !== undefined) {
           return yield* new ProgramMcpUnavailableError({ reason: unavailable });
         }
+        // Switched off, a registered session learns nothing, and no discovery starts for it.
+        if (!(yield* agents.programAllowsAgents(profile.id))) {
+          return yield* new ProgramMcpUnavailableError({ reason: agentsOff });
+        }
         return (yield* agents.programMcpCapture(profile)).capture;
       }),
       prepare: Effect.fnUntraced(function* (caller, tool) {
@@ -517,6 +542,21 @@ const make = Effect.gen(function* () {
         if (unavailable !== undefined) return yield* refuse(unavailable);
         if (!(yield* allowedByMode(caller.threadId, tool, readOnly))) {
           return yield* refuse(planRefusal(tool), false);
+        }
+        // A tool taken off the read-only list since the session started may still be approved as
+        // one in its provider's config, which reloads only with a new session.
+        const registered = (yield* mcpSessions.read(caller.threadId))?.programMcps?.find(
+          (registration) => registration.profile === profile.id,
+        );
+        if (
+          typeof tool === "string" &&
+          registered?.readOnlyTools.includes(tool) === true &&
+          !readOnly.has(tool)
+        ) {
+          return yield* refuse(
+            `${tool} is no longer one of ${name}'s read-only tools, and this session's approvals still treat it as one, so T3 refuses it until the session restarts. Tell the user.`,
+            false,
+          );
         }
         // A changed command is read again here, so it is never taken under the lock.
         const ends = (error: ProgramMcpCaptureError): Refusal => ({
@@ -526,11 +566,13 @@ const make = Effect.gen(function* () {
         const captured = yield* agents.programMcpCapture(profile).pipe(Effect.mapError(ends));
         const tmpDir = yield* agents.programMcpTmpDir(profile).pipe(Effect.mapError(ends));
         return Effect.fnUntraced(function* (role: HostedBlenderAgents.HostedBlenderRole) {
-          if (!(yield* agents.programAllowsAgents(profile.id))) {
+          // Right before a spawn or a write: the profile, as confirmed now, is the one read.
+          if (!(yield* stillCurrent)) {
             return yield* refuse(
-              `The user switched off "Allow agents" for ${name} in Settings › Hosted programs.`,
+              `${name}'s profile or MCP command changed, or is no longer confirmed, since this call arrived. Call the tool again.`,
             );
           }
+          if (!(yield* agents.programAllowsAgents(profile.id))) return yield* refuse(agentsOff);
           const grant = yield* hostedBlender.programGrant({
             threadId: caller.threadId,
             role,
@@ -551,6 +593,11 @@ const make = Effect.gen(function* () {
         });
       }),
       diagnose: (message) => message,
+      agentLock: (caller, role, effect) =>
+        hostedBlender.withProgramAgentLock(
+          { threadId: caller.threadId, profile: profile.id, role },
+          effect,
+        ),
       text: {
         accessEnded: `Your access to this thread's ${name} ended, so T3 stopped its MCP server. Call program_status to see why and how to get it back.`,
         sessionEnded: `This agent session ended, so T3 stopped ${name}'s MCP server.`,
@@ -789,38 +836,42 @@ const make = Effect.gen(function* () {
               if (finish(child, childId) !== undefined) respond(call, errorMessage(id, reason));
             });
           const prepared = yield* child.backend.prepare(caller, tool).pipe(Effect.result);
-          yield* lock.withPermits(1)(
-            Effect.gen(function* () {
-              if (!pending()) return;
-              const admitted = yield* (
-                prepared._tag === "Failure"
-                  ? Effect.fail(prepared.failure)
-                  : prepared.success(child.role)
-              ).pipe(Effect.result);
-              if (admitted._tag === "Failure") {
-                yield* refused(admitted.failure.reason);
-                if (admitted.failure.endsChild) yield* stop(child, admitted.failure.reason);
-                return;
-              }
-              if (!serves(child, admitted.success)) {
-                const reason =
-                  child.grant === admitted.success.grant
-                    ? child.backend.text.buildChanged
-                    : child.backend.text.accessEnded;
-                yield* refused(reason);
-                return yield* stop(child, reason);
-              }
-              // A cancel or disconnect while the gates were read has withdrawn the call.
-              if (!pending()) return;
-              yield* connection
-                .send({ ...message, id: childId })
-                .pipe(Effect.catch(() => stop(child, child.backend.text.notAnswering)));
-            }),
-          );
-          const answered = yield* Deferred.await(call.done).pipe(
-            Effect.timeoutOption(CALL_TIMEOUT),
-          );
-          if (answered._tag === "None") yield* stop(child, child.backend.text.notAnswering);
+          // From admission to its answer, cancel or revocation, the call holds the agent lock.
+          const admitAndAnswer = Effect.gen(function* () {
+            yield* lock.withPermits(1)(
+              Effect.gen(function* () {
+                if (!pending()) return;
+                const admitted = yield* (
+                  prepared._tag === "Failure"
+                    ? Effect.fail(prepared.failure)
+                    : prepared.success(child.role)
+                ).pipe(Effect.result);
+                if (admitted._tag === "Failure") {
+                  yield* refused(admitted.failure.reason);
+                  if (admitted.failure.endsChild) yield* stop(child, admitted.failure.reason);
+                  return;
+                }
+                if (!serves(child, admitted.success)) {
+                  const reason =
+                    child.grant === admitted.success.grant
+                      ? child.backend.text.buildChanged
+                      : child.backend.text.accessEnded;
+                  yield* refused(reason);
+                  return yield* stop(child, reason);
+                }
+                // A cancel or disconnect while the gates were read has withdrawn the call.
+                if (!pending()) return;
+                yield* connection
+                  .send({ ...message, id: childId })
+                  .pipe(Effect.catch(() => stop(child, child.backend.text.notAnswering)));
+              }),
+            );
+            const answered = yield* Deferred.await(call.done).pipe(
+              Effect.timeoutOption(CALL_TIMEOUT),
+            );
+            if (answered._tag === "None") yield* stop(child, child.backend.text.notAnswering);
+          });
+          yield* child.backend.agentLock(caller, child.role, admitAndAnswer);
         });
         yield* write.pipe(
           Effect.catch((reason) =>
@@ -948,8 +999,15 @@ const make = Effect.gen(function* () {
     if ("staleBuild" in ended) {
       return blender && sameBuild(child.build, ended.staleBuild) ? BUILD_CHANGED : null;
     }
-    if ("grantEnded" in ended) {
-      return child.grant === ended.grantEnded ? child.backend.text.accessEnded : null;
+    if ("programAccessEnded" in ended) {
+      const end = ended.programAccessEnded;
+      return child.profile === end.profile &&
+        (end.threadId === undefined || end.threadId === child.threadId) &&
+        (end.session === undefined || end.session === child.session) &&
+        (end.role === undefined || end.role === child.role) &&
+        (end.grant === undefined || end.grant === child.grant)
+        ? child.backend.text.accessEnded
+        : null;
     }
     if ("profileEnded" in ended) {
       if (child.profile !== ended.profileEnded) return null;

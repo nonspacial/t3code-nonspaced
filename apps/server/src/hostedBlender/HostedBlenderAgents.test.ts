@@ -579,6 +579,17 @@ describe("HostedBlenderAgents.programMcpCapture", () => {
         yield* agents.programMcpCapture(changed);
         assert.strictEqual(startsIn(dir).length, versions * 2);
 
+        // A tool taken off the read-only list is a change too: providers approve as sessions start.
+        yield* profiles.set([
+          BLENDER_PROFILE,
+          { ...changed, mcp: { ...changed.mcp!, readOnlyTools: [] } },
+        ]);
+        yield* endedFor("mcpChanged");
+
+        // A capture still waiting for the old command reads nothing.
+        const stale = yield* agents.captureProgramMcp(changed).pipe(Effect.flip);
+        assert.include(stale.message, "its MCP command changed while T3 waited to read it");
+
         // Gone: its servers end.
         yield* profiles.set([BLENDER_PROFILE]);
         yield* endedFor("removed");
