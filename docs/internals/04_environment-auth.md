@@ -76,9 +76,12 @@ model.
   a command T3 runs as the server's OS user, so saving, overriding, resetting or deleting one
   needs `settings:write` plus `terminal:operate`. Confirming one is a client RPC behind
   `terminal:operate` that approves the revision (a hash of everything the profile runs, MCP
-  included) and the program its `find` resolved to, as the person read them; a person's save in
-  Settings confirms what it saves. A later change, or `find` resolving to another program,
-  unconfirms it, and a confirmed profile launches the program that was confirmed.
+  included) and the program its `find` resolved to, as the person read them; a person's save or
+  override in Settings sends back the revision and program its server preview showed, and is
+  refused as `changed` if either moved. A later change, or `find` resolving to another program,
+  unconfirms it, and a confirmed profile launches the program that was confirmed, rechecked under
+  the launch reservation. A shipped profile is trusted until overridden; an override needs its
+  own approval, and Reset restores T3's. A managed policy never supplies profiles or overrides.
   `HostedProgramProfileConfirmations` is provided to the WebSocket RPC layer alone, so code an
   agent reaches can't yield it without failing typecheck. An agent's `program_profile_save`
   always saves unconfirmed; it changes or deletes only an unconfirmed profile its own thread made,

@@ -155,7 +155,7 @@ Setting up hosted Blender happens in **Settings › Hosted programs** on the web
 
 A profile tells T3 Code how to find, start and show a program. **Settings › Hosted programs** lists them: **Add profile** writes one, and its row's details can edit, delete, or switch **Allow agents** on for it. An agent can write one too, when you ask it to open a program this server has none for.
 
-A profile is a command that runs as you, so nothing an agent writes runs on its own say. Before agents may start a profile someone else wrote, open its details: they show the program its search finds on this server, and the exact command, environment and MCP it runs. **Confirm** approves exactly those. Saving a profile yourself confirms it. If the profile changes later, or its search finds a different program, it shows **Changed since you confirmed it** and needs confirming again. Until then, agents start it only in a thread with Full access; in any other thread they ask you to confirm it.
+A profile is a command that runs as you, so nothing an agent writes runs on its own say. Before agents may start a profile someone else wrote, open its details: they show the program its search finds on this server, and the exact command, environment and MCP it runs. **Confirm** approves exactly those. When you add or edit a profile, **Preview** shows the same before **Save**, and saving confirms what the preview showed. If the profile changes later, or its search finds a different program, it shows **Changed since you confirmed it** and needs confirming again. Until then, agents start it only in a thread with Full access; in any other thread they ask you to confirm it.
 
 ## Its settings
 

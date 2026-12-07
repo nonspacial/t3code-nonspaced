@@ -23776,7 +23776,6 @@
     ", en JSON. Los campos que omitas siguen las actualizaciones de T3 Code."
   ],
   "cb5d16918aa62e4a": "El perfil completo, en JSON.",
-  "3346b20d1acbac04": "Al guardar confirmas lo que ejecuta, tal como lo muestra el panel una vez guardado.",
   "96983ec35b970048": "Guardar",
   "01aae880a05d9548": "Editar",
   "cadcdc7c62ccd6e9": "Cambiado por ti",
@@ -23927,5 +23926,10 @@
     " no informa del uso total de la tarjeta, así que al abrir no se comprueba contra ella."
   ],
   "af0da5c6f27129af": "AMD no indica qué GPU son integradas, así que una con menos de 2 GB de memoria propia cuenta como integrada, y una con más, como tarjeta aparte.",
-  "1f440f44aec6dbec": ["GPU ", ["size"]]
+  "1f440f44aec6dbec": ["GPU ", ["size"]],
+  "52856fdcf4abeb0b": "Lo que ejecuta al guardar",
+  "76238a49b07090c5": "El servidor no envió ninguna revisión que confirmar. Actualiza T3 Code allí.",
+  "ac96efea42be2681": "Previsualízalo para ver qué ejecuta. Guardar confirma exactamente eso.",
+  "dfcf005a46ec9975": "Guardar confirma que esto se ejecuta como tú en este servidor cada vez que se abre:",
+  "7dd084b02f7c4f50": "Previsualizar"
 }

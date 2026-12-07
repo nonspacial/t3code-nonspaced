@@ -23631,7 +23631,6 @@
     " som JSON. Fält du utelämnar följer T3 Codes uppdateringar."
   ],
   "cb5d16918aa62e4a": "Hela profilen som JSON.",
-  "3346b20d1acbac04": "Att spara bekräftar vad den kör, så som panelen visar det när den sparats.",
   "96983ec35b970048": "Spara",
   "01aae880a05d9548": "Redigera",
   "cadcdc7c62ccd6e9": "Ändrad av dig",
@@ -23778,5 +23777,10 @@
     " rapporterar inte kortets totala användning, så öppning kontrolleras inte mot kortet."
   ],
   "af0da5c6f27129af": "AMD anger inte vilka GPU:er som är integrerade, så en med under 2 GB eget minne räknas som integrerad och en med mer som ett eget kort.",
-  "1f440f44aec6dbec": ["GPU ", ["size"]]
+  "1f440f44aec6dbec": ["GPU ", ["size"]],
+  "52856fdcf4abeb0b": "Vad som körs när du sparar",
+  "76238a49b07090c5": "Servern skickade ingen revision att bekräfta. Uppdatera T3 Code där.",
+  "ac96efea42be2681": "Förhandsgranska för att se vad den kör. Att spara bekräftar exakt det.",
+  "dfcf005a46ec9975": "Att spara bekräftar att detta körs som du på den här servern varje gång den öppnas:",
+  "7dd084b02f7c4f50": "Förhandsgranska"
 }

@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - the real-Blender fixture probes the host and reads Blender's /proc entries.
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -3070,7 +3071,7 @@ describe("Endings and recovery", () => {
         Effect.flip,
         Effect.provide(
           Layer.mock(HostedProgramProfiles.HostedProgramProfiles)({
-            get: () => Effect.succeed(undefined),
+            get: () => Effect.undefined,
           }),
         ),
       );
@@ -9488,6 +9489,11 @@ const fakecad = Effect.fn(function* (
           }),
           Layer.mock(ProjectService.ProjectService)({}),
           Layer.succeed(AgentProfiles, [BLENDER_PROFILE, profile]),
+          // Programs are found where the stand-in's PATH has them, as the service runs them.
+          Layer.succeed(SpawnExecutableResolution, (command) => {
+            const found = NodePath.join(bin, command);
+            return NodeFS.existsSync(found) ? found : undefined;
+          }),
           host.waitTimings === undefined
             ? Layer.empty
             : Layer.succeed(ProgramAgents.AgentWaitTimings, host.waitTimings),
@@ -12438,6 +12444,11 @@ const twoPrograms = Effect.fn(function* (
           }),
           Layer.mock(ProjectService.ProjectService)({}),
           Layer.succeed(AgentProfiles, [BLENDER_PROFILE, FAKECAD]),
+          // Programs are found where the stand-in's PATH has them, as the service runs them.
+          Layer.succeed(SpawnExecutableResolution, (command) => {
+            const found = NodePath.join(bin, command);
+            return NodeFS.existsSync(found) ? found : undefined;
+          }),
         ),
       ),
     ),

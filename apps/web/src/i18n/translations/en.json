@@ -23485,7 +23485,6 @@
     ", as JSON. Fields you leave out follow T3 Code's updates."
   ],
   "cb5d16918aa62e4a": "The whole profile, as JSON.",
-  "3346b20d1acbac04": "Saving confirms what it runs, as the drawer shows it once saved.",
   "96983ec35b970048": "Save",
   "01aae880a05d9548": "Edit",
   "cadcdc7c62ccd6e9": "Changed by you",
@@ -23632,5 +23631,10 @@
     " doesn't report the card's total use, so opening isn't checked against this card."
   ],
   "af0da5c6f27129af": "AMD doesn't say which GPUs are integrated, so one with under 2 GB of its own memory counts as integrated, and one given more counts as a separate card.",
-  "1f440f44aec6dbec": ["GPU ", ["size"]]
+  "1f440f44aec6dbec": ["GPU ", ["size"]],
+  "52856fdcf4abeb0b": "What saving runs",
+  "76238a49b07090c5": "The server sent no revision to confirm. Update T3 Code there.",
+  "ac96efea42be2681": "Preview it to see what it runs. Saving confirms exactly that.",
+  "dfcf005a46ec9975": "Saving confirms that this runs as you on this server whenever it opens:",
+  "7dd084b02f7c4f50": "Preview"
 }

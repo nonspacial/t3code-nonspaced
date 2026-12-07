@@ -218,29 +218,65 @@ function ConfirmStep(props: {
   );
 }
 
+/** What the server previewed for the text as it then read. */
+interface Previewed {
+  readonly text: string;
+  readonly listing: HostedProgramListing;
+}
+
+/** A preview's answer: what saving would run, or why there is nothing to show. */
+type PreviewAnswer =
+  | { readonly _tag: "previewed"; readonly listing: HostedProgramListing }
+  | { readonly _tag: "refused"; readonly error: string };
+
 /**
- * A profile as JSON, saved whole by `onSave`, which answers an error to show or null once saved.
- * Saving confirms what the saved profile runs.
+ * A profile as JSON. Preview asks the server what saving it would run, and Save stays off until
+ * that preview is of the text as it stands: saving confirms exactly what was previewed.
  */
 export function ProfileEditor(props: {
   readonly id: string;
   readonly heading: ReactNode;
   readonly initial: string;
-  readonly onSave: (parsed: unknown) => Promise<string | null>;
+  readonly onPreview: (parsed: unknown) => Promise<PreviewAnswer>;
+  /** Answers an error to show, or null once saved. */
+  readonly onSave: (parsed: unknown, previewed: HostedProgramListing) => Promise<string | null>;
+  readonly renderPreview: (listing: HostedProgramListing) => ReactNode;
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
   const [text, setText] = useState(props.initial);
   const [error, setError] = useState<string | null>(null);
-  const submit = async () => {
-    let parsed: unknown;
+  const [previewed, setPreviewed] = useState<Previewed | null>(null);
+  const current = previewed !== null && previewed.text === text ? previewed.listing : null;
+  const parsedText = () => {
     try {
-      parsed = JSON.parse(text);
+      return { ok: true as const, value: JSON.parse(text) as unknown };
     } catch {
       setError(gt`That isn't valid JSON.`);
+      return { ok: false as const };
+    }
+  };
+  const preview = async () => {
+    const parsed = parsedText();
+    if (!parsed.ok) return;
+    const asked = text;
+    const answer = await props.onPreview(parsed.value);
+    if (answer._tag === "refused") {
+      setError(answer.error);
+      setPreviewed(null);
       return;
     }
-    setError(await props.onSave(parsed));
+    setError(null);
+    setPreviewed({ text: asked, listing: answer.listing });
+  };
+  const submit = async () => {
+    if (current === null) return;
+    const parsed = parsedText();
+    if (!parsed.ok) return;
+    const refused = await props.onSave(parsed.value, current);
+    setError(refused);
+    // Refused as changed: what it would run now needs another look.
+    if (refused !== null) setPreviewed(null);
   };
   return (
     <div className="flex flex-col gap-2 px-6 pb-6">
@@ -255,16 +291,28 @@ export function ProfileEditor(props: {
         onChange={(event) => setText(event.currentTarget.value)}
         aria-invalid={error !== null}
       />
-      <p className="text-muted-foreground text-xs">
-        <T>Saving confirms what it runs, as the drawer shows it once saved.</T>
-      </p>
       {error === null ? null : (
         <p role="alert" className="text-destructive-foreground text-xs">
           {error}
         </p>
       )}
+      {current === null ? (
+        <p className="text-muted-foreground text-xs">
+          <T>Preview it to see what it runs. Saving confirms exactly that.</T>
+        </p>
+      ) : (
+        <section aria-label={gt`What saving runs`} className="rounded-md border p-3">
+          <p className="mb-2 font-medium text-xs">
+            <T>Saving confirms that this runs as you on this server whenever it opens:</T>
+          </p>
+          {props.renderPreview(current)}
+        </section>
+      )}
       <span className="flex gap-2">
-        <Button size="sm" onClick={submit}>
+        <Button size="sm" variant="outline" onClick={preview}>
+          <T context="see what a program profile would run before saving it">Preview</T>
+        </Button>
+        <Button size="sm" onClick={submit} disabled={current === null}>
           <T context="store a program profile">Save</T>
         </Button>
         <Button size="sm" variant="ghost" onClick={props.onCancel}>
@@ -275,23 +323,105 @@ export function ProfileEditor(props: {
   );
 }
 
-/** Saves a profile a person wrote, new or edited, answering an error to show or null. */
-export function useSaveProfile(environmentId: EnvironmentId | null) {
+/** The revision and program a person reviewed in a preview, which a save sends back. */
+const reviewedIn = (listing: HostedProgramListing) =>
+  listing.revision === undefined
+    ? undefined
+    : {
+        revision: listing.revision,
+        ...(listing.program === undefined ? {} : { program: listing.program }),
+      };
+
+/**
+ * Previews and saves of what a person writes: a profile, new or edited, and a shipped profile's
+ * override. Each answers an error to show, or what it previewed.
+ */
+export function useProfileDrafts(environmentId: EnvironmentId | null) {
   const gt = useGT();
   const m = useMessages();
-  const save = useAtomCommand(hostedBlenderEnvironment.saveProfile, { reportFailure: false });
-  return async (parsed: unknown, check: (id: string) => string | null) => {
+  const previewCommand = useAtomCommand(hostedBlenderEnvironment.previewProfile, {
+    reportFailure: false,
+  });
+  const saveCommand = useAtomCommand(hostedBlenderEnvironment.saveProfile, {
+    reportFailure: false,
+  });
+  const overrideCommand = useAtomCommand(hostedBlenderEnvironment.overrideProfile, {
+    reportFailure: false,
+  });
+  const notPreviewed = () => gt`The server sent no revision to confirm. Update T3 Code there.`;
+  const draftOf = (parsed: unknown) => {
     const decoded = decodeDraft(parsed);
-    if (decoded._tag === "Failure") {
-      return gt`That isn't a valid profile: ${{ detail: decoded.failure.message }}`;
-    }
-    const refused = check(decoded.success.id);
-    if (refused !== null || environmentId === null) return refused;
-    const result: CommandResult = await save({
-      environmentId,
-      input: { profile: decoded.success },
-    });
-    return result._tag === "Failure" ? formatEnvironmentQueryError(result.cause, m) : null;
+    return decoded._tag === "Failure"
+      ? ({
+          _tag: "refused",
+          error: gt`That isn't a valid profile: ${{ detail: decoded.failure.message }}`,
+        } as const)
+      : ({ _tag: "draft", draft: decoded.success } as const);
+  };
+  const overrideOf = (parsed: unknown) => {
+    const decoded = decodeOverride(parsed);
+    return decoded._tag === "Failure"
+      ? ({
+          _tag: "refused",
+          error: gt`That isn't a valid override: ${{ detail: decoded.failure.message }}`,
+        } as const)
+      : ({ _tag: "override", override: decoded.success } as const);
+  };
+  const answered = (
+    result:
+      | { readonly _tag: "Success"; readonly value: HostedProgramListing }
+      | { readonly _tag: "Failure"; readonly cause: Cause.Cause<unknown> },
+  ): PreviewAnswer =>
+    result._tag === "Failure"
+      ? { _tag: "refused", error: formatEnvironmentQueryError(result.cause, m) }
+      : { _tag: "previewed", listing: result.value };
+  const failed = (result: CommandResult) =>
+    result._tag === "Failure" ? formatEnvironmentQueryError(result.cause, m) : null;
+
+  return {
+    previewDraft: async (
+      parsed: unknown,
+      check: (id: string) => string | null,
+    ): Promise<PreviewAnswer> => {
+      const read = draftOf(parsed);
+      if (read._tag === "refused") return read;
+      const refused = check(read.draft.id);
+      if (refused !== null) return { _tag: "refused", error: refused };
+      if (environmentId === null) return { _tag: "refused", error: notPreviewed() };
+      return answered(await previewCommand({ environmentId, input: { profile: read.draft } }));
+    },
+    saveDraft: async (parsed: unknown, previewed: HostedProgramListing) => {
+      const read = draftOf(parsed);
+      if (read._tag === "refused") return read.error;
+      const reviewed = reviewedIn(previewed);
+      if (reviewed === undefined || environmentId === null) return notPreviewed();
+      return failed(
+        await saveCommand({ environmentId, input: { profile: read.draft, ...reviewed } }),
+      );
+    },
+    previewOverride: async (id: string, parsed: unknown): Promise<PreviewAnswer> => {
+      const read = overrideOf(parsed);
+      if (read._tag === "refused") return read;
+      if (environmentId === null) return { _tag: "refused", error: notPreviewed() };
+      return answered(
+        await previewCommand({
+          environmentId,
+          input: { shipped: id, override: read.override },
+        }),
+      );
+    },
+    saveOverride: async (id: string, parsed: unknown, previewed: HostedProgramListing) => {
+      const read = overrideOf(parsed);
+      if (read._tag === "refused") return read.error;
+      const reviewed = reviewedIn(previewed);
+      if (reviewed === undefined || environmentId === null) return notPreviewed();
+      return failed(
+        await overrideCommand({
+          environmentId,
+          input: { profile: id, override: read.override, ...reviewed },
+        }),
+      );
+    },
   };
 }
 
@@ -304,6 +434,7 @@ export function ProfileActions(props: {
   readonly listing: HostedProgramListing;
   readonly onChanged: () => void;
   readonly onDeleted: () => void;
+  readonly renderPreview: (listing: HostedProgramListing) => ReactNode;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -314,10 +445,7 @@ export function ProfileActions(props: {
   const canChange = useAtomValue(
     hostedBlenderEnvironment.saveProfile.permissionAtom(environmentId),
   );
-  const saveProfile = useSaveProfile(environmentId);
-  const override = useAtomCommand(hostedBlenderEnvironment.overrideProfile, {
-    reportFailure: false,
-  });
+  const drafts = useProfileDrafts(environmentId);
   const reset = useAtomCommand(hostedBlenderEnvironment.resetProfile, { reportFailure: false });
   const remove = useAtomCommand(hostedBlenderEnvironment.deleteProfile, { reportFailure: false });
   const [editing, setEditing] = useState(false);
@@ -341,22 +469,16 @@ export function ProfileActions(props: {
   const failed = (result: CommandResult) =>
     result._tag === "Failure" ? formatEnvironmentQueryError(result.cause, m) : null;
 
-  const save = async (parsed: unknown) => {
-    if (!shipped) {
-      const refused = await saveProfile(parsed, (id) =>
-        id === profile.id ? null : gt`Keep its id, ${{ id: profile.id }}.`,
-      );
-      if (refused === null) setEditing(false);
-      props.onChanged();
-      return refused;
-    }
-    const decoded = decodeOverride(parsed);
-    if (decoded._tag === "Failure") {
-      return gt`That isn't a valid override: ${{ detail: decoded.failure.message }}`;
-    }
-    const refused = failed(
-      await override({ environmentId, input: { profile: profile.id, override: decoded.success } }),
-    );
+  const preview = (parsed: unknown) =>
+    shipped
+      ? drafts.previewOverride(profile.id, parsed)
+      : drafts.previewDraft(parsed, (id) =>
+          id === profile.id ? null : gt`Keep its id, ${{ id: profile.id }}.`,
+        );
+  const save = async (parsed: unknown, previewed: HostedProgramListing) => {
+    const refused = shipped
+      ? await drafts.saveOverride(profile.id, parsed, previewed)
+      : await drafts.saveDraft(parsed, previewed);
     if (refused === null) setEditing(false);
     props.onChanged();
     return refused;
@@ -377,7 +499,9 @@ export function ProfileActions(props: {
           )
         }
         initial={editableText(listing)}
+        onPreview={preview}
         onSave={save}
+        renderPreview={props.renderPreview}
         onCancel={() => setEditing(false)}
       />
     );

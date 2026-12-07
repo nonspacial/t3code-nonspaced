@@ -23792,7 +23792,6 @@
     ", em JSON. Os campos que você omitir seguem as atualizações do T3 Code."
   ],
   "cb5d16918aa62e4a": "O perfil completo, em JSON.",
-  "3346b20d1acbac04": "Salvar confirma o que ele executa, como o painel mostra depois de salvo.",
   "96983ec35b970048": "Salvar",
   "01aae880a05d9548": "Editar",
   "cadcdc7c62ccd6e9": "Alterado por você",
@@ -23941,5 +23940,10 @@
     " não informa o uso total da placa, então abrir não é verificado contra ela."
   ],
   "af0da5c6f27129af": "A AMD não informa quais GPUs são integradas, então uma com menos de 2 GB de memória própria conta como integrada, e uma com mais, como placa separada.",
-  "1f440f44aec6dbec": ["GPU ", ["size"]]
+  "1f440f44aec6dbec": ["GPU ", ["size"]],
+  "52856fdcf4abeb0b": "O que salvar executa",
+  "76238a49b07090c5": "O servidor não enviou nenhuma revisão para confirmar. Atualize o T3 Code nele.",
+  "ac96efea42be2681": "Visualize para ver o que ele executa. Salvar confirma exatamente isso.",
+  "dfcf005a46ec9975": "Salvar confirma que isto é executado como você neste servidor sempre que for aberto:",
+  "7dd084b02f7c4f50": "Visualizar"
 }

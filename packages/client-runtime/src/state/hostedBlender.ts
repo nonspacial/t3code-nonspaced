@@ -583,7 +583,15 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
       tag: WS_METHODS.hostedProgramListProfiles,
       refreshTrigger: ({ environmentId }) => profilesSignal(environmentId),
     }),
-    /** A person saves a profile they or an agent made, which confirms it as saved. */
+    /**
+     * What saving a draft or a shipped profile's override would run, unsaved: its launch, the
+     * program its `find` resolves to and its revision, which the save then sends back.
+     */
+    previewProfile: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:preview-profile",
+      tag: WS_METHODS.hostedProgramPreviewProfile,
+    }),
+    /** A person saves the profile they previewed, which confirms it as previewed. */
     saveProfile: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-program:save-profile",
       tag: WS_METHODS.hostedProgramSaveProfile,

@@ -122,6 +122,8 @@ const state = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   capabilities: {} as Record<string, boolean>,
   commands: [] as Array<{ readonly label: string; readonly value: unknown }>,
+  /** What the server previews a draft as. */
+  previewed: null as HostedProgramListing | null,
   patches: [] as Array<unknown>,
   // Settings write plus terminal operate, and terminal operate: what the session holds.
   canChangeProfiles: true,
@@ -195,7 +197,10 @@ vi.mock(import("~/state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: ((command: { readonly label: string }) => async (value: unknown) => {
     state.commands.push({ label: command.label, value });
-    return { _tag: "Success", value: undefined };
+    return {
+      _tag: "Success",
+      value: command.label.endsWith(":preview-profile") ? state.previewed : undefined,
+    };
   }) as never,
 }));
 
@@ -205,6 +210,7 @@ import { HostedProgramsSettingsPanel } from "./HostedProgramsSettings";
 const hostingBlender = (settings: Record<string, unknown> = {}) => {
   state.capabilities = { hostedPrograms: true };
   state.commands = [];
+  state.previewed = null;
   state.patches = [];
   state.canChangeProfiles = true;
   state.canConfirmProfiles = true;
@@ -858,27 +864,57 @@ describe("Settings › Hosted programs", () => {
     void screen;
   });
 
-  it("adds a profile from a template, refusing an id another profile has", async () => {
+  it("adds a profile from a template once its preview shows what saving runs", async () => {
     hostingBlender();
     state.profiles = [LISTING, FAKECAD_LISTING];
     await using screen = await openSettings();
     await screen.getByRole("button", { name: "Add profile" }).click();
     const sheet = page.getByRole("dialog", { name: "New profile" });
     const editor = sheet.getByRole("textbox");
+    const save = sheet.getByRole("button", { name: "Save" });
     const template = JSON.parse((editor.element() as HTMLTextAreaElement).value);
     expect(template).toMatchObject({ schemaVersion: 1, id: "my-program" });
+    await expect.element(save).toBeDisabled();
     await editor.fill(JSON.stringify({ ...template, id: "fakecad" }));
-    await sheet.getByRole("button", { name: "Save" }).click();
+    await sheet.getByRole("button", { name: "Preview" }).click();
     await expect
       .element(sheet.getByText("A profile already has the id fakecad: choose another."))
       .toBeVisible();
-    expect(sent("save-profile")).toEqual([]);
-    await editor.fill(JSON.stringify({ ...template, id: "krita", name: "Krita", find: ["krita"] }));
-    await sheet.getByRole("button", { name: "Save" }).click();
+    expect(sent("preview-profile")).toEqual([]);
+    await expect.element(save).toBeDisabled();
+
+    const krita = { ...template, id: "krita", name: "Krita", find: ["krita"] };
+    state.previewed = {
+      profile: { ...krita, origin: "user" },
+      launch: {
+        command: [{ parts: [{ value: "program" }] }, { parts: [{ value: "file" }] }],
+        env: [{ name: "KRITA_PLUGINS", parts: ["/opt/krita-plugins"] }],
+      },
+      revision: HostedProgramProfileRevision.make("rev-krita"),
+      confirmed: false,
+      program: "/usr/bin/krita",
+    };
+    await editor.fill(JSON.stringify(krita));
+    await sheet.getByRole("button", { name: "Preview" }).click();
+    const preview = sheet.getByRole("region", { name: "What saving runs" });
+    await expect.element(preview).toBeVisible();
+    expect(preview.element().textContent).toContain("On this server that is /usr/bin/krita.");
+    await expect.element(preview.getByText("KRITA_PLUGINS=/opt/krita-plugins")).toBeVisible();
+    expect(sent("preview-profile").map((command) => command.value)).toEqual([
+      { environmentId: "environment-1", input: { profile: krita } },
+    ]);
+    await expect.element(save).toBeEnabled();
+
+    // A change after the preview needs another look before it can be saved.
+    await editor.fill(JSON.stringify({ ...krita, name: "Krita 6" }));
+    await expect.element(save).toBeDisabled();
+    await expect.element(preview).not.toBeInTheDocument();
+    await editor.fill(JSON.stringify(krita));
+    await save.click();
     expect(sent("save-profile").map((command) => command.value)).toEqual([
       {
         environmentId: "environment-1",
-        input: { profile: { ...template, id: "krita", name: "Krita", find: ["krita"] } },
+        input: { profile: krita, revision: "rev-krita", program: "/usr/bin/krita" },
       },
     ]);
     await expect.element(sheet).not.toBeInTheDocument();

@@ -23893,7 +23893,6 @@
     ", en JSON. Les champs que vous omettez suivent les mises à jour de T3 Code."
   ],
   "cb5d16918aa62e4a": "Le profil complet, en JSON.",
-  "3346b20d1acbac04": "Enregistrer confirme ce qu'il exécute, tel que le panneau l'affiche une fois enregistré.",
   "96983ec35b970048": "Enregistrer",
   "01aae880a05d9548": "Modifier",
   "cadcdc7c62ccd6e9": "Modifié par vous",
@@ -24040,5 +24039,10 @@
     " ne donne pas l'utilisation totale de la carte : l'ouverture n'est pas vérifiée par rapport à elle."
   ],
   "af0da5c6f27129af": "AMD n'indique pas quels GPU sont intégrés : un GPU avec moins de 2 Go de mémoire propre compte comme intégré, et un avec plus comme carte à part.",
-  "1f440f44aec6dbec": ["GPU ", ["size"]]
+  "1f440f44aec6dbec": ["GPU ", ["size"]],
+  "52856fdcf4abeb0b": "Ce que l'enregistrement exécute",
+  "76238a49b07090c5": "Le serveur n'a envoyé aucune révision à confirmer. Mettez T3 Code à jour sur celui-ci.",
+  "ac96efea42be2681": "Prévisualisez-le pour voir ce qu'il exécute. L'enregistrer confirme exactement cela.",
+  "dfcf005a46ec9975": "L'enregistrer confirme que ceci s'exécute en votre nom sur ce serveur à chaque ouverture :",
+  "7dd084b02f7c4f50": "Prévisualiser"
 }

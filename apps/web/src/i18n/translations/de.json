@@ -23844,7 +23844,6 @@
     " als JSON. Felder, die du weglässt, folgen den Updates von T3 Code."
   ],
   "cb5d16918aa62e4a": "Das ganze Profil als JSON.",
-  "3346b20d1acbac04": "Beim Speichern bestätigst du, was es ausführt, so wie die Leiste es nach dem Speichern zeigt.",
   "96983ec35b970048": "Speichern",
   "01aae880a05d9548": "Bearbeiten",
   "cadcdc7c62ccd6e9": "Von dir geändert",
@@ -23990,5 +23989,10 @@
     " meldet die Gesamtbelegung der Karte nicht, daher wird das Öffnen nicht gegen diese Karte geprüft."
   ],
   "af0da5c6f27129af": "AMD gibt nicht an, welche GPUs integriert sind. Eine mit weniger als 2 GB eigenem Speicher zählt daher als integriert, eine mit mehr als eigene Karte.",
-  "1f440f44aec6dbec": ["GPU ", ["size"]]
+  "1f440f44aec6dbec": ["GPU ", ["size"]],
+  "52856fdcf4abeb0b": "Was beim Speichern ausgeführt wird",
+  "76238a49b07090c5": "Der Server hat keine Revision zum Bestätigen gesendet. Aktualisiere dort T3 Code.",
+  "ac96efea42be2681": "Zeige eine Vorschau an, um zu sehen, was es ausführt. Speichern bestätigt genau das.",
+  "dfcf005a46ec9975": "Speichern bestätigt, dass dies bei jedem Öffnen als du auf diesem Server ausgeführt wird:",
+  "7dd084b02f7c4f50": "Vorschau"
 }

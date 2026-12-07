@@ -40,7 +40,7 @@ import {
   ProfileAgents,
   ProfileEditor,
   ProfileReview,
-  useSaveProfile,
+  useProfileDrafts,
 } from "./HostedProgramProfileActions";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
@@ -120,7 +120,7 @@ export function HostedProgramProfiles(props: {
   const canAdd = useAtomValue(
     hostedBlenderEnvironment.saveProfile.permissionAtom(props.environmentId),
   );
-  const saveProfile = useSaveProfile(props.environmentId);
+  const drafts = useProfileDrafts(props.environmentId);
   const shown = profiles.listings?.find((listing) => listing.profile.id === shownId) ?? null;
 
   if (props.environmentId === null) return null;
@@ -152,18 +152,18 @@ export function HostedProgramProfiles(props: {
   }
 
   const listings = profiles.listings;
-  const addProfile = async (parsed: unknown) => {
-    let added: string | null = null;
-    const refused = await saveProfile(parsed, (id) => {
-      added = id;
-      return listings.some((listing) => listing.profile.id === id)
+  const previewNew = (parsed: unknown) =>
+    drafts.previewDraft(parsed, (id) =>
+      listings.some((listing) => listing.profile.id === id)
         ? gt`A profile already has the id ${{ id }}: choose another.`
-        : null;
-    });
+        : null,
+    );
+  const addProfile = async (parsed: unknown, previewed: HostedProgramListing) => {
+    const refused = await drafts.saveDraft(parsed, previewed);
     profiles.refresh();
     if (refused === null) {
       setAdding(false);
-      setShownId(added);
+      setShownId(previewed.profile.id);
     }
     return refused;
   };
@@ -259,7 +259,9 @@ export function HostedProgramProfiles(props: {
               id="new"
               heading={<T>The whole profile, as JSON.</T>}
               initial={NEW_PROFILE_TEMPLATE}
+              onPreview={previewNew}
               onSave={addProfile}
+              renderPreview={(listing) => <DraftPreview listing={listing} />}
               onCancel={() => setAdding(false)}
             />
           ) : null}
@@ -645,6 +647,36 @@ function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
   return props.profile.recovery.note;
 }
 
+/** What saving a draft would run, as the server previewed it: the program, launch and MCP. */
+function DraftPreview(props: { readonly listing: HostedProgramListing }) {
+  const { profile, launch, mcp, program } = props.listing;
+  return (
+    <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+      <Fact label={<T context="the program a profile runs">Program</T>}>
+        <FoundProgram listing={props.listing} />
+      </Fact>
+      <Fact label={<T>Command</T>}>
+        <LaunchCommand preview={launch} />
+        <LaunchNotes preview={launch} program={profile.name} path={program} />
+      </Fact>
+      <Fact label={<T context="environment variables">Environment</T>}>
+        {launch.env.length === 0 ? (
+          <T>Nothing added</T>
+        ) : (
+          launch.env.map((variable) => (
+            <code key={variable.name} className="block font-mono text-xs break-all">
+              {`${variable.name}=${partsText(variable.parts)}`}
+            </code>
+          ))
+        )}
+      </Fact>
+      <Fact label="MCP">
+        {mcp === undefined ? <T>None registered</T> : <LaunchCommand preview={mcp} />}
+      </Fact>
+    </dl>
+  );
+}
+
 /** Exactly what the profile runs and how T3 Code treats it. */
 function ProfileDetails(props: {
   readonly environmentId: EnvironmentId;
@@ -883,6 +915,7 @@ function ProfileDetails(props: {
         listing={props.listing}
         onChanged={props.onChanged}
         onDeleted={props.onDeleted}
+        renderPreview={(listing) => <DraftPreview listing={listing} />}
       />
     </>
   );

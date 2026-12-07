@@ -1158,9 +1158,11 @@ describe("hosted program profile authorization", () => {
             group.toLayerHandler(WS_METHODS.hostedProgramListProfiles, () =>
               Effect.sync(() => (handled.push(WS_METHODS.hostedProgramListProfiles), [])),
             ),
-            group.toLayerHandler(
-              WS_METHODS.hostedProgramPreviewProfile,
-              changed(WS_METHODS.hostedProgramPreviewProfile),
+            // Its answer is never read here: only whether the call reached it.
+            group.toLayerHandler(WS_METHODS.hostedProgramPreviewProfile, () =>
+              Effect.sync(
+                () => (handled.push(WS_METHODS.hostedProgramPreviewProfile), {} as never),
+              ),
             ),
             group.toLayerHandler(
               WS_METHODS.hostedProgramSaveProfile,

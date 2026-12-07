@@ -25492,7 +25492,6 @@
     " jako JSON. Pola, które pominiesz, podążają za aktualizacjami T3 Code."
   ],
   "cb5d16918aa62e4a": "Cały profil jako JSON.",
-  "3346b20d1acbac04": "Zapisanie potwierdza to, co uruchamia, tak jak panel pokaże to po zapisaniu.",
   "96983ec35b970048": "Zapisz",
   "01aae880a05d9548": "Edytuj",
   "cadcdc7c62ccd6e9": "Zmienione przez Ciebie",
@@ -25639,5 +25638,10 @@
     " nie podaje całkowitego użycia karty, więc otwieranie nie jest sprawdzane względem niej."
   ],
   "af0da5c6f27129af": "AMD nie podaje, które GPU są zintegrowane, więc GPU z mniej niż 2 GB własnej pamięci liczy się jako zintegrowane, a z większą jako osobna karta.",
-  "1f440f44aec6dbec": ["GPU ", ["size"]]
+  "1f440f44aec6dbec": ["GPU ", ["size"]],
+  "52856fdcf4abeb0b": "Co uruchomi zapisanie",
+  "76238a49b07090c5": "Serwer nie wysłał wersji do potwierdzenia. Zaktualizuj tam T3 Code.",
+  "ac96efea42be2681": "Wyświetl podgląd, aby zobaczyć, co uruchamia. Zapisanie potwierdza dokładnie to.",
+  "dfcf005a46ec9975": "Zapisanie potwierdza, że to będzie uruchamiane jako ty na tym serwerze przy każdym otwarciu:",
+  "7dd084b02f7c4f50": "Podgląd"
 }
