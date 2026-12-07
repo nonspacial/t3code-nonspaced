@@ -389,7 +389,7 @@ export const hostedProgramProfilesKey = (
       ]);
 
 /** Blender's atoms: inputs as before hosted programs, sent as the server it reaches takes them. */
-export function createHostedBlenderEnvironmentAtoms<R, E>(
+export function createHostedProgramEnvironmentAtoms<R, E>(
   runtime: Atom.AtomRuntime<EnvironmentRegistry | R, E>,
   options: {
     /** The environment's `hostedProgramProfilesKey`, as the client's settings hold it. */

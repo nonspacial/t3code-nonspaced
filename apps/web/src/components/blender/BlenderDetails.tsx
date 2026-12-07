@@ -22,7 +22,7 @@ import { formatBytes } from "~/lib/formatBytes";
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import {
   useHostedBlenderSetupState,
-  useHostedBlenderState,
+  useHostedProgramState,
   useProgramAgentsAllowed,
 } from "~/state/hostedBlender";
 
@@ -103,7 +103,7 @@ function BlenderDetailsContent(props: BlenderDetailsProps) {
   const blender = props.program.id === BLENDER_PROFILE_ID;
   const program = props.program.name;
   // Another program the thread runs, which the pane shows while this one floats.
-  const thread = useHostedBlenderState(props.threadRef);
+  const thread = useHostedProgramState(props.threadRef);
   const other = [
     ...(thread?.status === "running" || thread?.status === "starting" ? [BLENDER_PROFILE_ID] : []),
     ...otherPrograms(thread).flatMap((entry) =>

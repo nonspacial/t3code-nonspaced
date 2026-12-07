@@ -30,7 +30,7 @@ import {
   isRestoreReplacingUnsaved,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
-import { hostedBlenderEnvironment } from "~/state/hostedBlender";
+import { hostedProgramEnvironment } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
@@ -63,8 +63,8 @@ export function ReloadedNotice(props: {
   const gt = useGT();
   const m = useMessages();
   const { environmentId, threadId } = props.threadRef;
-  const canRestore = useAtomValue(hostedBlenderEnvironment.reopen.permissionAtom(environmentId));
-  const reopen = useAtomCommand(hostedBlenderEnvironment.reopen, { reportFailure: false });
+  const canRestore = useAtomValue(hostedProgramEnvironment.reopen.permissionAtom(environmentId));
+  const reopen = useAtomCommand(hostedProgramEnvironment.reopen, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const name = fileName(props.copyKey.slice(props.copyKey.indexOf(":") + 1));
@@ -187,10 +187,10 @@ export function MasterCard(props: {
   const gt = useGT();
   const m = useMessages();
   const { environmentId, threadId } = props.threadRef;
-  const canOpen = useAtomValue(hostedBlenderEnvironment.openMaster.permissionAtom(environmentId));
-  const canMove = useAtomValue(hostedBlenderEnvironment.moveIntoT3.permissionAtom(environmentId));
-  const openMaster = useAtomCommand(hostedBlenderEnvironment.openMaster, { reportFailure: false });
-  const moveIntoT3 = useAtomCommand(hostedBlenderEnvironment.moveIntoT3, { reportFailure: false });
+  const canOpen = useAtomValue(hostedProgramEnvironment.openMaster.permissionAtom(environmentId));
+  const canMove = useAtomValue(hostedProgramEnvironment.moveIntoT3.permissionAtom(environmentId));
+  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, { reportFailure: false });
+  const moveIntoT3 = useAtomCommand(hostedProgramEnvironment.moveIntoT3, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const memory = useOpenAnyway();
   const name = fileName(props.state.relativePath);

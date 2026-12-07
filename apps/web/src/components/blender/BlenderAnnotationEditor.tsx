@@ -12,7 +12,7 @@ import { useRef, useState } from "react";
 import type { ComposerThreadTarget } from "~/composerDraftStore";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { randomUUID } from "~/lib/utils";
-import { hostedBlenderEnvironment } from "~/state/hostedBlender";
+import { hostedProgramEnvironment } from "~/state/hostedBlender";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { ModelAnnotationEditor } from "../files/ModelAnnotationEditor";
@@ -94,10 +94,10 @@ export function useBlenderAnnotation(input: {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [frozen, setFrozen] = useState<FrozenBlenderFrame | null>(null);
   const [capturing, setCapturing] = useState(false);
-  const captureView = useAtomCommand(hostedBlenderEnvironment.captureView, {
+  const captureView = useAtomCommand(hostedProgramEnvironment.captureView, {
     reportFailure: false,
   });
-  const findHits = useAtomCommand(hostedBlenderEnvironment.findHits, { reportFailure: false });
+  const findHits = useAtomCommand(hostedProgramEnvironment.findHits, { reportFailure: false });
   const gt = useGT();
   const { environmentId, threadId } = input.threadRef;
   const role = input.master === true ? ({ role: "master" } as const) : {};

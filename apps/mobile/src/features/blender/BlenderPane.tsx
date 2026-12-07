@@ -46,7 +46,7 @@ import { cn } from "../../lib/cn";
 import { uuidv4 } from "../../lib/uuid";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { m } from "../../i18n/messages";
-import { hostedBlenderEnvironment, useHostedBlenderStreamAccess } from "../../state/hostedBlender";
+import { hostedProgramEnvironment, useHostedBlenderStreamAccess } from "../../state/hostedBlender";
 import { useEnvironmentScopeDenied } from "../../state/session";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -80,9 +80,9 @@ export function ReloadNotices(props: {
 }) {
   const gt = useGT();
   const canRestore = useAtomValue(
-    hostedBlenderEnvironment.reopen.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.reopen.permissionAtom(props.environmentId),
   );
-  const reopen = useAtomCommand(hostedBlenderEnvironment.reopen, { reportFailure: false });
+  const reopen = useAtomCommand(hostedProgramEnvironment.reopen, { reportFailure: false });
   const [pending, setPending] = useState(false);
   // Hidden until the next reload keeps a copy; the copy itself stays as any kept copy does.
   const [dismissed, setDismissed] = useAtom(
@@ -182,10 +182,10 @@ export function HeldCopiesNotice(props: {
   const messages = useMessages();
   const locale = useFormattingLocale();
   const canAnswer = useAtomValue(
-    hostedBlenderEnvironment.deleteHeld.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.deleteHeld.permissionAtom(props.environmentId),
   );
-  const deleteHeld = useAtomCommand(hostedBlenderEnvironment.deleteHeld, { reportFailure: false });
-  const keepHeld = useAtomCommand(hostedBlenderEnvironment.keepHeld, { reportFailure: false });
+  const deleteHeld = useAtomCommand(hostedProgramEnvironment.deleteHeld, { reportFailure: false });
+  const keepHeld = useAtomCommand(hostedProgramEnvironment.keepHeld, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const answer = async (keep: boolean) => {
     setPending(true);
@@ -324,10 +324,10 @@ export function KeptCopyCard(props: {
 }) {
   const gt = useGT();
   const canOperate = useAtomValue(
-    hostedBlenderEnvironment.reopen.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.reopen.permissionAtom(props.environmentId),
   );
-  const reopen = useAtomCommand(hostedBlenderEnvironment.reopen, { reportFailure: false });
-  const dismiss = useAtomCommand(hostedBlenderEnvironment.dismiss, { reportFailure: false });
+  const reopen = useAtomCommand(hostedProgramEnvironment.reopen, { reportFailure: false });
+  const dismiss = useAtomCommand(hostedProgramEnvironment.dismiss, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const copy = props.copies.find((kept) => kept.key === selected) ?? props.copies[0];

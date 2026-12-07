@@ -17,7 +17,7 @@ import { type ReactNode, useRef, useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import {
-  hostedBlenderEnvironment,
+  hostedProgramEnvironment,
   useHostedBlenderSetupState,
   useHostedProgramProfiles,
 } from "~/state/hostedBlender";
@@ -66,7 +66,7 @@ export function HostedBlenderSetupSettings(props: {
   const updateSettings = useUpdateScopedSettings();
   const { enabled } = blenderHosting(settings, props.servesHostedPrograms);
   const canOperate = useAtomValue(
-    hostedBlenderEnvironment.checkSetup.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.checkSetup.permissionAtom(props.environmentId),
   );
   // Only switched-on hosted programs are checked, so the subscription waits for the switch.
   const state = useHostedBlenderSetupState(enabled ? props.environmentId : null);
@@ -112,9 +112,9 @@ export function BlenderProgramSettings(props: {
   const hosting = blenderHosting(settings, props.servesHostedPrograms);
   // The same command as the pane's menu, gated the same way: it changes every running Blender.
   const canSetTimeline = useAtomValue(
-    hostedBlenderEnvironment.setTimeline.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.setTimeline.permissionAtom(props.environmentId),
   );
-  const setTimeline = useAtomCommand(hostedBlenderEnvironment.setTimeline);
+  const setTimeline = useAtomCommand(hostedProgramEnvironment.setTimeline);
   const state = useHostedBlenderSetupState(hosting.enabled ? props.environmentId : null);
   const blenderProfile = useHostedProgramProfiles(
     hosting.enabled ? props.environmentId : null,
@@ -455,9 +455,9 @@ function CheckAgainRow(props: {
   const m = useMessages();
   const gt = useGT();
   const canCheck = useAtomValue(
-    hostedBlenderEnvironment.checkSetup.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.checkSetup.permissionAtom(props.environmentId),
   );
-  const check = useAtomCommand(hostedBlenderEnvironment.checkSetup, { reportFailure: false });
+  const check = useAtomCommand(hostedProgramEnvironment.checkSetup, { reportFailure: false });
   if (!canCheck && props.title === undefined) return null;
   const run = async () => {
     const result = await check({ environmentId: props.environmentId, input: {} });
@@ -501,9 +501,9 @@ function InstallRow(props: {
   const navigate = useNavigate();
   const [showCommands, setShowCommands] = useState(false);
   const canInstall = useAtomValue(
-    hostedBlenderEnvironment.installWithAgent.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.installWithAgent.permissionAtom(props.environmentId),
   );
-  const install = useAtomCommand(hostedBlenderEnvironment.installWithAgent, {
+  const install = useAtomCommand(hostedProgramEnvironment.installWithAgent, {
     reportFailure: false,
   });
   const [starting, setStarting] = useState(false);

@@ -20,7 +20,7 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { hostedBlenderEnvironment } from "~/state/hostedBlender";
+import { hostedProgramEnvironment } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -42,7 +42,7 @@ type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChan
 export function useCopyBack(threadRef: ScopedThreadRef) {
   const gt = useGT();
   const m = useMessages();
-  const run = useAtomCommand(hostedBlenderEnvironment.copyBack, { reportFailure: false });
+  const run = useAtomCommand(hostedProgramEnvironment.copyBack, { reportFailure: false });
   const [asked, setAsked] = useState<Asked | null>(null);
   const [pending, setPending] = useState(false);
 

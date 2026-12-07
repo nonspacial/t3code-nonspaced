@@ -240,7 +240,7 @@ import {
   watchableHostedBlender,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { HostedBlenderPill } from "./blender/HostedBlenderPill";
-import { useHostedBlenderState } from "../state/hostedBlender";
+import { useHostedProgramState } from "../state/hostedBlender";
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
 import { GuestPendingMessages } from "./chat/GuestShareControls";
@@ -2361,7 +2361,7 @@ export default function ChatView(props: ChatViewProps) {
   const floatingBlenderThreadRef = shouldUsePlanSidebarSheet ? null : chatBlenderThreadRef;
   const floatingSource = activePreviewMiniPlayer?.source ?? null;
   // The thread's hosted Blender is only watched while a turn runs or its pane floats.
-  const watchedBlenderState = useHostedBlenderState(
+  const watchedBlenderState = useHostedProgramState(
     chatBlenderThreadRef && (activeRunningTurnId !== null || floatingSource?.kind === "blender")
       ? chatBlenderThreadRef
       : null,

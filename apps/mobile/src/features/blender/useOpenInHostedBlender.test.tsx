@@ -30,8 +30,8 @@ vi.mock("../../components/ui/Dialog", () => ({
     harness.alerts.push({ title, ...(message === undefined ? {} : { message }), buttons }),
 }));
 vi.mock("../../state/hostedBlender", () => ({
-  useHostedBlenderState: () => ({ data: { status: "stopped" } }),
-  hostedBlenderEnvironment: { open: { permissionAtom: () => ({}) } },
+  useHostedProgramState: () => ({ data: { status: "stopped" } }),
+  hostedProgramEnvironment: { open: { permissionAtom: () => ({}) } },
 }));
 vi.mock("../../state/use-atom-command", () => ({ useAtomCommand: () => harness.open }));
 vi.mock("../../state/query", () => ({ formatEnvironmentQueryError: String }));

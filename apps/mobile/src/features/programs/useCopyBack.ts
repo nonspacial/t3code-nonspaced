@@ -10,7 +10,7 @@ import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { hostedBlenderEnvironment } from "../../state/hostedBlender";
+import { hostedProgramEnvironment } from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -31,7 +31,7 @@ export function useCopyBack(thread: {
   readonly threadId: ThreadId;
 }) {
   const gt = useGT();
-  const run = useAtomCommand(hostedBlenderEnvironment.copyBack, { reportFailure: false });
+  const run = useAtomCommand(hostedProgramEnvironment.copyBack, { reportFailure: false });
 
   const attempt = async (target: CopyToCopyBack, answer: Asked | null) => {
     const master = baseName(target.master);

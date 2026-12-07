@@ -104,13 +104,13 @@ vi.mock(import("~/state/hostedBlender"), async (original) => {
   const actual = await original();
   return {
     ...actual,
-    useHostedBlenderState: (() => hosted.thread) as never,
+    useHostedProgramState: (() => hosted.thread) as never,
     useHostedBlenderMasterState: (() => hosted.master) as never,
-    hostedBlenderEnvironment: {
-      ...actual.hostedBlenderEnvironment,
-      open: { ...actual.hostedBlenderEnvironment.open, permissionAtom: () => Atom.make(true) },
+    hostedProgramEnvironment: {
+      ...actual.hostedProgramEnvironment,
+      open: { ...actual.hostedProgramEnvironment.open, permissionAtom: () => Atom.make(true) },
       openMaster: {
-        ...actual.hostedBlenderEnvironment.openMaster,
+        ...actual.hostedProgramEnvironment.openMaster,
         permissionAtom: () => Atom.make(true),
       },
     } as never,

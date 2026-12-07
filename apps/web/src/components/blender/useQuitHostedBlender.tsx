@@ -30,7 +30,7 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { hostedBlenderEnvironment } from "~/state/hostedBlender";
+import { hostedProgramEnvironment } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -81,7 +81,7 @@ export function useQuitHostedBlender(
 ) {
   const gt = useGT();
   const m = useMessages();
-  const quit = useAtomCommand(hostedBlenderEnvironment.quit, { reportFailure: false });
+  const quit = useAtomCommand(hostedProgramEnvironment.quit, { reportFailure: false });
   // The file and target the dialog opened for: a choice acts on these, never on what is live.
   const [asked, setAsked] = useState<Asked | null>(null);
   const live: Asked = { openFile: file.openFile, relativePath: file.relativePath, target };

@@ -82,11 +82,11 @@ vi.mock("../../state/hostedBlender", async (original) => {
   const { Atom } = await import("effect/reactivity");
   return {
     ...actual,
-    useHostedBlenderState: (() => ({ status: "stopped" })) as never,
-    hostedBlenderEnvironment: {
-      ...actual.hostedBlenderEnvironment,
+    useHostedProgramState: (() => ({ status: "stopped" })) as never,
+    hostedProgramEnvironment: {
+      ...actual.hostedProgramEnvironment,
       openProgram: {
-        ...actual.hostedBlenderEnvironment.openProgram,
+        ...actual.hostedProgramEnvironment.openProgram,
         permissionAtom: () => Atom.make(true),
       },
     },

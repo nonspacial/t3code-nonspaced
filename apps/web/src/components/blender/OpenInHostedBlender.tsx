@@ -24,9 +24,9 @@ import { Button } from "~/components/ui/button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useRightPanelStore } from "~/rightPanelStore";
 import {
-  hostedBlenderEnvironment,
+  hostedProgramEnvironment,
   useHostedBlenderMasterState,
-  useHostedBlenderState,
+  useHostedProgramState,
 } from "~/state/hostedBlender";
 import { keptCopyOf, showKeptCopy } from "./keptCopies";
 import { useServerConfigs } from "~/state/entities";
@@ -72,16 +72,16 @@ export function OpenInHostedBlender(props: {
 export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: () => void) {
   const gt = useGT();
   const m = useMessages();
-  const state = useHostedBlenderState(threadRef);
+  const state = useHostedProgramState(threadRef);
   const master = useHostedBlenderMasterState(threadRef);
   const canOpen = useAtomValue(
-    hostedBlenderEnvironment.open.permissionAtom(threadRef.environmentId),
+    hostedProgramEnvironment.open.permissionAtom(threadRef.environmentId),
   );
   const canOpenMaster = useAtomValue(
-    hostedBlenderEnvironment.openMaster.permissionAtom(threadRef.environmentId),
+    hostedProgramEnvironment.openMaster.permissionAtom(threadRef.environmentId),
   );
-  const open = useAtomCommand(hostedBlenderEnvironment.open, { reportFailure: false });
-  const openMaster = useAtomCommand(hostedBlenderEnvironment.openMaster, {
+  const open = useAtomCommand(hostedProgramEnvironment.open, { reportFailure: false });
+  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, {
     reportFailure: false,
   });
   const [pending, setPending] = useState(false);

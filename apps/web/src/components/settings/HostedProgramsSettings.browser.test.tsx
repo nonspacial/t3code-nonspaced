@@ -175,30 +175,30 @@ vi.mock(import("~/state/hostedBlender"), async (original) => {
     // Watching never starts a check, so any environment asked gets the cached result.
     useHostedBlenderSetupState: ((environmentId: unknown) =>
       environmentId === null ? null : state.setup) as never,
-    hostedBlenderEnvironment: {
-      ...actual.hostedBlenderEnvironment,
+    hostedProgramEnvironment: {
+      ...actual.hostedProgramEnvironment,
       deleteHeld: {
-        ...actual.hostedBlenderEnvironment.deleteHeld,
+        ...actual.hostedProgramEnvironment.deleteHeld,
         permissionAtom: () => Atom.make(true),
       },
       saveProfile: {
-        ...actual.hostedBlenderEnvironment.saveProfile,
+        ...actual.hostedProgramEnvironment.saveProfile,
         permissionAtom: () => Atom.make(state.canChangeProfiles),
       },
       confirmProfile: {
-        ...actual.hostedBlenderEnvironment.confirmProfile,
+        ...actual.hostedProgramEnvironment.confirmProfile,
         permissionAtom: () => Atom.make(state.canConfirmProfiles),
       },
       createWithAgent: {
-        ...actual.hostedBlenderEnvironment.createWithAgent,
+        ...actual.hostedProgramEnvironment.createWithAgent,
         permissionAtom: () => Atom.make(state.canStartSetup),
       },
       installProgramWithAgent: {
-        ...actual.hostedBlenderEnvironment.installProgramWithAgent,
+        ...actual.hostedProgramEnvironment.installProgramWithAgent,
         permissionAtom: () => Atom.make(state.canStartSetup),
       },
       quit: {
-        ...actual.hostedBlenderEnvironment.quit,
+        ...actual.hostedProgramEnvironment.quit,
         permissionAtom: () => Atom.make(true),
       },
     } as never,

@@ -23,7 +23,7 @@ import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { formatBytes } from "~/lib/formatBytes";
 import { useThreadShell } from "~/state/entities";
 import {
-  hostedBlenderEnvironment,
+  hostedProgramEnvironment,
   useHeldWorkingCopies,
   useRunningHostedBlenders,
 } from "~/state/hostedBlender";
@@ -120,7 +120,7 @@ function RunningBlenderRow(props: {
   const gt = useGT();
   const threadRef = scopeThreadRef(props.environmentId, props.blender.threadId);
   const thread = useThreadShell(threadRef);
-  const canQuit = useAtomValue(hostedBlenderEnvironment.quit.permissionAtom(props.environmentId));
+  const canQuit = useAtomValue(hostedProgramEnvironment.quit.permissionAtom(props.environmentId));
   // A master is quit by its own key: it may be kept open with no thread left. Another program is
   // quit by its profile, master or not.
   const { program } = props.blender;
@@ -209,9 +209,9 @@ function HeldWorkingCopyRow(props: {
   const m = useMessages();
   const { copy } = props;
   const canDelete = useAtomValue(
-    hostedBlenderEnvironment.deleteHeld.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.deleteHeld.permissionAtom(props.environmentId),
   );
-  const deleteHeld = useAtomCommand(hostedBlenderEnvironment.deleteHeld, { reportFailure: false });
+  const deleteHeld = useAtomCommand(hostedProgramEnvironment.deleteHeld, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [target, setTarget] = useState<HeldDeleteTarget | null>(null);

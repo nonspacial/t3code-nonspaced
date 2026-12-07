@@ -13,7 +13,7 @@ import { useGT, useMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { hostedBlenderEnvironment, useHostedBlenderState } from "~/state/hostedBlender";
+import { hostedProgramEnvironment, useHostedProgramState } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -88,11 +88,11 @@ export function useOpenInProgram(
 ) {
   const gt = useGT();
   const m = useMessages();
-  const state = useHostedBlenderState(threadRef);
+  const state = useHostedProgramState(threadRef);
   const canOpen = useAtomValue(
-    hostedBlenderEnvironment.openProgram.permissionAtom(threadRef.environmentId),
+    hostedProgramEnvironment.openProgram.permissionAtom(threadRef.environmentId),
   );
-  const open = useAtomCommand(hostedBlenderEnvironment.openProgram, { reportFailure: false });
+  const open = useAtomCommand(hostedProgramEnvironment.openProgram, { reportFailure: false });
   const available = canOpen && state !== null && state.status !== "unavailable";
   const memory = useOpenAnyway();
   const showPane = () => useRightPanelStore.getState().open(threadRef, "programs");
