@@ -125,12 +125,15 @@ function blenderRailItem(
  * had masters names no program, and its master is Blender's.
  */
 export const masterOf = (
-  master: HostedBlenderMasterState | null,
+  // Undefined too, as the checks before took it: a query hook can hand that over.
+  master: HostedBlenderMasterState | null | undefined,
   program: string,
-): HostedBlenderMasterState | null =>
-  master === null || master.status === "none" || (master.profile ?? BLENDER_PROFILE_ID) === program
+): HostedBlenderMasterState | null => {
+  if (master === null || master === undefined) return null;
+  return master.status === "none" || (master.profile ?? BLENDER_PROFILE_ID) === program
     ? master
     : { status: "none" };
+};
 
 /**
  * Another of the thread's programs on the rail. With the thread's working copy it has a copies
