@@ -105,6 +105,8 @@ export const HostedProgramToolStatusResult = Schema.Struct({
       unsaved: Schema.optionalKey(Schema.Literals(["yes", "no", "unknown"])),
       /** The program's own save prompt is up in the pane. */
       waitingAtPrompt: Schema.optionalKey(Schema.Boolean),
+      /** The GPU's encoder refused its stream, so the CPU encodes what the pane shows. */
+      softwareEncode: Schema.optionalKey(Schema.Boolean),
       /** What its control hook tells T3 and does for it; empty without one. */
       hook: Schema.optionalKey(Schema.Array(HostedProgramHookMessage)),
       /** The MCP server T3 gives this thread for it. */

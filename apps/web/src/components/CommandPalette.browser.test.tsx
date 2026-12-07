@@ -433,7 +433,7 @@ describe("S1: Hosted Blender in the command palette", () => {
           label: "environment-data:hosted-blender:quit",
           value: {
             environmentId: blenderThread.environmentId,
-            input: { threadId: blenderThread.id, save: false, role: "master" },
+            input: { threadId: blenderThread.id, save: false, role: "master", profile: "blender" },
           },
         },
       ]),
@@ -480,7 +480,7 @@ describe("S1: Hosted Blender in the command palette", () => {
           label: "environment-data:hosted-blender:quit",
           value: {
             environmentId: blenderThread.environmentId,
-            input: { threadId: blenderThread.id, save: false, discard: true },
+            input: { threadId: blenderThread.id, save: false, discard: true, profile: "blender" },
           },
         },
       ]),

@@ -27,6 +27,8 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import {
   ANTIGRAVITY_DEFAULT_MODEL,
+  BLENDER_PROFILE_ID,
+  type HostedProgramProfileId,
   PROVIDER_SEND_TURN_MAX_ATTACHMENTS,
   type AssetCreateUrlInput,
   type AssetCreateUrlResult,
@@ -165,9 +167,17 @@ export function agentControlledBrowserCloseConfirmation(
 export function shouldRenderPreviewMiniPlayer(
   source: PreviewMiniPlayerSource | null,
   renderedRightPanelSurface: RightPanelSurface | null,
+  /** The program the Programs pane shows; unset is Blender. */
+  programsPaneShows?: HostedProgramProfileId,
 ): boolean {
   if (source === null) return false;
-  if (source.kind === "blender") return renderedRightPanelSurface?.kind !== "programs";
+  if (source.kind === "blender") {
+    // A second program floats beside the one the pane shows. No id, or no choice yet, is Blender.
+    return (
+      renderedRightPanelSurface?.kind !== "programs" ||
+      (source.program ?? BLENDER_PROFILE_ID) !== (programsPaneShows ?? BLENDER_PROFILE_ID)
+    );
+  }
   if (source.kind === "browser") {
     return !(
       renderedRightPanelSurface?.kind === "preview" &&

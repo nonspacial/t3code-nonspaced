@@ -22181,7 +22181,6 @@
   "32034d507bf201fd": "Menu do Blender",
   "921084857192ecc5": "Outro dispositivo assumiu o controle do Blender",
   "b43f18ef86381949": "Viewport do Blender",
-  "9e8876ae75bebc29": ["Memória do Blender ", ["size"]],
   "2151790bc5e65b31": "Indisponível neste host",
   "b94f5fc6d71bc852": "Configuração necessária",
   "61363df2a96b100b": "Abrir Arquivos",
@@ -22347,8 +22346,6 @@
   "67ab7e22612414d0": "Outro dispositivo tem o controle",
   "81f3ce1d88ecf7bb": "Assistindo",
   "3906097eebf88153": "Mostrando a tela inteira",
-  "27ea83219396f796": "Sem GPU: o Blender ficará lento",
-  "156c7543e861dda6": "Sem acesso à GPU: o Blender ficará lento",
   "7f38426f6d0dd3cb": [
     [
       "count",
@@ -23733,9 +23730,6 @@
     }
   ],
   "27f3cda02607c690": "Usa a GPU",
-  "00603393c426aee6": "Agentes podem usar o Blender",
-  "a381f928a62c52a0": "Agentes não podem usar o Blender",
-  "b32ae9d5f1fee368": "Permitir agentes cobre as ferramentas do Blender do T3 Code. Um MCP que um agente conectou por conta própria não é coberto.",
   "443f5bebd629aa63": "Alterar nas configurações",
   "c37f829c3d80a3fa": "Nenhum arquivo .blend correspondente.",
   "419e2eb9277fd73c": "Nenhum arquivo .blend neste projeto.",
@@ -23823,5 +23817,41 @@
     "Permitidas no modo Plano: ",
     { "i": 1, "v": "v" },
     ". Qualquer outra ferramenta conta como escrita."
-  ]
+  ],
+  "62f022aa4f95a2d6": ["Detalhes de ", ["program"]],
+  "940f3716f842de77": "Codificação por software: o codificador da GPU recusou este stream, então a CPU o codifica",
+  "83c6a510a3f5c830": "Assistir no miniplayer",
+  "0208f851369dd82c": ["Iniciando ", { "i": 1, "v": "v" }, "…"],
+  "4f222bf28f382486": "Codificação por software",
+  "7d0fd0bf8ce51b3b": ["Memória do ", ["program"], " ", ["size"]],
+  "3b2feb5ce6093c9a": ["Sem GPU: o ", ["program"], " ficará lento"],
+  "56fc52ba2e222448": ["Sem acesso à GPU: o ", ["program"], " ficará lento"],
+  "bd6a58395e1d19d4": ["Agentes podem usar o ", ["program"]],
+  "20e9f5a5845c66cd": ["Agentes não podem usar o ", ["program"]],
+  "19115238378aaf50": [
+    "Permitir agentes cobre as ferramentas do ",
+    ["program"],
+    " do T3 Code. Um MCP que um agente conectou por conta própria não é coberto."
+  ],
+  "9c774c025c34022c": "Sem título",
+  "570542000af2d870": ["Não foi possível reabrir ", ["program"]],
+  "c6b6b783ac727e95": [["program"], " travou"],
+  "927c81eb5825bd63": [["program"], " foi fechado"],
+  "66a4b3aec42cc2d4": [["program"], " não iniciou"],
+  "0a03b9da46ed467c": ["Estava com ", { "i": 1, "v": "v" }, " aberto."],
+  "f403f10da44df991": ["Não foi possível encerrar ", ["program"]],
+  "5804247e7831d26e": [["program"], " está com ", ["name"], " aberto agora."],
+  "ffd02c71306f0d1c": [
+    "As alterações que ",
+    ["program"],
+    " não salvou são perdidas se você encerrar sem salvar."
+  ],
+  "5ddb2a81922744cf": [
+    "\"Sair\" fecha ",
+    ["program"],
+    " como o ✕ dele, e ele pergunta sobre as alterações que não salvou."
+  ],
+  "0c6e0932901b0505": "travou",
+  "7b63495f8c115dc2": "não iniciou",
+  "4598c88ce585c67f": "fechado"
 }

@@ -22276,7 +22276,6 @@
   "32034d507bf201fd": "Menu Blender",
   "921084857192ecc5": "Un autre appareil a pris le contrôle de Blender",
   "b43f18ef86381949": "Vue Blender",
-  "9e8876ae75bebc29": ["Mémoire de Blender ", ["size"]],
   "2151790bc5e65b31": "Non disponible sur cet hôte",
   "b94f5fc6d71bc852": "Configuration requise",
   "61363df2a96b100b": "Ouvrir Fichiers",
@@ -22442,8 +22441,6 @@
   "67ab7e22612414d0": "Un autre appareil a le contrôle",
   "81f3ce1d88ecf7bb": "Visionnage",
   "3906097eebf88153": "Affichage de tout l’écran",
-  "27ea83219396f796": "Pas de GPU : Blender sera lent",
-  "156c7543e861dda6": "Pas d’accès au GPU : Blender sera lent",
   "7f38426f6d0dd3cb": [
     [
       "count",
@@ -23834,9 +23831,6 @@
     }
   ],
   "27f3cda02607c690": "Utilise le GPU",
-  "00603393c426aee6": "Les agents peuvent utiliser Blender",
-  "a381f928a62c52a0": "Les agents ne peuvent pas utiliser Blender",
-  "b32ae9d5f1fee368": "Autoriser les agents couvre les outils Blender de T3 Code. Un MCP qu'un agent a branché lui-même n'est pas couvert.",
   "443f5bebd629aa63": "Modifier dans les paramètres",
   "c37f829c3d80a3fa": "Aucun fichier .blend correspondant.",
   "419e2eb9277fd73c": "Aucun fichier .blend dans ce projet.",
@@ -23924,5 +23918,41 @@
     "Autorisés en mode Plan : ",
     { "i": 1, "v": "v" },
     ". Tout autre outil compte comme une écriture."
-  ]
+  ],
+  "62f022aa4f95a2d6": ["Détails de ", ["program"]],
+  "940f3716f842de77": "Encodage logiciel : l’encodeur du GPU a refusé ce flux, c’est donc le processeur qui l’encode",
+  "83c6a510a3f5c830": "Regarder dans le mini-lecteur",
+  "0208f851369dd82c": ["Démarrage de ", { "i": 1, "v": "v" }, "…"],
+  "4f222bf28f382486": "Encodage logiciel",
+  "7d0fd0bf8ce51b3b": ["Mémoire de ", ["program"], " ", ["size"]],
+  "3b2feb5ce6093c9a": ["Pas de GPU : ", ["program"], " sera lent"],
+  "56fc52ba2e222448": ["Pas d’accès au GPU : ", ["program"], " sera lent"],
+  "bd6a58395e1d19d4": ["Les agents peuvent utiliser ", ["program"]],
+  "20e9f5a5845c66cd": ["Les agents ne peuvent pas utiliser ", ["program"]],
+  "19115238378aaf50": [
+    "Autoriser les agents couvre les outils ",
+    ["program"],
+    " de T3 Code. Un MCP qu'un agent a branché lui-même n'est pas couvert."
+  ],
+  "9c774c025c34022c": "Sans titre",
+  "570542000af2d870": ["Impossible de rouvrir ", ["program"]],
+  "c6b6b783ac727e95": [["program"], " a planté"],
+  "927c81eb5825bd63": [["program"], " a été fermé"],
+  "66a4b3aec42cc2d4": [["program"], " n’a pas démarré"],
+  "0a03b9da46ed467c": ["Il avait ", { "i": 1, "v": "v" }, " ouvert."],
+  "f403f10da44df991": ["Impossible de quitter ", ["program"]],
+  "5804247e7831d26e": [["program"], " a maintenant ", ["name"], " ouvert."],
+  "ffd02c71306f0d1c": [
+    "Les modifications non enregistrées par ",
+    ["program"],
+    " sont perdues si vous quittez sans enregistrer."
+  ],
+  "5ddb2a81922744cf": [
+    "« Quitter » ferme ",
+    ["program"],
+    " comme son ✕, et il demande quoi faire des modifications qu'il n'a pas enregistrées."
+  ],
+  "0c6e0932901b0505": "planté",
+  "7b63495f8c115dc2": "n’a pas démarré",
+  "4598c88ce585c67f": "fermé"
 }

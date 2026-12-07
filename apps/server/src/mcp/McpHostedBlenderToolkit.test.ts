@@ -96,6 +96,7 @@ const runningBlender = (
   unsaved: "no",
   waitingAtPrompt: false,
   instanceId: `instance-${role}`,
+  softwareEncode: false,
   port: null,
 });
 
@@ -1045,6 +1046,7 @@ describe("program_* tools", () => {
               waitingAtPrompt: false,
               instanceId: "instance-1",
               port: 41234,
+              softwareEncode: false,
             },
           ],
         }),

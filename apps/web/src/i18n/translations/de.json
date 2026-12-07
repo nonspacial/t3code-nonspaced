@@ -22236,7 +22236,6 @@
   "32034d507bf201fd": "Blender-Menü",
   "921084857192ecc5": "Ein anderes Gerät hat die Steuerung von Blender übernommen",
   "b43f18ef86381949": "Blender-Viewport",
-  "9e8876ae75bebc29": ["Blender-Speicher ", ["size"]],
   "2151790bc5e65b31": "Auf diesem Host nicht verfügbar",
   "b94f5fc6d71bc852": "Einrichtung erforderlich",
   "61363df2a96b100b": "Dateien öffnen",
@@ -22401,8 +22400,6 @@
   "67ab7e22612414d0": "Ein anderes Gerät hat die Steuerung",
   "81f3ce1d88ecf7bb": "Zuschauen",
   "3906097eebf88153": "Das ganze Display wird angezeigt",
-  "27ea83219396f796": "Keine GPU: Blender wird langsam sein",
-  "156c7543e861dda6": "Kein GPU-Zugriff: Blender wird langsam sein",
   "7f38426f6d0dd3cb": [
     [
       "count",
@@ -23785,9 +23782,6 @@
     }
   ],
   "27f3cda02607c690": "Nutzt die GPU",
-  "00603393c426aee6": "Agenten können Blender nutzen",
-  "a381f928a62c52a0": "Agenten können Blender nicht nutzen",
-  "b32ae9d5f1fee368": "„Agenten erlauben“ gilt für die Blender-Werkzeuge von T3 Code. Ein MCP, das ein Agent selbst eingerichtet hat, ist nicht abgedeckt.",
   "443f5bebd629aa63": "In den Einstellungen ändern",
   "c37f829c3d80a3fa": "Keine passenden .blend-Dateien.",
   "419e2eb9277fd73c": "Keine .blend-Dateien in diesem Projekt.",
@@ -23875,5 +23869,41 @@
     "Im Planungsmodus erlaubt: ",
     { "i": 1, "v": "v" },
     ". Jedes andere Werkzeug zählt als schreibend."
-  ]
+  ],
+  "62f022aa4f95a2d6": ["Details zu ", ["program"]],
+  "940f3716f842de77": "Software-Kodierung: Der Encoder der GPU hat diesen Stream abgelehnt, daher kodiert ihn die CPU",
+  "83c6a510a3f5c830": "Im Mini-Player ansehen",
+  "0208f851369dd82c": [{ "i": 1, "v": "v" }, " wird gestartet…"],
+  "4f222bf28f382486": "Software-Kodierung",
+  "7d0fd0bf8ce51b3b": [["program"], "-Speicher ", ["size"]],
+  "3b2feb5ce6093c9a": ["Keine GPU: ", ["program"], " wird langsam sein"],
+  "56fc52ba2e222448": ["Kein GPU-Zugriff: ", ["program"], " wird langsam sein"],
+  "bd6a58395e1d19d4": ["Agenten können ", ["program"], " nutzen"],
+  "20e9f5a5845c66cd": ["Agenten können ", ["program"], " nicht nutzen"],
+  "19115238378aaf50": [
+    "„Agenten erlauben“ gilt für die ",
+    ["program"],
+    "-Werkzeuge von T3 Code. Ein MCP, das ein Agent selbst eingerichtet hat, ist nicht abgedeckt."
+  ],
+  "9c774c025c34022c": "Ohne Titel",
+  "570542000af2d870": [["program"], " konnte nicht erneut geöffnet werden"],
+  "c6b6b783ac727e95": [["program"], " ist abgestürzt"],
+  "927c81eb5825bd63": [["program"], " wurde geschlossen"],
+  "66a4b3aec42cc2d4": [["program"], " ist nicht gestartet"],
+  "0a03b9da46ed467c": ["Es hatte ", { "i": 1, "v": "v" }, " geöffnet."],
+  "f403f10da44df991": [["program"], " konnte nicht beendet werden"],
+  "5804247e7831d26e": [["program"], " hat jetzt ", ["name"], " geöffnet."],
+  "ffd02c71306f0d1c": [
+    "Änderungen, die ",
+    ["program"],
+    " nicht gespeichert hat, gehen verloren, wenn du ohne Speichern beendest."
+  ],
+  "5ddb2a81922744cf": [
+    "„Beenden“ schließt ",
+    ["program"],
+    " wie sein ✕, und es fragt nach Änderungen, die es nicht gespeichert hat."
+  ],
+  "0c6e0932901b0505": "abgestürzt",
+  "7b63495f8c115dc2": "nicht gestartet",
+  "4598c88ce585c67f": "geschlossen"
 }

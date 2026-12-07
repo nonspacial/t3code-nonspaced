@@ -1,5 +1,6 @@
 import {
   BLENDER_PROFILE_ID,
+  type HostedBlenderRunningList,
   type HostedProgramLaunchPreview,
   type HostedProgramLaunchValue,
   type HostedProgramListing,
@@ -150,11 +151,26 @@ export const hostedProgramInstructions = (generic: string): ReadonlyArray<string
   ),
 ];
 
-/** Blender's is the one profile this build hosts: a request for any other names none here. */
+/**
+ * Requests that start a program or use Blender's own features (opening, masters, views, hits,
+ * the Timeline, held copies) take only Blender's profile: a client can't open another profile
+ * yet. Quit, Reopen and Discard act on what a thread already runs or kept, so ws.ts passes any
+ * profile to them.
+ */
 export const forProfile = <A, E, R>(profile: string, effect: Effect.Effect<A, E, R>) =>
   profile === BLENDER_PROFILE_ID
     ? effect
     : Effect.fail(new HostedProgramUnknownProfileError({ profile }));
+
+/** Running programs of one profile: a row with no program is Blender's. */
+export const runningOf = <E, R>(
+  running: Stream.Stream<HostedBlenderRunningList, E, R>,
+  profile: string,
+) =>
+  running.pipe(
+    Stream.map((rows) => rows.filter((row) => (row.program?.id ?? BLENDER_PROFILE_ID) === profile)),
+    Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+  );
 
 export const streamForProfile = <A, E, R>(profile: string, stream: Stream.Stream<A, E, R>) =>
   profile === BLENDER_PROFILE_ID

@@ -1,4 +1,5 @@
 import {
+  BLENDER_PROFILE_ID,
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
@@ -228,7 +229,7 @@ import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
 import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
 import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
-import { forProfile, streamForProfile } from "./hostedBlender/profileRoute.ts";
+import { forProfile, runningOf, streamForProfile } from "./hostedBlender/profileRoute.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -3814,12 +3815,17 @@ export const layerWsRpc = (
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
         [WS_METHODS.hostedBlenderOpen]: (input) => hostedBlender.open(input),
-        [WS_METHODS.hostedBlenderQuit]: (input) => hostedBlender.quit(input),
+        // Apps from before hosted programs know only Blender, so these name it.
+        [WS_METHODS.hostedBlenderQuit]: (input) =>
+          hostedBlender.quit(input, { profile: BLENDER_PROFILE_ID }),
         [WS_METHODS.hostedBlenderSubscribeThread]: (input) =>
           hostedBlender.threadState(input.threadId),
-        [WS_METHODS.hostedBlenderReopen]: (input) => hostedBlender.reopen(input),
-        [WS_METHODS.hostedBlenderDismiss]: (input) => hostedBlender.dismiss(input),
-        [WS_METHODS.hostedBlenderSubscribeRunning]: () => hostedBlender.runningBlenders,
+        [WS_METHODS.hostedBlenderReopen]: (input) =>
+          hostedBlender.reopen({ ...input, profile: BLENDER_PROFILE_ID }),
+        [WS_METHODS.hostedBlenderDismiss]: (input) =>
+          hostedBlender.dismiss({ ...input, profile: BLENDER_PROFILE_ID }),
+        [WS_METHODS.hostedBlenderSubscribeRunning]: () =>
+          runningOf(hostedBlender.runningBlenders, BLENDER_PROFILE_ID),
         [WS_METHODS.hostedBlenderSubscribeHeld]: () => hostedBlender.heldCopies,
         [WS_METHODS.hostedBlenderDeleteHeld]: (input) => hostedBlender.deleteHeld(input.copies),
         [WS_METHODS.hostedBlenderKeepHeld]: (input) => hostedBlender.keepHeld(input.copies),
@@ -3837,16 +3843,18 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) => hostedBlenderSetup.installWithAgent,
         [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
           forProfile(profile, hostedBlender.open(input)),
+        // Quit, Reopen and Discard act on what a thread already runs or kept, so they take any
+        // profile, as the thread's state names its programs; one it has nothing of is a no-op.
         [WS_METHODS.hostedProgramQuit]: ({ profile, ...input }) =>
-          forProfile(profile, hostedBlender.quit(input)),
+          hostedBlender.quit(input, { profile }),
         [WS_METHODS.hostedProgramSubscribeThread]: (input) =>
           streamForProfile(input.profile, hostedBlender.threadState(input.threadId)),
-        [WS_METHODS.hostedProgramReopen]: ({ profile, ...input }) =>
-          forProfile(profile, hostedBlender.reopen(input)),
-        [WS_METHODS.hostedProgramDismiss]: ({ profile, ...input }) =>
-          forProfile(profile, hostedBlender.dismiss(input)),
+        [WS_METHODS.hostedProgramReopen]: (input) => hostedBlender.reopen(input),
+        [WS_METHODS.hostedProgramDismiss]: (input) => hostedBlender.dismiss(input),
         [WS_METHODS.hostedProgramSubscribeRunning]: (input) =>
-          streamForProfile(input.profile, hostedBlender.runningBlenders),
+          input.every === true
+            ? hostedBlender.runningBlenders
+            : runningOf(hostedBlender.runningBlenders, input.profile),
         [WS_METHODS.hostedProgramSubscribeHeld]: (input) =>
           streamForProfile(input.profile, hostedBlender.heldCopies),
         [WS_METHODS.hostedProgramDeleteHeld]: (input) =>

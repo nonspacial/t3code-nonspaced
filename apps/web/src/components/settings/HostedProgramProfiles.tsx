@@ -190,7 +190,9 @@ export function HostedProgramProfiles(props: {
           <TableBody>
             {profiles.listings.map((listing) => {
               const { profile } = listing;
-              const own = profile.id === BLENDER_PROFILE_ID ? running : [];
+              const own = running.filter(
+                (row) => (row.program?.id ?? BLENDER_PROFILE_ID) === profile.id,
+              );
               return (
                 <ProfileRow
                   key={profile.id}

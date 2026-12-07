@@ -419,7 +419,8 @@ impl State {
             _cursor: cursor,
             cursor_position: (0, 0),
             cursor_entered: false,
-            paused: false,
+            // Until a viewer shows the stream: no capture, and no encoder session held.
+            paused: true,
             capture_waiting: false,
             snapshot: None,
             snapshots_waiting: std::collections::VecDeque::new(),
@@ -491,6 +492,8 @@ impl State {
             Command::Bitrate { kbps } => self.encoder.set_bitrate(kbps),
             Command::Pause => {
                 self.paused = true;
+                // Nobody is watching: no hardware session is held for this program.
+                self.encoder.release();
                 self.settle.cancel();
                 self.ext_capture = None;
                 if let Some(copy) = self.screencopy.take() {
@@ -500,7 +503,7 @@ impl State {
             Command::Resume => {
                 if self.paused {
                     self.paused = false;
-                    self.encoder.request_keyframe();
+                    // A new pipeline's first frame is a keyframe.
                     self.restart_capture(qh);
                 }
             }
@@ -666,6 +669,13 @@ impl State {
 
     /// Sends a settle frame when one is due.
     pub fn tick(&mut self, now: Instant, qh: &QueueHandle<State>) {
+        if !self.paused && self.encoder.needs_tick() {
+            self.encoder.recover();
+        }
+        if self.encoder.take_capture_stale() && !self.paused {
+            self.restart_stream(qh);
+        }
+        self.say_encoder();
         if !self.paused && self.settle.poll(now) {
             self.encoder.repeat_last();
         }
@@ -680,7 +690,8 @@ impl State {
             .settle
             .deadline()
             .map(|deadline| deadline.saturating_duration_since(now));
-        let retry = self.capture_waiting.then_some(CAPTURE_RETRY);
+        let retry = (self.capture_waiting || (!self.paused && self.encoder.needs_tick()))
+            .then_some(CAPTURE_RETRY);
         settle.into_iter().chain(retry).min()
     }
 
@@ -922,6 +933,26 @@ impl State {
             });
         }
         self.settle.on_frame(Instant::now());
+    }
+
+    /// Says when the encoder changed from the one last said.
+    fn say_encoder(&mut self) {
+        let Some(kind) = self.encoder.take_changed() else {
+            return;
+        };
+        self.events.push(Event::Encoder {
+            encoder: kind.element().into(),
+            software: kind.software(),
+        });
+    }
+
+    /// Capture starts again, with buffers the current encoder takes; its first frame is new.
+    fn restart_stream(&mut self, qh: &QueueHandle<State>) {
+        self.ext_capture = None;
+        if let Some(copy) = self.screencopy.take() {
+            copy.frame.destroy();
+        }
+        self.restart_capture(qh);
     }
 
     /// The whole output is streamed, so other windows show where they float. With a window rule,

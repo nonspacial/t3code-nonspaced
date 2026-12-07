@@ -94,8 +94,21 @@ impl Helper {
         Helper::start_client(capture, encoder, gpu, rule, &[])
     }
 
-    /// `client_args` follow the test client's title and log path.
+    /// `client_args` follow the test client's title and log path. Shown at once, as a pane on
+    /// screen shows it: the helper starts paused until told to resume.
     fn start_client(
+        capture: &str,
+        encoder: &str,
+        gpu: bool,
+        rule: &[&str],
+        client_args: &[&str],
+    ) -> Helper {
+        let mut helper = Helper::launch(capture, encoder, gpu, rule, client_args);
+        helper.send(json!({"type": "resume"}));
+        helper
+    }
+
+    fn launch(
         capture: &str,
         encoder: &str,
         gpu: bool,
@@ -706,6 +719,26 @@ impl Helper {
         );
         png
     }
+}
+
+/// Nobody watches a program as it starts: no capture runs and no encoder session is held, so a
+/// hardware encoder busy at launch is tried again once a viewer shows the stream.
+#[test]
+fn starts_paused_with_no_encoder_until_a_viewer_shows_it() {
+    if skip_without_labwc_and_x264() {
+        return;
+    }
+    let mut helper = Helper::launch("auto", "auto", false, BLENDER_RULE, &[]);
+    let ready = helper.event("ready");
+    // It names the first choice it will try, but holds no session and streams nothing.
+    assert!(ready["encoder"].is_string());
+    helper.mark();
+    helper.assert_idle("nothing is captured or encoded before a viewer shows it");
+    assert_eq!(helper.videos_since_mark(), 0);
+    helper.send(json!({"type": "resume"}));
+    assert!(helper.video().0, "shown, it starts on a keyframe");
+    helper.send(json!({"type": "quit"}));
+    assert!(helper.child.wait().unwrap().success());
 }
 
 /// `program_screenshot` needs the display as it is when asked, also when no one watches.

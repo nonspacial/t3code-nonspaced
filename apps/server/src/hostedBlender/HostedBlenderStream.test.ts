@@ -148,7 +148,7 @@ it.effect(
       expect(messages).toEqual([{ type: "viewport", width: 1280, height: 720 }]);
       expect(frames).toEqual([frame]);
       expect(attached).toEqual([
-        ["thread-1", { canOperate: false, role: "working", visible: true }],
+        ["thread-1", { canOperate: false, role: "working", visible: true, profile: "blender" }],
       ]);
 
       const roles = Promise.withResolvers<unknown>();
@@ -167,7 +167,7 @@ it.effect(
     }),
 );
 
-it.effect("serves a profile's program on the hosted-program route, and no unknown profile", () =>
+it.effect("serves each profile's program on its own route, and only Blender on the old route", () =>
   Effect.gen(function* () {
     const attached: unknown[] = [];
     const closedWith = (socket: WebSocket) =>
@@ -179,19 +179,28 @@ it.effect("serves a profile's program on the hosted-program route, and no unknow
       );
     const attach: HostedBlender.HostedBlender["Service"]["attachViewer"] = (threadId, options) =>
       Effect.sync(() => {
-        attached.push([threadId, options.role]);
+        attached.push([threadId, options.role, options.profile]);
         return { _tag: "stopped" as const };
       });
     const route = "/api/hosted-program-stream";
-    const blender = yield* serve([AuthOrchestrationReadScope], attach, "", `${route}/blender`);
-    expect(yield* closedWith(blender)).toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
-    expect(attached).toEqual([["thread-1", "working"]]);
+    for (const profile of ["blender", "freecad"]) {
+      const socket = yield* serve([AuthOrchestrationReadScope], attach, "", `${route}/${profile}`);
+      expect(yield* closedWith(socket)).toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
+    }
+    // Apps from before hosted programs know only Blender: their route never shows another.
+    const old = yield* serve([AuthOrchestrationReadScope], attach);
+    expect(yield* closedWith(old)).toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
+    expect(attached).toEqual([
+      ["thread-1", "working", "blender"],
+      ["thread-1", "working", "freecad"],
+      ["thread-1", "working", "blender"],
+    ]);
 
-    for (const unknown of [`${route}/krita`, route, `${route}/blender/more`]) {
+    for (const unknown of [route, `${route}/blender/more`, `${route}/Krita`]) {
       const socket = yield* serve([AuthOrchestrationReadScope], attach, "", unknown);
       expect(yield* closedWith(socket), unknown).not.toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
     }
-    expect(attached).toHaveLength(1);
+    expect(attached).toHaveLength(3);
   }),
 );
 
