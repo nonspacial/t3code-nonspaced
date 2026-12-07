@@ -65,7 +65,7 @@ export class DesktopBlender extends Context.Service<
     /** Saves and quits the desktop Blender, if it still has `filepath` (a real path) open. */
     readonly saveAndQuit: (filepath: string) => Effect.Effect<void, DesktopBlenderError>;
   }
->()("t3/hostedBlender/DesktopBlender") {}
+>()("t3/hostedProgram/DesktopBlender") {}
 
 // The developer's own Blender is on this port while tests run, with their work open.
 const refuseDesktopPortInTests = (port: number) =>

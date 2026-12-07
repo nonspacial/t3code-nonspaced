@@ -86,7 +86,7 @@ and permission claims match what the protocol can enforce.
   starts a new query when its allowed tools change. Their ports are assigned when the session
   starts, so the Blender started later binds the port the session already has. A master Blender is
   shared by threads, so its listener binds a private port instead, and each agent thread's
-  `blender-master` port is a relay in T3 ([`portForward.ts`](../../apps/server/src/hostedBlender/portForward.ts))
+  `blender-master` port is a relay in T3 ([`portForward.ts`](../../apps/server/src/hostedProgram/portForward.ts))
   that closes on its own when that thread's access ends.
 
 ## Model manifest

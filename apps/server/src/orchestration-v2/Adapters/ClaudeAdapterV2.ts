@@ -94,7 +94,7 @@ import {
   mcpAppToolResourceUri,
 } from "@t3tools/shared/mcpApp";
 import { AgentScope, prependPath } from "@t3tools/shared/AgentScope";
-import { hostedProgramInstructions } from "../../hostedBlender/profileRoute.ts";
+import { hostedProgramInstructions } from "../../hostedProgram/profileRoute.ts";
 import * as LaunchedChild from "../../process/launchedChild.ts";
 import * as ProviderProcesses from "../../process/providerProcesses.ts";
 import * as SpawnWorker from "../../process/SpawnWorker.ts";

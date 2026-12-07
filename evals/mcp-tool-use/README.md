@@ -388,7 +388,7 @@ Limits: the shell is simulated, so a CLI's output is the simulator's reading of 
 - `packages/provider-core/src/server/orchestrationInstructions.ts`
 - `apps/server/src/provider/CodexDeveloperInstructions.ts`
 - `apps/server/src/mcp/toolkits/*/tools.ts` (tool descriptions)
-- `apps/server/src/hostedBlender/blenderProfile.ts` (Blender's own instructions, after the hosted programs section)
+- `apps/server/src/hostedProgram/blenderProfile.ts` (Blender's own instructions, after the hosted programs section)
 - `packages/contracts/src/*Mcp.ts` (parameter descriptions and result text)
 
 ## Templates

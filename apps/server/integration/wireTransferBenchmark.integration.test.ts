@@ -213,12 +213,12 @@ import { ThreadWorktreeRestore } from "../src/workspace/restoreMissingWorktree.t
 import * as TaskFolders from "../src/workspace/TaskFolders.ts";
 import * as BlendConversion from "../src/blend/BlendConversion.ts";
 import * as BlendPreview from "../src/blend/BlendPreview.ts";
-import * as HostedBlender from "../src/hostedBlender/HostedBlender.ts";
-import * as HostedBlenderSetup from "../src/hostedBlender/HostedBlenderSetup.ts";
-import * as HostedProgramProfileConfirmations from "../src/hostedBlender/HostedProgramProfileConfirmations.ts";
-import * as HostedProgramProfiles from "../src/hostedBlender/HostedProgramProfiles.ts";
-import * as HostedProgramSetup from "../src/hostedBlender/HostedProgramSetup.ts";
-import * as ProgramTestMarks from "../src/hostedBlender/ProgramTestMarks.ts";
+import * as HostedProgram from "../src/hostedProgram/HostedProgram.ts";
+import * as HostedBlenderSetup from "../src/hostedProgram/HostedBlenderSetup.ts";
+import * as HostedProgramProfileConfirmations from "../src/hostedProgram/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramProfiles from "../src/hostedProgram/HostedProgramProfiles.ts";
+import * as HostedProgramSetup from "../src/hostedProgram/HostedProgramSetup.ts";
+import * as ProgramTestMarks from "../src/hostedProgram/ProgramTestMarks.ts";
 import * as WorkspaceEntries from "../src/workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../src/workspace/WorkspaceFileSystem.ts";
 import * as WorkspaceFolders from "../src/workspace/WorkspaceFolders.ts";
@@ -1317,7 +1317,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
       const layerUnusedServices = Layer.mergeAll(
         Layer.succeed(BuiltInDrivers.SourceControlDrivers, []),
         Layer.mock(DocumentText.DocumentText)({}),
-        Layer.mock(HostedBlender.HostedBlender)({}),
+        Layer.mock(HostedProgram.HostedProgram)({}),
         Layer.mock(HostedBlenderSetup.HostedBlenderSetup)({}),
         Layer.mock(HostedProgramProfiles.HostedProgramProfiles)({}),
         Layer.mock(HostedProgramProfileConfirmations.HostedProgramProfileConfirmations)({}),

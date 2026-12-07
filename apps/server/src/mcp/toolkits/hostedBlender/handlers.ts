@@ -5,16 +5,16 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import * as HostedBlender from "../../../hostedBlender/HostedBlender.ts";
-import * as HostedBlenderAgents from "../../../hostedBlender/HostedBlenderAgents.ts";
-import * as HostedBlenderMcpProxy from "../../../hostedBlender/HostedBlenderMcpProxy.ts";
+import * as HostedProgram from "../../../hostedProgram/HostedProgram.ts";
+import * as HostedBlenderAgents from "../../../hostedProgram/HostedBlenderAgents.ts";
+import * as ProgramMcpProxy from "../../../hostedProgram/ProgramMcpProxy.ts";
 import {
   blenderStatuses,
   machineHeavyRuns,
   ProgramAgents,
   quitRefusal,
   refuseInPlanMode,
-} from "../../../hostedBlender/ProgramAgents.ts";
+} from "../../../hostedProgram/ProgramAgents.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import { HostedBlenderToolkit, HostedProgramImageToolkit, HostedProgramToolkit } from "./tools.ts";
@@ -82,7 +82,7 @@ const handlers = {
   blender_status: McpToolAccess.readsAsCaller(() =>
     Effect.gen(function* () {
       const threadId = yield* requireHostedBlender;
-      const proxy = yield* HostedBlenderMcpProxy.HostedBlenderMcpProxy;
+      const proxy = yield* ProgramMcpProxy.ProgramMcpProxy;
       const unavailable = yield* proxy.unavailable({
         threadId,
         providerSessionId: yield* callerSession,
@@ -105,7 +105,7 @@ const handlers = {
       const threadId = yield* requireHostedBlender;
       yield* refuseInPlanMode(threadId, "blender_quit");
       if (yield* (yield* ProgramAgents).cancelWaiting(threadId, BLENDER_PROFILE_ID)) return {};
-      const hostedBlender = yield* HostedBlender.HostedBlender;
+      const hostedBlender = yield* HostedProgram.HostedProgram;
       // Blender's alone: with no Blender in the thread there is nothing to quit, as before.
       yield* hostedBlender
         .quit({ threadId, save: input.save }, { profile: BLENDER_PROFILE_ID })

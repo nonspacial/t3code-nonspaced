@@ -56,7 +56,7 @@ import {
 import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
-import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
+import * as HostedBlenderAgents from "../hostedProgram/HostedBlenderAgents.ts";
 import { BLENDER_PROGRAM_MCP } from "../provider/hostedBlenderMcp.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {

@@ -23,10 +23,10 @@ import type { HeldInput } from "./HeldInput.ts";
 import type { HelperCommand, HelperWindow } from "./HelperProtocol.ts";
 import type {
   AgentAccessEnded,
-  HostedBlenderViewerOutput,
+  ProgramViewerOutput,
   ProgramFrame,
   ProgramTest,
-} from "./HostedBlender.ts";
+} from "./HostedProgram.ts";
 import type { BlenderExit, EndFile, RestoreState, Unsaved } from "./Recovery.ts";
 import type { ViewerFlow } from "./ViewerFlow.ts";
 
@@ -67,7 +67,7 @@ export const START_TIMEOUT = Duration.seconds(90);
 export interface ViewerEntry {
   readonly id: string;
   readonly canOperate: boolean;
-  readonly queue: Queue.Queue<HostedBlenderViewerOutput>;
+  readonly queue: Queue.Queue<ProgramViewerOutput>;
   flow: ViewerFlow;
   size: { readonly width: number; readonly height: number } | null;
   visible: boolean;

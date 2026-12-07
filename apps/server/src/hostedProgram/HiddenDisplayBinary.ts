@@ -60,7 +60,7 @@ export class HiddenDisplayBinary extends Context.Service<
   {
     readonly resolve: Effect.Effect<string, HiddenDisplayBinaryError>;
   }
->()("t3/hostedBlender/HiddenDisplayBinary") {}
+>()("t3/hostedProgram/HiddenDisplayBinary") {}
 
 function rustTarget(
   platform: NodeJS.Platform,

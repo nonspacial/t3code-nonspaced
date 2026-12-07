@@ -41,9 +41,9 @@ import {
   discoveryEnvironment,
   openBlenderMcp,
 } from "./blenderMcpStdio.ts";
-import * as HostedBlender from "./HostedBlender.ts";
+import * as HostedProgram from "./HostedProgram.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
-import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
+import * as ProgramMcpProxy from "./ProgramMcpProxy.ts";
 
 /**
  * A stand-in for Blender Lab's `blender-mcp`: newline-delimited JSON-RPC over stdio, logging each
@@ -193,7 +193,7 @@ const setup = Effect.fnUntraced(function* (options?: { readonly command?: string
   );
   const layerScope = yield* Scope.make();
   const context = yield* Layer.buildWithScope(
-    HostedBlenderMcpProxy.layer.pipe(
+    ProgramMcpProxy.layer.pipe(
       Layer.provideMerge(McpProviderSessions.layer),
       Layer.provide(
         Layer.mergeAll(
@@ -202,7 +202,7 @@ const setup = Effect.fnUntraced(function* (options?: { readonly command?: string
             routeEnds: Effect.map(PubSub.subscribe(ends), Stream.fromSubscription),
             blenderMcpCapture: () => Effect.sync(() => capture.value),
           }),
-          Layer.mock(HostedBlender.HostedBlender)({
+          Layer.mock(HostedProgram.HostedProgram)({
             agentGrant: ({ threadId, role, session }) =>
               Effect.gen(function* () {
                 const grant = grants.get(`${threadId}:${role}`);
@@ -243,12 +243,12 @@ const setup = Effect.fnUntraced(function* (options?: { readonly command?: string
     ),
     layerScope,
   );
-  const proxy = Context.get(context, HostedBlenderMcpProxy.HostedBlenderMcpProxy);
+  const proxy = Context.get(context, ProgramMcpProxy.ProgramMcpProxy);
   const sessions = Context.get(context, McpProviderSessions.McpProviderSessions);
 
   /** A session holding the Blender servers, granted both roles on `port` and `port + 1`. */
   const startSession = Effect.fnUntraced(function* (
-    caller: HostedBlenderMcpProxy.BlenderMcpCaller,
+    caller: ProgramMcpProxy.BlenderMcpCaller,
     port: number,
   ) {
     yield* sessions.set({
@@ -271,19 +271,19 @@ const setup = Effect.fnUntraced(function* (options?: { readonly command?: string
 
   let nextId = 1;
   const send = (
-    caller: HostedBlenderMcpProxy.BlenderMcpCaller,
+    caller: ProgramMcpProxy.BlenderMcpCaller,
     role: HostedBlenderAgents.HostedBlenderRole,
     message: Record<string, unknown>,
     protocolVersion = "2025-06-18",
   ) => proxy.handle({ caller, role, protocolVersion, message: { jsonrpc: "2.0", ...message } });
-  const collect = Effect.fnUntraced(function* (reply: HostedBlenderMcpProxy.BlenderMcpReply) {
+  const collect = Effect.fnUntraced(function* (reply: ProgramMcpProxy.BlenderMcpReply) {
     if (reply._tag === "Accepted") return [];
     if (reply._tag === "Message") return [decode(reply.message)];
     return Array.from(yield* Stream.runCollect(reply.messages), decode);
   });
   /** Every message the request is answered with, in order. */
   const ask = Effect.fnUntraced(function* (
-    caller: HostedBlenderMcpProxy.BlenderMcpCaller,
+    caller: ProgramMcpProxy.BlenderMcpCaller,
     role: HostedBlenderAgents.HostedBlenderRole,
     message: Record<string, unknown>,
     protocolVersion?: string,
@@ -291,7 +291,7 @@ const setup = Effect.fnUntraced(function* (options?: { readonly command?: string
     return yield* collect(yield* send(caller, role, { id: nextId++, ...message }, protocolVersion));
   });
   const callTool = (
-    caller: HostedBlenderMcpProxy.BlenderMcpCaller,
+    caller: ProgramMcpProxy.BlenderMcpCaller,
     role: HostedBlenderAgents.HostedBlenderRole,
     name: string,
     extra: Record<string, unknown> = {},
@@ -302,7 +302,7 @@ const setup = Effect.fnUntraced(function* (options?: { readonly command?: string
     });
   /** A call to "wait", once the server has it: its messages after the first, as they come. */
   const startWait = Effect.fnUntraced(function* (
-    caller: HostedBlenderMcpProxy.BlenderMcpCaller,
+    caller: ProgramMcpProxy.BlenderMcpCaller,
     callId: string | number,
   ) {
     const reply = yield* send(caller, "working", {
@@ -357,7 +357,7 @@ const setup = Effect.fnUntraced(function* (options?: { readonly command?: string
 const run = <A, E>(effect: Effect.Effect<A, E, Scope.Scope | NodeServices.NodeServices>) =>
   effect.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
 
-describe("HostedBlenderMcpProxy", () => {
+describe("ProgramMcpProxy", () => {
   it.live("answers initialize and the lists from setup's capture, starting nothing", () =>
     run(
       Effect.gen(function* () {
@@ -1002,7 +1002,7 @@ const programSetup = Effect.fnUntraced(function* () {
   );
   const layerScope = yield* Scope.make();
   const context = yield* Layer.buildWithScope(
-    HostedBlenderMcpProxy.layer.pipe(
+    ProgramMcpProxy.layer.pipe(
       Layer.provideMerge(McpProviderSessions.layer),
       Layer.provide(
         Layer.mergeAll(
@@ -1025,7 +1025,7 @@ const programSetup = Effect.fnUntraced(function* () {
               ),
             programMcpTmpDir: () => Effect.succeed(dir),
           }),
-          Layer.mock(HostedBlender.HostedBlender)({
+          Layer.mock(HostedProgram.HostedProgram)({
             withProgramAgentLock: (_target, effect) =>
               Effect.sync(() => lockLog.push("held")).pipe(
                 Effect.andThen(effect),
@@ -1065,10 +1065,10 @@ const programSetup = Effect.fnUntraced(function* () {
     ),
     layerScope,
   );
-  const proxy = Context.get(context, HostedBlenderMcpProxy.HostedBlenderMcpProxy);
+  const proxy = Context.get(context, ProgramMcpProxy.ProgramMcpProxy);
   const sessions = Context.get(context, McpProviderSessions.McpProviderSessions);
   const startSession = (
-    caller: HostedBlenderMcpProxy.BlenderMcpCaller,
+    caller: ProgramMcpProxy.BlenderMcpCaller,
     registered = true,
     readOnlyTools: ReadonlyArray<string> = ["inspect"],
   ) =>
@@ -1084,7 +1084,7 @@ const programSetup = Effect.fnUntraced(function* () {
     });
   let nextId = 1;
   const ask = Effect.fnUntraced(function* (
-    caller: HostedBlenderMcpProxy.BlenderMcpCaller,
+    caller: ProgramMcpProxy.BlenderMcpCaller,
     role: HostedBlenderAgents.HostedBlenderRole,
     message: Record<string, unknown>,
   ) {
@@ -1100,7 +1100,7 @@ const programSetup = Effect.fnUntraced(function* () {
     return Array.from(yield* Stream.runCollect(reply.messages), decode);
   });
   const callTool = (
-    caller: HostedBlenderMcpProxy.BlenderMcpCaller,
+    caller: ProgramMcpProxy.BlenderMcpCaller,
     role: HostedBlenderAgents.HostedBlenderRole,
     name: string,
   ) =>
@@ -1118,7 +1118,7 @@ const programSetup = Effect.fnUntraced(function* () {
   const starts = entries.pipe(
     Effect.map((lines) => lines.filter((entry) => entry.start !== undefined)),
   );
-  const send = (caller: HostedBlenderMcpProxy.BlenderMcpCaller, message: Record<string, unknown>) =>
+  const send = (caller: ProgramMcpProxy.BlenderMcpCaller, message: Record<string, unknown>) =>
     proxy.handle({
       caller,
       profile: "fakecad",
@@ -1147,7 +1147,7 @@ const programSetup = Effect.fnUntraced(function* () {
   };
 });
 
-describe("HostedBlenderMcpProxy, for another profile's registered MCP", () => {
+describe("ProgramMcpProxy, for another profile's registered MCP", () => {
   it.live("answers initialize and its lists from the profile's capture, starting nothing", () =>
     run(
       Effect.gen(function* () {

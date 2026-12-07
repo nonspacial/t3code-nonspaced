@@ -186,7 +186,7 @@ const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [
  * people's overrides change. `HostedProgramProfiles` reads them; agents read `AgentProfiles`.
  */
 export const ShippedProfiles = Context.Reference<ReadonlyArray<HostedProgramProfile>>(
-  "t3/hostedBlender/profileRoute/ShippedProfiles",
+  "t3/hostedProgram/profileRoute/ShippedProfiles",
   { defaultValue: () => SHIPPED_PROFILES },
 );
 
@@ -208,7 +208,7 @@ export const fixedProfiles = (profiles: ReadonlyArray<HostedProgramProfile>): Pr
 });
 
 export const AgentProfiles = Context.Reference<ProfileStore>(
-  "t3/hostedBlender/profileRoute/AgentProfiles",
+  "t3/hostedProgram/profileRoute/AgentProfiles",
   { defaultValue: () => fixedProfiles(SHIPPED_PROFILES) },
 );
 

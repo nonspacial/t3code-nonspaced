@@ -29,17 +29,17 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 
-import * as HostedBlender from "../../../hostedBlender/HostedBlender.ts";
-import * as HostedBlenderAgents from "../../../hostedBlender/HostedBlenderAgents.ts";
-import * as HostedBlenderMcpProxy from "../../../hostedBlender/HostedBlenderMcpProxy.ts";
-import * as ProgramAgents from "../../../hostedBlender/ProgramAgents.ts";
+import * as HostedProgram from "../../../hostedProgram/HostedProgram.ts";
+import * as HostedBlenderAgents from "../../../hostedProgram/HostedBlenderAgents.ts";
+import * as ProgramMcpProxy from "../../../hostedProgram/ProgramMcpProxy.ts";
+import * as ProgramAgents from "../../../hostedProgram/ProgramAgents.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 
 const dependencies = [
   McpInvocationContext.McpInvocationContext,
-  HostedBlender.HostedBlender,
+  HostedProgram.HostedProgram,
   HostedBlenderAgents.HostedBlenderAgents,
   ThreadManagementService.ThreadManagementService,
   ProjectService.ProjectService,
@@ -89,7 +89,7 @@ const BlenderStatusTool = Tool.make("blender_status", {
   success: HostedBlenderToolStatusResult,
   failure: HostedBlenderToolFailure,
   // Whether the session's Blender servers take calls at all, beside each listener's state.
-  dependencies: [...openingDependencies, HostedBlenderMcpProxy.HostedBlenderMcpProxy],
+  dependencies: [...openingDependencies, ProgramMcpProxy.ProgramMcpProxy],
 })
   .annotate(Tool.Title, "Hosted Blender status")
   .annotate(Tool.Readonly, true)

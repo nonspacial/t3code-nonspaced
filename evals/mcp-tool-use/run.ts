@@ -95,9 +95,9 @@ import {
   programConfirmedPrompt,
   programCreatePrompt,
   programInstallPrompt,
-} from "../../apps/server/src/hostedBlender/programSetupPrompts.ts";
-import { parseOsRelease } from "../../apps/server/src/hostedBlender/setupChecks.ts";
-import { TOUCHDESIGNER_PROFILE } from "../../apps/server/src/hostedBlender/touchDesignerProfile.ts";
+} from "../../apps/server/src/hostedProgram/programSetupPrompts.ts";
+import { parseOsRelease } from "../../apps/server/src/hostedProgram/setupChecks.ts";
+import { TOUCHDESIGNER_PROFILE } from "../../apps/server/src/hostedProgram/touchDesignerProfile.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";

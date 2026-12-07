@@ -374,7 +374,7 @@ export class HostedProgramProfiles extends Context.Service<
       | HostedProgramUnknownProfileError
     >;
   }
->()("t3/hostedBlender/HostedProgramProfiles") {}
+>()("t3/hostedProgram/HostedProgramProfiles") {}
 
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;

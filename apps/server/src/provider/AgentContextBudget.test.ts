@@ -15,9 +15,9 @@ import { AssetSigner } from "../assets/AssetSigner.ts";
 import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
 import { DeviceService } from "../device/DeviceService.ts";
-import { HostedBlender } from "../hostedBlender/HostedBlender.ts";
-import { HostedBlenderAgents } from "../hostedBlender/HostedBlenderAgents.ts";
-import { HostedBlenderMcpProxy } from "../hostedBlender/HostedBlenderMcpProxy.ts";
+import { HostedProgram } from "../hostedProgram/HostedProgram.ts";
+import { HostedBlenderAgents } from "../hostedProgram/HostedBlenderAgents.ts";
+import { ProgramMcpProxy } from "../hostedProgram/ProgramMcpProxy.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { GitManager } from "../git/GitManager.ts";
 import { GitWorkflowService } from "../git/GitWorkflowService.ts";
@@ -57,7 +57,7 @@ import { ScheduledTaskService } from "../scheduledTasks/ScheduledTaskService.ts"
 import { SecretRequests } from "../secrets/SecretRequests.ts";
 import { FeedbackStore } from "../feedback/FeedbackStore.ts";
 import { AnalyticsService } from "../telemetry/AnalyticsService.ts";
-import { HostedProgramProfiles } from "../hostedBlender/HostedProgramProfiles.ts";
+import { HostedProgramProfiles } from "../hostedProgram/HostedProgramProfiles.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { SourceControlRepositoryService } from "../sourceControl/SourceControlRepositoryService.ts";
 import { GitVcsDriver } from "../vcs/GitVcsDriver.ts";
@@ -73,9 +73,9 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(AnalyticsService)({}),
   Layer.mock(AssetSigner)({}),
   Layer.mock(DeviceService)({}),
-  Layer.mock(HostedBlender)({}),
+  Layer.mock(HostedProgram)({}),
   Layer.mock(HostedBlenderAgents)({}),
-  Layer.mock(HostedBlenderMcpProxy)({}),
+  Layer.mock(ProgramMcpProxy)({}),
   Layer.mock(HostedProgramProfiles)({}),
   Layer.mock(DocumentText)({}),
   Layer.mock(EnvironmentThemeService)({}),

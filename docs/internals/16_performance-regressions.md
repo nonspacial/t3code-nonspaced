@@ -67,7 +67,7 @@ unmount or disconnect, and a hidden one counts as gone. With none left the helpe
 paused helper lets its encoder go, so a program nobody watches holds no hardware encode session
 (consumer NVIDIA cards cap them). The case is "streams only the program a pane shows, one keyframe
 per switch" in
-[`HostedBlender.test.ts`](../../apps/server/src/hostedBlender/HostedBlender.test.ts): two programs
+[`HostedProgram.test.ts`](../../apps/server/src/hostedProgram/HostedProgram.test.ts): two programs
 in one thread, a pane switching between them, only the shown one resumed and streaming, and one
 keyframe per switch. A change that streams a program in the background, or asks for more than one
 keyframe when the pane switches, fails it. It is a service test rather than a `report:client` case

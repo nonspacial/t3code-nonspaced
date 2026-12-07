@@ -31,7 +31,7 @@ export class GpuMemory extends Context.Service<
     /** Every GPU with its size and use where they can be read, for an admission or Settings. */
     readonly cards: Effect.Effect<ReadonlyArray<HostedProgramGpu>>;
   }
->()("t3/hostedBlender/gpuMemory") {}
+>()("t3/hostedProgram/gpuMemory") {}
 
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;

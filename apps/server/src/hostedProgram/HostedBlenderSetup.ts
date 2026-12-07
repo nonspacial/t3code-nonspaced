@@ -115,7 +115,7 @@ export class HostedBlenderSetup extends Context.Service<
     /** `readiness` and whether a check that may change it is running, read together. */
     readonly progress: Stream.Stream<HostedBlenderSetupProgress>;
   }
->()("t3/hostedBlender/HostedBlenderSetup") {}
+>()("t3/hostedProgram/HostedBlenderSetup") {}
 
 interface Internal {
   readonly state: HostedBlenderSetupState;

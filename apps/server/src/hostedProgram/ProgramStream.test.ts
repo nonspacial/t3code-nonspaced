@@ -20,19 +20,19 @@ import { HttpRouter, HttpServer } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
-import * as HostedBlender from "./HostedBlender.ts";
-import { routeLayer } from "./HostedBlenderStream.ts";
+import * as HostedProgram from "./HostedProgram.ts";
+import { routeLayer } from "./ProgramStream.ts";
 
 const platformLayer = NodeHttpPlatform.layer.pipe(Layer.provideMerge(NodeServices.layer));
 
 const serve = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
-  attachViewer: HostedBlender.HostedBlender["Service"]["attachViewer"],
+  attachViewer: HostedProgram.HostedProgram["Service"]["attachViewer"],
   query = "",
   route = "/api/hosted-blender-stream",
 ) =>
   Effect.gen(function* () {
-    const blender = HostedBlender.HostedBlender.of({
+    const blender = HostedProgram.HostedProgram.of({
       open: () => Effect.void,
       joinsRunning: () => Effect.succeed(false),
       endedThreads: Stream.never,
@@ -91,7 +91,7 @@ const serve = (
     const services = yield* Layer.build(
       HttpRouter.serve(
         routeLayer.pipe(
-          Layer.provide(Layer.succeed(HostedBlender.HostedBlender, blender)),
+          Layer.provide(Layer.succeed(HostedProgram.HostedProgram, blender)),
           Layer.provide(platformLayer),
         ),
         { disableListenLog: true },
@@ -121,7 +121,7 @@ it.effect("serves each profile's program on its own route, and only Blender on t
             socket.addEventListener("close", (event) => resolve(event.code)),
           ),
       );
-    const attach: HostedBlender.HostedBlender["Service"]["attachViewer"] = (threadId, options) =>
+    const attach: HostedProgram.HostedProgram["Service"]["attachViewer"] = (threadId, options) =>
       Effect.sync(() => {
         attached.push([threadId, options.role, options.profile]);
         return { _tag: "stopped" as const };
@@ -181,7 +181,7 @@ it.effect("refuses sessions that can't read threads", () =>
 
 it.effect("lets a session that can operate terminals take control and send input", () =>
   Effect.gen(function* () {
-    const output = yield* Queue.make<HostedBlender.HostedBlenderViewerOutput>();
+    const output = yield* Queue.make<HostedProgram.ProgramViewerOutput>();
     const inputs: unknown[] = [];
     const received = Promise.withResolvers<void>();
     let canOperate: boolean | undefined;
@@ -226,7 +226,7 @@ it.effect("lets a session that can operate terminals take control and send input
 
 it.effect("passes visibility on, and handles a viewer's messages one at a time", () =>
   Effect.gen(function* () {
-    const output = yield* Queue.make<HostedBlender.HostedBlenderViewerOutput>();
+    const output = yield* Queue.make<HostedProgram.ProgramViewerOutput>();
     const seen: unknown[] = [];
     const done = Promise.withResolvers<void>();
     let running = 0;
@@ -273,7 +273,7 @@ it.effect("passes visibility on, and handles a viewer's messages one at a time",
 
 it.effect("answers a viewer's ping at once, so a client can tell a live link from a dead one", () =>
   Effect.gen(function* () {
-    const output = yield* Queue.make<HostedBlender.HostedBlenderViewerOutput>();
+    const output = yield* Queue.make<HostedProgram.ProgramViewerOutput>();
     const inputs: unknown[] = [];
     const socket = yield* serve([AuthOrchestrationReadScope], () =>
       Effect.succeed({
@@ -301,7 +301,7 @@ it.effect("answers a viewer's ping at once, so a client can tell a live link fro
 const silentViewer = (detached: { count: number }) =>
   Effect.acquireRelease(
     Effect.gen(function* () {
-      const output = yield* Queue.make<HostedBlender.HostedBlenderViewerOutput>();
+      const output = yield* Queue.make<HostedProgram.ProgramViewerOutput>();
       return {
         _tag: "attached" as const,
         viewer: {

@@ -56,10 +56,10 @@ import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
-import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
-import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
-import { FAKECAD_WITH_MCP } from "../hostedBlender/fixtures/fakeProgramMcp.ts";
-import { AgentProfiles, layerAgentProfiles } from "../hostedBlender/profileRoute.ts";
+import * as ProgramMcpProxy from "../hostedProgram/ProgramMcpProxy.ts";
+import { BLENDER_PROFILE } from "../hostedProgram/blenderProfile.ts";
+import { FAKECAD_WITH_MCP } from "../hostedProgram/fixtures/fakeProgramMcp.ts";
+import { AgentProfiles, layerAgentProfiles } from "../hostedProgram/profileRoute.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -2236,10 +2236,8 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-blender-route-test-" })),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
-  const handled: Array<
-    Parameters<HostedBlenderMcpProxy.HostedBlenderMcpProxy["Service"]["handle"]>[0]
-  > = [];
-  const proxy = HostedBlenderMcpProxy.HostedBlenderMcpProxy.of({
+  const handled: Array<Parameters<ProgramMcpProxy.ProgramMcpProxy["Service"]["handle"]>[0]> = [];
+  const proxy = ProgramMcpProxy.ProgramMcpProxy.of({
     unavailable: () => Effect.succeed(null),
     handle: (input) =>
       Effect.sync(() => {
@@ -2279,7 +2277,7 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
       });
       yield* HttpRouter.serve(
         McpHttpServer.layerHostedBlenderMcpRoutes.pipe(
-          Layer.provide(Layer.succeed(HostedBlenderMcpProxy.HostedBlenderMcpProxy, proxy)),
+          Layer.provide(Layer.succeed(ProgramMcpProxy.ProgramMcpProxy, proxy)),
           Layer.provide(Layer.succeed(AgentProfiles, profiles)),
           Layer.provide(ServerSettings.layerTest()),
         ),

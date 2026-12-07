@@ -4,7 +4,7 @@ A hosted program is a desktop program the server runs on a hidden display for on
 to the Programs pane and reachable by that thread's agent. Everything T3 knows about one program
 (how to find, install, launch, show, close and reach it) is its profile, checked by
 `HostedProgramProfile` in [contracts](../../packages/contracts/src/hostedProgram.ts); the shipped
-ones sit beside [`blenderProfile.ts`](../../apps/server/src/hostedBlender/blenderProfile.ts). A
+ones sit beside [`blenderProfile.ts`](../../apps/server/src/hostedProgram/blenderProfile.ts). A
 fact about one program goes in its profile, never as a branch in the service. The service, the
 helper and the client code live under their hosted Blender names.
 
@@ -28,7 +28,7 @@ approval. The permission rules are in [Environment authentication](./04_environm
 constraints that make them hold:
 
 - Profiles people and agents make, and overrides of shipped ones, are written only by
-  [`HostedProgramProfiles`](../../apps/server/src/hostedBlender/HostedProgramProfiles.ts) and the
+  [`HostedProgramProfiles`](../../apps/server/src/hostedProgram/HostedProgramProfiles.ts) and the
   person-only `HostedProgramProfileConfirmations`. No settings patch or managed policy supplies
   them.
 - A profile's revision hashes everything but its confirmation, so a change to `find`, a hook's
@@ -51,7 +51,7 @@ constraints that make them hold:
 ### Tested means T3 saw it work
 
 A profile is tested when a launch of its exact revision and program showed a window its rule
-matched and then answered a close ([`ProgramTestMarks.ts`](../../apps/server/src/hostedBlender/ProgramTestMarks.ts)).
+matched and then answered a close ([`ProgramTestMarks.ts`](../../apps/server/src/hostedProgram/ProgramTestMarks.ts)).
 The mark keeps the latest frame T3 captured for an agent's `program_screenshot` or `program_input`
 during that launch; a test without one keeps the frame of an earlier mark of the same build. The
 program is the path the launch ran plus, for Blender, the build its setup found as that launch
@@ -68,8 +68,8 @@ confirmation, which changes nothing that runs, keeps it.
 ### Setup threads
 
 Install with agent and Create with agent start a setup thread
-([`HostedProgramSetup.ts`](../../apps/server/src/hostedBlender/HostedProgramSetup.ts), prompts in
-[`programSetupPrompts.ts`](../../apps/server/src/hostedBlender/programSetupPrompts.ts)) in T3's
+([`HostedProgramSetup.ts`](../../apps/server/src/hostedProgram/HostedProgramSetup.ts), prompts in
+[`programSetupPrompts.ts`](../../apps/server/src/hostedProgram/programSetupPrompts.ts)) in T3's
 managed scratch project with the person's default model and runtime mode, never raised for setup:
 below Full access its agent still asks before running commands and can't start the unconfirmed
 profile it wrote. Every setup thread but Blender's install is refused while hosting is off, since
@@ -83,7 +83,7 @@ the thread's turns ends, the person's included, since the install usually happen
   run. Any other profile's steps were written by a person or an agent, so the prompt makes them a
   proposal the agent shows and runs only once the person agrees.
 - A Create thread whose agent was refused its profile (unconfirmed, or Allow agents off) has handed
-  back ([`setupGates.ts`](../../apps/server/src/hostedBlender/setupGates.ts)). Once the profile is
+  back ([`setupGates.ts`](../../apps/server/src/hostedProgram/setupGates.ts)). Once the profile is
   both confirmed and allowed to agents, the thread whose agent made it is told once per revision to
   test it. That wait lives in memory, so after a server restart the person asks the thread
   themselves.
@@ -164,7 +164,7 @@ the agent's, through its MCP and its profile's instructions.
 ### One record per quit
 
 Every quit T3 asks of a program is one `QuitRequest` in
-[`HostedBlender.ts`](../../apps/server/src/hostedBlender/HostedBlender.ts), so an answer is matched
+[`HostedProgram.ts`](../../apps/server/src/hostedProgram/HostedProgram.ts), so an answer is matched
 to the quit it answers and a late one to a quit T3 gave up on. Whether the program stays open, a
 close is owed, a discard counts, and whether the run ended closed or stopped are read from those
 records, in one place each. Do not add flags beside them. An answer to a quit nothing still
@@ -203,7 +203,7 @@ after the deadline, at shutdown too (see Recovery).
 ### The control hook
 
 A control hook is a plugin inside the program speaking the core protocol in
-[`controlHook.ts`](../../apps/server/src/hostedBlender/controlHook.ts) (`ControlMessage` is what a
+[`controlHook.ts`](../../apps/server/src/hostedProgram/controlHook.ts) (`ControlMessage` is what a
 plugin sends; the encoders below it are what T3 sends) over the Unix socket named by
 `T3_CONTROL_SOCKET`. The profile lists what the hook supports; T3 sends it nothing else and falls
 back to the ✕ close above for the rest, so a hook with only state and save is saved through the hook
@@ -254,7 +254,7 @@ helper falls back to the next encoder down, ending in software, and every resume
 choice again.
 
 The server keeps a few frames per viewer unacked and sends nothing after a keyframe until it is
-acked ([`ViewerFlow.ts`](../../apps/server/src/hostedBlender/ViewerFlow.ts)); every client acks each
+acked ([`ViewerFlow.ts`](../../apps/server/src/hostedProgram/ViewerFlow.ts)); every client acks each
 frame once its decoder can take more ([`stream.ts`](../../packages/client-runtime/src/hostedBlender/stream.ts)).
 Change one only with the other: a folded ack takes a slot out of the window for good, and a dropped
 delta smears the picture until the next keyframe, which encoders send only on request. Clients ping,
@@ -284,9 +284,9 @@ counts as integrated. Only NVIDIA is proven on hardware.
 
 ## Registered MCP and grants
 
-A profile's MCP command ([`programMcp.ts`](../../apps/server/src/hostedBlender/programMcp.ts)) is
+A profile's MCP command ([`programMcp.ts`](../../apps/server/src/hostedProgram/programMcp.ts)) is
 served through T3's authenticated MCP endpoint as `<profile>-hosted` and `<profile>-master`
-([`HostedBlenderMcpProxy.ts`](../../apps/server/src/hostedBlender/HostedBlenderMcpProxy.ts)) on
+([`ProgramMcpProxy.ts`](../../apps/server/src/hostedProgram/ProgramMcpProxy.ts)) on
 every provider ([Providers](./03_providers.md)). `initialize` and the lists come from a capture,
 which runs the MCP command in the background as soon as it is confirmed or changes, even with Allow
 agents off; one already confirmed when the server starts is captured on first use. An unconfirmed
@@ -299,7 +299,7 @@ the port: nothing a caller sends selects a program.
 ## Agent tools and the agent lock
 
 The `program_*` tools reach the service by profile id through
-[`ProgramAgents.ts`](../../apps/server/src/hostedBlender/ProgramAgents.ts); `blender_*` stay as
+[`ProgramAgents.ts`](../../apps/server/src/hostedProgram/ProgramAgents.ts); `blender_*` stay as
 Blender's aliases until evals show agents use `program_open` as reliably. They are thread-only, so
 outside MCP clients can't reach them. With Allow agents off, status names the profile's programs and
 nothing an agent could use. Plan mode allows only looking: status and screenshots here, and only
@@ -374,12 +374,12 @@ Agents reach Blender only through Blender Lab's own `blender-mcp`, served as `bl
 `blender-master`. T3 doesn't ship its own code-running bridge: Blender Lab's tools, docs and sandbox
 are what agents are tuned against, and a second bridge would be a second port to secure. A working
 Blender listens on a private port of its own launch; a master's agents reach it only through relays
-T3 opens per agent thread and session ([`portForward.ts`](../../apps/server/src/hostedBlender/portForward.ts)).
+T3 opens per agent thread and session ([`portForward.ts`](../../apps/server/src/hostedProgram/portForward.ts)).
 The person's own `blender` entry and desktop Blender are never touched.
 
 Agent access lasts only while T3 holds the control connection, Allow agents is on, and the launch
 file is still the open file. Once any of those ends, access stays ended until that Blender restarts
-([`controlAddon.ts`](../../apps/server/src/hostedBlender/controlAddon.ts)). Do not add a path that
+([`controlAddon.ts`](../../apps/server/src/hostedProgram/controlAddon.ts)). Do not add a path that
 grants access again in place; every such path was a way to hand the agent a file the person opened.
 A grant lasts for its launch, not the session that asked, since provider sessions end whenever a
 thread idles.
@@ -389,8 +389,8 @@ thread idles.
 Blender Lab's listener is plain loopback TCP with no authentication, so any process on the machine
 could run Python in the person's Blender. The owner of a connection's client end is read from
 `/proc/net/tcp` and `/proc/net/tcp6` by two implementations that must keep the same rules: the
-add-on's ([`agentGuard.ts`](../../apps/server/src/hostedBlender/agentGuard.ts)) and the server's, for
-connections T3 relays ([`loopbackPeer.ts`](../../apps/server/src/hostedBlender/loopbackPeer.ts)). Our
+add-on's ([`agentGuard.ts`](../../apps/server/src/hostedProgram/agentGuard.ts)) and the server's, for
+connections T3 relays ([`loopbackPeer.ts`](../../apps/server/src/hostedProgram/loopbackPeer.ts)). Our
 end is found by the accepted socket's own inode. The client end must be exactly one row, established,
 with a nonzero inode and our uid, twice; a table with any row that doesn't parse proves nothing, and
 an orphaned socket lists uid 0 and inode 0. A socket the owner hands over on purpose (`SCM_RIGHTS`),
@@ -409,5 +409,5 @@ unsaved state. Only Blender Lab's renders count as read-only.
 Because the guard reaches into Blender Lab's internals, nothing is enabled unless the snapshot's
 manifest version is in `TESTED_BLENDER_LAB_MCP_VERSIONS`. When Blender Lab releases a version, check
 that the internals the guard patches in
-[`agentGuard.ts`](../../apps/server/src/hostedBlender/agentGuard.ts) still mean what it assumes,
+[`agentGuard.ts`](../../apps/server/src/hostedProgram/agentGuard.ts) still mean what it assumes,
 and only then add it.

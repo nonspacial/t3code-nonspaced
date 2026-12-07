@@ -5,7 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import {
   BLENDER_PROFILE_ID,
-  type HostedProgram,
+  type HostedProgram as HostedProgramInfo,
   HostedProgramHookMessage,
   type HostedProgramProfileId,
   type HostedProgramState,
@@ -229,7 +229,7 @@ const LEFTOVER_STOP_TIMEOUT = Duration.seconds(7);
 
 /** How startup signals a leftover launch's processes; tests stand in for what the kernel does. */
 const LeftoverSignal = Context.Reference<(pid: number, signal: NodeJS.Signals) => void>(
-  "t3/hostedBlender/LeftoverSignal",
+  "t3/hostedProgram/LeftoverSignal",
   {
     defaultValue: () => (pid, signal) => {
       try {
@@ -246,14 +246,14 @@ const LeftoverSignal = Context.Reference<(pid: number, signal: NodeJS.Signals) =
  * counts it as stuck and stops it; tests shorten it.
  */
 const ReleasedFinishTimeout = Context.Reference<Duration.Input>(
-  "t3/hostedBlender/ReleasedFinishTimeout",
+  "t3/hostedProgram/ReleasedFinishTimeout",
   { defaultValue: () => RELEASED_FINISH_TIMEOUT },
 );
 
 /** Runs between copying a working copy out and removing it from the project; a test holds one there. */
 /** Runs before a launch writes its helper's pid into its launch record; a test holds it there. */
 export const LaunchRecordGate = Context.Reference<() => Effect.Effect<void>>(
-  "t3/hostedBlender/LaunchRecordGate",
+  "t3/hostedProgram/LaunchRecordGate",
   { defaultValue: () => () => Effect.void },
 );
 
@@ -263,7 +263,7 @@ export const LaunchRecordGate = Context.Reference<() => Effect.Effect<void>>(
  * because it joins a running program, so starting one is refused (`needsAdmission`).
  */
 export const MemoryCheck = Context.Reference<"ask" | "skip" | "join">(
-  "t3/hostedBlender/MemoryCheck",
+  "t3/hostedProgram/MemoryCheck",
   { defaultValue: () => "skip" },
 );
 
@@ -271,7 +271,7 @@ export const MemoryCheck = Context.Reference<"ask" | "skip" | "join">(
  * The id an agent's open waited in the heavy-run queue under, once admitted: the program's own
  * hold takes that place over, so it counts once from admission on.
  */
-export const AdmittedHold = Context.Reference<string | undefined>("t3/hostedBlender/AdmittedHold", {
+export const AdmittedHold = Context.Reference<string | undefined>("t3/hostedProgram/AdmittedHold", {
   defaultValue: () => undefined,
 });
 
@@ -280,7 +280,7 @@ export const AdmittedHold = Context.Reference<string | undefined>("t3/hostedBlen
  * nothing starts for it, decided as the launch registers.
  */
 export const AgentOpenSince = Context.Reference<number | undefined>(
-  "t3/hostedBlender/AgentOpenSince",
+  "t3/hostedProgram/AgentOpenSince",
   { defaultValue: () => undefined },
 );
 
@@ -305,12 +305,12 @@ export interface ProgramTest {
 
 /** Where a passed test goes; the server records it as the profile's tested mark. */
 export const ProgramTested = Context.Reference<(test: ProgramTest) => Effect.Effect<void>>(
-  "t3/hostedBlender/ProgramTested",
+  "t3/hostedProgram/ProgramTested",
   { defaultValue: () => () => Effect.void },
 );
 
 export const HoldGate = Context.Reference<(copyPath: string) => Effect.Effect<void>>(
-  "t3/hostedBlender/HoldGate",
+  "t3/hostedProgram/HoldGate",
   { defaultValue: () => () => Effect.void },
 );
 /**
@@ -332,7 +332,7 @@ export interface HooklessTimings {
   readonly hookAnswer: Duration.Input;
 }
 export const HooklessTimings = Context.Reference<HooklessTimings>(
-  "t3/hostedBlender/HooklessTimings",
+  "t3/hostedProgram/HooklessTimings",
   {
     defaultValue: () => ({
       start: START_TIMEOUT,
@@ -420,13 +420,13 @@ export interface AgentListenerReport {
   readonly mcpVersion: string | null;
 }
 
-export type HostedBlenderViewerOutput =
+export type ProgramViewerOutput =
   | { readonly _tag: "frame"; readonly data: Uint8Array }
   | { readonly _tag: "message"; readonly message: HostedBlenderStreamServerMessage }
   | { readonly _tag: "stopped" };
 
-export interface HostedBlenderViewer {
-  readonly output: Queue.Dequeue<HostedBlenderViewerOutput>;
+export interface ProgramViewer {
+  readonly output: Queue.Dequeue<ProgramViewerOutput>;
   readonly ack: Effect.Effect<void>;
   /**
    * The viewer's pane size in device pixels. The display follows the viewer in control, or
@@ -486,8 +486,8 @@ export interface ProgramTarget {
   readonly role?: HostedBlenderRole | undefined;
 }
 
-export type HostedBlenderAttachResult =
-  | { readonly _tag: "attached"; readonly viewer: HostedBlenderViewer }
+export type ProgramAttachResult =
+  | { readonly _tag: "attached"; readonly viewer: ProgramViewer }
   | { readonly _tag: "stopped" }
   | { readonly _tag: "full" };
 
@@ -508,8 +508,8 @@ export interface LaunchOptions {
  * A thread's hosted Blender: labwc, Blender and T3's control add-on, run by the hidden display
  * helper, and the viewers watching its viewport window.
  */
-export class HostedBlender extends Context.Service<
-  HostedBlender,
+export class HostedProgram extends Context.Service<
+  HostedProgram,
   {
     /**
      * `agentWorkingCopy`: only `blender_start`'s copy listens for the agent. Other Blender opens
@@ -664,7 +664,7 @@ export class HostedBlender extends Context.Service<
         /** Which of the thread's programs; without it, Blender, else the first started. */
         readonly profile?: HostedProgramProfileId | undefined;
       },
-    ) => Effect.Effect<HostedBlenderAttachResult, never, Scope.Scope>;
+    ) => Effect.Effect<ProgramAttachResult, never, Scope.Scope>;
     /** The person's viewport window's camera, for an annotation of the frame shown now. */
     readonly captureView: (
       threadId: ThreadId,
@@ -768,7 +768,7 @@ export class HostedBlender extends Context.Service<
     /** Shows or hides the Timeline strip in every hosted Blender, now and at later launches. */
     readonly setTimeline: (shown: boolean) => Effect.Effect<void, ServerSettingsError>;
   }
->()("t3/hostedBlender/HostedBlender") {}
+>()("t3/hostedProgram/HostedProgram") {}
 
 const isHostedBlenderError = Schema.is(HostedBlenderError);
 
@@ -1460,7 +1460,7 @@ const make = Effect.gen(function* () {
   };
 
   /** A program as clients show it, with the core messages its hook answers. */
-  const programOf = (profileId: string): HostedProgram => {
+  const programOf = (profileId: string): HostedProgramInfo => {
     const profile = profileNamed(profileId);
     if (profile === null) return { id: profileId, name: profileId };
     const hook = HOOK_MESSAGES.filter((message) => hookSupports(profile, message));
@@ -1629,7 +1629,7 @@ const make = Effect.gen(function* () {
    * earlier copy of the file stays as it was; with none either, the card still says how it
    * ended. No other file's copy is read or touched.
    */
-  const keepCopy = Effect.fn("HostedBlender.keepCopy")(function* (input: {
+  const keepCopy = Effect.fn("HostedProgram.keepCopy")(function* (input: {
     readonly threadId: ThreadId;
     readonly profile: HostedProgramProfile;
     readonly endFile: EndFile;
@@ -1762,7 +1762,7 @@ const make = Effect.gen(function* () {
   });
 
   /** With `keptAt`, only while the file's copy is still that very one. */
-  const forgetCopy = Effect.fn("HostedBlender.forgetCopy")(function* (
+  const forgetCopy = Effect.fn("HostedProgram.forgetCopy")(function* (
     threadId: string,
     key: string,
     keptAt?: number,
@@ -1917,7 +1917,7 @@ const make = Effect.gen(function* () {
    * only its live processes' own entries, every few seconds, and walks again once one of them is
    * gone or no longer the process it was.
    */
-  const releasedGone = Effect.fn("HostedBlender.releasedGone")(function* (
+  const releasedGone = Effect.fn("HostedProgram.releasedGone")(function* (
     helperPid: number,
     launchDir: string,
   ) {
@@ -1950,7 +1950,7 @@ const make = Effect.gen(function* () {
   });
 
   /** Keeps what a launch a stopped server left behind holds, then removes it. */
-  const salvage = Effect.fn("HostedBlender.salvage")(
+  const salvage = Effect.fn("HostedProgram.salvage")(
     function* (launchDir: string) {
       const launch = decodeLaunchRecord(
         yield* fileSystem
@@ -2608,7 +2608,7 @@ const make = Effect.gen(function* () {
         };
 
   // Keyframe requests, packets, control lines, memory samples and viewer detaches run many times
-  // per instance; they share its `HostedBlender.run` span instead of each opening one.
+  // per instance; they share its `HostedProgram.run` span instead of each opening one.
   const requestKeyframe: (instance: Instance) => Effect.Effect<void> = Effect.fnUntraced(function* (
     instance: Instance,
   ) {
@@ -2963,7 +2963,7 @@ const make = Effect.gen(function* () {
    * A master's listener is reached only through the ports of the agent threads using it, each
    * open while that thread may copy back and the listener is ready.
    */
-  const syncForwards = Effect.fn("HostedBlender.syncForwards")((instance: Instance) =>
+  const syncForwards = Effect.fn("HostedProgram.syncForwards")((instance: Instance) =>
     instance.forwardLock.withPermits(1)(
       Effect.gen(function* () {
         // Only the agent session that asked, while it is still the thread's, keeps its relay.
@@ -3780,7 +3780,7 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const connectControl = Effect.fn("HostedBlender.connectControl")(
+  const connectControl = Effect.fn("HostedProgram.connectControl")(
     function* (instance: Instance, socketPath: string) {
       const socket = yield* NodeSocket.makeNet({ path: socketPath });
       // The socket appears once Blender has loaded the file and run the add-on.
@@ -3924,7 +3924,7 @@ const make = Effect.gen(function* () {
     return launch;
   });
 
-  const run = Effect.fn("HostedBlender.run")(
+  const run = Effect.fn("HostedProgram.run")(
     function* (instance: Instance, tools: { readonly helper: string; readonly program: string }) {
       yield* Effect.annotateCurrentSpan({ threadId: instance.threadId });
       // First, before anything waits: it takes over an admitted open's place at once, and lets
@@ -4434,7 +4434,7 @@ const make = Effect.gen(function* () {
     };
   });
 
-  // Runs inside open's or openMaster's span; the instance's own work has HostedBlender.run.
+  // Runs inside open's or openMaster's span; the instance's own work has HostedProgram.run.
   /** A file's device and inode, so a hard link to it is the same file. */
   const fileIdentity = (file: string) =>
     fileSystem.stat(file).pipe(
@@ -4733,7 +4733,7 @@ const make = Effect.gen(function* () {
     return instance;
   });
 
-  const open: HostedBlender["Service"]["open"] = Effect.fn("HostedBlender.open")(function* (
+  const open: HostedProgram["Service"]["open"] = Effect.fn("HostedProgram.open")(function* (
     { threadId, relativePath, desktop: choice, workingCopy },
     options,
   ) {
@@ -4786,7 +4786,7 @@ const make = Effect.gen(function* () {
     choice: HostedBlenderOpenFileInput["desktop"],
     copy: boolean,
     profile: HostedProgramProfile,
-    options: Parameters<HostedBlender["Service"]["open"]>[1],
+    options: Parameters<HostedProgram["Service"]["open"]>[1],
   ) {
     const target = copy ? yield* prepareWorkingCopy(threadId, relativePath, profile) : relativePath;
     yield* openingCopy(
@@ -5184,7 +5184,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const reopen: HostedBlender["Service"]["reopen"] = Effect.fn("HostedBlender.reopen")(function* (
+  const reopen: HostedProgram["Service"]["reopen"] = Effect.fn("HostedProgram.reopen")(function* (
     { threadId, key, restore, role, replaceUnsaved, profile: named },
     options,
   ) {
@@ -5420,7 +5420,7 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const dismiss: HostedBlender["Service"]["dismiss"] = Effect.fn("HostedBlender.dismiss")(
+  const dismiss: HostedProgram["Service"]["dismiss"] = Effect.fn("HostedProgram.dismiss")(
     function* ({ threadId, key, role, keptAt, profile }) {
       yield* Effect.annotateCurrentSpan({ threadId, role, profile });
       yield* afterSalvage;
@@ -5452,11 +5452,11 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const keptCopies: HostedBlender["Service"]["keptCopies"] = (threadId) =>
+  const keptCopies: HostedProgram["Service"]["keptCopies"] = (threadId) =>
     Effect.sync(() => copiesOf(threadId));
 
   // Last resort: the helper stops Blender with SIGTERM, then SIGKILL, as the quit T3 asked.
-  const forceQuit = Effect.fn("HostedBlender.forceQuit")(function* (
+  const forceQuit = Effect.fn("HostedProgram.forceQuit")(function* (
     instance: Instance,
     request: QuitRequest,
   ) {
@@ -5578,7 +5578,7 @@ const make = Effect.gen(function* () {
    * The person's Quit without saving, or a quit of a Blender still starting. A discard names the
    * file the dialog showed: Blender refuses it with another open, and stays open.
    */
-  const quitWithoutSaving = Effect.fn("HostedBlender.quitWithoutSaving")(function* (
+  const quitWithoutSaving = Effect.fn("HostedProgram.quitWithoutSaving")(function* (
     instance: Instance,
     filepath?: string,
     /** The person's discard, which stops only a Blender that confirmed it. */
@@ -5663,7 +5663,7 @@ const make = Effect.gen(function* () {
    * `hold`, a Blender with edits outside the .blend stays open, and this returns which; one
    * that doesn't answer stays open too, returning `noReply`.
    */
-  const end = Effect.fn("HostedBlender.end")(function* (
+  const end = Effect.fn("HostedProgram.end")(function* (
     instance: Instance,
     given: Deadline,
     by: QuitRequest["by"],
@@ -5892,7 +5892,7 @@ const make = Effect.gen(function* () {
    * Saves through the profile's save shortcut, sent as keys, and confirms it by the title marker
    * clearing or the file changing on disk. False when neither showed in time.
    */
-  const saveWithShortcut = Effect.fn("HostedBlender.saveWithShortcut")(function* (
+  const saveWithShortcut = Effect.fn("HostedProgram.saveWithShortcut")(function* (
     instance: Instance,
   ) {
     const shortcut = instance.profile.quit?.saveShortcut;
@@ -5945,7 +5945,7 @@ const make = Effect.gen(function* () {
    * Saves in place through the hook's core `save`, answered by its id. Unanswered in time, or
    * with the connection gone, the save is unconfirmed: the program may still be writing.
    */
-  const saveWithHook = Effect.fn("HostedBlender.saveWithHook")(function* (instance: Instance) {
+  const saveWithHook = Effect.fn("HostedProgram.saveWithHook")(function* (instance: Instance) {
     const control = instance.control;
     if (control === null) return "unconfirmed" as const;
     instance.lastRequestId += 1;
@@ -6116,8 +6116,8 @@ const make = Effect.gen(function* () {
       }),
     );
 
-  const closeOnSettle: HostedBlender["Service"]["closeOnSettle"] = Effect.fn(
-    "HostedBlender.closeOnSettle",
+  const closeOnSettle: HostedProgram["Service"]["closeOnSettle"] = Effect.fn(
+    "HostedProgram.closeOnSettle",
   )(function* ({ threadId }) {
     yield* Effect.annotateCurrentSpan({ threadId });
     yield* markEnded(threadId);
@@ -6130,8 +6130,8 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const forgetThread: HostedBlender["Service"]["forgetThread"] = Effect.fn(
-    "HostedBlender.forgetThread",
+  const forgetThread: HostedProgram["Service"]["forgetThread"] = Effect.fn(
+    "HostedProgram.forgetThread",
   )(function* ({ threadId }) {
     yield* Effect.annotateCurrentSpan({ threadId });
     yield* markEnded(threadId);
@@ -6304,7 +6304,7 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const quit: HostedBlender["Service"]["quit"] = Effect.fn("HostedBlender.quit")(function* (
+  const quit: HostedProgram["Service"]["quit"] = Effect.fn("HostedProgram.quit")(function* (
     { threadId, save, discard, openFile, role, master },
     options,
   ) {
@@ -6512,7 +6512,7 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const saveThenQuit = Effect.fn("HostedBlender.saveThenQuit")(function* (
+  const saveThenQuit = Effect.fn("HostedProgram.saveThenQuit")(function* (
     instance: Instance,
     connection: ControlConnection,
     request: QuitRequest,
@@ -6544,7 +6544,7 @@ const make = Effect.gen(function* () {
 
   // A running Blender stays visible, and can be quit, even after setup or the switch changes.
   // From after the salvage, so a copy it keeps never first shows as nothing kept.
-  const threadState: HostedBlender["Service"]["threadState"] = (threadId) =>
+  const threadState: HostedProgram["Service"]["threadState"] = (threadId) =>
     Stream.zipLatest(
       Stream.zipLatest(
         Stream.zipLatest(setup.readiness, SubscriptionRef.changes(states)),
@@ -6598,7 +6598,7 @@ const make = Effect.gen(function* () {
   });
 
   // Showing a pane joins on a keyframe, as attaching does; a hidden pane gets no frames.
-  const setVisible = Effect.fn("HostedBlender.setVisible")(function* (
+  const setVisible = Effect.fn("HostedProgram.setVisible")(function* (
     instance: Instance,
     entry: ViewerEntry,
     visible: boolean,
@@ -6631,8 +6631,8 @@ const make = Effect.gen(function* () {
     yield* setBitrate(instance, instance.bitrate.ack(latencyMs, now));
   });
 
-  const attachViewer: HostedBlender["Service"]["attachViewer"] = Effect.fn(
-    "HostedBlender.attachViewer",
+  const attachViewer: HostedProgram["Service"]["attachViewer"] = Effect.fn(
+    "HostedProgram.attachViewer",
   )(function* (threadId, { canOperate, role, visible = true, profile }) {
     yield* Effect.annotateCurrentSpan({ threadId, canOperate, role, visible, profile });
     const instance = instanceFor(threadId, role, profile);
@@ -6643,7 +6643,7 @@ const make = Effect.gen(function* () {
       id: `viewer-${nextViewerId++}`,
       canOperate,
       // ViewerFlow bounds the frames queued here; the rest are small, infrequent messages.
-      queue: yield* Queue.unbounded<HostedBlenderViewerOutput>(),
+      queue: yield* Queue.unbounded<ProgramViewerOutput>(),
       flow: new ViewerFlow(),
       size: null,
       visible,
@@ -6683,7 +6683,7 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const runningBlenders: HostedBlender["Service"]["runningBlenders"] = SubscriptionRef.changes(
+  const runningBlenders: HostedProgram["Service"]["runningBlenders"] = SubscriptionRef.changes(
     running,
   ).pipe(Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)));
   // Each request runs inside its caller's span (captureView, findHits, setView).
@@ -6770,7 +6770,7 @@ const make = Effect.gen(function* () {
    * Has the helper write the display as it is now into the private control folder and reads it.
    * The file goes once read, or once the helper is done with it if T3 stopped waiting.
    */
-  const captureOnce = Effect.fn("HostedBlender.captureOnce")(function* (
+  const captureOnce = Effect.fn("HostedProgram.captureOnce")(function* (
     instance: Instance,
     dir: string,
   ) {
@@ -6815,7 +6815,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const captureFrame = Effect.fn("HostedBlender.captureFrame")(function* (instance: Instance) {
+  const captureFrame = Effect.fn("HostedProgram.captureFrame")(function* (instance: Instance) {
     const dir = instance.controlDir;
     // Only a helper that has said it is ready can capture.
     if (dir === null || instance.stats === null) {
@@ -6873,7 +6873,7 @@ const make = Effect.gen(function* () {
       );
     });
 
-  const screenshot: HostedBlender["Service"]["screenshot"] = Effect.fn("HostedBlender.screenshot")(
+  const screenshot: HostedProgram["Service"]["screenshot"] = Effect.fn("HostedProgram.screenshot")(
     function* (target) {
       yield* Effect.annotateCurrentSpan({ threadId: target.threadId, profile: target.profile });
       const instance = programFor(target);
@@ -6882,7 +6882,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const input: HostedBlender["Service"]["input"] = Effect.fn("HostedBlender.input")(
+  const input: HostedProgram["Service"]["input"] = Effect.fn("HostedProgram.input")(
     function* (target) {
       yield* Effect.annotateCurrentSpan({ threadId: target.threadId, profile: target.profile });
       const instance = programFor(target);
@@ -6934,7 +6934,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const programs: HostedBlender["Service"]["programs"] = Effect.fn("HostedBlender.programs")(
+  const programs: HostedProgram["Service"]["programs"] = Effect.fn("HostedProgram.programs")(
     function* (threadId) {
       yield* Effect.annotateCurrentSpan({ threadId });
       // Every master the thread runs, one per program.
@@ -6985,8 +6985,8 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const keptPrograms: HostedBlender["Service"]["keptPrograms"] = Effect.fn(
-    "HostedBlender.keptPrograms",
+  const keptPrograms: HostedProgram["Service"]["keptPrograms"] = Effect.fn(
+    "HostedProgram.keptPrograms",
   )(function* (threadId) {
     yield* Effect.annotateCurrentSpan({ threadId });
     const working: Array<KeptProgram> = [
@@ -7037,8 +7037,8 @@ const make = Effect.gen(function* () {
     return [...working, ...masters];
   });
 
-  const agentListener: HostedBlender["Service"]["agentListener"] = Effect.fn(
-    "HostedBlender.agentListener",
+  const agentListener: HostedProgram["Service"]["agentListener"] = Effect.fn(
+    "HostedProgram.agentListener",
   )(function* (threadId, options) {
     const instance = instanceFor(threadId, options?.role, options?.profile ?? BLENDER_PROFILE_ID);
     if (instance === undefined) return null;
@@ -7074,8 +7074,8 @@ const make = Effect.gen(function* () {
     };
   });
 
-  const programGrant: HostedBlender["Service"]["programGrant"] = Effect.fn(
-    "HostedBlender.programGrant",
+  const programGrant: HostedProgram["Service"]["programGrant"] = Effect.fn(
+    "HostedProgram.programGrant",
   )(function* ({ threadId, role, profile, session }) {
     yield* Effect.annotateCurrentSpan({ threadId, role, profile });
     const held = () => {
@@ -7118,7 +7118,7 @@ const make = Effect.gen(function* () {
     } as const;
   });
 
-  const agentGrant: HostedBlender["Service"]["agentGrant"] = Effect.fn("HostedBlender.agentGrant")(
+  const agentGrant: HostedProgram["Service"]["agentGrant"] = Effect.fn("HostedProgram.agentGrant")(
     function* ({ threadId, role, session, profile }) {
       const instance = instanceFor(threadId, role, profile);
       const live =
@@ -7224,7 +7224,7 @@ const make = Effect.gen(function* () {
   const realPathOr = (file: string) =>
     fileSystem.realPath(file).pipe(Effect.orElseSucceed(() => file));
 
-  const openMaster: HostedBlender["Service"]["openMaster"] = Effect.fn("HostedBlender.openMaster")(
+  const openMaster: HostedProgram["Service"]["openMaster"] = Effect.fn("HostedProgram.openMaster")(
     function* (input, options) {
       yield* Effect.annotateCurrentSpan({
         threadId: input.threadId,
@@ -7593,8 +7593,8 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const releaseMaster: HostedBlender["Service"]["releaseMaster"] = Effect.fn(
-    "HostedBlender.releaseMaster",
+  const releaseMaster: HostedProgram["Service"]["releaseMaster"] = Effect.fn(
+    "HostedProgram.releaseMaster",
   )(function* (threadId) {
     yield* inThreadQueue(threadId)(Effect.forEach(mastersOf(threadId), leave, { discard: true }));
   });
@@ -7606,7 +7606,7 @@ const make = Effect.gen(function* () {
       : Effect.succeed(known);
   };
 
-  const knowMaster: HostedBlender["Service"]["knowMaster"] = Effect.fn("HostedBlender.knowMaster")(
+  const knowMaster: HostedProgram["Service"]["knowMaster"] = Effect.fn("HostedProgram.knowMaster")(
     function* ({ threadId, relativePath }, options) {
       yield* Effect.annotateCurrentSpan({ threadId });
       yield* afterSalvage;
@@ -7649,8 +7649,8 @@ const make = Effect.gen(function* () {
     yield* checkMasters(file.blendPath).pipe(Effect.forkIn(serviceScope));
   });
 
-  const reopenMaster: HostedBlender["Service"]["reopenMaster"] = Effect.fn(
-    "HostedBlender.reopenMaster",
+  const reopenMaster: HostedProgram["Service"]["reopenMaster"] = Effect.fn(
+    "HostedProgram.reopenMaster",
   )(function* (threadId, profileId) {
     const known = yield* knownMaster(threadId, profileId);
     yield* openMaster({ threadId, relativePath: known.relativePath }, { profile: known.profile });
@@ -7811,7 +7811,7 @@ const make = Effect.gen(function* () {
   });
 
   /** Checks whether held copies' masters (or `master`'s) changed on disk since they were held. */
-  const checkMasters = Effect.fn("HostedBlender.checkHeldMasters")(function* (master?: string) {
+  const checkMasters = Effect.fn("HostedProgram.checkHeldMasters")(function* (master?: string) {
     const revisions = new Map<string, string | null>();
     let changed = false;
     for (const [id, record] of workingCopies) {
@@ -7835,7 +7835,7 @@ const make = Effect.gen(function* () {
    * of deleted threads deleted, and held copies past the limit or of deleted threads removed.
    * Each copy under its own lock, so one large move holds up no other copy.
    */
-  const sweepWorkingCopies = Effect.fn("HostedBlender.sweepWorkingCopies")(function* () {
+  const sweepWorkingCopies = Effect.fn("HostedProgram.sweepWorkingCopies")(function* () {
     const now = yield* Clock.currentTimeMillis;
     for (const id of Array.from(workingCopies.keys())) {
       yield* onCopy(id, (record) =>
@@ -7871,8 +7871,8 @@ const make = Effect.gen(function* () {
     yield* publishNow();
   });
 
-  const makeWorkingCopy: HostedBlender["Service"]["makeWorkingCopy"] = Effect.fn(
-    "HostedBlender.makeWorkingCopy",
+  const makeWorkingCopy: HostedProgram["Service"]["makeWorkingCopy"] = Effect.fn(
+    "HostedProgram.makeWorkingCopy",
   )(function* ({ threadId, master, path: copyPath, relativePath, profile }) {
     yield* afterSalvage;
     yield* besideMaster(copyPath, master);
@@ -7987,8 +7987,8 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const putBackHeld: HostedBlender["Service"]["putBackHeld"] = Effect.fn(
-    "HostedBlender.putBackHeld",
+  const putBackHeld: HostedProgram["Service"]["putBackHeld"] = Effect.fn(
+    "HostedProgram.putBackHeld",
   )(function* ({ threadId, path: copyPath }) {
     return yield* putBackOwned(threadId, copyPath);
   });
@@ -8082,14 +8082,14 @@ const make = Effect.gen(function* () {
     );
   });
 
-  const heldWorkingCopies: HostedBlender["Service"]["heldWorkingCopies"] = (threadId) =>
+  const heldWorkingCopies: HostedProgram["Service"]["heldWorkingCopies"] = (threadId) =>
     Effect.sync(() =>
       [...workingCopies.values()]
         .filter((record) => record.threadId === threadId && record.state === "held")
         .map((record) => record.path),
     );
 
-  const heldCopies: HostedBlender["Service"]["heldCopies"] = SubscriptionRef.changes(heldList).pipe(
+  const heldCopies: HostedProgram["Service"]["heldCopies"] = SubscriptionRef.changes(heldList).pipe(
     // Opening the list is a moment to look at the masters, which nothing watches for this.
     Stream.onStart(
       afterSalvage.pipe(
@@ -8104,7 +8104,7 @@ const make = Effect.gen(function* () {
   const asSeen = (record: WorkingCopyRecord, heldAt: number) =>
     record.state === "held" && record.heldAt === heldAt;
 
-  const deleteHeld: HostedBlender["Service"]["deleteHeld"] = Effect.fn("HostedBlender.deleteHeld")(
+  const deleteHeld: HostedProgram["Service"]["deleteHeld"] = Effect.fn("HostedProgram.deleteHeld")(
     function* (copies) {
       yield* afterSalvage;
       const failed = yield* Effect.forEach(copies, ({ id, heldAt }) =>
@@ -8120,7 +8120,7 @@ const make = Effect.gen(function* () {
     },
   );
 
-  const keepHeld: HostedBlender["Service"]["keepHeld"] = Effect.fn("HostedBlender.keepHeld")(
+  const keepHeld: HostedProgram["Service"]["keepHeld"] = Effect.fn("HostedProgram.keepHeld")(
     function* (copies) {
       yield* afterSalvage;
       const failed = yield* Effect.forEach(copies, ({ id, heldAt }) =>
@@ -8148,7 +8148,7 @@ const make = Effect.gen(function* () {
     Effect.forkIn(serviceScope),
   );
 
-  const copyBack: HostedBlender["Service"]["copyBack"] = Effect.fn("HostedBlender.copyBack")(
+  const copyBack: HostedProgram["Service"]["copyBack"] = Effect.fn("HostedProgram.copyBack")(
     function* ({ threadId, masterRevision, copy, profile = BLENDER_PROFILE_ID }) {
       yield* Effect.annotateCurrentSpan({ threadId, profile });
       yield* afterSalvage;
@@ -8316,7 +8316,7 @@ const make = Effect.gen(function* () {
     if (extension !== undefined) yield* extension.refuseDesktopMaster(record.master);
   });
 
-  const masterState: HostedBlender["Service"]["masterState"] = (
+  const masterState: HostedProgram["Service"]["masterState"] = (
     threadId,
     profileId = BLENDER_PROFILE_ID,
   ) =>
@@ -8328,8 +8328,8 @@ const make = Effect.gen(function* () {
       Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
     );
 
-  const joinsRunning: HostedBlender["Service"]["joinsRunning"] = Effect.fn(
-    "HostedBlender.joinsRunning",
+  const joinsRunning: HostedProgram["Service"]["joinsRunning"] = Effect.fn(
+    "HostedProgram.joinsRunning",
   )(function* (input) {
     const file = yield* checkedBlend(input.threadId, input.relativePath, input.profile).pipe(
       Effect.option,
@@ -8348,7 +8348,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return HostedBlender.of({
+  return HostedProgram.of({
     joinsRunning,
     endedThreads: Stream.fromPubSub(endedThreads),
     endedMark: Effect.sync(() => endings),
@@ -8363,7 +8363,7 @@ const make = Effect.gen(function* () {
     agentListener,
     agentGrant,
     programGrant,
-    withProgramAgentLock: Effect.fn("HostedBlender.withProgramAgentLock")(function* <A, E>(
+    withProgramAgentLock: Effect.fn("HostedProgram.withProgramAgentLock")(function* <A, E>(
       target: ProgramTarget,
       effect: Effect.Effect<A, E>,
     ) {
@@ -8396,4 +8396,4 @@ const make = Effect.gen(function* () {
   });
 });
 
-export const layer = Layer.effect(HostedBlender, make);
+export const layer = Layer.effect(HostedProgram, make);

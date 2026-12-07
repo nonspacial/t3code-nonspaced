@@ -38,7 +38,7 @@ import {
   type HookExtension,
   type ProgramHook,
 } from "./controlHook.ts";
-import type { HostedBlender } from "./HostedBlender.ts";
+import type { HostedProgram } from "./HostedProgram.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { isPng } from "./HelperProtocol.ts";
@@ -138,7 +138,7 @@ export const BLENDER_HOOK: ProgramHook = {
 /** Holds back T3's words to the add-on, on connecting or when a viewport shows; tests use it. */
 export const HeldWords = Context.Reference<
   (word: "connected" | "viewportShown") => Effect.Effect<void>
->("t3/hostedBlender/HeldWords", { defaultValue: () => () => Effect.void });
+>("t3/hostedProgram/HeldWords", { defaultValue: () => () => Effect.void });
 
 /** What the add-on renders; the server reads the PNG it wrote. */
 const AddonViewCapture = Schema.Struct({
@@ -238,11 +238,11 @@ export interface BlenderHookHost {
 /** Blender's extension as the service holds it: its hook, and the service methods only it serves. */
 export interface BlenderExtension {
   readonly hook: ProgramHook;
-  readonly captureView: HostedBlender["Service"]["captureView"];
-  readonly findHits: HostedBlender["Service"]["findHits"];
-  readonly setView: HostedBlender["Service"]["setView"];
-  readonly setTimeline: HostedBlender["Service"]["setTimeline"];
-  readonly moveIntoT3: HostedBlender["Service"]["moveIntoT3"];
+  readonly captureView: HostedProgram["Service"]["captureView"];
+  readonly findHits: HostedProgram["Service"]["findHits"];
+  readonly setView: HostedProgram["Service"]["setView"];
+  readonly setTimeline: HostedProgram["Service"]["setTimeline"];
+  readonly moveIntoT3: HostedProgram["Service"]["moveIntoT3"];
   /** The preview's Move may go ahead: the desktop Blender has the file, and no hosted program. */
   readonly desktopMoveTarget: (blendPath: string) => Effect.Effect<void, HostedBlenderErrorType>;
   /** Move into T3 for a file the thread hasn't made its master yet. */
@@ -564,7 +564,7 @@ export const make: (
     }),
   );
 
-  const captureView: HostedBlender["Service"]["captureView"] = Effect.fn(
+  const captureView: HostedProgram["Service"]["captureView"] = Effect.fn(
     "HostedBlender.captureView",
   )(function* (threadId, role) {
     yield* Effect.annotateCurrentSpan({ threadId, role });
@@ -648,7 +648,7 @@ export const make: (
     yield* Deferred.done(capture, outcome);
   });
 
-  const findHits: HostedBlender["Service"]["findHits"] = Effect.fn("HostedBlender.findHits")(
+  const findHits: HostedProgram["Service"]["findHits"] = Effect.fn("HostedBlender.findHits")(
     function* ({ threadId, projection, marks, role, scene }) {
       yield* Effect.annotateCurrentSpan({ threadId, marks: marks.length, role });
       const instance = host.instanceFor(threadId, role, BLENDER_PROFILE.id);
@@ -664,7 +664,7 @@ export const make: (
     },
   );
 
-  const setView: HostedBlender["Service"]["setView"] = Effect.fn("HostedBlender.setView")(
+  const setView: HostedProgram["Service"]["setView"] = Effect.fn("HostedBlender.setView")(
     function* ({ threadId, relativePath, view, role }) {
       yield* Effect.annotateCurrentSpan({ threadId, role });
       // The link was routed here on the client's last word on the file; Blender may have moved on,
@@ -757,7 +757,7 @@ export const make: (
     return open;
   });
 
-  const moveIntoT3: HostedBlender["Service"]["moveIntoT3"] = Effect.fn("HostedBlender.moveIntoT3")(
+  const moveIntoT3: HostedProgram["Service"]["moveIntoT3"] = Effect.fn("HostedBlender.moveIntoT3")(
     function* ({ threadId, relativePath }) {
       yield* Effect.annotateCurrentSpan({ threadId });
       const known = host.masterOf(threadId, BLENDER_PROFILE.id);
@@ -1010,7 +1010,7 @@ export const make: (
     Effect.forkIn(host.serviceScope),
   );
 
-  const setTimeline: HostedBlender["Service"]["setTimeline"] = Effect.fn(
+  const setTimeline: HostedProgram["Service"]["setTimeline"] = Effect.fn(
     "HostedBlender.setTimeline",
   )(function* (shown) {
     yield* settings.updateSettings({

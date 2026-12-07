@@ -21,7 +21,7 @@ import * as Socket from "effect/socket/Socket";
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
 import { requestUrl } from "../requestUrl.ts";
-import * as HostedBlender from "./HostedBlender.ts";
+import * as HostedProgram from "./HostedProgram.ts";
 
 const MAX_SOCKET_BUFFER_BYTES = 8 * 1024 * 1024;
 const textDecoder = new TextDecoder();
@@ -48,7 +48,7 @@ const programOf = (pathname: string): HostedProgramProfileId | undefined => {
 };
 
 // Request middleware owns tracing, including long-lived WebSocket sessions.
-const makeHandler = Effect.fnUntraced(function* (blender: HostedBlender.HostedBlender["Service"]) {
+const makeHandler = Effect.fnUntraced(function* (blender: HostedProgram.HostedProgram["Service"]) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const url = requestUrl(request);
   if (Option.isNone(url) || request.headers.upgrade?.toLowerCase() !== "websocket") {
@@ -179,7 +179,7 @@ const makeHandler = Effect.fnUntraced(function* (blender: HostedBlender.HostedBl
 
 export const routeLayer = HttpRouter.use((router) =>
   Effect.gen(function* () {
-    const blender = yield* HostedBlender.HostedBlender;
+    const blender = yield* HostedProgram.HostedProgram;
     // Each of a thread's programs has its own viewers, under its profile.
     yield* router.add("GET", `${HOSTED_PROGRAM_STREAM_PATH}/*`, makeHandler(blender));
     // Apps from before hosted programs watch the program the thread's state shows here.

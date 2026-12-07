@@ -99,7 +99,7 @@ export class ProgramBudgets extends Context.Service<
       profiles: ReadonlyArray<HostedProgramProfile>,
     ) => Effect.Effect<HostedProgramMemoryReport>;
   }
->()("t3/hostedBlender/ProgramBudgets") {}
+>()("t3/hostedProgram/ProgramBudgets") {}
 
 const KiB = 1024;
 // What an unmeasured program with no expected size is budgeted: a modest app, no GPU room.
