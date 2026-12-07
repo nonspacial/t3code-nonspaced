@@ -8,7 +8,7 @@ Hosted programs are off until you switch them on, and work when T3 Code runs on 
 
 Open **Settings › Hosted programs** and switch on **Hosted programs**. The **Profiles** table below the switch lists every program T3 Code knows how to host on this server, whether it's installed, whether it's confirmed and tested, whether agents may use it, and how much memory it takes. Choose a row to see its details: the exact command and environment it runs, how it opens files, how T3 Code tells it has unsaved changes, what it keeps after a crash, and what it shares with your own install of the program.
 
-If a program T3 Code ships a profile for isn't installed, its details show how to install it for your Linux distribution, and **Install with agent** starts a thread where an agent installs it for you. When a command needs your password, the agent asks for it in a private card, never in the chat, and it asks you before it installs any other code. T3 Code checks again whether the program is installed when the agent's turn ends.
+If a program T3 Code ships a profile for isn't installed, its details show how to install it for your Linux distribution, and **Install with agent** starts a thread where an agent installs it for you, with the steps T3 Code ships. If you changed the profile, the agent shows you its steps first and runs them only once you agree. When a command needs your password, the agent asks for it in a private card, never in the chat, and it asks you before it installs any other code. T3 Code checks again whether the program is installed when the agent's turn ends.
 
 Blender needs more than the program, so it has a setup check of its own. When you switch hosted programs on, T3 Code checks the server for Blender 4.5 or later, labwc, GStreamer 1.24 or later with an H.264 encoder (and its OpenGL plugin on NVIDIA), access to the GPU, and the official Blender Lab MCP server, and runs a one-second test encode. The result stays until you choose **Check again**, so check again after you install or change something. If something is missing, choose **Install with an agent** or **Show me the commands**, which shows `pacman`, `apt` or `dnf` commands to run yourself. T3 Code never installs system packages itself. If T3 Code doesn't find `blender-mcp` on your PATH or in `~/.local/bin`, set **Blender MCP path**.
 
@@ -23,19 +23,21 @@ A profile tells T3 Code how to find, start, show and close one program. T3 Code 
 - **Create with agent**, in Settings or at the foot of the rail's **+** menu, asks for the program's name and any notes, such as where your launcher is. It starts a setup thread where an agent finds the program, writes its profile, test-launches it, closes it and reports back with a screenshot. It proposes an existing MCP server for the program if there is one, and asks before installing any code you didn't name.
 - **Add profile** in Settings lets you write one yourself.
 
+Install with agent and Create with agent need hosted programs switched on.
+
 You can also change a shipped profile, say to point TouchDesigner at your own launcher. Only the fields you change are yours; the rest follow T3 Code's updates, and **Reset** goes back to T3 Code's own profile. Blender's profile can't be changed this way: T3 Code builds its launch itself. Profiles you or an agent made can be deleted.
 
 ### Confirming what runs
 
 A profile is a command that runs as you on the server, so nothing an agent writes runs on its own say. A profile someone else wrote shows **Review** until you confirm it: its details show the program its search finds on this server and the exact command, environment and MCP server it runs, and **Confirm** approves exactly those. When you add or edit a profile, **Preview** shows the same before **Save**, and saving confirms what the preview showed. If the profile changes later, or its search finds a different program, it shows **Changed since you confirmed it** and needs confirming again.
 
-You can only open confirmed profiles. Agents can open a profile no one has confirmed only in a thread with **Full access**; in any other thread they ask you to confirm it first. A setup thread waiting on your confirmation goes on to test the program once you confirm it.
+You can only open confirmed profiles. Agents can open a profile no one has confirmed only in a thread with **Full access**; in any other thread they ask you to confirm it first. A setup thread waiting on you goes on to test the program once you've confirmed its profile and switched on **Allow agents** for it. If T3 Code restarts in between, ask the thread to carry on.
 
 Changing profiles needs settings and terminal access on the server, and confirming needs terminal access.
 
 ### Tested
 
-**Tested** means T3 Code saw the program work: a launch of this exact version of the profile showed the window its profile names and answered a close. T3 Code marks it itself, never on an agent's word, and keeps the screenshot from that launch in the profile's details. Any change to the profile clears the mark until it's tested again.
+**Tested** means T3 Code saw the program work: a launch of this exact version of the profile showed the window its profile names and answered a close. T3 Code marks it itself, never on an agent's word, and keeps the screenshot from that launch in the profile's details. Any change to the profile clears the mark until it's tested again, and so does updating Blender to another version.
 
 ## Open a program
 
@@ -144,7 +146,7 @@ Tap the stream, or choose **Take control**, to control the program by touch: a t
 
 Choose **Done** to give control back. Typing on a phone isn't supported yet. If the stream can't reach the server from the network you're on, the pane says so and keeps trying.
 
-**Settings › Hosted programs** on the phone lists the profiles; choose one to see its details, confirm it, edit it or switch **Allow agents**. Adding a profile and Create with agent are on the web and desktop.
+**Settings › Hosted programs** on the phone lists the profiles; choose one to see its details, confirm it, edit it, switch **Allow agents** or use **Install with agent**. **Create with agent** is there too. Adding a profile by hand is on the web and desktop.
 
 ## Where it works
 

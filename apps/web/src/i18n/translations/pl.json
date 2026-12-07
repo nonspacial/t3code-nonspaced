@@ -25471,7 +25471,6 @@
   ],
   "1268bdc70c233005": "Nie uruchomił się",
   "5f14529bf58c5504": "Utwórz z agentem…",
-  "5ea28469ac6a211d": "Pojawi się z konfiguracją profili",
   "2ffa86fd5748d588": "Niezapisane: nie wiadomo",
   "8ed195c2190a21ae": "Nie wiadomo, czy są niezapisane zmiany",
   "22efd30d8d0c7f3e": "Pojawi się z kolejnymi programami",
@@ -25729,10 +25728,55 @@
   "2404114e3108bd96": "Działa w Twoim własnym prefiksie Wine, więc współdzieli ustawienia, ostatnie pliki, licencję i komponenty startowe Twojego TouchDesigner. Serwer MCP działający w nim, na przykład twozero, jest dostępny dla każdego lokalnego procesu, poza blokadą agentów T3 Code i ustawieniem Zezwalaj agentom.",
   "6bb26e90131a0a0f": "Ta sesja nie może oglądać tego programu.",
   "0817755da60078ca": "Nie można połączyć się ze strumieniem z tej sieci. Wciąż próbujemy.",
-  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " zaproponuje odzyskanie po ponownym otwarciu."],
+  "c8b6f597e87c2351": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " zaproponuje odzyskanie po ponownym otwarciu."
+  ],
   "32bd2f56b3e132f4": [
     "własny folder tymczasowy tego wątku dla ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", zachowywany po awarii, aby jego odzyskiwanie go znalazło"
+  ],
+  "c8070d6cbff679ac": "Utwórz z agentem",
+  "d1b7775fe90528c6": "Podaj program, którego nie obejmuje jeszcze żaden profil, a agent skonfiguruje go w nowym wątku.",
+  "ed9226e4c8b1f511": "Krita",
+  "cb3480fe78f8d8dc": "Flatpak albo mój program uruchamiający w ~/bin/krita",
+  "172c7da3688031b6": "Otwórz wątek, który go przetestował",
+  "0bcfef40855e4734": [["program"], ", jak przetestował go T3 Code"],
+  "2597a483c1407420": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nie jest tu zainstalowany. Agent może go zainstalować w nowym wątku: poprosi o hasło w prywatnej karcie, nigdy na czacie, i zapyta cię przed zainstalowaniem jakiegokolwiek innego kodu. T3 Code sprawdza ponownie, gdy kończy się tura agenta."
+  ],
+  "4beac7ea362826be": "Zainstaluj z agentem",
+  "c1eb47899f84e6a5": "Otwórz wątek konfiguracji",
+  "b567168e4c676ca1": "Program",
+  "de6c80034f64b78b": "Uwagi dla agenta",
+  "d3aceceab789d137": "Agent pracuje w nowym wątku z twoim domyślnym modelem i trybem. Zapisuje profil, testowo uruchamia program, zamyka go i wraca ze zrzutem ekranu. Proponuje istniejący MCP dla programu i pyta przed zainstalowaniem jakiegokolwiek innego kodu. Poniżej Pełnego dostępu potwierdzasz tu profil, zanim agent będzie mógł go przetestować.",
+  "d7875dc0ff113211": "Uruchom wątek konfiguracji",
+  "98399da1ccb922ae": "Jeszcze nie przetestowano. T3 Code oznacza go jako przetestowany, gdy uruchomienie tej wersji pokaże okno wskazane w profilu i odpowie na zamknięcie.",
+  "84812cd3f5eaf115": [
+    "Przetestowano ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": jego okno pasowało i odpowiedział na zamknięcie."
+  ],
+  "0afda001f6c54c02": "Najpierw włącz Hosted programs: agent konfiguruje program narzędziami programów T3 Code, które agenci dostają tylko wtedy, gdy jest włączone.",
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nie jest tu zainstalowany. Włącz Hosted programs powyżej, a agent będzie mógł go zainstalować w nowym wątku."
   ]
 }

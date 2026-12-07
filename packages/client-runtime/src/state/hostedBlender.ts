@@ -1,4 +1,5 @@
 import {
+  HostedBlenderSetupError,
   BLENDER_PROFILE_ID,
   HOSTED_BLENDER_STREAM_PATH,
   HostedBlenderError,
@@ -167,6 +168,19 @@ export const programOfThread = (
   otherPrograms(state).find((other) => other.program.id === profile) ?? null;
 
 /** Whether the connected server serves `hostedProgram.*`; the older names until it is known. */
+/**
+ * Install and Create with agent can start a setup thread: the host serves hosted programs and has
+ * them on, since a setup thread's agent works through the program tools that off withholds.
+ */
+export const hostedProgramSetupAvailable = (
+  config:
+    | (Parameters<typeof servesHostedPrograms>[0] & {
+        readonly settings?: { readonly hostedPrograms: { readonly enabled: boolean } };
+      })
+    | null
+    | undefined,
+) => servesHostedPrograms(config) && config?.settings?.hostedPrograms.enabled === true;
+
 export const servesHostedProgramsNow = currentSession().pipe(
   Effect.flatMap((session) => session.initialConfig),
   Effect.map(servesHostedPrograms),
@@ -356,15 +370,23 @@ export const setupResultKey = (state: HostedBlenderSetupState | null) =>
   state?.result == null ? "none" : JSON.stringify(state.result);
 
 /**
- * What changes when anyone saves, overrides, resets, deletes or confirms a profile, which
- * settings sync brings every client: the listing is read again on each new key.
+ * What changes when anyone saves, overrides, resets, deletes or confirms a profile, when T3 marks
+ * one tested, and as a setup thread's turn ends, which settings sync brings every client: the
+ * listing is read again on each new key.
  */
 export const hostedProgramProfilesKey = (
-  hostedPrograms: Pick<HostedProgramsSettings, "profiles" | "overrides"> | undefined,
+  hostedPrograms:
+    | Pick<HostedProgramsSettings, "profiles" | "overrides" | "tested" | "setupThreads">
+    | undefined,
 ) =>
   hostedPrograms === undefined
     ? "none"
-    : JSON.stringify([hostedPrograms.profiles, hostedPrograms.overrides]);
+    : JSON.stringify([
+        hostedPrograms.profiles,
+        hostedPrograms.overrides,
+        hostedPrograms.tested,
+        hostedPrograms.setupThreads,
+      ]);
 
 /** Blender's atoms: inputs as before hosted programs, sent as the server it reaches takes them. */
 export function createHostedBlenderEnvironmentAtoms<R, E>(
@@ -638,12 +660,35 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
       tag: WS_METHODS.hostedProgramMemory,
       refreshTrigger: ({ environmentId }) => setupResultSignal(environmentId),
     }),
+    /** Install with agent for a profile whose program is missing; Blender's goes to its setup. */
+    installProgramWithAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:install-with-agent",
+      tag: WS_METHODS.hostedProgramInstallWithAgent,
+    }),
+    /** Create with agent: starts, or reopens, the setup thread that writes and tests a profile. */
+    createWithAgent: createEnvironmentRpcCommand(runtime, {
+      label: "environment-data:hosted-program:create-with-agent",
+      tag: WS_METHODS.hostedProgramCreateWithAgent,
+    }),
+    /** The screenshot T3 kept with a profile's tested mark, read again as the mark changes. */
+    testScreenshot: createEnvironmentRpcQueryAtomFamily(runtime, {
+      label: "environment-data:hosted-program:test-screenshot",
+      tag: WS_METHODS.hostedProgramTestScreenshot,
+      refreshTrigger: ({ environmentId }) => profilesSignal(environmentId),
+    }),
     installWithAgent: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:install-with-agent",
       tag: WS_METHODS.hostedBlenderInstallWithAgent,
       execute: (input) =>
         blenderRequest(
-          () => requestGuarded(WS_METHODS.hostedProgramInstallWithAgent, asBlender(input)),
+          () =>
+            requestGuarded(WS_METHODS.hostedProgramInstallWithAgent, asBlender(input)).pipe(
+              // Blender's install goes to its own setup, which answers in its own errors.
+              Effect.catchTags({
+                HostedProgramSetupError: () =>
+                  Effect.fail(new HostedBlenderSetupError({ reason: "launchFailed" })),
+              }),
+            ),
           () => requestGuarded(WS_METHODS.hostedBlenderInstallWithAgent, input),
         ),
     }),

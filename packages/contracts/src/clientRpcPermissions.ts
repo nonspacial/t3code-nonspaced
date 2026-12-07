@@ -133,6 +133,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.hostedProgramMoveIntoT3]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedProgramCheckSetup]: AuthOrchestrationOperateScope,
   [WS_METHODS.hostedProgramInstallWithAgent]: AuthOrchestrationOperateScope,
+  [WS_METHODS.hostedProgramCreateWithAgent]: AuthOrchestrationOperateScope,
   // A profile is a command the host runs for agents and people: settings:write plus
   // terminal:operate, below. Confirming one approves its exact command, as a terminal runs it.
   [WS_METHODS.hostedProgramPreviewProfile]: AuthTerminalOperateScope,

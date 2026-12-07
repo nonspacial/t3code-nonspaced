@@ -128,6 +128,8 @@ const state = vi.hoisted(() => ({
   // Settings write plus terminal operate, and terminal operate: what the session holds.
   canChangeProfiles: true,
   canConfirmProfiles: true,
+  // Orchestration operate: starting setup threads.
+  canStartSetup: true,
   // Told when `held` changes, as the server's list would tell the page.
   listeners: new Set<() => void>(),
 }));
@@ -164,6 +166,7 @@ vi.mock(import("~/state/hostedBlender"), async (original) => {
       )) as never,
     useRunningHostedBlenders: (() => state.running) as never,
     useHostedProgramMemory: (() => state.memory) as never,
+    useHostedProgramTestScreenshot: (() => undefined) as never,
     useHostedProgramProfiles: (() => ({
       listings: state.profiles,
       error: state.profilesError,
@@ -186,6 +189,14 @@ vi.mock(import("~/state/hostedBlender"), async (original) => {
         ...actual.hostedBlenderEnvironment.confirmProfile,
         permissionAtom: () => Atom.make(state.canConfirmProfiles),
       },
+      createWithAgent: {
+        ...actual.hostedBlenderEnvironment.createWithAgent,
+        permissionAtom: () => Atom.make(state.canStartSetup),
+      },
+      installProgramWithAgent: {
+        ...actual.hostedBlenderEnvironment.installProgramWithAgent,
+        permissionAtom: () => Atom.make(state.canStartSetup),
+      },
       quit: {
         ...actual.hostedBlenderEnvironment.quit,
         permissionAtom: () => Atom.make(true),
@@ -199,7 +210,11 @@ vi.mock(import("~/state/use-atom-command"), async (original) => ({
     state.commands.push({ label: command.label, value });
     return {
       _tag: "Success",
-      value: command.label.endsWith(":preview-profile") ? state.previewed : undefined,
+      value: command.label.endsWith(":preview-profile")
+        ? state.previewed
+        : command.label.endsWith("-with-agent")
+          ? { threadId: "thread-setup" }
+          : undefined,
     };
   }) as never,
 }));
@@ -214,6 +229,7 @@ const hostingBlender = (settings: Record<string, unknown> = {}) => {
   state.patches = [];
   state.canChangeProfiles = true;
   state.canConfirmProfiles = true;
+  state.canStartSetup = true;
   state.profiles = [LISTING];
   state.profilesError = null;
   state.held = [];
@@ -679,8 +695,15 @@ describe("Settings › Hosted programs", () => {
     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
     expect(popup.contains(hit), "the drawer is under the Settings dialog").toBe(true);
 
-    // In its header as a status, and in its Tested line.
-    expect(drawer().getByText("Not tested yet").elements()).toHaveLength(2);
+    // In its header as a status, and in its Tested line with what T3 marks it by.
+    expect(drawer().getByText("Not tested yet", { exact: true }).elements()).toHaveLength(1);
+    await expect
+      .element(
+        drawerFact(
+          "Not tested yet. T3 Code marks it tested once a launch of this version shows the window its profile names and answers a close.",
+        ),
+      )
+      .toBeInTheDocument();
     await expect.element(drawerFact("Found at /opt/blender/blender.")).toBeInTheDocument();
 
     // The command as the helper runs it, values only a launch knows named and explained.
@@ -886,6 +909,22 @@ describe("Settings › Hosted programs", () => {
           program: "/home/user/.local/bin/fakecad",
         },
       },
+    ]);
+    void screen;
+  });
+
+  it("offers Install with agent for a program that isn't here, and reopens its setup thread", async () => {
+    hostingBlender();
+    const { program: _found, ...missing } = FAKECAD_LISTING;
+    state.profiles = [LISTING, missing];
+    await using screen = await openSettings();
+    await expect
+      .element(screen.getByRole("row").filter({ hasText: "FakeCAD" }))
+      .toMatchTextContent(/No/);
+    await page.getByRole("button", { name: "FakeCAD" }).click();
+    await fakecadDrawer().getByRole("button", { name: "Install with agent" }).click();
+    expect(sent("install-with-agent").map((command) => command.value)).toEqual([
+      { environmentId: "environment-1", input: { profile: "fakecad" } },
     ]);
     void screen;
   });

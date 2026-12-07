@@ -165,6 +165,8 @@ import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalWrites.ts";
 import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramSetup from "./hostedBlender/HostedProgramSetup.ts";
+import * as ProgramTestMarks from "./hostedBlender/ProgramTestMarks.ts";
 import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import { ThreadWorktreeRestore } from "./workspace/restoreMissingWorktree.ts";
@@ -911,6 +913,8 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   Layer.mock(LayoutCommandApprovalWrites.LayoutCommandApprovalWrites)({}),
   Layer.mock(HostedProgramProfiles.HostedProgramProfiles)({}),
   Layer.mock(HostedProgramProfileConfirmations.HostedProgramProfileConfirmations)({}),
+  Layer.mock(HostedProgramSetup.HostedProgramSetup)({}),
+  Layer.mock(ProgramTestMarks.ProgramTestMarks)({}),
   Layer.mock(WorkspaceFileSystem.WorkspaceFileSystem)({}),
   Layer.mock(BlendPreview.BlendPreview)({}),
   Layer.mock(BlendConversion.BlendConversion)({}),

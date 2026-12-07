@@ -419,6 +419,9 @@ import {
   HostedProgramCopyBackInput,
   HostedProgramCopyBackResult,
   HostedProgramConfirmProfileInput,
+  HostedProgramCreateWithAgentInput,
+  HostedProgramSetupError,
+  HostedProgramTestScreenshot,
   HostedProgramListing,
   HostedProgramOverrideProfileInput,
   HostedProgramPreviewProfileInput,
@@ -707,6 +710,8 @@ export const WS_METHODS = {
   hostedProgramSubscribeSetup: "hostedProgram.subscribeSetup",
   hostedProgramCheckSetup: "hostedProgram.checkSetup",
   hostedProgramInstallWithAgent: "hostedProgram.installWithAgent",
+  hostedProgramCreateWithAgent: "hostedProgram.createWithAgent",
+  hostedProgramTestScreenshot: "hostedProgram.testScreenshot",
   hostedProgramListProfiles: "hostedProgram.listProfiles",
   hostedProgramPreviewProfile: "hostedProgram.previewProfile",
   hostedProgramSaveProfile: "hostedProgram.saveProfile",
@@ -2703,9 +2708,24 @@ const WsHostedProgramInstallWithAgentRpc = Rpc.make(WS_METHODS.hostedProgramInst
   success: HostedBlenderInstallResult,
   error: Schema.Union([
     HostedBlenderSetupError,
+    HostedProgramSetupError,
     HostedProgramUnknownProfileError,
     EnvironmentAuthorizationError,
   ]),
+});
+
+/** Create with agent: starts, or reopens, the setup thread that writes and tests a profile. */
+const WsHostedProgramCreateWithAgentRpc = Rpc.make(WS_METHODS.hostedProgramCreateWithAgent, {
+  payload: HostedProgramCreateWithAgentInput,
+  success: HostedBlenderInstallResult,
+  error: Schema.Union([HostedProgramSetupError, EnvironmentAuthorizationError]),
+});
+
+/** The screenshot T3 kept when it marked the profile tested; read as listing profiles is. */
+const WsHostedProgramTestScreenshotRpc = Rpc.make(WS_METHODS.hostedProgramTestScreenshot, {
+  payload: HostedProgramProfileTarget,
+  success: HostedProgramTestScreenshot,
+  error: EnvironmentAuthorizationError,
 });
 
 /** Whole-file copy-back from the thread's working copy; no `hostedBlender.*` name had one. */
@@ -3451,6 +3471,8 @@ export const WsRpcGroup = RpcGroup.make(
   WsHostedProgramResetProfileRpc,
   WsHostedProgramDeleteProfileRpc,
   WsHostedProgramConfirmProfileRpc,
+  WsHostedProgramCreateWithAgentRpc,
+  WsHostedProgramTestScreenshotRpc,
   WsHostedProgramMemoryRpc,
   WsHostedProgramCopyBackRpc,
   WsSubscribeServerConfigRpc,

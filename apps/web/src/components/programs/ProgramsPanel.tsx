@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  BLENDER_NAME,
+  hostedProgramSetupAvailable,
+  servesHostedPrograms,
+} from "@t3tools/client-runtime/state/hosted-blender";
 import {
   activeRailId,
   copyTargetOf,
@@ -10,6 +14,7 @@ import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3too
 import { BotIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { Fragment, useState } from "react";
+import { useNavigate } from "@tanstack/react-router";
 
 import { openCommandPalette } from "~/commandPaletteBus";
 import type { ComposerThreadTarget } from "~/composerDraftStore";
@@ -38,7 +43,7 @@ import { useBlenderRoleStore } from "../blender/blenderRole";
 import { ProfileIcon } from "./ProfileIcon";
 import { ProgramRail } from "./ProgramRail";
 import { useCopyBack } from "./useCopyBack";
-import { CREATE_WITH_AGENT_COMING, railProgramOf } from "./railProgram";
+import { railProgramOf } from "./railProgram";
 
 /**
  * The thread's hosted programs in one right-panel surface: a rail of programs beside the one
@@ -123,10 +128,16 @@ function OpenProgramMenu(props: {
   const canOpen = useAtomValue(
     hostedBlenderEnvironment.open.permissionAtom(props.threadRef.environmentId),
   );
+  const canCreate = useAtomValue(
+    hostedBlenderEnvironment.createWithAgent.permissionAtom(props.threadRef.environmentId),
+  );
+  const navigate = useNavigate();
   const state = useHostedBlenderState(props.threadRef);
   // Asked only while the menu is open, and only of a host that serves hosted programs; one from
   // before them has only Blender.
-  const serves = servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId));
+  const config = useServerConfigs().get(props.threadRef.environmentId);
+  const serves = servesHostedPrograms(config);
+  const setupAvailable = hostedProgramSetupAvailable(config);
   const listings = useHostedProgramProfiles(
     open && serves ? props.threadRef.environmentId : null,
   ).listings;
@@ -213,12 +224,19 @@ function OpenProgramMenu(props: {
           })}
         </MenuGroup>
         <MenuSeparator />
-        {/* Shown now so profile setup only has to switch it on. */}
-        <MenuItem disabled>
-          <BotIcon />
-          <T>Create with agent…</T>
-          <MenuItemDetail>{messages(CREATE_WITH_AGENT_COMING)}</MenuItemDetail>
-        </MenuItem>
+        {canCreate && setupAvailable ? (
+          <MenuItem
+            onClick={() =>
+              void navigate({
+                to: "/settings/hosted-programs",
+                search: { machine: props.threadRef.environmentId, create: true },
+              })
+            }
+          >
+            <BotIcon />
+            <T>Create with agent…</T>
+          </MenuItem>
+        ) : null}
       </MenuPopup>
     </Menu>
   );

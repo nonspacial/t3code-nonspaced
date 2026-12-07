@@ -55,22 +55,42 @@ the constraints that make them hold:
 
 ### Tested means T3 saw it work
 
-A profile is tested when a launch of its current revision, running its confirmed program, showed
-a window its rule matched and then answered a close (exited, showed its prompt, or its hook took
-the close). T3 records the mark itself ([`ProgramTestMarks.ts`](../../apps/server/src/hostedBlender/ProgramTestMarks.ts))
-with the last screenshot an agent took; an agent's word never marks one. Any write that changes
-what a profile runs drops its mark; a confirmation, which changes nothing that runs, keeps it.
+A profile is tested when a launch of its exact revision and program showed a window its rule
+matched and then answered a close. T3 records the mark itself, with the last screenshot an agent
+took ([`ProgramTestMarks.ts`](../../apps/server/src/hostedBlender/ProgramTestMarks.ts)). The
+program is the path the launch ran, plus, for Blender, the build its setup found as that launch
+started, so an in-place Blender upgrade never inherits an older build's test; another program
+upgraded at the same path keeps its mark. Any write that changes what a profile runs drops it; a
+confirmation, which changes nothing that runs, keeps it.
+
+- What T3 sees itself always counts: the program's own prompt in its windows, or a clean exit
+  while T3's close is in effect. A hook's word (quitting, saving, held) counts only for a profile a
+  person stands behind, shipped or confirmed, since an agent's profile can name a plugin that agent
+  wrote.
+- The mark is T3's statement for people reading Settings, never a permission: nothing grants or
+  refuses on it, and an agent in Full access can write the settings file, mark included.
 
 ### Setup threads
 
 Install with agent and Create with agent start a setup thread
-([`HostedProgramSetup.ts`](../../apps/server/src/hostedBlender/HostedProgramSetup.ts)) in T3's
+([`HostedProgramSetup.ts`](../../apps/server/src/hostedBlender/HostedProgramSetup.ts), prompts in
+[`programSetupPrompts.ts`](../../apps/server/src/hostedBlender/programSetupPrompts.ts)) in T3's
 managed scratch project with the person's default model and runtime mode, never raised for setup:
 below Full access its agent still asks before running commands and can't start the unconfirmed
-profile it wrote. There is one per profile, which a second request from any device reopens while
-the thread lasts. T3 checks the program again when each turn it started there ends. A Create
-thread that handed back to wait for confirmation is messaged when the person confirms. Blender's
-Install with agent keeps its own setup check, which covers far more than its program.
+profile it wrote. Both are refused while hosting is off, since the agent works through the program
+tools. Each is recorded per profile, Blender's install thread included, until the thread is
+archived or deleted, so a second request from any device reopens it. T3 checks the program again
+as each of the thread's turns ends, the person's included, since the install usually happens in
+the turn after "go ahead".
+
+- Only an unmodified shipped profile's install steps reach the agent as steps to run. Any other
+  profile's steps were written by a person or an agent, so the prompt makes them a proposal the
+  agent shows and runs only once the person agrees.
+- A Create thread whose agent was refused its profile (unconfirmed, or Allow agents off) has
+  handed back ([`setupGates.ts`](../../apps/server/src/hostedBlender/setupGates.ts)). Once the
+  profile is both confirmed and allowed to agents, the thread whose agent made it is told once per
+  revision to test it. That wait lives in memory, so after a server restart the person asks the
+  thread themselves.
 
 ## Opening
 

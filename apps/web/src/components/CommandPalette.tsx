@@ -110,6 +110,7 @@ import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
 import {
   BLENDER_NAME,
+  hostedProgramSetupAvailable,
   servesHostedPrograms,
   blendFileName,
   chatHostedBlenderThread,
@@ -276,7 +277,6 @@ import {
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
 import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
-import { CREATE_WITH_AGENT_COMING } from "./programs/railProgram";
 import { BLENDER_TO_OPEN, type ProgramToOpen } from "./programs/useOpenInProgram";
 import {
   hostedBlenderEnvironment,
@@ -1812,16 +1812,21 @@ function OpenCommandPaletteDialog(props: {
         },
       });
     }
-    actionItems.push({
-      kind: "action",
-      value: "action:create-program-profile",
-      searchTerms: ["program", "profile", "create", "agent", "hosted"],
-      title: gt`Create a program profile with an agent`,
-      description: messages(CREATE_WITH_AGENT_COMING),
-      disabled: true,
-      icon: <BotIcon className={ITEM_ICON_CLASS} />,
-      run: async () => {},
-    });
+    // Its agent works through the program tools, which agents get only while hosting is on.
+    if (hostedProgramSetupAvailable(activeThreadServerConfig))
+      actionItems.push({
+        kind: "action",
+        value: "action:create-program-profile",
+        searchTerms: ["program", "profile", "create", "agent", "hosted"],
+        title: gt`Create a program profile with an agent`,
+        icon: <BotIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          void navigate({
+            to: "/settings/hosted-programs",
+            search: { machine: threadRef.environmentId, create: true },
+          });
+        },
+      });
     actionItems.push({
       kind: "action",
       value: "action:show-programs",

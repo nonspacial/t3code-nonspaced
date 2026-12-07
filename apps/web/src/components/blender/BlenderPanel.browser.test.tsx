@@ -198,7 +198,11 @@ vi.mock(import("~/state/entities"), async (original) => ({
     new Map([
       [
         "environment-1",
-        { environment: { capabilities: stream.servesPrograms ? { hostedPrograms: true } : {} } },
+        {
+          environment: { capabilities: stream.servesPrograms ? { hostedPrograms: true } : {} },
+          // Hosted programs on, as a thread using the pane has them.
+          settings: { hostedPrograms: { enabled: true } },
+        },
       ],
     ])) as never,
 }));
@@ -484,13 +488,16 @@ it("+ at the rail's foot offers Blender's other open mode, which picks a file to
   ]);
 });
 
-it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread, and offers Create with agent as coming", async () => {
+it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread, and offers Create with agent", async () => {
   using _app = startup();
   palette.opened = [];
   const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
     .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  using _create = vi
+    .spyOn(hostedBlenderEnvironment.createWithAgent, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "stopped" };
   stream.profiles = [
@@ -519,9 +526,10 @@ it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread
       .element()
       .querySelector(".lucide-box"),
   ).not.toBeNull();
-  const create = page.getByRole("menuitem", { name: /Create with agent/ });
-  await expect.element(create).toHaveAttribute("aria-disabled", "true");
-  expect(create.element().textContent).toContain("Coming with profile setup");
+  // Offered to a session that may start setup threads; it opens its form in Settings.
+  await expect
+    .element(page.getByRole("menuitem", { name: /Create with agent/ }))
+    .not.toHaveAttribute("aria-disabled", "true");
   await page.getByRole("menuitem", { name: /^Blender/ }).click();
   expect(palette.opened).toEqual([
     {
