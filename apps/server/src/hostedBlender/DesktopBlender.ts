@@ -28,6 +28,12 @@ export type DesktopBlenderProbe =
   | { readonly _tag: "noAddon" }
   | { readonly _tag: "open"; readonly filepath: string; readonly dirty: boolean };
 
+/** Why a Move can't go ahead once the desktop Blender doesn't show the file. */
+export const desktopGone = (probe: Option.Option<DesktopBlenderProbe>) =>
+  Option.isSome(probe) && probe.value._tag !== "noAddon"
+    ? ("desktopOtherFile" as const)
+    : ("desktopUnreachable" as const);
+
 export class DesktopBlenderError extends Schema.TaggedError<DesktopBlenderError>()(
   "DesktopBlenderError",
   { reason: Schema.Literals(["unreachable", "otherFile", "didNotQuit", "badReply"]) },

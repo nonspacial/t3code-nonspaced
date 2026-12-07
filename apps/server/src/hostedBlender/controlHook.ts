@@ -6,13 +6,16 @@ import {
   HostedBlenderViewProjection,
   type HostedProgramHookMessage,
   type HostedProgramProfile,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type * as NetService from "@t3tools/shared/Net";
 import * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
+import type * as Option from "effect/Option";
 import type { PlatformError } from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
+import type { DesktopBlenderProbe } from "./DesktopBlender.ts";
 import type { HostedBlenderPortError } from "./HostedBlenderAgents.ts";
 import type { Instance } from "./programInstance.ts";
 
@@ -150,6 +153,18 @@ export interface HookExtension {
   readonly captureLost: (instance: Instance) => void;
   /** A quit left the program open: what the extension held back while it closed catches up. */
   readonly stayedOpen: (instance: Instance) => Effect.Effect<void>;
+  /**
+   * What the person's own desktop copy of the program has open: `none` without one T3 can ask,
+   * and nothing when it didn't answer in time.
+   */
+  readonly probeDesktop: Effect.Effect<Option.Option<DesktopBlenderProbe>>;
+  /** Refuses opening `blendPath` while the desktop copy has it open, saying whether unsaved. */
+  readonly refuseOnDesktop: (
+    threadId: ThreadId,
+    blendPath: string,
+  ) => Effect.Effect<void, HostedBlenderError>;
+  /** Refuses a copy-back over `master` while the desktop copy has it open. */
+  readonly refuseDesktopMaster: (master: string) => Effect.Effect<void, HostedBlenderError>;
 }
 
 const QuitHeldEdits = Schema.Literals(["images", "catalogs"]);

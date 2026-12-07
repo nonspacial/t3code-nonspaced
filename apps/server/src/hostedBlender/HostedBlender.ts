@@ -92,7 +92,7 @@ import { findProgram as findProfileProgram } from "./profileConfirmation.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 import { heldRecordsRootOf, legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
 import * as BlenderHook from "./blenderHook.ts";
-import { BLENDER_HOOK, hasBlenderExtension } from "./blenderHook.ts";
+import { BLENDER_HOOK } from "./blenderHook.ts";
 import {
   answersAsk,
   CONTROL_SOCKET_ENV,
@@ -167,6 +167,7 @@ import {
   type Closing,
   closeInEffect,
   type Instance,
+  type KnownMaster,
   liveAsk,
   START_TIMEOUT,
   namedMainWindowOf,
@@ -343,8 +344,6 @@ export const HooklessTimings = Context.Reference<HooklessTimings>(
   },
 );
 const SAVE_CHECK_INTERVAL = Duration.millis(200);
-// A desktop Blender that doesn't answer by then counts as one T3 couldn't ask.
-const DESKTOP_PROBE_DEADLINE = Duration.seconds(8);
 const CONTROL_RETRY_INTERVAL = Duration.millis(200);
 // The add-on starts the agent listener only once this connection is up, so it waits as long as a
 // start does: a slow file still gets its listener while T3 is listening for it. The ending of a
@@ -830,7 +829,6 @@ const make = Effect.gen(function* () {
   const watcher = yield* BlendFileWatcher.BlendFileWatcher;
   const environment = yield* HostProcess.Environment;
   const agents = yield* Effect.serviceOption(HostedBlenderAgents.HostedBlenderAgents);
-  const desktop = yield* Effect.serviceOption(DesktopBlender.DesktopBlender);
   const budgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
   // Threads settled, archived or deleted: what they asked for that hasn't started never starts.
   const endedThreads = yield* PubSub.unbounded<ThreadId>();
@@ -888,7 +886,7 @@ const make = Effect.gen(function* () {
   const instances = new Map<string, Instance>();
   // Blender's extension, which calls back into this service where it needs it. Every callback
   // runs later, once the service is built.
-  const blender = yield* BlenderHook.make({
+  const blender: BlenderHook.BlenderExtension = yield* BlenderHook.make({
     serviceScope,
     instances: () => instances.values(),
     instanceFor: (threadId, role, profileId) => instanceFor(threadId, role, profileId),
@@ -899,6 +897,16 @@ const make = Effect.gen(function* () {
     realPathOr: (file) => realPathOr(file),
     setAgentListener: (instance, state) => setAgentListener(instance, state),
     switchedOff: () => switchedOff,
+    claimedBy: (blendPath) => claimedBy(blendPath),
+    sameFile: (a, b) => sameFile(a, b),
+    masters: () => threadMasters.values(),
+    publishNow: () => publishNow(),
+    inMasterQueue: (blendPath) => inMasterQueue(blendPath),
+    checkedBlend: (threadId, relativePath, profile) =>
+      checkedBlend(threadId, relativePath, profile),
+    joinMaster: (threadId, file) => joinMaster(threadId, file),
+    openMasterFile: (input, options) => openMasterFile(input, options, undefined),
+    skipMemoryCheck: (effect) => Effect.provideService(effect, MemoryCheck, "skip"),
   });
   /** Each extension's hook, by the name a shipped profile's hook gives it. */
   const extensionHooks = new Map<string, ProgramHook>([["blender", blender.hook]]);
@@ -955,32 +963,8 @@ const make = Effect.gen(function* () {
   /** Its program puts a kept copy back itself: Blender's extension, or a hook that restores. */
   const restoresKept = (profile: HostedProgramProfile | null) =>
     profile === null || hookOf(profile).restoresAtLaunch || hookSupports(profile, "restore");
-  /**
-   * Each thread's master file in each program, by `programSlot`: its checked real path, and what
-   * T3 last saw of it.
-   */
-  const threadMasters = new Map<
-    string,
-    {
-      readonly threadId: ThreadId;
-      readonly blendPath: string;
-      readonly relativePath: string;
-      desktop: "open" | "noAddon" | null;
-      desktopDirty: boolean;
-      /** The desktop Blender's own path for the file, which may be another link to it. */
-      desktopPath: string | null;
-      /** The provider session whose agent copies back through it, while that stays current. */
-      agentSession: string | null;
-      /**
-       * Opened by the person or an agent. Only known (its working copy was made from it), a
-       * master is never joined to, nor moved with, a master Blender another thread starts.
-       */
-      chosen: boolean;
-      /** The program its working copy opens in, which opens the master too. */
-      profile: HostedProgramProfile;
-    }
-  >();
-  type KnownMaster = typeof threadMasters extends Map<string, infer Known> ? Known : never;
+  /** Each thread's master file in each program, by `programSlot`. */
+  const threadMasters = new Map<string, KnownMaster>();
   /** The master program running on `known`'s file in its own program; another's is never it. */
   const masterInstanceOf = (known: KnownMaster) => {
     const instance = instances.get(masterKey(known.blendPath));
@@ -4757,20 +4741,12 @@ const make = Effect.gen(function* () {
     yield* afterSalvage;
     const profile = options?.profile ?? BLENDER_PROFILE;
     knownProfiles.set(profile.id, profile);
-    // Move into T3 for a file the thread hasn't made its master yet: opening it as the master
-    // finds it on the desktop, and the Move hands it over from there.
+    // Blender's Move into T3, for a file the thread hasn't made its master yet.
     if (choice === "move") {
       if (relativePath === undefined) {
         return yield* new HostedBlenderError({ reason: "notBlendFile" });
       }
-      // The master is stored by the path the workspace check gives, which the Move must name.
-      const chosen = (yield* checkedBlend(threadId, relativePath, BLENDER_PROFILE)).relativePath;
-      // Moving was agreed as the exception: never asked about memory, before or after the desktop
-      // Blender saves and quits.
-      return yield* Effect.gen(function* () {
-        yield* openMasterFile({ threadId, relativePath: chosen }, { desktopOnly: true }, undefined);
-        return yield* moveIntoT3({ threadId, relativePath: chosen });
-      }).pipe(Effect.provideService(MemoryCheck, "skip"));
+      return yield* blender.openByMove(threadId, relativePath);
     }
     // The profile's default unless the open says: a folder (gigabytes of media, perhaps) or an
     // empty start is never copied, and asked for, a copy is refused.
@@ -4827,14 +4803,15 @@ const make = Effect.gen(function* () {
         if (releasedHolds(threadId, copyKeyOf(file.profile.id, workingFileOf(file)))) {
           return yield* new HostedBlenderError({ reason: "stillSaving" });
         }
-        // A working copy is its own file, which no desktop Blender has open.
+        // A working copy is its own file, which no desktop copy of the program has open.
+        const extension = hookOf(profile).extension;
         if (
-          hasBlenderExtension(profile) &&
+          extension !== undefined &&
           !copy &&
           options?.agentWorkingCopy !== true &&
           choice === undefined
         ) {
-          yield* refuseOnDesktop(threadId, file.blendPath);
+          yield* extension.refuseOnDesktop(threadId, file.blendPath);
         }
         const selecting = yield* copyToSelect(threadId, file, false);
         yield* claimLock.withPermits(1)(
@@ -5039,26 +5016,6 @@ const make = Effect.gen(function* () {
       profile,
     });
     return copyRelative;
-  });
-
-  /**
-   * The desktop Blender has this file open, by any name: a second Blender on it would lose
-   * whichever's work saves first, so the person chooses. One T3 can't ask opens as before.
-   */
-  // Runs inside open's span.
-  const refuseOnDesktop = Effect.fnUntraced(function* (threadId: ThreadId, blendPath: string) {
-    // The thread's Blender already has a file open: opening starts nothing new.
-    if (Option.isNone(desktop) || instanceFor(threadId, undefined, BLENDER_PROFILE_ID)) return;
-    const probe = yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
-    if (
-      Option.isSome(probe) &&
-      probe.value._tag === "open" &&
-      (yield* sameFile(probe.value.filepath, blendPath))
-    ) {
-      return yield* new HostedBlenderError({
-        reason: probe.value.dirty ? "desktopUnsaved" : "desktopOpen",
-      });
-    }
   });
 
   /** The thread's working programs, its own and those it shares: Blender first, then by start. */
@@ -7322,7 +7279,7 @@ const make = Effect.gen(function* () {
     return yield* inThreadQueue(threadId)(
       Effect.gen(function* () {
         // A refused Move leaves the thread's master as it was.
-        if (options?.desktopOnly === true) yield* desktopMoveTarget(file.blendPath);
+        if (options?.desktopOnly === true) yield* blender.desktopMoveTarget(file.blendPath);
         // A remembered master reserves nothing: only a running master of the file in another
         // program refuses it, as `joinMaster` checks.
         const previous = masterOf(threadId, file.profile.id);
@@ -7419,11 +7376,11 @@ const make = Effect.gen(function* () {
         return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
       }
       if (existing !== undefined) return { instance: existing, desktopUnchecked: false };
-      // Only Blender is asked of the desktop; no other program has a desktop T3 can ask.
-      const probe =
-        Option.isNone(desktop) || !hasBlenderExtension(file.profile)
-          ? Option.some<DesktopBlender.DesktopBlenderProbe>({ _tag: "none" })
-          : yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
+      // Only an extension's program has a desktop copy T3 can ask.
+      const probe = yield* (
+        hookOf(file.profile).extension?.probeDesktop ??
+        Effect.succeedSome<DesktopBlender.DesktopBlenderProbe>({ _tag: "none" })
+      );
       // The desktop Blender keeps a master it has open, under any name for the same file.
       if (
         Option.isSome(probe) &&
@@ -7438,7 +7395,9 @@ const make = Effect.gen(function* () {
         }
         return undefined;
       }
-      if (desktopOnly) return yield* new HostedBlenderError({ reason: desktopGone(probe) });
+      if (desktopOnly) {
+        return yield* new HostedBlenderError({ reason: DesktopBlender.desktopGone(probe) });
+      }
       failedMasters.delete(file.blendPath);
       const instance = yield* claimLock.withPermits(1)(
         Effect.andThen(
@@ -7493,37 +7452,6 @@ const make = Effect.gen(function* () {
     yield* syncProgramAgentAccess(instance);
     yield* publishNow();
     return { _tag: "hosted" as const, desktopUnchecked: instance.desktopUnchecked };
-  });
-
-  /** Why a Move can't go ahead once the desktop Blender doesn't show the file. */
-  const desktopGone = (probe: Option.Option<DesktopBlender.DesktopBlenderProbe>) =>
-    Option.isSome(probe) && probe.value._tag !== "noAddon"
-      ? ("desktopOtherFile" as const)
-      : ("desktopUnreachable" as const);
-
-  /**
-   * The preview's Move may go ahead: the desktop Blender has the file, and no hosted Blender does,
-   * whose saved work the desktop Blender's save would replace. Checked again as the master opens.
-   */
-  // Runs in the thread's queue, inside open's span.
-  const desktopMoveTarget = Effect.fnUntraced(function* (blendPath: string) {
-    // By any name for the file, as joinMaster checks it.
-    const claim = yield* claimedBy(blendPath);
-    if (claim === "released") return yield* new HostedBlenderError({ reason: "stillSaving" });
-    if (claim !== undefined) {
-      return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
-    }
-    const probe = Option.isNone(desktop)
-      ? Option.none<DesktopBlender.DesktopBlenderProbe>()
-      : yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
-    if (
-      Option.isSome(probe) &&
-      probe.value._tag === "open" &&
-      (yield* sameFile(probe.value.filepath, blendPath))
-    ) {
-      return;
-    }
-    return yield* new HostedBlenderError({ reason: desktopGone(probe) });
   });
 
   type QuitOutcome = "quit" | "refused" | "uncertain";
@@ -7727,122 +7655,6 @@ const make = Effect.gen(function* () {
     const known = yield* knownMaster(threadId, profileId);
     yield* openMaster({ threadId, relativePath: known.relativePath }, { profile: known.profile });
   });
-
-  /** What the desktop Blender has now, for every thread that chose this master. */
-  // Runs in the master's queue, inside moveIntoT3's span.
-  const recheckDesktop = Effect.fnUntraced(function* (blendPath: string) {
-    if (Option.isNone(desktop)) return undefined;
-    const probe = yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
-    const open =
-      Option.isSome(probe) &&
-      probe.value._tag === "open" &&
-      (yield* sameFile(probe.value.filepath, blendPath))
-        ? probe.value
-        : undefined;
-    // Its path and unsaved changes go together, and both go when it no longer has the file.
-    for (const known of threadMasters.values()) {
-      if (known.blendPath !== blendPath) continue;
-      known.desktop =
-        open !== undefined
-          ? "open"
-          : Option.isSome(probe) && probe.value._tag === "noAddon"
-            ? "noAddon"
-            : null;
-      known.desktopPath = open?.filepath ?? null;
-      known.desktopDirty = open?.dirty ?? false;
-    }
-    yield* publishNow();
-    return open;
-  });
-
-  const moveIntoT3: HostedBlender["Service"]["moveIntoT3"] = Effect.fn("HostedBlender.moveIntoT3")(
-    function* ({ threadId, relativePath }) {
-      yield* Effect.annotateCurrentSpan({ threadId });
-      const known = yield* knownMaster(threadId);
-      // The user clicked Move for the master they saw; a different one since is refused.
-      if (known.relativePath !== relativePath) {
-        return yield* new HostedBlenderError({ reason: "masterChanged" });
-      }
-      if (Option.isNone(desktop)) {
-        return yield* new HostedBlenderError({ reason: "desktopUnreachable" });
-      }
-      const blendPath = known.blendPath;
-      yield* inMasterQueue(blendPath)(
-        Effect.gen(function* () {
-          // Checked in its turn: a leave queued first may have dropped the thread's choice.
-          const current = masterOf(threadId);
-          if (current !== known || current.relativePath !== relativePath) {
-            return yield* new HostedBlenderError({ reason: "masterChanged" });
-          }
-          // What the desktop Blender has right now, not what T3 saw when it offered the move.
-          const open = yield* recheckDesktop(blendPath);
-          if (open === undefined) {
-            return yield* new HostedBlenderError({
-              reason: known.desktop === "noAddon" ? "desktopUnreachable" : "desktopOtherFile",
-            });
-          }
-          // Blender saves by replacing the entry it opened, so under another name for the
-          // master, a symlink included, its save would land beside the master rather than in
-          // it. The entry is its folder, resolved, and its own name, not resolved.
-          const target = path.join(
-            yield* realPathOr(path.dirname(open.filepath)),
-            path.basename(open.filepath),
-          );
-          if (target !== blendPath) {
-            return yield* new HostedBlenderError({ reason: "desktopAlias" });
-          }
-          yield* desktop.value.saveAndQuit(target).pipe(
-            Effect.tapError(() => recheckDesktop(blendPath)),
-            Effect.mapError(
-              (error) =>
-                new HostedBlenderError({
-                  reason:
-                    error.reason === "otherFile"
-                      ? "desktopOtherFile"
-                      : error.reason === "didNotQuit"
-                        ? "desktopDidNotQuit"
-                        : "desktopUnreachable",
-                }),
-            ),
-          );
-          for (const other of threadMasters.values()) {
-            if (other.blendPath !== blendPath) continue;
-            other.desktop = null;
-            other.desktopPath = null;
-            other.desktopDirty = false;
-          }
-          // Handed off: what's at the master's name now is the file Blender saved.
-          const saved = yield* fileSystem.stat(blendPath).pipe(Effect.option);
-          if (Option.isNone(saved) || saved.value.type !== "File") {
-            yield* publishNow();
-            return yield* new HostedBlenderError({ reason: "desktopDidNotQuit" });
-          }
-          // Published first, so a hosted open that fails leaves the pane offering to try again.
-          yield* publishNow();
-          // The threads that still chose this master go with it, the mover first if it did.
-          const mover = masterOf(threadId);
-          if (mover?.blendPath === blendPath) mover.chosen = true;
-          const movers = [...threadMasters.values()]
-            .filter(
-              (other) =>
-                other.blendPath === blendPath &&
-                other.chosen &&
-                other.profile.id === BLENDER_PROFILE_ID,
-            )
-            .toSorted((a) => (a.threadId === threadId ? -1 : 0));
-          const first = movers[0];
-          if (first === undefined) return;
-          const file = yield* checkedBlend(first.threadId, first.relativePath, BLENDER_PROFILE);
-          const opened = yield* joinMaster(first.threadId, file);
-          if (opened._tag === "desktop") {
-            return yield* new HostedBlenderError({ reason: "desktopDidNotQuit" });
-          }
-        }),
-      );
-    },
-    // Moving was agreed as the exception: the desktop Blender's memory only moves across.
-    Effect.provideService(MemoryCheck, "skip"),
-  );
 
   /** The thread as T3 knows it; none when the lookup failed, null when there is no such thread. */
   const threadLookup = (threadId: ThreadId) =>
@@ -8500,15 +8312,8 @@ const make = Effect.gen(function* () {
       return yield* new HostedBlenderError({ reason: "masterOpen" });
     }
     const profile = profileNamed(record.profile);
-    if (profile === null || !hasBlenderExtension(profile) || Option.isNone(desktop)) return;
-    const probe = yield* desktop.value.probe.pipe(Effect.timeoutOption(DESKTOP_PROBE_DEADLINE));
-    if (
-      Option.isSome(probe) &&
-      probe.value._tag === "open" &&
-      (yield* sameFile(probe.value.filepath, record.master))
-    ) {
-      return yield* new HostedBlenderError({ reason: "masterOpen" });
-    }
+    const extension = profile === null ? undefined : hookOf(profile).extension;
+    if (extension !== undefined) yield* extension.refuseDesktopMaster(record.master);
   });
 
   const masterState: HostedBlender["Service"]["masterState"] = (
@@ -8551,7 +8356,7 @@ const make = Effect.gen(function* () {
     reopenMaster,
     knowMaster,
     releaseMaster,
-    moveIntoT3,
+    moveIntoT3: blender.moveIntoT3,
     masterState,
     open,
     copyBack,

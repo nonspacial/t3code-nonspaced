@@ -30,6 +30,37 @@ import type {
 import type { BlenderExit, EndFile, RestoreState, Unsaved } from "./Recovery.ts";
 import type { ViewerFlow } from "./ViewerFlow.ts";
 
+/** A thread's master file in one program: its checked real path, and what T3 last saw of it. */
+export interface KnownMaster {
+  readonly threadId: ThreadId;
+  readonly blendPath: string;
+  readonly relativePath: string;
+  desktop: "open" | "noAddon" | null;
+  desktopDirty: boolean;
+  /** The desktop Blender's own path for the file, which may be another link to it. */
+  desktopPath: string | null;
+  /** The provider session whose agent copies back through it, while that stays current. */
+  agentSession: string | null;
+  /**
+   * Opened by the person or an agent. Only known (its working copy was made from it), a
+   * master is never joined to, nor moved with, a master Blender another thread starts.
+   */
+  chosen: boolean;
+  /** The program its working copy opens in, which opens the master too. */
+  profile: HostedProgramProfile;
+}
+
+/** A file a thread may open in a profile, checked, and the helper and program its launch runs. */
+export interface CheckedFile {
+  readonly tools: { readonly helper: string; readonly program: string };
+  readonly profile: HostedProgramProfile;
+  readonly relativePath: string;
+  /** Its real path, or "" for an empty start. */
+  readonly blendPath: string;
+  /** The workspace's real root. */
+  readonly root: string;
+}
+
 /** A start that shows nothing by then has failed (a broken file, no encoder). */
 export const START_TIMEOUT = Duration.seconds(90);
 
