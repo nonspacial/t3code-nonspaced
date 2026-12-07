@@ -10145,7 +10145,7 @@ describe("A program without a hook", () => {
     "a crash file beside the project $crashFile is kept only if new and its own, and left in place",
     ({ kind }) =>
       Effect.gen(function* () {
-        const { dir, openRunning, awaitState, answer } = yield* fakecad(
+        const { dir, layer, openRunning, awaitState, answer } = yield* fakecad(
           "hookless-crash-file",
           { dirty: true },
           CRASH_BESIDE,
@@ -10178,6 +10178,11 @@ describe("A program without a hook", () => {
         const copyPath = "copies" in crashed ? crashed.copies[0]?.copyPath : undefined;
         expect(copyPath).toMatch(/\/Crash\.drawing\.fcad$/);
         expect(NodeFS.readFileSync(copyPath!, "utf8")).toBe("crash work");
+        // A restarted T3 still finds the copy under that name.
+        const restarted = yield* serviceFor(layer);
+        expect(
+          (yield* restarted.keptCopies(threadId)).filter((copy) => copy.recovery),
+        ).toHaveLength(1);
       }).pipe(Effect.scoped),
   );
 

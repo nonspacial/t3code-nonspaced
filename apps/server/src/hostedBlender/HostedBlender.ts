@@ -2355,7 +2355,13 @@ const make = Effect.gen(function* () {
               path.join(threadDir, copy) &&
             (!record.value.recovery ||
               (yield* fileSystem
-                .exists(path.join(threadDir, copy, "session.blend"))
+                .exists(
+                  sessionPath(
+                    record.value.threadId,
+                    copyKeyOf(record.value.profile, record.value.file),
+                    record.value,
+                  ),
+                )
                 .pipe(Effect.orElseSucceed(() => false))))
           ) {
             const kept = records.get(record.value.threadId) ?? new Map<string, RecoveryRecord>();
