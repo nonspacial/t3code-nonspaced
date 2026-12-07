@@ -29,8 +29,8 @@ const SUDO_RULE =
 
 const mcpRule = (name: string) =>
   [
-    `- Look for an existing MCP server for ${name}: its own, or a maintained one others use. If you find one, propose it to the person in this thread: what it is, where it comes from, what it can do, and the \`mcp\` entry you would add to the profile, with T3 Code's placeholders (\`{port}\`, \`{folder}\`, \`{file}\`, \`{instanceId}\`) for what changes per launch. If there is none, say so. Don't write an MCP server unless the person asks for one.`,
-    "- Ask the person before installing any third-party code (an MCP server, a plugin, a script from the web) that they didn't name, and wait for their answer.",
+    `- After the profile is saved, look for an existing MCP server for ${name} (its own, or a maintained one others use), with a few searches at most. If you find one, propose it in this thread: what it is, where it comes from, what it can do, and the \`mcp\` entry you would add to the profile, with T3 Code's placeholders (\`{port}\`, \`{folder}\`, \`{file}\`, \`{instanceId}\`) for what changes per launch. If there is none, say so. Don't write an MCP server unless the person asks for one.`,
+    "- Never install third-party code the person didn't name (an MCP server, a plugin, a script from the web) in the turn you find it. Propose it, ask, and end your turn to wait for their answer.",
   ].join("\n");
 
 const testSteps = (id: string, name: string) =>
@@ -44,8 +44,11 @@ const testSteps = (id: string, name: string) =>
     `T3 Code marks the profile tested itself when the window matched and the close was answered. Never say it is tested on your own word; Settings › Hosted programs shows T3 Code's mark.`,
   ].join("\n");
 
+const allowAgentsRule = (name: string) =>
+  `- If \`program_open\` refuses because agents aren't allowed for ${name}, ask the person to switch on "Allow agents" for it in Settings › Hosted programs.`;
+
 const confirmRule = (name: string) =>
-  `- If \`program_open\` refuses because no one has confirmed the profile, don't work around it (no other profile, no launching ${name} yourself). Tell the person: "Confirm ${name} in Settings › Hosted programs and I'll test it", and end your turn. T3 Code messages you here once they confirm it. If it refuses because agents aren't allowed for ${name}, ask them to switch on "Allow agents" for it there.`;
+  `- If \`program_open\` refuses because no one has confirmed the profile, don't work around it (no other profile, no launching ${name} yourself). Tell the person: "Confirm ${name} in Settings › Hosted programs and I'll test it", and end your turn. T3 Code messages you here once they confirm it.`;
 
 /** Install with agent: a shipped profile's program is missing, and the agent installs it. */
 export const programInstallPrompt = (
@@ -77,7 +80,7 @@ export const programInstallPrompt = (
     SUDO_RULE,
     `- Install ${profile.name} and what it needs, nothing else, and put it where the profile looks. Don't change the profile: it is T3 Code's.`,
     mcpRule(profile.name),
-    confirmRule(profile.name),
+    allowAgentsRule(profile.name),
     "- Explain any step you couldn't finish. T3 Code checks again whether it is installed when your turn ends.",
     "",
     testSteps(profile.id, profile.name),
@@ -98,13 +101,14 @@ export const programCreatePrompt = (input: {
     `Distro: ${distroOf(input.release)}.`,
     "",
     `1. Find ${input.name} on this machine: a command on PATH, a launcher, a Flatpak, an AppImage, or a Wine prefix. If it isn't installed, say how it could be installed and ask the person before installing it.`,
-    `2. Read \`program_profiles\` for how T3 Code's profiles are written, then save the profile with \`program_profile_save\`, id \`${input.id}\`. Make its window rule (\`window.titleMatch\` or \`window.appIdMatch\`) match ${input.name}'s main window and nothing else, and set \`window.unsavedTitleMarker\` and \`quit.saveShortcut\` when ${input.name} has them.`,
-    "3. Look for an MCP server before you finish (rules below).",
+    `2. Save the profile first, before any research: read \`program_profiles\` for how T3 Code's profiles are written, then call \`program_profile_save\` with id \`${input.id}\`. Make its window rule (\`window.titleMatch\` or \`window.appIdMatch\`) match ${input.name}'s main window and nothing else, and set \`window.unsavedTitleMarker\` and \`quit.saveShortcut\` when ${input.name} has them.`,
+    "3. Test it (below), then look for an MCP server (rules below), then report.",
     "",
     "Rules:",
     SUDO_RULE,
-    mcpRule(input.name),
     confirmRule(input.name),
+    allowAgentsRule(input.name),
+    mcpRule(input.name),
     "",
     testSteps(input.id, input.name),
   ].join("\n");

@@ -1,7 +1,7 @@
 import {
   CommandId,
   DEFAULT_PROVIDER_INTERACTION_MODE,
-  HostedBlenderSetupError,
+  HostedProgramSetupError,
   ThreadId,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -17,7 +17,9 @@ import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
-const failLaunch = () => new HostedBlenderSetupError({ reason: "launchFailed" });
+/** The step that failed, with its cause for the server log; clients get the reason. */
+const failLaunch = (cause: unknown) =>
+  new HostedProgramSetupError({ reason: "launchFailed", cause });
 
 /**
  * Starts a setup thread in T3's managed scratch project, with the person's default model and
@@ -30,14 +32,14 @@ export const launchSetupThread = Effect.fn("HostedProgramSetup.launchThread")(fu
 }) {
   const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
   const { projectId } = yield* folders.ensureScratchProject.pipe(
-    Effect.mapError(() => new HostedBlenderSetupError({ reason: "noProject" })),
+    Effect.mapError((cause) => new HostedProgramSetupError({ reason: "noProject", cause })),
   );
   const project = yield* ProjectService.ProjectService.pipe(
     Effect.flatMap((projects) => projects.getById(projectId)),
     Effect.mapError(failLaunch),
     Effect.flatMap(
       Option.match({
-        onNone: () => Effect.fail(new HostedBlenderSetupError({ reason: "noProject" })),
+        onNone: () => Effect.fail(new HostedProgramSetupError({ reason: "noProject" })),
         onSome: Effect.succeed,
       }),
     ),
@@ -58,11 +60,11 @@ export const launchSetupThread = Effect.fn("HostedProgramSetup.launchThread")(fu
     now: yield* Clock.currentTimeMillis,
   }).selection;
   if (modelSelection === null) {
-    return yield* new HostedBlenderSetupError({ reason: "noDefaultModel" });
+    return yield* new HostedProgramSetupError({ reason: "noDefaultModel" });
   }
   const random = yield* SecureRandom.SecureRandom;
   const commandId = CommandId.make(
-    `hosted-blender-setup:${yield* random.uuidV4().pipe(Effect.mapError(failLaunch))}`,
+    `hosted-program-setup:${yield* random.uuidV4().pipe(Effect.mapError(failLaunch))}`,
   );
   const launched = yield* ThreadLaunch.ThreadLaunchService.pipe(
     Effect.flatMap((launches) =>

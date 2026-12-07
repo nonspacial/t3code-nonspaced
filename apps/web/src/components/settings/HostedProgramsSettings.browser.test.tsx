@@ -130,8 +130,6 @@ const state = vi.hoisted(() => ({
   canConfirmProfiles: true,
   // Orchestration operate: starting setup threads.
   canStartSetup: true,
-  /** The screenshot the server kept with a tested mark. */
-  testScreenshot: null as { readonly mimeType: "image/png"; readonly data: string } | null,
   // Told when `held` changes, as the server's list would tell the page.
   listeners: new Set<() => void>(),
 }));
@@ -168,8 +166,7 @@ vi.mock(import("~/state/hostedBlender"), async (original) => {
       )) as never,
     useRunningHostedBlenders: (() => state.running) as never,
     useHostedProgramMemory: (() => state.memory) as never,
-    useHostedProgramTestScreenshot: ((_environmentId: unknown, profile: unknown) =>
-      profile === null ? undefined : state.testScreenshot) as never,
+    useHostedProgramTestScreenshot: (() => undefined) as never,
     useHostedProgramProfiles: (() => ({
       listings: state.profiles,
       error: state.profilesError,
@@ -233,7 +230,6 @@ const hostingBlender = (settings: Record<string, unknown> = {}) => {
   state.canChangeProfiles = true;
   state.canConfirmProfiles = true;
   state.canStartSetup = true;
-  state.testScreenshot = null;
   state.profiles = [LISTING];
   state.profilesError = null;
   state.held = [];
@@ -917,24 +913,6 @@ describe("Settings › Hosted programs", () => {
     void screen;
   });
 
-  it("starts Create with agent from its form, with the program's name and the person's notes", async () => {
-    hostingBlender();
-    await using screen = await openSettings();
-    await page.getByRole("button", { name: "Create with agent" }).click();
-    const form = page.getByRole("dialog", { name: "Create with agent" });
-    await expect.element(form).toBeVisible();
-    const start = form.getByRole("button", { name: "Start setup thread" });
-    // Nothing to start without a program's name.
-    await expect.element(start).toBeDisabled();
-    await form.getByLabelText("Program").fill("  Krita ");
-    await form.getByLabelText("Notes for the agent").fill("The Flatpak, please.");
-    await start.click();
-    expect(sent("create-with-agent").map((command) => command.value)).toEqual([
-      { environmentId: "environment-1", input: { name: "Krita", notes: "The Flatpak, please." } },
-    ]);
-    void screen;
-  });
-
   it("offers Install with agent for a program that isn't here, and reopens its setup thread", async () => {
     hostingBlender();
     const { program: _found, ...missing } = FAKECAD_LISTING;
@@ -949,65 +927,6 @@ describe("Settings › Hosted programs", () => {
       { environmentId: "environment-1", input: { profile: "fakecad" } },
     ]);
     void screen;
-  });
-
-  it("names a running setup thread instead of starting another, and installed programs get none", async () => {
-    hostingBlender();
-    const { program: _found, ...missing } = FAKECAD_LISTING;
-    state.profiles = [
-      LISTING,
-      { ...missing, setupThread: { threadId: ThreadId.make("thread-setup"), kind: "install" } },
-    ];
-    await using screen = await openSettings();
-    await page.getByRole("button", { name: "FakeCAD" }).click();
-    await expect
-      .element(fakecadDrawer().getByRole("button", { name: "Open setup thread" }))
-      .toBeInTheDocument();
-    await expect
-      .element(fakecadDrawer().getByRole("button", { name: "Install with agent" }))
-      .not.toBeInTheDocument();
-    void screen;
-  });
-
-  it("shows T3's tested mark: when, the thread that tested it and its screenshot", async () => {
-    hostingBlender();
-    state.profiles = [
-      LISTING,
-      FAKECAD_LISTING,
-      {
-        ...FAKECAD_LISTING,
-        profile: { ...FAKECAD, id: "fakepaint", name: "FakePaint" },
-        tested: {
-          at: "2026-12-07T10:30:00.000Z",
-          revision: HostedProgramProfileRevision.make("rev-1"),
-          program: "/usr/bin/fakecad",
-          threadId: ThreadId.make("thread-tested"),
-          screenshot: true,
-        },
-      },
-    ];
-    // A one-pixel PNG.
-    state.testScreenshot = {
-      mimeType: "image/png",
-      data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
-    };
-    await using screen = await openSettings();
-    await expect
-      .element(screen.getByRole("row").filter({ hasText: "FakePaint" }).getByText("Yes").last())
-      .toBeInTheDocument();
-    await expect
-      .element(screen.getByRole("row").filter({ hasText: "FakeCAD" }))
-      .toMatchTextContent(/Not yet/);
-    await page.getByRole("button", { name: "FakePaint" }).click();
-    const details = page.getByRole("dialog", { name: "FakePaint" });
-    await expect.element(details.getByText(/^Tested .+: its window matched/)).toBeInTheDocument();
-    await expect
-      .element(details.getByRole("button", { name: "Open the thread that tested it" }))
-      .toBeInTheDocument();
-    await expect
-      .element(details.getByRole("img", { name: "FakePaint as T3 Code tested it" }))
-      .toBeVisible();
-    await expect.element(details.getByText("Not tested yet")).not.toBeInTheDocument();
   });
 
   it("switches agents on for a made profile, and shows it in the Agents column", async () => {

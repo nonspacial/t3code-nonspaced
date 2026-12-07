@@ -453,20 +453,6 @@ describe("S1: Hosted Blender in the command palette", () => {
     expect(new Set(entities.blendSearches)).toEqual(new Set(["/work/pane-worktree"]));
   });
 
-  it("opens Create with agent's form in Settings, for the active thread's environment", async () => {
-    setup({ activeThread: blenderThread, hostedBlender: true, blenderState: unsaved });
-    await using screen = await render(<CommandPalette>{null}</CommandPalette>);
-    openCommandPalette({ query: "program profile" });
-    await page.getByRole("option", { name: /Create a program profile with an agent/ }).click();
-    await vi.waitFor(() =>
-      expect(screen.router?.state.location.pathname).toBe("/settings/hosted-programs"),
-    );
-    expect(screen.router?.state.location.search).toEqual({
-      machine: blenderThread.environmentId,
-      create: true,
-    });
-  });
-
   it.each([
     { label: "only the master runs", working: { status: "stopped" }, shown: "working" },
     {

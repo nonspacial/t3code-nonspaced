@@ -14008,5 +14008,12 @@
   ],
   "85f1f5dc0406cea7": "Instalar com agente",
   "c17b828ef77837c8": "Abrir thread de configuração",
-  "97340799ddada2af": "Testado"
+  "97340799ddada2af": "Testado",
+  "8c6e66ba5ec72cdd": "Criar com agente",
+  "9fa7e61456c708ba": "Programa",
+  "ed9226e4c8b1f511": "Krita",
+  "52df3e56b72846a5": "Notas para o agente",
+  "cb3480fe78f8d8dc": "O Flatpak, ou meu inicializador em ~/bin/krita",
+  "59c6db6f1e5c5c00": "O agente trabalha em uma nova thread com seu modelo e modo padrão. Ele escreve o perfil, abre o programa para testar, fecha-o e responde com uma captura de tela. Ele propõe um MCP existente para o programa e pergunta antes de instalar qualquer outro código.",
+  "a2d4eb159dc8d8d0": "Iniciar thread de configuração"
 }

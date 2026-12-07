@@ -9808,6 +9808,8 @@ describe("A program without a hook", () => {
         threadId,
         program: NodePath.join(exits.dir, "bin", "fakecad"),
         profile: { id: FAKECAD.id },
+        // T3 saw it exit; no plugin's word.
+        evidence: "observed",
       });
       expect(passed.frame?.png).toEqual(frame.png);
       // Showing its own prompt answers the close too, with no screenshot taken.

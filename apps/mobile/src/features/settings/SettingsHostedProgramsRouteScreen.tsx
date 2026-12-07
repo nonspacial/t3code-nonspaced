@@ -181,6 +181,7 @@ export function SettingsHostedProgramsRouteScreen({
               )
             ) : (
               <SettingsSection title={gt`Profiles`}>
+                <CreateWithAgent environmentId={environmentId} />
                 {listings.map((listing) => (
                   <NavigationRow
                     key={listing.profile.id}
@@ -484,6 +485,82 @@ function ProfileDetails(props: {
       )}
       <ProfileActions {...props} />
     </>
+  );
+}
+
+/**
+ * Create with agent: the program's name and anything the agent should know, starting a setup
+ * thread that writes its profile, tests it and reports with a screenshot.
+ */
+function CreateWithAgent(props: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const openThread = useOpenThread();
+  const canStart = useAtomValue(
+    hostedBlenderEnvironment.createWithAgent.permissionAtom(props.environmentId),
+  );
+  const create = useAtomCommand(hostedBlenderEnvironment.createWithAgent, {
+    reportFailure: false,
+  });
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [notes, setNotes] = useState("");
+  const [starting, setStarting] = useState(false);
+  if (!canStart) return null;
+  if (!open) {
+    return (
+      <View className="items-start px-4 py-3">
+        <Button
+          label={gt({ context: "an agent makes a program profile" })`Create with agent`}
+          tone="secondary"
+          onPress={() => setOpen(true)}
+        />
+      </View>
+    );
+  }
+  const start = async () => {
+    setStarting(true);
+    const result = await create({
+      environmentId: props.environmentId,
+      input: { name: name.trim(), notes: notes.trim() },
+    });
+    setStarting(false);
+    if (result._tag === "Success") {
+      setOpen(false);
+      return openThread({ environmentId: props.environmentId, threadId: result.value.threadId });
+    }
+    Dialog.alert(gt`Couldn't start the setup thread`, formatEnvironmentQueryError(result.cause));
+  };
+  return (
+    <View className="gap-3 px-4 py-3">
+      <AppTextInput
+        accessibilityLabel={gt({ context: "the program's name" })`Program`}
+        placeholder={gt`Krita`}
+        value={name}
+        maxLength={80}
+        onChangeText={setName}
+        className="rounded-xl border border-border bg-grouped-card p-3 text-sm"
+      />
+      <AppTextInput
+        accessibilityLabel={gt`Notes for the agent`}
+        placeholder={gt`The Flatpak, or my launcher at ~/bin/krita`}
+        value={notes}
+        maxLength={2000}
+        onChangeText={setNotes}
+        multiline
+        className="min-h-20 rounded-xl border border-border bg-grouped-card p-3 text-sm"
+      />
+      <Text className="text-xs text-foreground-muted">
+        {gt`The agent works in a new thread with your default model and mode. It writes the profile, test-launches the program, closes it and reports back with a screenshot. It proposes an existing MCP for the program and asks before installing any other code.`}
+      </Text>
+      <View className="flex-row gap-2">
+        <Button
+          label={gt`Start setup thread`}
+          disabled={starting || name.trim() === ""}
+          onPress={() => void start()}
+        />
+        <Button label={gt`Cancel`} tone="text" onPress={() => setOpen(false)} />
+      </View>
+    </View>
   );
 }
 

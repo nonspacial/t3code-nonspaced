@@ -35,6 +35,7 @@ import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
 import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
 import * as HostedProgramProfileConfirmations from "../hostedBlender/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramSetup from "../hostedBlender/HostedProgramSetup.ts";
 import * as HostedProgramProfiles from "../hostedBlender/HostedProgramProfiles.ts";
 import { AgentProfiles, fixedProfiles, ShippedProfiles } from "../hostedBlender/profileRoute.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -1113,7 +1114,16 @@ describe("program_* tools", () => {
       HostedProgramProfileConfirmations.HostedProgramProfileConfirmations,
       (person) =>
         person.confirm("fakeplay", { revision: resolved!.revision, program: resolved!.program }),
-    ).pipe(Effect.provide(HostedProgramProfileConfirmations.layer));
+    ).pipe(
+      Effect.provide(
+        HostedProgramProfileConfirmations.layer.pipe(
+          // No setup thread waits on this profile.
+          Layer.provide(
+            Layer.mock(HostedProgramSetup.HostedProgramSetup)({ confirmed: () => Effect.void }),
+          ),
+        ),
+      ),
+    );
   });
   const refusedUnconfirmed = (result: {
     readonly isError?: boolean | undefined;

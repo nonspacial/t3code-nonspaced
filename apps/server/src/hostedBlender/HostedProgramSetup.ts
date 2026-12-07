@@ -2,30 +2,33 @@ import {
   BLENDER_PROFILE_ID,
   CommandId,
   type HostedBlenderInstallResult,
-  HostedBlenderSetupError,
+  type HostedBlenderSetupError,
   type HostedProgramCreateWithAgentInput,
   type HostedProgramProfileId,
+  type HostedProgramProfileRevision,
+  HostedProgramSetupError,
   type HostedProgramSetupThread,
   HostedProgramUnknownProfileError,
   MessageId,
-  type ProjectId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { HostedProgramProfiles } from "./HostedProgramProfiles.ts";
@@ -38,14 +41,11 @@ import {
 import { parseOsRelease } from "./setupChecks.ts";
 import { launchSetupThread } from "./setupThreadLaunch.ts";
 
-// A setup agent may wait on the person's password card or their answer for a long time.
-const TURN_WAIT_MS = 6 * 60 * 60 * 1000;
-
 /**
  * Install with agent and Create with agent for any profile: each starts a thread in T3's managed
  * scratch project with the person's default model and runtime mode. One per profile, which a
- * second request from any device reopens while the thread lasts; T3 checks the program again as
- * each turn it starts there ends. Blender's install keeps its own setup check.
+ * second request from any device reopens while the thread lasts. T3 checks the program again as
+ * each of the thread's turns ends, whoever started it. Blender's install keeps its own setup.
  */
 export class HostedProgramSetup extends Context.Service<
   HostedProgramSetup,
@@ -54,20 +54,22 @@ export class HostedProgramSetup extends Context.Service<
       profile: HostedProgramProfileId,
     ) => Effect.Effect<
       HostedBlenderInstallResult,
-      HostedBlenderSetupError | HostedProgramUnknownProfileError
+      HostedBlenderSetupError | HostedProgramSetupError | HostedProgramUnknownProfileError
     >;
     readonly createWithAgent: (
       input: HostedProgramCreateWithAgentInput,
-    ) => Effect.Effect<HostedBlenderInstallResult, HostedBlenderSetupError>;
+    ) => Effect.Effect<HostedBlenderInstallResult, HostedProgramSetupError>;
     /**
-     * A person confirmed `profile`: its Create with agent thread, which handed back to wait for
-     * that, goes on to test it.
+     * A person confirmed `profile`. A Create with agent thread that handed back to wait for that
+     * goes on to test it, once per revision confirmed; any other thread hears nothing.
      */
     readonly confirmed: (profile: HostedProgramProfileId) => Effect.Effect<void>;
   }
 >()("t3/hostedBlender/HostedProgramSetup") {}
 
-const failLaunch = () => new HostedBlenderSetupError({ reason: "launchFailed" });
+/** Settings or the profiles couldn't be read: the cause stays in the server log. */
+const failLaunch = (cause: unknown) =>
+  new HostedProgramSetupError({ reason: "launchFailed", cause });
 
 /** `krita-2` is `krita`'s: the id Create with agent gives when `krita` is taken. */
 const isNumbered = (id: string, base: string) =>
@@ -80,10 +82,10 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
   const profiles = yield* HostedProgramProfiles;
   const settings = yield* ServerSettings.ServerSettingsService;
   const threads = yield* ThreadManagement.ThreadManagementService;
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const blenderSetup = yield* Effect.serviceOption(HostedBlenderSetup.HostedBlenderSetup);
-  const random = yield* SecureRandom.SecureRandom;
   const launchContext = yield* Effect.context<
     | ManagedProjectFolders.ManagedProjectFolders
     | ProjectService.ProjectService
@@ -92,9 +94,12 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
     | ServerSettings.ServerSettingsService
     | SecureRandom.SecureRandom
   >();
-  const serviceScope = yield* Effect.scope;
   // Starting setup threads one at a time, so two devices' requests get one thread.
   const lock = yield* Semaphore.make(1);
+  /** Create threads that handed back to wait for a person's confirmation, by profile. */
+  const awaiting = new Map<HostedProgramProfileId, ThreadId>();
+  /** Confirmations a thread was already told of, as `profile:revision`. */
+  const told = new Set<string>();
 
   const readOsRelease = Effect.gen(function* () {
     for (const candidate of [
@@ -109,58 +114,91 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
 
   const recorded = settings.getSettings.pipe(
     Effect.map((current) => current.hostedPrograms.setupThreads ?? {}),
-    Effect.mapError(failLaunch),
   );
 
-  const writeThread = (
-    id: HostedProgramProfileId,
-    change: (entry: HostedProgramSetupThread | undefined) => HostedProgramSetupThread | undefined,
-  ) =>
+  /** Writes the profile's entry, or drops it with `undefined`. */
+  const writeThread = (id: HostedProgramProfileId, entry: HostedProgramSetupThread | undefined) =>
     settings.updateHostedProgramProfiles((current) => {
-      const entry = change(current.setupThreads?.[id]);
       const { [id]: _earlier, ...others } = current.setupThreads ?? {};
       return Effect.succeed({
         setupThreads: entry === undefined ? others : { ...others, [id]: entry },
       });
     });
 
-  /** The profile's setup thread, while it is still there to reopen. */
+  const threadGone = (threadId: ThreadId) =>
+    threads.getThreadShell(threadId).pipe(
+      Effect.map(
+        (shell) => shell === null || shell.archivedAt !== null || shell.deletedAt !== null,
+      ),
+      Effect.orElseSucceed(() => false),
+    );
+
+  /** The profile's setup thread, while it is still there to reopen; a gone one is dropped. */
   const liveThread = Effect.fnUntraced(function* (id: HostedProgramProfileId) {
     const entry = (yield* recorded)[id];
     if (entry === undefined) return undefined;
-    const shell = yield* threads
-      .getThreadShell(entry.threadId)
-      .pipe(Effect.orElseSucceed(() => null));
-    return shell === null || shell.archivedAt !== null || shell.deletedAt !== null
-      ? undefined
-      : { entry, projectId: shell.projectId };
+    if (!(yield* threadGone(entry.threadId))) return entry;
+    yield* writeThread(id, undefined);
+    return undefined;
   });
 
   /**
-   * When the turn T3 started ends, however it ends, T3 checks the program again: Blender by its
-   * setup check, any other by whether its `find` resolves, which the next listing reads; the
-   * `checkedAt` written makes every client read it again.
+   * Any turn's end in a setup thread checks the program again. An install thread whose program is
+   * there now is done: its entry goes, which also has clients read the listing again. A Create
+   * thread whose own profile still waits on a person, untested, has handed back.
    */
-  const checkAfterTurn = Effect.fn("HostedProgramSetup.checkAfterTurn")(function* (input: {
-    readonly id: HostedProgramProfileId;
-    readonly projectId: ProjectId;
-    readonly threadId: ThreadId;
-  }) {
-    yield* threads
-      .waitForThread({
-        projectId: input.projectId,
-        threadId: input.threadId,
-        timeoutMs: TURN_WAIT_MS,
-      })
-      .pipe(Effect.ignore);
-    if (input.id === BLENDER_PROFILE_ID && Option.isSome(blenderSetup)) {
+  const turnEnded = Effect.fn("HostedProgramSetup.turnEnded")(function* (threadId: ThreadId) {
+    const found = Object.entries(yield* recorded).find(([, entry]) => entry.threadId === threadId);
+    if (found === undefined) return;
+    const [id, entry] = found;
+    if (id === BLENDER_PROFILE_ID && Option.isSome(blenderSetup)) {
       yield* blenderSetup.value.check;
     }
-    const checkedAt = DateTime.formatIso(yield* DateTime.now);
-    yield* writeThread(input.id, (entry) =>
-      entry?.threadId === input.threadId ? { ...entry, checkedAt } : entry,
-    ).pipe(Effect.ignore);
+    const resolved = yield* profiles.get(id);
+    if (entry.kind === "install") {
+      if (resolved?.program !== undefined) yield* writeThread(id, undefined);
+      return;
+    }
+    if (
+      resolved !== undefined &&
+      !resolved.confirmed &&
+      resolved.tested === undefined &&
+      resolved.profile.madeBy?.threadId === threadId
+    ) {
+      awaiting.set(id, threadId);
+    }
   });
+
+  // Every turn's end, in any thread: one lookup against settings for the setup threads alone.
+  yield* forkParked(
+    orchestrator.streamDomainEvents.pipe(
+      Stream.filter(
+        (event) =>
+          event.type === "run.updated" &&
+          event.payload.completedAt !== null &&
+          event.payload.startedAt !== null,
+      ),
+      Stream.runForEach((event) =>
+        turnEnded(event.threadId).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Could not check a hosted program after its setup turn", { cause }),
+          ),
+        ),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("hosted program setup stopped following turns", { cause }),
+      ),
+    ),
+  );
+
+  // Setup threads archived or deleted while the server was down go from settings once.
+  yield* forkParked(
+    Effect.gen(function* () {
+      for (const [id, entry] of Object.entries(yield* recorded)) {
+        if (yield* threadGone(entry.threadId)) yield* writeThread(id, undefined);
+      }
+    }).pipe(Effect.ignore),
+  );
 
   const start = Effect.fnUntraced(function* (input: {
     readonly id: HostedProgramProfileId;
@@ -175,10 +213,9 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
         Effect.logWarning("Could not start a hosted program setup thread", { cause }),
       ),
     );
-    yield* writeThread(input.id, () => ({ threadId: launched.threadId, kind: input.kind })).pipe(
+    yield* writeThread(input.id, { threadId: launched.threadId, kind: input.kind }).pipe(
       Effect.mapError(failLaunch),
     );
-    yield* checkAfterTurn({ id: input.id, ...launched }).pipe(Effect.forkIn(serviceScope));
     return { threadId: launched.threadId };
   });
 
@@ -191,14 +228,15 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
     }
     return yield* lock.withPermits(1)(
       Effect.gen(function* () {
-        const live = yield* liveThread(id);
-        if (live !== undefined) return { threadId: live.entry.threadId };
+        const live = yield* liveThread(id).pipe(Effect.mapError(failLaunch));
+        if (live !== undefined) return { threadId: live.threadId };
         const resolved = yield* profiles.get(id).pipe(Effect.mapError(failLaunch));
-        if (resolved === undefined)
+        if (resolved === undefined) {
           return yield* new HostedProgramUnknownProfileError({ profile: id });
+        }
         // Checked again now: installed since the person looked is nothing to install.
         if (resolved.program !== undefined) {
-          return yield* new HostedBlenderSetupError({ reason: "programInstalled" });
+          return yield* new HostedProgramSetupError({ reason: "programInstalled" });
         }
         return yield* start({
           id,
@@ -217,17 +255,15 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
       Effect.gen(function* () {
         const base = profileIdFor(input.name);
         // The same program asked for again: its thread, under whichever id it was given.
-        for (const [id, entry] of Object.entries(yield* recorded)) {
+        const threadsNow = yield* recorded.pipe(Effect.mapError(failLaunch));
+        for (const [id, entry] of Object.entries(threadsNow)) {
           if (entry.kind !== "create" || (id !== base && !isNumbered(id, base))) continue;
-          const live = yield* liveThread(id);
-          if (live !== undefined) return { threadId: live.entry.threadId };
+          const live = yield* liveThread(id).pipe(Effect.mapError(failLaunch));
+          if (live !== undefined) return { threadId: live.threadId };
         }
         // Never a profile that is already there: the agent couldn't save over it.
-        const taken = new Set(
-          (yield* profiles.list.pipe(Effect.mapError(failLaunch))).map(
-            (resolved) => resolved.profile.id,
-          ),
-        );
+        const listed = yield* profiles.list.pipe(Effect.mapError(failLaunch));
+        const taken = new Set(listed.map((resolved) => resolved.profile.id));
         let id = base;
         for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
         return yield* start({
@@ -245,30 +281,43 @@ export const makeWith = Effect.fn("HostedProgramSetup.make")(function* (options:
     );
   });
 
+  /** Tells the thread once per revision; the command id makes a retried send the same one. */
+  const tell = Effect.fnUntraced(function* (
+    id: HostedProgramProfileId,
+    threadId: ThreadId,
+    revision: HostedProgramProfileRevision,
+  ) {
+    const shell = yield* threads.getThreadShell(threadId);
+    if (shell === null) return;
+    const key = `hosted-program-confirmed:${id}:${revision}`;
+    told.add(`${id}:${revision}`);
+    awaiting.delete(id);
+    const resolved = yield* profiles.get(id);
+    if (resolved === undefined) return;
+    yield* threads.sendToThread({
+      projectId: shell.projectId,
+      commandId: CommandId.make(key),
+      threadId,
+      messageId: MessageId.make(key),
+      text: programConfirmedPrompt(resolved.profile),
+      attachments: [],
+      // Steers a running turn and starts an idle one.
+      mode: "auto",
+      createdBy: "system",
+      creationSource: "server",
+    });
+  });
+
   const confirmed: HostedProgramSetup["Service"]["confirmed"] = Effect.fn(
     "HostedProgramSetup.confirmed",
   )(
     function* (id) {
-      const live = yield* liveThread(id);
-      if (live === undefined || live.entry.kind !== "create") return;
+      const threadId = awaiting.get(id);
+      if (threadId === undefined) return;
       const resolved = yield* profiles.get(id);
       if (resolved === undefined || !resolved.confirmed) return;
-      const key = yield* random.uuidV4();
-      yield* threads.sendToThread({
-        projectId: live.projectId,
-        commandId: CommandId.make(`hosted-program-confirmed:${key}`),
-        threadId: live.entry.threadId,
-        messageId: MessageId.make(`hosted-program-confirmed:${key}`),
-        text: programConfirmedPrompt(resolved.profile),
-        attachments: [],
-        // Steers a running turn and starts an idle one.
-        mode: "auto",
-        createdBy: "system",
-        creationSource: "server",
-      });
-      yield* checkAfterTurn({ id, projectId: live.projectId, threadId: live.entry.threadId }).pipe(
-        Effect.forkIn(serviceScope),
-      );
+      if (told.has(`${id}:${resolved.revision}`)) return;
+      yield* tell(id, threadId, resolved.revision);
     },
     Effect.catchCause((cause) =>
       Effect.logWarning("Could not tell a setup thread its profile was confirmed", { cause }),

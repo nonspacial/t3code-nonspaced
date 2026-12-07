@@ -396,6 +396,8 @@ export const HostedProgramTested = closed({
   at: IsoDateTime,
   revision: HostedProgramProfileRevision,
   program: Schema.optionalKey(TrimmedNonEmptyString),
+  /** A built-in program's version, as its setup check found it: an upgrade is another test. */
+  version: Schema.optionalKey(TrimmedNonEmptyString),
   /** The thread whose program it was. */
   threadId: ThreadId,
   /** T3 kept the last screenshot taken of that launch, read with `hostedProgram.testScreenshot`. */
@@ -410,8 +412,6 @@ export type HostedProgramTested = typeof HostedProgramTested.Type;
 export const HostedProgramSetupThread = closed({
   threadId: ThreadId,
   kind: Schema.Literals(["install", "create"]),
-  /** When T3 last checked the program, as one of the thread's turns ended. */
-  checkedAt: Schema.optionalKey(IsoDateTime),
 });
 export type HostedProgramSetupThread = typeof HostedProgramSetupThread.Type;
 
@@ -646,6 +646,27 @@ export const HostedProgramConfirmProfileInput = Schema.Struct({
   program: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type HostedProgramConfirmProfileInput = typeof HostedProgramConfirmProfileInput.Type;
+
+export class HostedProgramSetupError extends Schema.TaggedError<HostedProgramSetupError>()(
+  "HostedProgramSetupError",
+  {
+    reason: Schema.Literals(["programInstalled", "noProject", "noDefaultModel", "launchFailed"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "programInstalled":
+        return "This program is already installed. T3 Code finds it where its profile looks.";
+      case "noProject":
+        return "This server cannot start threads without a project.";
+      case "noDefaultModel":
+        return "Choose a default model for new threads first.";
+      case "launchFailed":
+        return "T3 Code could not start the setup thread.";
+    }
+  }
+}
 
 /** Create with agent: the program a person wants hosted, and anything the agent should know. */
 export const HostedProgramCreateWithAgentInput = Schema.Struct({

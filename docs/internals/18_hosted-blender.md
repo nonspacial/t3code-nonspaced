@@ -462,6 +462,29 @@ and the person-only `HostedProgramProfileConfirmations` write them (see
 - A shipped profile with T3's own extension (Blender) takes no override: the extension builds its
   launch, so an override would only misstate what runs. Blender's path stays its setup's.
 
+## The tested mark is T3's word, not a boundary
+
+A profile is "tested" when a launch of its exact revision and program (a built-in's path and
+version, as its setup found them) showed a window its rule matched and then answered a close:
+[`HostedBlender`](../../apps/server/src/hostedBlender/HostedBlender.ts) reports the test and
+[`ProgramTestMarks`](../../apps/server/src/hostedBlender/ProgramTestMarks.ts) records it beside
+the profile in settings. Any write that changes what the profile runs drops the mark.
+
+- Only what T3 sees itself always counts: the program's own prompt in its windows, or a clean exit
+  while T3's close is in effect. A control hook's word (it is quitting, saving or held) counts only
+  for a profile a person stands behind, shipped or confirmed: an agent's profile can name a plugin
+  that agent wrote.
+- The mark is T3's assertion for people reading Settings, never a permission. Nothing grants or
+  refuses on it, and an agent in Full access can write the settings file directly, mark included.
+
+Install with agent and Create with agent threads ([`HostedProgramSetup`](../../apps/server/src/hostedBlender/HostedProgramSetup.ts))
+are recorded per profile in settings so a second request, from any device, reopens the thread
+while it lasts. T3 checks the program again as each of that thread's turns ends, the person's
+turns included, since the install usually happens in the turn after "go ahead". A Create thread
+that ends a turn with its own profile unconfirmed and untested has handed back; a person's
+confirmation of that profile then tells it once per revision to test it. That wait is held in
+memory, so a server restart in between leaves the person to ask the thread themselves.
+
 ## Programs are memory holders in the heavy-run queue
 
 A running hosted program is a row in the machine's heavy-run queue (`programHolds` in `queue.sqlite`; its tables are named apart from those an unreleased build made with other columns), so every T3 home and `t3 heavy-run` sees it: heavy runs wait for the room it may still grow into, and nothing stops it for memory, since it may hold unsaved work. Its row names every thread sharing it. Its use is its helper's whole process tree (anonymous plus shared memory, as the queue learns run budgets). One sampler reads every running program on one tick, with one GPU reading; the shared file and the running list hear only a change worth a step.

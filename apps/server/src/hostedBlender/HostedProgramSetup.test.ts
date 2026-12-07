@@ -1,9 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - the tests write a fake /etc to a temp folder.
-import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
-import * as NodePath from "node:path";
-
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
   type HostedProgramProfile,
@@ -19,9 +13,14 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Queue from "effect/Queue";
+import * as Stream from "effect/Stream";
 
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -69,117 +68,132 @@ interface Launched {
   readonly projectId: ProjectId;
 }
 
+/** Ends the event stream's wait: everything offered before it has been handled. */
+const SETTLED = Symbol("settled");
+
 /**
- * A host with Arch's os-release, programs found where `programs` says, and fake threads: each
- * launch is recorded, each thread's turn ends when the test says, and a thread can go away.
+ * An Arch host (its os-release in memory), programs found where `programs` says, and fake threads:
+ * each launch is recorded, a turn ends in any thread when the test says, and a thread can go.
  */
 const harness = Effect.gen(function* () {
-  const dir = yield* Effect.acquireRelease(
-    Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-program-setup-"))),
-    (made) => Effect.sync(() => NodeFS.rmSync(made, { recursive: true, force: true })),
-  );
-  NodeFS.mkdirSync(NodePath.join(dir, "etc"));
-  NodeFS.writeFileSync(NodePath.join(dir, "etc", "os-release"), 'ID=arch\nPRETTY_NAME="Arch"\n');
   const programs = new Map<string, string>();
   const launched: Array<Launched> = [];
-  const sent: Array<{ readonly threadId: ThreadId; readonly text: string; readonly mode: string }> =
+  const sent: Array<{ readonly threadId: ThreadId; readonly text: string; readonly key: string }> =
     [];
   const gone = new Set<ThreadId>();
   const writes = yield* Queue.unbounded<HostedProgramsSettings>();
-  const turns = new Map<ThreadId, Deferred.Deferred<void>>();
-  const turnOf = (threadId: ThreadId) => {
-    const existing = turns.get(threadId);
-    if (existing !== undefined) return existing;
-    const made = Deferred.makeUnsafe<void>();
-    turns.set(threadId, made);
-    return made;
-  };
-  const layer = HostedProgramProfileConfirmations.layer.pipe(
-    Layer.provideMerge(HostedProgramProfiles.layer),
-    Layer.provideMerge(
-      // Each profile write, as the turn-end check makes it from its own fiber.
-      Layer.effect(
-        ServerSettings.ServerSettingsService,
-        Effect.map(ServerSettings.ServerSettingsService, (base) =>
-          ServerSettings.ServerSettingsService.of({
-            ...base,
-            updateHostedProgramProfiles: (update) =>
-              base
-                .updateHostedProgramProfiles(update)
-                .pipe(Effect.tap((next) => Queue.offer(writes, next.hostedPrograms))),
-          }),
-        ),
-      ).pipe(
-        Layer.provide(
-          ServerSettings.ServerSettingsService.layerTest({
-            defaultRuntimeMode: "approval-required",
-            defaultModelSelection: {
-              instanceId: ProviderInstanceId.make("codex"),
-              model: "gpt-cheap",
-            },
-          }),
-        ),
-      ),
-    ),
-    Layer.provideMerge(
-      Layer.mergeAll(
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          namedProjectsRoot: "/unused",
-          ensureScratchProject: Effect.succeed({ projectId: scratch }),
-        }),
-        Layer.mock(ProjectService.ProjectService)({
-          getById: (projectId) =>
-            Effect.succeedSome({ id: projectId, workspaceRoot: dir, title: "No project" } as never),
-        }),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-        Layer.mock(ThreadLaunch.ThreadLaunchService)({
-          launch: (input) =>
-            Effect.sync(() => {
-              const threadId = ThreadId.make(`thread-${launched.length + 1}`);
-              launched.push({
-                threadId,
-                title: input.title,
-                text: input.initialMessage?.text ?? "",
-                runtimeMode: input.runtimeMode,
-                projectId: input.projectId,
-              });
-              return { threadId } as never;
-            }),
-        }),
-        Layer.mock(ThreadManagement.ThreadManagementService)({
-          getThreadShell: (threadId) =>
-            Effect.succeed(
-              gone.has(threadId)
-                ? null
-                : ({ projectId: scratch, archivedAt: null, deletedAt: null } as never),
+  const events = yield* Queue.unbounded<
+    { readonly threadId: ThreadId } | { readonly [SETTLED]: Deferred.Deferred<void> }
+  >();
+  const system = Layer.mergeAll(
+    FileSystem.layerNoop({
+      readFileString: (file) =>
+        file === "/etc/os-release"
+          ? Effect.succeed('ID=arch\nPRETTY_NAME="Arch Linux"\n')
+          : Effect.fail(
+              PlatformError.systemError({
+                _tag: "NotFound",
+                module: "FileSystem",
+                method: "readFileString",
+                pathOrDescriptor: file,
+              }),
             ),
-          waitForThread: (input) =>
-            Deferred.await(turnOf(input.threadId)).pipe(
-              Effect.as({ threadId: input.threadId, run: null, timedOut: false }),
-            ),
-          sendToThread: (input) =>
-            Effect.sync(() => {
-              sent.push({ threadId: input.threadId, text: input.text, mode: input.mode });
-              return {} as never;
-            }),
-        }),
-        Layer.succeed(ShippedProfiles, [BLENDER_PROFILE, FAKEVIEW]),
-        Layer.succeed(SpawnExecutableResolution, (command) => programs.get(command)),
-        SecureRandom.layerWebCrypto,
-      ),
-    ),
-    Layer.provideMerge(NodeServices.layer),
+    }),
+    Path.layer,
   );
-  // The host's /etc is the test's: the service reads os-release from `systemRoot`.
+  const settings = Layer.effect(
+    ServerSettings.ServerSettingsService,
+    Effect.map(ServerSettings.ServerSettingsService, (base) =>
+      ServerSettings.ServerSettingsService.of({
+        ...base,
+        // Each profile write, as a turn's end makes it from the service's own fiber.
+        updateHostedProgramProfiles: (update) =>
+          base
+            .updateHostedProgramProfiles(update)
+            .pipe(Effect.tap((next) => Queue.offer(writes, next.hostedPrograms))),
+      }),
+    ),
+  ).pipe(
+    Layer.provide(
+      ServerSettings.ServerSettingsService.layerTest({
+        defaultRuntimeMode: "approval-required",
+        defaultModelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-cheap" },
+      }),
+    ),
+  );
+  const fakes = Layer.mergeAll(
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      namedProjectsRoot: "/unused",
+      ensureScratchProject: Effect.succeed({ projectId: scratch }),
+    }),
+    Layer.mock(ProjectService.ProjectService)({
+      getById: (projectId) =>
+        Effect.succeedSome({
+          id: projectId,
+          workspaceRoot: "/scratch",
+          title: "No project",
+        } as never),
+    }),
+    Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+    Layer.mock(ThreadLaunch.ThreadLaunchService)({
+      launch: (input) =>
+        Effect.sync(() => {
+          const threadId = ThreadId.make(`thread-${launched.length + 1}`);
+          launched.push({
+            threadId,
+            title: input.title,
+            text: input.initialMessage?.text ?? "",
+            runtimeMode: input.runtimeMode,
+            projectId: input.projectId,
+          });
+          return { threadId } as never;
+        }),
+    }),
+    Layer.mock(ThreadManagement.ThreadManagementService)({
+      getThreadShell: (threadId) =>
+        Effect.succeed(
+          gone.has(threadId)
+            ? null
+            : ({ projectId: scratch, archivedAt: null, deletedAt: null } as never),
+        ),
+      sendToThread: (input) =>
+        Effect.sync(() => {
+          sent.push({ threadId: input.threadId, text: input.text, key: input.commandId });
+          return {} as never;
+        }),
+    }),
+    // One element per pull: the sentinel is taken only once every turn before it was handled.
+    Layer.mock(Orchestrator.OrchestratorV2)({
+      streamDomainEvents: Stream.fromEffectRepeat(Queue.take(events)).pipe(
+        Stream.mapEffect((event) =>
+          SETTLED in event
+            ? Deferred.succeed(event[SETTLED], undefined).pipe(
+                Effect.as({ type: "settled" } as never),
+              )
+            : Effect.succeed({
+                type: "run.updated",
+                threadId: event.threadId,
+                payload: { startedAt: "started", completedAt: "completed" },
+              } as never),
+        ),
+      ),
+    }),
+    Layer.succeed(ShippedProfiles, [BLENDER_PROFILE, FAKEVIEW]),
+    Layer.succeed(SpawnExecutableResolution, (command) => programs.get(command)),
+    SecureRandom.layerWebCrypto,
+  );
+  const setupLayer = Layer.effect(
+    HostedProgramSetup.HostedProgramSetup,
+    HostedProgramSetup.makeWith({ systemRoot: "/" }),
+  );
   const context = yield* Layer.build(
-    Layer.effect(
-      HostedProgramSetup.HostedProgramSetup,
-      HostedProgramSetup.makeWith({ systemRoot: dir }),
-    ).pipe(Layer.provideMerge(layer)),
+    HostedProgramProfileConfirmations.layer.pipe(
+      Layer.provideMerge(setupLayer),
+      Layer.provideMerge(HostedProgramProfiles.layer),
+      Layer.provideMerge(settings),
+      Layer.provideMerge(Layer.merge(fakes, system)),
+    ),
   );
-  const setupThreads = Effect.flatMap(ServerSettings.ServerSettingsService, (settings) =>
-    settings.getSettings.pipe(Effect.map((current) => current.hostedPrograms.setupThreads ?? {})),
-  ).pipe(Effect.provide(context));
   // Shipped profiles are a reference read where each call runs, as the server's default is.
   const within = <A, E>(effect: Effect.Effect<A, E>) => effect.pipe(Effect.provideContext(context));
   const setup = Context.get(context, HostedProgramSetup.HostedProgramSetup);
@@ -193,38 +207,45 @@ const harness = Effect.gen(function* () {
       installWithAgent: (id: string) => within(setup.installWithAgent(id)),
       createWithAgent: (input: { readonly name: string; readonly notes: string }) =>
         within(setup.createWithAgent(input)),
-      confirmed: (id: string) => within(setup.confirmed(id)),
     },
     profiles: {
       get: (id: string) => within(profiles.get(id)),
       agentSave: (draft: HostedProgramProfileDraft, threadId: ThreadId) =>
         within(profiles.agentSave(draft, threadId)),
     },
-    person: {
-      confirm: (
-        id: string,
-        reviewed: {
-          readonly revision: HostedProgramProfileRevision;
-          readonly program: string | undefined;
-        },
-      ) => within(person.confirm(id, reviewed)),
-    },
+    /** A person confirms the profile as it is, which is what lets a waiting thread go on. */
+    confirm: (id: string) =>
+      within(
+        Effect.gen(function* () {
+          const resolved = yield* profiles.get(id);
+          return yield* person.confirm(id, {
+            revision: resolved?.revision as HostedProgramProfileRevision,
+            program: resolved?.program,
+          });
+        }),
+      ),
     launched,
     sent,
     programs,
-    setupThreads,
-    /** Waits for the profile write `until` names. */
-    written: (until: (written: HostedProgramsSettings) => boolean) =>
-      Queue.take(writes).pipe(Effect.repeat({ until })),
-    /** The thread's current turn ends. */
-    endTurn: (threadId: ThreadId) => Deferred.succeed(turnOf(threadId), undefined),
+    setupThreads: Effect.flatMap(ServerSettings.ServerSettingsService, (current) =>
+      current.getSettings.pipe(Effect.map((value) => value.hostedPrograms.setupThreads ?? {})),
+    ).pipe(Effect.provideContext(context)),
+    writes,
+    /** A turn ends in the thread, whoever started it, and T3 has handled it. */
+    endTurn: (threadId: ThreadId) =>
+      Effect.gen(function* () {
+        const settled = yield* Deferred.make<void>();
+        yield* Queue.offer(events, { threadId });
+        yield* Queue.offer(events, { [SETTLED]: settled });
+        yield* Deferred.await(settled);
+      }),
     /** The person archives or deletes the thread. */
     removeThread: (threadId: ThreadId) => Effect.sync(() => gone.add(threadId)),
   };
 });
 
 describe("HostedProgramSetup", () => {
-  it.live(
+  it.effect(
     "Install with agent starts one thread per profile in the scratch project, as a new thread with the person's defaults, and a second request reopens it",
     () =>
       Effect.gen(function* () {
@@ -248,7 +269,7 @@ describe("HostedProgramSetup", () => {
         // Another device's request, or a second click: the same thread.
         expect(yield* setup.installWithAgent("fakeview")).toEqual(first);
         expect(launched).toHaveLength(1);
-        // Once that thread is gone, a request starts a new one.
+        // Once that thread is gone, its entry goes and a request starts a new one.
         yield* removeThread(first.threadId);
         const second = yield* setup.installWithAgent("fakeview");
         expect(second.threadId).not.toBe(first.threadId);
@@ -256,11 +277,12 @@ describe("HostedProgramSetup", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.live("refuses to install a program that is installed, or a profile that isn't there", () =>
+  it.effect("refuses to install a program that is installed, or a profile that isn't there", () =>
     Effect.gen(function* () {
       const { setup, launched, programs } = yield* harness;
       programs.set("fakeview", "/usr/bin/fakeview");
       expect(yield* setup.installWithAgent("fakeview").pipe(Effect.flip)).toMatchObject({
+        _tag: "HostedProgramSetupError",
         reason: "programInstalled",
       });
       expect(yield* setup.installWithAgent("nope").pipe(Effect.flip)).toMatchObject({
@@ -270,27 +292,32 @@ describe("HostedProgramSetup", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("checks the program again as the setup thread's turn ends", () =>
-    Effect.gen(function* () {
-      const { setup, setupThreads, endTurn, profiles, programs, written } = yield* harness;
-      const { threadId } = yield* setup.installWithAgent("fakeview");
-      expect((yield* setupThreads).fakeview?.checkedAt).toBeUndefined();
-      // The agent installed it during its turn.
-      programs.set("fakeview", "/usr/bin/fakeview");
-      yield* endTurn(threadId);
-      const checked = yield* written(
-        (next) => next.setupThreads?.fakeview?.checkedAt !== undefined,
-      );
-      expect(checked.setupThreads?.fakeview).toMatchObject({ threadId, kind: "install" });
-      expect((yield* profiles.get("fakeview"))?.program).toBe("/usr/bin/fakeview");
-    }).pipe(Effect.scoped),
-  );
-
-  it.live(
-    "Create with agent names the profile from the program, never over one already there, and its thread goes on to test once the person confirms",
+  it.effect(
+    "checks the program again as any of the setup thread's turns ends, the person's too",
     () =>
       Effect.gen(function* () {
-        const { setup, launched, sent, profiles, person, programs } = yield* harness;
+        const { setup, setupThreads, endTurn, profiles, programs, writes } = yield* harness;
+        const { threadId } = yield* setup.installWithAgent("fakeview");
+        yield* Queue.clear(writes);
+        // A turn that installed nothing: nothing to tell clients, so nothing is written.
+        yield* endTurn(threadId);
+        expect(yield* Queue.size(writes)).toBe(0);
+        // The person's "go ahead" turn installs it: its end finds the program, and the thread is
+        // done, which has every client read the listing again.
+        programs.set("fakeview", "/usr/bin/fakeview");
+        yield* endTurn(ThreadId.make("someone-elses-thread"));
+        expect((yield* setupThreads).fakeview).toBeDefined();
+        yield* endTurn(threadId);
+        expect((yield* setupThreads).fakeview).toBeUndefined();
+        expect((yield* profiles.get("fakeview"))?.program).toBe("/usr/bin/fakeview");
+      }).pipe(Effect.scoped),
+  );
+
+  it.effect(
+    "Create with agent names the profile from the program, never over one already there, and its thread goes on to test once, only after it handed back for a person's confirmation",
+    () =>
+      Effect.gen(function* () {
+        const { setup, launched, sent, profiles, confirm, programs, endTurn } = yield* harness;
         // Someone else's "krita" is already there: the new one gets its own id.
         programs.set("krita", "/usr/bin/krita");
         yield* profiles.agentSave(KRITA, ThreadId.make("another-thread"));
@@ -306,19 +333,45 @@ describe("HostedProgramSetup", () => {
         expect(launched[0]?.text).toContain("id `krita-2`");
         expect(launched[0]?.text).toContain("The Flatpak, please.");
         expect(yield* setup.createWithAgent({ name: "Krita", notes: "" })).toEqual({ threadId });
-        // Below Full access the agent saves it and waits for the person.
-        const saved = yield* profiles.agentSave({ ...KRITA, id: "krita-2" }, threadId);
-        // Nothing is sent until a person confirms it.
-        yield* setup.confirmed("krita-2");
-        expect(sent).toHaveLength(0);
-        yield* person.confirm("krita-2", { revision: saved.revision, program: saved.program });
-        yield* setup.confirmed("krita-2");
+        // Confirmed while the thread is still working: it hears nothing, then or later.
+        yield* profiles.agentSave({ ...KRITA, id: "krita-2" }, threadId);
+        yield* confirm("krita-2");
+        yield* endTurn(threadId);
+        yield* confirm("krita-2");
+        expect(sent).toEqual([]);
+        // Another thread saves its profile and hands back unconfirmed: the confirmation goes on.
+        programs.set("gimp", "/usr/bin/gimp");
+        const gimp = yield* setup.createWithAgent({ name: "GIMP", notes: "" });
+        yield* profiles.agentSave(
+          { ...KRITA, id: "gimp", name: "GIMP", find: ["gimp"] },
+          gimp.threadId,
+        );
+        yield* endTurn(gimp.threadId);
+        yield* confirm("gimp");
         expect(sent).toEqual([
-          { threadId, mode: "auto", text: expect.stringContaining("program_open") },
+          {
+            threadId: gimp.threadId,
+            key: expect.stringMatching(/^hosted-program-confirmed:gimp:/),
+            text: expect.stringContaining("program_open"),
+          },
         ]);
-        // An install thread never waits on a confirmation.
-        yield* setup.confirmed("fakeview");
+        // Once: confirming it again, or a later turn's end, sends nothing more.
+        yield* confirm("gimp");
+        yield* endTurn(gimp.threadId);
+        yield* confirm("gimp");
         expect(sent).toHaveLength(1);
       }).pipe(Effect.scoped),
+  );
+
+  it.effect("an install thread never waits on a confirmation", () =>
+    Effect.gen(function* () {
+      const { setup, sent, profiles, confirm, endTurn } = yield* harness;
+      const { threadId } = yield* setup.installWithAgent("fakeview");
+      yield* profiles.agentSave({ ...KRITA, id: "fakeview-extra" }, threadId);
+      yield* endTurn(threadId);
+      yield* confirm("fakeview-extra");
+      expect(sent).toEqual([]);
+      expect(yield* setup.installWithAgent("fakeview")).toEqual({ threadId });
+    }).pipe(Effect.scoped),
   );
 });

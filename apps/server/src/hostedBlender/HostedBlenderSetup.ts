@@ -604,8 +604,19 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
     );
   }
 
+  // Blender's clients know its own errors' reasons; the cause stays in the server log.
   const launch = (result: CheckedSetup, release: OsRelease | null) =>
-    launchSetupThread({ title: "Set up hosted Blender", text: installPrompt(result, release) });
+    launchSetupThread({
+      title: "Set up hosted Blender",
+      text: installPrompt(result, release),
+    }).pipe(
+      Effect.mapError(
+        (error) =>
+          new HostedBlenderSetupError({
+            reason: error.reason === "programInstalled" ? "nothingToInstall" : error.reason,
+          }),
+      ),
+    );
 
   // When the install agent's turn ends, however it ends, T3 checks again.
   const checkAfterInstall = Effect.fn("HostedBlenderSetup.checkAfterInstall")(function* (input: {

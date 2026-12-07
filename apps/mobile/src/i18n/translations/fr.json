@@ -14071,5 +14071,12 @@
   ],
   "85f1f5dc0406cea7": "Installer avec un agent",
   "c17b828ef77837c8": "Ouvrir le fil de configuration",
-  "97340799ddada2af": "Testé"
+  "97340799ddada2af": "Testé",
+  "8c6e66ba5ec72cdd": "Créer avec un agent",
+  "9fa7e61456c708ba": "Programme",
+  "ed9226e4c8b1f511": "Krita",
+  "52df3e56b72846a5": "Notes pour l'agent",
+  "cb3480fe78f8d8dc": "Le Flatpak, ou mon lanceur dans ~/bin/krita",
+  "59c6db6f1e5c5c00": "L'agent travaille dans un nouveau fil avec votre modèle et votre mode par défaut. Il écrit le profil, lance le programme pour le tester, le ferme et revient avec une capture d'écran. Il propose un MCP existant pour le programme et demande avant d'installer tout autre code.",
+  "a2d4eb159dc8d8d0": "Démarrer le fil de configuration"
 }

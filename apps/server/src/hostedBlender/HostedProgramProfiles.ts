@@ -59,21 +59,41 @@ export interface ResolvedProfile {
   readonly confirmedWithoutProgram: boolean;
   /** A shipped profile's fields a person changed. */
   readonly override?: HostedProgramProfileOverride;
+  /** What a T3 built-in program's setup found: its path and version. */
+  readonly build?: ProgramBuild;
   /** T3's tested mark, while it is of this revision and this program. */
   readonly tested?: HostedProgramTested;
   /** The profile's setup thread, as T3 recorded it. */
   readonly setupThread?: HostedProgramSetupThread;
 }
 
+/** A built-in program as its setup found it; another path or version is another program. */
+export interface ProgramBuild {
+  readonly program: string;
+  readonly version?: string;
+}
+
+/** The program a test of the profile must have run: setup's for built-ins, else the executable. */
+export const testedProgramOf = (
+  resolved: Pick<ResolvedProfile, "build" | "executable">,
+): Partial<ProgramBuild> =>
+  resolved.build ?? (resolved.executable === undefined ? {} : { program: resolved.executable });
+
 /**
  * Whether T3's tested mark is of the profile as it resolves now: its revision, and the program it
- * runs (none for T3's built-in programs, which setup finds).
+ * runs, with a built-in program's version.
  */
 export const testedNow = (
-  resolved: Pick<ResolvedProfile, "revision" | "executable">,
+  resolved: Pick<ResolvedProfile, "revision" | "executable" | "build">,
   tested: HostedProgramTested | undefined,
-): tested is HostedProgramTested =>
-  tested?.revision === resolved.revision && tested.program === resolved.executable;
+): tested is HostedProgramTested => {
+  const program = testedProgramOf(resolved);
+  return (
+    tested?.revision === resolved.revision &&
+    tested.program === program.program &&
+    tested.version === program.version
+  );
+};
 
 const decodeProfile = Schema.decodeUnknownEffect(HostedProgramProfile);
 const decodeOption = Schema.decodeUnknownOption(HostedProgramProfile);
@@ -143,7 +163,10 @@ const resolveShipped = Effect.fnUntraced(function* (
  * Shipped profiles with any person's override laid over them, then the profiles people and agents
  * made; a made profile never takes a shipped profile's id.
  */
-const resolveProfiles = Effect.fnUntraced(function* (hostedPrograms: HostedProgramsSettings) {
+const resolveProfiles = Effect.fnUntraced(function* (
+  hostedPrograms: HostedProgramsSettings,
+  build: ProgramBuild | null,
+) {
   const shipped = yield* ShippedProfiles;
   const shippedIds = new Set(shipped.map((profile) => profile.id));
   const shippedResolved = yield* Effect.forEach(shipped, (base) =>
@@ -155,15 +178,20 @@ const resolveProfiles = Effect.fnUntraced(function* (hostedPrograms: HostedProgr
     ),
     resolveMade,
   );
-  return [...shippedResolved, ...made].map((resolved) => withSetupState(resolved, hostedPrograms));
+  return [...shippedResolved, ...made].map((resolved) =>
+    withSetupState(resolved, hostedPrograms, build),
+  );
 });
 
 /** The profile with T3's tested mark, if it is still of it, and its setup thread. */
 const withSetupState = (
-  resolved: ResolvedProfile,
+  given: ResolvedProfile,
   hostedPrograms: HostedProgramsSettings,
+  build: ProgramBuild | null,
 ): ResolvedProfile => {
-  const id = resolved.profile.id;
+  const id = given.profile.id;
+  const resolved =
+    build !== null && hostedProgramBuiltIn(given.profile) ? { ...given, build } : given;
   const tested = hostedPrograms.tested?.[id];
   const setupThread = hostedPrograms.setupThreads?.[id];
   return {
@@ -349,8 +377,36 @@ export class HostedProgramProfiles extends Context.Service<
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
 
-  const list = settings.getSettings.pipe(
-    Effect.flatMap((current) => resolveProfiles(current.hostedPrograms)),
+  /**
+   * Blender as its setup found it: the program agents and people run, and its version. Read from
+   * the caller's context, as `readiness` is; a caller without setup gets none.
+   */
+  const builtInBuild = Effect.serviceOption(HostedBlenderSetup.HostedBlenderSetup).pipe(
+    Effect.flatMap((setup) =>
+      Option.isNone(setup)
+        ? Effect.succeed(null)
+        : Effect.all([
+            Stream.runHead(setup.value.readiness),
+            Stream.runHead(setup.value.state),
+          ]).pipe(
+            Effect.map(([ready, state]): ProgramBuild | null => {
+              const readiness = Option.getOrNull(ready);
+              if (readiness?.status !== "ok") return null;
+              const result = Option.getOrNull(state)?.result;
+              const found =
+                result?.status === "checked"
+                  ? result.checks.find((check) => check.item === "blender")?.found
+                  : undefined;
+              return found === undefined || found.trim() === ""
+                ? { program: readiness.blender }
+                : { program: readiness.blender, version: found };
+            }),
+          ),
+    ),
+  );
+
+  const list = Effect.all([settings.getSettings, builtInBuild]).pipe(
+    Effect.flatMap(([current, build]) => resolveProfiles(current.hostedPrograms, build)),
   );
 
   /** The shipped profiles alone, for when settings can't be read. */
@@ -366,7 +422,9 @@ const make = Effect.gen(function* () {
       const current = yield* list.pipe(Effect.catch(() => shippedOnly));
       return Stream.concat(
         Stream.succeed(current),
-        Stream.mapEffect(updates, (next) => resolveProfiles(next.hostedPrograms)),
+        Stream.mapEffect(updates, (next) =>
+          builtInBuild.pipe(Effect.flatMap((build) => resolveProfiles(next.hostedPrograms, build))),
+        ),
       );
     }),
   ).pipe(
@@ -415,8 +473,8 @@ const make = Effect.gen(function* () {
     Effect.all([
       readiness,
       sound,
-      settings.getSettings.pipe(
-        Effect.map((current) => withSetupState(resolved, current.hostedPrograms)),
+      Effect.all([settings.getSettings, builtInBuild]).pipe(
+        Effect.map(([current, build]) => withSetupState(resolved, current.hostedPrograms, build)),
         Effect.orElseSucceed(() => resolved),
       ),
     ]).pipe(Effect.map(([ready, sockets, marked]) => profileListing(marked, ready, sockets)));

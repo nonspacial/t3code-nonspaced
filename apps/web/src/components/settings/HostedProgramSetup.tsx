@@ -9,6 +9,7 @@ import { useClientSettings } from "~/hooks/useSettings";
 import { useThreadShell } from "~/state/entities";
 import { hostedBlenderEnvironment, useHostedProgramTestScreenshot } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
+import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { formatFullTimestamp } from "~/timestampFormat";
@@ -17,6 +18,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { Spinner } from "../ui/spinner";
 import { Textarea } from "../ui/textarea";
+import { installOffer } from "./hostedProgramSetup.logic";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 
 /** Opens a thread of the environment, as a link to it in chat would. */
@@ -30,31 +32,19 @@ function useOpenThread(environmentId: EnvironmentId) {
 }
 
 /**
- * Install with agent for a profile whose program isn't on this server: T3 starts a setup thread
- * in its scratch project, or reopens the profile's own while it lasts.
+ * Starts a setup thread through `request` and opens it, or says why it couldn't; `starting` while
+ * the server answers.
  */
-export function InstallWithAgent(props: {
-  readonly environmentId: EnvironmentId;
-  readonly listing: HostedProgramListing;
-}) {
+function useStartSetupThread(environmentId: EnvironmentId) {
   const gt = useGT();
   const m = useMessages();
-  const openThread = useOpenThread(props.environmentId);
-  const canStart = useAtomValue(
-    hostedBlenderEnvironment.installProgramWithAgent.permissionAtom(props.environmentId),
-  );
-  const install = useAtomCommand(hostedBlenderEnvironment.installProgramWithAgent, {
-    reportFailure: false,
-  });
+  const openThread = useOpenThread(environmentId);
   const [starting, setStarting] = useState(false);
-  const { profile, setupThread } = props.listing;
-  if (!canStart) return null;
-  const start = async () => {
+  const start = async (
+    request: () => Promise<AtomCommandResult<{ readonly threadId: ThreadId }, unknown>>,
+  ) => {
     setStarting(true);
-    const result = await install({
-      environmentId: props.environmentId,
-      input: { profile: profile.id },
-    });
+    const result = await request();
     setStarting(false);
     if (result._tag === "Success") return openThread(result.value.threadId);
     toastManager.add(
@@ -65,6 +55,26 @@ export function InstallWithAgent(props: {
       }),
     );
   };
+  return { starting, start };
+}
+
+/**
+ * Install with agent for a profile whose program isn't on this server: T3 starts a setup thread
+ * in its scratch project, or reopens the profile's own while it lasts.
+ */
+export function InstallWithAgent(props: {
+  readonly environmentId: EnvironmentId;
+  readonly listing: HostedProgramListing;
+}) {
+  const canStart = useAtomValue(
+    hostedBlenderEnvironment.installProgramWithAgent.permissionAtom(props.environmentId),
+  );
+  const install = useAtomCommand(hostedBlenderEnvironment.installProgramWithAgent, {
+    reportFailure: false,
+  });
+  const { starting, start } = useStartSetupThread(props.environmentId);
+  const { profile } = props.listing;
+  if (!canStart) return null;
   return (
     <div className="mx-6 mb-4 flex flex-col gap-2 rounded-lg border p-3 text-sm">
       <p>
@@ -75,9 +85,21 @@ export function InstallWithAgent(props: {
         </T>
       </p>
       <div>
-        <Button size="sm" disabled={starting} onClick={() => void start()}>
+        <Button
+          size="sm"
+          disabled={starting}
+          onClick={() =>
+            void start(() =>
+              install({ environmentId: props.environmentId, input: { profile: profile.id } }),
+            )
+          }
+        >
           {starting ? <Spinner /> : null}
-          {setupThread === undefined ? <T>Install with agent</T> : <T>Open setup thread</T>}
+          {installOffer(props.listing) === "openThread" ? (
+            <T>Open setup thread</T>
+          ) : (
+            <T>Install with agent</T>
+          )}
         </Button>
       </div>
     </div>
@@ -93,30 +115,19 @@ export function CreateWithAgentForm(props: {
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
-  const m = useMessages();
-  const openThread = useOpenThread(props.environmentId);
   const create = useAtomCommand(hostedBlenderEnvironment.createWithAgent, {
     reportFailure: false,
   });
   const [name, setName] = useState("");
   const [notes, setNotes] = useState("");
-  const [starting, setStarting] = useState(false);
-  const start = async () => {
-    setStarting(true);
-    const result = await create({
-      environmentId: props.environmentId,
-      input: { name: name.trim(), notes: notes.trim() },
-    });
-    setStarting(false);
-    if (result._tag === "Success") return openThread(result.value.threadId);
-    toastManager.add(
-      stackedThreadToast({
-        type: "error",
-        title: gt`Couldn't start the setup thread`,
-        description: formatEnvironmentQueryError(result.cause, m),
+  const { starting, start: startThread } = useStartSetupThread(props.environmentId);
+  const start = () =>
+    startThread(() =>
+      create({
+        environmentId: props.environmentId,
+        input: { name: name.trim(), notes: notes.trim() },
       }),
     );
-  };
   return (
     <form
       className="flex flex-col gap-4 px-6 pb-6"

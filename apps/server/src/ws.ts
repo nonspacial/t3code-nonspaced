@@ -3917,11 +3917,7 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramSaveProfile]: (input) =>
           profileConfirmations
             .save(input.profile, { revision: input.revision, program: input.program })
-            .pipe(
-              // A person's save confirms it, which its Create with agent thread waits on.
-              Effect.tap(() => hostedProgramSetup.confirmed(input.profile.id)),
-              Effect.flatMap(listed),
-            ),
+            .pipe(Effect.flatMap(listed)),
         [WS_METHODS.hostedProgramOverrideProfile]: (input) =>
           profileConfirmations
             .override(input.profile, input.override, {
@@ -3937,10 +3933,7 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramConfirmProfile]: (input) =>
           profileConfirmations
             .confirm(input.profile, { revision: input.revision, program: input.program })
-            .pipe(
-              Effect.tap(() => hostedProgramSetup.confirmed(input.profile)),
-              Effect.flatMap(listed),
-            ),
+            .pipe(Effect.flatMap(listed)),
         [WS_METHODS.hostedProgramMemory]: (_input) =>
           Option.isSome(programBudgets)
             ? hostedProgramProfiles.listings.pipe(

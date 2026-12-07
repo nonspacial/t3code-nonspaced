@@ -266,6 +266,11 @@ export interface ProgramTest {
   readonly program: string;
   readonly threadId: ThreadId;
   readonly frame: ProgramFrame | null;
+  /**
+   * How T3 knows the close was answered: `observed` in the program's windows or its clean exit,
+   * or `hook`, the plugin's word, which counts only for a profile a person stands behind.
+   */
+  readonly evidence: "observed" | "hook";
 }
 
 /** Where a passed test goes; the server records it as the profile's tested mark. */
@@ -1134,8 +1139,8 @@ interface Instance {
   readonly program: string;
   /** The helper captured a window the profile's rule matched. */
   windowMatched: boolean;
-  /** This launch's test went to `ProgramTested`; one launch is one test. */
-  testReported: boolean;
+  /** The kinds of evidence this launch's test already went to `ProgramTested` with. */
+  readonly testReported: Set<ProgramTest["evidence"]>;
   /** The keyboard layout a viewer last set, which typing for the agent switches away from. */
   keymap: { readonly layout: string; readonly variant: string } | null;
   /**
@@ -1368,15 +1373,16 @@ const make = Effect.gen(function* () {
    * A close this launch answered, by exiting cleanly or showing its prompt. With a window its
    * profile's rule matched, the profile passed a test: reported once per launch.
    */
-  const closeAnswered = (instance: Instance) =>
+  const closeAnswered = (instance: Instance, evidence: ProgramTest["evidence"]) =>
     Effect.suspend(() => {
-      if (!instance.windowMatched || instance.testReported) return Effect.void;
-      instance.testReported = true;
+      if (!instance.windowMatched || instance.testReported.has(evidence)) return Effect.void;
+      instance.testReported.add(evidence);
       return programTested({
         profile: instance.profile,
         program: instance.program,
         threadId: instance.threadId,
         frame: instance.lastFrame,
+        evidence,
       }).pipe(Effect.forkIn(serviceScope), Effect.asVoid);
     });
   /** How long a quit of this program is given: another hook's, T3's own bound on it. */
@@ -3169,7 +3175,7 @@ const make = Effect.gen(function* () {
         // Its prompt, however late it came.
         closing.shown = "prompt";
         closing.prompt = prompt.id;
-        yield* closeAnswered(instance);
+        yield* closeAnswered(instance, "observed");
       } else if (closing.shown === "prompt") {
         // Answered in the pane, however long it then takes to save and exit. Only the person
         // acting in it again says the answer was cancel.
@@ -3574,7 +3580,7 @@ const make = Effect.gen(function* () {
         heard._tag === "saved" ||
         heard._tag === "held")
     ) {
-      yield* closeAnswered(instance);
+      yield* closeAnswered(instance, "hook");
     }
     if (
       heard._tag === "held" ||
@@ -4488,7 +4494,7 @@ const make = Effect.gen(function* () {
             exit.signal === null &&
             exit.code === 0
           ) {
-            yield* closeAnswered(instance);
+            yield* closeAnswered(instance, "observed");
           }
           // Only a hook that reloads stages copies there; another program's own files aren't.
           if (
@@ -5266,7 +5272,7 @@ const make = Effect.gen(function* () {
       lastFrame: null,
       program: tools.program,
       windowMatched: false,
-      testReported: false,
+      testReported: new Set(),
       keymap: null,
       session: new SessionControl(null),
       held: new HeldInput(),
@@ -6389,7 +6395,7 @@ const make = Effect.gen(function* () {
           // pane shows which, and a prompt window that opens later still counts as the prompt.
           ("noAnswer" as const);
     if (answer !== "ended") closing.shown = answer;
-    if (answer === "prompt") yield* closeAnswered(instance);
+    if (answer === "prompt") yield* closeAnswered(instance, "observed");
     yield* syncOutcome(instance);
     yield* publishNow();
     return answer;

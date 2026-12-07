@@ -420,6 +420,7 @@ import {
   HostedProgramCopyBackResult,
   HostedProgramConfirmProfileInput,
   HostedProgramCreateWithAgentInput,
+  HostedProgramSetupError,
   HostedProgramTestScreenshot,
   HostedProgramListing,
   HostedProgramOverrideProfileInput,
@@ -2707,6 +2708,7 @@ const WsHostedProgramInstallWithAgentRpc = Rpc.make(WS_METHODS.hostedProgramInst
   success: HostedBlenderInstallResult,
   error: Schema.Union([
     HostedBlenderSetupError,
+    HostedProgramSetupError,
     HostedProgramUnknownProfileError,
     EnvironmentAuthorizationError,
   ]),
@@ -2716,7 +2718,7 @@ const WsHostedProgramInstallWithAgentRpc = Rpc.make(WS_METHODS.hostedProgramInst
 const WsHostedProgramCreateWithAgentRpc = Rpc.make(WS_METHODS.hostedProgramCreateWithAgent, {
   payload: HostedProgramCreateWithAgentInput,
   success: HostedBlenderInstallResult,
-  error: Schema.Union([HostedBlenderSetupError, EnvironmentAuthorizationError]),
+  error: Schema.Union([HostedProgramSetupError, EnvironmentAuthorizationError]),
 });
 
 /** The screenshot T3 kept when it marked the profile tested; read as listing profiles is. */

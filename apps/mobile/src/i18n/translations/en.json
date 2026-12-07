@@ -13782,5 +13782,12 @@
   ],
   "85f1f5dc0406cea7": "Install with agent",
   "c17b828ef77837c8": "Open setup thread",
-  "97340799ddada2af": "Tested"
+  "97340799ddada2af": "Tested",
+  "8c6e66ba5ec72cdd": "Create with agent",
+  "9fa7e61456c708ba": "Program",
+  "ed9226e4c8b1f511": "Krita",
+  "52df3e56b72846a5": "Notes for the agent",
+  "cb3480fe78f8d8dc": "The Flatpak, or my launcher at ~/bin/krita",
+  "59c6db6f1e5c5c00": "The agent works in a new thread with your default model and mode. It writes the profile, test-launches the program, closes it and reports back with a screenshot. It proposes an existing MCP for the program and asks before installing any other code.",
+  "a2d4eb159dc8d8d0": "Start setup thread"
 }

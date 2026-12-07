@@ -50,6 +50,7 @@ import {
   useProfileDrafts,
 } from "./HostedProgramProfileActions";
 import { CreateWithAgentForm, InstallWithAgent, TestedDetails } from "./HostedProgramSetup";
+import { installOffer } from "./hostedProgramSetup.logic";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
@@ -90,9 +91,9 @@ type ProfileBudget = HostedProgramMemoryReport["profiles"][number];
 export function HostedProgramProfiles(props: {
   readonly environmentId: EnvironmentId | null;
   readonly servesHostedPrograms: boolean;
-  /** Create with agent's form is open, as the rail's `+` and the palette open it. */
-  readonly creating?: boolean;
-  readonly onCreatingChange?: (open: boolean) => void;
+  /** Create with agent's form is open: the route says, as the rail's `+` and the palette open it. */
+  readonly creating: boolean;
+  readonly onCreatingChange: (open: boolean) => void;
 }) {
   const gt = useGT();
   const settings = useScopedSettings();
@@ -112,9 +113,7 @@ export function HostedProgramProfiles(props: {
   const canCreate = useAtomValue(
     hostedBlenderEnvironment.createWithAgent.permissionAtom(props.environmentId),
   );
-  const [creatingHere, setCreatingHere] = useState(false);
-  const creating = props.creating ?? creatingHere;
-  const setCreating = props.onCreatingChange ?? setCreatingHere;
+  const { creating, onCreatingChange: setCreating } = props;
   const drafts = useProfileDrafts(props.environmentId);
   const shown = profiles.listings?.find((listing) => listing.profile.id === shownId) ?? null;
 
@@ -822,9 +821,9 @@ function ProfileDetails(props: {
           )}
         </SheetDescription>
       </SheetHeader>
-      {!builtIn && props.listing.program === undefined ? (
+      {installOffer(props.listing) === null ? null : (
         <InstallWithAgent environmentId={props.environmentId} listing={props.listing} />
-      ) : null}
+      )}
       <ProfileReview
         environmentId={props.environmentId}
         listing={props.listing}

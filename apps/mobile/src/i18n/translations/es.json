@@ -14017,5 +14017,12 @@
   ],
   "85f1f5dc0406cea7": "Instalar con un agente",
   "c17b828ef77837c8": "Abrir hilo de configuración",
-  "97340799ddada2af": "Probado"
+  "97340799ddada2af": "Probado",
+  "8c6e66ba5ec72cdd": "Crear con un agente",
+  "9fa7e61456c708ba": "Programa",
+  "ed9226e4c8b1f511": "Krita",
+  "52df3e56b72846a5": "Notas para el agente",
+  "cb3480fe78f8d8dc": "El Flatpak, o mi lanzador en ~/bin/krita",
+  "59c6db6f1e5c5c00": "El agente trabaja en un hilo nuevo con tu modelo y modo predeterminados. Escribe el perfil, abre el programa de prueba, lo cierra e informa con una captura de pantalla. Propone un MCP existente para el programa y pregunta antes de instalar cualquier otro código.",
+  "a2d4eb159dc8d8d0": "Iniciar hilo de configuración"
 }

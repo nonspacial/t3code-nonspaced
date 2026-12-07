@@ -13871,5 +13871,12 @@
   ],
   "85f1f5dc0406cea7": "Installera med agent",
   "c17b828ef77837c8": "Öppna konfigurationstråden",
-  "97340799ddada2af": "Testat"
+  "97340799ddada2af": "Testat",
+  "8c6e66ba5ec72cdd": "Skapa med agent",
+  "9fa7e61456c708ba": "Program",
+  "ed9226e4c8b1f511": "Krita",
+  "52df3e56b72846a5": "Anteckningar till agenten",
+  "cb3480fe78f8d8dc": "Flatpak-versionen, eller min startfil i ~/bin/krita",
+  "59c6db6f1e5c5c00": "Agenten arbetar i en ny tråd med din standardmodell och ditt standardläge. Den skriver profilen, provstartar programmet, stänger det och rapporterar med en skärmbild. Den föreslår en befintlig MCP för programmet och frågar innan den installerar annan kod.",
+  "a2d4eb159dc8d8d0": "Starta konfigurationstråden"
 }

@@ -1056,8 +1056,9 @@ const layerMakeRoutes = Layer.mergeAll(
     Ws.layer.pipe(
       Layer.provide(
         Layer.mergeAll(
-          HostedProgramProfileConfirmations.layer,
-          HostedProgramSetup.layer,
+          HostedProgramProfileConfirmations.layer.pipe(
+            Layer.provideMerge(HostedProgramSetup.layer),
+          ),
           ProgramTestMarks.layer,
         ),
       ),

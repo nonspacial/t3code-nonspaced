@@ -1,4 +1,5 @@
 import {
+  HostedBlenderSetupError,
   BLENDER_PROFILE_ID,
   HOSTED_BLENDER_STREAM_PATH,
   HostedBlenderError,
@@ -667,7 +668,14 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
       tag: WS_METHODS.hostedBlenderInstallWithAgent,
       execute: (input) =>
         blenderRequest(
-          () => requestGuarded(WS_METHODS.hostedProgramInstallWithAgent, asBlender(input)),
+          () =>
+            requestGuarded(WS_METHODS.hostedProgramInstallWithAgent, asBlender(input)).pipe(
+              // Blender's install goes to its own setup, which answers in its own errors.
+              Effect.catchTags({
+                HostedProgramSetupError: () =>
+                  Effect.fail(new HostedBlenderSetupError({ reason: "launchFailed" })),
+              }),
+            ),
           () => requestGuarded(WS_METHODS.hostedBlenderInstallWithAgent, input),
         ),
     }),

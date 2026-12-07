@@ -20,8 +20,10 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ProgramTestMarks from "./ProgramTestMarks.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import * as HostedProgramProfileConfirmations from "./HostedProgramProfileConfirmations.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
+import * as HostedProgramSetup from "./HostedProgramSetup.ts";
 import {
   AgentProfiles,
   confirmedMcp,
@@ -90,6 +92,10 @@ const layerWith = (
 ) => {
   const host = options.host ?? hostWith({ fakecad: "/usr/bin/fakecad" });
   return HostedProgramProfileConfirmations.layer.pipe(
+    // No setup thread waits on these profiles.
+    Layer.provide(
+      Layer.mock(HostedProgramSetup.HostedProgramSetup)({ confirmed: () => Effect.void }),
+    ),
     Layer.provideMerge(HostedProgramProfiles.layer),
     Layer.provideMerge(options.emitting === true ? emittingSettings : testSettings),
     Layer.provideMerge(Layer.succeed(ShippedProfiles, [BLENDER_PROFILE, FAKEVIEW])),
@@ -615,16 +621,25 @@ describe("hosted program profiles", () => {
         const testedNow = profiles.get("fakecad").pipe(Effect.map((resolved) => resolved?.tested));
         const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
         const saved = yield* profiles.agentSave(FAKECAD, threadA);
-        const ran = (profile: HostedProgramProfile, program: string, withFrame = false) =>
+        const ran = (
+          profile: HostedProgramProfile,
+          program: string,
+          withFrame = false,
+          evidence: "observed" | "hook" = "observed",
+        ) =>
           marks.mark({
             profile,
             program,
             threadId: threadA,
             frame: withFrame ? { png, width: 1, height: 1 } : null,
+            evidence,
           });
         // A launch of an earlier version, or of another program than the profile runs: nothing.
         yield* ran({ ...saved.profile, name: "Older FakeCAD" }, "/usr/bin/fakecad");
         yield* ran(saved.profile, "/opt/elsewhere/fakecad");
+        // Only the plugin's word for an agent's unconfirmed profile, whose agent may have written
+        // the plugin: nothing either.
+        yield* ran(saved.profile, "/usr/bin/fakecad", true, "hook");
         expect(yield* testedNow).toBeUndefined();
         // This version and its program: marked, with the thread and the screenshot kept.
         yield* ran(saved.profile, "/usr/bin/fakecad", true);
@@ -641,9 +656,11 @@ describe("hosted program profiles", () => {
           mimeType: "image/png",
           data: Buffer.from(png).toString("base64"),
         });
-        // Confirming changes nothing it runs, so the mark stays.
+        // Confirming changes nothing it runs, so the mark stays; and a plugin's word now counts.
         yield* person.confirm("fakecad", reviewedOf(saved));
         expect(yield* testedNow).toBeDefined();
+        yield* ran(saved.profile, "/usr/bin/fakecad", false, "hook");
+        expect((yield* testedNow)?.screenshot).toBe(false);
         // A person's edit changes what it runs: cleared, and changing it back doesn't restore it.
         yield* savePreviewed({ ...FAKECAD, name: "FakeCAD 2" });
         expect(yield* testedNow).toBeUndefined();
@@ -659,5 +676,79 @@ describe("hosted program profiles", () => {
           ),
         ),
       ),
+  );
+
+  it.effect(
+    "Blender's mark is of the Blender its setup found: another path or version clears it",
+    () => {
+      // Blender as setup found it, which a test changes as a person would point at another one.
+      let blender = { path: "/opt/blender/blender", version: "5.0.1" };
+      const setup = Layer.succeed(
+        HostedBlenderSetup.HostedBlenderSetup,
+        HostedBlenderSetup.HostedBlenderSetup.of({
+          readiness: Stream.suspend(() =>
+            Stream.make({
+              status: "ok" as const,
+              helper: "/usr/lib/t3/helper",
+              blender: blender.path,
+              blenderMcp: null,
+              blenderMcpCapture: null,
+            }),
+          ),
+          state: Stream.suspend(() =>
+            Stream.make({
+              result: {
+                status: "checked" as const,
+                ready: true,
+                checks: [
+                  { item: "blender" as const, status: "ok" as const, found: blender.version },
+                ],
+                distro: "Arch Linux",
+                packageManager: "pacman" as const,
+                capture: "wlr-screencopy" as const,
+                commands: [],
+                checkedAt: 0,
+              },
+              checking: false,
+              installThreadId: null,
+            }),
+          ),
+        } as never),
+      );
+      return Effect.gen(function* () {
+        const { profiles } = yield* services;
+        const marks = yield* ProgramTestMarks.ProgramTestMarks;
+        const testedNow = profiles.get("blender").pipe(Effect.map((resolved) => resolved?.tested));
+        const ran = (program: string) =>
+          marks.mark({
+            profile: BLENDER_PROFILE,
+            program,
+            threadId: threadA,
+            frame: null,
+            evidence: "hook",
+          });
+        yield* ran("/usr/bin/blender");
+        expect(yield* testedNow).toBeUndefined();
+        // T3's own Blender, as shipped: its add-on's word counts.
+        yield* ran("/opt/blender/blender");
+        expect(yield* testedNow).toMatchObject({
+          program: "/opt/blender/blender",
+          version: "5.0.1",
+        });
+        blender = { path: "/opt/blender/blender", version: "5.1.0" };
+        expect(yield* testedNow).toBeUndefined();
+        blender = { path: "/home/user/blender/blender", version: "5.0.1" };
+        expect(yield* testedNow).toBeUndefined();
+      }).pipe(
+        Effect.provide(
+          ProgramTestMarks.layer.pipe(
+            Layer.provideMerge(layerWith()),
+            Layer.provideMerge(setup),
+            Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-tested-" })),
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        ),
+      );
+    },
   );
 });
