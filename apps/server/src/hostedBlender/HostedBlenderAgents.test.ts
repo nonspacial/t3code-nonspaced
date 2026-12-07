@@ -173,34 +173,56 @@ describe("HostedBlenderAgents.sessionLaunch", () => {
   );
 
   it.effect(
-    "registers another profile's MCP and the program tools as its own Allow agents says",
+    "gives the program tools with hosted programs on, with no Blender and no profile allowing agents",
     () =>
       Effect.gen(function* () {
         const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
-        const settings = yield* ServerSettings.ServerSettingsService;
-        assert.deepEqual(yield* agents.programMcps, [], "agents not allowed for any but Blender");
-        assert.isFalse(yield* agents.anyProgramAllowsAgents);
-        yield* settings.updateSettings({
-          hostedPrograms: { programs: { fakecad: { allowAgents: true } } },
-        });
-        assert.isTrue(yield* agents.anyProgramAllowsAgents, "FakeCAD alone gives the tools");
-        assert.deepEqual(yield* agents.programMcps, [
-          { profile: "fakecad", readOnlyTools: ["inspect"] },
-        ]);
-        assert.isUndefined(yield* agents.sessionLaunch(threadId), "Blender's own switch stays off");
+        assert.isTrue(yield* agents.hostedProgramsEnabled);
+        assert.isUndefined(yield* agents.sessionLaunch(threadId), "Blender's MCP needs its setup");
+        assert.deepEqual(yield* agents.programMcps, [], "FakeCAD's switch is off");
       }).pipe(
         Effect.provide(
           layerFor({
             allowAgents: false,
-            profiles: [
-              BLENDER_PROFILE,
-              FAKECAD_WITH_MCP,
-              // An agent's profile nobody confirmed registers nothing, whatever its switch.
-              { ...FAKECAD_WITH_MCP, id: "unconfirmed", origin: "agent" },
-            ],
+            readiness: { ...READY, blenderMcp: null } as HostedBlenderSetup.HostedBlenderReadiness,
+            profiles: [BLENDER_PROFILE, FAKECAD_WITH_MCP],
           }),
         ),
       ),
+  );
+
+  it.effect("gives no program tools while hosted programs are off", () =>
+    Effect.gen(function* () {
+      const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+      assert.isFalse(yield* agents.hostedProgramsEnabled);
+    }).pipe(Effect.provide(layerFor({ enabled: false }))),
+  );
+
+  it.effect("registers another profile's MCP as its own Allow agents says", () =>
+    Effect.gen(function* () {
+      const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+      const settings = yield* ServerSettings.ServerSettingsService;
+      assert.deepEqual(yield* agents.programMcps, [], "agents not allowed for any but Blender");
+      yield* settings.updateSettings({
+        hostedPrograms: { programs: { fakecad: { allowAgents: true } } },
+      });
+      assert.deepEqual(yield* agents.programMcps, [
+        { profile: "fakecad", readOnlyTools: ["inspect"] },
+      ]);
+      assert.isUndefined(yield* agents.sessionLaunch(threadId), "Blender's own switch stays off");
+    }).pipe(
+      Effect.provide(
+        layerFor({
+          allowAgents: false,
+          profiles: [
+            BLENDER_PROFILE,
+            FAKECAD_WITH_MCP,
+            // An agent's profile nobody confirmed registers nothing, whatever its switch.
+            { ...FAKECAD_WITH_MCP, id: "unconfirmed", origin: "agent" },
+          ],
+        }),
+      ),
+    ),
   );
 
   it.effect.each([

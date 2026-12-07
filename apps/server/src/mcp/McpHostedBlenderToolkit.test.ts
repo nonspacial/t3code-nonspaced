@@ -960,6 +960,16 @@ describe("program_* tools", () => {
       const off = yield* call("program_screenshot", { profile: "fakecad" }, programsCaller);
       expect(off.isError).toBe(true);
       expect(JSON.stringify(off.content)).toContain("Allow agents");
+      // Switched off, it can't be opened, and status still answers.
+      const open = yield* call(
+        "program_open",
+        { profile: "fakecad", path: "drawing.fcad" },
+        programsCaller,
+      );
+      expect(open.isError).toBe(true);
+      expect(JSON.stringify(open.content)).toContain('switched off \\"Allow agents\\" for FakeCAD');
+      const status = yield* call("program_status", {}, programsCaller);
+      expect(status.isError).not.toBe(true);
     }).pipe(Effect.provide(programLayerFor({ state: fakecadState, allowed: ["blender"] }))),
   );
 

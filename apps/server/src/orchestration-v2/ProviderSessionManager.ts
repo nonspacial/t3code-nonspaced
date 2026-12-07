@@ -805,11 +805,11 @@ export const layerWithOptions = (
                   ...(hostedBlender === undefined ? [] : [BLENDER_PROGRAM_MCP]),
                   ...otherProgramMcps,
                 ];
-                // The program_* tools follow any profile's "Allow agents", not Blender's setup.
+                // The program_* tools follow hosted programs being on, not Blender's setup or any
+                // profile's switch: each call checks its own profile.
                 if (
-                  hostedBlender !== undefined ||
-                  (Option.isSome(hostedBlenderAgents) &&
-                    (yield* hostedBlenderAgents.value.anyProgramAllowsAgents))
+                  Option.isSome(hostedBlenderAgents) &&
+                  (yield* hostedBlenderAgents.value.hostedProgramsEnabled)
                 ) {
                   capabilities.add("hosted-programs");
                 }

@@ -137,8 +137,12 @@ export class HostedBlenderAgents extends Context.Service<
      * `sessionLaunch`) that agents may use, whose MCP command the person confirmed.
      */
     readonly programMcps: Effect.Effect<ReadonlyArray<ProgramMcpRegistration>>;
-    /** Some profile's "Allow agents" is on, so the session gets T3's `program_*` tools. */
-    readonly anyProgramAllowsAgents: Effect.Effect<boolean>;
+    /**
+     * Hosted programs are on here, so the session gets T3's `program_*` tools: to find and make
+     * profiles before any exists or allows agents, and to be told why one refuses. Each launch and
+     * control call checks its profile's own switch, confirmation and the thread's mode.
+     */
+    readonly hostedProgramsEnabled: Effect.Effect<boolean>;
     /**
      * The answers of a profile's MCP to `initialize` and its lists: the capture taken when it was
      * confirmed or tested, or when its confirmed command changed; taken now if its command, or the
@@ -331,12 +335,11 @@ const make = Effect.gen(function* () {
     Effect.provideContext(processContext),
   );
 
-  const anyProgramAllowsAgents = Effect.gen(function* () {
-    for (const profile of yield* profileStore.current) {
-      if (yield* programAllowsAgents(profile.id)) return true;
-    }
-    return false;
-  });
+  // Unreadable settings count as switched off.
+  const hostedProgramsEnabled = settings.getSettings.pipe(
+    Effect.map((value) => value.hostedPrograms.enabled),
+    Effect.orElseSucceed(() => false),
+  );
 
   const freshPort = net.reserveLoopbackPort().pipe(
     Effect.repeat({ until: (port) => !assignedPorts.has(port), times: 20 }),
@@ -542,7 +545,7 @@ const make = Effect.gen(function* () {
     }),
     sessionLaunch,
     programMcps,
-    anyProgramAllowsAgents,
+    hostedProgramsEnabled,
     programMcpCapture: Effect.fn("HostedBlenderAgents.programMcpCapture")((profile) =>
       takeCapture(profile, false),
     ),

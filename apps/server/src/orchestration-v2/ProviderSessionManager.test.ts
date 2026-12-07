@@ -5180,10 +5180,10 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
     };
     const asked: Array<string> = [];
     const ended: Array<string> = [];
-    const agentsLayer = (given: typeof launch | undefined) =>
+    const agentsLayer = (given: typeof launch | undefined, hosting = true) =>
       Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
         programMcps: Effect.succeed([]),
-        anyProgramAllowsAgents: Effect.succeed(false),
+        hostedProgramsEnabled: Effect.succeed(hosting),
         sessionLaunch: (threadId) =>
           Effect.sync(() => {
             asked.push(threadId);
@@ -5220,7 +5220,15 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
     });
     assert.isUndefined(without?.hostedBlender);
     assert.isFalse(without?.capabilities?.has("hosted-blender"));
-    assert.isFalse(without?.capabilities?.has("hosted-programs"));
+    // No Blender, but hosting is on: the program tools are there to make and use profiles.
+    assert.isTrue(without?.capabilities?.has("hosted-programs"));
+
+    const off = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      projectOverride: true,
+      hostedBlenderAgentsLayer: agentsLayer(undefined, false),
+    });
+    assert.isFalse(off?.capabilities?.has("hosted-programs"));
   }),
 );
 
@@ -5341,7 +5349,7 @@ it.effect(
       let launches = 0;
       const agentsLayer = Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
         programMcps: Effect.succeed([]),
-        anyProgramAllowsAgents: Effect.succeed(false),
+        hostedProgramsEnabled: Effect.succeed(true),
         // Each session start offers a different launch, so the credential is replaced.
         sessionLaunch: () =>
           Effect.sync(() => {
@@ -5433,7 +5441,7 @@ it.effect(
       };
       const agentsLayer = Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
         programMcps: Effect.succeed([]),
-        anyProgramAllowsAgents: Effect.succeed(false),
+        hostedProgramsEnabled: Effect.succeed(true),
         sessionLaunch: () => Effect.succeed(launch),
         sessionEnded: (threadId) =>
           Effect.sync(() => {
