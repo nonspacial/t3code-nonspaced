@@ -469,7 +469,10 @@ A profile is "tested" when a launch of its exact revision and program (a built-i
 version, as its setup found them) showed a window its rule matched and then answered a close:
 [`HostedBlender`](../../apps/server/src/hostedBlender/HostedBlender.ts) reports the test and
 [`ProgramTestMarks`](../../apps/server/src/hostedBlender/ProgramTestMarks.ts) records it beside
-the profile in settings. Any write that changes what the profile runs drops the mark.
+the profile in settings. Any write that changes what the profile runs drops the mark. A built-in's
+version is the one its setup found as that launch started, so an in-place upgrade never passes an
+older run's test to the new build. Each mark names its own screenshot file; a replaced or cleared
+mark's file is removed.
 
 - Only what T3 sees itself always counts: the program's own prompt in its windows, or a clean exit
   while T3's close is in effect. A control hook's word (it is quitting, saving or held) counts only
@@ -479,12 +482,21 @@ the profile in settings. Any write that changes what the profile runs drops the 
   refuses on it, and an agent in Full access can write the settings file directly, mark included.
 
 Install with agent and Create with agent threads ([`HostedProgramSetup`](../../apps/server/src/hostedBlender/HostedProgramSetup.ts))
-are recorded per profile in settings so a second request, from any device, reopens the thread
-while it lasts. T3 checks the program again as each of that thread's turns ends, the person's
-turns included, since the install usually happens in the turn after "go ahead". A Create thread
-that ends a turn with its own profile unconfirmed and untested has handed back; a person's
-confirmation of that profile then tells it once per revision to test it. That wait is held in
-memory, so a server restart in between leaves the person to ask the thread themselves.
+need Hosted programs on, since their agent works through the program tools. Each is recorded per
+profile in settings until the thread is archived or deleted, Blender's install thread included,
+so a second request from any device reopens it; Create matches the program's normalized name, and
+its id never takes one a profile or another setup thread holds. T3 checks the program again as
+each of the thread's turns ends, the person's turns included, since the install usually happens
+in the turn after "go ahead"; settings are written only when what that check found changes.
+
+- Only an unmodified shipped profile's install steps go to the agent as steps to run. Any other
+  profile's steps were written by a person or an agent, so the prompt makes them a proposal the
+  agent shows and runs only after the person says yes.
+- A Create thread that ends a turn with its own profile untested and not yet both confirmed and
+  allowed to agents has handed back. The thread whose agent made the profile under that id now
+  is told once per revision to test it, when the last of the two (confirming, or switching on
+  Allow agents) happens. That wait is held in memory, so a server restart in between leaves the
+  person to ask the thread themselves.
 
 ## Programs are memory holders in the heavy-run queue
 
