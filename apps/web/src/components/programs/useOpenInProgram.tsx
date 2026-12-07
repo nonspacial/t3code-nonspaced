@@ -14,11 +14,11 @@ import { useGT, useMessages } from "gt-react";
 
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { hostedProgramEnvironment, useHostedProgramState } from "~/state/hostedBlender";
+import { hostedProgramEnvironment, useHostedProgramState } from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { useBlenderRoleStore } from "../blender/blenderRole";
+import { useProgramRoleStore } from "../blender/blenderRole";
 import { useOpenAnyway } from "../blender/OpenAnyway";
 
 /** A profile's program the palette and the pane's + open, by what its project is. */
@@ -119,7 +119,7 @@ export function useOpenInProgram(
     });
     if (result._tag === "Success") {
       onSettled?.();
-      useBlenderRoleStore.getState().setProgram(threadRef, program.id);
+      useProgramRoleStore.getState().setProgram(threadRef, program.id);
       return showPane();
     }
     const error = squashAtomCommandFailure(result);

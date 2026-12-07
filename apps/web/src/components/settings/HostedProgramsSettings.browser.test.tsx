@@ -151,7 +151,7 @@ vi.mock(import("./useScopedSettings"), async (original) => ({
     state.patches.push(patch);
   }) as never,
 }));
-vi.mock(import("~/state/hostedBlender"), async (original) => {
+vi.mock(import("~/state/hostedProgram"), async (original) => {
   const actual = await original();
   const { useSyncExternalStore } = await import("react");
   return {

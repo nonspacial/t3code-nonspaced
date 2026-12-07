@@ -597,15 +597,18 @@ function OtherReopenCard(
       />
       {canOperate ? (
         <View className="flex-row flex-wrap justify-center gap-2">
-          {copy.file.kind === "workspace" ? (
+          {copy.file.kind === "workspace" || copy.startsEmpty === true ? (
             <Button label={gt`Reopen`} disabled={pending} onPress={() => void run("fresh")} />
           ) : null}
-          <Button
-            label={keepsWork ? gt`Discard` : gt`Dismiss`}
-            tone="text"
-            disabled={pending}
-            onPress={() => (keepsWork ? discard(copy) : void run("dismiss"))}
-          />
+          {/* A held copy is deleted from Settings › Hosted programs, never dismissed here. */}
+          {copy.held === true && !keepsWork ? null : (
+            <Button
+              label={keepsWork ? gt`Discard` : gt`Dismiss`}
+              tone="text"
+              disabled={pending}
+              onPress={() => (keepsWork ? discard(copy) : void run("dismiss"))}
+            />
+          )}
         </View>
       ) : null}
     </StateMessage>

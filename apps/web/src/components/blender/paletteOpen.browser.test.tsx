@@ -77,8 +77,8 @@ vi.mock("../../state/use-atom-command", () => ({
     return fake.programResults.shift() ?? { _tag: "Success", value: undefined };
   }) as never,
 }));
-vi.mock("../../state/hostedBlender", async (original) => {
-  const actual = await original<typeof import("../../state/hostedBlender")>();
+vi.mock("../../state/hostedProgram", async (original) => {
+  const actual = await original<typeof import("../../state/hostedProgram")>();
   const { Atom } = await import("effect/reactivity");
   return {
     ...actual,

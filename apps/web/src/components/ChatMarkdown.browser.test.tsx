@@ -98,7 +98,7 @@ const hostedBlender = vi.hoisted(() => ({
   state: { status: "stopped" } as { status: string; relativePath?: string; dirty?: boolean },
   setView: vi.fn(async () => "moved" as const),
 }));
-vi.mock(import("../state/hostedBlender"), async (original) => ({
+vi.mock(import("../state/hostedProgram"), async (original) => ({
   ...(await original()),
   readHostedBlenderState: (async () => hostedBlender.state) as never,
   readHostedBlenderMasterState: (async () => null) as never,

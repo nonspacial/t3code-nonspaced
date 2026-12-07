@@ -305,10 +305,20 @@ export const makeSalvage = Effect.fn("ProgramSalvage.make")(function* (host: Sal
                 .realPath(path.join(workspaceRoot, relativePath))
                 .pipe(Effect.orElseSucceed(() => path.join(workspaceRoot, relativePath)))
             : undefined;
-        // Its own program's rules keep its copy: a launch from before names none, and is Blender's.
+        // Its own program's rules keep its copy, as they were when it launched: a launch from
+        // before names none, and is Blender's.
         const named = launch.value.profile;
-        const profile =
+        const rules = launch.value.recovery;
+        const current =
           named === undefined ? BLENDER_PROFILE : (profileNamed(named) ?? unnamedProgram(named));
+        const profile =
+          rules === undefined
+            ? current
+            : {
+                ...current,
+                project: { ...current.project, extensions: rules.extensions },
+                recovery: { ...current.recovery, files: rules.files },
+              };
         yield* applyCleanup(
           {
             threadId,
@@ -329,6 +339,19 @@ export const makeSalvage = Effect.fn("ProgramSalvage.make")(function* (host: Sal
               ? "nothing"
               : { kind: ending === "crashed" ? "crashed" : "closed", clean: facts.clean },
           );
+        }
+        // Another program's launch from before its rules were recorded may hold an autosave
+        // today's rules miss: while its folder holds anything, it stays.
+        if (named !== undefined && rules === undefined) {
+          const tmpLeft = yield* fileSystem
+            .readDirectory(path.join(launchDir, "tmp"))
+            .pipe(Effect.orElseSucceed(() => []));
+          if (tmpLeft.length > 0) {
+            return yield* Effect.logWarning(
+              "kept a hosted program's launch folder whose recovery rules are unknown",
+              { launchDir },
+            );
+          }
         }
       }
       yield* fileSystem.remove(launchDir, { recursive: true, force: true });

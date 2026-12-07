@@ -12,7 +12,7 @@ import { useRightPanelStore } from "~/rightPanelStore";
  * Which of a thread's programs its Programs pane shows, by profile, and which of its Blenders: a
  * link to the master's file picks the master.
  */
-export const useBlenderRoleStore = create<{
+export const useProgramRoleStore = create<{
   readonly roles: Readonly<Record<string, HostedBlenderRole>>;
   readonly programs: Readonly<Record<string, HostedProgramProfileId>>;
   readonly setRole: (threadRef: ScopedThreadRef, role: HostedBlenderRole) => void;
@@ -28,9 +28,9 @@ export const useBlenderRoleStore = create<{
 
 /** Opens the thread's Blender pane on `role`'s Blender. */
 export function openBlenderPane(threadRef: ScopedThreadRef, role: HostedBlenderRole): void {
-  useBlenderRoleStore.getState().setRole(threadRef, role);
+  useProgramRoleStore.getState().setRole(threadRef, role);
   useRightPanelStore.getState().open(threadRef, "programs");
 }
 
 export const blenderRoleFor = (threadRef: ScopedThreadRef): HostedBlenderRole =>
-  useBlenderRoleStore.getState().roles[scopedThreadKey(threadRef)] ?? "working";
+  useProgramRoleStore.getState().roles[scopedThreadKey(threadRef)] ?? "working";

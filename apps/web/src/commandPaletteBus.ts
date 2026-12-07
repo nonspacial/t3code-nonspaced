@@ -11,12 +11,12 @@ export interface CommandPaletteLinkedThreads {
 }
 
 export interface CommandPaletteOpenDetail {
-  readonly open?: "add-project" | "new-thread-in" | "blend-files";
-  /** With blend-files: the project and thread to open in, such as the Programs pane's own. */
+  readonly open?: "add-project" | "new-thread-in" | "program-files";
+  /** With program-files: the project and thread to open in, such as the Programs pane's own. */
   readonly target?: ActiveProjectTarget | null;
-  /** With blend-files: how the picked file opens; without it, the profile's default. */
+  /** With program-files: how the picked file opens; without it, the profile's default. */
   readonly workingCopy?: boolean;
-  /** With blend-files: the program whose files it lists and opens; Blender without one. */
+  /** With program-files: the program whose files it lists and opens; Blender without one. */
   readonly program?: ProgramToOpen;
   /** With add-project: the draft the new project is picked for. */
   readonly draftId?: DraftId | null;
@@ -30,7 +30,7 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
   if (!isCommandPaletteMounted()) return;
   if (detail.open === "new-thread-in") {
     dispatchCommandPalette({ _tag: "OpenNewThreadIn" });
-  } else if (detail.open === "blend-files") {
+  } else if (detail.open === "program-files") {
     dispatchCommandPalette({
       _tag: "OpenBlendFiles",
       ...(detail.target === undefined ? {} : { target: detail.target }),

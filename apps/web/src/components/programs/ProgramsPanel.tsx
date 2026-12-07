@@ -36,10 +36,10 @@ import {
   useHostedBlenderMasterState,
   useHostedProgramState,
   useHostedProgramProfiles,
-} from "~/state/hostedBlender";
+} from "~/state/hostedProgram";
 
-import { BlenderPanel } from "./ProgramPane";
-import { useBlenderRoleStore } from "../blender/blenderRole";
+import { ProgramPanel } from "./ProgramPane";
+import { useProgramRoleStore } from "../blender/blenderRole";
 import { ProfileIcon } from "./ProfileIcon";
 import { ProgramRail } from "./ProgramRail";
 import { useCopyBack } from "./useCopyBack";
@@ -65,11 +65,11 @@ export function ProgramsPanel(props: {
   const working = useHostedProgramState(props.threadRef);
   const master = useHostedBlenderMasterState(props.threadRef);
   const threadKey = scopedThreadKey(props.threadRef);
-  const role = useBlenderRoleStore((store) => store.roles[threadKey] ?? "working");
+  const role = useProgramRoleStore((store) => store.roles[threadKey] ?? "working");
   const items = railItems(working, master, role);
   const programs = items.map(railProgramOf);
   // The program shown is the pane's own choice, kept outside so the mini-player can float another.
-  const chosen = useBlenderRoleStore((store) => store.programs[threadKey]);
+  const chosen = useProgramRoleStore((store) => store.programs[threadKey]);
   const activeId = activeRailId(items, chosen);
   // Only a host with hosted programs copies back, and only for those who may change files there.
   const serves = servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId));
@@ -83,11 +83,11 @@ export function ProgramsPanel(props: {
       <ProgramRail
         programs={programs}
         activeId={activeId}
-        onSwitch={(id) => useBlenderRoleStore.getState().setProgram(props.threadRef, id)}
+        onSwitch={(id) => useProgramRoleStore.getState().setProgram(props.threadRef, id)}
         // Only Blender has a master to show; another program shows its working copy alone.
         onShowCopy={(id, next) => {
           if (id === BLENDER_PROFILE_ID)
-            useBlenderRoleStore.getState().setRole(props.threadRef, next);
+            useProgramRoleStore.getState().setRole(props.threadRef, next);
         }}
         {...(serves && canCopyBack
           ? {
@@ -116,7 +116,7 @@ export function ProgramsPanel(props: {
       />
       <div className="min-w-0 flex-1">
         {/* One program's stream at a time: switching ends one and starts the other. */}
-        <BlenderPanel
+        <ProgramPanel
           key={activeId ?? BLENDER_PROFILE_ID}
           {...props}
           {...(activeId === null ? {} : { program: activeId })}
@@ -179,7 +179,7 @@ function OpenProgramMenu(props: {
               program?.kind === "none"
                 ? requestHostedBlenderOpen(props.threadRef, undefined, shown, undefined, program)
                 : openCommandPalette({
-                    open: "blend-files",
+                    open: "program-files",
                     target: props.target,
                     ...(workingCopy === undefined ? {} : { workingCopy }),
                     ...(program === undefined ? {} : { program }),

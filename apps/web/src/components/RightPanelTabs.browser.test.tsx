@@ -18,7 +18,7 @@ const blender = vi.hoisted(() => ({
   master: null as unknown,
   watched: [] as unknown[],
 }));
-vi.mock(import("~/state/hostedBlender"), async (original) => ({
+vi.mock(import("~/state/hostedProgram"), async (original) => ({
   ...(await original()),
   useHostedProgramState: ((threadRef: unknown) => {
     blender.watched.push(threadRef);
@@ -183,7 +183,7 @@ describe("the Programs surface", () => {
   it("opens from the + menu where hosted programs are on, before Blender's state answers, watching it only while open", async () => {
     blender.state = null;
     blender.watched = [];
-    const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+    const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
     const { Atom } = await import("effect/reactivity");
     using _open = vi
       .spyOn(hostedProgramEnvironment.open, "permissionAtom")

@@ -73,9 +73,9 @@ model.
   approval, before it starts; one refused then ran nothing, so the project's `remove` does not run
   for it either.
 - **A hosted program profile runs only as a person confirmed it, below Full access.** A profile is
-  a command T3 runs as the server's OS user, so saving, overriding, resetting or deleting one
-  needs `settings:write` plus `terminal:operate`. Confirming one is a client RPC behind
-  `terminal:operate` that approves the revision (a hash of everything the profile runs, MCP
+  a command T3 runs as the server's OS user, so saving, overriding, resetting or deleting one,
+  or setting Blender's program or MCP path, needs `settings:write` plus `terminal:operate`.
+  Confirming one is a client RPC behind `terminal:operate` that approves the revision (a hash of everything the profile runs, MCP
   included) and the program its `find` resolved to, as the person read them; a person's save or
   override in Settings sends back the revision and program its server preview showed, and is
   refused as `changed` if either moved. A later change, or `find` resolving to another program,

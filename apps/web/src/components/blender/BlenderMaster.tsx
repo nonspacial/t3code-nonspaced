@@ -30,7 +30,7 @@ import {
   isRestoreReplacingUnsaved,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
-import { hostedProgramEnvironment } from "~/state/hostedBlender";
+import { hostedProgramEnvironment } from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";

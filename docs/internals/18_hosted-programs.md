@@ -8,14 +8,15 @@ ones sit beside [`blenderProfile.ts`](../../apps/server/src/hostedProgram/blende
 fact about one program goes in its profile, never as a branch in the service
 ([`HostedProgram.ts`](../../apps/server/src/hostedProgram/HostedProgram.ts)), and what only Blender
 does goes in Blender's hook (see The control hook). The service keeps its programs' lifecycle and
-hands its viewers, agents' access, salvage and working copies to modules it builds with its own
-state. The helper, the wire tags and much of the client code keep their hosted Blender names.
+hands its viewers, agents' access, quits, salvage and working copies to modules it builds with its
+own state. The helper and the wire tags keep their hosted Blender names.
 
 ## Upgrading never moves a file
 
-New state goes under `hosted-programs/<profile>/` in T3's state folder; what an older build kept
-under `hosted-blender/` is read where it is and changed there, so a copy and its record never end up
-in different folders. Where both folders hold a copy of one file, the newer is offered and neither
+A profile's launches, temp folders and held-copy records go under `hosted-programs/<profile>/` in
+T3's state folder. Every program's recovery cards go under Blender's, `hosted-programs/blender/`,
+named by thread and file. What an older build kept under `hosted-blender/` is read where it is and
+changed there, so a copy and its record never end up in different folders. Where both folders hold a copy of one file, the newer is offered and neither
 is removed until it is discarded. Blender's held-copy records stay in `hosted-blender/` while an
 older build may still run: both builds hold a copy at the same `.t3/held-working-copies/` path, and
 a build that couldn't see the other's record would hold over it. Every other profile's go under its
@@ -148,15 +149,15 @@ name, and each move leaves the copy whole on one side or the other, which whatev
 finishes from. Each copy's moves run under a lock that every open of a recorded copy also takes. An
 answer to a hold names when it was held, so it never reaches a later hold.
 
-Whether the master moved on is read only when it costs nothing (a start, an open or save of that
-master, Settings, the daily pass); nothing watches it. The daily pass forgets a copy whose file is
+Whether the master moved on is read only where T3 reads that master anyway; nothing watches it. The daily pass forgets a copy whose file is
 gone only while its workspace root and master are there: an unmounted drive looks like a removed
 worktree. Agents can't delete held copies.
 
 ### Copy-back
 
 Whole-file copy-back replaces the thread's copy-back target's master with the copy as saved, staged
-beside the master with its mode, group and POSIX ACL (or refused, never readable by more people)
+beside the master with its owner, group, mode and POSIX ACL (or refused, never readable by more
+people)
 from a handle opened without following links and renamed over it under the claim
 lock only while the copy's path is still that file. The program with the copy open must have
 said it is saved; unknown is refused. A program without a hook that reports state can't say what it
@@ -214,16 +215,17 @@ A control hook is a plugin inside the program speaking the core protocol in
 plugin sends; the encoders below it are what T3 sends) over the Unix socket named by
 `T3_CONTROL_SOCKET`. The profile lists what the hook supports; T3 sends it nothing else and falls
 back to the ✕ close above for the rest, so a hook with only state and save is saved through the hook
-and closed by its window's ✕. Blender's add-on is the first hook, and its viewport handshake,
-Timeline, view links, desktop checks and Move into T3 are its extension, which only shipped profiles
-have.
+and closed by its window's ✕. Blender's add-on is the first hook; what only Blender does is its
+extension, which only shipped profiles have.
 
 The service never asks which extension a profile names. Where an extension's rules differ from
 every other hook's, it reads them from the hook (`ProgramHook`: `CORE_HOOK` for any profile without
 an extension), and it calls the extension (`HookExtension`) to launch the program and at each point
 the program's display or connection changes. Blender's is
 [`blenderHook.ts`](../../apps/server/src/hostedProgram/blenderHook.ts); a new rule for Blender goes
-there or in a fact of the hook, never in a branch of the service. The agent listener a hook opens on
+there or in a fact of the hook, never in a branch of the service. Code outside the service, such as
+the agent tools, reads the same facts from
+[`programHooks.ts`](../../apps/server/src/hostedProgram/programHooks.ts). The agent listener a hook opens on
 `agentAccess`, and a master's relays to it, are the service's
 ([`ProgramAgentAccess.ts`](../../apps/server/src/hostedProgram/ProgramAgentAccess.ts)), not
 Blender's: any hook that `ownsAgentListener` uses them.
@@ -245,9 +247,9 @@ What a plugin author must honour:
 ## Recovery
 
 A run that ends with unsaved work keeps it as its file's recovery copy, offered by the pane as
-Reopen. Where a working copy exists, recovery copies, held copies and quit records apply to any
-program. Only Blender's hook restores kept changes as its program starts. Any other program
-reopens its file as saved, and its card says where the kept copy is.
+Reopen. Only Blender's hook restores kept changes as its program starts. Any other program
+reopens its file as saved, and its card says where the kept copy is; a program with no project
+reopens empty from its untitled card, which keeps its copy.
 
 A program's own recovery is kept apart from the person's desktop copy of it, through the profile's
 recovery rules and per-launch temp folders. FreeCAD's recovery folder is reserved for a run
@@ -258,8 +260,14 @@ program or launch left running at shutdown uses, and the folder goes only once n
 A run that may have left recovery names its folder on its file's card, a run that left none lets it
 go, and a start that never ran leaves its card's folder as it was. The launch record names the
 folder, so salvage after T3 died names it the same way. Each run that leaves recovery moves the
-card's time on, so an old Discard can't delete newer work. Crash files beside the project
-count only if written after launch and only as regular files, and are copied, never moved.
+card's time on, so an old Discard can't delete newer work. Crash files beside the project count only
+if written after launch and only as regular files, and are copied, never moved. A card's copy sits in
+`copy/` beside its record, so a program's file named like T3's own never lands on it.
+
+The launch record holds the recovery rules the run started with, and salvage reads the run's files
+by those, so a profile edited while its program ran never makes salvage miss the run's autosave and
+delete it with the launch folder. A record from before the rules were written keeps its folder while
+it holds anything.
 
 At shutdown, a program that has said it is saving or quitting is released, never killed while it
 writes what may be the only copy of its latest work: the helper detaches and stays until the program

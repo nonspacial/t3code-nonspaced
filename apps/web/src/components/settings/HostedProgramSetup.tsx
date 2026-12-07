@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useThreadShell } from "~/state/entities";
-import { hostedProgramEnvironment, useHostedProgramTestScreenshot } from "~/state/hostedBlender";
+import { hostedProgramEnvironment, useHostedProgramTestScreenshot } from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { useAtomCommand } from "~/state/use-atom-command";

@@ -13,7 +13,7 @@ import {
   readHostedBlenderMasterState,
   readHostedBlenderState,
   setHostedBlenderView,
-} from "~/state/hostedBlender";
+} from "~/state/hostedProgram";
 
 import { openBlenderPane } from "./blenderRole";
 

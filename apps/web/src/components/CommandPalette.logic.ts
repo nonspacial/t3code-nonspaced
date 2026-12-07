@@ -82,8 +82,8 @@ export function browseInputEndPaddingClass(input: {
   return "*:data-[slot=autocomplete-input]:pe-24!";
 }
 
-/** A picker the palette swaps to; `blend-files` opens a `.blend` in the thread's hosted Blender. */
-export type ChildSearchMode = "files" | "content" | "blend-files";
+/** A picker the palette swaps to; `program-files` opens a `.blend` in the thread's hosted Blender. */
+export type ChildSearchMode = "files" | "content" | "program-files";
 export type SearchOverlayMode = "command" | ChildSearchMode;
 
 export interface WorkspaceFolderPickerTarget {
@@ -144,9 +144,9 @@ export type CommandPaletteUiAction =
       readonly _tag: "OpenChildSearch";
       readonly mode: ChildSearchMode;
       readonly context: CommandPaletteReturnContext;
-      /** With `blend-files`: how the picked file opens. */
+      /** With `program-files`: how the picked file opens. */
       readonly workingCopy?: boolean;
-      /** With `blend-files`: the program it lists and opens files for; Blender without one. */
+      /** With `program-files`: the program it lists and opens files for; Blender without one. */
       readonly program?: ProgramToOpen;
     }
   | { readonly _tag: "BackToCommand" };
@@ -227,7 +227,7 @@ export function reduceCommandPaletteUiState(
     case "OpenBlendFiles":
       return {
         open: true,
-        mode: "blend-files",
+        mode: "program-files",
         openIntent: null,
         session: session + 1,
         ...(action.target === undefined ? {} : { blendTarget: action.target }),

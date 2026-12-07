@@ -26,7 +26,7 @@ const requireHostedBlender = Effect.gen(function* () {
       () =>
         new HostedBlenderToolError({
           reason:
-            'Hosted Blender is not available to this agent. T3 adds it to Claude and Codex threads while Hosted Blender and "Allow agents to start hosted Blenders" are on in Settings → Blender; other providers are not supported yet. It applies when the agent session next starts.',
+            'Hosted Blender is not available to this agent. T3 adds it while hosted programs and "Allow agents to start hosted Blenders" are on in Settings › Hosted programs. It applies when the agent session next starts.',
         }),
     ),
   );
@@ -34,7 +34,7 @@ const requireHostedBlender = Effect.gen(function* () {
   if (!(yield* agents.agentsAllowed)) {
     return yield* new HostedBlenderToolError({
       reason:
-        'The user switched off "Allow agents to start hosted Blenders" in Settings → Blender.',
+        'The user switched off "Allow agents to start hosted Blenders" in Settings › Hosted programs.',
     });
   }
   return scope.thread.threadId;
@@ -133,7 +133,7 @@ const programCaller = McpInvocationContext.requireThreadMcpCapability("hosted-pr
     () =>
       new HostedBlenderToolError({
         reason:
-          'Hosted programs are not available to this agent. T3 adds them to Claude and Codex threads while hosted programs and a program\'s "Allow agents" are on in Settings › Hosted programs. It applies when the agent session next starts.',
+          'Hosted programs are not available to this agent. T3 adds them while hosted programs and a program\'s "Allow agents" are on in Settings › Hosted programs. It applies when the agent session next starts.',
       }),
   ),
 );

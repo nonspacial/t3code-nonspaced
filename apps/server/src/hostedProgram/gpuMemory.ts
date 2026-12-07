@@ -253,7 +253,10 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       .map(({ card }) => [card.pdev, card] as const),
   );
 
-  /** The DRM clients a process has open: every file under /dev/dri, with its fdinfo. */
+  /**
+   * The DRM clients a process has open: every file under /dev/dri, with its fdinfo. Null when
+   * one of them can't be read, since its memory is then unknown, not none.
+   */
   const drmClientsOf = Effect.fn("GpuMemory.drmClientsOf")(function* (pid: number) {
     const fdDir = path.join(procRoot, String(pid), "fd");
     const fds = yield* fileSystem.readDirectory(fdDir).pipe(Effect.orElseSucceed(() => []));
@@ -264,10 +267,11 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
           .pipe(Effect.orElseSucceed(() => ""));
         if (!target.startsWith("/dev/dri/")) return undefined;
         const text = yield* readText(path.join(procRoot, String(pid), "fdinfo", fd));
-        return text === undefined ? undefined : fdinfoFields(text);
+        return text === undefined ? null : fdinfoFields(text);
       }),
     );
-    return clients.filter((client) => client !== undefined);
+    if (clients.includes(null)) return null;
+    return clients.filter((client) => client !== undefined && client !== null);
   });
 
   const processes: GpuMemory["Service"]["processes"] = Effect.fn("GpuMemory.processes")(
@@ -292,7 +296,12 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       if (counted.size > 0) {
         const seen = new Set<string>();
         for (const pid of pids) {
-          for (const client of yield* drmClientsOf(pid)) {
+          const clients = yield* drmClientsOf(pid);
+          if (clients === null) {
+            add(pid, null);
+            continue;
+          }
+          for (const client of clients) {
             const pdev = client.get("drm-pdev");
             if (pdev === undefined || !counted.has(pdev)) continue;
             // Files sharing one client hold its memory once.

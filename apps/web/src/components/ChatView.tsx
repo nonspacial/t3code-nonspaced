@@ -233,14 +233,14 @@ import {
   usePreviewMiniPlayerStore,
 } from "../previewMiniPlayerStore";
 import { decideFloatingBlender } from "./blender/floatingBlender";
-import { useBlenderRoleStore } from "./blender/blenderRole";
+import { useProgramRoleStore } from "./blender/blenderRole";
 import { agentWorkingInBlender, workingInBlenderBannerItem } from "./blender/workingInBlender";
 import {
   chatHostedBlenderThread,
   watchableHostedBlender,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { HostedBlenderPill } from "./blender/HostedBlenderPill";
-import { useHostedProgramState } from "../state/hostedBlender";
+import { useHostedProgramState } from "../state/hostedProgram";
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
 import { GuestPendingMessages } from "./chat/GuestShareControls";
@@ -1328,7 +1328,7 @@ export default function ChatView(props: ChatViewProps) {
   const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
   const renderedRightPanelSurface = rightPanelPresence.value?.activeSurface ?? null;
   const renderedRightPanelSurfaces = rightPanelPresence.value?.surfaces ?? [];
-  const programsPaneShows = useBlenderRoleStore((store) =>
+  const programsPaneShows = useProgramRoleStore((store) =>
     activeThreadKey === null ? undefined : store.programs[activeThreadKey],
   );
   const previewMiniPlayerVisible = shouldRenderPreviewMiniPlayer(

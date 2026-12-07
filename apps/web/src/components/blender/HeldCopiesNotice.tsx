@@ -16,7 +16,7 @@ import { Button } from "~/components/ui/button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { formatBytes } from "~/lib/formatBytes";
 import { fileName } from "./useQuitHostedBlender";
-import { hostedProgramEnvironment } from "~/state/hostedBlender";
+import { hostedProgramEnvironment } from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 

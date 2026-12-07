@@ -27,13 +27,13 @@ import {
   hostedProgramEnvironment,
   useHostedBlenderMasterState,
   useHostedProgramState,
-} from "~/state/hostedBlender";
+} from "~/state/hostedProgram";
 import { keptCopyOf, showKeptCopy } from "./keptCopies";
 import { useServerConfigs } from "~/state/entities";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { useBlenderRoleStore } from "./blenderRole";
+import { useProgramRoleStore } from "./blenderRole";
 import { useOpenAnyway } from "./OpenAnyway";
 import { fileName } from "./useQuitHostedBlender";
 
@@ -99,7 +99,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
 
   const showPane = () => useRightPanelStore.getState().open(threadRef, "programs");
   const showMaster = async (relativePath: string, openAnyway = false) => {
-    useBlenderRoleStore.getState().setRole(threadRef, "master");
+    useProgramRoleStore.getState().setRole(threadRef, "master");
     // As the Master side's Open in T3 Code; one on the desktop is left for that side to move.
     if (
       canOpenMaster &&
@@ -195,7 +195,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     // Moved, the file is the thread's master, open in its master Blender; otherwise the pane
     // shows the working Blender that opened it, whichever side it was on.
     if (result._tag === "Success") {
-      useBlenderRoleStore.getState().setRole(threadRef, desktop === "move" ? "master" : "working");
+      useProgramRoleStore.getState().setRole(threadRef, desktop === "move" ? "master" : "working");
     }
     if (desktop === "openHere" && desktopDirty && result._tag === "Success") {
       toastManager.add(
@@ -234,7 +234,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     // A copy of this file was kept meanwhile: its card comes first, on the side that kept it.
     if (isHostedBlenderError(error) && error.reason === "recoveryPending") {
       if (desktop === "move") {
-        useBlenderRoleStore.getState().setRole(threadRef, "master");
+        useProgramRoleStore.getState().setRole(threadRef, "master");
       } else {
         showKeptCopy(threadRef, state, relativePath);
       }

@@ -20,7 +20,7 @@ import {
   hostedProgramEnvironment,
   useHostedBlenderSetupState,
   useHostedProgramProfiles,
-} from "~/state/hostedBlender";
+} from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";

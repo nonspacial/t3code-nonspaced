@@ -11,7 +11,7 @@ import { removeLocalStorageItem } from "../hooks/useLocalStorage";
 import { makeThreadFixture } from "../test-fixtures";
 import type { Project, Thread } from "../types";
 import { CommandPalette } from "./CommandPalette";
-import { useBlenderRoleStore } from "./blender/blenderRole";
+import { useProgramRoleStore } from "./blender/blenderRole";
 
 const entities = vi.hoisted(() => ({
   projects: [] as ReadonlyArray<Project>,
@@ -83,8 +83,8 @@ vi.mock("../state/queries", async (original) => {
     }) as never,
   };
 });
-vi.mock("../state/hostedBlender", async (original) => {
-  const actual = await original<typeof import("../state/hostedBlender")>();
+vi.mock("../state/hostedProgram", async (original) => {
+  const actual = await original<typeof import("../state/hostedProgram")>();
   const { Atom } = await import("effect/reactivity");
   const allowed = { permissionAtom: () => Atom.make(true) };
   return {
@@ -533,7 +533,7 @@ describe("S1: Hosted Blender in the command palette", () => {
     });
     await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
     openCommandPalette({
-      open: "blend-files",
+      open: "program-files",
       target: {
         environmentId: project.environmentId,
         cwd: "/work/pane-worktree",
@@ -568,7 +568,7 @@ describe("S1: Hosted Blender in the command palette", () => {
       blenderState: working,
       masterState: { status: "running", relativePath: "models/hero.blend", dirty: false },
     });
-    useBlenderRoleStore
+    useProgramRoleStore
       .getState()
       .setRole(scopeThreadRef(blenderThread.environmentId, blenderThread.id), shown);
     await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
@@ -588,7 +588,7 @@ describe("S1: Hosted Blender in the command palette", () => {
         },
       ]),
     );
-    useBlenderRoleStore.setState({ roles: {} });
+    useProgramRoleStore.setState({ roles: {} });
   });
 
   it("names the file Blender has open now in Quit Blender, after File > Open switched it", async () => {

@@ -164,7 +164,7 @@ vi.mock(import("~/commandPaletteBus"), async (original) => ({
   ...(await original()),
   openCommandPalette: ((detail: unknown) => palette.opened.push(detail)) as never,
 }));
-vi.mock(import("~/state/hostedBlender"), async (original) => ({
+vi.mock(import("~/state/hostedProgram"), async (original) => ({
   ...(await original()),
   useHostedProgramState: (() => stream.state) as never,
   useHostedBlenderMasterState: (() => stream.master) as never,
@@ -212,9 +212,9 @@ vi.mock(import("~/state/entities"), async (original) => ({
 import { attachBlenderInput } from "../blender/blenderInput";
 import { ProgramsPanel } from "./ProgramsPanel";
 import { BlenderDetails } from "../blender/BlenderDetails";
-import { BlenderPanel, FloatingBlender } from "./ProgramPane";
+import { ProgramPanel, FloatingProgram } from "./ProgramPane";
 import { createStatsFeed } from "../blender/streamStats";
-import { useBlenderRoleStore } from "../blender/blenderRole";
+import { useProgramRoleStore } from "../blender/blenderRole";
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import { useKeptCopySelection } from "../blender/keptCopies";
 
@@ -229,7 +229,7 @@ const kept = (kind: "closed" | "crashed", relativePath: string, recovery: boolea
   recovery,
 });
 const canReopen = async () => {
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   return vi
     .spyOn(hostedProgramEnvironment.reopen, "permissionAtom")
@@ -265,7 +265,7 @@ const startup = (): Disposable => {
   stream.imagesHold = false;
   stream.openFileChanged = false;
   stream.saveHangs = false;
-  useBlenderRoleStore.setState({ roles: {}, programs: {} });
+  useProgramRoleStore.setState({ roles: {}, programs: {} });
   usePreviewMiniPlayerStore.setState({ byThreadKey: {} });
   useKeptCopySelection.setState({ byThread: {}, dismissedReloads: {} });
   stream.master = { status: "none" };
@@ -289,7 +289,7 @@ it("keeps the last frame dimmed under a notice when the link dies, and tells the
   using _app = startup();
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>,
   );
   await expect.element(screen.getByText("Watching")).toBeInTheDocument();
@@ -322,7 +322,7 @@ it("stops watching once the host says this session can't, over the frame it show
   using _app = startup();
   const ui = () => (
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>
   );
   await using screen = await render(ui());
@@ -344,7 +344,7 @@ it("never opens a stream for a session the host has said can't watch", async () 
   stream.watchDenied = true;
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>,
   );
   await expect.element(screen.getByText("This session can't watch this program.")).toBeVisible();
@@ -357,7 +357,7 @@ it("takes control on a click, and gives control back on a click outside", async 
     <div>
       <button type="button">Outside</button>
       <div style={{ height: 400, width: 600 }}>
-        <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+        <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
       </div>
     </div>,
   );
@@ -379,7 +379,7 @@ it("takes control on a click, and gives control back on a click outside", async 
 
 it("shows one status row above the stream: program, which copy, unsaved and details, with nothing laid over the stream", async () => {
   using _app = startup();
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _quit = vi
     .spyOn(hostedProgramEnvironment.quit, "permissionAtom")
@@ -393,7 +393,7 @@ it("shows one status row above the stream: program, which copy, unsaved and deta
   };
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>,
   );
   const row = screen.getByRole("group", { name: "Blender status" });
@@ -416,7 +416,7 @@ it("shows one status row above the stream: program, which copy, unsaved and deta
   // Saved, and without a master: no dot, no copy named.
   const ui = () => (
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>
   );
   stream.state = {
@@ -454,7 +454,7 @@ const BLENDER_PROJECT = { kind: "file", extensions: [".blend"], defaultOpen: "wo
 it("+ at the rail's foot offers each file program's other open mode, picking from its own files", async () => {
   using _app = startup();
   palette.opened = [];
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
     .spyOn(hostedProgramEnvironment.open, "permissionAtom")
@@ -491,9 +491,9 @@ it("+ at the rail's foot offers each file program's other open mode, picking fro
     threadRef,
   };
   expect(palette.opened).toEqual([
-    { open: "blend-files", target, workingCopy: false },
+    { open: "program-files", target, workingCopy: false },
     {
-      open: "blend-files",
+      open: "program-files",
       target,
       workingCopy: true,
       program: { id: "fakecad", name: "FakeCAD", kind: "file", extensions: [".fcad"] },
@@ -504,7 +504,7 @@ it("+ at the rail's foot offers each file program's other open mode, picking fro
 it("+ at the rail's foot opens a folder program's folder picker, and starts one with no project", async () => {
   using _app = startup();
   palette.opened = [];
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { HostedBlenderOpenRequests } = await import("../blender/paletteOpen");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
@@ -547,7 +547,7 @@ it("+ at the rail's foot opens a folder program's folder picker, and starts one 
   await page.getByRole("menuitem", { name: /^Sampler/ }).click();
   expect(palette.opened).toEqual([
     {
-      open: "blend-files",
+      open: "program-files",
       target: {
         environmentId: threadRef.environmentId,
         cwd: "/work/acme",
@@ -572,7 +572,7 @@ it("+ at the rail's foot opens a folder program's folder picker, and starts one 
 it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread, and offers Create with agent", async () => {
   using _app = startup();
   palette.opened = [];
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
     .spyOn(hostedProgramEnvironment.open, "permissionAtom")
@@ -621,7 +621,7 @@ it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread
   await page.getByRole("menuitem", { name: /^Blender/ }).click();
   expect(palette.opened).toEqual([
     {
-      open: "blend-files",
+      open: "program-files",
       target: {
         environmentId: threadRef.environmentId,
         cwd: "/work/acme",
@@ -666,7 +666,7 @@ it("says unsaved is unknown, on the rail, in the row and in ⓘ, until Blender h
 
 it("never asks a host from before hosted programs for its profiles, offering Blender", async () => {
   using _app = startup();
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
     .spyOn(hostedProgramEnvironment.open, "permissionAtom")
@@ -689,7 +689,7 @@ it("says in the status row and ⓘ that the program waits at its own save prompt
   };
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>,
   );
   const row = screen.getByRole("group", { name: "Blender status" });
@@ -712,7 +712,7 @@ it("keeps the status row, naming the program and the copy, over every card", asy
   stream.state = { status: "stopped" };
   const ui = () => (
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>
   );
   await using screen = await render(ui());
@@ -726,13 +726,13 @@ it("keeps the status row, naming the program and the copy, over every card", asy
     desktop: null,
     desktopDirty: false,
   };
-  await act(() => useBlenderRoleStore.getState().setRole(threadRef, "master"));
+  await act(() => useProgramRoleStore.getState().setRole(threadRef, "master"));
   await screen.rerender(ui());
   await expect.element(screen.getByText("Master not open in T3 Code")).toBeInTheDocument();
   expect(row().element().textContent).toContain("Master");
   await expect.element(row().getByText("hero.blend", { exact: true })).toBeInTheDocument();
 
-  await act(() => useBlenderRoleStore.getState().setRole(threadRef, "working"));
+  await act(() => useProgramRoleStore.getState().setRole(threadRef, "working"));
   await expect.element(screen.getByText("Nothing running")).toBeInTheDocument();
   expect(row().element().textContent).toContain("Working copy");
 });
@@ -742,7 +742,7 @@ it("names the file preview's button in quotes in German when nothing runs", asyn
   stream.state = { status: "stopped" };
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>,
     { locale: "de" },
   );
@@ -834,7 +834,7 @@ const paneBesideComposer = async () => {
         draft
       </div>
       <div style={{ height: 400, width: 600 }}>
-        <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+        <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
       </div>
     </div>,
   );
@@ -1036,7 +1036,7 @@ it("offers Take over while another device is in control, and says when control i
   using _app = startup();
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>,
   );
   await control({ canOperate: true, controller: "another-viewer" });
@@ -1062,7 +1062,7 @@ it("gives back a take still on its way when the user clicks away first", async (
     <div>
       <button type="button">Outside</button>
       <div style={{ height: 400, width: 600 }}>
-        <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+        <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
       </div>
     </div>,
   );
@@ -1090,7 +1090,7 @@ it("gives back a take still on its way when the user clicks away first", async (
 
 it("B19: asks about other threads' held copies once the master moved on, and Delete, once confirmed, or Keep answers for them", async () => {
   using _app = startup();
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _delete = vi
     .spyOn(hostedProgramEnvironment.deleteHeld, "permissionAtom")
@@ -1110,7 +1110,7 @@ it("B19: asks about other threads' held copies once the master moved on, and Del
   };
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>,
   );
   await screen.getByRole("button", { name: "Delete" }).click();
@@ -1131,7 +1131,7 @@ it("B19: asks about other threads' held copies once the master moved on, and Del
   };
   await screen.rerender(
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>,
   );
   await expect.element(confirm).toBeInTheDocument();
@@ -1179,7 +1179,7 @@ it("shows each kept file's card, naming its own file, and acts on that file", as
       ],
     };
     await using pane = await render(
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />,
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />,
     );
     // Outside the project: named, located, and only discardable.
     await expect
@@ -1199,7 +1199,7 @@ it("shows each kept file's card, naming its own file, and acts on that file", as
     // The float shows nothing for an ended Blender, and opens no stream.
     await using float = await render(
       <div style={{ height: 180, width: 320 }}>
-        <FloatingBlender threadRef={threadRef} onFrameSize={() => undefined} />
+        <FloatingProgram threadRef={threadRef} onFrameSize={() => undefined} />
       </div>,
     );
     expect(float.container.textContent, "the float").toBe("");
@@ -1212,14 +1212,14 @@ it("shows each kept file's card, naming its own file, and acts on that file", as
 it("asks with the quit dialog when image edits hold a quit, and says so in the pane meanwhile", async () => {
   using _app = startup();
   stream.imagesHold = true;
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _quit = vi
     .spyOn(hostedProgramEnvironment.quit, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   const ui = () => (
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>
   );
   const line = "Blender has unsaved image edits, which quitting without saving discards.";
@@ -1276,7 +1276,7 @@ it("asks with the quit dialog when image edits hold a quit, and says so in the p
 
 it("keeps the quit dialog on the file it asked about, asking afresh once Blender has another open, and Quit without saving open while a save waits", async () => {
   using _app = startup();
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _quit = vi
     .spyOn(hostedProgramEnvironment.quit, "permissionAtom")
@@ -1292,7 +1292,7 @@ it("keeps the quit dialog on the file it asked about, asking afresh once Blender
   });
   const ui = () => (
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>
   );
   const quits = () =>
@@ -1359,7 +1359,7 @@ it("offers a reload's copy as older than the file, opening the file first", asyn
     copies: [{ ...kept("closed", "models/hero.blend", true), reloaded: true }],
   };
   await using pane = await render(
-    <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />,
+    <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />,
   );
   await expect
     .element(pane.getByText("The file on disk is newer than them", { exact: false }))
@@ -1386,7 +1386,7 @@ it("shows where a copy is once its file is gone, offering no open of the file as
     ],
   };
   await using pane = await render(
-    <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />,
+    <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />,
   );
   await expect
     .element(pane.getByText("hero.blend is no longer in this project", { exact: false }))
@@ -1405,7 +1405,7 @@ it("sizes the display in real pixels, and says when the window or Settings hides
   const pane = (hidden: boolean) => (
     <HiddenThreadContext value={hidden}>
       <div style={{ height: 400, width: 600 }}>
-        <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+        <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
       </div>
     </HiddenThreadContext>
   );
@@ -1446,7 +1446,7 @@ it("floats watch-only: no size for the display, no control, and the frame size f
   const frameSizes: unknown[] = [];
   await using screen = await render(
     <div style={{ height: 180, width: 320 }}>
-      <FloatingBlender threadRef={threadRef} onFrameSize={(size) => frameSizes.push(size)} />
+      <FloatingProgram threadRef={threadRef} onFrameSize={(size) => frameSizes.push(size)} />
     </div>,
   );
   await control({ canOperate: true, controller: "unclaimed" });
@@ -1492,7 +1492,7 @@ it("switches between the working copy and the master from the rail, each with it
 
 it("N8: marks an agent's working copy whose master is only known, its menu offering the master's Open in T3 Code", async () => {
   using _app = startup();
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _openMaster = vi
     .spyOn(hostedProgramEnvironment.openMaster, "permissionAtom")
@@ -1525,7 +1525,7 @@ it("N8: marks an agent's working copy whose master is only known, its menu offer
 
 it("shows a master's copy of another file it had open, with where it is and a way to open the master", async () => {
   using _app = startup();
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _openMaster = vi
     .spyOn(hostedProgramEnvironment.openMaster, "permissionAtom")
@@ -1565,7 +1565,7 @@ it("shows a master's copy of another file it had open, with where it is and a wa
 
 it("moves the master it shows, and warns without the desktop add-on or over a master a desktop Blender may share", async () => {
   using _app = startup();
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _move = vi
     .spyOn(hostedProgramEnvironment.moveIntoT3, "permissionAtom")
@@ -1615,11 +1615,11 @@ it("moves the master it shows, and warns without the desktop add-on or over a ma
 
 it("B16: Timeline in the pane's menu shows or hides the strip for everyone, for those who may operate Blender", async () => {
   using _app = startup();
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   const ui = () => (
     <div style={{ height: 400, width: 600 }}>
-      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+      <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />
     </div>
   );
   // A viewer who may only watch gets no menu, so nothing to switch.
@@ -1917,7 +1917,7 @@ function annotationSetup(threadId: string, target: "window" | "output") {
     .mockResolvedValue([{ object: "Cube", point: [0.2, -1, 0.4] as const }]);
   const threadRef = scopeThreadRef(EnvironmentId.make("environment-1"), ThreadId.make(threadId));
   return {
-    element: <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />,
+    element: <ProgramPanel threadRef={threadRef} visible composerTarget={threadRef} />,
     draft: () => useComposerDraftStore.getState().getComposerDraft(threadRef),
   };
 }
@@ -2098,7 +2098,7 @@ it("copies the thread's copy-back target from the copies menu, asking first once
     { status: "copied" },
   ];
   stream.copyBack = async () => answers.shift();
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _copyBack = vi
     .spyOn(hostedProgramEnvironment.copyBack, "permissionAtom")
@@ -2153,7 +2153,7 @@ it("names the program it shows, with no Timeline, and copies back only the copy 
     profile: "fakecad",
   };
   stream.copyBack = async () => ({ status: "copied" });
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _copyBack = vi
     .spyOn(hostedProgramEnvironment.copyBack, "permissionAtom")
@@ -2209,7 +2209,7 @@ it("offers no copy-back while the server names no target for the thread", async 
     desktop: null,
     desktopDirty: false,
   };
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _copyBack = vi
     .spyOn(hostedProgramEnvironment.copyBack, "permissionAtom")
@@ -2289,7 +2289,7 @@ it("quits a program without a hook by asking its window to close, with no Save o
   using _app = startup();
   // Unsaved: Blender would ask, but FakeCAD's own prompt shows in its stream instead.
   twoPrograms({ dirty: true });
-  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
   const { Atom } = await import("effect/reactivity");
   using _quit = vi
     .spyOn(hostedProgramEnvironment.quit, "permissionAtom")
@@ -2424,6 +2424,53 @@ it("a stopped program's card picks among its copies, discards the one picked, an
   );
 });
 
+it("a program with no project reopens from its untitled card, and a held copy's card leaves deleting it to Settings", async () => {
+  using _app = startup();
+  await canReopen();
+  stream.state = {
+    status: "stopped",
+    others: [
+      {
+        status: "crashed",
+        copies: [
+          {
+            key: "fakecad|untitled",
+            kind: "crashed",
+            file: { kind: "untitled" },
+            recovery: true,
+            startsEmpty: true,
+            copyPath: "/state/fakecad/Unnamed.autosave",
+            keptAt: 7,
+          },
+          { ...kept("closed", "drawings/base.fcad", false), held: true, keptAt: 3 },
+        ],
+        program: FAKECAD,
+      },
+    ],
+  };
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "FakeCAD" }).click();
+  await screen.getByRole("button", { name: "Reopen" }).click();
+  await vi.waitFor(() =>
+    expect(stream.commands.filter((command) => command.label.endsWith(":reopen"))).toEqual([
+      expect.objectContaining({
+        value: expect.objectContaining({
+          input: {
+            threadId: "thread-1",
+            key: "fakecad|untitled",
+            profile: "fakecad",
+            restore: false,
+          },
+        }),
+      }),
+    ]),
+  );
+  await screen.getByRole("button", { name: "base.fcad" }).click();
+  await expect.element(screen.getByText(/It had base\.fcad open/)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Reopen" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
+});
+
 it("watches the shown program in the mini-player, which another program in the pane leaves up", async () => {
   using _app = startup();
   twoPrograms();
@@ -2436,7 +2483,7 @@ it("watches the shown program in the mini-player, which another program in the p
   ).toEqual({ kind: "blender", program: "fakecad" });
   // The pane moves on to Blender: the mini-player keeps FakeCAD in view.
   await screen.getByRole("button", { name: "Blender", exact: true }).click();
-  expect(useBlenderRoleStore.getState().programs[scopedThreadKey(threadRef)]).toBe("blender");
+  expect(useProgramRoleStore.getState().programs[scopedThreadKey(threadRef)]).toBe("blender");
 });
 
 it("the mini-player streams the program it was given, beside the pane's", async () => {
@@ -2444,7 +2491,7 @@ it("the mini-player streams the program it was given, beside the pane's", async 
   twoPrograms();
   await using _screen = await render(
     <div style={{ height: 300, width: 400 }}>
-      <FloatingBlender threadRef={threadRef} program="fakecad" onFrameSize={() => {}} />
+      <FloatingProgram threadRef={threadRef} program="fakecad" onFrameSize={() => {}} />
     </div>,
   );
   await vi.waitFor(() => expect(streamedPrograms()).toEqual(["fakecad"]));
