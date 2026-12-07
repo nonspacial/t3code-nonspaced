@@ -4,16 +4,16 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import { launchPreview } from "./BlenderLaunch.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { FREECAD_PROFILE } from "./freecadProfile.ts";
-import { openInProfile } from "./profileRoute.ts";
+import { revisionOf } from "./profileConfirmation.ts";
+import { openInProfile, profileListing } from "./profileRoute.ts";
 import {
   backupNamesOf,
   isProjectFile,
   programCommand,
   programHelperArguments,
-  tempDirEnvironment,
+  profileVariables,
   titledName,
   workingCopyNameOf,
   workingCopySuffixOf,
@@ -73,6 +73,8 @@ describe("FreeCAD's profile", () => {
   it("opens its file directly on Wayland, never handing it to a desktop FreeCAD", () => {
     const args = programHelperArguments(FREECAD_PROFILE, {
       stateDir: "/s",
+      privateTemp: "/s/tmp",
+      threadTemp: "/temp/thread",
       program: "/usr/bin/freecad",
       file: "/w/part.FCStd",
       instanceId: "i1",
@@ -84,6 +86,8 @@ describe("FreeCAD's profile", () => {
       "/s",
       "--window-title",
       "- FreeCAD",
+      "--env",
+      "FREECAD_USER_TEMP=/temp/thread",
       "--width",
       "1280",
       "--height",
@@ -98,16 +102,21 @@ describe("FreeCAD's profile", () => {
   });
 
   it("points its temp folder at the thread's own, TMPDIR at the launch's, and nothing of Blender's", () => {
-    expect(tempDirEnvironment(FREECAD_PROFILE, "/temp/thread")).toEqual({
-      FREECAD_USER_TEMP: "/temp/thread",
-    });
-    const env = launchPreview(FREECAD_PROFILE).env;
+    expect(
+      profileVariables(FREECAD_PROFILE, { privateTemp: "/launch/tmp", threadTemp: "/temp/thread" }),
+    ).toEqual([["FREECAD_USER_TEMP", "/temp/thread"]]);
+    const listing = (profile: HostedProgramProfile) =>
+      profileListing(
+        { profile, revision: revisionOf(profile), confirmed: true, changedSinceConfirmed: false },
+        null,
+      );
+    const env = listing(FREECAD_PROFILE).launch.env;
     const parts = (name: string) => env.find((variable) => variable.name === name)?.parts;
     expect(parts("FREECAD_USER_TEMP")).toEqual([{ value: "threadTemp" }]);
     expect(parts("TMPDIR")).toEqual([{ value: "privateTemp" }]);
     expect(parts("BLENDER_USER_RESOURCES")).toBeUndefined();
     expect(
-      launchPreview(BLENDER_PROFILE).env.some((v) => v.name === "BLENDER_USER_RESOURCES"),
+      listing(BLENDER_PROFILE).launch.env.some((v) => v.name === "BLENDER_USER_RESOURCES"),
     ).toBe(true);
   });
 
@@ -165,11 +174,32 @@ describe("profile rules", () => {
     }
   });
 
-  it("launches a program without a hook with its window rule and nothing of Blender's", () => {
+  it("launches a program without a hook with its window rule, its variables and nothing of Blender's", () => {
     expect(
       programHelperArguments(
-        { ...HOOKLESS, window: { ...HOOKLESS.window, appIdMatch: "sketcher" } },
-        { stateDir: "/s", program: "/bin/sketcher", file: "/w/a.skt", width: 1280, height: 720 },
+        {
+          ...HOOKLESS,
+          launch: {
+            ...HOOKLESS.launch,
+            // A name in both is set once, to the value that takes effect: the temp folder's.
+            env: {
+              SKETCH_HOME: "/opt/sketch",
+              SKETCH_RUN: "run-{instanceId}",
+              SKETCH_TEMP: "/home/user/tmp",
+            },
+            tempDirEnv: ["SKETCH_TEMP"],
+          },
+          window: { ...HOOKLESS.window, appIdMatch: "sketcher" },
+        },
+        {
+          stateDir: "/s",
+          privateTemp: "/s/tmp",
+          program: "/bin/sketcher",
+          file: "/w/a.skt",
+          instanceId: "i-1",
+          width: 1280,
+          height: 720,
+        },
       ),
     ).toEqual([
       "--state-dir",
@@ -181,6 +211,12 @@ describe("profile rules", () => {
       "--display",
       "x11",
       "--audio",
+      "--env",
+      "SKETCH_HOME=/opt/sketch",
+      "--env",
+      "SKETCH_RUN=run-i-1",
+      "--env",
+      "SKETCH_TEMP=/s/tmp",
       "--width",
       "1280",
       "--height",

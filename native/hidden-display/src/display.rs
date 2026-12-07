@@ -30,8 +30,7 @@ pub struct Paths {
     pub runtime: PathBuf,
     pub tmp: PathBuf,
     pub labwc_config: PathBuf,
-    /// Blender's settings copy, `BLENDER_USER_RESOURCES`; only Blender's launch names one.
-    pub user_resources: Option<PathBuf>,
+    pub user_resources: PathBuf,
 }
 
 /// Unix socket paths are capped at 108 bytes, and T3's state directories can be longer, so the
@@ -82,7 +81,9 @@ impl Paths {
             runtime: runtime.to_path_buf(),
             tmp: state.join("tmp"),
             labwc_config: state.join("labwc"),
-            user_resources: user_resources.map(Path::to_path_buf),
+            user_resources: user_resources
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| state.join("blender-user")),
         }
     }
 
@@ -100,10 +101,8 @@ impl Paths {
             &self.x11_only_runtime(),
             &self.tmp,
             &self.labwc_config,
-        ]
-        .into_iter()
-        .chain(&self.user_resources)
-        {
+            &self.user_resources,
+        ] {
             fs::DirBuilder::new()
                 .recursive(true)
                 .mode(0o700)
@@ -394,6 +393,8 @@ pub struct ProgramDisplay<'a> {
     pub x11: Option<&'a str>,
     /// `user_audio`'s variables, empty with audio off.
     pub audio: Env,
+    /// Blender's settings copy, as `BLENDER_USER_RESOURCES`; `None` for every other program.
+    pub user_resources: Option<&'a Path>,
 }
 
 /// labwc drops `TMPDIR` from programs it starts, so the program is started by the helper instead,
@@ -411,10 +412,10 @@ pub fn program_env(
         isolated(parent),
         &[("XDG_RUNTIME_DIR", &runtime), ("TMPDIR", &paths.tmp)],
     );
-    if let Some(resources) = &paths.user_resources {
+    if let Some(resources) = display.user_resources {
         env.push((
             "BLENDER_USER_RESOURCES".into(),
-            resources.clone().into_os_string(),
+            resources.as_os_str().to_owned(),
         ));
     }
     match display.wayland {
@@ -657,7 +658,7 @@ mod tests {
                 runtime: "/state/run".into(),
                 tmp: "/state/tmp".into(),
                 labwc_config: "/state/labwc".into(),
-                user_resources: None,
+                user_resources: "/state/blender-user".into(),
             }
         );
         assert_eq!(
@@ -667,7 +668,7 @@ mod tests {
                 Some(Path::new("/copy"))
             )
             .user_resources,
-            Some(PathBuf::from("/copy"))
+            PathBuf::from("/copy")
         );
     }
 
@@ -691,30 +692,22 @@ mod tests {
             wayland: Some(socket),
             x11: None,
             audio: Vec::new(),
+            user_resources: None,
         }
     }
 
     #[test]
     fn blender_gets_its_private_tmpdir_and_config_and_never_t3_variables() {
-        let blender = Paths::new(
-            Path::new("/state"),
-            Path::new("/state/run"),
-            Some(Path::new("/copy")),
-        );
         let env = program_env(
             parent(),
-            &blender,
-            wayland(Path::new("/state/run/wayland-0")),
+            &paths(),
+            ProgramDisplay {
+                user_resources: Some(Path::new("/state/blender-user")),
+                ..wayland(Path::new("/state/run/wayland-0"))
+            },
         );
         assert_eq!(get(&env, "TMPDIR"), ["/state/tmp"]);
-        assert_eq!(get(&env, "BLENDER_USER_RESOURCES"), ["/copy"]);
-        // Another program, launched without Blender's settings copy, gets none.
-        let other = program_env(
-            parent(),
-            &paths(),
-            wayland(Path::new("/state/run/wayland-0")),
-        );
-        assert!(get(&other, "BLENDER_USER_RESOURCES").is_empty());
+        assert_eq!(get(&env, "BLENDER_USER_RESOURCES"), ["/state/blender-user"]);
         assert_eq!(get(&env, "XDG_RUNTIME_DIR"), ["/state/run"]);
         assert_eq!(get(&env, "WAYLAND_DISPLAY"), ["/state/run/wayland-0"]);
         assert!(get(&env, "T3CODE_THREAD_ID").is_empty());
@@ -722,6 +715,17 @@ mod tests {
         assert!(get(&env, "DISPLAY").is_empty());
         assert!(get(&env, "WAYLAND_SOCKET").is_empty());
         assert_eq!(get(&env, "PATH"), ["/usr/bin"]);
+    }
+
+    #[test]
+    fn another_program_never_gets_blenders_settings_folder() {
+        let env = program_env(
+            parent(),
+            &paths(),
+            wayland(Path::new("/state/run/wayland-0")),
+        );
+        assert!(get(&env, "BLENDER_USER_RESOURCES").is_empty());
+        assert_eq!(get(&env, "TMPDIR"), ["/state/tmp"]);
     }
 
     #[test]
@@ -734,6 +738,7 @@ mod tests {
                 wayland: None,
                 x11: Some(":4"),
                 audio: Vec::new(),
+                user_resources: None,
             },
         );
         assert_eq!(get(&x11, "DISPLAY"), [":4"]);
@@ -750,6 +755,7 @@ mod tests {
                 wayland: Some(socket),
                 x11: Some(":4"),
                 audio: Vec::new(),
+                user_resources: None,
             },
         );
         assert_eq!(get(&both, "DISPLAY"), [":4"]);
@@ -770,6 +776,20 @@ mod tests {
         assert!(get(&labwc, "XAUTHORITY").is_empty());
         let program = program_env(parent, &paths(), wayland(Path::new("/s/wayland-0")));
         assert_eq!(get(&program, "LABWC_UPDATE_ACTIVATION_ENV"), ["0"]);
+    }
+
+    #[test]
+    fn a_profiles_variables_reach_the_program_but_never_replace_the_helpers() {
+        let mut parent = parent();
+        parent.extend([
+            ("FAKE_HOME".into(), "/opt/fake".into()),
+            ("TMPDIR".into(), "/home/user/tmp".into()),
+            ("WAYLAND_DISPLAY".into(), "wayland-1".into()),
+        ]);
+        let program = program_env(parent, &paths(), wayland(Path::new("/s/wayland-0")));
+        assert_eq!(get(&program, "FAKE_HOME"), ["/opt/fake"]);
+        assert_eq!(get(&program, "TMPDIR"), [paths().tmp.to_str().unwrap()]);
+        assert_eq!(get(&program, "WAYLAND_DISPLAY"), ["/s/wayland-0"]);
     }
 
     fn listen(path: &Path) -> std::os::unix::net::UnixListener {
@@ -804,6 +824,7 @@ mod tests {
                 wayland: Some(Path::new("/s/wayland-0")),
                 x11: None,
                 audio: both,
+                user_resources: None,
             },
         );
         assert_eq!(get(&program, "PULSE_SERVER"), [pulse.as_str()]);

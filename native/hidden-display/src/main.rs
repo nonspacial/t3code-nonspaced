@@ -31,7 +31,7 @@ use encoder::{ENCODER_ORDER, Encoder, EncoderKind, SharedOutput};
 const USAGE: &str = "usage:
   t3-hidden-display --state-dir DIR [options] -- COMMAND [ARGS...]
       --state-dir DIR        private runtime, tmp and labwc config live here
-      --user-resources DIR   BLENDER_USER_RESOURCES, for Blender alone (default none)
+      --user-resources DIR   Blender's BLENDER_USER_RESOURCES, set only when given
       --window-title TEXT    stream the display while the first window whose title
                              contains TEXT fills it (default: the whole display)
       --app-id ID            ... whose app id (X11: WM_CLASS) is ID; with --window-title,
@@ -42,6 +42,8 @@ const USAGE: &str = "usage:
                              stream; otherwise windows with a parent never match
       --display KIND         wayland, x11 or both: which display the program is given
                              (default wayland)
+      --env NAME=VALUE       set NAME for the program only (repeatable); never one the
+                             helper sets itself, such as DISPLAY or TMPDIR
       --audio                point the program at the user's PipeWire and PulseAudio
       --width PX --height PX initial display size (default 1280x720)
       --encoder NAME         auto, nvh264enc, vah264enc, x264enc or openh264enc (default auto)
@@ -68,6 +70,8 @@ struct RunArgs {
     bitrate: u32,
     force_screencopy: bool,
     labwc: OsString,
+    /// A profile's own variables, for the program alone.
+    env: Vec<(OsString, OsString)>,
     command: Vec<OsString>,
 }
 
@@ -84,6 +88,15 @@ enum Cli {
     Demux {
         h264: Option<PathBuf>,
     },
+}
+
+/// A plain variable name, as T3 checks a profile's: never one holding `=` or starting with a digit.
+fn is_variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+        && chars.all(|rest| rest == '_' || rest.is_ascii_alphanumeric())
 }
 
 fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
@@ -130,6 +143,7 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
         bitrate: 8000,
         force_screencopy: false,
         labwc: "labwc".into(),
+        env: Vec::new(),
         command: Vec::new(),
     };
     while let Some(arg) = first.take().or_else(|| args.next()) {
@@ -152,6 +166,15 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
             "--app-id" => app_id = Some(value()?.to_string_lossy().into_owned()),
             "--hide-first-window" => hide_first_window = true,
             "--audio" => run.audio = true,
+            "--env" => {
+                let pair = value()?;
+                let (name, value) = pair
+                    .to_str()
+                    .and_then(|pair| pair.split_once('='))
+                    .filter(|(name, _)| is_variable_name(name))
+                    .ok_or("--env takes NAME=VALUE, NAME letters, digits and _")?;
+                run.env.push((name.into(), value.into()));
+            }
             "--fullscreen" => {
                 fullscreen = Some(match value()?.to_str() {
                     Some("on-appear") => Fullscreen::OnAppear,
@@ -390,12 +413,23 @@ fn run(args: RunArgs) -> ExitCode {
         wayland: (args.display != DisplayMode::X11).then_some(socket.as_path()),
         x11: x11.as_deref(),
         audio,
+        // Only a Blender launch names its settings copy; another program never gets Blender's.
+        user_resources: args
+            .user_resources
+            .is_some()
+            .then_some(paths.user_resources.as_path()),
     };
+    // A profile's variables pass the same isolation as the user's; T3's own are set after them.
+    let program_env = display::program_env(
+        parent_env.into_iter().chain(args.env.iter().cloned()),
+        &paths,
+        program_display,
+    );
     let result = session(
         args,
         kinds,
         &socket,
-        display::program_env(parent_env, &paths, program_display),
+        program_env,
         x11.clone(),
         &emitter,
         &mut children,
@@ -785,6 +819,7 @@ mod tests {
                 bitrate: 4000,
                 force_screencopy: true,
                 labwc: "labwc".into(),
+                env: Vec::new(),
                 command: args(&["blender", "--factory-startup", "--", "--extra"]),
             })
         );
@@ -858,6 +893,40 @@ mod tests {
                 ]))
                 .is_ok()
             );
+        }
+    }
+
+    #[test]
+    fn parses_a_profiles_variables_for_the_program() {
+        let Cli::Run(run) = parse_args(args(&[
+            "--state-dir",
+            "/s",
+            "--env",
+            "FAKE_HOME=/opt/fake=1",
+            "--env",
+            "EMPTY=",
+            "--",
+            "p",
+        ]))
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            run.env,
+            vec![
+                ("FAKE_HOME".into(), "/opt/fake=1".into()),
+                ("EMPTY".into(), "".into())
+            ]
+        );
+        for bad in [
+            "NOVALUE",
+            "=x",
+            "1ABC=x",
+            "A-B=x",
+            "A B=x",
+            "\u{e9}T\u{e9}=x",
+        ] {
+            assert!(parse_args(args(&["--state-dir", "/s", "--env", bad, "--", "p"])).is_err());
         }
     }
 

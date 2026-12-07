@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - the real-Blender fixture probes the host and reads Blender's /proc entries.
+import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -53,10 +54,12 @@ import { FREECAD_PROFILE } from "./freecadProfile.ts";
 import { WorkingCopyRecord, workingCopyName } from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
+import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
 import * as HostedBlender from "./HostedBlender.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
-import { AgentProfiles } from "./profileRoute.ts";
+import { AgentProfiles, fixedProfiles, ShippedProfiles } from "./profileRoute.ts";
+import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
 import * as ProgramAgents from "./ProgramAgents.ts";
 import * as ProgramBudgets from "./ProgramBudgets.ts";
 import { blenderStatuses } from "./ProgramAgents.ts";
@@ -115,6 +118,12 @@ interface Host {
   readonly heldWords?: (word: "connected" | "viewportShown") => Effect.Effect<void>;
   /** Whether the thread is settled now; it is unless a test makes it active again. */
   readonly threadSettled?: () => boolean;
+  /** The session holding another profile's MCP for a thread; "session-1" unless a test says. */
+  readonly programMcpSession?: (threadId: ThreadId, profile: string) => string | null;
+  /** Runs before each such lookup, so a test can hold one mid-way. */
+  readonly beforeProgramMcpSession?: () => Effect.Effect<void>;
+  /** Each time another program stops being a thread's or a session's to reach. */
+  readonly programAccessEnds?: Array<HostedBlenderAgents.ProgramAccessEnd>;
   /** Whether the thread is archived now, rather than settled. */
   readonly threadArchived?: () => boolean;
   /** Holds a working copy's hold between copying it out and removing it from the project. */
@@ -264,6 +273,20 @@ const layerFor = (host: Host) =>
               : Effect.succeed(host.privatePort),
           ).pipe(Effect.provide(NetService.layer)),
           agentsAllowed: Effect.succeed(host.agentsAllowed ?? true),
+          programMcpSession: (id, profile) =>
+            (host.beforeProgramMcpSession?.() ?? Effect.void).pipe(
+              Effect.andThen(
+                Effect.sync(() =>
+                  host.programMcpSession === undefined
+                    ? "session-1"
+                    : host.programMcpSession(id, profile),
+                ),
+              ),
+            ),
+          programAccessEnded: (end) =>
+            Effect.sync(() => {
+              host.programAccessEnds?.push(end);
+            }),
           revocations: host.revocations ?? Stream.never,
           agentAccessEnded: (id, role, grant) =>
             host.accessEnded === undefined
@@ -1886,7 +1909,11 @@ describe("Salvaging what a stopped server left", () => {
             helper: NodePath.join(bin, "helper"),
             workspaceRoot: dir,
             baseDir: dir,
-          }).pipe(Layer.provide(Layer.succeed(AgentProfiles, [BLENDER_PROFILE, autosaving]))),
+          }).pipe(
+            Layer.provide(
+              Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, autosaving])),
+            ),
+          ),
         );
         const state = yield* service
           .threadState(threadId)
@@ -3057,6 +3084,26 @@ describe("Endings and recovery", () => {
       yield* service.reopen({ threadId, key: CUBE, restore: true });
       yield* awaitStatus("running");
       expect((yield* service.keptCopies(threadId))[0]).not.toHaveProperty("missing");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("reopens with its profile as it is now, and keeps the copy once that was deleted", () =>
+    Effect.gen(function* () {
+      const { service, openReady, awaitStatus, hostedDir } = yield* standIn("deleted", "");
+      yield* openReady;
+      yield* service.closeOnSettle({ threadId });
+      yield* awaitStatus("closed");
+      const refused = yield* service.reopen({ threadId, key: CUBE, restore: true }).pipe(
+        Effect.flip,
+        Effect.provide(
+          Layer.mock(HostedProgramProfiles.HostedProgramProfiles)({
+            get: () => Effect.undefined,
+          }),
+        ),
+      );
+      expect(refused.reason).toBe("profileDeleted");
+      expect((yield* service.keptCopies(threadId))[0]?.key).toBe(CUBE);
+      expect(recoveryOf(hostedDir)?.contents).toMatch(/^quit copy /);
     }).pipe(Effect.scoped),
   );
 
@@ -8829,7 +8876,10 @@ with open(os.path.join(folder, "launches.log"), "a") as log:
     log.write(json.dumps({"helper": own, "program": program,
                           "instanceId": os.environ.get("T3_PROGRAM_INSTANCE_ID"),
                           "profile": os.environ.get("T3_PROGRAM_PROFILE"),
-                          "temp": os.environ.get("FAKECAD_TEMP")}) + "\n")
+                          # Profile variables reach the program as the helper's --env.
+                          "temp": next((value.split("=", 1)[1] for flag, value in zip(own, own[1:])
+                                        if flag == "--env" and value.startswith("FAKECAD_TEMP=")),
+                                       None)}) + "\n")
 # A 1x1 PNG, written for every captured frame; the size reported is the display's.
 FRAME = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
 frames = [0]
@@ -9402,10 +9452,14 @@ const fakecad = Effect.fn(function* (
     | "fileSystem"
     | "launchRecordGate"
     | "threadSettled"
+    | "revocations"
     | "budgets"
     | "beforeThreadLookup"
   > & {
     readonly timings?: Partial<HostedBlender.HooklessTimings>;
+    /** The host has no Blender MCP: no session holds Blender's, whatever it holds besides. */
+    readonly noBlenderMcp?: boolean;
+    readonly beforeProgramMcpSession?: () => Effect.Effect<void>;
     /** How long an agent's open waits within its call, and how often a wait checks again. */
     readonly waitTimings?: {
       readonly callBudget: Duration.Input;
@@ -9423,6 +9477,9 @@ const fakecad = Effect.fn(function* (
   NodeFS.mkdirSync(runtime);
   NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
   const commandLog = NodePath.join(dir, "commands.log");
+  // Profiles whose registered MCP the thread's agent session holds.
+  const heldMcps = new Set<string>();
+  const programAccessEnds: Array<HostedBlenderAgents.ProgramAccessEnd> = [];
   const layer = layerFor({
     env: {
       PATH: bin,
@@ -9445,11 +9502,19 @@ const fakecad = Effect.fn(function* (
     ...(host.fileSystem === undefined ? {} : { fileSystem: host.fileSystem }),
     ...(host.launchRecordGate === undefined ? {} : { launchRecordGate: host.launchRecordGate }),
     ...(host.threadSettled === undefined ? {} : { threadSettled: host.threadSettled }),
+    ...(host.revocations === undefined ? {} : { revocations: host.revocations }),
+    programMcpSession: (_thread, id) => (heldMcps.has(id) ? "session-1" : null),
+    ...(host.beforeProgramMcpSession === undefined
+      ? {}
+      : { beforeProgramMcpSession: host.beforeProgramMcpSession }),
+    programAccessEnds,
     ...(host.budgets === undefined ? {} : { budgets: host.budgets }),
     ...(host.beforeThreadLookup === undefined
       ? {}
       : { beforeThreadLookup: host.beforeThreadLookup }),
   });
+  // Where `find` finds the program; moved, the profile runs another executable.
+  let programDir = bin;
   // The agent tools' service over the same hosted program service, as the MCP server builds it.
   const allowed = new Set<string>([profile.id, BLENDER_PROFILE.id]);
   // The thread's current agent session; null once it has ended.
@@ -9458,13 +9523,17 @@ const fakecad = Effect.fn(function* (
   const allowChecks = yield* Queue.unbounded<string>();
   const built = yield* Layer.build(
     ProgramAgents.layer.pipe(
+      Layer.provideMerge(HostedProgramProfiles.layer),
       Layer.provideMerge(layer),
       Layer.provideMerge(
         Layer.mergeAll(
           Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
             programAllowsAgents: (id) =>
               Queue.offer(allowChecks, id).pipe(Effect.map(() => allowed.has(id))),
-            currentSession: () => Effect.sync(() => session),
+            currentSession: () => Effect.sync(() => (host.noBlenderMcp === true ? null : session)),
+            threadMcpSession: () => Effect.sync(() => session),
+            programMcpSession: (_thread, id) =>
+              Effect.sync(() => (heldMcps.has(id) ? "session-1" : null)),
           }),
           Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
             unavailable: () => Effect.succeed(null),
@@ -9482,7 +9551,13 @@ const fakecad = Effect.fn(function* (
               ),
           }),
           Layer.mock(ProjectService.ProjectService)({}),
-          Layer.succeed(AgentProfiles, [BLENDER_PROFILE, profile]),
+          Layer.succeed(ShippedProfiles, [BLENDER_PROFILE, profile]),
+          Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, profile])),
+          // Programs are found where the stand-in's PATH has them, as the service runs them.
+          Layer.succeed(SpawnExecutableResolution, (command) => {
+            const found = NodePath.join(programDir, command);
+            return NodeFS.existsSync(found) ? found : undefined;
+          }),
           host.waitTimings === undefined
             ? Layer.empty
             : Layer.succeed(ProgramAgents.AgentWaitTimings, host.waitTimings),
@@ -9515,19 +9590,42 @@ const fakecad = Effect.fn(function* (
           )
       : [];
   const ended = NodePath.join(dir, "ended");
+  const hookLines = () => {
+    const log = NodePath.join(dir, "hook.log");
+    return NodeFS.existsSync(log)
+      ? NodeFS.readFileSync(log, "utf8")
+          .split("\n")
+          .filter((line) => line.length > 0)
+          .map(
+            (line) =>
+              JSON.parse(line) as { readonly type: string; readonly [field: string]: unknown },
+          )
+      : [];
+  };
   return {
     dir,
     layer,
     service,
     programs,
+    settings: Context.get(built, ServerSettings.ServerSettingsService),
+    programAccessEnds,
     /** The services T3's agent tools run with. */
     context: built,
     allowChecks,
+    /** Whether the thread's agent session holds the profile's registered MCP. */
+    holdsMcp: (id: string, held: boolean) => (held ? heldMcps.add(id) : heldMcps.delete(id)),
     /** The person's "Allow agents" for a profile. */
     allowAgents: (id: string, on: boolean) => (on ? allowed.add(id) : allowed.delete(id)),
     /** The thread's agent session ends. */
     endSession: () => {
       session = null;
+    },
+    /** The program moves: `find` now resolves to a copy of it elsewhere. */
+    moveProgram: () => {
+      const moved = NodePath.join(dir, "moved");
+      NodeFS.mkdirSync(moved, { recursive: true });
+      NodeFS.copyFileSync(NodePath.join(bin, "fakecad"), NodePath.join(moved, "fakecad"));
+      programDir = moved;
     },
     awaitState,
     awaitStatus: (status: HostedBlenderThreadState["status"]) =>
@@ -9544,19 +9642,13 @@ const fakecad = Effect.fn(function* (
         string,
         unknown
       >,
-    /** Every line T3 sent the plugin. */
-    hookCommands: () => {
-      const log = NodePath.join(dir, "hook.log");
-      return NodeFS.existsSync(log)
-        ? NodeFS.readFileSync(log, "utf8")
-            .split("\n")
-            .filter((line) => line.length > 0)
-            .map(
-              (line) =>
-                JSON.parse(line) as { readonly type: string; readonly [field: string]: unknown },
-            )
-        : [];
-    },
+    /** Every line T3 sent the plugin, but what it said of the plugin's agent listener. */
+    hookCommands: () => hookLines().filter((line) => !line.type.endsWith("AgentListener")),
+    /** What T3 told the plugin of its own agent listener, in order. */
+    agentListenerCommands: () =>
+      hookLines()
+        .map((line) => line.type)
+        .filter((type) => type.endsWith("AgentListener")),
     /** How the stand-in ended: `closed`, `crashed`, `answered` or `stopped` by T3. */
     ended: () => (NodeFS.existsSync(ended) ? NodeFS.readFileSync(ended, "utf8") : null),
     /** What each launch folder says of how its run is ending, for the next start to read. */
@@ -9675,6 +9767,259 @@ describe("A program without a hook", () => {
         yield* service.forgetThread({ threadId });
         yield* fileAppears(NodePath.dirname(temp), temp, () => !NodeFS.existsSync(temp));
       }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "gives a profile's MCP a port its launch fills, and the thread's agent a grant only while it runs",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, programs, openRunning, launches, awaitStatus, holdsMcp } =
+          yield* fakecad("hookless-mcp", { close: "exits" }, FAKECAD_WITH_MCP);
+        yield* openRunning;
+        const grant = yield* service.programGrant({
+          threadId,
+          role: "working",
+          profile: "fakecad",
+          session: "session-1",
+        });
+        assert(grant._tag === "granted");
+        const [launch] = launches();
+        const file = NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad");
+        expect(launch?.program).toEqual([
+          NodePath.join(dir, "bin", "fakecad"),
+          file,
+          "--mcp-port",
+          String(grant.port),
+        ]);
+        expect(grant.values).toEqual({
+          port: grant.port,
+          instanceId: launch?.instanceId,
+          file,
+          folder: NodePath.dirname(file),
+        });
+        // Only this thread's own program of that profile, in that role.
+        for (const other of [
+          {
+            threadId: ThreadId.make("thread-other"),
+            role: "working",
+            profile: "fakecad",
+            session: "session-1",
+          },
+          { threadId, role: "master", profile: "fakecad", session: "session-1" },
+          { threadId, role: "working", profile: "blender", session: "session-1" },
+        ] as const) {
+          expect(yield* service.programGrant(other)).toEqual({ _tag: "none" });
+        }
+        // Its MCP server is named only to a session that was given it.
+        const status = yield* programs.status({ threadId, session: "session-1" });
+        expect(status.programs[0]).toMatchObject({ profile: "fakecad", port: grant.port });
+        expect(status.programs[0]).not.toHaveProperty("mcpServer");
+        holdsMcp("fakecad", true);
+        expect(
+          (yield* programs.status({ threadId, session: "session-1" })).programs[0],
+        ).toMatchObject({ mcpServer: "fakecad-hosted" });
+        expect(
+          (yield* programs.status({ threadId, session: "session-2" })).programs[0],
+        ).not.toHaveProperty("mcpServer");
+        // Input needs what its MCP needs: the grant, and the session that holds the MCP.
+        const drive = programs
+          .input({ threadId, session: "session-1", profile: "fakecad", actions: [] })
+          .pipe(
+            Effect.flip,
+            Effect.map((error) => error.reason),
+            Effect.orElseSucceed(() => ""),
+          );
+        holdsMcp("fakecad", false);
+        expect(yield* drive).toContain("Your access to this thread's FakeCAD ended");
+        holdsMcp("fakecad", true);
+        expect(yield* drive).not.toContain("Your access to this thread's FakeCAD ended");
+
+        yield* service.closeOnSettle({ threadId });
+        yield* awaitStatus("stopped");
+        expect(
+          yield* service.programGrant({
+            threadId,
+            role: "working",
+            profile: "fakecad",
+            session: "session-1",
+          }),
+        ).toEqual({ _tag: "none" });
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("grants another program's master only to the agent session that opened it", () =>
+    Effect.gen(function* () {
+      const { service } = yield* fakecad("hookless-mcp-master", {}, FAKECAD_WITH_MCP);
+      yield* service.openMaster(
+        { threadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD_WITH_MCP, agentSession: "session-1" },
+      );
+      yield* service.masterState(threadId).pipe(
+        Stream.filter((state) => state.status === "running"),
+        Stream.runHead,
+      );
+      const grantFor = (session: string) =>
+        service
+          .programGrant({ threadId, role: "master", profile: "fakecad", session })
+          .pipe(Effect.map((grant) => grant._tag));
+      expect(yield* grantFor("session-1")).toBe("granted");
+      expect(yield* grantFor("session-2")).toBe("none");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("gives a thread sharing another program a working grant, which ends as it leaves", () =>
+    Effect.gen(function* () {
+      const { service, openRunning, programAccessEnds } = yield* fakecad(
+        "hookless-mcp-shared",
+        { close: "exits" },
+        FAKECAD_WITH_MCP,
+      );
+      yield* openRunning;
+      yield* service.open(
+        { threadId: otherThreadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD_WITH_MCP },
+      );
+      const grantFor = (thread: ThreadId) =>
+        service
+          .programGrant({ threadId: thread, role: "working", profile: "fakecad", session: "s" })
+          .pipe(Effect.map((grant) => grant._tag));
+      expect(yield* grantFor(otherThreadId)).toBe("granted");
+      yield* service.closeOnSettle({ threadId: otherThreadId });
+      // Its MCP servers end with its share; the thread that opened it keeps its own.
+      expect(programAccessEnds).toContainEqual({
+        profile: "fakecad",
+        threadId: otherThreadId,
+        role: "working",
+      });
+      expect(yield* grantFor(otherThreadId)).toBe("none");
+      expect(yield* grantFor(threadId)).toBe("granted");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("grants nothing to a thread that leaves while its grant is being checked", () =>
+    Effect.gen(function* () {
+      let armed = false;
+      const reached = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { dir, service, openRunning, holdsMcp, settings, agentListenerCommands } =
+        yield* fakecad(
+          "hook-grant-leave",
+          { close: "exits", hook: {} },
+          {
+            ...HOOKED,
+            hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] },
+            mcp: FAKECAD_WITH_MCP.mcp,
+          },
+          {
+            beforeProgramMcpSession: () => {
+              if (!armed) return Effect.void;
+              armed = false;
+              return Deferred.succeed(reached, undefined).pipe(
+                Effect.andThen(Deferred.await(release)),
+              );
+            },
+          },
+        );
+      yield* openRunning;
+      holdsMcp("fakecad", true);
+      yield* settings.updateSettings({
+        hostedPrograms: { enabled: true, programs: { fakecad: { allowAgents: true } } },
+      });
+      // The switch's own sync has run once its plugin is told to listen.
+      yield* fileAppears(dir, NodePath.join(dir, "hook.log"), () =>
+        agentListenerCommands().includes("grantAgentListener"),
+      );
+      yield* service.open(
+        { threadId: otherThreadId, relativePath: "drawing.fcad" },
+        {
+          profile: { ...HOOKED, mcp: FAKECAD_WITH_MCP.mcp },
+        },
+      );
+      armed = true;
+      const granting = yield* service
+        .programGrant({
+          threadId: otherThreadId,
+          role: "working",
+          profile: "fakecad",
+          session: "session-1",
+        })
+        .pipe(Effect.forkScoped);
+      // Mid-check, the thread leaves the program it shared.
+      yield* Deferred.await(reached);
+      yield* service.closeOnSettle({ threadId: otherThreadId });
+      yield* Deferred.succeed(release, undefined);
+      expect((yield* Fiber.join(granting))._tag).toBe("none");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("opens a master's listener as an agent session joins it while it runs", () =>
+    Effect.gen(function* () {
+      const profile: HostedProgramProfile = {
+        ...HOOKED,
+        hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] },
+        mcp: FAKECAD_WITH_MCP.mcp,
+      };
+      const { dir, service, holdsMcp, settings, agentListenerCommands } = yield* fakecad(
+        "hook-master-join",
+        { hook: {} },
+        profile,
+      );
+      holdsMcp("fakecad", true);
+      yield* settings.updateSettings({
+        hostedPrograms: { enabled: true, programs: { fakecad: { allowAgents: true } } },
+      });
+      const told = (expected: ReadonlyArray<string>) =>
+        fileAppears(
+          dir,
+          NodePath.join(dir, "hook.log"),
+          () => agentListenerCommands().length >= expected.length,
+        ).pipe(Effect.map(() => expect(agentListenerCommands()).toEqual(expected)));
+      // The person opens the master: no agent session asked for it, so it listens for none.
+      yield* service.openMaster({ threadId, relativePath: "drawing.fcad" }, { profile });
+      yield* service.masterState(threadId).pipe(
+        Stream.filter((state) => state.status === "running"),
+        Stream.runHead,
+      );
+      yield* told(["stopAgentListener"]);
+      // Another thread's agent session joins it as it runs: it listens, with no call needed.
+      yield* service.openMaster(
+        { threadId: otherThreadId, relativePath: "drawing.fcad" },
+        { profile, agentSession: "session-1" },
+      );
+      yield* told(["stopAgentListener", "grantAgentListener"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("keeps another program's master grant when Blender's switch goes off", () =>
+    Effect.gen(function* () {
+      const revocations =
+        yield* Queue.unbounded<HostedBlenderAgents.HostedBlenderRevocation | null>();
+      const { service } = yield* fakecad("hookless-mcp-master-switch", {}, FAKECAD_WITH_MCP, {
+        revocations: Stream.fromQueue(revocations),
+      });
+      yield* service.openMaster(
+        { threadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD_WITH_MCP, agentSession: "session-1" },
+      );
+      yield* service.masterState(threadId).pipe(
+        Stream.filter((state) => state.status === "running"),
+        Stream.runHead,
+      );
+      yield* Queue.offer(revocations, null);
+      // The revocation is handled in turn; a session's own end still takes the grant.
+      yield* Queue.offer(revocations, { threadId: otherThreadId, session: "other" });
+      yield* Effect.yieldNow;
+      const grant = () =>
+        service
+          .programGrant({ threadId, role: "master", profile: "fakecad", session: "session-1" })
+          .pipe(Effect.map((granted) => granted._tag));
+      expect(yield* grant()).toBe("granted");
+      yield* Queue.offer(revocations, { threadId, session: "session-1" });
+      yield* Effect.yieldNow;
+      expect(
+        yield* grant().pipe(Effect.repeat({ until: (tag) => tag === "none", times: 50 })),
+      ).toBe("none");
+    }).pipe(Effect.scoped),
   );
 
   it.live("a known-clean program closes when its thread settles", () =>
@@ -10313,6 +10658,54 @@ describe("A program without a hook", () => {
         readiness: { status: "notSetUp", missing: ["blender"] },
       });
       yield* openRunning;
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("A program whose hook speaks agentAccess", () => {
+  it.live("opens its own listener only while a session holding its MCP may reach it", () =>
+    Effect.gen(function* () {
+      const { dir, service, openRunning, agentListenerCommands, settings, holdsMcp } =
+        yield* fakecad(
+          "hook-agent-access",
+          { hook: {} },
+          {
+            ...HOOKED,
+            hook: { ...HOOKED.hook!, supports: ["state", "agentAccess"] },
+            mcp: FAKECAD_WITH_MCP.mcp,
+          },
+        );
+      yield* openRunning;
+      const access = agentListenerCommands;
+      const told = (expected: ReadonlyArray<string>) =>
+        fileAppears(
+          dir,
+          NodePath.join(dir, "hook.log"),
+          () =>
+            NodeFS.existsSync(NodePath.join(dir, "hook.log")) && access().length >= expected.length,
+        ).pipe(Effect.map(() => expect(access()).toEqual(expected)));
+      const grantChecked = service.programGrant({
+        threadId,
+        role: "working",
+        profile: "fakecad",
+        session: "session-1",
+      });
+      yield* told(["stopAgentListener"]);
+      // Switched on, but no session holds its MCP: the listener stays shut.
+      yield* settings.updateSettings({
+        hostedPrograms: { enabled: true, programs: { fakecad: { allowAgents: true } } },
+      });
+      yield* grantChecked;
+      expect(access()).toEqual(["stopAgentListener"]);
+      // A session that holds it, seen when its grant is checked: the listener opens.
+      holdsMcp("fakecad", true);
+      yield* grantChecked;
+      yield* told(["stopAgentListener", "grantAgentListener"]);
+      // Switched off: it shuts again.
+      yield* settings.updateSettings({
+        hostedPrograms: { programs: { fakecad: { allowAgents: false } } },
+      });
+      yield* told(["stopAgentListener", "grantAgentListener", "stopAgentListener"]);
     }).pipe(Effect.scoped),
   );
 });
@@ -12140,6 +12533,59 @@ describe("Open modes and working copies for any program", () => {
       });
     }).pipe(Effect.scoped),
   );
+
+  it.live(
+    "reopens a kept copy after a restart in its own profile, found by id, or not at all",
+    () =>
+      Effect.gen(function* () {
+        const { dir, layer } = yield* fakecad("reopen-by-id", {});
+        const key = "fakecad|workspace:drawing.fcad";
+        const copy = NodePath.join(
+          dir,
+          "userdata",
+          "hosted-programs",
+          "blender",
+          "recovery",
+          Buffer.from(threadId).toString("base64url"),
+          NodeCrypto.createHash("sha256").update(key).digest("hex"),
+        );
+        NodeFS.mkdirSync(copy, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(copy, "session.blend"), "unsaved work\n");
+        NodeFS.writeFileSync(
+          NodePath.join(copy, "record.json"),
+          JSON.stringify({
+            profile: "fakecad",
+            threadId,
+            file: { kind: "workspace", relativePath: "drawing.fcad" },
+            kind: "crashed",
+            recovery: true,
+            keptAt: 1,
+          }),
+        );
+        // The server after a restart, which has launched nothing of FakeCAD's yet.
+        const service = yield* serviceFor(layer);
+        const asked: Array<string> = [];
+        const profilesWith = (present: boolean) =>
+          Layer.mock(HostedProgramProfiles.HostedProgramProfiles)({
+            get: (id) =>
+              Effect.sync(() => {
+                asked.push(id);
+                return present && id === FAKECAD.id ? ({ profile: FAKECAD } as never) : undefined;
+              }),
+          });
+        const deleted = yield* service
+          .reopen({ threadId, key, restore: false })
+          .pipe(Effect.flip, Effect.provide(profilesWith(false)));
+        expect(deleted.reason).toBe("profileDeleted");
+        expect(asked).toEqual(["fakecad"]);
+        yield* service
+          .reopen({ threadId, key, restore: false })
+          .pipe(Effect.provide(profilesWith(true)));
+        expect((yield* service.programs(threadId)).map((program) => program.profile.id)).toEqual([
+          "fakecad",
+        ]);
+      }).pipe(Effect.scoped),
+  );
 });
 
 /** KWrite as a profile with no hook: its title marks an unsaved file with `*`. */
@@ -12357,6 +12803,102 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         yield* awaitState((state) => state.status === "running" && !state.dirty);
         expect(yield* unsaved).toBe("no");
         expect(NodeFS.readFileSync(note, "utf8")).toBe("Hi!hello\n");
+        yield* service.quit({ threadId, save: false });
+        yield* awaitState((state) => state.status === "stopped");
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a profile's own variables reach KWrite alone, and its temp variables its private folder",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* tempDir("real-kwrite-env");
+        const workspace = NodePath.join(dir, "work");
+        NodeFS.mkdirSync(workspace, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(workspace, "note.txt"), "hello\n");
+        const xdg = Object.fromEntries(
+          ["CONFIG", "DATA", "CACHE", "STATE"].map((kind) => {
+            const folder = NodePath.join(dir, kind.toLowerCase());
+            NodeFS.mkdirSync(folder);
+            return [`XDG_${kind}_HOME`, folder];
+          }),
+        );
+        const service = yield* serviceFor(
+          layerFor({
+            env: {
+              PATH: hostEnvironment.PATH,
+              XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR,
+              ...xdg,
+            },
+            helper: helperBuild,
+            workspaceRoot: workspace,
+            baseDir: dir,
+          }),
+        );
+        const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+        yield* service.threadState(threadId).pipe(
+          Stream.map(shownProgram),
+          Stream.runForEach((state) => Queue.offer(states, state)),
+          Effect.forkScoped,
+        );
+        const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
+          Queue.take(states).pipe(Effect.repeat({ until }));
+        const profile = {
+          ...KWRITE,
+          launch: {
+            ...KWRITE.launch,
+            env: { T3_TEST_PROFILE_VAR: "from-profile-{instanceId}", TMPDIR: "/not/its/tmp" },
+            tempDirEnv: ["T3_TEST_PROFILE_TEMP"],
+          },
+        } satisfies HostedProgramProfile;
+        yield* service.open({ threadId, relativePath: "note.txt" }, { profile });
+        yield* awaitState((state) => state.status === "running");
+        const [program] = yield* service.programs(threadId);
+        const instanceId = program!.instanceId;
+        // Every process of this launch: the helper, labwc and KWrite, by the id T3 gave it.
+        const environOf = (pid: string) => {
+          try {
+            return new Map(
+              NodeFS.readFileSync(`/proc/${pid}/environ`, "utf8")
+                .split("\0")
+                .filter((entry) => entry.includes("="))
+                .map((entry) => [
+                  entry.slice(0, entry.indexOf("=")),
+                  entry.slice(entry.indexOf("=") + 1),
+                ]),
+            );
+          } catch {
+            return new Map<string, string>();
+          }
+        };
+        const launched = NodeFS.readdirSync("/proc")
+          .filter((pid) => /^\d+$/.test(pid))
+          .map((pid) => ({
+            pid,
+            comm: (() => {
+              try {
+                return NodeFS.readFileSync(`/proc/${pid}/comm`, "utf8").trim();
+              } catch {
+                return "";
+              }
+            })(),
+            env: environOf(pid),
+          }))
+          .filter(({ env }) => env.get("T3_PROGRAM_INSTANCE_ID") === instanceId);
+        const kwrite = launched.find(({ comm }) => comm === "kwrite");
+        expect(kwrite, launched.map(({ comm }) => comm).join(", ")).toBeDefined();
+        expect(kwrite!.env.get("T3_TEST_PROFILE_VAR")).toBe(`from-profile-${instanceId}`);
+        // The helper's own private TMPDIR, which a profile never replaces.
+        const temp = kwrite!.env.get("T3_TEST_PROFILE_TEMP");
+        expect(temp).toBe(kwrite!.env.get("TMPDIR"));
+        expect(temp).not.toBe("/not/its/tmp");
+        expect(NodeFS.statSync(temp!).isDirectory()).toBe(true);
+        // Blender's settings copy is Blender's alone.
+        expect(kwrite!.env.has("BLENDER_USER_RESOURCES")).toBe(false);
+        // Never the helper's or labwc's.
+        for (const other of launched.filter(({ comm }) => comm !== "kwrite")) {
+          expect(other.env.has("T3_TEST_PROFILE_VAR"), other.comm).toBe(false);
+        }
         yield* service.quit({ threadId, save: false });
         yield* awaitState((state) => state.status === "stopped");
       }).pipe(Effect.scoped),
@@ -12719,12 +13261,14 @@ const twoPrograms = Effect.fn(function* (
   // The agent tools' service beside it, as the MCP server builds it.
   const built = yield* Layer.build(
     ProgramAgents.layer.pipe(
+      Layer.provideMerge(HostedProgramProfiles.layer),
       Layer.provideMerge(layer),
       Layer.provideMerge(
         Layer.mergeAll(
           Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
             programAllowsAgents: () => Effect.succeed(true),
             currentSession: () => Effect.succeed("session-1"),
+            threadMcpSession: () => Effect.succeed("session-1"),
           }),
           Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
             unavailable: () => Effect.succeed(null),
@@ -12742,7 +13286,13 @@ const twoPrograms = Effect.fn(function* (
               ),
           }),
           Layer.mock(ProjectService.ProjectService)({}),
-          Layer.succeed(AgentProfiles, [BLENDER_PROFILE, FAKECAD]),
+          Layer.succeed(ShippedProfiles, [BLENDER_PROFILE, FAKECAD]),
+          Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, FAKECAD])),
+          // Programs are found where the stand-in's PATH has them, as the service runs them.
+          Layer.succeed(SpawnExecutableResolution, (command) => {
+            const found = NodePath.join(bin, command);
+            return NodeFS.existsSync(found) ? found : undefined;
+          }),
         ),
       ),
     ),
@@ -13908,6 +14458,21 @@ describe("Memory budgets", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("with no Blender, an agent's open admitted from the memory queue opens", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({ admitAtOnce: true });
+      const { programs, awaitState } = yield* fakecad("budget-no-blender", {}, FAKECAD, {
+        budgets: budgets.service,
+        noBlenderMcp: true,
+      });
+      expect(yield* programs.open(budgetCall)).toMatchObject({
+        profile: "fakecad",
+        opened: "direct",
+      });
+      yield* awaitState((state) => state.status === "running");
+    }).pipe(Effect.scoped),
+  );
+
   it.live("an agent's admitted open holds its admitted place, so it counts once", () =>
     Effect.gen(function* () {
       const budgets = yield* fakeBudgets({ admitAtOnce: true });
@@ -13992,6 +14557,26 @@ describe("Memory budgets", () => {
       expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
       allowAgents(FAKECAD.id, true);
       expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a wait goes once its profile would run another program, so a retry queues fresh", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      const { programs, moveProgram, dir } = yield* fakecad("budget-moved", {}, FAKECAD, {
+        budgets: budgets.service,
+        waitTimings: WAIT,
+      });
+      yield* programs.open(budgetCall).pipe(Effect.forkScoped);
+      yield* budgets.waitingSeen;
+      moveProgram();
+      yield* TestClock.adjust(WAIT.recheck);
+      yield* TestClock.adjust("1 millis");
+      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+      yield* budgets.admit;
+      yield* TestClock.adjust("1 millis");
+      expect(budgets.tracked).toEqual([]);
+      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
     }).pipe(Effect.scoped),
   );
 

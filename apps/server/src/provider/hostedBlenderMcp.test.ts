@@ -3,11 +3,12 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   BLENDER_MCP_READ_ONLY_TOOLS,
+  BLENDER_PROGRAM_MCP,
   claudeHostedBlenderOverrides,
   claudeHostedBlenderToolDecision,
   codexHostedBlenderApprovalsKey,
   codexHostedBlenderConfig,
-  hostedBlenderHttpServers,
+  programMcpsReadOnly,
 } from "./hostedBlenderMcp.ts";
 
 const session = {
@@ -19,6 +20,7 @@ const session = {
     masterPort: 41002,
     tmpDir: "/tmp/t3hb-mcp",
   },
+  programMcps: [BLENDER_PROGRAM_MCP],
 };
 const otherSession = { ...session, authorizationHeader: "Bearer later-token" };
 
@@ -31,23 +33,6 @@ const policy = (runtimeMode: RuntimeMode, interactionMode: "default" | "plan" = 
 const ASKING_MODES = ["approval-required", "auto-accept-edits", "auto"] as const;
 const readOnlyFor = (server: string) =>
   BLENDER_MCP_READ_ONLY_TOOLS.map((tool) => `mcp__${server}__${tool}`);
-
-describe("hostedBlenderHttpServers", () => {
-  it("serves both roles from T3's own MCP endpoint, with the session's credential and no port", () => {
-    expect(hostedBlenderHttpServers(session)).toEqual([
-      {
-        name: "blender-hosted",
-        url: "http://127.0.0.1:3773/mcp/blender-hosted",
-        authorizationHeader: "Bearer session-token",
-      },
-      {
-        name: "blender-master",
-        url: "http://127.0.0.1:3773/mcp/blender-master",
-        authorizationHeader: "Bearer session-token",
-      },
-    ]);
-  });
-});
 
 describe("Claude approvals", () => {
   it("pre-approves every Blender tool in full access", () => {
@@ -199,5 +184,64 @@ describe("Claude decisions for forwarded Blender calls", () => {
     expect(claudeHostedBlenderToolDecision("mcp__blender-hosted__get_objects_summary", plan)).toBe(
       "default",
     );
+  });
+});
+
+describe("another profile's registered MCP", () => {
+  const fakecad = { profile: "fakecad", readOnlyTools: ["inspect"] };
+  const both = {
+    ...session,
+    programMcps: [{ profile: "blender", readOnlyTools: BLENDER_MCP_READ_ONLY_TOOLS }, fakecad],
+  };
+  const onlyFakecad = {
+    endpoint: session.endpoint,
+    authorizationHeader: session.authorizationHeader,
+    programMcps: [fakecad],
+  };
+
+  it("serves it as <profile>-hosted and <profile>-master beside Blender's, to Claude and Codex", () => {
+    const claude = claudeHostedBlenderOverrides(both, policy("auto"));
+    expect(Object.keys(claude.mcpServers)).toEqual([
+      "blender-hosted",
+      "blender-master",
+      "fakecad-hosted",
+      "fakecad-master",
+    ]);
+    expect(claude.mcpServers["fakecad-master"]).toEqual({
+      type: "http",
+      url: "http://127.0.0.1:3773/mcp/fakecad-master",
+      headers: { Authorization: "Bearer session-token" },
+    });
+    expect(claude.allowedTools).toContain("mcp__fakecad-hosted__inspect");
+    expect(claude.allowedTools).not.toContain("mcp__fakecad-hosted__draw");
+    expect(Object.keys(codexHostedBlenderConfig(onlyFakecad, policy("auto")))).toEqual([
+      "mcp_servers.fakecad-hosted",
+      "mcp_servers.fakecad-master",
+    ]);
+    expect(codexHostedBlenderApprovalsKey(onlyFakecad, policy("auto"))).toBeDefined();
+  });
+
+  it("passes only the tools the profile lists as read-only in plan mode", () => {
+    const plan = policy("full-access", "plan");
+    expect(programMcpsReadOnly(onlyFakecad, plan)).toBe(true);
+    expect(programMcpsReadOnly(onlyFakecad, policy("auto"))).toBe(false);
+    expect(codexHostedBlenderConfig(onlyFakecad, plan)["mcp_servers.fakecad-hosted"]).toMatchObject(
+      { enabled_tools: ["inspect"] },
+    );
+    const decide = (tool: string, given: ReturnType<typeof policy>) =>
+      claudeHostedBlenderToolDecision(tool, given, both.programMcps);
+    expect(decide("mcp__fakecad-hosted__inspect", plan)).toBe("default");
+    expect(decide("mcp__fakecad-master__draw", plan)).toBe("deny");
+    expect(decide("mcp__fakecad-hosted__draw", policy("auto"))).toBe("ask");
+    expect(decide("mcp__fakecad-hosted__draw", policy("full-access"))).toBe("default");
+    expect(decide("mcp__blender-hosted__execute_blender_code", plan)).toBe("deny");
+    expect(
+      claudeHostedBlenderToolDecision("mcp__fakecad-hosted__draw", plan),
+      "a server the session wasn't given is not T3's to decide",
+    ).toBe("default");
+    expect(
+      claudeHostedBlenderToolDecision("mcp__blender-hosted__a_new_writer", plan, [fakecad]),
+      "Blender's list holds whatever the session was given",
+    ).toBe("deny");
   });
 });

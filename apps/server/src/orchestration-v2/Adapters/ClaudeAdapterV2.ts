@@ -40,8 +40,12 @@ import {
   type ClaudeModelLedger,
 } from "../../provider/ClaudeTurnTokenUsage.ts";
 import {
+  BLENDER_HOSTED_MCP_SERVER,
+  BLENDER_MASTER_MCP_SERVER,
   claudeHostedBlenderOverrides,
   claudeHostedBlenderToolDecision,
+  programMcpRegistrations,
+  programMcpsReadOnly,
 } from "../../provider/hostedBlenderMcp.ts";
 import { toMcpElicitationResponse } from "../../provider/CodexMcpElicitation.ts";
 import {
@@ -2696,22 +2700,36 @@ const subagentDeviceInstructions: HookCallback = () =>
     },
   });
 
+const programPlanDenial = (toolName: string) =>
+  [BLENDER_HOSTED_MCP_SERVER, BLENDER_MASTER_MCP_SERVER].some((server) =>
+    toolName.startsWith(`mcp__${server}__`),
+  )
+    ? "Plan mode offers only read-only Blender tools: scene summaries, screenshots and doc search."
+    : "Plan mode offers only the read-only tools this hosted program's profile lists.";
+
 // PreToolUse hooks run before Claude's permission rules and modes, so no allow rule or mode can
-// let a hosted Blender tool off the read-only list through in Plan, a tool added later included.
-const denyHostedBlenderWritesInPlan: HookCallback = (hookInput) =>
-  Promise.resolve(
-    hookInput.hook_event_name === "PreToolUse" &&
-      claudeHostedBlenderToolDecision(hookInput.tool_name, HOSTED_BLENDER_PLAN_POLICY) === "deny"
-      ? {
-          hookSpecificOutput: {
-            hookEventName: "PreToolUse" as const,
-            permissionDecision: "deny" as const,
-            permissionDecisionReason:
-              "Plan mode offers only read-only Blender tools: scene summaries, screenshots and doc search.",
-          },
-        }
-      : {},
-  );
+// let a hosted program's tool off its read-only list through in Plan, a tool added later included.
+const denyHostedProgramWritesInPlan =
+  (
+    registrations: ReadonlyArray<McpProviderSession.ProgramMcpRegistration> | undefined,
+  ): HookCallback =>
+  (hookInput) =>
+    Promise.resolve(
+      hookInput.hook_event_name === "PreToolUse" &&
+        claudeHostedBlenderToolDecision(
+          hookInput.tool_name,
+          HOSTED_BLENDER_PLAN_POLICY,
+          registrations,
+        ) === "deny"
+        ? {
+            hookSpecificOutput: {
+              hookEventName: "PreToolUse" as const,
+              permissionDecision: "deny" as const,
+              permissionDecisionReason: programPlanDenial(hookInput.tool_name),
+            },
+          }
+        : {},
+    );
 const HOSTED_BLENDER_PLAN_POLICY = { runtimeMode: "approval-required", interactionMode: "plan" };
 
 export function makeClaudeQueryOptions(input: {
@@ -2735,8 +2753,10 @@ export function makeClaudeQueryOptions(input: {
   readonly deviceToolsAvailable?: boolean;
   /** T3 gave the session its hosted Blender MCP servers. */
   readonly hostedBlenderToolsAvailable?: boolean;
-  /** Plan mode: only the read-only hosted Blender tools may run. */
+  /** Plan mode: only the read-only hosted program tools may run. */
   readonly hostedBlenderReadOnly?: boolean;
+  /** The program MCPs whose read-only tools plan mode passes; Blender's alone when absent. */
+  readonly programMcps?: ReadonlyArray<McpProviderSession.ProgramMcpRegistration>;
   readonly tools?: ClaudeAgentSdkQueryTools;
   readonly allowedTools?: ReadonlyArray<string>;
   readonly disallowedTools?: ReadonlyArray<string>;
@@ -2921,7 +2941,7 @@ export function makeClaudeQueryOptions(input: {
               ? { SubagentStart: [{ hooks: [subagentDeviceInstructions] }] }
               : {}),
             ...(blenderReadOnly
-              ? { PreToolUse: [{ hooks: [denyHostedBlenderWritesInPlan] }] }
+              ? { PreToolUse: [{ hooks: [denyHostedProgramWritesInPlan(input.programMcps)] }] }
               : {}),
             ...(input.onStop === undefined ? {} : { Stop: [{ hooks: [input.onStop] }] }),
           },
@@ -3079,22 +3099,19 @@ export function claudeMcpQueryOverrides(input: {
   const mcpAllowedTools = input.readOnlySandbox
     ? CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS
     : [CLAUDE_T3_MCP_TOOL_WILDCARD];
-  const blender = claudeHostedBlenderOverrides(
-    session,
-    input.runtimePolicy ?? {
-      runtimeMode: "approval-required",
-      ...(input.readOnlySandbox ? { sandboxPolicy: { type: "readOnly" } } : {}),
-    },
-  );
+  const policy = input.runtimePolicy ?? {
+    runtimeMode: "approval-required",
+    ...(input.readOnlySandbox ? { sandboxPolicy: { type: "readOnly" } } : {}),
+  };
+  const blender = claudeHostedBlenderOverrides(session, policy);
   // The user's servers are not pre-approved: full access already skips the
   // prompt, so an allow rule would only bypass the modes that ask to approve.
   return {
     allowedTools: Array.from(
       new Set([...(input.allowedTools ?? []), ...mcpAllowedTools, ...blender.allowedTools]),
     ),
-    ...(blender.disallowedTools.length === 0
-      ? {}
-      : { disallowedTools: blender.disallowedTools, hostedBlenderReadOnly: true as const }),
+    ...(blender.disallowedTools.length === 0 ? {} : { disallowedTools: blender.disallowedTools }),
+    ...(programMcpsReadOnly(session, policy) ? { hostedBlenderReadOnly: true as const } : {}),
     mcpServers: {
       ...claudeUserMcpServers(tools.servers),
       [CLAUDE_T3_MCP_SERVER]: {
@@ -14053,12 +14070,12 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
           const blenderDecision = claudeHostedBlenderToolDecision(
             toolName,
             context.input.runtimePolicy,
+            programMcpRegistrations(yield* mcpSessions.read(context.input.threadId)),
           );
           if (blenderDecision === "deny") {
             return {
               behavior: "deny",
-              message:
-                "Plan mode offers only read-only Blender tools: scene summaries, screenshots and doc search.",
+              message: programPlanDenial(toolName),
               toolUseID: callbackOptions.toolUseID,
             } satisfies PermissionResult;
           }
@@ -14848,8 +14865,13 @@ export const makeClaudeAdapterV2 = Effect.fn("makeClaudeAdapterV2")(function* (
               ? {}
               : { disallowedTools: mcpOverrides.disallowedTools }),
             deviceToolsAvailable: mcpSession?.capabilities?.has("device") === true,
-            hostedBlenderToolsAvailable: mcpSession?.hostedBlender !== undefined,
-            ...(mcpOverrides.hostedBlenderReadOnly === true ? { hostedBlenderReadOnly: true } : {}),
+            hostedBlenderToolsAvailable: mcpSession?.capabilities?.has("hosted-programs") === true,
+            ...(mcpOverrides.hostedBlenderReadOnly === true
+              ? {
+                  hostedBlenderReadOnly: true,
+                  programMcps: programMcpRegistrations(mcpSession),
+                }
+              : {}),
             permissionMode: queryPolicy.permissionMode,
             ...(queryPolicy.allowDangerouslySkipPermissions === undefined
               ? {}

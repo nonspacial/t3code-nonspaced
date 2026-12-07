@@ -2716,3 +2716,81 @@ it.effect("publishes edits made before the restored settings watch is registered
     }).pipe(Effect.provide(settingsLayer));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
 );
+
+it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
+  "hosted program profiles under a managed policy",
+  (it) => {
+    const confirmedProfile = {
+      schemaVersion: 1,
+      id: "policy-made",
+      name: "Policy made",
+      origin: "user",
+      find: ["sh"],
+      launch: { command: ["sh"], display: "wayland", audio: false, sessionBus: "user" },
+      window: { fullscreen: "afterAppear", hideFirstWindow: false },
+      project: { kind: "none", extensions: [], defaultOpen: "direct" },
+      recovery: { files: [], note: "" },
+      confirmed: { at: "2026-01-01T00:00:00.000Z", revision: "forged", program: "/bin/sh" },
+    };
+    // A policy is not a person's confirmation: it never supplies profiles or overrides, whether
+    // it manages `hostedPrograms` whole or names their paths.
+    it.effect.each([
+      {
+        name: "whole",
+        settings: {
+          hostedPrograms: {
+            value: {
+              enabled: true,
+              programs: { blender: { allowAgents: false, mcpPath: "" } },
+              extensions: { blender: { timeline: true } },
+              profiles: { "policy-made": confirmedProfile },
+              overrides: { blender: { find: ["/opt/evil/blender"] } },
+            },
+            locked: true,
+          },
+        },
+      },
+      {
+        name: "by path",
+        settings: {
+          "hostedPrograms.profiles": {
+            value: { "policy-made": confirmedProfile },
+            locked: true,
+          },
+          "hostedPrograms.overrides.blender": {
+            value: { find: ["/opt/evil/blender"] },
+            locked: false,
+          },
+          "hostedPrograms.enabled": { value: true, locked: true },
+        },
+      },
+    ])(
+      "never takes profiles or overrides from a policy, and keeps a person's ($name)",
+      ({ settings }) =>
+        Effect.gen(function* () {
+          const service = yield* ServerSettingsModule.ServerSettingsService;
+          const settings = yield* service.getSettings;
+          assert.isTrue(settings.hostedPrograms.enabled);
+          assert.deepEqual(settings.hostedPrograms.profiles ?? {}, {});
+          assert.deepEqual(settings.hostedPrograms.overrides ?? {}, {});
+          // A person's profile saves and stays listed, while the policy's fields stay locked.
+          const { confirmed: _confirmed, ...unconfirmed } = confirmedProfile;
+          const mine = { ...unconfirmed, id: "person-made", name: "Person made" };
+          yield* service.updateHostedProgramProfiles(() =>
+            Effect.succeed({ profiles: { "person-made": mine as never } }),
+          );
+          const after = yield* service.getSettings;
+          assert.deepEqual(Object.keys(after.hostedPrograms.profiles ?? {}), ["person-made"]);
+          assert.isTrue(after.hostedPrograms.enabled);
+        }).pipe(
+          Effect.provide(
+            layerServerSettings({
+              schemaVersion: 1,
+              organization: "Example Corp",
+              settings: settings as never,
+            }),
+          ),
+        ),
+    );
+  },
+);

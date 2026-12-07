@@ -1,5 +1,6 @@
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
 
 import {
   IsoDateTime,
@@ -48,6 +49,341 @@ export class HostedProgramUnknownProfileError extends Schema.TaggedError<HostedP
   }
 }
 
+/**
+ * An argv element, never a shell line. `{file}`, `{folder}`, `{port}` and `{instanceId}` are
+ * filled in per element at launch, and `{plugin}` in a shipped profile's hook arguments.
+ */
+const Argv = Schema.NonEmptyArray(Schema.String);
+const Environment = Schema.Record(Schema.String, Schema.String);
+
+export const HostedProgramHookMessage = Schema.Literals([
+  "state",
+  "save",
+  "quit",
+  "reload",
+  "restore",
+  "agentAccess",
+]);
+export type HostedProgramHookMessage = typeof HostedProgramHookMessage.Type;
+
+/**
+ * One of a thread's programs as clients show it: its profile, name and icon, and the core
+ * messages its hook answers. Without `save` and `quit` there, a quit asks its window to close as
+ * its ✕ does, so the program's own save prompt shows in the stream.
+ */
+export const HostedProgram = Schema.Struct({
+  id: HostedProgramProfileId,
+  name: TrimmedNonEmptyString,
+  icon: Schema.optionalKey(TrimmedNonEmptyString),
+  hook: Schema.optionalKey(Schema.Array(HostedProgramHookMessage)),
+  /** It offers its own recovery when opened again after a crash, from a folder T3 keeps. */
+  recoversItself: Schema.optionalKey(Schema.Boolean),
+});
+export type HostedProgram = typeof HostedProgram.Type;
+
+const installFields = {
+  link: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Shell steps keyed by distro id. */
+  steps: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
+};
+
+/**
+ * Variables T3 and the helper own for a program, which a profile never sets: the helper's display,
+ * runtime and sound ones (`XDG_SESSION_TYPE` on X11, Blender's settings copy for Blender), those
+ * it strips, and those that name the launch to its hook and MCP. A launch would replace or drop a
+ * profile's value for any of them, so Settings would show one the program never gets.
+ */
+const HOSTED_PROGRAM_RESERVED_ENV: ReadonlySet<string> = new Set([
+  "T3_PROGRAM_PROFILE",
+  "T3_PROGRAM_INSTANCE_ID",
+  "T3_CONTROL_SOCKET",
+  "WAYLAND_DISPLAY",
+  "WAYLAND_SOCKET",
+  "DISPLAY",
+  "XAUTHORITY",
+  "XDG_RUNTIME_DIR",
+  "XDG_SESSION_TYPE",
+  "BLENDER_USER_RESOURCES",
+  "TMPDIR",
+  "LABWC_UPDATE_ACTIVATION_ENV",
+  "PIPEWIRE_REMOTE",
+  "PIPEWIRE_RUNTIME_DIR",
+  "PULSE_SERVER",
+  "PULSE_RUNTIME_PATH",
+]);
+
+const isProgramVariableName = (name: string) =>
+  /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) &&
+  !HOSTED_PROGRAM_RESERVED_ENV.has(name) &&
+  !name.startsWith("T3CODE_");
+const VARIABLE_NAME_MESSAGE =
+  "A variable's name is letters, digits and _, not starting with a digit, and never one T3 Code sets itself";
+
+/** A variable a profile sets for its program: a plain name, as the helper's `--env` takes it. */
+const ProgramVariableName = Schema.String.check(
+  Schema.makeFilter(isProgramVariableName, { message: VARIABLE_NAME_MESSAGE }),
+);
+// Checked whole: a record's key schema would drop a bad name rather than refuse it.
+const ProgramVariables = Schema.Record(Schema.String, Schema.String).check(
+  Schema.makeFilter(
+    (variables: Readonly<Record<string, string>>) =>
+      Object.keys(variables).every(isProgramVariableName),
+    { message: VARIABLE_NAME_MESSAGE },
+  ),
+  Schema.makeFilter(
+    (variables: Readonly<Record<string, string>>) =>
+      Object.values(variables).every((value) => !value.includes("\u0000")),
+    { message: "A variable's value can't hold a NUL character" },
+  ),
+);
+
+const launchFields = {
+  /** The first element is replaced by the program `find` located. */
+  command: Argv,
+  env: Schema.optionalKey(ProgramVariables),
+  display: Schema.Literals(["wayland", "x11", "both"]),
+  /** Sound reaches the person's PipeWire. */
+  audio: Schema.Boolean,
+  sessionBus: Schema.Literals(["private", "user"]),
+  /**
+   * Variables pointed at a temp folder of the thread's own for this program, such as
+   * `FREECAD_USER_TEMP`. Kept across relaunches, so the program's own recovery finds it; gone
+   * after a clean close, a discard or the thread's deletion.
+   */
+  tempDirEnv: Schema.optionalKey(Schema.Array(ProgramVariableName)),
+};
+
+const windowFields = {
+  titleMatch: Schema.optionalKey(TrimmedNonEmptyString),
+  appIdMatch: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Wine programs hang when made fullscreen as they map, so they wait for `afterAppear`. */
+  fullscreen: Schema.Literals(["onAppear", "afterAppear"]),
+  /** The first window stays minimized and is never streamed. */
+  hideFirstWindow: Schema.Boolean,
+  /** Text in the main window's title while the file has unsaved changes, such as `*`. */
+  unsavedTitleMarker: Schema.optionalKey(TrimmedNonEmptyString),
+  /**
+   * A program that shows the marker while it loads its file: unsaved is unknown until the
+   * title has named the file without it, or stayed the same this many milliseconds.
+   */
+  titleSettleMs: Schema.optionalKey(PositiveInt),
+};
+
+const projectFields = {
+  kind: Schema.Literals(["file", "folder", "none"]),
+  /** With the dot, matched without regard to case. */
+  extensions: Schema.Array(TrimmedNonEmptyString),
+  defaultOpen: Schema.Literals(["direct", "workingCopy"]),
+  /**
+   * The working copy's name beside its master: `{stem}` is the master's name without its
+   * extension, `{tag}` the thread's.
+   */
+  workingCopyName: Schema.optionalKey(
+    TrimmedNonEmptyString.check(Schema.isPattern(/^\{stem\}.*\{tag\}/)),
+  ),
+  /**
+   * Files a save leaves beside a copy, removed with it: `{name}` is the copy's file name, `#`
+   * a save number from 1 to 32.
+   */
+  backups: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+};
+
+/** Where the program leaves its autosaves and crash files, and what Settings says of them. */
+const recoveryFields = {
+  /**
+   * Names in the instance's private temp folder, the newest kept: `{stem}` is the open file's
+   * name without its extension, `#` one or more digits. `untitled` stands in for a `{stem}`
+   * name while no file is open; `sinceOpen` takes only files newer than the open file.
+   */
+  files: Schema.Array(
+    closed({
+      name: TrimmedNonEmptyString,
+      untitled: Schema.optionalKey(TrimmedNonEmptyString),
+      sinceOpen: Schema.optionalKey(Schema.Boolean),
+    }),
+  ),
+  note: Schema.String,
+};
+
+const quitFields = { saveShortcut: Schema.optionalKey(TrimmedNonEmptyString) };
+
+const mcpFields = {
+  command: Argv,
+  env: Schema.optionalKey(Environment),
+  /** Allowed in plan mode; every other tool counts as writing. */
+  readOnlyTools: Schema.Array(TrimmedNonEmptyString),
+  /** The program's own port stays open to local processes when agents are cut off. */
+  portStaysOpenWarning: Schema.Boolean,
+};
+
+/** Seeds until T3 measures the program's peaks, in bytes. */
+const resourcesFields = {
+  expectedMemory: Schema.optionalKey(PositiveInt),
+  expectedGpuMemory: Schema.optionalKey(PositiveInt),
+};
+
+const agentFields = { instructions: TrimmedNonEmptyString };
+
+/** Every field a person or an agent writes; T3 sets `origin` and `confirmed` itself. */
+const draftFields = {
+  schemaVersion: Schema.Literal(1),
+  id: HostedProgramProfileId,
+  name: TrimmedNonEmptyString,
+  icon: Schema.optionalKey(TrimmedNonEmptyString),
+  /** Paths or commands to try, in order. */
+  find: Schema.Array(TrimmedNonEmptyString),
+  minVersion: Schema.optionalKey(TrimmedNonEmptyString),
+  install: Schema.optionalKey(closed(installFields)),
+  launch: closed(launchFields),
+  window: closed(windowFields),
+  project: closed(projectFields),
+  recovery: closed(recoveryFields),
+  quit: Schema.optionalKey(closed(quitFields)),
+  /** A plugin inside the program that tells T3 its state and saves, quits and reloads for it. */
+  hook: Schema.optionalKey(
+    closed({
+      /**
+       * Added after the launch command to load it. `{plugin}` is the plugin file T3 writes for a
+       * shipped profile; any other profile names its plugin's own path.
+       */
+      plugin: closed({ arguments: Argv }),
+      supports: Schema.Array(HostedProgramHookMessage),
+      /** T3's own code for this program's hook; shipped profiles only. */
+      extension: Schema.optionalKey(TrimmedNonEmptyString),
+    }),
+  ),
+  mcp: Schema.optionalKey(closed(mcpFields)),
+  resources: Schema.optionalKey(closed(resourcesFields)),
+  agent: Schema.optionalKey(closed(agentFields)),
+};
+
+/**
+ * What only T3's own profiles may use: the `{plugin}` file T3 writes, and T3's own extension
+ * code, which would treat the program as the shipped one it was written for.
+ */
+const onlyShippedMayUse = Schema.makeFilter(
+  (profile: {
+    readonly origin?: HostedProgramProfileOrigin;
+    readonly hook?: {
+      readonly plugin: { readonly arguments: ReadonlyArray<string> };
+      readonly extension?: string;
+    };
+  }) =>
+    profile.origin === "shipped" ||
+    (!namesUnwrittenPlugin({ origin: profile.origin ?? "user", hook: profile.hook }) &&
+      profile.hook?.extension === undefined),
+  {
+    message:
+      "Only a shipped profile's hook can name {plugin} or an extension; name your plugin's own path",
+  },
+);
+
+export const HostedProgramProfileOrigin = Schema.Literals(["shipped", "user", "agent"]);
+
+/** A hash of everything a profile runs; a person's confirmation is of one revision. */
+export const HostedProgramProfileRevision = TrimmedNonEmptyString.pipe(
+  Schema.brand("HostedProgramProfileRevision"),
+);
+export type HostedProgramProfileRevision = typeof HostedProgramProfileRevision.Type;
+export type HostedProgramProfileOrigin = typeof HostedProgramProfileOrigin.Type;
+
+/**
+ * A person's approval: the `revision` of everything the profile runs, and the program its `find`
+ * resolved to as they read it. A launch runs that program and no other.
+ */
+export const HostedProgramConfirmation = closed({
+  at: IsoDateTime,
+  revision: HostedProgramProfileRevision,
+  /** Absent when `find` named no program here: nothing launches until it is confirmed again. */
+  program: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type HostedProgramConfirmation = typeof HostedProgramConfirmation.Type;
+
+/**
+ * How to find, install, launch, show, quit and reach one desktop program that T3 hosts on a
+ * hidden display for a thread. Shipped profiles are server constants.
+ */
+export const HostedProgramProfile = closed({
+  ...draftFields,
+  origin: HostedProgramProfileOrigin,
+  /** The thread whose agent saved it; only that thread's agent may change or delete it. */
+  madeBy: Schema.optionalKey(closed({ threadId: ThreadId })),
+  /**
+   * What a person approved: the `revision` of everything the profile runs, and the program its
+   * `find` resolved to as they read it. Any later change, or `find` resolving elsewhere, makes it
+   * unconfirmed.
+   */
+  confirmed: Schema.optionalKey(HostedProgramConfirmation),
+}).check(onlyShippedMayUse);
+export type HostedProgramProfile = typeof HostedProgramProfile.Type;
+
+/** A user or agent profile as a person or an agent writes it. */
+export const HostedProgramProfileDraft = closed(draftFields).check(onlyShippedMayUse);
+export type HostedProgramProfileDraft = typeof HostedProgramProfileDraft.Type;
+
+const partial = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
+  closed(Struct.map(fields, Schema.optionalKey));
+
+/**
+ * A person's changes to a shipped profile, only the fields they changed; each group's untouched
+ * fields keep following T3's updates. Never its id or its hook, which T3's own code reads.
+ */
+export const HostedProgramProfileOverride = closed({
+  name: Schema.optionalKey(TrimmedNonEmptyString),
+  icon: Schema.optionalKey(TrimmedNonEmptyString),
+  find: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
+  minVersion: Schema.optionalKey(TrimmedNonEmptyString),
+  install: Schema.optionalKey(partial(installFields)),
+  launch: Schema.optionalKey(partial(launchFields)),
+  window: Schema.optionalKey(partial(windowFields)),
+  project: Schema.optionalKey(partial(projectFields)),
+  recovery: Schema.optionalKey(partial(recoveryFields)),
+  quit: Schema.optionalKey(partial(quitFields)),
+  mcp: Schema.optionalKey(partial(mcpFields)),
+  resources: Schema.optionalKey(partial(resourcesFields)),
+  agent: Schema.optionalKey(partial(agentFields)),
+});
+export type HostedProgramProfileOverride = typeof HostedProgramProfileOverride.Type;
+
+/**
+ * An override as settings keep it: its fields, and the person's approval of the profile they
+ * make together with T3's. A T3 update to the shipped profile asks for that approval again.
+ */
+export const HostedProgramStoredOverride = closed({
+  fields: HostedProgramProfileOverride,
+  confirmed: Schema.optionalKey(HostedProgramConfirmation),
+});
+export type HostedProgramStoredOverride = typeof HostedProgramStoredOverride.Type;
+
+/**
+ * A shipped profile with a person's override laid over it, one level deep: a group's fields the
+ * override names replace the shipped ones, and the rest stay T3's. A group the shipped profile
+ * lacks takes the override's fields as they are, which the profile's own schema then checks.
+ */
+export const withProfileOverride = (
+  shipped: HostedProgramProfile,
+  override: HostedProgramProfileOverride,
+): unknown => {
+  const merged: Record<string, unknown> = { ...shipped };
+  for (const [key, value] of Object.entries(override)) {
+    if (value === undefined) continue;
+    const base = merged[key];
+    merged[key] =
+      typeof value === "object" && !Array.isArray(value) && typeof base === "object" && base
+        ? { ...base, ...value }
+        : value;
+  }
+  return merged;
+};
+
+/** A user or agent profile's hook names `{plugin}`, a file T3 writes only for shipped ones. */
+export const namesUnwrittenPlugin = (profile: {
+  readonly origin: HostedProgramProfile["origin"];
+  readonly hook?: { readonly plugin: { readonly arguments: ReadonlyArray<string> } } | undefined;
+}) =>
+  profile.origin !== "shipped" &&
+  profile.hook?.plugin.arguments.some((argument) => argument.includes("{plugin}")) === true;
+
 /** A person's settings for one program, by its profile id. */
 export const HostedProgramSettings = Schema.Struct({
   /** Agents may start and drive it. Off until the person switches it on. */
@@ -85,6 +421,13 @@ export const HostedProgramsSettings = Schema.Struct({
   extensions: HostedProgramExtensionSettings.pipe(
     Schema.withDecodingDefaultKey(Effect.succeed({})),
   ),
+  /**
+   * Profiles people and agents made, by id. Written only through the profile RPCs and agent
+   * tools, never a settings patch, so saving one always passes their access and confirmation.
+   */
+  profiles: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramProfile)),
+  /** People's overrides of shipped profiles, by id; written as `profiles` is. */
+  overrides: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramStoredOverride)),
 });
 export type HostedProgramsSettings = typeof HostedProgramsSettings.Type;
 
@@ -106,171 +449,6 @@ export const hostedProgramAllowsAgents = (
 ) =>
   settings.hostedPrograms.enabled &&
   settings.hostedPrograms.programs[profile]?.allowAgents === true;
-
-/**
- * An argv element, never a shell line. `{file}`, `{folder}`, `{port}` and `{instanceId}` are
- * filled in per element at launch, and `{plugin}` in a shipped profile's hook arguments.
- */
-const Argv = Schema.NonEmptyArray(Schema.String);
-const Environment = Schema.Record(Schema.String, Schema.String);
-
-export const HostedProgramHookMessage = Schema.Literals([
-  "state",
-  "save",
-  "quit",
-  "reload",
-  "restore",
-  "agentAccess",
-]);
-export type HostedProgramHookMessage = typeof HostedProgramHookMessage.Type;
-
-/**
- * One of a thread's programs as clients show it: its profile, name and icon, and the core
- * messages its hook answers. Without `save` and `quit` there, a quit asks its window to close as
- * its ✕ does, so the program's own save prompt shows in the stream.
- */
-export const HostedProgram = Schema.Struct({
-  id: HostedProgramProfileId,
-  name: TrimmedNonEmptyString,
-  icon: Schema.optionalKey(TrimmedNonEmptyString),
-  hook: Schema.optionalKey(Schema.Array(HostedProgramHookMessage)),
-  /** It offers its own recovery when opened again after a crash, from a folder T3 keeps. */
-  recoversItself: Schema.optionalKey(Schema.Boolean),
-});
-export type HostedProgram = typeof HostedProgram.Type;
-
-/**
- * How to find, install, launch, show, quit and reach one desktop program that T3 hosts on a
- * hidden display for a thread. Shipped profiles are server constants.
- */
-export const HostedProgramProfile = closed({
-  schemaVersion: Schema.Literal(1),
-  id: HostedProgramProfileId,
-  name: TrimmedNonEmptyString,
-  icon: Schema.optionalKey(TrimmedNonEmptyString),
-  origin: Schema.Literals(["shipped", "user", "agent"]),
-  /** The exact argv and environment a person approved; any change makes it unconfirmed. */
-  confirmed: Schema.optionalKey(closed({ command: Argv, env: Environment, at: IsoDateTime })),
-  /** Paths or commands to try, in order. */
-  find: Schema.Array(TrimmedNonEmptyString),
-  minVersion: Schema.optionalKey(TrimmedNonEmptyString),
-  install: Schema.optionalKey(
-    closed({
-      link: Schema.optionalKey(TrimmedNonEmptyString),
-      /** Shell steps keyed by distro id. */
-      steps: Schema.optionalKey(Schema.Record(Schema.String, Schema.Array(Schema.String))),
-    }),
-  ),
-  launch: closed({
-    /** The first element is replaced by the program `find` located. */
-    command: Argv,
-    env: Schema.optionalKey(Environment),
-    display: Schema.Literals(["wayland", "x11", "both"]),
-    /** Sound reaches the person's PipeWire. */
-    audio: Schema.Boolean,
-    sessionBus: Schema.Literals(["private", "user"]),
-    /**
-     * Variables pointed at a temp folder of the thread's own for this program, such as
-     * `FREECAD_USER_TEMP`. Kept across relaunches, so the program's own recovery finds it; gone
-     * after a clean close, a discard or the thread's deletion.
-     */
-    tempDirEnv: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
-  }),
-  window: closed({
-    titleMatch: Schema.optionalKey(TrimmedNonEmptyString),
-    appIdMatch: Schema.optionalKey(TrimmedNonEmptyString),
-    /** Wine programs hang when made fullscreen as they map, so they wait for `afterAppear`. */
-    fullscreen: Schema.Literals(["onAppear", "afterAppear"]),
-    /** The first window stays minimized and is never streamed. */
-    hideFirstWindow: Schema.Boolean,
-    /** Text in the main window's title while the file has unsaved changes, such as `*`. */
-    unsavedTitleMarker: Schema.optionalKey(TrimmedNonEmptyString),
-    /**
-     * A program that shows the marker while it loads its file: unsaved is unknown until the
-     * title has named the file without it, or stayed the same this many milliseconds.
-     */
-    titleSettleMs: Schema.optionalKey(PositiveInt),
-  }),
-  project: closed({
-    kind: Schema.Literals(["file", "folder", "none"]),
-    /** With the dot, matched without regard to case. */
-    extensions: Schema.Array(TrimmedNonEmptyString),
-    defaultOpen: Schema.Literals(["direct", "workingCopy"]),
-    /**
-     * The working copy's name beside its master: `{stem}` is the master's name without its
-     * extension, `{tag}` the thread's.
-     */
-    workingCopyName: Schema.optionalKey(
-      TrimmedNonEmptyString.check(Schema.isPattern(/^\{stem\}.*\{tag\}/)),
-    ),
-    /**
-     * Files a save leaves beside a copy, removed with it: `{name}` is the copy's file name, `#`
-     * a save number from 1 to 32.
-     */
-    backups: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
-  }),
-  /** Where the program leaves its autosaves and crash files, and what Settings says of them. */
-  recovery: closed({
-    /**
-     * Names in the instance's private temp folder, the newest kept: `{stem}` is the open file's
-     * name without its extension, `#` one or more digits. `untitled` stands in for a `{stem}`
-     * name while no file is open; `sinceOpen` takes only files newer than the open file.
-     */
-    files: Schema.Array(
-      closed({
-        name: TrimmedNonEmptyString,
-        untitled: Schema.optionalKey(TrimmedNonEmptyString),
-        sinceOpen: Schema.optionalKey(Schema.Boolean),
-      }),
-    ),
-    note: Schema.String,
-  }),
-  quit: Schema.optionalKey(closed({ saveShortcut: Schema.optionalKey(TrimmedNonEmptyString) })),
-  /** A plugin inside the program that tells T3 its state and saves, quits and reloads for it. */
-  hook: Schema.optionalKey(
-    closed({
-      /**
-       * Added after the launch command to load it. `{plugin}` is the plugin file T3 writes for a
-       * shipped profile; any other profile names its plugin's own path.
-       */
-      plugin: closed({ arguments: Argv }),
-      supports: Schema.Array(HostedProgramHookMessage),
-      /** T3's own code for this program's hook; shipped profiles only. */
-      extension: Schema.optionalKey(TrimmedNonEmptyString),
-    }),
-  ),
-  mcp: Schema.optionalKey(
-    closed({
-      command: Argv,
-      env: Schema.optionalKey(Environment),
-      /** Allowed in plan mode; every other tool counts as writing. */
-      readOnlyTools: Schema.Array(TrimmedNonEmptyString),
-      /** The program's own port stays open to local processes when agents are cut off. */
-      portStaysOpenWarning: Schema.Boolean,
-    }),
-  ),
-  /** Seeds until T3 measures the program's peaks, in bytes. */
-  resources: Schema.optionalKey(
-    closed({
-      expectedMemory: Schema.optionalKey(PositiveInt),
-      expectedGpuMemory: Schema.optionalKey(PositiveInt),
-    }),
-  ),
-  agent: Schema.optionalKey(closed({ instructions: TrimmedNonEmptyString })),
-}).check(
-  Schema.makeFilter((profile) => !namesUnwrittenPlugin(profile), {
-    message: "Only a shipped profile's hook can name {plugin}; name your plugin's own path",
-  }),
-);
-export type HostedProgramProfile = typeof HostedProgramProfile.Type;
-
-/** A user or agent profile's hook names `{plugin}`, a file T3 writes only for shipped ones. */
-export const namesUnwrittenPlugin = (profile: {
-  readonly origin: HostedProgramProfile["origin"];
-  readonly hook?: { readonly plugin: { readonly arguments: ReadonlyArray<string> } } | undefined;
-}) =>
-  profile.origin !== "shipped" &&
-  profile.hook?.plugin.arguments.some((argument) => argument.includes("{plugin}")) === true;
 
 /** The MCP servers a profile registers: one for a thread's program, one for its master. */
 export const hostedProgramMcpServers = <Profile extends string>(profile: Profile) => ({
@@ -356,8 +534,148 @@ export const HostedProgramListing = Schema.Struct({
   profile: HostedProgramProfile,
   launch: HostedProgramLaunchPreview,
   mcp: Schema.optionalKey(HostedProgramMcpPreview),
+  /**
+   * Names everything the profile runs as it stands: confirming sends it back, and is refused
+   * once the profile has changed since. Servers before profile confirmation send none.
+   */
+  revision: Schema.optionalKey(HostedProgramProfileRevision),
+  /**
+   * Shipped, or a person approved this revision with `find` resolving to the same program. Agents
+   * start it below Full access only then.
+   */
+  confirmed: Schema.optionalKey(Schema.Boolean),
+  /** The program the profile's `find` resolves to on this host now; absent when none. */
+  program: Schema.optionalKey(TrimmedNonEmptyString),
+  /** A person confirmed it, but it, or the program `find` resolves to, changed since. */
+  changedSinceConfirmed: Schema.optionalKey(Schema.Boolean),
+  /** A shipped profile's fields a person changed, which Reset removes. */
+  override: Schema.optionalKey(HostedProgramProfileOverride),
 });
 export type HostedProgramListing = typeof HostedProgramListing.Type;
+
+/** A shipped profile whose launch T3's own extension builds, which no override reaches. */
+export const hostedProgramBuiltIn = (profile: HostedProgramProfile) =>
+  profile.origin === "shipped" && profile.hook?.extension !== undefined;
+
+/** Whether a listing's profile is confirmed, as servers before profile confirmation said. */
+export const hostedProgramListingConfirmed = (listing: HostedProgramListing) =>
+  listing.confirmed ??
+  (listing.profile.origin === "shipped" || listing.profile.confirmed !== undefined);
+
+/**
+ * A person saves a profile they or an agent made, new or edited, which confirms it as saved. A
+ * shipped profile's id is refused: its changes are an override.
+ */
+export const HostedProgramSaveProfileInput = Schema.Struct({
+  profile: HostedProgramProfileDraft,
+  /** What the person reviewed in its preview: refused with `changed` if it no longer is. */
+  revision: HostedProgramProfileRevision,
+  program: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type HostedProgramSaveProfileInput = typeof HostedProgramSaveProfileInput.Type;
+
+/** A person's override of the shipped profile `profile`, replacing any earlier one. */
+export const HostedProgramOverrideProfileInput = Schema.Struct({
+  profile: HostedProgramProfileId,
+  override: HostedProgramProfileOverride,
+  /** What the person reviewed in its preview: refused with `changed` if it no longer is. */
+  revision: HostedProgramProfileRevision,
+  program: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type HostedProgramOverrideProfileInput = typeof HostedProgramOverrideProfileInput.Type;
+
+/**
+ * What saving would make, before anything is saved: a profile a person wrote, or a shipped one
+ * with their override. The answer's listing shows what it would run, its revision and program.
+ */
+export const HostedProgramPreviewProfileInput = Schema.Union([
+  Schema.Struct({ profile: HostedProgramProfileDraft }),
+  Schema.Struct({ shipped: HostedProgramProfileId, override: HostedProgramProfileOverride }),
+]);
+export type HostedProgramPreviewProfileInput = typeof HostedProgramPreviewProfileInput.Type;
+
+/** Reset removes a shipped profile's override; delete removes a user or agent profile. */
+export const HostedProgramProfileTarget = Schema.Struct({ profile: HostedProgramProfileId });
+export type HostedProgramProfileTarget = typeof HostedProgramProfileTarget.Type;
+
+/**
+ * Approves the profile as the person read it: the listing's `revision`, and the `program` its
+ * `find` resolved to then (none when it resolved to none).
+ */
+export const HostedProgramConfirmProfileInput = Schema.Struct({
+  profile: HostedProgramProfileId,
+  revision: HostedProgramProfileRevision,
+  program: Schema.optionalKey(TrimmedNonEmptyString),
+});
+export type HostedProgramConfirmProfileInput = typeof HostedProgramConfirmProfileInput.Type;
+
+/** The profile's listing after the change; none once it is deleted. */
+export const HostedProgramProfileChangeResult = Schema.Struct({
+  listing: Schema.optionalKey(HostedProgramListing),
+});
+export type HostedProgramProfileChangeResult = typeof HostedProgramProfileChangeResult.Type;
+
+export const HostedProgramProfileErrorReason = Schema.Literals([
+  /** Only a shipped profile has an override. */
+  "notShipped",
+  /** T3's own code builds this shipped program's launch, so no override would reach it. */
+  "builtIn",
+  /** The profile or override would be invalid as a whole. */
+  "invalid",
+  /** An override that changes nothing: only Reset makes a profile T3's own again. */
+  "emptyOverride",
+  /** The profile, or the program its `find` resolves to, changed since the person read it. */
+  "changed",
+  /** The settings file could not be written, or a policy manages it. */
+  "notSaved",
+]);
+export type HostedProgramProfileErrorReason = typeof HostedProgramProfileErrorReason.Type;
+
+/**
+ * A profile change refused for a reason the caller can only report. Its message never quotes
+ * the profile: argv and environment can hold what shouldn't travel in an error.
+ */
+export class HostedProgramProfileError extends Schema.TaggedError<HostedProgramProfileError>()(
+  "HostedProgramProfileError",
+  { reason: HostedProgramProfileErrorReason, cause: Schema.optional(Schema.Defect()) },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "notShipped":
+        return "Only a profile T3 Code ships has an override.";
+      case "builtIn":
+        return "T3 Code builds this program's launch itself, so its profile can't be overridden. Set its path in its own setup instead.";
+      case "invalid":
+        return "That would leave the profile invalid.";
+      case "emptyOverride":
+        return "That changes nothing. To go back to T3 Code's own profile, use Reset.";
+      case "changed":
+        return "The profile, or the program it finds, changed since you read it. Read it again before confirming.";
+      case "notSaved":
+        return "The profile could not be saved: the settings file couldn't be written, or a policy manages hosted programs.";
+    }
+  }
+}
+
+/** T3 ships `profile`: only a person's override in Settings changes it. */
+export class HostedProgramProfileShippedError extends Schema.TaggedError<HostedProgramProfileShippedError>()(
+  "HostedProgramProfileShippedError",
+  { profile: Schema.String },
+) {
+  override get message(): string {
+    return `"${this.profile}" is a profile T3 Code ships. It changes only through a person's override in Settings › Hosted programs; save another profile under a new id instead.`;
+  }
+}
+
+/** An agent changes or deletes only an unconfirmed profile its own thread made. */
+export class HostedProgramProfileAgentMayNotError extends Schema.TaggedError<HostedProgramProfileAgentMayNotError>()(
+  "HostedProgramProfileAgentMayNotError",
+  { profile: Schema.String },
+) {
+  override get message(): string {
+    return `"${this.profile}" was made by a person or another thread, or a person confirmed it, so only a person changes or deletes it, in Settings › Hosted programs. An agent changes or deletes only an unconfirmed profile its own thread made.`;
+  }
+}
 
 /**
  * Copies the thread's working copy `copy`, as its state's `copyTarget` names it, whole over its

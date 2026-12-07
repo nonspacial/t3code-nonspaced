@@ -227,11 +227,12 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
 import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
+import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
 import {
   forProfile,
   openInProfile,
   runningOf,
-  shippedProfiles,
   streamForProfile,
 } from "./hostedBlender/profileRoute.ts";
 import * as ProgramBudgets from "./hostedBlender/ProgramBudgets.ts";
@@ -1660,6 +1661,12 @@ export const layerWsRpc = (
       const deviceService = yield* DeviceService.DeviceService;
       const hostedBlender = yield* HostedBlender.HostedBlender;
       const hostedBlenderSetup = yield* HostedBlenderSetup.HostedBlenderSetup;
+      const hostedProgramProfiles = yield* HostedProgramProfiles.HostedProgramProfiles;
+      const profileConfirmations =
+        yield* HostedProgramProfileConfirmations.HostedProgramProfileConfirmations;
+      // The profile's listing as Settings shows it, with what it now runs.
+      const listed = (resolved: HostedProgramProfiles.ResolvedProfile) =>
+        hostedProgramProfiles.listing(resolved).pipe(Effect.map((listing) => ({ listing })));
       const programBudgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
       // A person's open is checked against the machine's memory unless they said open anyway.
       const personOpens = <A, E, R>(
@@ -3897,15 +3904,39 @@ export const layerWsRpc = (
           forProfile(input.profile, hostedBlenderSetup.installWithAgent),
         [WS_METHODS.hostedProgramCopyBack]: ({ profile, ...input }) =>
           forProfile(profile, hostedBlender.copyBack(input)),
+        [WS_METHODS.hostedProgramListProfiles]: (_input) => hostedProgramProfiles.listings,
+        // A person's session, behind settings:write plus terminal:operate. A preview shows what
+        // saving would run; saving confirms exactly what was previewed.
+        [WS_METHODS.hostedProgramPreviewProfile]: (input) =>
+          hostedProgramProfiles.preview(input).pipe(Effect.flatMap(hostedProgramProfiles.listing)),
+        [WS_METHODS.hostedProgramSaveProfile]: (input) =>
+          profileConfirmations
+            .save(input.profile, { revision: input.revision, program: input.program })
+            .pipe(Effect.flatMap(listed)),
+        [WS_METHODS.hostedProgramOverrideProfile]: (input) =>
+          profileConfirmations
+            .override(input.profile, input.override, {
+              revision: input.revision,
+              program: input.program,
+            })
+            .pipe(Effect.flatMap(listed)),
+        [WS_METHODS.hostedProgramResetProfile]: (input) =>
+          hostedProgramProfiles.reset(input.profile).pipe(Effect.flatMap(listed)),
+        [WS_METHODS.hostedProgramDeleteProfile]: (input) =>
+          hostedProgramProfiles.delete(input.profile).pipe(Effect.as({})),
+        // The one place a confirmation is recorded: a person's client session, terminal:operate.
+        [WS_METHODS.hostedProgramConfirmProfile]: (input) =>
+          profileConfirmations
+            .confirm(input.profile, { revision: input.revision, program: input.program })
+            .pipe(Effect.flatMap(listed)),
         [WS_METHODS.hostedProgramMemory]: (_input) =>
           Option.isSome(programBudgets)
-            ? programBudgets.value.report(shippedProfiles(null).map((listing) => listing.profile))
+            ? hostedProgramProfiles.listings.pipe(
+                Effect.flatMap((listings) =>
+                  programBudgets.value.report(listings.map((listing) => listing.profile)),
+                ),
+              )
             : Effect.succeed({ budgets: false, gpus: [], profiles: [] }),
-        [WS_METHODS.hostedProgramListProfiles]: (_input) =>
-          hostedBlenderSetup.readiness.pipe(
-            Stream.runHead,
-            Effect.map((readiness) => shippedProfiles(Option.getOrNull(readiness))),
-          ),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
           Stream.callback<DiscoveredLocalServerList>((queue) =>
@@ -4239,6 +4270,9 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    // Given only to this RPC layer, so nothing an agent reaches can yield it.
+    const profileConfirmations =
+      yield* HostedProgramProfileConfirmations.HostedProgramProfileConfirmations;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4348,6 +4382,12 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              Layer.provide(
+                Layer.succeed(
+                  HostedProgramProfileConfirmations.HostedProgramProfileConfirmations,
+                  profileConfirmations,
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

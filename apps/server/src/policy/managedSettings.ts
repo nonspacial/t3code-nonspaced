@@ -304,6 +304,15 @@ export function listManageableSettings() {
     .toSorted(([left], [right]) => left.localeCompare(right));
 }
 
+/**
+ * Settings only a person writes, through the hosted program profile RPCs that confirm what a
+ * profile runs. A policy naming them, or holding them in `hostedPrograms`, has them dropped.
+ */
+const PERSON_ONLY_PATHS: ReadonlyArray<string> = [
+  "hostedPrograms.profiles",
+  "hostedPrograms.overrides",
+];
+
 /** Build the overlay for a policy's settings, or describe the first entry this build cannot apply. */
 export function makeManagedSettings(
   settings: Readonly<Record<string, ManagedPolicySetting>>,
@@ -312,7 +321,7 @@ export function makeManagedSettings(
   | { readonly _tag: "Valid"; readonly settings: ManagedSettings }
   | { readonly _tag: "Invalid"; readonly reason: string } {
   const defaults: Entry[] = [];
-  const locks: Entry[] = [];
+  const declaredLocks: Entry[] = [];
   for (const [named, setting] of Object.entries(settings)) {
     const path = RENAMED_TO.get(named) ?? named;
     const segments = path.split(".");
@@ -336,14 +345,24 @@ export function makeManagedSettings(
         reason: `"${head}" follows "${source}"; manage "${source}" instead`,
       };
     }
-    (setting.locked ? locks : defaults).push({ path, segments, value: setting.value });
+    // Only a person saves or confirms a hosted program profile: a policy never supplies one.
+    if (PERSON_ONLY_PATHS.some((only) => path === only || path.startsWith(`${only}.`))) continue;
+    const value =
+      path === "hostedPrograms" && isRecord(setting.value)
+        ? Object.fromEntries(
+            Object.entries(setting.value).filter(
+              ([key]) => !PERSON_ONLY_PATHS.includes(`hostedPrograms.${key}`),
+            ),
+          )
+        : setting.value;
+    (setting.locked ? declaredLocks : defaults).push({ path, segments, value });
   }
 
-  for (const lock of locks) {
+  for (const lock of declaredLocks) {
     const unheld = OVERRIDDEN_BY.find(
       ([overridden, by]) =>
         (lock.path.startsWith(overridden) || overridden.startsWith(`${lock.path}.`)) &&
-        !locks.some((other) => other.path === by),
+        !declaredLocks.some((other) => other.path === by),
     );
     if (unheld !== undefined) {
       return {
@@ -365,7 +384,7 @@ export function makeManagedSettings(
   // Apply every entry to the built-in defaults at once, and read each value back: a typo in a
   // nested key or a value of the wrong type does not survive the round trip.
   const builtIn = encodeSettings(DEFAULT_SERVER_SETTINGS);
-  const all = [...defaults, ...locks];
+  const all = [...defaults, ...declaredLocks];
   // A user's stored null would leave a nested lock building a partial object, so lock the whole
   // setting instead.
   const insideNullable = all.find((entry) =>
@@ -435,6 +454,22 @@ export function makeManagedSettings(
       reason: `"defaultRuntimeMode" is above "limits.maxRuntimeMode"`,
     };
   }
+
+  // A lock of `hostedPrograms` whole holds each of its fields but a person's profiles and
+  // overrides, with the defaults the policy left out: replacing the object would hide those and
+  // refuse every save of them.
+  const heldPrograms = getPath(roundTrip, ["hostedPrograms"]);
+  const locks: ReadonlyArray<Entry> = declaredLocks.flatMap((entry) =>
+    entry.path === "hostedPrograms" && isRecord(heldPrograms)
+      ? Object.entries(heldPrograms)
+          .filter(([key]) => !PERSON_ONLY_PATHS.includes(`hostedPrograms.${key}`))
+          .map(([key, value]) => ({
+            path: `hostedPrograms.${key}`,
+            segments: ["hostedPrograms", key],
+            value,
+          }))
+      : [entry],
+  );
 
   const defaultsTree = defaults.reduce<unknown>(
     (tree, entry) => setPath(tree, entry.segments, entry.value),

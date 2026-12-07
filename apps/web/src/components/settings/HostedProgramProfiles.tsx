@@ -13,21 +13,35 @@ import {
   type HostedProgramListing,
   type HostedProgramMemoryReport,
   type HostedProgramProfile,
+  hostedProgramAllowsAgents,
+  hostedProgramBuiltIn,
+  hostedProgramListingConfirmed,
   hostedProgramMcpServers,
 } from "@t3tools/contracts";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
+import { useAtomValue } from "@effect/atom-react";
 import { T, useGT, Var } from "gt-react";
 import { MicIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { formatBytes } from "~/lib/formatBytes";
 import {
+  hostedBlenderEnvironment,
   useHostedBlenderSetupState,
   useHostedProgramMemory,
   useHostedProgramProfiles,
   useRunningHostedBlenders,
 } from "~/state/hostedBlender";
 import { ProfileIcon as ProgramIcon } from "../programs/ProfileIcon";
+import {
+  FoundProgram,
+  NEW_PROFILE_TEMPLATE,
+  ProfileActions,
+  ProfileAgents,
+  ProfileEditor,
+  ProfileReview,
+  useProfileDrafts,
+} from "./HostedProgramProfileActions";
 import { Badge } from "../ui/badge";
 import { Button } from "../ui/button";
 import { Sheet, SheetDescription, SheetHeader, SheetPopup, SheetTitle } from "../ui/sheet";
@@ -41,11 +55,24 @@ function ProfileIcon(props: { readonly profile: HostedProgramProfile }) {
   );
 }
 
-/** Whether agents may use the program; only Blender has the setting yet. */
+/** Whether agents may use the program: Blender's switch, or the profile's own. */
 const agentsAllowed = (profile: HostedProgramProfile, settings: UnifiedSettings) =>
-  profile.id === BLENDER_PROFILE_ID && blenderHosting(settings, true).allowAgents;
+  hostedProgramBuiltIn(profile)
+    ? blenderHosting(settings, true).allowAgents
+    : hostedProgramAllowsAgents(settings, profile.id);
 
 const quoted = (arg: string) => (/[\s"']/.test(arg) ? `"${arg.replaceAll('"', '\\"')}"` : arg);
+
+/** Blender by its setup check; any other program by whether its `find` resolves here. */
+const installedStatus = (
+  listing: HostedProgramListing,
+  setup: HostedBlenderSetupState | null,
+): HostedBlenderSetupCheck["status"] | null =>
+  hostedProgramBuiltIn(listing.profile)
+    ? (installedCheck(listing.profile, setup)?.status ?? null)
+    : listing.program === undefined
+      ? "missing"
+      : "ok";
 
 /** Only Blender has a setup check; for it, what the check found. */
 const installedCheck = (
@@ -89,6 +116,11 @@ export function HostedProgramProfiles(props: {
   const running = useRunningHostedBlenders(props.environmentId) ?? [];
   const memory = useHostedProgramMemory(props.servesHostedPrograms ? props.environmentId : null);
   const [shownId, setShownId] = useState<string | null>(null);
+  const [adding, setAdding] = useState(false);
+  const canAdd = useAtomValue(
+    hostedBlenderEnvironment.saveProfile.permissionAtom(props.environmentId),
+  );
+  const drafts = useProfileDrafts(props.environmentId);
   const shown = profiles.listings?.find((listing) => listing.profile.id === shownId) ?? null;
 
   if (props.environmentId === null) return null;
@@ -119,8 +151,32 @@ export function HostedProgramProfiles(props: {
     );
   }
 
+  const listings = profiles.listings;
+  const previewNew = (parsed: unknown) =>
+    drafts.previewDraft(parsed, (id) =>
+      listings.some((listing) => listing.profile.id === id)
+        ? gt`A profile already has the id ${{ id }}: choose another.`
+        : null,
+    );
+  const addProfile = async (parsed: unknown, previewed: HostedProgramListing) => {
+    const refused = await drafts.saveDraft(parsed, previewed);
+    profiles.refresh();
+    if (refused === null) {
+      setAdding(false);
+      setShownId(previewed.profile.id);
+    }
+    return refused;
+  };
+
   return (
     <SettingsSection id="hosted-program-profiles" title={gt`Profiles`} variant="plain">
+      {canAdd ? (
+        <div className="mb-2 flex justify-end">
+          <Button size="sm" variant="outline" onClick={() => setAdding(true)}>
+            <T context="create a new program profile">Add profile</T>
+          </Button>
+        </div>
+      ) : null}
       <div className="rounded-xl border">
         <Table>
           <TableHeader>
@@ -146,7 +202,8 @@ export function HostedProgramProfiles(props: {
             </TableRow>
           </TableHeader>
           <TableBody>
-            {profiles.listings.map(({ profile }) => {
+            {profiles.listings.map((listing) => {
+              const { profile } = listing;
               const own = running.filter(
                 (row) => (row.program?.id ?? BLENDER_PROFILE_ID) === profile.id,
               );
@@ -154,7 +211,8 @@ export function HostedProgramProfiles(props: {
                 <ProfileRow
                   key={profile.id}
                   profile={profile}
-                  installed={installedCheck(profile, setup)?.status ?? null}
+                  confirmed={hostedProgramListingConfirmed(listing)}
+                  installed={installedStatus(listing, setup)}
                   agents={hostingOn && agentsAllowed(profile, settings)}
                   running={own.length > 0}
                   use={runningUse(own)}
@@ -171,13 +229,42 @@ export function HostedProgramProfiles(props: {
         <SheetPopup side="right" layer="dialog" className="max-w-lg">
           {shown === null ? null : (
             <ProfileDetails
+              environmentId={props.environmentId}
               listing={shown}
               installed={installedCheck(shown.profile, setup)}
               hostingOn={hostingOn}
               setup={setup}
+              onChanged={profiles.refresh}
+              onDeleted={() => setShownId(null)}
               budget={budgetOf(memory, shown.profile)}
             />
           )}
+        </SheetPopup>
+      </Sheet>
+      <Sheet open={adding} onOpenChange={(open) => !open && setAdding(false)}>
+        <SheetPopup side="right" layer="dialog" className="max-w-lg">
+          <SheetHeader>
+            <SheetTitle>
+              <T>New profile</T>
+            </SheetTitle>
+            <SheetDescription>
+              <T>
+                Say how to find the program, what to run and what it opens. Saving confirms what it
+                runs.
+              </T>
+            </SheetDescription>
+          </SheetHeader>
+          {adding ? (
+            <ProfileEditor
+              id="new"
+              heading={<T>The whole profile, as JSON.</T>}
+              initial={NEW_PROFILE_TEMPLATE}
+              onPreview={previewNew}
+              onSave={addProfile}
+              renderPreview={(listing) => <DraftPreview listing={listing} />}
+              onCancel={() => setAdding(false)}
+            />
+          ) : null}
         </SheetPopup>
       </Sheet>
       {memory === null ? null : <GpuMemory report={memory} />}
@@ -198,6 +285,7 @@ function OriginLabel(props: { readonly origin: HostedProgramProfile["origin"] })
 
 function ProfileRow(props: {
   readonly profile: HostedProgramProfile;
+  readonly confirmed: boolean;
   readonly installed: HostedBlenderSetupCheck["status"] | null;
   readonly agents: boolean;
   readonly running: boolean;
@@ -248,7 +336,7 @@ function ProfileRow(props: {
         )}
       </TableCell>
       <TableCell>
-        {profile.origin === "shipped" || profile.confirmed !== undefined ? (
+        {props.confirmed ? (
           <Badge variant="success">
             <T>Yes</T>
           </Badge>
@@ -291,6 +379,47 @@ function ProfileRow(props: {
         </span>
       </TableCell>
     </TableRow>
+  );
+}
+
+/**
+ * What switching "Allow agents" off cuts off for the program, and what it can't: the program's
+ * own port stays open unless its hook closes it, and so does any MCP an agent wired to it.
+ */
+export function AllowAgentsCutOff(props: { readonly profile: HostedProgramProfile }) {
+  const { profile } = props;
+  const servers = hostedProgramMcpServers(profile.id);
+  const closesOwnPort = profile.hook?.supports.includes("agentAccess") === true;
+  return (
+    <>
+      {profile.mcp === undefined ? (
+        <T>Off cuts off T3 Code's program tools for it.</T>
+      ) : (
+        <T>
+          Off cuts off T3 Code's program tools for it and its <Var>{servers.hosted}</Var> and{" "}
+          <Var>{servers.master}</Var> MCP servers.
+        </T>
+      )}{" "}
+      {closesOwnPort ? (
+        <T>
+          Its plugin also stops listening for agents, so an MCP an agent wired to it itself is cut
+          off too.
+        </T>
+      ) : profile.mcp === undefined ? (
+        <T>An MCP an agent wired to the program itself stays connected while the program runs.</T>
+      ) : (
+        <T>
+          The program's own port stays open while it runs, so an MCP an agent wired to it itself
+          still reaches it.
+        </T>
+      )}
+      {!closesOwnPort && profile.mcp?.portStaysOpenWarning === true ? (
+        <>
+          {" "}
+          <T>Other accounts on this computer could reach that port too.</T>
+        </>
+      ) : null}
+    </>
   );
 }
 
@@ -566,9 +695,42 @@ function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
   return props.profile.recovery.note;
 }
 
+/** What saving a draft would run, as the server previewed it: the program, launch and MCP. */
+function DraftPreview(props: { readonly listing: HostedProgramListing }) {
+  const { profile, launch, mcp, program } = props.listing;
+  return (
+    <dl className="grid grid-cols-[6rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+      <Fact label={<T context="the program a profile runs">Program</T>}>
+        <FoundProgram listing={props.listing} />
+      </Fact>
+      <Fact label={<T>Command</T>}>
+        <LaunchCommand preview={launch} />
+        <LaunchNotes preview={launch} program={profile.name} path={program} />
+      </Fact>
+      <Fact label={<T context="environment variables">Environment</T>}>
+        {launch.env.length === 0 ? (
+          <T>Nothing added</T>
+        ) : (
+          launch.env.map((variable) => (
+            <code key={variable.name} className="block font-mono text-xs break-all">
+              {`${variable.name}=${partsText(variable.parts)}`}
+            </code>
+          ))
+        )}
+      </Fact>
+      <Fact label="MCP">
+        {mcp === undefined ? <T>None registered</T> : <LaunchCommand preview={mcp} />}
+      </Fact>
+    </dl>
+  );
+}
+
 /** Exactly what the profile runs and how T3 Code treats it. */
 function ProfileDetails(props: {
+  readonly environmentId: EnvironmentId;
   readonly listing: HostedProgramListing;
+  readonly onChanged: () => void;
+  readonly onDeleted: () => void;
   readonly installed: HostedBlenderSetupCheck | null;
   readonly hostingOn: boolean;
   readonly setup: HostedBlenderSetupState | null;
@@ -577,9 +739,14 @@ function ProfileDetails(props: {
   const { profile, launch, mcp } = props.listing;
   const learned = props.budget?.measured === true ? props.budget : null;
   const { installed } = props;
+  const builtIn = hostedProgramBuiltIn(profile);
   const memory = profile.resources?.expectedMemory;
   const gpuMemory = profile.resources?.expectedGpuMemory;
-  const path = installed?.status === "ok" ? installed.path : undefined;
+  const path = builtIn
+    ? installed?.status === "ok"
+      ? installed.path
+      : undefined
+    : props.listing.program;
   return (
     <>
       <SheetHeader>
@@ -597,11 +764,16 @@ function ProfileDetails(props: {
                 <T>Not installed</T>
               </Badge>
             ) : null}
-            {profile.origin !== "shipped" && profile.confirmed === undefined ? (
+            {hostedProgramListingConfirmed(props.listing) ? null : (
               <Badge variant="warning">
                 <T>Unconfirmed</T>
               </Badge>
-            ) : null}
+            )}
+            {props.listing.override === undefined ? null : (
+              <Badge variant="outline">
+                <T context="a shipped program profile the person changed">Changed by you</T>
+              </Badge>
+            )}
             <Badge variant="outline">
               <T>Not tested yet</T>
             </Badge>
@@ -615,7 +787,18 @@ function ProfileDetails(props: {
           )}
         </SheetDescription>
       </SheetHeader>
+      <ProfileReview
+        environmentId={props.environmentId}
+        listing={props.listing}
+        onChanged={props.onChanged}
+      />
+      <ProfileAgents profile={profile} />
       <dl className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-3 overflow-y-auto px-6 pb-6 text-sm">
+        {builtIn ? null : (
+          <Fact label={<T context="the program a profile runs">Program</T>}>
+            <FoundProgram listing={props.listing} />
+          </Fact>
+        )}
         <Fact label={<T>Command</T>}>
           <LaunchCommand preview={launch} />
           <LaunchNotes preview={launch} program={profile.name} path={path} />
@@ -645,7 +828,7 @@ function ProfileDetails(props: {
           ) : (
             <>
               {/* Off, no session gets it, whatever the last check resolved. */}
-              {mcp.resolved && props.hostingOn ? null : (
+              {!builtIn || (mcp.resolved && props.hostingOn) ? null : (
                 <p className="mb-1 text-xs">
                   <McpUnresolved
                     name={profile.mcp?.command[0] ?? "MCP"}
@@ -660,15 +843,31 @@ function ProfileDetails(props: {
                   {`${variable.name}=${partsText(variable.parts)}`}
                 </code>
               ))}
-              <p className="mt-1 text-muted-foreground text-xs">
-                <T>
-                  Added to your own environment, without T3 Code's own variables or any other
-                  BLENDER_ ones.
-                </T>
-              </p>
+              {builtIn ? (
+                <p className="mt-1 text-muted-foreground text-xs">
+                  <T>
+                    Added to your own environment, without T3 Code's own variables or any other
+                    BLENDER_ ones.
+                  </T>
+                </p>
+              ) : (
+                <p className="mt-1 text-muted-foreground text-xs">
+                  {profile.mcp === undefined || profile.mcp.readOnlyTools.length === 0 ? (
+                    <T>No tool is allowed in Plan mode: every one counts as writing.</T>
+                  ) : (
+                    <T>
+                      Allowed in Plan mode: <Var>{profile.mcp.readOnlyTools.join(", ")}</Var>. Every
+                      other tool counts as writing.
+                    </T>
+                  )}
+                </p>
+              )}
               <LaunchNotes preview={mcp} program={profile.name} path={path} />
             </>
           )}
+        </Fact>
+        <Fact label={<T context="whether coding agents may use the program">Agents</T>}>
+          <AllowAgentsCutOff profile={profile} />
         </Fact>
         <Fact label={<T context="sound">Audio</T>}>
           {profile.launch.audio ? (
@@ -762,6 +961,13 @@ function ProfileDetails(props: {
           <T>Not tested yet</T>
         </Fact>
       </dl>
+      <ProfileActions
+        environmentId={props.environmentId}
+        listing={props.listing}
+        onChanged={props.onChanged}
+        onDeleted={props.onDeleted}
+        renderPreview={(listing) => <DraftPreview listing={listing} />}
+      />
     </>
   );
 }
