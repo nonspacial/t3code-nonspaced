@@ -13666,7 +13666,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
  * A real FreeCAD with every XDG folder in the test's own, so the person's FreeCAD settings and
  * folders are never touched. Its workspace holds `part.FCStd`, a box.
  */
-const realFreecad = Effect.fn(function* (prefix: string) {
+const realFreecad = Effect.fn(function* (prefix: string, host: Pick<Host, "programTested"> = {}) {
   const dir = yield* tempDir(prefix);
   const workspace = NodePath.join(dir, "work");
   NodeFS.mkdirSync(workspace, { recursive: true });
@@ -13708,6 +13708,7 @@ const realFreecad = Effect.fn(function* (prefix: string) {
       helper: helperBuild,
       workspaceRoot: workspace,
       baseDir: dir,
+      ...host,
     }),
   );
   const states = yield* Queue.unbounded<HostedBlenderThreadState>();
@@ -13845,6 +13846,41 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           Effect.retry({ times: 4 }),
         );
     });
+
+    it.live(
+      "a launch whose window matched and that closed cleanly marks FreeCAD's profile tested",
+      () =>
+        Effect.gen(function* () {
+          // T3's own tested marks, over the shipped profiles as settings hold them.
+          const marks = yield* Layer.build(
+            ProgramTestMarks.layer.pipe(
+              Layer.provideMerge(HostedProgramProfiles.layer),
+              Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
+              Layer.provide(
+                ServerConfig.layerTest(process.cwd(), { prefix: "t3-freecad-tested-" }),
+              ),
+              Layer.provideMerge(NodeServices.layer),
+            ),
+          );
+          const tested = yield* Deferred.make<void>();
+          const freecad = yield* realFreecad("real-freecad-tested", {
+            programTested: (test) =>
+              Context.get(marks, ProgramTestMarks.ProgramTestMarks)
+                .mark(test)
+                .pipe(Effect.andThen(Deferred.succeed(tested, undefined)), Effect.asVoid),
+          });
+          yield* openLoaded(freecad);
+          const frame = yield* freecad.service.screenshot(freecad.target);
+          yield* freecad.service.quit({ threadId, save: false }, { profile: "freecad" });
+          yield* Deferred.await(tested);
+          const resolved = yield* Context.get(marks, HostedProgramProfiles.HostedProgramProfiles)
+            .get("freecad")
+            .pipe(Effect.provideContext(marks));
+          expect(resolved?.tested).toMatchObject({ threadId, screenshot: true });
+          const proof = hostEnvironment.T3_TESTED_PROOF_PNG;
+          if (proof !== undefined) NodeFS.writeFileSync(proof, frame.png);
+        }).pipe(Effect.scoped),
+    );
 
     it.live(
       "shows unsaved from its title, its own prompt when closed, and saves on a quit with save",
