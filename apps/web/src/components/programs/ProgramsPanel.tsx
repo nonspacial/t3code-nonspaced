@@ -95,7 +95,7 @@ export function ProgramsPanel(props: {
                   }
                 : null
             }
-            running={blender?.running === true}
+            running={programs.filter((program) => program.running).map((program) => program.id)}
           />
         }
       />
@@ -116,7 +116,8 @@ function OpenProgramMenu(props: {
   readonly threadRef: ScopedThreadRef;
   /** The pane's own thread and project: its files open in its Blender, whatever thread shows. */
   readonly target: ActiveProjectTarget | null;
-  readonly running: boolean;
+  /** The profiles the thread runs a program of. */
+  readonly running: ReadonlyArray<string>;
 }) {
   const gt = useGT();
   const messages = useMessages();
@@ -150,6 +151,15 @@ function OpenProgramMenu(props: {
           </MenuGroupLabel>
           {profiles.map((profile) => {
             const blender = profile.id === BLENDER_PROFILE_ID;
+            // Another program opens here when it opens one kind of file, picked in the palette.
+            const extension =
+              !blender && "project" in profile && profile.project.kind === "file"
+                ? profile.project.extensions[0]
+                : undefined;
+            const program =
+              extension === undefined
+                ? undefined
+                : { id: profile.id, name: profile.name, extension };
             // The mode the profile doesn't open in by default, offered beside it; only a host
             // that lists profiles has open modes, and only a file is ever copied.
             const other =
@@ -164,17 +174,23 @@ function OpenProgramMenu(props: {
             return (
               <Fragment key={profile.id}>
                 <MenuItem
-                  disabled={!blender || unavailable}
-                  onClick={() => openCommandPalette({ open: "blend-files", target: props.target })}
+                  disabled={(!blender && program === undefined) || unavailable}
+                  onClick={() =>
+                    openCommandPalette({
+                      open: "blend-files",
+                      target: props.target,
+                      ...(program === undefined ? {} : { program }),
+                    })
+                  }
                 >
                   <ProfileIcon icon={profile.icon} />
                   {profile.name}
                   <MenuItemDetail>
-                    {!blender ? (
+                    {!blender && program === undefined ? (
                       messages(OPENS_LATER)
                     ) : unavailable ? (
                       <T>Not available on this host</T>
-                    ) : props.running ? (
+                    ) : props.running.includes(profile.id) ? (
                       gt`Running`
                     ) : null}
                   </MenuItemDetail>
@@ -210,5 +226,5 @@ function OpenProgramMenu(props: {
   );
 }
 
-/** Only Blender opens from the pane so far. */
+/** Programs that open a folder or nothing don't open from the pane yet. */
 const OPENS_LATER = msg("Coming with more programs");

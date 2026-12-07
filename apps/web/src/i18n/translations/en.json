@@ -22119,7 +22119,6 @@
   "01f341e237c574d7": "Open here as well",
   "9fb42df7c6181ae9": "Couldn't quit Blender",
   "a505fa8cd85bdc88": "Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.",
-  "6e3405b92f1c0411": "Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.",
   "1975bdf66ced8acb": ["Save changes to ", ["name"], " before quitting?"],
   "08a7ed3559914bbc": ["Blender has ", ["name"], " open now."],
   "0110e029908031b5": [
@@ -23420,7 +23419,6 @@
     },
     " is waiting for you to save or discard."
   ],
-  "b184a19a85d3f181": "Open in Blender",
   "e8a5faf95f2c080a": ["Open ", ["program"], "…"],
   "abb7a84a908b76ad": "Show Programs",
   "cefb0f560771dc8b": ["Quit ", ["program"]],
@@ -23443,9 +23441,6 @@
   ],
   "27f3cda02607c690": "Uses the GPU",
   "443f5bebd629aa63": "Change in Settings",
-  "c37f829c3d80a3fa": "No matching .blend files.",
-  "419e2eb9277fd73c": "No .blend files in this project.",
-  "2de7c2ddafb96fd6": "Search .blend files…",
   "9954c1c910b45117": "unsaved changes",
   "d64484531a5bf4d1": "can't tell if unsaved",
   "7d9ae5f8b20b842a": "agent working",
@@ -23500,7 +23495,10 @@
   "fb793ea73d848696": "Changing profiles needs settings and terminal access on this server.",
   "d2b42fb3c6f4c50e": [
     "Your changes to ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", as JSON. Fields you leave out follow T3 Code's updates."
   ],
   "cb5d16918aa62e4a": "The whole profile, as JSON.",
@@ -23509,9 +23507,23 @@
   "cadcdc7c62ccd6e9": "Changed by you",
   "85735d42eb8fd461": "T3 Code builds this program's launch itself, so its profile can't be changed here.",
   "4cb6d554a673c680": ["Allow agents to use ", ["program"]],
-  "edafc3f3811b71b3": ["Looks for ", { "i": 1, "v": "v" }, "."],
+  "edafc3f3811b71b3": [
+    "Looks for ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "ba9f5a5ec6380928": "None of them is on this server now.",
-  "8e39a81628bf290d": ["On this server that is ", { "i": 1, "v": "v" }, "."],
+  "8e39a81628bf290d": [
+    "On this server that is ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "467b18c8375d1f69": "Changed since you confirmed it",
   "6b8d8646063032f4": "The profile, or the program it finds, is no longer what you confirmed. The program, command and environment below run as you on this server whenever it opens. Until you confirm them again, agents open it only in Full-access threads.",
   "28454fa413be056d": "No one has confirmed it since it was made or last changed. The program, command and environment below run as you on this server whenever it opens. Until you confirm them, agents open it only in Full-access threads.",
@@ -23526,7 +23538,10 @@
   "20d7b4e1a33d6c40": "No tool is allowed in Plan mode: every one counts as writing.",
   "f32079d9d7f7fd15": [
     "Allowed in Plan mode: ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ". Every other tool counts as writing."
   ],
   "62f022aa4f95a2d6": [["program"], " details"],
@@ -23655,5 +23670,44 @@
   "76238a49b07090c5": "The server sent no revision to confirm. Update T3 Code there.",
   "ac96efea42be2681": "Preview it to see what it runs. Saving confirms exactly that.",
   "dfcf005a46ec9975": "Saving confirms that this runs as you on this server whenever it opens:",
-  "7dd084b02f7c4f50": "Preview"
+  "7dd084b02f7c4f50": "Preview",
+  "bf620db7bc8c6ef7": ["Open in ", ["program"]],
+  "0a92f0797df25fbe": [["program"], " hasn't answered yet. Check the pane before trying again."],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing."
+  ],
+  "1492dd20f1caafbb": ["No matching ", ["extension"], " files."],
+  "65f1e100324050be": ["No ", ["extension"], " files in this project."],
+  "ef9ba5e6fa4002fe": ["Search ", ["extension"], " files…"],
+  "04c4a6e6f2566efd": [
+    "This thread's ",
+    ["program"],
+    " already has another file open. Quit it first."
+  ],
+  "25c0d0601257771a": ["This file is already open in another thread's ", ["program"], "."],
+  "08fa29934d5a2211": ["Only files in the thread's workspace can be opened in ", ["program"], "."],
+  "64a1960fdfcbfa4d": [["program"], " can't open this kind of file."],
+  "a5333d7e8019b3e3": [
+    "Confirm ",
+    ["program"],
+    " in Settings › Hosted programs before opening it."
+  ],
+  "751362f7f26edbb9": [
+    ["program"],
+    " isn't installed on this host, or isn't where its profile looks."
+  ],
+  "4ee13c6ab684f809": ["Couldn't open in ", ["program"]],
+  "ebf8596a7df168df": [
+    "TouchDesigner has no timed autosave. If it crashes it writes",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " beside the project, which opens in safe mode, and T3 Code keeps a copy as the thread's recovery copy. That location is from TouchDesigner's documentation and hasn't been checked under Wine."
+  ],
+  "89ad2d1e3395a5d9": "Wine draws TouchDesigner 22 px short of the window, so a thin strip shows at the bottom of the pane.",
+  "9b513d02f23c1de0": "Shared",
+  "2404114e3108bd96": "It runs in your own Wine prefix, so it shares your TouchDesigner's preferences, recent files, licence and startup components. An MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents."
 }

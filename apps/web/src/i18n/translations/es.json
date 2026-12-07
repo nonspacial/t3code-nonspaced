@@ -22399,7 +22399,6 @@
   "01f341e237c574d7": "Abrir también aquí",
   "9fb42df7c6181ae9": "No se pudo cerrar Blender",
   "a505fa8cd85bdc88": "Blender no respondió, así que sigue abierto con sus cambios. Si sigue sin responder, volver a elegir «Salir sin guardar» lo detiene y conserva lo último que Blender guardó automáticamente.",
-  "6e3405b92f1c0411": "Blender no respondió, así que sigue abierto y la salida no se hará más tarde por sí sola. Vuelve a intentarlo cuando Blender termine lo que está haciendo.",
   "1975bdf66ced8acb": ["¿Guardar los cambios de ", ["name"], " antes de salir?"],
   "08a7ed3559914bbc": ["Blender tiene ahora ", ["name"], " abierto."],
   "0110e029908031b5": [
@@ -23711,7 +23710,6 @@
     },
     " está esperando a que guardes o descartes."
   ],
-  "b184a19a85d3f181": "Abrir en Blender",
   "e8a5faf95f2c080a": ["Abrir ", ["program"], "…"],
   "abb7a84a908b76ad": "Mostrar programas",
   "cefb0f560771dc8b": ["Salir de ", ["program"]],
@@ -23734,9 +23732,6 @@
   ],
   "27f3cda02607c690": "Usa la GPU",
   "443f5bebd629aa63": "Cambiar en Ajustes",
-  "c37f829c3d80a3fa": "No hay archivos .blend que coincidan.",
-  "419e2eb9277fd73c": "No hay archivos .blend en este proyecto.",
-  "2de7c2ddafb96fd6": "Buscar archivos .blend…",
   "9954c1c910b45117": "cambios sin guardar",
   "d64484531a5bf4d1": "no se sabe si hay cambios sin guardar",
   "7d9ae5f8b20b842a": "agente trabajando",
@@ -23791,7 +23786,10 @@
   "fb793ea73d848696": "Para cambiar perfiles necesitas acceso a los ajustes y a la terminal en este servidor.",
   "d2b42fb3c6f4c50e": [
     "Tus cambios en ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", en JSON. Los campos que omitas siguen las actualizaciones de T3 Code."
   ],
   "cb5d16918aa62e4a": "El perfil completo, en JSON.",
@@ -23800,9 +23798,23 @@
   "cadcdc7c62ccd6e9": "Cambiado por ti",
   "85735d42eb8fd461": "T3 Code construye el arranque de este programa por sí mismo, así que su perfil no se puede cambiar aquí.",
   "4cb6d554a673c680": ["Permitir que los agentes usen ", ["program"]],
-  "edafc3f3811b71b3": ["Busca ", { "i": 1, "v": "v" }, "."],
+  "edafc3f3811b71b3": [
+    "Busca ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "ba9f5a5ec6380928": "Ninguno está ahora en este servidor.",
-  "8e39a81628bf290d": ["En este servidor es ", { "i": 1, "v": "v" }, "."],
+  "8e39a81628bf290d": [
+    "En este servidor es ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
   "467b18c8375d1f69": "Ha cambiado desde que lo confirmaste",
   "6b8d8646063032f4": "El perfil, o el programa que encuentra, ya no es lo que confirmaste. El programa, el comando y el entorno de abajo se ejecutan como tú en este servidor cada vez que se abre. Hasta que los vuelvas a confirmar, los agentes solo lo abren en hilos con acceso total.",
   "28454fa413be056d": "Nadie lo ha confirmado desde que se creó o se cambió por última vez. El programa, el comando y el entorno de abajo se ejecutan como tú en este servidor cada vez que se abre. Hasta que los confirmes, los agentes solo lo abren en hilos con acceso total.",
@@ -23817,7 +23829,10 @@
   "20d7b4e1a33d6c40": "En el modo Plan no se permite ninguna herramienta: todas cuentan como escritura.",
   "f32079d9d7f7fd15": [
     "Permitidas en el modo Plan: ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ". Cualquier otra herramienta cuenta como escritura."
   ],
   "62f022aa4f95a2d6": ["Detalles de ", ["program"]],
@@ -23950,5 +23965,51 @@
   "76238a49b07090c5": "El servidor no envió ninguna revisión que confirmar. Actualiza T3 Code allí.",
   "ac96efea42be2681": "Previsualízalo para ver qué ejecuta. Guardar confirma exactamente eso.",
   "dfcf005a46ec9975": "Guardar confirma que esto se ejecuta como tú en este servidor cada vez que se abre:",
-  "7dd084b02f7c4f50": "Previsualizar"
+  "7dd084b02f7c4f50": "Previsualizar",
+  "bf620db7bc8c6ef7": ["Abrir en ", ["program"]],
+  "0a92f0797df25fbe": [
+    ["program"],
+    " todavía no ha respondido. Revisa el panel antes de volver a intentarlo."
+  ],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " no respondió, así que sigue abierto y la salida no se ejecutará más tarde por sí sola. Vuelve a intentarlo cuando haya terminado lo que está haciendo."
+  ],
+  "1492dd20f1caafbb": ["No hay archivos ", ["extension"], " que coincidan."],
+  "65f1e100324050be": ["No hay archivos ", ["extension"], " en este proyecto."],
+  "ef9ba5e6fa4002fe": ["Buscar archivos ", ["extension"], "…"],
+  "04c4a6e6f2566efd": [
+    "El ",
+    ["program"],
+    " de este hilo ya tiene otro archivo abierto. Ciérralo primero."
+  ],
+  "25c0d0601257771a": ["Este archivo ya está abierto en el ", ["program"], " de otro hilo."],
+  "08fa29934d5a2211": [
+    "Solo se pueden abrir en ",
+    ["program"],
+    " archivos del espacio de trabajo del hilo."
+  ],
+  "64a1960fdfcbfa4d": [["program"], " no puede abrir este tipo de archivo."],
+  "a5333d7e8019b3e3": [
+    "Confirma ",
+    ["program"],
+    " en Ajustes › Programas alojados antes de abrirlo."
+  ],
+  "751362f7f26edbb9": [
+    ["program"],
+    " no está instalado en este host o no está donde lo busca su perfil."
+  ],
+  "4ee13c6ab684f809": ["No se pudo abrir en ", ["program"]],
+  "ebf8596a7df168df": [
+    "TouchDesigner no tiene guardado automático periódico. Si se bloquea, escribe",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " junto al proyecto, que se abre en modo seguro, y T3 Code guarda una copia como copia de recuperación del hilo. Esa ubicación procede de la documentación de TouchDesigner y no se ha comprobado con Wine."
+  ],
+  "89ad2d1e3395a5d9": "Wine dibuja TouchDesigner 22 px más corto que la ventana, así que se ve una franja fina en la parte inferior del panel.",
+  "9b513d02f23c1de0": "Compartido",
+  "2404114e3108bd96": "Se ejecuta en tu propio prefijo de Wine, así que comparte las preferencias, los archivos recientes, la licencia y los componentes de inicio de tu TouchDesigner. Cualquier proceso local puede acceder a un servidor MCP que haya dentro, como el de twozero, fuera del bloqueo de agentes de T3 Code y de Permitir agentes."
 }

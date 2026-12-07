@@ -22,6 +22,7 @@ import {
   AgentProfiles,
   confirmedMcp,
   layerAgentProfiles,
+  profileListing,
   ShippedProfiles,
 } from "./profileRoute.ts";
 
@@ -132,6 +133,58 @@ const storeAsIs = (profile: HostedProgramProfile) =>
   );
 
 describe("hosted program profiles", () => {
+  it("lists a program's sound variables only for the sockets the helper will find", () => {
+    const soundOn = { ...FAKEVIEW, launch: { ...FAKEVIEW.launch, audio: true } };
+    const resolved = {
+      profile: soundOn,
+      revision: "r" as never,
+      confirmed: true,
+      changedSinceConfirmed: false,
+    };
+    const named = (pipewire: boolean, pulse: boolean) =>
+      (profileListing(resolved, null, { pipewire, pulse }).launch?.env ?? []).map(
+        (variable) => variable.name,
+      );
+    expect(named(true, false)).toContain("PIPEWIRE_REMOTE");
+    expect(named(true, false)).not.toContain("PULSE_SERVER");
+    expect(named(false, false).filter((name) => /PIPEWIRE|PULSE/.test(name))).toEqual([]);
+  });
+
+  it.effect(
+    "a person opens a profile as Settings resolves it, override included, once it is confirmed",
+    () =>
+      Effect.gen(function* () {
+        const { profiles } = yield* services;
+        // T3's shipped profile is confirmed as it ships.
+        expect(yield* HostedProgramProfiles.openableProfile(profiles, "fakeview")).toEqual(
+          FAKEVIEW,
+        );
+        // A person's override is what opens.
+        yield* overridePreviewed("fakeview", { find: ["/opt/fakeview/bin/fakeview"] });
+        expect((yield* HostedProgramProfiles.openableProfile(profiles, "fakeview")).find).toEqual([
+          "/opt/fakeview/bin/fakeview",
+        ]);
+        // An agent's profile nobody confirmed is refused until a person does.
+        yield* storeAsIs({ ...FAKECAD, origin: "agent" });
+        expect(
+          yield* HostedProgramProfiles.openableProfile(profiles, "fakecad").pipe(Effect.flip),
+        ).toMatchObject({ _tag: "HostedBlenderError", reason: "profileUnconfirmed" });
+        expect(
+          yield* HostedProgramProfiles.openableProfile(profiles, "nothing").pipe(Effect.flip),
+        ).toMatchObject({ _tag: "HostedProgramUnknownProfileError", profile: "nothing" });
+      }).pipe(
+        Effect.provide(
+          layerWith({
+            host: hostWith({
+              fakecad: "/usr/bin/fakecad",
+              fakeview: "/usr/bin/fakeview",
+              "/opt/fakeview/bin/fakeview": "/opt/fakeview/bin/fakeview",
+            }),
+          }),
+        ),
+      ),
+  );
+
   it.effect(
     "an override stores only the fields changed, follows T3's updates for the rest, and reset removes it",
     () =>
