@@ -23873,7 +23873,13 @@
   "62f022aa4f95a2d6": ["Details zu ", ["program"]],
   "940f3716f842de77": "Software-Kodierung: Der Encoder der GPU hat diesen Stream abgelehnt, daher kodiert ihn die CPU",
   "83c6a510a3f5c830": "Im Mini-Player ansehen",
-  "0208f851369dd82c": [{ "i": 1, "v": "v" }, " wird gestartet…"],
+  "0208f851369dd82c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " wird gestartet…"
+  ],
   "4f222bf28f382486": "Software-Kodierung",
   "7d0fd0bf8ce51b3b": [["program"], "-Speicher ", ["size"]],
   "3b2feb5ce6093c9a": ["Keine GPU: ", ["program"], " wird langsam sein"],
@@ -23890,7 +23896,14 @@
   "c6b6b783ac727e95": [["program"], " ist abgestürzt"],
   "927c81eb5825bd63": [["program"], " wurde geschlossen"],
   "66a4b3aec42cc2d4": [["program"], " ist nicht gestartet"],
-  "0a03b9da46ed467c": ["Es hatte ", { "i": 1, "v": "v" }, " geöffnet."],
+  "0a03b9da46ed467c": [
+    "Es hatte ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " geöffnet."
+  ],
   "f403f10da44df991": [["program"], " konnte nicht beendet werden"],
   "5804247e7831d26e": [["program"], " hat jetzt ", ["name"], " geöffnet."],
   "ffd02c71306f0d1c": [
@@ -23905,5 +23918,77 @@
   ],
   "0c6e0932901b0505": "abgestürzt",
   "7b63495f8c115dc2": "nicht gestartet",
-  "4598c88ce585c67f": "geschlossen"
+  "4598c88ce585c67f": "geschlossen",
+  "2697aa88cbd3254b": ["GPU-Speicher ", ["size"]],
+  "4b671857d16e9b4c": "andere Programme",
+  "343f99f40870463d": "Trotzdem öffnen?",
+  "aa72bc1e339bcd88": "Das kann den Computer verlangsamen. T3 Code beendet nie ein laufendes Programm, um Speicher freizugeben: Beende eines, um Platz zu schaffen.",
+  "e87f189d912286c8": "Trotzdem öffnen",
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "cf62c1f22370cfea": [
+    "Budget ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " RAM, aus seinen Läufen gelernt"
+  ],
+  "9d61424aaa5f14c9": [
+    "Budget ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " GPU-Speicher, aus seinen Läufen gelernt"
+  ],
+  "8d007b29329d4d97": "Das Öffnen wartet oder fragt nach, wenn der Computer das nicht unterbringt. T3 Code beendet nie ein laufendes Programm, um Speicher freizugeben.",
+  "c394f1fcbb9ca055": "Integriert: Ihr Speicher ist Arbeitsspeicher und wird dort gezählt",
+  "e02f0888611a89f2": "Nicht lesbar: Nur der Arbeitsspeicher zählt",
+  "c6129d1782ea8b0b": "GPU-Speicher",
+  "7a25612a41e31e01": "Dieser Server hat keine Warteschlange für schwere Läufe, daher wird das Öffnen eines Programms nicht gegen seinen Speicher geprüft.",
+  "3edf63ee006af6f7": "Keine GPU gefunden: Nur der Arbeitsspeicher zählt.",
+  "7c7a92e1302bb9ab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " von",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " belegt"
+  ],
+  "11de6c63caf4db34": [["name"], " belegt ", ["size"], " GPU-Speicher"],
+  "d5536e98e28776fb": [["name"], " belegt ", ["size"]],
+  "49413c98411cc711": ["Nicht genug GPU-Speicher: ", ["holders"], ". Trotzdem öffnen?"],
+  "7ed7658fb45e1d05": ["Nicht genug Arbeitsspeicher: ", ["holders"], ". Trotzdem öffnen?"],
+  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
+  "9e55463a3cb05793": "Kernel (DRM-fdinfo)",
+  "b4720fa307ac2528": "nvidia-smi hat nicht geantwortet, daher zählt nur der Arbeitsspeicher.",
+  "3c09ff93712fe71b": [
+    "T3 Code kann den Speicher von ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nicht lesen, daher zählt nur der Arbeitsspeicher."
+  ],
+  "c131277156b1638a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " meldet die Speichergröße der Karte nicht, daher wird das Öffnen nicht gegen diese Karte geprüft."
+  ],
+  "b8c5c15ba9cee8e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " meldet die Gesamtbelegung der Karte nicht, daher wird das Öffnen nicht gegen diese Karte geprüft."
+  ],
+  "af0da5c6f27129af": "AMD gibt nicht an, welche GPUs integriert sind. Eine mit weniger als 2 GB eigenem Speicher zählt daher als integriert, eine mit mehr als eigene Karte.",
+  "1f440f44aec6dbec": ["GPU ", ["size"]]
 }

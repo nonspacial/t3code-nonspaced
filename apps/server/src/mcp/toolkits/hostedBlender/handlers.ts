@@ -5,8 +5,6 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
-import { openAgentMaster } from "../../../hostedBlender/agentMaster.ts";
-import { startAgentWorkingCopy } from "../../../hostedBlender/agentWorkingCopy.ts";
 import * as HostedBlender from "../../../hostedBlender/HostedBlender.ts";
 import * as HostedBlenderAgents from "../../../hostedBlender/HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "../../../hostedBlender/HostedBlenderMcpProxy.ts";
@@ -50,23 +48,35 @@ const callerSession = McpInvocationContext.requireThreadMcpCapability("hosted-pr
   ),
 );
 
+/** Blender's tools answer only once it opens: a wait past the call keeps its place. */
+const stillWaiting = (waiting: string) =>
+  new HostedBlenderToolError({
+    reason: `Blender is ${waiting}. T3 opens it once there is room; blender_status shows it, and blender_quit cancels the wait.`,
+  });
+
 const handlers = {
   blender_start: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const threadId = yield* requireHostedBlender;
-      yield* refuseInPlanMode(threadId, "blender_start");
-      return yield* startAgentWorkingCopy({ threadId, path: input.path });
+      const programs = yield* ProgramAgents;
+      const room = yield* programs.startBlender({
+        threadId,
+        session: yield* callerSession,
+        path: input.path,
+      });
+      return room._tag === "opened" ? room.value : yield* stillWaiting(room.waiting);
     }),
   ),
   blender_master_open: McpToolAccess.actsAsCaller((input) =>
     Effect.gen(function* () {
       const threadId = yield* requireHostedBlender;
-      yield* refuseInPlanMode(threadId, "blender_master_open");
-      return yield* openAgentMaster({
+      const programs = yield* ProgramAgents;
+      const room = yield* programs.openBlenderMaster({
         threadId,
+        session: yield* callerSession,
         path: input.path,
-        agentSession: yield* callerSession,
       });
+      return room._tag === "opened" ? room.value : yield* stillWaiting(room.waiting);
     }),
   ),
   blender_status: McpToolAccess.readsAsCaller(() =>
@@ -77,10 +87,15 @@ const handlers = {
         threadId,
         providerSessionId: yield* callerSession,
       });
+      // Its blender_start or blender_master_open still waiting for memory, first.
+      const waiting = (yield* ProgramAgents)
+        .waitingOpens(threadId)
+        .filter((open) => open.profile === BLENDER_PROFILE_ID)
+        .map((open) => ({ role: open.role, status: "waiting" as const, waiting: open.waiting }));
       const blenders = yield* blenderStatuses(threadId, unavailable);
       const heavyRuns = yield* machineHeavyRuns(threadId);
       return {
-        blenders,
+        blenders: [...waiting, ...blenders],
         ...(heavyRuns.length === 0 ? {} : { heavyRuns }),
       } satisfies HostedBlenderToolStatusResult;
     }),
@@ -89,6 +104,7 @@ const handlers = {
     Effect.gen(function* () {
       const threadId = yield* requireHostedBlender;
       yield* refuseInPlanMode(threadId, "blender_quit");
+      if (yield* (yield* ProgramAgents).cancelWaiting(threadId, BLENDER_PROFILE_ID)) return {};
       const hostedBlender = yield* HostedBlender.HostedBlender;
       // Blender's alone: with no Blender in the thread there is nothing to quit, as before.
       yield* hostedBlender

@@ -23821,7 +23821,14 @@
   "62f022aa4f95a2d6": ["Detalhes de ", ["program"]],
   "940f3716f842de77": "Codificação por software: o codificador da GPU recusou este stream, então a CPU o codifica",
   "83c6a510a3f5c830": "Assistir no miniplayer",
-  "0208f851369dd82c": ["Iniciando ", { "i": 1, "v": "v" }, "…"],
+  "0208f851369dd82c": [
+    "Iniciando ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
   "4f222bf28f382486": "Codificação por software",
   "7d0fd0bf8ce51b3b": ["Memória do ", ["program"], " ", ["size"]],
   "3b2feb5ce6093c9a": ["Sem GPU: o ", ["program"], " ficará lento"],
@@ -23838,7 +23845,14 @@
   "c6b6b783ac727e95": [["program"], " travou"],
   "927c81eb5825bd63": [["program"], " foi fechado"],
   "66a4b3aec42cc2d4": [["program"], " não iniciou"],
-  "0a03b9da46ed467c": ["Estava com ", { "i": 1, "v": "v" }, " aberto."],
+  "0a03b9da46ed467c": [
+    "Estava com ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " aberto."
+  ],
   "f403f10da44df991": ["Não foi possível encerrar ", ["program"]],
   "5804247e7831d26e": [["program"], " está com ", ["name"], " aberto agora."],
   "ffd02c71306f0d1c": [
@@ -23853,5 +23867,79 @@
   ],
   "0c6e0932901b0505": "travou",
   "7b63495f8c115dc2": "não iniciou",
-  "4598c88ce585c67f": "fechado"
+  "4598c88ce585c67f": "fechado",
+  "2697aa88cbd3254b": ["Memória de GPU ", ["size"]],
+  "4b671857d16e9b4c": "outros programas",
+  "343f99f40870463d": "Abrir mesmo assim?",
+  "aa72bc1e339bcd88": "Isso pode deixar o computador lento. O T3 Code nunca para um programa em execução para liberar memória: feche um para abrir espaço.",
+  "e87f189d912286c8": "Abrir mesmo assim",
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "cf62c1f22370cfea": [
+    "Reserva ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de RAM, aprendido com suas execuções"
+  ],
+  "9d61424aaa5f14c9": [
+    "Reserva ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de memória de GPU, aprendido com suas execuções"
+  ],
+  "8d007b29329d4d97": "Ao abrir, ele espera ou pergunta quando o computador não comporta isso. O T3 Code nunca para um programa em execução para liberar memória.",
+  "c394f1fcbb9ca055": "Integrada: sua memória é memória do sistema, contada lá",
+  "e02f0888611a89f2": "Não pode ser lida: só a memória do sistema conta",
+  "c6129d1782ea8b0b": "Memória de GPU",
+  "7a25612a41e31e01": "Este servidor não tem fila de execuções pesadas, então abrir um programa não é verificado contra a memória dele.",
+  "3edf63ee006af6f7": "Nenhuma GPU encontrada: só a memória do sistema conta.",
+  "7c7a92e1302bb9ab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " de",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " usados"
+  ],
+  "11de6c63caf4db34": [["name"], " ocupa ", ["size"], " de memória de GPU"],
+  "d5536e98e28776fb": [["name"], " ocupa ", ["size"]],
+  "49413c98411cc711": ["Memória de GPU insuficiente: ", ["holders"], ". Abrir mesmo assim?"],
+  "7ed7658fb45e1d05": ["Memória insuficiente: ", ["holders"], ". Abrir mesmo assim?"],
+  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
+  "9e55463a3cb05793": "Kernel (DRM fdinfo)",
+  "b4720fa307ac2528": "O nvidia-smi não respondeu, então só a memória do sistema conta.",
+  "3c09ff93712fe71b": [
+    "O T3 Code não consegue ler a memória de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", então só a memória do sistema conta."
+  ],
+  "c131277156b1638a": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não informa o tamanho da memória da placa, então abrir não é verificado contra ela."
+  ],
+  "b8c5c15ba9cee8e3": [
+    "O ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não informa o uso total da placa, então abrir não é verificado contra ela."
+  ],
+  "af0da5c6f27129af": "A AMD não informa quais GPUs são integradas, então uma com menos de 2 GB de memória própria conta como integrada, e uma com mais, como placa separada.",
+  "1f440f44aec6dbec": ["GPU ", ["size"]]
 }

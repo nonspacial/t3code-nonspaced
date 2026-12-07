@@ -77,6 +77,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.hostedProgramFindHits,
       WS_METHODS.hostedProgramSubscribeSetup,
       WS_METHODS.hostedProgramListProfiles,
+      WS_METHODS.hostedProgramMemory,
     ]) {
       expect(requiredScopeForRpcMethod(method), method).toBe(AuthOrchestrationReadScope);
     }
@@ -1040,6 +1041,7 @@ it.effect("requires provider management to send /logout through chat", () =>
 describe("hosted program profile authorization", () => {
   const tested = [
     WS_METHODS.hostedProgramListProfiles,
+    WS_METHODS.hostedProgramPreviewProfile,
     WS_METHODS.hostedProgramSaveProfile,
     WS_METHODS.hostedProgramOverrideProfile,
     WS_METHODS.hostedProgramResetProfile,
@@ -1070,16 +1072,19 @@ describe("hosted program profile authorization", () => {
   };
   const calls = {
     [WS_METHODS.hostedProgramListProfiles]: {},
-    [WS_METHODS.hostedProgramSaveProfile]: { profile: draft },
+    [WS_METHODS.hostedProgramPreviewProfile]: { profile: draft },
+    [WS_METHODS.hostedProgramSaveProfile]: { profile: draft, revision: "abc" },
     [WS_METHODS.hostedProgramOverrideProfile]: {
       profile: "blender",
       override: { find: ["/opt/blender/blender"] },
+      revision: "abc",
     },
     [WS_METHODS.hostedProgramResetProfile]: { profile: "blender" },
     [WS_METHODS.hostedProgramDeleteProfile]: { profile: "fakecad" },
     [WS_METHODS.hostedProgramConfirmProfile]: { profile: "fakecad", revision: "abc" },
   } as const;
   const writes = [
+    WS_METHODS.hostedProgramPreviewProfile,
     WS_METHODS.hostedProgramSaveProfile,
     WS_METHODS.hostedProgramOverrideProfile,
     WS_METHODS.hostedProgramResetProfile,
@@ -1152,6 +1157,10 @@ describe("hosted program profile authorization", () => {
           Layer.mergeAll(
             group.toLayerHandler(WS_METHODS.hostedProgramListProfiles, () =>
               Effect.sync(() => (handled.push(WS_METHODS.hostedProgramListProfiles), [])),
+            ),
+            group.toLayerHandler(
+              WS_METHODS.hostedProgramPreviewProfile,
+              changed(WS_METHODS.hostedProgramPreviewProfile),
             ),
             group.toLayerHandler(
               WS_METHODS.hostedProgramSaveProfile,

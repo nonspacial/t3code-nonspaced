@@ -331,6 +331,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.hostedProgramResetProfile]: "hostedProgram",
   [WS_METHODS.hostedProgramDeleteProfile]: "hostedProgram",
   [WS_METHODS.hostedProgramConfirmProfile]: "hostedProgram",
+  [WS_METHODS.hostedProgramMemory]: "hostedProgram",
   [WS_METHODS.hostedProgramCopyBack]: "hostedProgram",
   [WS_METHODS.subscribeServerConfig]: "server",
   [WS_METHODS.subscribeServerLifecycle]: "server",

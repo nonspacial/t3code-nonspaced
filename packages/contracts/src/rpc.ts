@@ -401,6 +401,7 @@ import {
   HostedBlenderHits,
   HostedBlenderOpenFileInput,
   HostedBlenderOpenInput,
+  HostedBlenderOpenMasterInput,
   HostedBlenderQuitInput,
   HostedBlenderReopenInput,
   HostedBlenderRunningList,
@@ -423,6 +424,7 @@ import {
   HostedProgramPreviewProfileInput,
   HostedProgramProfileChangeResult,
   HostedProgramProfileError,
+  HostedProgramMemoryReport,
   HostedProgramProfileId,
   HostedProgramProfileShippedError,
   HostedProgramProfileTarget,
@@ -712,6 +714,7 @@ export const WS_METHODS = {
   hostedProgramResetProfile: "hostedProgram.resetProfile",
   hostedProgramDeleteProfile: "hostedProgram.deleteProfile",
   hostedProgramConfirmProfile: "hostedProgram.confirmProfile",
+  hostedProgramMemory: "hostedProgram.memory",
   hostedProgramCopyBack: "hostedProgram.copyBack",
 
   serverProbe: "server.probe",
@@ -2496,7 +2499,7 @@ const WsHostedBlenderSubscribeMasterRpc = Rpc.make(WS_METHODS.hostedBlenderSubsc
  * the master state offers Move into T3 instead.
  */
 const WsHostedBlenderOpenMasterRpc = Rpc.make(WS_METHODS.hostedBlenderOpenMaster, {
-  payload: HostedBlenderSubscribeInput,
+  payload: HostedBlenderOpenMasterInput,
   error: Schema.Union([HostedBlenderError, EnvironmentAuthorizationError]),
 });
 
@@ -2666,7 +2669,7 @@ const WsHostedProgramSubscribeMasterRpc = Rpc.make(WS_METHODS.hostedProgramSubsc
 });
 
 const WsHostedProgramOpenMasterRpc = Rpc.make(WS_METHODS.hostedProgramOpenMaster, {
-  payload: withProfile(HostedBlenderSubscribeInput),
+  payload: withProfile(HostedBlenderOpenMasterInput),
   error: Schema.Union([
     HostedBlenderError,
     HostedProgramUnknownProfileError,
@@ -2714,6 +2717,13 @@ const WsHostedProgramCopyBackRpc = Rpc.make(WS_METHODS.hostedProgramCopyBack, {
     HostedProgramUnknownProfileError,
     EnvironmentAuthorizationError,
   ]),
+});
+
+/** What opening a program is checked against: GPUs, their sources, and each profile's budget. */
+const WsHostedProgramMemoryRpc = Rpc.make(WS_METHODS.hostedProgramMemory, {
+  payload: Schema.Struct({}),
+  success: HostedProgramMemoryReport,
+  error: EnvironmentAuthorizationError,
 });
 
 /** Every profile this host can run, for Settings to show exactly what each one runs. */
@@ -3441,6 +3451,7 @@ export const WsRpcGroup = RpcGroup.make(
   WsHostedProgramResetProfileRpc,
   WsHostedProgramDeleteProfileRpc,
   WsHostedProgramConfirmProfileRpc,
+  WsHostedProgramMemoryRpc,
   WsHostedProgramCopyBackRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
