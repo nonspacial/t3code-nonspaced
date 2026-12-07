@@ -6,7 +6,7 @@ import * as Dialog from "../../components/ui/Dialog";
 import type { DraftComposerImageAttachment } from "../../lib/composerImages";
 import { scopedThreadKey } from "../../lib/scopedEntities";
 import { uuidv4 } from "../../lib/uuid";
-import { hostedBlenderEnvironment } from "../../state/hostedBlender";
+import { hostedProgramEnvironment } from "../../state/hostedBlender";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { mergeComposerDraftContent } from "../../state/use-composer-drafts";
 
@@ -48,7 +48,7 @@ export function useProgramScreenshot(props: {
   readonly streamFrame: () => Promise<ProgramFrame | null>;
 }) {
   const gt = useGT();
-  const captureView = useAtomCommand(hostedBlenderEnvironment.captureView, {
+  const captureView = useAtomCommand(hostedProgramEnvironment.captureView, {
     reportFailure: false,
   });
   const [taking, setTaking] = useState(false);

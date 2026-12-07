@@ -20,7 +20,7 @@ const blender = vi.hoisted(() => ({
 }));
 vi.mock(import("~/state/hostedBlender"), async (original) => ({
   ...(await original()),
-  useHostedBlenderState: ((threadRef: unknown) => {
+  useHostedProgramState: ((threadRef: unknown) => {
     blender.watched.push(threadRef);
     return threadRef === null ? null : blender.state;
   }) as never,
@@ -183,10 +183,10 @@ describe("the Programs surface", () => {
   it("opens from the + menu where hosted programs are on, before Blender's state answers, watching it only while open", async () => {
     blender.state = null;
     blender.watched = [];
-    const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+    const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
     const { Atom } = await import("effect/reactivity");
     using _open = vi
-      .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+      .spyOn(hostedProgramEnvironment.open, "permissionAtom")
       .mockReturnValue(Atom.make(true) as never);
     using openPane = vi.spyOn(useRightPanelStore.getState(), "open").mockImplementation(() => {});
     const threadRef = {

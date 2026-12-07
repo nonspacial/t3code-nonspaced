@@ -19,7 +19,7 @@ import * as Stream from "effect/Stream";
 import * as ServerConfig from "../config.ts";
 import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import type { ProgramTest } from "./HostedBlender.ts";
+import type { ProgramTest } from "./HostedProgram.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { HostedProgramProfiles, testedNow, testedProgramOf } from "./HostedProgramProfiles.ts";
 import { revisionOf } from "./profileConfirmation.ts";
@@ -40,7 +40,7 @@ export class ProgramTestMarks extends Context.Service<
       profile: HostedProgramProfileId,
     ) => Effect.Effect<HostedProgramTestScreenshot>;
   }
->()("t3/hostedBlender/ProgramTestMarks") {}
+>()("t3/hostedProgram/ProgramTestMarks") {}
 
 const make = Effect.gen(function* () {
   const profileService = yield* HostedProgramProfiles;

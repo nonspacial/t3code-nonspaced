@@ -5,7 +5,7 @@ import {
 } from "@t3tools/client-runtime/state/deviceHubAccess";
 import {
   blenderHosting,
-  createHostedBlenderEnvironmentAtoms,
+  createHostedProgramEnvironmentAtoms,
   hostedProgramProfilesKey,
   hostedBlenderStreamPath,
   servesHostedPrograms,
@@ -51,19 +51,19 @@ const profilesKeyAtom = Atom.family((environmentId: EnvironmentId) =>
   ),
 );
 
-export const hostedBlenderEnvironment = createHostedBlenderEnvironmentAtoms(connectionAtomRuntime, {
+export const hostedProgramEnvironment = createHostedProgramEnvironmentAtoms(connectionAtomRuntime, {
   profilesKey: profilesKeyAtom,
 });
 
 /** The thread's hosted Blender, or null until the server answers. */
-export function useHostedBlenderState(
+export function useHostedProgramState(
   threadRef: ScopedThreadRef | null,
 ): HostedBlenderThreadState | null {
   const resolve = useMessages();
   return useEnvironmentQuery(
     threadRef === null
       ? null
-      : hostedBlenderEnvironment.threadState({
+      : hostedProgramEnvironment.threadState({
           environmentId: threadRef.environmentId,
           input: { threadId: threadRef.threadId },
         }),
@@ -79,7 +79,7 @@ export function useRunningHostedBlenders(
   return useEnvironmentQuery(
     environmentId === null
       ? null
-      : hostedBlenderEnvironment.runningBlenders({ environmentId, input: {} }),
+      : hostedProgramEnvironment.runningBlenders({ environmentId, input: {} }),
     resolve,
   ).data;
 }
@@ -92,7 +92,7 @@ export function useHeldWorkingCopies(
   return useEnvironmentQuery(
     environmentId === null
       ? null
-      : hostedBlenderEnvironment.heldCopies({ environmentId, input: {} }),
+      : hostedProgramEnvironment.heldCopies({ environmentId, input: {} }),
     resolve,
   ).data;
 }
@@ -106,7 +106,7 @@ export function useHostedBlenderMasterState(
     useEnvironmentQuery(
       threadRef === null
         ? null
-        : hostedBlenderEnvironment.masterState({
+        : hostedProgramEnvironment.masterState({
             environmentId: threadRef.environmentId,
             input: { threadId: threadRef.threadId },
           }),
@@ -123,7 +123,7 @@ export function useHostedBlenderSetupState(
   return useEnvironmentQuery(
     environmentId === null
       ? null
-      : hostedBlenderEnvironment.setupState({ environmentId, input: {} }),
+      : hostedProgramEnvironment.setupState({ environmentId, input: {} }),
     resolve,
   ).data;
 }
@@ -136,7 +136,7 @@ export function useHostedProgramProfiles(environmentId: EnvironmentId | null): {
 } {
   const resolve = useMessages();
   const query = useEnvironmentQuery(
-    environmentId === null ? null : hostedBlenderEnvironment.profiles({ environmentId, input: {} }),
+    environmentId === null ? null : hostedProgramEnvironment.profiles({ environmentId, input: {} }),
     resolve,
   );
   return { listings: query.data, error: query.error, refresh: query.refresh };
@@ -151,7 +151,7 @@ export function useHostedProgramTestScreenshot(
   return useEnvironmentQuery(
     profile === null
       ? null
-      : hostedBlenderEnvironment.testScreenshot({ environmentId, input: { profile } }),
+      : hostedProgramEnvironment.testScreenshot({ environmentId, input: { profile } }),
     resolve,
   ).data?.screenshot;
 }
@@ -165,7 +165,7 @@ export function useHostedProgramMemory(
 ): HostedProgramMemoryReport | null {
   const resolve = useMessages();
   const query = useEnvironmentQuery(
-    environmentId === null ? null : hostedBlenderEnvironment.memory({ environmentId, input: {} }),
+    environmentId === null ? null : hostedProgramEnvironment.memory({ environmentId, input: {} }),
     resolve,
   );
   return query.data;
@@ -251,7 +251,7 @@ export function refreshHostedBlenderStreamAccess(
 export function readHostedBlenderState(
   threadRef: ScopedThreadRef,
 ): Promise<HostedBlenderThreadState | null> {
-  const atom = hostedBlenderEnvironment.threadState({
+  const atom = hostedProgramEnvironment.threadState({
     environmentId: threadRef.environmentId,
     input: { threadId: threadRef.threadId },
   });
@@ -262,7 +262,7 @@ export function readHostedBlenderState(
 export function readHostedBlenderMasterState(
   threadRef: ScopedThreadRef,
 ): Promise<HostedBlenderMasterState | null> {
-  const atom = hostedBlenderEnvironment.masterState({
+  const atom = hostedProgramEnvironment.masterState({
     environmentId: threadRef.environmentId,
     input: { threadId: threadRef.threadId },
   });
@@ -301,7 +301,7 @@ export async function setHostedBlenderView(
 ): Promise<"moved" | "otherFile" | "failed"> {
   const result = await runAtomCommand(
     appAtomRegistry,
-    hostedBlenderEnvironment.setView,
+    hostedProgramEnvironment.setView,
     {
       environmentId: threadRef.environmentId,
       input: {

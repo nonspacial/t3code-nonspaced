@@ -131,22 +131,22 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
 import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
-import * as HiddenDisplayBinary from "./hostedBlender/HiddenDisplayBinary.ts";
-import * as DesktopBlender from "./hostedBlender/DesktopBlender.ts";
+import * as HiddenDisplayBinary from "./hostedProgram/HiddenDisplayBinary.ts";
+import * as DesktopBlender from "./hostedProgram/DesktopBlender.ts";
 import * as HeavyRunHost from "./heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "./heavyRun/HeavyRunQueue.ts";
-import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
-import * as GpuMemory from "./hostedBlender/gpuMemory.ts";
-import * as ProgramBudgets from "./hostedBlender/ProgramBudgets.ts";
-import * as HostedBlenderAgents from "./hostedBlender/HostedBlenderAgents.ts";
-import { layerAgentProfiles } from "./hostedBlender/profileRoute.ts";
-import * as HostedBlenderMcpProxy from "./hostedBlender/HostedBlenderMcpProxy.ts";
-import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
-import * as HostedBlenderStream from "./hostedBlender/HostedBlenderStream.ts";
-import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
-import * as HostedProgramSetup from "./hostedBlender/HostedProgramSetup.ts";
-import * as ProgramTestMarks from "./hostedBlender/ProgramTestMarks.ts";
-import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
+import * as HostedProgram from "./hostedProgram/HostedProgram.ts";
+import * as GpuMemory from "./hostedProgram/gpuMemory.ts";
+import * as ProgramBudgets from "./hostedProgram/ProgramBudgets.ts";
+import * as HostedBlenderAgents from "./hostedProgram/HostedBlenderAgents.ts";
+import { layerAgentProfiles } from "./hostedProgram/profileRoute.ts";
+import * as ProgramMcpProxy from "./hostedProgram/ProgramMcpProxy.ts";
+import * as HostedBlenderSetup from "./hostedProgram/HostedBlenderSetup.ts";
+import * as ProgramStream from "./hostedProgram/ProgramStream.ts";
+import * as HostedProgramProfileConfirmations from "./hostedProgram/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramSetup from "./hostedProgram/HostedProgramSetup.ts";
+import * as ProgramTestMarks from "./hostedProgram/ProgramTestMarks.ts";
+import * as HostedProgramProfiles from "./hostedProgram/HostedProgramProfiles.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -630,11 +630,11 @@ const layerProgramBudgets = ProgramBudgets.layer.pipe(
 
 // A launch that matched its window rule and answered a close marks its profile tested.
 const layerProgramTested = Layer.effect(
-  HostedBlender.ProgramTested,
+  HostedProgram.ProgramTested,
   ProgramTestMarks.ProgramTestMarks.pipe(Effect.map((marks) => marks.mark)),
 ).pipe(Layer.provide(ProgramTestMarks.layer));
 
-const layerHostedBlender = HostedBlender.layer.pipe(
+const layerHostedBlender = HostedProgram.layer.pipe(
   Layer.provide(layerProgramTested),
   Layer.provideMerge(layerHostedBlenderSetup),
   Layer.provideMerge(layerProgramBudgets),
@@ -1054,7 +1054,7 @@ const layerMakeRoutes = Layer.mergeAll(
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
-    HostedBlenderStream.routeLayer,
+    ProgramStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
     // A person's profile saves and confirmations reach the client RPCs alone, never agents' tools.
@@ -1085,7 +1085,7 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   McpHttpServer.layer.pipe(
     // One Blender Lab server per agent session and role, started on its first call.
-    Layer.provide(HostedBlenderMcpProxy.layer),
+    Layer.provide(ProgramMcpProxy.layer),
     Layer.provide(layerHeavyRunQueue),
     Layer.provide(layerProgramBudgets),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),

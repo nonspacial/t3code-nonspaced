@@ -127,8 +127,8 @@ import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
 import * as BuiltInDrivers from "./sourceControl/builtInDrivers.ts";
 import * as CodexInstallation from "./provider/CodexInstallation.ts";
 import * as DeviceService from "./device/DeviceService.ts";
-import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
-import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
+import * as HostedProgram from "./hostedProgram/HostedProgram.ts";
+import * as HostedBlenderSetup from "./hostedProgram/HostedBlenderSetup.ts";
 import * as DocumentText from "./provider/DocumentText.ts";
 import {
   applyThreadStreamItem,
@@ -205,10 +205,10 @@ import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as WorkspaceEntries from "./workspace/WorkspaceEntries.ts";
 import * as WorkspaceFolders from "./workspace/WorkspaceFolders.ts";
 import * as LayoutCommandApprovalWrites from "./workspace/LayoutCommandApprovalWrites.ts";
-import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
-import * as HostedProgramSetup from "./hostedBlender/HostedProgramSetup.ts";
-import * as ProgramTestMarks from "./hostedBlender/ProgramTestMarks.ts";
-import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
+import * as HostedProgramProfileConfirmations from "./hostedProgram/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramSetup from "./hostedProgram/HostedProgramSetup.ts";
+import * as ProgramTestMarks from "./hostedProgram/ProgramTestMarks.ts";
+import * as HostedProgramProfiles from "./hostedProgram/HostedProgramProfiles.ts";
 import * as TaskFolders from "./workspace/TaskFolders.ts";
 import { ThreadWorktreeRestore } from "./workspace/restoreMissingWorktree.ts";
 import * as WorkspaceFileSystem from "./workspace/WorkspaceFileSystem.ts";
@@ -1639,7 +1639,7 @@ const layerUnusedConfigRpcServices = Layer.mergeAll(
   ThreadViewers.layer,
   Layer.mock(CodexInstallation.CodexInstallation)({ managedDirectory: "/unused" }),
   Layer.mock(DeviceService.DeviceService)({}),
-  Layer.mock(HostedBlender.HostedBlender)({}),
+  Layer.mock(HostedProgram.HostedProgram)({}),
   Layer.mock(HostedBlenderSetup.HostedBlenderSetup)({}),
   Layer.mock(EnvironmentTheme.EnvironmentThemeService)({}),
   Layer.mock(GitWorkflowService.GitWorkflowService)({}),
@@ -4804,7 +4804,7 @@ const makeWorkflowClient = Effect.fn("test.makeWorkflowClient")(function* (
       resume: (runId) => Effect.sync(() => calls.push({ resume: runId })),
       cancel: (runId, reason) => Effect.sync(() => calls.push({ cancel: runId, reason })),
     }),
-    Layer.mock(HostedBlender.HostedBlender)({
+    Layer.mock(HostedProgram.HostedProgram)({
       copyBack: (input) =>
         Effect.sync(() => calls.push({ copyBack: input })).pipe(
           Effect.as({ status: "copied" as const }),

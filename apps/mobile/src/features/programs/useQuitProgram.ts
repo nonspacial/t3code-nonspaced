@@ -22,7 +22,7 @@ import { useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
-import { hostedBlenderEnvironment } from "../../state/hostedBlender";
+import { hostedProgramEnvironment } from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 
@@ -38,8 +38,8 @@ export function useQuitProgram(props: {
   readonly role?: "master";
 }) {
   const gt = useGT();
-  const canQuit = useAtomValue(hostedBlenderEnvironment.quit.permissionAtom(props.environmentId));
-  const quit = useAtomCommand(hostedBlenderEnvironment.quit, { reportFailure: false });
+  const canQuit = useAtomValue(hostedProgramEnvironment.quit.permissionAtom(props.environmentId));
+  const quit = useAtomCommand(hostedProgramEnvironment.quit, { reportFailure: false });
   const [quitting, setQuitting] = useState(false);
   const { program } = props;
   const blender = program.id === BLENDER_PROFILE_ID;

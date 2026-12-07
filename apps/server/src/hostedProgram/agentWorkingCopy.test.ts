@@ -25,7 +25,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProjectService from "../project/ProjectService.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import { startAgentWorkingCopy } from "./agentWorkingCopy.ts";
-import * as HostedBlender from "./HostedBlender.ts";
+import * as HostedProgram from "./HostedProgram.ts";
 import * as WorkingCopies from "./workingCopies.ts";
 import { workingCopyName } from "./workingCopies.ts";
 
@@ -41,8 +41,8 @@ const tempWorkspace = Effect.acquireRelease(
 const layerFor = (input: {
   readonly root: string;
   readonly state?: HostedBlenderThreadState;
-  readonly listener?: HostedBlender.AgentListenerState;
-  readonly ended?: HostedBlender.AgentAccessEnded;
+  readonly listener?: HostedProgram.AgentListenerState;
+  readonly ended?: HostedProgram.AgentAccessEnded;
   readonly openFile?: string;
   readonly opened: Array<HostedBlenderOpenFileInput & { readonly agentWorkingCopy?: boolean }>;
   readonly openError?: HostedBlenderError;
@@ -59,7 +59,7 @@ const layerFor = (input: {
   Layer.mergeAll(
     Layer.unwrap(
       Effect.map(Effect.context<FileSystem.FileSystem | Path.Path>(), (files) =>
-        Layer.mock(HostedBlender.HostedBlender)({
+        Layer.mock(HostedProgram.HostedProgram)({
           open: (open, options) =>
             input.openError === undefined
               ? Effect.sync(() => {

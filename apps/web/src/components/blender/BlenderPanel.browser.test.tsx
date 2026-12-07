@@ -166,7 +166,7 @@ vi.mock(import("~/commandPaletteBus"), async (original) => ({
 }));
 vi.mock(import("~/state/hostedBlender"), async (original) => ({
   ...(await original()),
-  useHostedBlenderState: (() => stream.state) as never,
+  useHostedProgramState: (() => stream.state) as never,
   useHostedBlenderMasterState: (() => stream.master) as never,
   useHostedBlenderSetupState: (() => stream.setup) as never,
   // Each program streams under its own profile's route; one access per program, as the atom keeps.
@@ -229,10 +229,10 @@ const kept = (kind: "closed" | "crashed", relativePath: string, recovery: boolea
   recovery,
 });
 const canReopen = async () => {
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   return vi
-    .spyOn(hostedBlenderEnvironment.reopen, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.reopen, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
 };
 const control = (next: HostedBlenderControl) => act(() => stream.events?.onControl?.(next));
@@ -379,10 +379,10 @@ it("takes control on a click, and gives control back on a click outside", async 
 
 it("shows one status row above the stream: program, which copy, unsaved and details, with nothing laid over the stream", async () => {
   using _app = startup();
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _quit = vi
-    .spyOn(hostedBlenderEnvironment.quit, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.quit, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "running", relativePath: "models/hero.wip-1a2b3c4d.blend", dirty: true };
   stream.master = {
@@ -454,10 +454,10 @@ const BLENDER_PROJECT = { kind: "file", extensions: [".blend"], defaultOpen: "wo
 it("+ at the rail's foot offers each file program's other open mode, picking from its own files", async () => {
   using _app = startup();
   palette.opened = [];
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
-    .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.open, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "stopped" };
   stream.profiles = [
@@ -504,14 +504,14 @@ it("+ at the rail's foot offers each file program's other open mode, picking fro
 it("+ at the rail's foot opens a folder program's folder picker, and starts one with no project", async () => {
   using _app = startup();
   palette.opened = [];
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { HostedBlenderOpenRequests } = await import("./paletteOpen");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
-    .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.open, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   using _openProgram = vi
-    .spyOn(hostedBlenderEnvironment.openProgram, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.openProgram, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "stopped" };
   const none = { kind: "none", extensions: [], defaultOpen: "direct" };
@@ -572,13 +572,13 @@ it("+ at the rail's foot opens a folder program's folder picker, and starts one 
 it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread, and offers Create with agent", async () => {
   using _app = startup();
   palette.opened = [];
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
-    .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.open, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   using _create = vi
-    .spyOn(hostedBlenderEnvironment.createWithAgent, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.createWithAgent, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "stopped" };
   stream.profiles = [
@@ -666,10 +666,10 @@ it("says unsaved is unknown, on the rail, in the row and in ⓘ, until Blender h
 
 it("never asks a host from before hosted programs for its profiles, offering Blender", async () => {
   using _app = startup();
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
-    .spyOn(hostedBlenderEnvironment.open, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.open, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "stopped" };
   stream.servesPrograms = false;
@@ -1090,10 +1090,10 @@ it("gives back a take still on its way when the user clicks away first", async (
 
 it("B19: asks about other threads' held copies once the master moved on, and Delete, once confirmed, or Keep answers for them", async () => {
   using _app = startup();
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _delete = vi
-    .spyOn(hostedBlenderEnvironment.deleteHeld, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.deleteHeld, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   stream.state = {
     status: "stopped",
@@ -1212,10 +1212,10 @@ it("shows each kept file's card, naming its own file, and acts on that file", as
 it("asks with the quit dialog when image edits hold a quit, and says so in the pane meanwhile", async () => {
   using _app = startup();
   stream.imagesHold = true;
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _quit = vi
-    .spyOn(hostedBlenderEnvironment.quit, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.quit, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   const ui = () => (
     <div style={{ height: 400, width: 600 }}>
@@ -1276,10 +1276,10 @@ it("asks with the quit dialog when image edits hold a quit, and says so in the p
 
 it("keeps the quit dialog on the file it asked about, asking afresh once Blender has another open, and Quit without saving open while a save waits", async () => {
   using _app = startup();
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _quit = vi
-    .spyOn(hostedBlenderEnvironment.quit, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.quit, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   const running = stream.state;
   const hero = { kind: "workspace", relativePath: "models/hero.blend" } as const;
@@ -1492,10 +1492,10 @@ it("switches between the working copy and the master from the rail, each with it
 
 it("N8: marks an agent's working copy whose master is only known, its menu offering the master's Open in T3 Code", async () => {
   using _app = startup();
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _openMaster = vi
-    .spyOn(hostedBlenderEnvironment.openMaster, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.openMaster, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   stream.state = {
     status: "running",
@@ -1525,10 +1525,10 @@ it("N8: marks an agent's working copy whose master is only known, its menu offer
 
 it("shows a master's copy of another file it had open, with where it is and a way to open the master", async () => {
   using _app = startup();
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _openMaster = vi
-    .spyOn(hostedBlenderEnvironment.openMaster, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.openMaster, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   using _reopen = await canReopen();
   stream.state = { status: "closed", copies: [kept("closed", "models/part.blend", true)] };
@@ -1565,10 +1565,10 @@ it("shows a master's copy of another file it had open, with where it is and a wa
 
 it("moves the master it shows, and warns without the desktop add-on or over a master a desktop Blender may share", async () => {
   using _app = startup();
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _move = vi
-    .spyOn(hostedBlenderEnvironment.moveIntoT3, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.moveIntoT3, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "stopped" };
   stream.master = {
@@ -1615,7 +1615,7 @@ it("moves the master it shows, and warns without the desktop add-on or over a ma
 
 it("B16: Timeline in the pane's menu shows or hides the strip for everyone, for those who may operate Blender", async () => {
   using _app = startup();
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   const ui = () => (
     <div style={{ height: 400, width: 600 }}>
@@ -1633,7 +1633,7 @@ it("B16: Timeline in the pane's menu shows or hides the strip for everyone, for 
   }
 
   using _timeline = vi
-    .spyOn(hostedBlenderEnvironment.setTimeline, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.setTimeline, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   await using screen = await render(ui());
   await control({ canOperate: false, controller: "unclaimed" });
@@ -2098,10 +2098,10 @@ it("copies the thread's copy-back target from the copies menu, asking first once
     { status: "copied" },
   ];
   stream.copyBack = async () => answers.shift();
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _copyBack = vi
-    .spyOn(hostedBlenderEnvironment.copyBack, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.copyBack, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   await using screen = await render(programsPane());
   await screen.getByRole("button", { name: "Blender", exact: true }).click();
@@ -2153,13 +2153,13 @@ it("names the program it shows, with no Timeline, and copies back only the copy 
     profile: "fakecad",
   };
   stream.copyBack = async () => ({ status: "copied" });
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _copyBack = vi
-    .spyOn(hostedBlenderEnvironment.copyBack, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.copyBack, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   using _timeline = vi
-    .spyOn(hostedBlenderEnvironment.setTimeline, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.setTimeline, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   await using screen = await render(programsPane());
   const rail = screen.getByRole("navigation", { name: "Hosted programs" });
@@ -2209,10 +2209,10 @@ it("offers no copy-back while the server names no target for the thread", async 
     desktop: null,
     desktopDirty: false,
   };
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _copyBack = vi
-    .spyOn(hostedBlenderEnvironment.copyBack, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.copyBack, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   await using screen = await render(programsPane());
   await screen.getByRole("button", { name: "Blender", exact: true }).click();
@@ -2289,10 +2289,10 @@ it("quits a program without a hook by asking its window to close, with no Save o
   using _app = startup();
   // Unsaved: Blender would ask, but FakeCAD's own prompt shows in its stream instead.
   twoPrograms({ dirty: true });
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
+  const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
   using _quit = vi
-    .spyOn(hostedBlenderEnvironment.quit, "permissionAtom")
+    .spyOn(hostedProgramEnvironment.quit, "permissionAtom")
     .mockReturnValue(Atom.make(true) as never);
   await using screen = await render(programsPane());
   await screen.getByRole("button", { name: "FakeCAD" }).click();

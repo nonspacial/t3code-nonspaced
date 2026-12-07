@@ -1,6 +1,6 @@
 import { resolveDeviceHubAccess } from "@t3tools/client-runtime/state/deviceHubAccess";
 import {
-  createHostedBlenderEnvironmentAtoms,
+  createHostedProgramEnvironmentAtoms,
   hostedBlenderStreamPath,
   hostedProgramProfilesKey,
 } from "@t3tools/client-runtime/state/hosted-blender";
@@ -29,14 +29,14 @@ const profilesKeyAtom = Atom.family((environmentId: EnvironmentId) =>
   ),
 );
 
-export const hostedBlenderEnvironment = createHostedBlenderEnvironmentAtoms(connectionAtomRuntime, {
+export const hostedProgramEnvironment = createHostedProgramEnvironmentAtoms(connectionAtomRuntime, {
   profilesKey: profilesKeyAtom,
 });
 
 /** The environment's program profiles, or null until the server answers. */
 export function useHostedProgramProfiles(environmentId: EnvironmentId | null) {
   return useEnvironmentQuery(
-    environmentId === null ? null : hostedBlenderEnvironment.profiles({ environmentId, input: {} }),
+    environmentId === null ? null : hostedProgramEnvironment.profiles({ environmentId, input: {} }),
   );
 }
 
@@ -48,18 +48,18 @@ export function useHostedProgramTestScreenshot(
   return useEnvironmentQuery(
     profile === null
       ? null
-      : hostedBlenderEnvironment.testScreenshot({ environmentId, input: { profile } }),
+      : hostedProgramEnvironment.testScreenshot({ environmentId, input: { profile } }),
   );
 }
 
 /** The thread's hosted Blender, or null until the server answers. */
-export function useHostedBlenderState(
+export function useHostedProgramState(
   thread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null,
 ) {
   return useEnvironmentQuery(
     thread === null
       ? null
-      : hostedBlenderEnvironment.threadState({
+      : hostedProgramEnvironment.threadState({
           environmentId: thread.environmentId,
           input: { threadId: thread.threadId },
         }),
@@ -73,7 +73,7 @@ export function useHostedBlenderMasterState(
   const query = useEnvironmentQuery(
     thread === null
       ? null
-      : hostedBlenderEnvironment.masterState({
+      : hostedProgramEnvironment.masterState({
           environmentId: thread.environmentId,
           input: { threadId: thread.threadId },
         }),
@@ -127,14 +127,14 @@ export function useRunningHostedPrograms(environmentId: EnvironmentId | null) {
   return useEnvironmentQuery(
     environmentId === null
       ? null
-      : hostedBlenderEnvironment.runningBlenders({ environmentId, input: {} }),
+      : hostedProgramEnvironment.runningBlenders({ environmentId, input: {} }),
   );
 }
 
 /** GPUs and each profile's memory budget; null until read, or from a server without budgets. */
 export function useHostedProgramMemory(environmentId: EnvironmentId | null) {
   return useEnvironmentQuery(
-    environmentId === null ? null : hostedBlenderEnvironment.memory({ environmentId, input: {} }),
+    environmentId === null ? null : hostedProgramEnvironment.memory({ environmentId, input: {} }),
   );
 }
 
@@ -143,6 +143,6 @@ export function useHostedProgramsSetup(environmentId: EnvironmentId | null) {
   return useEnvironmentQuery(
     environmentId === null
       ? null
-      : hostedBlenderEnvironment.setupState({ environmentId, input: {} }),
+      : hostedProgramEnvironment.setupState({ environmentId, input: {} }),
   );
 }

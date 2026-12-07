@@ -43,10 +43,11 @@ import { threadWorkspaceRoot } from "../project/threadWorkspaceRoot.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import { DESKTOP_MCP_SERVER, masterAccessHelp, openAgentMaster } from "./agentMaster.ts";
 import { startAgentWorkingCopy, workingAccessHelp } from "./agentWorkingCopy.ts";
-import { hasBlenderExtension, hookSupports } from "./controlHook.ts";
-import * as HostedBlender from "./HostedBlender.ts";
+import { hasBlenderExtension } from "./blenderHook.ts";
+import { hookSupports } from "./controlHook.ts";
+import * as HostedProgram from "./HostedProgram.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
-import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
+import * as ProgramMcpProxy from "./ProgramMcpProxy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
@@ -94,7 +95,7 @@ const keptFilePath = (file: HostedBlenderKeptFile, inWorkspace: (relative: strin
 
 /** A copy Blender left, as `blender_status` lists it. */
 const leftEntry = (
-  copy: HostedBlender.KeptProgram,
+  copy: HostedProgram.KeptProgram,
   inWorkspace: (relativePath: string) => string,
 ) => {
   const file = copy.file === undefined ? undefined : keptFilePath(copy.file, inWorkspace);
@@ -110,7 +111,7 @@ const leftEntry = (
 const isBlender = (profile: HostedProgramProfileId) => profile === BLENDER_PROFILE_ID;
 
 const workingStatus = Effect.fnUntraced(function* (threadId: ThreadId, unavailable: string | null) {
-  const hostedBlender = yield* HostedBlender.HostedBlender;
+  const hostedBlender = yield* HostedProgram.HostedProgram;
   const path = yield* Path.Path;
   const left = (yield* hostedBlender.keptPrograms(threadId)).filter(
     (copy) => copy.role === "working" && isBlender(copy.profile),
@@ -180,7 +181,7 @@ export const blenderStatuses = Effect.fnUntraced(function* (
   threadId: ThreadId,
   unavailable: string | null,
 ) {
-  const hostedBlender = yield* HostedBlender.HostedBlender;
+  const hostedBlender = yield* HostedProgram.HostedProgram;
   const working = yield* workingStatus(threadId, unavailable);
   const masterLeft = (yield* hostedBlender.keptPrograms(threadId)).filter(
     (copy) => copy.role === "master" && isBlender(copy.profile),
@@ -327,7 +328,7 @@ const sameAsAllowed = (
 export const AgentWaitTimings = Context.Reference<{
   readonly callBudget: Duration.Input;
   readonly recheck: Duration.Input;
-}>("t3/hostedBlender/ProgramAgents/AgentWaitTimings", {
+}>("t3/hostedProgram/ProgramAgents/AgentWaitTimings", {
   // Returns before common MCP client timeouts, as heavy_run does.
   defaultValue: () => ({ callBudget: Duration.seconds(30), recheck: Duration.seconds(10) }),
 });
@@ -409,7 +410,7 @@ export class ProgramAgents extends Context.Service<
       readonly path: string;
     }) => Effect.Effect<Opening<HostedBlenderToolMasterOpenResult>, HostedBlenderToolError>;
   }
->()("t3/hostedBlender/ProgramAgents") {}
+>()("t3/hostedProgram/ProgramAgents") {}
 
 const HIDDEN = "‹hidden›";
 const hideValues = (variables: Readonly<Record<string, string>> | undefined) =>
@@ -488,7 +489,7 @@ const waitingMaster = (
   waiting,
 });
 
-const screenshotResult = (profile: HostedProgramProfile, frame: HostedBlender.ProgramFrame) => ({
+const screenshotResult = (profile: HostedProgramProfile, frame: HostedProgram.ProgramFrame) => ({
   profile: profile.id,
   screenshot: {
     mimeType: "image/png" as const,
@@ -499,9 +500,9 @@ const screenshotResult = (profile: HostedProgramProfile, frame: HostedBlender.Pr
 });
 
 const make = Effect.gen(function* () {
-  const hostedBlender = yield* HostedBlender.HostedBlender;
+  const hostedBlender = yield* HostedProgram.HostedProgram;
   const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
-  const proxy = yield* HostedBlenderMcpProxy.HostedBlenderMcpProxy;
+  const proxy = yield* ProgramMcpProxy.ProgramMcpProxy;
   const profileService = yield* HostedProgramProfiles.HostedProgramProfiles;
   const settings = yield* ServerSettings.ServerSettingsService;
   const threads = yield* ThreadManagementService.ThreadManagementService;
@@ -529,7 +530,7 @@ const make = Effect.gen(function* () {
   const waitKey = (threadId: ThreadId, profile: string, role: HostedBlenderRole) =>
     `${threadId}\u0000${profile}\u0000${role}`;
   const base = yield* Effect.context<
-    | HostedBlender.HostedBlender
+    | HostedProgram.HostedProgram
     | ThreadManagementService.ThreadManagementService
     | ProjectService.ProjectService
     | FileSystem.FileSystem
@@ -780,7 +781,7 @@ const make = Effect.gen(function* () {
         })));
     if (joins) {
       const joined = yield* open.pipe(
-        Effect.provideService(HostedBlender.MemoryCheck, "join"),
+        Effect.provideService(HostedProgram.MemoryCheck, "join"),
         Effect.map((value) => ({ _tag: "opened" as const, value })),
         Effect.catchIf(
           (error) => error.reason === NEEDS_ADMISSION,
@@ -814,8 +815,8 @@ const make = Effect.gen(function* () {
         yield* Deferred.complete(
           opened,
           open.pipe(
-            Effect.provideService(HostedBlender.AdmittedHold, id),
-            Effect.provideService(HostedBlender.AgentOpenSince, since),
+            Effect.provideService(HostedProgram.AdmittedHold, id),
+            Effect.provideService(HostedProgram.AgentOpenSince, since),
           ),
         );
         waits.delete(key);

@@ -30,15 +30,15 @@ import { McpSchema, McpServer } from "effect/ai";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
-import * as HostedBlender from "../hostedBlender/HostedBlender.ts";
-import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
-import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
-import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
-import * as HostedProgramProfileConfirmations from "../hostedBlender/HostedProgramProfileConfirmations.ts";
-import * as HostedProgramSetup from "../hostedBlender/HostedProgramSetup.ts";
-import { SetupGates } from "../hostedBlender/setupGates.ts";
-import * as HostedProgramProfiles from "../hostedBlender/HostedProgramProfiles.ts";
-import { AgentProfiles, fixedProfiles, ShippedProfiles } from "../hostedBlender/profileRoute.ts";
+import * as HostedProgram from "../hostedProgram/HostedProgram.ts";
+import * as HostedBlenderAgents from "../hostedProgram/HostedBlenderAgents.ts";
+import * as ProgramMcpProxy from "../hostedProgram/ProgramMcpProxy.ts";
+import { BLENDER_PROFILE } from "../hostedProgram/blenderProfile.ts";
+import * as HostedProgramProfileConfirmations from "../hostedProgram/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramSetup from "../hostedProgram/HostedProgramSetup.ts";
+import { SetupGates } from "../hostedProgram/setupGates.ts";
+import * as HostedProgramProfiles from "../hostedProgram/HostedProgramProfiles.ts";
+import { AgentProfiles, fixedProfiles, ShippedProfiles } from "../hostedProgram/profileRoute.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -89,7 +89,7 @@ const mcpClient = McpSchema.McpServerClient.of({
 const runningBlender = (
   role: "working" | "master",
   status: "starting" | "running",
-): HostedBlender.RunningProgram => ({
+): HostedProgram.RunningProgram => ({
   role,
   profile: BLENDER_PROFILE,
   status,
@@ -123,7 +123,7 @@ const blenderLeft = (
   copies: ReadonlyArray<HostedBlenderKeptCopy>,
   held: ReadonlyArray<string>,
   master: HostedBlenderMasterState | undefined,
-): ReadonlyArray<HostedBlender.KeptProgram> => [
+): ReadonlyArray<HostedProgram.KeptProgram> => [
   ...(state.status === "failed"
     ? [{ role: "working" as const, status: "failed" as const, profile: "blender" }]
     : []),
@@ -162,8 +162,8 @@ const layerFor = (input: {
   readonly plan?: boolean;
   /** Shell reads after the first in each call, which the live-caller check makes, return null. */
   readonly shellReads?: { count: number };
-  readonly listener?: HostedBlender.AgentListenerState;
-  readonly ended?: HostedBlender.AgentAccessEnded;
+  readonly listener?: HostedProgram.AgentListenerState;
+  readonly ended?: HostedProgram.AgentAccessEnded;
   readonly openFile?: string | null;
   readonly workspace?: string;
   /** The thread's kept copies; by default those of a closed or crashed `state`. */
@@ -196,7 +196,7 @@ const layerFor = (input: {
     ),
     Layer.provideMerge(
       Layer.mergeAll(
-        Layer.mock(HostedBlender.HostedBlender)({
+        Layer.mock(HostedProgram.HostedProgram)({
           threadState: () => Stream.succeed(input.state),
           // The same fixture as the service names it: every program here is Blender.
           programs: () => Effect.succeed(blenderPrograms(input.state, input.master)),
@@ -236,7 +236,7 @@ const layerFor = (input: {
           programAllowsAgents: () => Effect.succeed(input.allowed ?? true),
           revocations: Stream.never,
         }),
-        Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
+        Layer.mock(ProgramMcpProxy.ProgramMcpProxy)({
           unavailable: () => Effect.succeed(input.unavailable ?? null),
         }),
         Layer.mock(ThreadManagement.ThreadManagementService)({
@@ -805,14 +805,14 @@ const programLayerFor = (input: {
   readonly beforeLaunch?: () => void;
   /** Where each `find` entry resolves on the host. */
   readonly host?: Map<string, string>;
-  readonly inputs?: Array<HostedBlender.ProgramTarget & { readonly actions: unknown }>;
-  readonly programs?: ReadonlyArray<HostedBlender.RunningProgram>;
+  readonly inputs?: Array<HostedProgram.ProgramTarget & { readonly actions: unknown }>;
+  readonly programs?: ReadonlyArray<HostedProgram.RunningProgram>;
 }) =>
   McpHttpServer.layerHostedProgramToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
     Layer.provideMerge(
       Layer.mergeAll(
-        Layer.mock(HostedBlender.HostedBlender)({
+        Layer.mock(HostedProgram.HostedProgram)({
           threadState: () => Stream.succeed(input.state),
           // As the service does: the launch-time check, then the launch with what it was given.
           open: (open, options) =>
@@ -853,7 +853,7 @@ const programLayerFor = (input: {
           currentSession: () => Effect.succeed("provider-session-hosted-blender-test"),
           threadMcpSession: () => Effect.succeed("provider-session-hosted-blender-test"),
         }),
-        Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
+        Layer.mock(ProgramMcpProxy.ProgramMcpProxy)({
           unavailable: () => Effect.succeed(null),
         }),
         Layer.mock(ThreadManagement.ThreadManagementService)({
@@ -954,7 +954,7 @@ describe("program_* tools", () => {
   it.effect(
     "send input in screenshot pixels and answer a new screenshot, never in Plan mode",
     () => {
-      const inputs: Array<HostedBlender.ProgramTarget & { readonly actions: unknown }> = [];
+      const inputs: Array<HostedProgram.ProgramTarget & { readonly actions: unknown }> = [];
       const actions = [
         { type: "click", x: 12, y: 30 },
         { type: "key", keys: "Ctrl+S" },

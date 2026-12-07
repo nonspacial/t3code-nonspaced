@@ -284,9 +284,9 @@ import {
   type ProgramToOpen,
 } from "./programs/useOpenInProgram";
 import {
-  hostedBlenderEnvironment,
+  hostedProgramEnvironment,
   useHostedBlenderMasterState,
-  useHostedBlenderState,
+  useHostedProgramState,
   useHostedProgramProfiles,
 } from "~/state/hostedBlender";
 import { ProfileIcon } from "./programs/ProfileIcon";
@@ -630,7 +630,7 @@ function OpenCommandPaletteDialog(props: {
     activeThreadServerConfig,
     activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
   );
-  const blenderState = useHostedBlenderState(blenderThreadRef);
+  const blenderState = useHostedProgramState(blenderThreadRef);
   const blenderMasterState = useHostedBlenderMasterState(blenderThreadRef);
   const blenderRole = useBlenderRoleStore((store) =>
     blenderThreadRef === null
@@ -652,12 +652,12 @@ function OpenCommandPaletteDialog(props: {
       : [{ toOpen: opens.program, icon: profile.icon, otherWorkingCopy: opens.otherWorkingCopy }];
   });
   const canOpenBlender = useAtomValue(
-    hostedBlenderEnvironment.open.permissionAtom(
+    hostedProgramEnvironment.open.permissionAtom(
       activeThread?.environmentId ?? ("" as EnvironmentId),
     ),
   );
   const canQuitBlender = useAtomValue(
-    hostedBlenderEnvironment.quit.permissionAtom(
+    hostedProgramEnvironment.quit.permissionAtom(
       activeThread?.environmentId ?? ("" as EnvironmentId),
     ),
   );

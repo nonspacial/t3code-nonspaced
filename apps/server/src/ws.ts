@@ -252,14 +252,14 @@ import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtoco
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
-import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
-import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
-import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
-import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
-import * as HostedProgramSetup from "./hostedBlender/HostedProgramSetup.ts";
-import * as ProgramTestMarks from "./hostedBlender/ProgramTestMarks.ts";
-import { forProfile, runningOf, streamForProfile } from "./hostedBlender/profileRoute.ts";
-import * as ProgramBudgets from "./hostedBlender/ProgramBudgets.ts";
+import * as HostedProgram from "./hostedProgram/HostedProgram.ts";
+import * as HostedBlenderSetup from "./hostedProgram/HostedBlenderSetup.ts";
+import * as HostedProgramProfileConfirmations from "./hostedProgram/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramProfiles from "./hostedProgram/HostedProgramProfiles.ts";
+import * as HostedProgramSetup from "./hostedProgram/HostedProgramSetup.ts";
+import * as ProgramTestMarks from "./hostedProgram/ProgramTestMarks.ts";
+import { forProfile, runningOf, streamForProfile } from "./hostedProgram/profileRoute.ts";
+import * as ProgramBudgets from "./hostedProgram/ProgramBudgets.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -2097,7 +2097,7 @@ export const layerWsRpc = (
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
-      const hostedBlender = yield* HostedBlender.HostedBlender;
+      const hostedBlender = yield* HostedProgram.HostedProgram;
       const hostedBlenderSetup = yield* HostedBlenderSetup.HostedBlenderSetup;
       const hostedProgramProfiles = yield* HostedProgramProfiles.HostedProgramProfiles;
       const profileConfirmations =
@@ -2115,7 +2115,7 @@ export const layerWsRpc = (
       ) =>
         open.pipe(
           Effect.provideService(
-            HostedBlender.MemoryCheck,
+            HostedProgram.MemoryCheck,
             input.openAnyway === true ? "skip" : "ask",
           ),
         );

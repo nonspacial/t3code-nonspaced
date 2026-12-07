@@ -33,7 +33,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
-import { hasBlenderExtension } from "./controlHook.ts";
+import { hasBlenderExtension } from "./blenderHook.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { findProgram, isConfirmedAs, revisionOf } from "./profileConfirmation.ts";
 import { AgentProfiles, profileListing, ShippedProfiles, soundSocketsIn } from "./profileRoute.ts";
@@ -374,7 +374,7 @@ export class HostedProgramProfiles extends Context.Service<
       | HostedProgramUnknownProfileError
     >;
   }
->()("t3/hostedBlender/HostedProgramProfiles") {}
+>()("t3/hostedProgram/HostedProgramProfiles") {}
 
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;

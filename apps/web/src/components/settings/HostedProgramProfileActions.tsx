@@ -15,7 +15,7 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { ShieldAlertIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { hostedBlenderEnvironment } from "~/state/hostedBlender";
+import { hostedProgramEnvironment } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { Alert, AlertDescription, AlertTitle } from "../ui/alert";
@@ -89,9 +89,9 @@ export function ProfileReview(props: {
 }) {
   const m = useMessages();
   const canConfirm = useAtomValue(
-    hostedBlenderEnvironment.confirmProfile.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.confirmProfile.permissionAtom(props.environmentId),
   );
-  const confirm = useAtomCommand(hostedBlenderEnvironment.confirmProfile, {
+  const confirm = useAtomCommand(hostedProgramEnvironment.confirmProfile, {
     reportFailure: false,
   });
   const [error, setError] = useState<string | null>(null);
@@ -339,13 +339,13 @@ const reviewedIn = (listing: HostedProgramListing) =>
 export function useProfileDrafts(environmentId: EnvironmentId | null) {
   const gt = useGT();
   const m = useMessages();
-  const previewCommand = useAtomCommand(hostedBlenderEnvironment.previewProfile, {
+  const previewCommand = useAtomCommand(hostedProgramEnvironment.previewProfile, {
     reportFailure: false,
   });
-  const saveCommand = useAtomCommand(hostedBlenderEnvironment.saveProfile, {
+  const saveCommand = useAtomCommand(hostedProgramEnvironment.saveProfile, {
     reportFailure: false,
   });
-  const overrideCommand = useAtomCommand(hostedBlenderEnvironment.overrideProfile, {
+  const overrideCommand = useAtomCommand(hostedProgramEnvironment.overrideProfile, {
     reportFailure: false,
   });
   const notPreviewed = () => gt`The server sent no revision to confirm. Update T3 Code there.`;
@@ -443,11 +443,11 @@ export function ProfileActions(props: {
   const shipped = profile.origin === "shipped";
   // Every change needs the same grant: settings:write plus terminal:operate.
   const canChange = useAtomValue(
-    hostedBlenderEnvironment.saveProfile.permissionAtom(environmentId),
+    hostedProgramEnvironment.saveProfile.permissionAtom(environmentId),
   );
   const drafts = useProfileDrafts(environmentId);
-  const reset = useAtomCommand(hostedBlenderEnvironment.resetProfile, { reportFailure: false });
-  const remove = useAtomCommand(hostedBlenderEnvironment.deleteProfile, { reportFailure: false });
+  const reset = useAtomCommand(hostedProgramEnvironment.resetProfile, { reportFailure: false });
+  const remove = useAtomCommand(hostedProgramEnvironment.deleteProfile, { reportFailure: false });
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 

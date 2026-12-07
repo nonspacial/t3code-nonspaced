@@ -84,9 +84,9 @@ import type { DesktopPreviewOverlay } from "~/previewStateStore";
 import { linkedThreadTitle } from "~/linkedThreadSurface";
 import { type RightPanelSurface, useRightPanelStore } from "~/rightPanelStore";
 import {
-  hostedBlenderEnvironment,
+  hostedProgramEnvironment,
   useHostedBlenderMasterState,
-  useHostedBlenderState,
+  useHostedProgramState,
 } from "~/state/hostedBlender";
 import { blenderRunning } from "./programs/railProgram";
 import { Badge } from "~/components/ui/badge";
@@ -1047,7 +1047,7 @@ function RightPanelTab(
 ) {
   const gt = useGT();
   const messages = useMessages();
-  const programsWorking = useHostedBlenderState(props.programsThreadRef);
+  const programsWorking = useHostedProgramState(props.programsThreadRef);
   const programsMaster = useHostedBlenderMasterState(props.programsThreadRef);
   // One program so far: Blender, counted while either of its copies runs.
   const runningPrograms = blenderRunning(programsWorking, programsMaster) ? 1 : 0;
@@ -1257,11 +1257,11 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
   // As the command palette's Open hosted Blender: watched only while the menu is open.
   const blenderThreadRef = props.blenderThreadRef ?? null;
   const canOpenBlender = useAtomValue(
-    hostedBlenderEnvironment.open.permissionAtom(
+    hostedProgramEnvironment.open.permissionAtom(
       blenderThreadRef?.environmentId ?? ("" as EnvironmentId),
     ),
   );
-  const blenderState = useHostedBlenderState(
+  const blenderState = useHostedProgramState(
     addSurfaceMenuOpen && canOpenBlender ? blenderThreadRef : null,
   );
   const [tabScrollState, setTabScrollState] = useState({

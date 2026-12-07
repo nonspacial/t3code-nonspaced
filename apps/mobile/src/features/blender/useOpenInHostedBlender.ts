@@ -16,7 +16,7 @@ import { useState } from "react";
 import * as Dialog from "../../components/ui/Dialog";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { m } from "../../i18n/messages";
-import { hostedBlenderEnvironment, useHostedBlenderState } from "../../state/hostedBlender";
+import { hostedProgramEnvironment, useHostedProgramState } from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { askOpenAnyway } from "../programs/openAnyway";
@@ -39,13 +39,13 @@ export function useOpenInHostedBlender(
   const gt = useGT();
   const locale = useFormattingLocale();
   const navigation = useNavigation();
-  const state = useHostedBlenderState(target).data;
+  const state = useHostedProgramState(target).data;
   const canOpen = useAtomValue(
     target === null
       ? noPermission
-      : hostedBlenderEnvironment.open.permissionAtom(target.environmentId),
+      : hostedProgramEnvironment.open.permissionAtom(target.environmentId),
   );
-  const open = useAtomCommand(hostedBlenderEnvironment.open, { reportFailure: false });
+  const open = useAtomCommand(hostedProgramEnvironment.open, { reportFailure: false });
   const [pending, setPending] = useState(false);
   if (target === null || state === null || state.status === "unavailable") return null;
   const alreadyOpen =

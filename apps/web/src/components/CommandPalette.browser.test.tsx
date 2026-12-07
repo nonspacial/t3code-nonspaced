@@ -89,15 +89,15 @@ vi.mock("../state/hostedBlender", async (original) => {
   const allowed = { permissionAtom: () => Atom.make(true) };
   return {
     ...actual,
-    useHostedBlenderState: ((threadRef: unknown) =>
+    useHostedProgramState: ((threadRef: unknown) =>
       threadRef === null ? null : entities.blenderState) as never,
     useHostedBlenderMasterState: ((threadRef: unknown) =>
       threadRef === null ? null : entities.masterState) as never,
-    hostedBlenderEnvironment: {
-      ...actual.hostedBlenderEnvironment,
-      open: { ...actual.hostedBlenderEnvironment.open, ...allowed },
-      openProgram: { ...actual.hostedBlenderEnvironment.openProgram, ...allowed },
-      quit: { ...actual.hostedBlenderEnvironment.quit, ...allowed },
+    hostedProgramEnvironment: {
+      ...actual.hostedProgramEnvironment,
+      open: { ...actual.hostedProgramEnvironment.open, ...allowed },
+      openProgram: { ...actual.hostedProgramEnvironment.openProgram, ...allowed },
+      quit: { ...actual.hostedProgramEnvironment.quit, ...allowed },
     },
     useHostedProgramProfiles: ((environmentId: unknown) => ({
       listings: environmentId === null ? null : entities.profiles.map((profile) => ({ profile })),

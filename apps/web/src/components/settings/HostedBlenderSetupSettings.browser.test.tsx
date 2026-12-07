@@ -60,15 +60,15 @@ vi.mock(import("~/state/hostedBlender"), async (original) => {
   return {
     ...actual,
     useHostedBlenderSetupState: (() => state.setup) as never,
-    hostedBlenderEnvironment: {
-      ...actual.hostedBlenderEnvironment,
-      checkSetup: { ...actual.hostedBlenderEnvironment.checkSetup, permissionAtom: allowed },
+    hostedProgramEnvironment: {
+      ...actual.hostedProgramEnvironment,
+      checkSetup: { ...actual.hostedProgramEnvironment.checkSetup, permissionAtom: allowed },
       installWithAgent: {
-        ...actual.hostedBlenderEnvironment.installWithAgent,
+        ...actual.hostedProgramEnvironment.installWithAgent,
         permissionAtom: allowed,
       },
       setTimeline: {
-        ...actual.hostedBlenderEnvironment.setTimeline,
+        ...actual.hostedProgramEnvironment.setTimeline,
         permissionAtom: allowed,
       },
     } as never,

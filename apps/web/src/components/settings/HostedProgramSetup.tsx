@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { useClientSettings } from "~/hooks/useSettings";
 import { useThreadShell } from "~/state/entities";
-import { hostedBlenderEnvironment, useHostedProgramTestScreenshot } from "~/state/hostedBlender";
+import { hostedProgramEnvironment, useHostedProgramTestScreenshot } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -69,9 +69,9 @@ export function InstallWithAgent(props: {
   readonly hostingOn: boolean;
 }) {
   const canStart = useAtomValue(
-    hostedBlenderEnvironment.installProgramWithAgent.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.installProgramWithAgent.permissionAtom(props.environmentId),
   );
-  const install = useAtomCommand(hostedBlenderEnvironment.installProgramWithAgent, {
+  const install = useAtomCommand(hostedProgramEnvironment.installProgramWithAgent, {
     reportFailure: false,
   });
   const { starting, start } = useStartSetupThread(props.environmentId);
@@ -127,7 +127,7 @@ export function CreateWithAgentForm(props: {
   readonly onCancel: () => void;
 }) {
   const gt = useGT();
-  const create = useAtomCommand(hostedBlenderEnvironment.createWithAgent, {
+  const create = useAtomCommand(hostedProgramEnvironment.createWithAgent, {
     reportFailure: false,
   });
   const [name, setName] = useState("");

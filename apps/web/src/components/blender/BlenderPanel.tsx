@@ -108,11 +108,11 @@ import { formatBytes } from "~/lib/formatBytes";
 import { observeResize } from "~/lib/observeResize";
 import { cn } from "~/lib/utils";
 import {
-  hostedBlenderEnvironment,
+  hostedProgramEnvironment,
   refreshHostedBlenderStreamAccess,
   useHostedBlenderMasterState,
   useHostedBlenderSetupState,
-  useHostedBlenderState,
+  useHostedProgramState,
   useHostedBlenderStreamAccess,
 } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
@@ -206,7 +206,7 @@ interface BlenderPanelProps {
  * Programs rail's copies menu chose. Another program the thread runs shows on its own.
  */
 export function BlenderPanel(props: BlenderPanelProps) {
-  const thread = useHostedBlenderState(props.threadRef);
+  const thread = useHostedProgramState(props.threadRef);
   // Asked above whichever program shows, until it is answered.
   const heldBehind = thread !== null && "heldBehind" in thread ? thread.heldBehind : undefined;
   if (heldBehind === undefined) return <ShownProgram {...props} thread={thread} />;
@@ -397,7 +397,7 @@ export function FloatingBlender(props: {
   readonly program?: HostedProgramProfileId;
   readonly onFrameSize: (size: { readonly width: number; readonly height: number }) => void;
 }) {
-  const thread = useHostedBlenderState(props.threadRef);
+  const thread = useHostedProgramState(props.threadRef);
   const handleRef = useRef<BlenderStreamHandle | null>(null);
   const program = props.program ?? BLENDER_PROFILE_ID;
   const state = program === BLENDER_PROFILE_ID ? thread : programOfThread(thread, program);
@@ -478,13 +478,13 @@ function ReopenCard(props: {
   const gt = useGT();
   const m = useMessages();
   const environmentId = props.threadRef.environmentId;
-  const canOperate = useAtomValue(hostedBlenderEnvironment.reopen.permissionAtom(environmentId));
-  const reopen = useAtomCommand(hostedBlenderEnvironment.reopen, { reportFailure: false });
-  const dismiss = useAtomCommand(hostedBlenderEnvironment.dismiss, { reportFailure: false });
+  const canOperate = useAtomValue(hostedProgramEnvironment.reopen.permissionAtom(environmentId));
+  const reopen = useAtomCommand(hostedProgramEnvironment.reopen, { reportFailure: false });
+  const dismiss = useAtomCommand(hostedProgramEnvironment.dismiss, { reportFailure: false });
   const canOpenMaster = useAtomValue(
-    hostedBlenderEnvironment.openMaster.permissionAtom(environmentId),
+    hostedProgramEnvironment.openMaster.permissionAtom(environmentId),
   );
-  const openMaster = useAtomCommand(hostedBlenderEnvironment.openMaster, { reportFailure: false });
+  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, { reportFailure: false });
   const memory = useOpenAnyway();
   const [pending, setPending] = useState(false);
   // The copy the open Discard dialog shows: a copy kept since is never discarded with it.
@@ -858,9 +858,9 @@ function CheckSetupAgain(props: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const m = useMessages();
   const canCheck = useAtomValue(
-    hostedBlenderEnvironment.checkSetup.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.checkSetup.permissionAtom(props.environmentId),
   );
-  const check = useAtomCommand(hostedBlenderEnvironment.checkSetup, { reportFailure: false });
+  const check = useAtomCommand(hostedProgramEnvironment.checkSetup, { reportFailure: false });
   const checking = useHostedBlenderSetupState(props.environmentId)?.checking === true;
   if (!canCheck) return null;
   const run = async () => {
@@ -1086,7 +1086,7 @@ function QuitHeldNotice(props: {
   readonly quitting: boolean;
   readonly onQuit: () => void;
 }) {
-  const canQuit = useAtomValue(hostedBlenderEnvironment.quit.permissionAtom(props.environmentId));
+  const canQuit = useAtomValue(hostedProgramEnvironment.quit.permissionAtom(props.environmentId));
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-warning/8 px-3 py-1.5 text-warning-foreground text-xs">
       <span className="min-w-0 flex-1">
@@ -1130,23 +1130,23 @@ function BlenderToolbar(props: {
 }) {
   const gt = useGT();
   const canQuit = useAtomValue(
-    hostedBlenderEnvironment.quit.permissionAtom(props.threadRef.environmentId),
+    hostedProgramEnvironment.quit.permissionAtom(props.threadRef.environmentId),
   );
   const canSetTimeline = useAtomValue(
-    hostedBlenderEnvironment.setTimeline.permissionAtom(props.threadRef.environmentId),
+    hostedProgramEnvironment.setTimeline.permissionAtom(props.threadRef.environmentId),
   );
   // A server setting, not this device's: the strip is part of the window every viewer sees.
   const config = useServerConfigs().get(props.threadRef.environmentId);
   const timeline = blenderTimelineShown(config);
-  const setTimeline = useAtomCommand(hostedBlenderEnvironment.setTimeline);
+  const setTimeline = useAtomCommand(hostedProgramEnvironment.setTimeline);
   // Blender's animation editor: no other program has one.
   const showTimeline = canSetTimeline && props.program.id === BLENDER_PROFILE_ID;
   const canCopyBack = useAtomValue(
-    hostedBlenderEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
+    hostedProgramEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
   );
   const copyBack = useCopyBack(props.threadRef);
   const target = shownCopyTarget(
-    useHostedBlenderState(props.threadRef),
+    useHostedProgramState(props.threadRef),
     props.program.id,
     props.state.relativePath,
   );
@@ -2037,9 +2037,9 @@ function ProgramReopenCard(props: {
   const gt = useGT();
   const m = useMessages();
   const environmentId = props.threadRef.environmentId;
-  const canOperate = useAtomValue(hostedBlenderEnvironment.reopen.permissionAtom(environmentId));
-  const reopen = useAtomCommand(hostedBlenderEnvironment.reopen, { reportFailure: false });
-  const dismiss = useAtomCommand(hostedBlenderEnvironment.dismiss, { reportFailure: false });
+  const canOperate = useAtomValue(hostedProgramEnvironment.reopen.permissionAtom(environmentId));
+  const reopen = useAtomCommand(hostedProgramEnvironment.reopen, { reportFailure: false });
+  const dismiss = useAtomCommand(hostedProgramEnvironment.dismiss, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const { program } = props.state;
   const [copy] = props.state.copies;
@@ -2138,8 +2138,8 @@ function ProgramFailedCard(props: {
 }) {
   const gt = useGT();
   const environmentId = props.threadRef.environmentId;
-  const canOperate = useAtomValue(hostedBlenderEnvironment.dismiss.permissionAtom(environmentId));
-  const dismiss = useAtomCommand(hostedBlenderEnvironment.dismiss);
+  const canOperate = useAtomValue(hostedProgramEnvironment.dismiss.permissionAtom(environmentId));
+  const dismiss = useAtomCommand(hostedProgramEnvironment.dismiss);
   return (
     <StateCard
       title={gt`${{ program: props.program.name }} didn't start`}

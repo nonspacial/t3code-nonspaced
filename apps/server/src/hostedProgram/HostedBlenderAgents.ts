@@ -225,7 +225,7 @@ export class HostedBlenderAgents extends Context.Service<
       progress: Stream.Stream<HostedBlenderSetup.HostedBlenderSetupProgress>,
     ) => Effect.Effect<void, never, Scope.Scope>;
   }
->()("t3/hostedBlender/HostedBlenderAgents") {}
+>()("t3/hostedProgram/HostedBlenderAgents") {}
 
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;

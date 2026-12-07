@@ -27,6 +27,6 @@ export const makeSetupGates = (): SetupGates => {
 // One per server process: the agent tools and setup live in different layers and share it.
 const serverGates = makeSetupGates();
 
-export const SetupGates = Context.Reference<SetupGates>("t3/hostedBlender/SetupGates", {
+export const SetupGates = Context.Reference<SetupGates>("t3/hostedProgram/SetupGates", {
   defaultValue: () => serverGates,
 });

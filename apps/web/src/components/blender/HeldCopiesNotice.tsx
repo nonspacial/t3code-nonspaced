@@ -16,7 +16,7 @@ import { Button } from "~/components/ui/button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { formatBytes } from "~/lib/formatBytes";
 import { fileName } from "./useQuitHostedBlender";
-import { hostedBlenderEnvironment } from "~/state/hostedBlender";
+import { hostedProgramEnvironment } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
@@ -94,9 +94,9 @@ export function HeldCopiesNotice(props: {
   const gt = useGT();
   const m = useMessages();
   const environmentId = props.threadRef.environmentId;
-  const canAnswer = useAtomValue(hostedBlenderEnvironment.deleteHeld.permissionAtom(environmentId));
-  const deleteHeld = useAtomCommand(hostedBlenderEnvironment.deleteHeld, { reportFailure: false });
-  const keepHeld = useAtomCommand(hostedBlenderEnvironment.keepHeld, { reportFailure: false });
+  const canAnswer = useAtomValue(hostedProgramEnvironment.deleteHeld.permissionAtom(environmentId));
+  const deleteHeld = useAtomCommand(hostedProgramEnvironment.deleteHeld, { reportFailure: false });
+  const keepHeld = useAtomCommand(hostedProgramEnvironment.keepHeld, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [target, setTarget] = useState<HeldDeleteTarget | null>(null);

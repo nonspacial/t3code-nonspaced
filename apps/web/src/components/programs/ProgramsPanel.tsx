@@ -32,9 +32,9 @@ import {
 import type { ActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 import { useServerConfigs } from "~/state/entities";
 import {
-  hostedBlenderEnvironment,
+  hostedProgramEnvironment,
   useHostedBlenderMasterState,
-  useHostedBlenderState,
+  useHostedProgramState,
   useHostedProgramProfiles,
 } from "~/state/hostedBlender";
 
@@ -62,7 +62,7 @@ export function ProgramsPanel(props: {
   readonly workspaceRoot?: string | undefined;
   readonly projectName?: string | null | undefined;
 }) {
-  const working = useHostedBlenderState(props.threadRef);
+  const working = useHostedProgramState(props.threadRef);
   const master = useHostedBlenderMasterState(props.threadRef);
   const threadKey = scopedThreadKey(props.threadRef);
   const role = useBlenderRoleStore((store) => store.roles[threadKey] ?? "working");
@@ -74,7 +74,7 @@ export function ProgramsPanel(props: {
   // Only a host with hosted programs copies back, and only for those who may change files there.
   const serves = servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId));
   const canCopyBack = useAtomValue(
-    hostedBlenderEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
+    hostedProgramEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
   );
   const copyBack = useCopyBack(props.threadRef);
   return (
@@ -138,13 +138,13 @@ function OpenProgramMenu(props: {
   const [open, setOpen] = useState(false);
   const shown = useActiveProjectTarget()?.threadRef ?? null;
   const canOpen = useAtomValue(
-    hostedBlenderEnvironment.open.permissionAtom(props.threadRef.environmentId),
+    hostedProgramEnvironment.open.permissionAtom(props.threadRef.environmentId),
   );
   const canCreate = useAtomValue(
-    hostedBlenderEnvironment.createWithAgent.permissionAtom(props.threadRef.environmentId),
+    hostedProgramEnvironment.createWithAgent.permissionAtom(props.threadRef.environmentId),
   );
   const navigate = useNavigate();
-  const state = useHostedBlenderState(props.threadRef);
+  const state = useHostedProgramState(props.threadRef);
   // Asked only while the menu is open, and only of a host that serves hosted programs; one from
   // before them has only Blender.
   const config = useServerConfigs().get(props.threadRef.environmentId);

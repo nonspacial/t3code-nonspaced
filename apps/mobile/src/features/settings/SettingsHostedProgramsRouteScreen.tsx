@@ -36,7 +36,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { useThreadShell } from "../../state/entities";
 import { useOpenThread } from "../threads/thread-inspector-navigation";
 import {
-  hostedBlenderEnvironment,
+  hostedProgramEnvironment,
   useHostedProgramTestScreenshot,
   useHostedProgramMemory,
   useHostedProgramProfiles,
@@ -503,9 +503,9 @@ function CreateWithAgent(props: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
   const openThread = useOpenThread();
   const canStart = useAtomValue(
-    hostedBlenderEnvironment.createWithAgent.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.createWithAgent.permissionAtom(props.environmentId),
   );
-  const create = useAtomCommand(hostedBlenderEnvironment.createWithAgent, {
+  const create = useAtomCommand(hostedProgramEnvironment.createWithAgent, {
     reportFailure: false,
   });
   const [open, setOpen] = useState(false);
@@ -627,9 +627,9 @@ function InstallWithAgent(props: {
   const gt = useGT();
   const openThread = useOpenThread();
   const canStart = useAtomValue(
-    hostedBlenderEnvironment.installProgramWithAgent.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.installProgramWithAgent.permissionAtom(props.environmentId),
   );
-  const install = useAtomCommand(hostedBlenderEnvironment.installProgramWithAgent, {
+  const install = useAtomCommand(hostedProgramEnvironment.installProgramWithAgent, {
     reportFailure: false,
   });
   const [starting, setStarting] = useState(false);
@@ -679,9 +679,9 @@ function ProfileReview(props: {
 }) {
   const gt = useGT();
   const canConfirm = useAtomValue(
-    hostedBlenderEnvironment.confirmProfile.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.confirmProfile.permissionAtom(props.environmentId),
   );
-  const confirm = useAtomCommand(hostedBlenderEnvironment.confirmProfile, {
+  const confirm = useAtomCommand(hostedProgramEnvironment.confirmProfile, {
     reportFailure: false,
   });
   const [error, setError] = useState<string | null>(null);
@@ -746,19 +746,19 @@ function ProfileActions(props: {
   const shipped = profile.origin === "shipped";
   // Every change needs the same grant: settings:write plus terminal:operate.
   const canChange = useAtomValue(
-    hostedBlenderEnvironment.saveProfile.permissionAtom(environmentId),
+    hostedProgramEnvironment.saveProfile.permissionAtom(environmentId),
   );
-  const previewProfile = useAtomCommand(hostedBlenderEnvironment.previewProfile, {
+  const previewProfile = useAtomCommand(hostedProgramEnvironment.previewProfile, {
     reportFailure: false,
   });
-  const saveProfile = useAtomCommand(hostedBlenderEnvironment.saveProfile, {
+  const saveProfile = useAtomCommand(hostedProgramEnvironment.saveProfile, {
     reportFailure: false,
   });
-  const overrideProfile = useAtomCommand(hostedBlenderEnvironment.overrideProfile, {
+  const overrideProfile = useAtomCommand(hostedProgramEnvironment.overrideProfile, {
     reportFailure: false,
   });
-  const reset = useAtomCommand(hostedBlenderEnvironment.resetProfile, { reportFailure: false });
-  const remove = useAtomCommand(hostedBlenderEnvironment.deleteProfile, { reportFailure: false });
+  const reset = useAtomCommand(hostedProgramEnvironment.resetProfile, { reportFailure: false });
+  const remove = useAtomCommand(hostedProgramEnvironment.deleteProfile, { reportFailure: false });
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
   const [previewed, setPreviewed] = useState<{

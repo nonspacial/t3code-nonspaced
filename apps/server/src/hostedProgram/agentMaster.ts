@@ -15,7 +15,7 @@ import { untestedBlenderLabReason } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { copyStemOf } from "./programProfile.ts";
 import { threadTag } from "./workingCopies.ts";
-import * as HostedBlender from "./HostedBlender.ts";
+import * as HostedProgram from "./HostedProgram.ts";
 
 /** The user's own MCP entry for their desktop Blender, which T3 never changes. */
 export const DESKTOP_MCP_SERVER = "blender";
@@ -23,7 +23,7 @@ export const DESKTOP_MCP_SERVER = "blender";
 /** A master this thread can't reach: a session joins it through `blender_master_open`. */
 export const masterAccessHelp = (
   name: string,
-  listener: HostedBlender.AgentListenerReport | null,
+  listener: HostedProgram.AgentListenerReport | null,
 ): string =>
   listener?.state === "untested"
     ? untestedBlenderLabReason(
@@ -37,7 +37,7 @@ export const masterAccessHelp = (
  * `blender_master_open`: names the master the agent copies back into and says which Blender has
  * it: the user's desktop Blender, or the master Blender this thread shares, started if needed.
  */
-export const openAgentMaster = Effect.fn("HostedBlender.openAgentMaster")(function* (input: {
+export const openAgentMaster = Effect.fn("HostedProgram.openAgentMaster")(function* (input: {
   readonly threadId: ThreadId;
   readonly path: string;
   /** The provider session asking; its access to the master ends with it. */
@@ -45,7 +45,7 @@ export const openAgentMaster = Effect.fn("HostedBlender.openAgentMaster")(functi
 }) {
   const path = yield* Path.Path;
   const fileSystem = yield* FileSystem.FileSystem;
-  const hostedBlender = yield* HostedBlender.HostedBlender;
+  const hostedBlender = yield* HostedProgram.HostedProgram;
   const root = yield* threadWorkspaceRoot(input.threadId);
   if (root === undefined) {
     return yield* new HostedBlenderToolError({

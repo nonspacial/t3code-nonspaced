@@ -9,7 +9,7 @@ import type * as Schema from "effect/Schema";
 /**
  * Each hosted program's registered MCP twice beside `t3-code`: `<profile>-hosted` for the
  * thread's working program, `<profile>-master` for its master, all served by T3
- * (`HostedBlenderMcpProxy.ts`). Blender's are `blender-hosted` and `blender-master`; the user's
+ * (`ProgramMcpProxy.ts`). Blender's are `blender-hosted` and `blender-master`; the user's
  * own `blender` entry, for their desktop Blender, is never touched.
  */
 export const BLENDER_HOSTED_MCP_SERVER = hostedProgramMcpServers(BLENDER_PROFILE_ID).hosted;

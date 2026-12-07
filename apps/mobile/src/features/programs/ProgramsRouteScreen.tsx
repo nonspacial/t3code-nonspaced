@@ -57,9 +57,9 @@ import { cn } from "../../lib/cn";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { formSheetDetents } from "../../native/sheet-surface";
 import {
-  hostedBlenderEnvironment,
+  hostedProgramEnvironment,
   useHostedBlenderMasterState,
-  useHostedBlenderState,
+  useHostedProgramState,
 } from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { environmentServerConfigsAtom } from "../../state/server";
@@ -137,7 +137,7 @@ function ProgramsScreen(
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const { themeVariables } = useAppearancePreferences();
-  const working = useHostedBlenderState(props);
+  const working = useHostedProgramState(props);
   const master = useHostedBlenderMasterState(props).data;
   const items = railItems(working.data, master, props.role);
   const activeId = activeRailId(items, props.program);
@@ -147,7 +147,7 @@ function ProgramsScreen(
     useAtomValue(environmentServerConfigsAtom).get(props.environmentId),
   );
   const canCopyBack = useAtomValue(
-    hostedBlenderEnvironment.copyBack.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.copyBack.permissionAtom(props.environmentId),
   );
   const copyBack = useCopyBack(props);
   const target = activeId === null ? undefined : copyTargetFor(working.data, activeId);
@@ -375,13 +375,13 @@ function MasterCard(
   const gt = useGT();
   const locale = useFormattingLocale();
   const canOpen = useAtomValue(
-    hostedBlenderEnvironment.openMaster.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.openMaster.permissionAtom(props.environmentId),
   );
   const canMove = useAtomValue(
-    hostedBlenderEnvironment.moveIntoT3.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.moveIntoT3.permissionAtom(props.environmentId),
   );
-  const openMaster = useAtomCommand(hostedBlenderEnvironment.openMaster, { reportFailure: false });
-  const moveIntoT3 = useAtomCommand(hostedBlenderEnvironment.moveIntoT3, { reportFailure: false });
+  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, { reportFailure: false });
+  const moveIntoT3 = useAtomCommand(hostedProgramEnvironment.moveIntoT3, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const { state } = props;
   const name = fileName(state.relativePath);
@@ -520,10 +520,10 @@ function OtherReopenCard(
 ) {
   const gt = useGT();
   const canOperate = useAtomValue(
-    hostedBlenderEnvironment.reopen.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.reopen.permissionAtom(props.environmentId),
   );
-  const reopen = useAtomCommand(hostedBlenderEnvironment.reopen, { reportFailure: false });
-  const dismiss = useAtomCommand(hostedBlenderEnvironment.dismiss, { reportFailure: false });
+  const reopen = useAtomCommand(hostedProgramEnvironment.reopen, { reportFailure: false });
+  const dismiss = useAtomCommand(hostedProgramEnvironment.dismiss, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const { program } = props.state;
   const [copy] = props.state.copies;
@@ -602,9 +602,9 @@ function OtherReopenCard(
 function OtherFailedCard(props: Thread & { readonly program: HostedProgram }) {
   const gt = useGT();
   const canOperate = useAtomValue(
-    hostedBlenderEnvironment.dismiss.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.dismiss.permissionAtom(props.environmentId),
   );
-  const dismiss = useAtomCommand(hostedBlenderEnvironment.dismiss);
+  const dismiss = useAtomCommand(hostedProgramEnvironment.dismiss);
   return (
     <StateMessage>
       <AppText className="text-center font-t3-medium text-base">
@@ -888,11 +888,11 @@ function ProgramDetails(
   const blender = props.program.id === BLENDER_PROFILE_ID;
   const program = props.program.name;
   const canCopyBack = useAtomValue(
-    hostedBlenderEnvironment.copyBack.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.copyBack.permissionAtom(props.environmentId),
   );
   const copyBack = useCopyBack(props);
   const target = shownCopyTarget(
-    useHostedBlenderState(props).data,
+    useHostedProgramState(props).data,
     props.program.id,
     props.state.relativePath,
   );

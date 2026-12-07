@@ -118,8 +118,8 @@ import { PullRequestsToolkit } from "./toolkits/pullRequests/tools.ts";
 import * as IssuesHandlers from "./toolkits/issues/handlers.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
-import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
-import { AgentProfiles, confirmedMcp, type ProfileStore } from "../hostedBlender/profileRoute.ts";
+import * as ProgramMcpProxy from "../hostedProgram/ProgramMcpProxy.ts";
+import { AgentProfiles, confirmedMcp, type ProfileStore } from "../hostedProgram/profileRoute.ts";
 import * as HeavyRunHandlers from "./toolkits/heavyRun/handlers.ts";
 import { HeavyRunToolkit } from "./toolkits/heavyRun/tools.ts";
 import * as HostedBlenderHandlers from "./toolkits/hostedBlender/handlers.ts";
@@ -130,7 +130,7 @@ import {
   ProgramInputTool,
   ProgramScreenshotTool,
 } from "./toolkits/hostedBlender/tools.ts";
-import * as ProgramAgents from "../hostedBlender/ProgramAgents.ts";
+import * as ProgramAgents from "../hostedProgram/ProgramAgents.ts";
 import {
   DeviceScreenshotTool,
   DeviceScreenshotToolkit,
@@ -2043,11 +2043,11 @@ const SSE_KEEPALIVE = Stream.tick("15 seconds").pipe(
 );
 
 /**
- * One of the thread's Blender Lab servers, served from `HostedBlenderMcpProxy`. Like /mcp, the
+ * One of the thread's Blender Lab servers, served from `ProgramMcpProxy`. Like /mcp, the
  * caller's credential names its thread and session; nothing in the request does.
  */
 const programMcpRoute = (
-  proxy: HostedBlenderMcpProxy.HostedBlenderMcpProxy["Service"],
+  proxy: ProgramMcpProxy.ProgramMcpProxy["Service"],
   profiles: ProfileStore,
 ) =>
   HttpRouter.add("*", `${MCP_HTTP_PATH}/:server`, (request) =>
@@ -2112,7 +2112,7 @@ const programMcpRoute = (
  */
 export const layerHostedBlenderMcpRoutes = Layer.unwrap(
   Effect.gen(function* () {
-    const proxy = yield* HostedBlenderMcpProxy.HostedBlenderMcpProxy;
+    const proxy = yield* ProgramMcpProxy.ProgramMcpProxy;
     return programMcpRoute(proxy, yield* AgentProfiles);
   }),
 ).pipe(Layer.provide(layerMcpAuthMiddleware));

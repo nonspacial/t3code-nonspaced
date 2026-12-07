@@ -11,6 +11,11 @@ const SEMU_MAGIC = 0x53454d55;
 const SEMU_FLAG_KEY = 1;
 const MAX_PACKET_BYTES = 64 * 1024 * 1024;
 
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+/** Starts as every PNG does: the helper's frames and Blender's add-on renders are PNGs. */
+export const isPng = (bytes: Uint8Array) =>
+  PNG_SIGNATURE.every((byte, index) => bytes[index] === byte);
+
 /** One of the program's windows; `parent` is the id of the window that owns it (a dialog's). */
 const HelperWindow = Schema.Struct({
   id: Schema.Number,

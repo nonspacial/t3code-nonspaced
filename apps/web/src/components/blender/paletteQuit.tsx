@@ -5,7 +5,7 @@ import { create } from "zustand";
 
 import type { HostedBlenderRole } from "@t3tools/contracts";
 
-import { useHostedBlenderMasterState, useHostedBlenderState } from "~/state/hostedBlender";
+import { useHostedBlenderMasterState, useHostedProgramState } from "~/state/hostedBlender";
 
 import { type QuitFile, useQuitHostedBlender } from "./useQuitHostedBlender";
 
@@ -55,7 +55,7 @@ export function HostedBlenderQuitRequests() {
 
 function PaletteQuit(props: QuitRequest) {
   // Live, so a dialog asked again after Blender opened another file names that file.
-  const working = useHostedBlenderState(props.role === "working" ? props.threadRef : null);
+  const working = useHostedProgramState(props.role === "working" ? props.threadRef : null);
   const master = useHostedBlenderMasterState(props.role === "master" ? props.threadRef : null);
   const state =
     props.role === "master"

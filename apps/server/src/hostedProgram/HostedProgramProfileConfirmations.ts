@@ -65,7 +65,7 @@ export class HostedProgramProfileConfirmations extends Context.Service<
       reviewed: Reviewed,
     ) => Effect.Effect<ResolvedProfile, PersonChangeError>;
   }
->()("t3/hostedBlender/HostedProgramProfileConfirmations") {}
+>()("t3/hostedProgram/HostedProgramProfileConfirmations") {}
 
 /**
  * The person's approval of `profile` as they reviewed it, refused with `changed` when it, or the

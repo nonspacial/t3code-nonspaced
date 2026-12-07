@@ -162,7 +162,7 @@ import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
 import { chatHostedBlenderThread } from "@t3tools/client-runtime/state/hosted-blender";
 import { programsEntry, railItems } from "@t3tools/client-runtime/state/hosted-programs";
-import { useHostedBlenderMasterState, useHostedBlenderState } from "../../state/hostedBlender";
+import { useHostedBlenderMasterState, useHostedProgramState } from "../../state/hostedBlender";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
@@ -517,7 +517,7 @@ function ThreadDetailBody(
   );
   const programs = programsEntry(
     railItems(
-      useHostedBlenderState(programsThread).data,
+      useHostedProgramState(programsThread).data,
       useHostedBlenderMasterState(programsThread).data,
       "working",
     ),

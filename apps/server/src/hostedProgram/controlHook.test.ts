@@ -2,7 +2,8 @@ import type { HostedProgramProfile } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { answersAsk, type HookAsk, hookSupports, quitLine } from "./controlHook.ts";
+import { BLENDER_HOOK } from "./blenderHook.ts";
+import { answersAsk, CORE_HOOK, type HookAsk, hookSupports } from "./controlHook.ts";
 
 const PLUGIN: HostedProgramProfile = {
   schemaVersion: 1,
@@ -38,33 +39,35 @@ describe("the control hook's core protocol", () => {
 
   it("names every quit's kind and deadline to a hook, a stop as a close", () => {
     const quit = { id: 4, hold: false, deadline: 1000 };
-    expect(parsed(quitLine(PLUGIN, { ...quit, kind: "close", hold: true }))).toEqual({
+    expect(parsed(CORE_HOOK.quitLine({ ...quit, kind: "close", hold: true }))).toEqual({
       type: "quit",
       id: 4,
       kind: "close",
       hold: true,
       deadline: 1000,
     });
-    expect(parsed(quitLine(PLUGIN, { ...quit, kind: "stop" }))).toEqual({
+    expect(parsed(CORE_HOOK.quitLine({ ...quit, kind: "stop" }))).toEqual({
       type: "quit",
       id: 4,
       kind: "close",
       deadline: 1000,
     });
-    expect(parsed(quitLine(PLUGIN, { ...quit, kind: "discard", filepath: "/w/a.fcad" }))).toEqual({
-      type: "quit",
-      id: 4,
-      kind: "discard",
-      filepath: "/w/a.fcad",
-      deadline: 1000,
-    });
-    expect(parsed(quitLine(PLUGIN, { ...quit, kind: "save" }))).toEqual({
+    expect(parsed(CORE_HOOK.quitLine({ ...quit, kind: "discard", filepath: "/w/a.fcad" }))).toEqual(
+      {
+        type: "quit",
+        id: 4,
+        kind: "discard",
+        filepath: "/w/a.fcad",
+        deadline: 1000,
+      },
+    );
+    expect(parsed(CORE_HOOK.quitLine({ ...quit, kind: "save" }))).toEqual({
       type: "quit",
       id: 4,
       kind: "saveAndQuit",
       deadline: 1000,
     });
-    expect(parsed(quitLine(PLUGIN, { ...quit, kind: "ifClean" }))).toEqual({
+    expect(parsed(CORE_HOOK.quitLine({ ...quit, kind: "ifClean" }))).toEqual({
       type: "quit",
       id: 4,
       kind: "quitIfClean",
@@ -74,12 +77,12 @@ describe("the control hook's core protocol", () => {
 
   it("sends Blender's add-on the quits it has always read", () => {
     const quit = { id: 4, hold: false, deadline: 1000 };
-    expect(parsed(quitLine(BLENDER_PROFILE, { ...quit, kind: "close" }))).toEqual({
+    expect(parsed(BLENDER_HOOK.quitLine({ ...quit, kind: "close" }))).toEqual({
       type: "quit",
       id: 4,
       save: false,
     });
-    expect(parsed(quitLine(BLENDER_PROFILE, { ...quit, kind: "close", hold: true }))).toEqual({
+    expect(parsed(BLENDER_HOOK.quitLine({ ...quit, kind: "close", hold: true }))).toEqual({
       type: "quit",
       id: 4,
       save: false,
@@ -87,15 +90,15 @@ describe("the control hook's core protocol", () => {
       deadline: 1000,
     });
     expect(
-      parsed(quitLine(BLENDER_PROFILE, { ...quit, kind: "discard", filepath: "/w/a.blend" })),
+      parsed(BLENDER_HOOK.quitLine({ ...quit, kind: "discard", filepath: "/w/a.blend" })),
     ).toEqual({ type: "quit", id: 4, save: false, filepath: "/w/a.blend", deadline: 1000 });
-    expect(parsed(quitLine(BLENDER_PROFILE, { ...quit, kind: "save" }))).toEqual({
+    expect(parsed(BLENDER_HOOK.quitLine({ ...quit, kind: "save" }))).toEqual({
       type: "quit",
       id: 4,
       save: true,
       hold: true,
     });
-    expect(parsed(quitLine(BLENDER_PROFILE, { ...quit, kind: "ifClean" }))).toEqual({
+    expect(parsed(BLENDER_HOOK.quitLine({ ...quit, kind: "ifClean" }))).toEqual({
       type: "quitIfClean",
       id: 4,
     });

@@ -12,7 +12,7 @@ import * as Stream from "effect/Stream";
 import { threadWorkspaceRoot } from "../project/threadWorkspaceRoot.ts";
 import { BLENDER_HOSTED_MCP_SERVER } from "../provider/hostedBlenderMcp.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
-import * as HostedBlender from "./HostedBlender.ts";
+import * as HostedProgram from "./HostedProgram.ts";
 import { untestedBlenderLabReason } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { copyStemOf, isProjectFile } from "./programProfile.ts";
@@ -31,7 +31,7 @@ const toolError =
     });
 
 /** Why the agent can't use an open Blender, and what gets it back. */
-const noAccessReason = (name: string, ended: HostedBlender.AgentAccessEnded | null): string => {
+const noAccessReason = (name: string, ended: HostedProgram.AgentAccessEnded | null): string => {
   switch (ended) {
     case "connectionLost":
       // T3 can't save through a connection it lost, so quitting with save would fail.
@@ -49,7 +49,7 @@ const noAccessReason = (name: string, ended: HostedBlender.AgentAccessEnded | nu
  */
 export const workingAccessHelp = (
   name: string,
-  listener: Pick<HostedBlender.AgentListenerReport, "state" | "ended" | "mcpVersion"> | null,
+  listener: Pick<HostedProgram.AgentListenerReport, "state" | "ended" | "mcpVersion"> | null,
 ): string =>
   listener?.state === "off"
     ? noAccessReason(name, listener.ended)
@@ -61,11 +61,11 @@ export const workingAccessHelp = (
  * `blender_start`: copies the master to the thread's working copy unless one exists, and opens
  * the copy in the thread's working Blender. A copy that is already open is answered as it is.
  */
-export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingCopy")(
+export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingCopy")(
   function* (input: { readonly threadId: ThreadId; readonly path: string }) {
     const fileSystem = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
-    const hostedBlender = yield* HostedBlender.HostedBlender;
+    const hostedBlender = yield* HostedProgram.HostedProgram;
 
     const root = yield* threadWorkspaceRoot(input.threadId);
     if (root === undefined)

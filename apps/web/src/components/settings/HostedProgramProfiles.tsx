@@ -34,7 +34,7 @@ import { type ReactNode, useState } from "react";
 
 import { formatBytes } from "~/lib/formatBytes";
 import {
-  hostedBlenderEnvironment,
+  hostedProgramEnvironment,
   useHostedBlenderSetupState,
   useHostedProgramMemory,
   useHostedProgramProfiles,
@@ -109,10 +109,10 @@ export function HostedProgramProfiles(props: {
   const [shownId, setShownId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const canAdd = useAtomValue(
-    hostedBlenderEnvironment.saveProfile.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.saveProfile.permissionAtom(props.environmentId),
   );
   const canCreate = useAtomValue(
-    hostedBlenderEnvironment.createWithAgent.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.createWithAgent.permissionAtom(props.environmentId),
   );
   const { creating, onCreatingChange: setCreating } = props;
   const drafts = useProfileDrafts(props.environmentId);

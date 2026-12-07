@@ -66,7 +66,7 @@ export class HostedProgramSetup extends Context.Service<
      */
     readonly confirmed: (profile: HostedProgramProfileId) => Effect.Effect<void>;
   }
->()("t3/hostedBlender/HostedProgramSetup") {}
+>()("t3/hostedProgram/HostedProgramSetup") {}
 
 /** Settings or the profiles couldn't be read: the cause stays in the server log. */
 const failLaunch = (cause: unknown) =>

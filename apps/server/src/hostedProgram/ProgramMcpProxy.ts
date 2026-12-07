@@ -45,7 +45,7 @@ import {
   sameBuild,
   START_TIMEOUT,
 } from "./blenderMcpStdio.ts";
-import * as HostedBlender from "./HostedBlender.ts";
+import * as HostedProgram from "./HostedProgram.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import { AgentProfiles, confirmedMcp } from "./profileRoute.ts";
 import { type ProgramMcpCaptureError, programMcpSpawn } from "./programMcp.ts";
@@ -70,8 +70,8 @@ export type BlenderMcpReply =
  * from each server's capture; a tool call goes to one server per session, profile, role and
  * grant, started only while that grant is live and stopped when it, or the session, ends.
  */
-export class HostedBlenderMcpProxy extends Context.Service<
-  HostedBlenderMcpProxy,
+export class ProgramMcpProxy extends Context.Service<
+  ProgramMcpProxy,
   {
     readonly handle: (input: {
       readonly caller: BlenderMcpCaller;
@@ -88,7 +88,7 @@ export class HostedBlenderMcpProxy extends Context.Service<
      */
     readonly unavailable: (caller: BlenderMcpCaller) => Effect.Effect<string | null>;
   }
->()("t3/hostedBlender/HostedBlenderMcpProxy") {}
+>()("t3/hostedProgram/ProgramMcpProxy") {}
 
 const IDLE_TIMEOUT = Duration.minutes(10);
 // Past any client's own tool timeout (Codex 5 minutes, T3's longest tool an hour), so only a
@@ -281,7 +281,7 @@ const NOT_ANSWERING =
 
 const make = Effect.gen(function* () {
   const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
-  const hostedBlender = yield* HostedBlender.HostedBlender;
+  const hostedBlender = yield* HostedProgram.HostedProgram;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
   const environment = yield* HostProcess.Environment;
@@ -381,7 +381,7 @@ const make = Effect.gen(function* () {
     /** Why the session can't reach the role's Blender now, and what gets it there. */
     const noGrantReason = (
       role: HostedBlenderAgents.HostedBlenderRole,
-      none: Extract<HostedBlender.AgentGrant, { _tag: "none" }>,
+      none: Extract<HostedProgram.AgentGrant, { _tag: "none" }>,
     ) => {
       const name = none.relativePath === null ? null : path.basename(none.relativePath);
       if (role === "master") {
@@ -957,95 +957,98 @@ const make = Effect.gen(function* () {
       : encodeJson({ jsonrpc: "2.0", id, ...answer });
   });
 
-  const handle: HostedBlenderMcpProxy["Service"]["handle"] = Effect.fn(
-    "HostedBlenderMcpProxy.handle",
-  )(function* ({ caller, profile = BLENDER_PROFILE_ID, role, protocolVersion, message }) {
-    if (!Predicate.isReadonlyObject(message) || Array.isArray(message)) {
-      return { _tag: "Message", message: errorMessage(null, "Invalid Request", -32600) } as const;
-    }
-    const id = isJsonRpcId(message.id) ? message.id : undefined;
-    const method = typeof message.method === "string" ? message.method : undefined;
-    // Answers to requests T3 never sent, and notifications other than a cancel, need nothing.
-    if (method === undefined) return { _tag: "Accepted" } as const;
-    if (id === undefined) {
-      if (method === "notifications/cancelled" && Predicate.isReadonlyObject(message.params)) {
-        const child = children.get(childKey(caller, profile, role));
-        const requestId = message.params.requestId;
-        const request = isJsonRpcId(requestId)
-          ? requests.get(requestKey(caller, profile, role, requestId))
-          : undefined;
-        if (request !== undefined) request.cancelled = true;
-        const childId =
-          child === undefined || !isJsonRpcId(requestId)
-            ? undefined
-            : child.byClientId.get(clientIdKey(requestId));
-        if (child !== undefined && childId !== undefined) {
-          const call = finish(child, childId);
-          if (call !== undefined) Queue.endUnsafe(call.queue);
-          yield* cancel(child, childId, message.params);
-        }
+  const handle: ProgramMcpProxy["Service"]["handle"] = Effect.fn("ProgramMcpProxy.handle")(
+    function* ({ caller, profile = BLENDER_PROFILE_ID, role, protocolVersion, message }) {
+      if (!Predicate.isReadonlyObject(message) || Array.isArray(message)) {
+        return { _tag: "Message", message: errorMessage(null, "Invalid Request", -32600) } as const;
       }
-      return { _tag: "Accepted" } as const;
-    }
-    const backend = yield* backendFor(profile);
-    if (backend === undefined) {
-      return {
-        _tag: "Message",
-        message: errorMessage(
-          id,
-          `This host has no hosted program profile "${profile}" with an MCP.`,
-        ),
-      } as const;
-    }
-    // The credential picks the session; the program it reaches comes only from T3's records.
-    const unavailable = yield* backend.notAvailable(caller);
-    if (unavailable !== undefined) {
-      return { _tag: "Message", message: errorMessage(id, unavailable) } as const;
-    }
-    if (method === "ping") {
-      return { _tag: "Message", message: encodeJson({ jsonrpc: "2.0", id, result: {} }) } as const;
-    }
-    const version =
-      method === "initialize" &&
-      Predicate.isReadonlyObject(message.params) &&
-      typeof message.params.protocolVersion === "string"
-        ? message.params.protocolVersion
-        : (protocolVersion ?? DEFAULT_PROTOCOL_VERSION);
-    if (method === "initialize" || LIST_METHODS.some(([listed]) => listed === method)) {
-      return {
-        _tag: "Message",
-        message: yield* answerFromCapture(backend, caller, method, version, id),
-      } as const;
-    }
-    // Only tool calls reach the program; its prompts and resources are not served.
-    if (method !== "tools/call") {
-      return { _tag: "Message", message: errorMessage(id, "Method not found", -32601) } as const;
-    }
-    const tool = Predicate.isReadonlyObject(message.params) ? message.params.name : undefined;
-    // Registered on arrival and removed with the response, however it ends, disconnects included.
-    const messages = Stream.unwrap(
-      Effect.gen(function* () {
-        const request: Request = {
-          key: requestKey(caller, profile, role, id),
-          cancelled: false,
-        };
-        requests.set(request.key, request);
-        yield* Effect.addFinalizer(() => Effect.sync(() => forget(request)));
-        const child = yield* childFor({
-          caller,
-          backend,
-          role,
-          tool,
-          protocolVersion: version,
-          request,
-        }).pipe(Effect.result);
-        if (request.cancelled) return Stream.empty;
-        if (child._tag === "Failure") return Stream.make(errorMessage(id, child.failure.reason));
-        return forward(child.success, caller, message, id, tool, request);
-      }),
-    );
-    return { _tag: "Stream", messages } as const;
-  });
+      const id = isJsonRpcId(message.id) ? message.id : undefined;
+      const method = typeof message.method === "string" ? message.method : undefined;
+      // Answers to requests T3 never sent, and notifications other than a cancel, need nothing.
+      if (method === undefined) return { _tag: "Accepted" } as const;
+      if (id === undefined) {
+        if (method === "notifications/cancelled" && Predicate.isReadonlyObject(message.params)) {
+          const child = children.get(childKey(caller, profile, role));
+          const requestId = message.params.requestId;
+          const request = isJsonRpcId(requestId)
+            ? requests.get(requestKey(caller, profile, role, requestId))
+            : undefined;
+          if (request !== undefined) request.cancelled = true;
+          const childId =
+            child === undefined || !isJsonRpcId(requestId)
+              ? undefined
+              : child.byClientId.get(clientIdKey(requestId));
+          if (child !== undefined && childId !== undefined) {
+            const call = finish(child, childId);
+            if (call !== undefined) Queue.endUnsafe(call.queue);
+            yield* cancel(child, childId, message.params);
+          }
+        }
+        return { _tag: "Accepted" } as const;
+      }
+      const backend = yield* backendFor(profile);
+      if (backend === undefined) {
+        return {
+          _tag: "Message",
+          message: errorMessage(
+            id,
+            `This host has no hosted program profile "${profile}" with an MCP.`,
+          ),
+        } as const;
+      }
+      // The credential picks the session; the program it reaches comes only from T3's records.
+      const unavailable = yield* backend.notAvailable(caller);
+      if (unavailable !== undefined) {
+        return { _tag: "Message", message: errorMessage(id, unavailable) } as const;
+      }
+      if (method === "ping") {
+        return {
+          _tag: "Message",
+          message: encodeJson({ jsonrpc: "2.0", id, result: {} }),
+        } as const;
+      }
+      const version =
+        method === "initialize" &&
+        Predicate.isReadonlyObject(message.params) &&
+        typeof message.params.protocolVersion === "string"
+          ? message.params.protocolVersion
+          : (protocolVersion ?? DEFAULT_PROTOCOL_VERSION);
+      if (method === "initialize" || LIST_METHODS.some(([listed]) => listed === method)) {
+        return {
+          _tag: "Message",
+          message: yield* answerFromCapture(backend, caller, method, version, id),
+        } as const;
+      }
+      // Only tool calls reach the program; its prompts and resources are not served.
+      if (method !== "tools/call") {
+        return { _tag: "Message", message: errorMessage(id, "Method not found", -32601) } as const;
+      }
+      const tool = Predicate.isReadonlyObject(message.params) ? message.params.name : undefined;
+      // Registered on arrival and removed with the response, however it ends, disconnects included.
+      const messages = Stream.unwrap(
+        Effect.gen(function* () {
+          const request: Request = {
+            key: requestKey(caller, profile, role, id),
+            cancelled: false,
+          };
+          requests.set(request.key, request);
+          yield* Effect.addFinalizer(() => Effect.sync(() => forget(request)));
+          const child = yield* childFor({
+            caller,
+            backend,
+            role,
+            tool,
+            protocolVersion: version,
+            request,
+          }).pipe(Effect.result);
+          if (request.cancelled) return Stream.empty;
+          if (child._tag === "Failure") return Stream.make(errorMessage(id, child.failure.reason));
+          return forward(child.success, caller, message, id, tool, request);
+        }),
+      );
+      return { _tag: "Stream", messages } as const;
+    },
+  );
 
   /** Why `ended` stops `child`, or null when it doesn't. */
   const endReason = (child: Child, ended: HostedBlenderAgents.HostedBlenderRouteEnded) => {
@@ -1117,8 +1120,8 @@ const make = Effect.gen(function* () {
     }),
   );
 
-  const unavailable: HostedBlenderMcpProxy["Service"]["unavailable"] = Effect.fn(
-    "HostedBlenderMcpProxy.unavailable",
+  const unavailable: ProgramMcpProxy["Service"]["unavailable"] = Effect.fn(
+    "ProgramMcpProxy.unavailable",
   )(function* (caller) {
     return yield* blenderBackend.capture(caller).pipe(
       Effect.as(null),
@@ -1126,7 +1129,7 @@ const make = Effect.gen(function* () {
     );
   });
 
-  return HostedBlenderMcpProxy.of({ handle, unavailable });
+  return ProgramMcpProxy.of({ handle, unavailable });
 });
 
-export const layer = Layer.effect(HostedBlenderMcpProxy, make);
+export const layer = Layer.effect(ProgramMcpProxy, make);
