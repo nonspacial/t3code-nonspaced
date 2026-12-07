@@ -1,10 +1,12 @@
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  BLENDER_PROFILE_ID,
   type EnvironmentId,
+  HostedBlenderError,
   type HostedProgramCopyBackResult,
   type HostedProgramCopyTarget,
   type ThreadId,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -12,9 +14,12 @@ import { hostedBlenderEnvironment } from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 
+type CopyToCopyBack = Pick<HostedProgramCopyTarget, "copy" | "master" | "profile">;
 type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChanged" }>;
 
 const baseName = (relativePath: string) => relativePath.split("/").at(-1) ?? relativePath;
+
+const isHostedBlenderError = Schema.is(HostedBlenderError);
 
 /**
  * Copies the thread's working copy back over its master, whole, as web does. Once the master has
@@ -28,21 +33,27 @@ export function useCopyBack(thread: {
   const gt = useGT();
   const run = useAtomCommand(hostedBlenderEnvironment.copyBack, { reportFailure: false });
 
-  const attempt = async (target: HostedProgramCopyTarget, answer: Asked | null) => {
+  const attempt = async (target: CopyToCopyBack, answer: Asked | null) => {
     const master = baseName(target.master);
     const result = await run({
       environmentId: thread.environmentId,
       input: {
         threadId: thread.threadId,
-        profile: BLENDER_PROFILE_ID,
+        profile: target.profile,
         copy: target.copy,
         ...(answer === null ? {} : { masterRevision: answer.masterRevision }),
       },
     });
     if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      // A program without a hook may have anything open: it has to be closed first.
+      const open =
+        isHostedBlenderError(error) && error.reason === "programOpen" ? error.program : undefined;
       return Dialog.alert(
         gt`Couldn't copy back to ${{ master }}`,
-        formatEnvironmentQueryError(result.cause),
+        open === undefined
+          ? formatEnvironmentQueryError(result.cause)
+          : gt`Quit ${{ program: open }} first: T3 Code can't tell what it has open.`,
       );
     }
     if (result.value.status !== "masterChanged") {
@@ -55,9 +66,10 @@ export function useCopyBack(thread: {
       message: gt`Copying back replaces ${{ name }} with the working copy, and what changed in it since is lost.`,
       confirmText: gt`Replace ${{ name }}`,
       destructive: true,
-      onConfirm: () => void attempt({ copy: asked.copy, master: asked.master }, asked),
+      onConfirm: () =>
+        void attempt({ copy: asked.copy, master: asked.master, profile: target.profile }, asked),
     });
   };
 
-  return (target: HostedProgramCopyTarget) => void attempt(target, null);
+  return (target: CopyToCopyBack) => void attempt(target, null);
 }

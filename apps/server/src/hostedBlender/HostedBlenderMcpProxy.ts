@@ -422,6 +422,7 @@ const make = Effect.gen(function* () {
         threadId: caller.threadId,
         role,
         session: caller.providerSessionId,
+        profile: BLENDER_PROFILE_ID,
       });
       if (grant._tag === "none") return yield* refuse(noGrantReason(role, grant));
       const launch = yield* currentLaunch(caller);

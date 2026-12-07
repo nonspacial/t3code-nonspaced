@@ -7,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/hosted-blender";
 import {
   activeRailId,
-  copyTargetOf,
+  copyTargetFor,
   railItems,
 } from "@t3tools/client-runtime/state/hosted-programs";
 import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
@@ -43,6 +43,7 @@ import { useBlenderRoleStore } from "../blender/blenderRole";
 import { ProfileIcon } from "./ProfileIcon";
 import { ProgramRail } from "./ProgramRail";
 import { useCopyBack } from "./useCopyBack";
+import { fileOpenOf, otherOpenLabel } from "./useOpenInProgram";
 import { railProgramOf } from "./railProgram";
 
 /**
@@ -73,7 +74,6 @@ export function ProgramsPanel(props: {
     hostedBlenderEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
   );
   const copyBack = useCopyBack(props.threadRef);
-  const target = copyTargetOf(working);
   return (
     <div className="flex h-full min-h-0">
       {copyBack.dialog}
@@ -81,9 +81,18 @@ export function ProgramsPanel(props: {
         programs={programs}
         activeId={activeId}
         onSwitch={(id) => useBlenderRoleStore.getState().setProgram(props.threadRef, id)}
-        onShowCopy={(_id, next) => useBlenderRoleStore.getState().setRole(props.threadRef, next)}
-        {...(serves && canCopyBack && target !== undefined
-          ? { onCopyBack: () => void copyBack.copyBack(target) }
+        // Only Blender has a master to show; another program shows its working copy alone.
+        onShowCopy={(id, next) => {
+          if (id === BLENDER_PROFILE_ID)
+            useBlenderRoleStore.getState().setRole(props.threadRef, next);
+        }}
+        {...(serves && canCopyBack
+          ? {
+              onCopyBack: (id: string) => {
+                const target = copyTargetFor(working, id);
+                if (target !== undefined) void copyBack.copyBack(target);
+              },
+            }
           : {})}
         foot={
           <OpenProgramMenu
@@ -160,26 +169,8 @@ function OpenProgramMenu(props: {
           </MenuGroupLabel>
           {profiles.map((profile) => {
             const blender = profile.id === BLENDER_PROFILE_ID;
-            // Another program opens here when it opens one kind of file, picked in the palette.
-            const extension =
-              !blender && "project" in profile && profile.project.kind === "file"
-                ? profile.project.extensions[0]
-                : undefined;
-            const program =
-              extension === undefined
-                ? undefined
-                : { id: profile.id, name: profile.name, extension };
-            // The mode the profile doesn't open in by default, offered beside it; only a host
-            // that lists profiles has open modes, and only a file is ever copied.
-            const other =
-              blender && "project" in profile && profile.project.kind === "file"
-                ? profile.project.defaultOpen === "workingCopy"
-                  ? { workingCopy: false, label: gt`Open ${{ program: profile.name }} directly…` }
-                  : {
-                      workingCopy: true,
-                      label: gt`Open ${{ program: profile.name }} as working copy…`,
-                    }
-                : null;
+            const opens = fileOpenOf(profile);
+            const program = opens?.program;
             return (
               <Fragment key={profile.id}>
                 <MenuItem
@@ -204,19 +195,20 @@ function OpenProgramMenu(props: {
                     ) : null}
                   </MenuItemDetail>
                 </MenuItem>
-                {other === null ? null : (
+                {opens === null ? null : (
                   <MenuItem
                     disabled={unavailable}
                     onClick={() =>
                       openCommandPalette({
                         open: "blend-files",
                         target: props.target,
-                        workingCopy: other.workingCopy,
+                        workingCopy: opens.otherWorkingCopy,
+                        ...(program === undefined ? {} : { program }),
                       })
                     }
                   >
                     <ProfileIcon icon={profile.icon} />
-                    {other.label}
+                    {otherOpenLabel(gt, profile.name, opens.otherWorkingCopy)}
                   </MenuItem>
                 )}
               </Fragment>

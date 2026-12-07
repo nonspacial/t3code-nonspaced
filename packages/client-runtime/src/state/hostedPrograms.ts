@@ -42,6 +42,8 @@ export interface ProgramCopies {
   readonly masterStatus: CopyStatus;
   /** The master the thread's copy-back target goes to, as the server names it; null with none. */
   readonly copyBackTo: string | null;
+  /** The pane can show the master: only Blender opens one. */
+  readonly showsMaster: boolean;
 }
 
 /** One program on the Programs pane's rail, as every client shows it. */
@@ -110,16 +112,37 @@ function blenderRailItem(
           workingStatus: copyStatus(working),
           master: master.relativePath,
           masterStatus: copyStatus(master),
-          copyBackTo: copyTargetOf(working)?.master ?? null,
+          copyBackTo: copyTargetFor(working, BLENDER_PROFILE_ID)?.master ?? null,
+          showsMaster: true,
         }
       : null,
     ended: null,
   };
 }
 
-/** Another of the thread's programs on the rail: no copies menu, since it opens as it is. */
-function otherRailItem(state: HostedProgramState): RailItem {
+/**
+ * The thread's master if it is Blender's, else none: a master naming no program is from a server
+ * before other programs had masters, and is Blender's.
+ */
+export const blenderMasterOf = (
+  master: HostedBlenderMasterState | null | undefined,
+): HostedBlenderMasterState | null => {
+  if (master === null || master === undefined) return null;
+  return master.status === "none" || (master.profile ?? BLENDER_PROFILE_ID) === BLENDER_PROFILE_ID
+    ? master
+    : { status: "none" };
+};
+
+/**
+ * Another of the thread's programs on the rail. With the thread's working copy it has a copies
+ * menu, for copy-back: its master isn't shown, since only Blender opens one.
+ */
+function otherRailItem(
+  state: HostedProgramState,
+  target: HostedProgramCopyTarget | undefined,
+): RailItem {
   const up = state.status === "running" || state.status === "starting";
+  const showsCopy = up && showsCopyOf(target, state.relativePath);
   return {
     id: state.program.id,
     name: state.program.name,
@@ -127,7 +150,18 @@ function otherRailItem(state: HostedProgramState): RailItem {
     running: up,
     unsaved: up ? blenderUnsaved(state) : null,
     agentWorking: up && state.agentActing === true,
-    copies: null,
+    copies:
+      target === undefined
+        ? null
+        : {
+            shown: "working",
+            working: showsCopy ? state.relativePath : null,
+            workingStatus: showsCopy ? state.status : "off",
+            master: target.master,
+            masterStatus: "off",
+            copyBackTo: target.master,
+            showsMaster: false,
+          },
     ended: up ? null : state.status,
   };
 }
@@ -138,8 +172,13 @@ export function railItems(
   master: HostedBlenderMasterState | null,
   shown: HostedBlenderRole,
 ): ReadonlyArray<RailItem> {
-  const blender = blenderRailItem(working, master, shown);
-  return [...(blender === null ? [] : [blender]), ...otherPrograms(working).map(otherRailItem)];
+  const blender = blenderRailItem(working, blenderMasterOf(master), shown);
+  return [
+    ...(blender === null ? [] : [blender]),
+    ...otherPrograms(working).map((state) =>
+      otherRailItem(state, copyTargetFor(working, state.program.id)),
+    ),
+  ];
 }
 
 /**
@@ -205,11 +244,34 @@ export const launchText = (launch: Pick<HostedProgramLaunchPreview, "command" | 
   env: launch.env.map((variable) => `${variable.name}=${launchPartsText(variable.parts)}`),
 });
 
-/** The thread's copy-back target, in any of its states; undefined without one. */
-export const copyTargetOf = (
+/** The thread's copy-back target in `program`, in any of the thread's states; undefined without one. */
+export const copyTargetFor = (
   working: HostedBlenderThreadState | null,
+  program: string,
 ): HostedProgramCopyTarget | undefined =>
-  working !== null && "copyTarget" in working ? working.copyTarget : undefined;
+  working !== null && "copyTargets" in working
+    ? working.copyTargets?.find((target) => target.profile === program)
+    : undefined;
+
+/** The program shows its working copy: the file it has open is the target's copy. */
+const showsCopyOf = (
+  target: HostedProgramCopyTarget | undefined,
+  relativePath: string | undefined,
+): target is HostedProgramCopyTarget =>
+  target !== undefined && target.relativePath === relativePath;
+
+/**
+ * The program's copy-back target while the program shows that copy (`relativePath` is the file
+ * it has open): Copy back takes it then, and replaces its master.
+ */
+export const shownCopyTarget = (
+  working: HostedBlenderThreadState | null,
+  program: string,
+  relativePath: string | undefined,
+): HostedProgramCopyTarget | undefined => {
+  const target = copyTargetFor(working, program);
+  return showsCopyOf(target, relativePath) ? target : undefined;
+};
 
 /** Whether the program's control hook answers `message`; without a hook T3 uses its baseline. */
 export const hookAnswers = (program: HostedProgram, message: HostedProgramHookMessage) =>

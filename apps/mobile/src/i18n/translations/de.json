@@ -14075,5 +14075,10 @@
   "09948079f5f4440c": [
     ["program"],
     " ist hier nicht installiert. Schalte oben Hosted programs ein, dann kann ein Agent es in einem neuen Thread installieren."
+  ],
+  "5ed7b67466a88197": [
+    "Beende zuerst ",
+    ["program"],
+    ": T3 Code kann nicht erkennen, was dort geöffnet ist."
   ]
 }

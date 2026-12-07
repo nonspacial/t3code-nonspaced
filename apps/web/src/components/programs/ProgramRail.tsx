@@ -194,7 +194,7 @@ export function ProgramRail(props: {
                   status={menuProgram.copies.workingStatus}
                 />
               </MenuRadioItem>
-              <MenuRadioItem value="master">
+              <MenuRadioItem value="master" disabled={!menuProgram.copies.showsMaster}>
                 <CopyRow
                   label={<T context="the master .blend file">Master</T>}
                   path={menuProgram.copies.master}

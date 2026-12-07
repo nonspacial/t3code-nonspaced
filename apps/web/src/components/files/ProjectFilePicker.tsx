@@ -184,7 +184,12 @@ function OpenProjectFilePicker(
     messages,
     extension,
   );
-  const openLabel = program === undefined ? null : gt`Open in ${{ program: program.name }}`;
+  const openLabel =
+    program === undefined
+      ? null
+      : props.workingCopy === true
+        ? gt`Open a working copy in ${{ program: program.name }}`
+        : gt`Open in ${{ program: program.name }}`;
 
   return (
     <CommandPaletteContent

@@ -33,7 +33,11 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { hookAnswers, streamAccessState } from "@t3tools/client-runtime/state/hosted-programs";
+import {
+  hookAnswers,
+  shownCopyTarget,
+  streamAccessState,
+} from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_NAME,
   blenderUnsaved,
@@ -42,6 +46,7 @@ import {
   blenderTimelineShown,
   programOfThread,
   quitFileOf,
+  servesHostedPrograms,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { useNavigate } from "@tanstack/react-router";
@@ -111,10 +116,14 @@ import {
   useHostedBlenderStreamAccess,
 } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
-import { environmentServerConfigsAtom, primaryServerKeybindingsAtom } from "~/state/server";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
+
+import { useServerConfigs } from "~/state/entities";
+
+import { useCopyBack } from "../programs/useCopyBack";
 
 import { HiddenThreadContext } from "../chat/backgroundThread";
 
@@ -198,6 +207,23 @@ interface BlenderPanelProps {
  */
 export function BlenderPanel(props: BlenderPanelProps) {
   const thread = useHostedBlenderState(props.threadRef);
+  // Asked above whichever program shows, until it is answered.
+  const heldBehind = thread !== null && "heldBehind" in thread ? thread.heldBehind : undefined;
+  if (heldBehind === undefined) return <ShownProgram {...props} thread={thread} />;
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <HeldCopiesNotice threadRef={props.threadRef} behind={heldBehind} />
+      <div className="min-h-0 flex-1">
+        <ShownProgram {...props} thread={thread} />
+      </div>
+    </div>
+  );
+}
+
+function ShownProgram(
+  props: BlenderPanelProps & { readonly thread: HostedBlenderThreadState | null },
+) {
+  const thread = props.thread;
   if (props.program === undefined || props.program === BLENDER_PROFILE_ID) {
     return <BlenderSide {...props} working={thread} />;
   }
@@ -206,7 +232,14 @@ export function BlenderPanel(props: BlenderPanelProps) {
   switch (other.status) {
     case "starting":
     case "running":
-      return <RunningBlender {...props} state={other} copy={null} shownProgram={other.program} />;
+      return (
+        <RunningBlender
+          {...props}
+          state={other}
+          copy={programCopy(thread, other)}
+          shownProgram={other.program}
+        />
+      );
     case "closed":
     case "crashed":
       return <ProgramReopenCard threadRef={props.threadRef} state={other} />;
@@ -214,6 +247,15 @@ export function BlenderPanel(props: BlenderPanelProps) {
       return <ProgramFailedCard threadRef={props.threadRef} program={other.program} />;
   }
 }
+
+/** The thread's working copy, when another program has it open: that program has no master. */
+const programCopy = (
+  thread: HostedBlenderThreadState | null,
+  state: Extract<HostedProgramState, { readonly relativePath: string }>,
+): ShownCopy | null => {
+  const target = shownCopyTarget(thread, state.program.id, state.relativePath);
+  return target === undefined ? null : { shown: "working", masterPath: target.master };
+};
 
 function BlenderSide(
   props: BlenderPanelProps & { readonly working: HostedBlenderThreadState | null },
@@ -250,31 +292,19 @@ function BlenderSide(
       <StateCard title={<Spinner />} />
     );
   // A running Blender has the full row; a card gets the same row's program, copy and file.
-  const content = running ? (
+  return running ? (
     card
   ) : (
     <div className="flex h-full min-h-0 flex-col">
-      <StatusRow>
+      <StatusRow program={BLENDER_NAME}>
         <StatusRowLead
+          program={BLENDER_NAME}
           copy={copy}
           file={shown === "master" && copy !== null ? fileName(copy.masterPath) : null}
           unsaved="no"
         />
       </StatusRow>
       <div className="min-h-0 flex-1">{card}</div>
-    </div>
-  );
-  // Asked above whichever side shows, until it is answered.
-  const heldBehind = working !== null && "heldBehind" in working ? working.heldBehind : undefined;
-  const notice =
-    heldBehind === undefined ? null : (
-      <HeldCopiesNotice threadRef={props.threadRef} behind={heldBehind} />
-    );
-  if (notice === null) return content;
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      {notice}
-      <div className="min-h-0 flex-1">{content}</div>
     </div>
   );
 }
@@ -384,6 +414,7 @@ export function FloatingBlender(props: {
       environmentId={props.threadRef.environmentId}
       threadId={props.threadRef.threadId}
       program={program}
+      name={"program" in state ? state.program.name : BLENDER_NAME}
       onStats={ignoreStats}
       onControl={ignoreControl}
       onFrameSize={props.onFrameSize}
@@ -1018,6 +1049,7 @@ function RunningBlender(
           threadId={props.threadRef.threadId}
           master={master}
           {...(program === undefined ? {} : { program: program.id })}
+          name={program?.name ?? BLENDER_NAME}
           onStats={statsFeed.update}
           onControl={setControl}
           onLive={setStreamLive}
@@ -1101,10 +1133,21 @@ function BlenderToolbar(props: {
     hostedBlenderEnvironment.setTimeline.permissionAtom(props.threadRef.environmentId),
   );
   // A server setting, not this device's: the strip is part of the window every viewer sees.
-  const timeline = blenderTimelineShown(
-    useAtomValue(environmentServerConfigsAtom).get(props.threadRef.environmentId),
-  );
+  const config = useServerConfigs().get(props.threadRef.environmentId);
+  const timeline = blenderTimelineShown(config);
   const setTimeline = useAtomCommand(hostedBlenderEnvironment.setTimeline);
+  // Blender's animation editor: no other program has one.
+  const showTimeline = canSetTimeline && props.program.id === BLENDER_PROFILE_ID;
+  const canCopyBack = useAtomValue(
+    hostedBlenderEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
+  );
+  const copyBack = useCopyBack(props.threadRef);
+  const target = shownCopyTarget(
+    useHostedBlenderState(props.threadRef),
+    props.program.id,
+    props.state.relativePath,
+  );
+  const copyBackTarget = servesHostedPrograms(config) && canCopyBack ? target : undefined;
   const m = useMessages();
   const [keyboardLayout, setKeyboardLayout] = useLocalStorage<KeyboardLayoutSetting, string>(
     KEYBOARD_LAYOUT_KEY,
@@ -1122,8 +1165,13 @@ function BlenderToolbar(props: {
   const locked = props.state.agentActing === true;
   const quit = props.quit;
   return (
-    <StatusRow>
-      <StatusRowLead copy={props.copy} file={name} unsaved={blenderUnsaved(props.state)} />
+    <StatusRow program={props.program.name}>
+      <StatusRowLead
+        program={props.program.name}
+        copy={props.copy}
+        file={name}
+        unsaved={blenderUnsaved(props.state)}
+      />
       {props.state.waitingAtPrompt === undefined ? null : (
         <span className="min-w-0 truncate text-warning-foreground text-xs">
           <WaitingAtPrompt program={props.state.waitingAtPrompt.program} />
@@ -1180,17 +1228,22 @@ function BlenderToolbar(props: {
           onClick={() => props.streamRef.current?.fullscreen()}
         />
       ) : null}
-      {canOperate || canSetTimeline ? (
+      {canOperate || showTimeline ? (
         <Menu>
           <MenuTrigger
             render={
-              <Button variant="ghost" size="icon-xs" type="button" aria-label={gt`Blender menu`} />
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                type="button"
+                aria-label={gt`${{ program: props.program.name }} menu`}
+              />
             }
           >
             <MoreVertical />
           </MenuTrigger>
           <MenuPopup align="end" sideOffset={6}>
-            {canSetTimeline ? (
+            {showTimeline ? (
               <MenuCheckboxItem
                 checked={timeline}
                 onCheckedChange={(shown) =>
@@ -1203,7 +1256,7 @@ function BlenderToolbar(props: {
                 <T context="Blender's animation editor, shown under the 3D view">Timeline</T>
               </MenuCheckboxItem>
             ) : null}
-            {canSetTimeline && canOperate ? <MenuSeparator /> : null}
+            {showTimeline && canOperate ? <MenuSeparator /> : null}
             {canOperate ? (
               <>
                 <MenuSub>
@@ -1262,8 +1315,17 @@ function BlenderToolbar(props: {
         canQuit={canQuit}
         quit={quit}
         program={props.program}
+        {...(copyBackTarget === undefined
+          ? {}
+          : {
+              copyBack: {
+                master: copyBackTarget.master,
+                run: () => void copyBack.copyBack(copyBackTarget),
+              },
+            })}
       />
       {quit.dialog}
+      {copyBack.dialog}
     </StatusRow>
   );
 }
@@ -1273,12 +1335,12 @@ function BlenderToolbar(props: {
  * words before anything leaves its edge, and wraps the row: the file's name takes a line of its
  * own under the buttons, rather than being squeezed between them.
  */
-function StatusRow(props: { readonly children: ReactNode }) {
+function StatusRow(props: { readonly program: string; readonly children: ReactNode }) {
   const gt = useGT();
   return (
     <div
       role="group"
-      aria-label={gt`Blender status`}
+      aria-label={gt`${{ program: props.program }} status`}
       className="@container/blender-toolbar shrink-0 border-b border-border"
     >
       <div className="flex h-9 items-center gap-2 px-3 @max-[30rem]/blender-toolbar:h-auto @max-[30rem]/blender-toolbar:flex-wrap @max-[30rem]/blender-toolbar:gap-x-1.5 @max-[30rem]/blender-toolbar:gap-y-0.5 @max-[30rem]/blender-toolbar:px-2 @max-[30rem]/blender-toolbar:py-1.5">
@@ -1290,6 +1352,7 @@ function StatusRow(props: { readonly children: ReactNode }) {
 
 /** The program, which copy shows, its file and whether it has unsaved changes. */
 function StatusRowLead(props: {
+  readonly program: string;
   readonly copy: ShownCopy | null;
   readonly file: string | null;
   readonly unsaved: ProgramUnsaved;
@@ -1297,7 +1360,7 @@ function StatusRowLead(props: {
   const gt = useGT();
   return (
     <>
-      <span className="shrink-0 font-semibold text-xs">{BLENDER_NAME}</span>
+      <span className="shrink-0 font-semibold text-xs">{props.program}</span>
       {props.copy === null ? null : (
         <span className="shrink-0 text-muted-foreground text-xs">
           {props.copy.shown === "master" ? (
@@ -1421,6 +1484,8 @@ function BlenderStream(props: {
   readonly blocked?: boolean;
   /** Which of the thread's programs, by profile: each streams on its own route. */
   readonly program?: HostedProgramProfileId;
+  /** The program's name, which labels its viewport. */
+  readonly name: string;
 }) {
   const gt = useGT();
   const program = props.program ?? BLENDER_PROFILE_ID;
@@ -1474,7 +1539,10 @@ function BlenderStream(props: {
   const changeControl = useEffectEvent((next: HostedBlenderControl) => {
     if (controllerRef.current === "you" && next.controller === "another-viewer") {
       toastManager.add(
-        stackedThreadToast({ type: "info", title: gt`Another device took control of Blender` }),
+        stackedThreadToast({
+          type: "info",
+          title: gt`Another device took control of ${{ program: props.name }}`,
+        }),
       );
     }
     const granted = controllerRef.current !== "you" && next.controller === "you";
@@ -1715,7 +1783,7 @@ function BlenderStream(props: {
       <div
         ref={containerRef}
         tabIndex={canOperate ? 0 : undefined}
-        aria-label={gt`Blender viewport`}
+        aria-label={gt`${{ program: props.name }} viewport`}
         data-in-control={inControl ? "" : undefined}
         className={cn(
           "relative flex items-center justify-center overflow-hidden bg-black",
@@ -1793,10 +1861,10 @@ function BlenderStream(props: {
           </p>
         ) : accessState === "retry" || status === "unreachable" ? (
           <div className="absolute inset-0 flex items-center justify-center">
-            <StreamStatus status="unreachable" />
+            <StreamStatus status="unreachable" program={props.name} />
           </div>
         ) : status === "live" ? null : (
-          <StreamStatus status={status} />
+          <StreamStatus status={status} program={props.name} />
         )}
       </div>
       {blocked && !floating && !paused ? <AgentBlockedLayer /> : null}
@@ -1846,7 +1914,10 @@ const subscribePageVisibility = (onChange: () => void) => {
 };
 const pageIsVisible = () => document.visibilityState === "visible";
 
-function StreamStatus(props: { readonly status: Exclude<HostedBlenderStreamStatus, "live"> }) {
+function StreamStatus(props: {
+  readonly status: Exclude<HostedBlenderStreamStatus, "live">;
+  readonly program: string;
+}) {
   switch (props.status) {
     case "connecting":
       return <Spinner />;
@@ -1855,13 +1926,17 @@ function StreamStatus(props: { readonly status: Exclude<HostedBlenderStreamStatu
     case "full":
       return (
         <p className="px-4 text-center text-sm text-white/80">
-          <T>Too many people are watching this Blender. Try again later.</T>
+          <T>
+            Too many people are watching this <Var>{props.program}</Var>. Try again later.
+          </T>
         </p>
       );
     case "unsupported":
       return (
         <p className="px-4 text-center text-sm text-white/80">
-          <T>This browser can't play the Blender stream.</T>
+          <T>
+            This browser can't play the <Var>{props.program}</Var> stream.
+          </T>
         </p>
       );
     case "unreachable":

@@ -15147,5 +15147,10 @@
   "09948079f5f4440c": [
     ["program"],
     " nie jest tu zainstalowany. Włącz Hosted programs powyżej, a agent będzie mógł go zainstalować w nowym wątku."
+  ],
+  "5ed7b67466a88197": [
+    "Najpierw zamknij program ",
+    ["program"],
+    ": T3 Code nie wie, co jest w nim otwarte."
   ]
 }

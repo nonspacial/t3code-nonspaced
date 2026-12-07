@@ -361,7 +361,7 @@ describe("S1: Hosted Blender in the command palette", () => {
     },
   );
 
-  it("Open <program>… lists another program's files and opens the one picked in it", async () => {
+  it("Open <program>… lists another program's files and opens the one picked in it, or a working copy of it", async () => {
     const project = makeProject("acme");
     const thread = makeThreadFixture({
       environmentId: project.environmentId,
@@ -380,7 +380,7 @@ describe("S1: Hosted Blender in the command palette", () => {
           id: "touchdesigner",
           name: "TouchDesigner",
           icon: "workflow",
-          project: { kind: "file", extensions: [".toe"] },
+          project: { kind: "file", extensions: [".toe"], defaultOpen: "direct" },
         },
       ],
       files: [
@@ -405,6 +405,21 @@ describe("S1: Hosted Blender in the command palette", () => {
           },
         },
       ]),
+    );
+    // Its other open mode, beside it: a working copy of the file picked.
+    openCommandPalette({ query: "Open TouchDesigner as" });
+    await page.getByRole("option", { name: /Open TouchDesigner as working copy…/ }).click();
+    await page.getByRole("option", { name: /live\.toe/ }).click();
+    await vi.waitFor(() =>
+      expect(entities.commands.at(-1)?.value).toEqual({
+        environmentId: thread.environmentId,
+        input: {
+          threadId: thread.id,
+          profile: "touchdesigner",
+          relativePath: "sets/live.toe",
+          workingCopy: true,
+        },
+      }),
     );
   });
 

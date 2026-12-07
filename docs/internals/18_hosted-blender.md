@@ -62,9 +62,9 @@ or an empty start is opened as it is. Every open without `workingCopy` follows t
 default, the person's included: Blender's makes a copy. A file named as the thread's copy, or
 recorded as one, opens as it is only once it is put back if held and found to be a file of its
 own, never a link to its master, checked under its lock before any open follows its name. Opening
-a recorded copy makes it the thread's copy-back target, published in the thread's state as
-`copyTarget` with its master, and its master the thread's, in place of one chosen before. The
-thread leaves its old master only once every start check has passed, just before the copy starts
+a recorded copy makes it the thread's copy-back target in its program, published in the thread's
+state among `copyTargets` with its master, and its master the thread's in that program, in place
+of one chosen before. The thread leaves its old master in that program only once every start check has passed, just before the copy starts
 (a master without a hook is closed as a settle closes it, when its title says it is saved), and
 the open is refused if it can't; a master the person chose meanwhile stands, and the copy closes
 again (`otherFileOpen`); the
@@ -81,7 +81,9 @@ answers. Apps from before this, Blender-only, read only the state itself and str
 route, which attaches to Blender alone, so they never show another program as Blender. Each program
 streams on its own route, `/api/hosted-program-stream/<profile>/ws`. Quit, Reopen and Discard act
 per program (a kept copy names its own), and settle and delete end every program the thread runs.
-The master and the copy-back target stay one per thread.
+A thread has one master and one copy-back target per program, so opening a working copy in one
+program never takes another program's copy-back or closes its master. Blender's master is the one
+the master stream and the Master side show.
 
 When the hardware encoder refuses a session (before encoding a frame), the helper falls down its
 order (NVENC, VA-API, x264, openh264) and says `encoder` with `software`; the program's state and
@@ -139,12 +141,15 @@ root and master are there: a drive not mounted looks like a removed worktree, an
 point like an emptied folder, so those records wait for the drive or the 30 days. A held file
 can't be opened, chosen as a master or started by an agent. Agents can't delete held copies.
 
-Whole-file copy-back takes the thread's `copyTarget`, running or not, named by the request, which
-is refused (`copyNotCurrent`) once the target is another copy; it replaces the copy's master with
+Whole-file copy-back takes the thread's copy-back target in the program the request names (Blender
+without one), running or not, named by the request, which is refused (`copyNotCurrent`) once that
+program's target is another copy, or the copy isn't that program's; it replaces the copy's master with
 the copy as saved: staged beside the master and renamed over it, one master at a time in
 the queue master opens wait in, with the last checks and the rename under the claim lock no open
 passes. The program with the copy open must have said it is saved, before staging and again before
-the rename; nothing said yet counts as unknown. A save of the copy meanwhile (its revision moved
+the rename; nothing said yet counts as unknown. A program without Blender's add-on or a hook
+reporting state can't say what it has open, so copy-back from it needs the program closed: while
+the thread runs any of it, the answer is `programOpen`. A save of the copy meanwhile (its revision moved
 between staging and the rename) leaves the master as it was and says so (`copyChanged`). It goes ahead only while the master is still the
 revision the copy was made from (or last copied back over); otherwise, or when the record has none,
 it answers `masterChanged` naming the master, the copy and the revision there now, and replaces

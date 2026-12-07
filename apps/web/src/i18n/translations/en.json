@@ -21876,9 +21876,6 @@
   "3530f8f9c35d9746": "Take over",
   "43411429dcf45859": "Take control",
   "34803d3b77414328": "Fullscreen",
-  "32034d507bf201fd": "Blender menu",
-  "921084857192ecc5": "Another device took control of Blender",
-  "b43f18ef86381949": "Blender viewport",
   "2151790bc5e65b31": "Not available on this host",
   "b94f5fc6d71bc852": "Setup needed",
   "61363df2a96b100b": "Open Files",
@@ -22038,8 +22035,6 @@
   "8884c1281f2a2db4": "Mouse wheel",
   "295182c176fc7bd0": "Trackpad",
   "8b290ab856b8f02b": "Quit Blender",
-  "6b30f7f4ebd659d7": "Too many people are watching this Blender. Try again later.",
-  "1681e6f089782b9d": "This browser can't play the Blender stream.",
   "7579927020ad5107": "You're in control",
   "67ab7e22612414d0": "Another device is in control",
   "81f3ce1d88ecf7bb": "Watching",
@@ -22384,7 +22379,6 @@
   "a5fe3dee0a941705": "Not Blender Lab's",
   "8becfcfe3e575a76": "Test failed",
   "76b81a9f9a2687ed": "Didn't start",
-  "7174ef3cfccc7a54": "Runs Blender on the hidden display and streams it.",
   "59e399ec181acb63": "T3 Code's own helper is missing from this install. Update or reinstall T3 Code.",
   "bd9b31f3a3d3e99f": [
     "Version ",
@@ -22404,22 +22398,6 @@
   ],
   "2cf31d1c821751ac": "Install Blender 4.5 or later, or set its path in Settings › General › 3D previews.",
   "5d52dcf7276c5199": "The compositor behind the hidden display.",
-  "f5390a8da105988d": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", captured with wlr-screencopy. labwc 0.9 or later captures Blender's window alone."
-  ],
-  "8bea0756574da117": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Hosted Blender needs GStreamer 1.24 or later."
-  ],
   "f400a2435a7c9972": "GStreamer 1.24 or later encodes the stream.",
   "e75d4bc5ca4114c8": [
     "The one-second test encode used ",
@@ -22431,11 +22409,7 @@
   ],
   "154b8f20f1645434": "An H.264 encoder is installed, but none passed the one-second test encode. If the GPU was busy, check again.",
   "ba5e2c560dd26d57": "No H.264 encoder passed the test encode. Install GStreamer's plugins: one of nvh264enc, vah264enc, x264enc or openh264enc.",
-  "2ab5a1fabca22fd0": "NVIDIA's encoder reads Blender's frames straight from the GPU.",
   "fce6aa0c10874b0c": "NVIDIA's encoder needs GStreamer's OpenGL plugin.",
-  "040d82d74fa9b290": "Blender draws with the GPU.",
-  "b1f3a29faa7594ff": "This server has a GPU, but T3 Code can't open it. Add your user to the render and video groups. Until then, Blender will be slow.",
-  "e4f914bd5e6899bf": "No GPU found. Hosted Blender still works, but Blender will be slow.",
   "92a109e51e23881d": {
     "i": 1,
     "v": "v"
@@ -23424,7 +23398,6 @@
   "cefb0f560771dc8b": ["Quit ", ["program"]],
   "402ce4ed6f3a8b47": "Hosted programs aren't available on this host.",
   "4b31d93e30e2b7f8": "Programs",
-  "ffc86b764868bbd7": "Blender status",
   "2c5102e714104f27": "Blender details",
   "80dfb3287e18cb1f": "Nothing running",
   "c54da0ae00065824": "Use + at the foot of the rail to open a program, or open a .blend file in the file preview and choose Open in hosted Blender.",
@@ -23761,5 +23734,49 @@
       "v": "v"
     },
     " isn't installed here. Turn on Hosted programs above, and an agent can install it in a new thread."
-  ]
+  ],
+  "42b2b9d39ca85525": "Opens a copy beside the file, to copy back when it's ready",
+  "1309e9f0d9f09f96": [["program"], " menu"],
+  "9acbcc028772929f": [["program"], " status"],
+  "814948136b002ada": [["program"], " viewport"],
+  "ae77f454ef4cf912": "Runs hosted programs on the hidden display and streams them.",
+  "56fc8e139ab92d05": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", captured with wlr-screencopy. labwc 0.9 or later captures the program's window alone."
+  ],
+  "e38e2f8dd5fecbd4": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Hosted programs need GStreamer 1.24 or later."
+  ],
+  "2a1c1f489e6714b0": "NVIDIA's encoder reads each program's frames straight from the GPU.",
+  "b6490beed2cb936a": "Hosted programs draw with the GPU.",
+  "9165a8ccefc66d44": "This server has a GPU, but T3 Code can't open it. Add your user to the render and video groups. Until then, hosted programs will be slow.",
+  "6b6a59977bc6fafc": "No GPU found. Hosted programs still work, but slowly.",
+  "5716bc5d74bb044a": ["Another device took control of ", ["program"]],
+  "03d86051cacc5a58": [
+    "Too many people are watching this ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Try again later."
+  ],
+  "c117184ffff5f6c5": [
+    "This browser can't play the ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " stream."
+  ],
+  "b8d091bf70ddf1bc": ["Open a working copy in ", ["program"]],
+  "5ed7b67466a88197": ["Quit ", ["program"], " first: T3 Code can't tell what it has open."]
 }

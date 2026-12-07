@@ -13794,5 +13794,6 @@
   "09948079f5f4440c": [
     ["program"],
     " isn't installed here. Turn on Hosted programs above, and an agent can install it in a new thread."
-  ]
+  ],
+  "5ed7b67466a88197": ["Quit ", ["program"], " first: T3 Code can't tell what it has open."]
 }

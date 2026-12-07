@@ -14083,5 +14083,10 @@
   "09948079f5f4440c": [
     ["program"],
     " n'est pas installé ici. Activez Hosted programs ci-dessus, et un agent pourra l'installer dans un nouveau fil."
+  ],
+  "5ed7b67466a88197": [
+    "Quittez d’abord ",
+    ["program"],
+    " : T3 Code ne peut pas savoir ce qui y est ouvert."
   ]
 }

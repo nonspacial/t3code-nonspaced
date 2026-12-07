@@ -3920,8 +3920,8 @@ export const layerWsRpc = (
           hostedProgramSetup.createWithAgent(input),
         [WS_METHODS.hostedProgramTestScreenshot]: (input) =>
           programTestMarks.screenshot(input.profile),
-        [WS_METHODS.hostedProgramCopyBack]: ({ profile, ...input }) =>
-          forProfile(profile, hostedBlender.copyBack(input)),
+        // Any program's working copy, checked against the program the request names.
+        [WS_METHODS.hostedProgramCopyBack]: (input) => hostedBlender.copyBack(input),
         [WS_METHODS.hostedProgramListProfiles]: (_input) => hostedProgramProfiles.listings,
         // A person's session, behind settings:write plus terminal:operate. A preview shows what
         // saving would run; saving confirms exactly what was previewed.

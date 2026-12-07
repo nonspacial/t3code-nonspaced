@@ -1,9 +1,11 @@
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  BLENDER_PROFILE_ID,
+  HostedBlenderError,
   type HostedProgramCopyBackResult,
   type HostedProgramCopyTarget,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
 import { useState } from "react";
 
@@ -24,7 +26,13 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { fileName } from "../blender/useQuitHostedBlender";
 
-type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChanged" }>;
+type CopyToCopyBack = Pick<HostedProgramCopyTarget, "copy" | "master" | "profile">;
+
+const isHostedBlenderError = Schema.is(HostedBlenderError);
+
+/** The question, with the program of the copy it is about. */
+type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChanged" }> &
+  Pick<HostedProgramCopyTarget, "profile">;
 
 /**
  * Copying the thread's copy-back target, as the server names it, back over its master, whole.
@@ -38,14 +46,14 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
   const [asked, setAsked] = useState<Asked | null>(null);
   const [pending, setPending] = useState(false);
 
-  const attempt = async (target: HostedProgramCopyTarget, answer: Asked | null) => {
+  const attempt = async (target: CopyToCopyBack, answer: Asked | null) => {
     const master = target.master;
     setPending(true);
     const result = await run({
       environmentId: threadRef.environmentId,
       input: {
         threadId: threadRef.threadId,
-        profile: BLENDER_PROFILE_ID,
+        profile: target.profile,
         copy: target.copy,
         ...(answer === null ? {} : { masterRevision: answer.masterRevision }),
       },
@@ -53,17 +61,24 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
     setPending(false);
     setAsked(null);
     if (result._tag === "Failure") {
+      const error = squashAtomCommandFailure(result);
+      // A program without a hook may have anything open: it has to be closed first.
+      const open =
+        isHostedBlenderError(error) && error.reason === "programOpen" ? error.program : undefined;
       toastManager.add(
         stackedThreadToast({
           type: "error",
           title: gt`Couldn't copy back to ${{ master: fileName(master) }}`,
-          description: formatEnvironmentQueryError(result.cause, m),
+          description:
+            open === undefined
+              ? formatEnvironmentQueryError(result.cause, m)
+              : gt`Quit ${{ program: open }} first: T3 Code can't tell what it has open.`,
         }),
       );
       return;
     }
     if (result.value.status === "masterChanged") {
-      setAsked(result.value);
+      setAsked({ ...result.value, profile: target.profile });
       return;
     }
     toastManager.add(
@@ -98,7 +113,11 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
             size="sm"
             disabled={pending || asked === null}
             onClick={() =>
-              asked !== null && void attempt({ copy: asked.copy, master: asked.master }, asked)
+              asked !== null &&
+              void attempt(
+                { copy: asked.copy, master: asked.master, profile: asked.profile },
+                asked,
+              )
             }
           >
             {gt`Replace ${{ name }}`}
@@ -107,5 +126,5 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
       </AlertDialogPopup>
     </AlertDialog>
   );
-  return { copyBack: (target: HostedProgramCopyTarget) => attempt(target, null), dialog };
+  return { copyBack: (target: CopyToCopyBack) => attempt(target, null), dialog };
 }
