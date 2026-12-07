@@ -1670,21 +1670,26 @@ const make = Effect.gen(function* () {
     });
 
   /** The thread's copies, newest first, as the pane and the agent see them. */
+  /** What a card shows of a kept copy's record, a working program's or a master's alike. */
+  const recordCardOf = (owner: string, key: string, record: RecoveryRecord) => ({
+    key,
+    kind: record.kind,
+    recovery: record.recovery,
+    keptAt: record.keptAt,
+    ...(record.reloaded === true ? { reloaded: true } : {}),
+    ...(failedRestores.has(copyId(owner, key)) ? { restoreFailed: true } : {}),
+    ...(record.programTemp === undefined ? {} : { programRecovery: true }),
+  });
+
   const copiesOf = (threadId: string): Array<HostedBlenderKeptCopy> =>
     Array.from(records.get(threadId)?.values() ?? [])
       .toSorted((a, b) => b.keptAt - a.keptAt)
       .map((record) => {
         const key = copyKeyOf(record.profile, record.file);
         return {
-          key,
-          kind: record.kind,
+          ...recordCardOf(threadId, key, record),
           file: record.file,
-          recovery: record.recovery,
-          keptAt: record.keptAt,
-          ...(record.reloaded === true ? { reloaded: true } : {}),
-          ...(failedRestores.has(copyId(threadId, key)) ? { restoreFailed: true } : {}),
           ...(missingOriginals.has(copyId(threadId, key)) ? { missing: true } : {}),
-          ...(record.programTemp === undefined ? {} : { programRecovery: true }),
           // T3 reopens only workspace files it still finds, and restores only through a hook that
           // can; the person can find any other copy here.
           ...(record.recovery &&
@@ -1809,14 +1814,9 @@ const make = Effect.gen(function* () {
         relativePath: known.relativePath,
         copies: [
           {
-            key,
-            kind: record.kind,
+            ...recordCardOf(MASTER_OWNER, key, record),
             file: own ? { kind: "workspace", relativePath: known.relativePath } : record.file,
             ...(!own && record.recovery ? { copyPath: sessionPath(MASTER_OWNER, key) } : {}),
-            recovery: record.recovery,
-            keptAt: record.keptAt,
-            ...(record.reloaded === true ? { reloaded: true } : {}),
-            ...(failedRestores.has(copyId(MASTER_OWNER, key)) ? { restoreFailed: true } : {}),
             ...(missingOriginals.has(copyId(MASTER_OWNER, key))
               ? {
                   missing: true,
@@ -1980,11 +1980,58 @@ const make = Effect.gen(function* () {
     return changed;
   });
 
-  /** The record of the file a run ended on names the temp folder it left. Under `recordLock`. */
-  const nameProgramTemp = Effect.fnUntraced(function* (owner: string, key: string, folder: string) {
+  /**
+   * `wanted`, or the first of `wanted-2`, `wanted-3`… that no other running program uses and no
+   * other thread's card names: a program never shares its lock and autosave files with another,
+   * nor finds another thread's recovery as its own.
+   */
+  const reserveProgramTemp = (instance: Instance, wanted: string) => {
+    const owner = ownerOf(instance);
+    const taken = (folder: string) =>
+      [...instances.values()].some((other) => other !== instance && other.programTemp === folder) ||
+      [...records].some(
+        ([thread, kept]) =>
+          thread !== owner && [...kept.values()].some((record) => record.programTemp === folder),
+      );
+    let folder = wanted;
+    for (let n = 2; taken(folder); n++) folder = `${wanted}-${n}`;
+    return folder;
+  };
+
+  /**
+   * A run left its program's own recovery in `folder`: the record of the file it ended on names
+   * it, kept as of now, so a Discard of an earlier card never takes it. With no record of its own
+   * the run gets one, unless its title said it was clean, when there is nothing to recover and
+   * the folder goes. Under `recordLock`.
+   */
+  const nameProgramTemp = Effect.fnUntraced(function* (
+    instance: Instance,
+    folder: string,
+    run: { readonly kind: RecoveryRecord["kind"]; readonly clean: Unsaved },
+  ) {
+    const owner = ownerOf(instance);
+    const file = instance.endFile.file;
+    const key = copyKeyOf(instance.profile.id, file);
     const record = records.get(owner)?.get(key);
-    if (record === undefined || record.programTemp === folder) return false;
-    yield* writeRecord({ ...record, programTemp: folder });
+    if (record === undefined && run.clean === true) return yield* dropProgramTemp(folder, instance);
+    const keptAt = Math.max(yield* Clock.currentTimeMillis, (record?.keptAt ?? 0) + 1);
+    if (record === undefined) {
+      yield* fileSystem.makeDirectory(copyDir(owner, key), { recursive: true });
+      yield* fileSystem.remove(sessionPath(owner, key), { force: true });
+    }
+    yield* writeRecord(
+      record === undefined
+        ? {
+            profile: instance.profile.id,
+            threadId: owner,
+            file,
+            kind: run.kind,
+            recovery: false,
+            keptAt,
+            programTemp: folder,
+          }
+        : { ...record, kind: run.kind, keptAt, programTemp: folder },
+    );
     return true;
   });
 
@@ -4544,18 +4591,21 @@ const make = Effect.gen(function* () {
       const stateDir = yield* fileSystem.makeTempDirectory({ directory: launchesDir });
       instance.stateDir = stateDir;
       if ((instance.profile.launch.tempDirEnv?.length ?? 0) > 0) {
-        // A Reopen launches on the folder its record names; otherwise the thread's own.
-        const programTemp =
+        // A Reopen launches on the folder its record names; otherwise the thread's own. Taken
+        // as it is chosen, before anything waits, so no two programs ever share one.
+        const programTemp = reserveProgramTemp(
+          instance,
           instance.programTemp ??
-          threadTempOf(
-            instance.profile,
-            instance.role === "master"
-              ? `master-${NodeCrypto.createHash("sha256").update(instance.blendPath).digest("hex")}`
-              : threadTempName(instance.threadId),
-          );
+            threadTempOf(
+              instance.profile,
+              instance.role === "master"
+                ? `master-${NodeCrypto.createHash("sha256").update(instance.blendPath).digest("hex")}`
+                : threadTempName(instance.threadId),
+            ),
+        );
+        instance.programTemp = programTemp;
         yield* fileSystem.makeDirectory(programTemp, { recursive: true });
         yield* fileSystem.chmod(programTemp, 0o700);
-        instance.programTemp = programTemp;
       }
       // Runs once the helper and Blender have stopped: a closed or crashed Blender's quit copy
       // or newest autosave of the file it ended on is kept as that file's copy. A restore that
@@ -4615,21 +4665,20 @@ const make = Effect.gen(function* () {
             }),
           );
           // Kept after a crash or a forced stop, named by the file's record for Reopen to launch
-          // on; a normal exit (the program's own quit, or its close) or a discard leaves nothing
-          // the program would recover.
+          // on; a normal exit (the program's own quit, or its close), a discard or a start that
+          // failed leaves nothing the program would recover.
           if (instance.programTemp !== null) {
             const exit = instance.blenderExit;
             const exitedNormally =
               exit !== null && exit.signal === null && exit.code === 0 && intent.stoppedBy === null;
             const folder = instance.programTemp;
             const changed = yield* recordLock.withPermits(1)(
-              intent.discarded || exitedNormally
+              intent.discarded || exitedNormally || ending === "failed"
                 ? dropProgramTemp(folder, instance)
-                : nameProgramTemp(
-                    ownerOf(instance),
-                    copyKeyOf(instance.profile.id, instance.endFile.file),
-                    folder,
-                  ),
+                : nameProgramTemp(instance, folder, {
+                    kind: ending === "crashed" ? "crashed" : "closed",
+                    clean,
+                  }),
             );
             if (changed) yield* publishNow();
           }
@@ -5876,6 +5925,10 @@ const make = Effect.gen(function* () {
       if (copy === undefined || copy.key !== key) {
         return yield* new HostedBlenderError({ reason: "nothingToReopen" });
       }
+      // A launch pinned for another program than the one that kept the copy starts nothing.
+      if (options?.profile !== undefined && options.profile.id !== copy.known.profile.id) {
+        return yield* new HostedBlenderError({ reason: "nothingToReopen" });
+      }
       // Another file's copy can't be restored as this master; the card says where it is.
       if (!copy.own) return yield* new HostedBlenderError({ reason: "notInWorkspace" });
       // Only Blender's hook restores kept changes as its program starts; otherwise the copy stays
@@ -5887,7 +5940,9 @@ const make = Effect.gen(function* () {
         });
       }
       failedRestores.delete(copyId(MASTER_OWNER, key));
-      const masterProfile = yield* currentProfileOf(copy.known.profile.id, copy.known.profile);
+      // The profile its launch was pinned with, which its `authorize` checks; else as it is now.
+      const masterProfile =
+        options?.profile ?? (yield* currentProfileOf(copy.known.profile.id, copy.known.profile));
       // Restored in the master Blender, which this thread joins; others then join it as usual.
       return yield* openMasterFile(
         { threadId, relativePath: copy.known.relativePath },
@@ -5918,8 +5973,13 @@ const make = Effect.gen(function* () {
     if (options?.profile !== undefined) knownProfiles.set(options.profile.id, options.profile);
     // By the id its card names: after a restart, a profile settings hold may be one this server
     // has not launched yet.
-    const id = options?.profile?.id ?? record?.profile ?? heldRecord?.profile ?? BLENDER_PROFILE.id;
-    const profile = yield* currentProfileOf(id, options?.profile ?? profileNamed(id));
+    const id = record?.profile ?? heldRecord?.profile ?? BLENDER_PROFILE.id;
+    // A launch pinned for another program than the one that kept the copy starts nothing; one
+    // pinned for it runs that very profile, which its `authorize` checks.
+    if (options?.profile !== undefined && options.profile.id !== id) {
+      return yield* new HostedBlenderError({ reason: "nothingToReopen" });
+    }
+    const profile = options?.profile ?? (yield* currentProfileOf(id, profileNamed(id)));
     // Only Blender's hook restores kept changes as its program starts; otherwise the copy stays
     // where it is (another hook restores into a running program).
     if (restore && record?.recovery === true && !hasBlenderExtension(profile)) {

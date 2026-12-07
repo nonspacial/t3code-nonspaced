@@ -30,6 +30,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { hasBlenderExtension } from "./controlHook.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { findProgram, isConfirmedAs, revisionOf } from "./profileConfirmation.ts";
 import { AgentProfiles, profileListing, ShippedProfiles, soundSocketsIn } from "./profileRoute.ts";
@@ -512,17 +513,22 @@ export const personLaunch = Effect.fn("HostedProgramProfiles.personLaunch")(func
   const resolved = yield* profiles.get(id).pipe(Effect.orDie);
   if (resolved === undefined) return yield* new HostedProgramUnknownProfileError({ profile: id });
   const pinned = { revision: resolved.revision, executable: resolved.executable };
-  const authorize = profiles.get(id).pipe(
-    Effect.orDie,
-    Effect.flatMap((now) =>
-      now !== undefined &&
-      now.confirmed &&
-      now.revision === pinned.revision &&
-      now.executable === pinned.executable
-        ? Effect.void
-        : Effect.fail(new HostedBlenderError({ reason: "profileUnconfirmed" })),
-    ),
-  );
+  // Only T3's built-in programs are found by their setup; any other runs what was approved or
+  // nothing, never what another resolver finds at launch.
+  const authorize =
+    !hasBlenderExtension(resolved.profile) && pinned.executable === undefined
+      ? Effect.fail(new HostedBlenderError({ reason: "notSetUp" }))
+      : profiles.get(id).pipe(
+          Effect.orDie,
+          Effect.flatMap((now) =>
+            now !== undefined &&
+            now.confirmed &&
+            now.revision === pinned.revision &&
+            now.executable === pinned.executable
+              ? Effect.void
+              : Effect.fail(new HostedBlenderError({ reason: "profileUnconfirmed" })),
+          ),
+        );
   return {
     profile: resolved.profile,
     ...(resolved.executable === undefined ? {} : { program: resolved.executable }),

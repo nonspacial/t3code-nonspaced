@@ -8637,6 +8637,43 @@ describe("Master Blenders' endings", () => {
   );
 
   it.live(
+    "a master's Reopen starts nothing for another program, or one its person's launch refuses",
+    () =>
+      Effect.gen(function* () {
+        const switches = yield* Queue.unbounded<HostedBlenderSetup.HostedBlenderReadiness>();
+        const host = yield* masterHost({
+          stayOnStop: true,
+          dirty: true,
+          readinessChanges: Stream.fromQueue(switches),
+        });
+        const { service } = host;
+        yield* openRunning(service, threadId);
+        yield* Queue.offer(switches, { status: "notSetUp", missing: ["enabled"] });
+        const closed = yield* host.masterStatus(threadId, "closed");
+        // After a restart, as the first test here reopens it: opening the master shows its card.
+        const next = yield* serviceFor(host.layer);
+        const pending = yield* next
+          .openMaster({ threadId, relativePath: "cube.blend" })
+          .pipe(Effect.flip);
+        expect(pending.reason).toBe("recoveryPending");
+        const key = "copies" in closed ? closed.copies[0].key : "";
+        const input = { threadId, key, restore: true, role: "master" } as const;
+        const other = yield* next
+          .reopen(input, { profile: { ...BLENDER_PROFILE, id: "otherprogram" } })
+          .pipe(Effect.flip);
+        expect(other.reason).toBe("nothingToReopen");
+        const refused = yield* next
+          .reopen(input, {
+            profile: BLENDER_PROFILE,
+            authorize: Effect.fail(new HostedBlenderError({ reason: "profileUnconfirmed" })),
+          })
+          .pipe(Effect.flip);
+        expect(refused.reason).toBe("profileUnconfirmed");
+        expect(host.launches()).toBe(1);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
     "a master closed with another file open offers that file's copy on its Master side, after a restart too",
     () =>
       Effect.gen(function* () {
@@ -9997,6 +10034,12 @@ describe("A program without a hook", () => {
         restore: false,
         profile: "fakecad",
       } as const;
+      // A launch for another program than the one that kept the copy: nothing starts.
+      const mismatched = yield* service
+        .reopen(input, { profile: { ...FAKECAD, id: "otherprogram" } })
+        .pipe(Effect.flip);
+      expect(mismatched.reason).toBe("nothingToReopen");
+      expect(launches()).toHaveLength(1);
       // Unconfirmed since: nothing starts.
       const refused = yield* service
         .reopen(input, {
@@ -10012,6 +10055,131 @@ describe("A program without a hook", () => {
       yield* service.reopen(input, { profile: FAKECAD, program: approved });
       yield* awaitState((state) => state.status === "running");
       expect(launches().at(-1)?.program[0]).toBe(approved);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a second crash's recovery is a new card, which a Discard of the first one never removes",
+    () =>
+      Effect.gen(function* () {
+        const { service, awaitState, answer, launches } = yield* fakecad(
+          "temp-second-crash",
+          {},
+          RECOVERING,
+        );
+        yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
+        yield* awaitState((state) => state.status === "running");
+        const temp = launches()[0]?.temp;
+        assert(typeof temp === "string");
+        answer("crash");
+        const first = yield* awaitState((state) => state.status === "crashed");
+        assert(first.status === "crashed");
+        const [stale] = first.copies;
+        yield* service.reopen({ threadId, key: stale.key, restore: false, profile: "fakecad" });
+        yield* awaitState((state) => state.status === "running");
+        answer("crash");
+        const second = yield* awaitState(
+          (state) => state.status === "crashed" && state.copies[0]?.keptAt !== stale.keptAt,
+        );
+        assert(second.status === "crashed");
+        expect(second.copies[0]).toMatchObject({ programRecovery: true });
+        // The first card's Discard names a copy that is gone: the second run's recovery stays.
+        yield* service.dismiss({
+          threadId,
+          key: stale.key,
+          profile: "fakecad",
+          ...(stale.keptAt === undefined ? {} : { keptAt: stale.keptAt }),
+        });
+        expect(NodeFS.existsSync(temp)).toBe(true);
+        expect((yield* service.keptCopies(threadId))[0]).toMatchObject({ programRecovery: true });
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("a fresh open never shares a recovery folder another thread's program still uses", () =>
+    Effect.gen(function* () {
+      const { dir, service, answer, launches } = yield* fakecad("temp-reserved", {}, RECOVERING);
+      NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+      const watch = Effect.fn(function* (id: ThreadId) {
+        const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+        yield* service.threadState(id).pipe(
+          Stream.map((state) => programEntry(state, "fakecad")),
+          Stream.runForEach((state) => Queue.offer(states, state)),
+          Effect.forkScoped,
+        );
+        return (until: (state: HostedBlenderThreadState) => boolean) =>
+          Queue.take(states).pipe(Effect.repeat({ until }));
+      });
+      const awaitFirst = yield* watch(threadId);
+      const awaitOther = yield* watch(otherThreadId);
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
+      yield* awaitFirst((state) => state.status === "running");
+      yield* service.open(
+        { threadId: otherThreadId, relativePath: "drawing.fcad" },
+        { profile: RECOVERING },
+      );
+      const temp = launches()[0]?.temp;
+      assert(typeof temp === "string");
+      // The first thread leaves; the other keeps the program, then reopens it after a crash.
+      yield* service.quit({ threadId, save: false }, { profile: "fakecad" });
+      answer("crash");
+      const crashed = yield* awaitOther((state) => state.status === "crashed");
+      assert(crashed.status === "crashed");
+      yield* service.reopen({
+        threadId: otherThreadId,
+        key: crashed.copies[0]!.key,
+        restore: false,
+        profile: "fakecad",
+      });
+      yield* awaitOther((state) => state.status === "running");
+      expect(launches().at(-1)?.temp).toBe(temp);
+      // The first thread's own folder is in use: its next program gets one of its own.
+      yield* service.open({ threadId, relativePath: "other.fcad" }, { profile: RECOVERING });
+      yield* awaitFirst(
+        (state) => state.status === "running" && state.relativePath === "other.fcad",
+      );
+      const fresh = launches().at(-1)?.temp;
+      assert(typeof fresh === "string");
+      expect(fresh).not.toBe(temp);
+      expect(NodeFS.statSync(fresh).isDirectory()).toBe(true);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("T3 stopping a program leaves its recovery folder only with a card that offers it", () =>
+    Effect.gen(function* () {
+      const stopped = Effect.fn(function* (prefix: string, dirty: boolean) {
+        const { layer, launches } = yield* fakecad(
+          prefix,
+          { close: "ignores", dirty, stop: "signal" },
+          RECOVERING,
+        );
+        yield* Effect.gen(function* () {
+          const first = yield* serviceFor(layer);
+          const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+          yield* first.threadState(threadId).pipe(
+            Stream.map(shownProgram),
+            Stream.runForEach((state) => Queue.offer(states, state)),
+            Effect.forkScoped,
+          );
+          yield* first.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
+          yield* Queue.take(states).pipe(
+            Effect.repeat({
+              until: (state) => state.status === "running" && state.unsavedUnknown === undefined,
+            }),
+          );
+        }).pipe(Effect.scoped);
+        const temp = launches()[0]?.temp;
+        assert(typeof temp === "string");
+        const copies = yield* (yield* serviceFor(layer)).keptCopies(threadId);
+        return { temp, copies };
+      });
+      // Unsaved: its folder stays, and its card says the program offers what it holds.
+      const unsaved = yield* stopped("stop-unsaved", true);
+      expect(NodeFS.existsSync(unsaved.temp)).toBe(true);
+      expect(unsaved.copies[0]).toMatchObject({ programRecovery: true });
+      // Clean by its title: nothing to recover, and no folder left without a card.
+      const clean = yield* stopped("stop-clean", false);
+      expect(clean.copies).toEqual([]);
+      expect(NodeFS.existsSync(clean.temp)).toBe(false);
     }).pipe(Effect.scoped),
   );
 

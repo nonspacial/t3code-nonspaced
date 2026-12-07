@@ -222,6 +222,16 @@ describe("hosted program profiles", () => {
       ),
   );
 
+  it.effect("a person's launch of a program with nothing approved to run starts nothing", () =>
+    Effect.gen(function* () {
+      const { profiles } = yield* services;
+      // Shipped, so confirmed, but its program isn't on this host: no other resolver runs.
+      const launch = yield* HostedProgramProfiles.personLaunch(profiles, "fakeview");
+      expect(launch.program).toBeUndefined();
+      expect(yield* launch.authorize.pipe(Effect.flip)).toMatchObject({ reason: "notSetUp" });
+    }).pipe(Effect.provide(layerWith({ host: hostWith({}) }))),
+  );
+
   it.effect(
     "an override stores only the fields changed, follows T3's updates for the rest, and reset removes it",
     () =>
