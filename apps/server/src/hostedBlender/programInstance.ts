@@ -6,6 +6,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import type * as Deferred from "effect/Deferred";
+import * as Duration from "effect/Duration";
 import type * as Effect from "effect/Effect";
 import type * as Fiber from "effect/Fiber";
 import type * as Queue from "effect/Queue";
@@ -25,10 +26,12 @@ import type {
   HostedBlenderViewerOutput,
   ProgramFrame,
   ProgramTest,
-  RenderedCapture,
 } from "./HostedBlender.ts";
 import type { BlenderExit, EndFile, RestoreState, Unsaved } from "./Recovery.ts";
 import type { ViewerFlow } from "./ViewerFlow.ts";
+
+/** A start that shows nothing by then has failed (a broken file, no encoder). */
+export const START_TIMEOUT = Duration.seconds(90);
 
 export interface ViewerEntry {
   readonly id: string;
@@ -232,15 +235,6 @@ export interface Instance {
   viewport: { readonly width: number; readonly height: number } | null;
   /** The hidden display's output size, which a captured window fills once fullscreen. */
   output: { readonly width: number; readonly height: number } | null;
-  /**
-   * The viewport window Blender announced last: whether the hidden display captured a window
-   * since T3 told the add-on to open it, and whether the add-on has been told so.
-   */
-  shownViewport: { readonly generation: number; captured: boolean; shown: boolean } | null;
-  /** The Timeline switch as Blender last heard it, from its launch or T3's last word. */
-  sentTimeline: boolean;
-  /** Words that shape Blender's window go out one at a time, and none once a quit is queued. */
-  readonly words: Semaphore.Semaphore;
   /** The hidden display holds a window: captured, and not closed since. */
   captureLive: boolean;
   lastKeyframeRequest: number;
@@ -248,8 +242,6 @@ export interface Instance {
   keyframeDeferred: boolean;
   /** The private folder of the control socket, where the add-on writes screenshots. */
   controlDir: string | null;
-  /** The screenshot being rendered, shared by every caller until Blender is done with it. */
-  capture: Deferred.Deferred<RenderedCapture, HostedBlenderError> | null;
   helper: (command: HelperCommand) => Effect.Effect<void>;
   control: ControlConnection | null;
   /** The newest quit T3 asked of this Blender. */
@@ -266,8 +258,6 @@ export interface Instance {
   readonly asked: Map<number, HookAsk>;
   /** Restores T3 let replace unsaved work, by id: only their staged work may be kept. */
   readonly authorizedRestores: Set<number>;
-  /** Casting blocks Blender's UI thread, so one hit request reaches the add-on at a time. */
-  readonly hitsLock: Semaphore.Semaphore;
   lastRequestId: number;
   fiber: Fiber.Fiber<void> | null;
   blenderExit: BlenderExit | null;

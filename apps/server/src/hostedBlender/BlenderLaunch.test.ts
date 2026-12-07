@@ -4,12 +4,8 @@ import type { HostedProgramLaunchPreview, HostedProgramLaunchValue } from "@t3to
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { mcpPreview, roleEnvironment } from "./blenderMcpStdio.ts";
-import {
-  helperArguments,
-  helperEnvironment,
-  launchPreview,
-  runtimeParent,
-} from "./BlenderLaunch.ts";
+import { helperArguments, launchPreview } from "./BlenderLaunch.ts";
+import { helperEnvironment, runtimeParent } from "./helperLaunch.ts";
 
 describe("helperArguments", () => {
   const launch = {

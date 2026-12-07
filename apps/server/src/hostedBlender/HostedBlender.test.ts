@@ -59,6 +59,7 @@ import { threadTag, WorkingCopyRecord, workingCopyName } from "./workingCopies.t
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
 import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
+import * as BlenderHook from "./blenderHook.ts";
 import * as HostedBlender from "./HostedBlender.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
@@ -325,7 +326,7 @@ const layerFor = (host: Host) =>
           : Layer.succeed(LoopbackPeer.LoopbackTcpTables, host.tcpTables),
         host.heldWords === undefined
           ? Layer.empty
-          : Layer.succeed(HostedBlender.HeldWords, host.heldWords),
+          : Layer.succeed(BlenderHook.HeldWords, host.heldWords),
         host.holdGate === undefined
           ? Layer.empty
           : Layer.succeed(HostedBlender.HoldGate, host.holdGate),

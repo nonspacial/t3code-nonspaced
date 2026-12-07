@@ -1,4 +1,5 @@
 import {
+  type HostedBlenderError,
   HostedBlenderFindHitsInput,
   HostedBlenderReloadBlocker,
   HostedBlenderSetViewInput,
@@ -6,7 +7,14 @@ import {
   type HostedProgramHookMessage,
   type HostedProgramProfile,
 } from "@t3tools/contracts";
+import type * as NetService from "@t3tools/shared/Net";
+import * as Duration from "effect/Duration";
+import type * as Effect from "effect/Effect";
+import type { PlatformError } from "effect/PlatformError";
 import * as Schema from "effect/Schema";
+
+import type { HostedBlenderPortError } from "./HostedBlenderAgents.ts";
+import type { Instance } from "./programInstance.ts";
 
 /**
  * Where a hook without an extension finds the socket. Blender's extension passes it as its own
@@ -20,6 +28,9 @@ export const CONTROL_SOCKET_ENV = "T3_CONTROL_SOCKET";
  */
 export const extensionOf = (profile: HostedProgramProfile) =>
   profile.origin === "shipped" ? profile.hook?.extension : undefined;
+
+/** How long T3 waits for a hook's `reply`, unless a request says otherwise. */
+export const CONTROL_REPLY_TIMEOUT = Duration.seconds(5);
 
 /** The profile's hook speaks this core message, and T3 sends it. */
 export const hookSupports = (profile: HostedProgramProfile, message: HostedProgramHookMessage) =>
@@ -86,6 +97,59 @@ export interface ProgramHook {
   readonly stateOf: (profile: HostedProgramProfile, state: State) => State;
   /** A quit T3 asks of the program, as one line; see `HookQuit`. */
   readonly quitLine: (quit: HookQuit) => string;
+  /** What its extension does, for a hook that has one. */
+  readonly extension?: HookExtension;
+}
+
+/** A launch as an extension readies it: how the helper runs the program, and how long it may take. */
+export interface HookLaunch {
+  /** The helper's arguments, made once the file's revision is read, just before it starts. */
+  readonly args: (input: {
+    readonly revision: string | null;
+    /** The thread's modes, which say whether the program may run code embedded in a file. */
+    readonly shell: { readonly runtimeMode: string; readonly interactionMode: string } | null;
+  }) => Effect.Effect<ReadonlyArray<string>>;
+  /** What the helper hands on to the program, beside what T3 always passes. */
+  readonly env: Readonly<Record<string, string>>;
+  /** A start that shows nothing by then has failed. */
+  readonly startWithin: Duration.Input;
+}
+
+/**
+ * What an extension does where the service calls it, beside its hook's facts: it launches its
+ * program, and hears what the service hears of the program's display and control connection.
+ * Only shipped profiles have one, and each method runs for that extension's programs alone.
+ */
+export interface HookExtension {
+  /** The helper and program its launches run, from its own setup check. */
+  readonly tools: Effect.Effect<
+    { readonly helper: string; readonly program: string },
+    HostedBlenderError
+  >;
+  /** The program's version as its setup found it, which a test of this launch is of. */
+  readonly version: Effect.Effect<string | undefined>;
+  /** Readies the launch in `stateDir`, the control socket at `controlSocket`. */
+  readonly launch: (
+    instance: Instance,
+    input: {
+      readonly stateDir: string;
+      readonly controlSocket: string;
+      readonly program: string;
+      readonly size: { readonly width: number; readonly height: number };
+    },
+  ) => Effect.Effect<HookLaunch, PlatformError | NetService.NetError | HostedBlenderPortError>;
+  /** The hook said hello on a new control connection. */
+  readonly connected: (instance: Instance) => Effect.Effect<void>;
+  /** The hook reported `state`, before the service takes the core part of it. */
+  readonly stateReported: (instance: Instance, state: State) => Effect.Effect<void>;
+  /** The hidden display's output, or what it captures, changed size. */
+  readonly outputChanged: (instance: Instance) => Effect.Effect<void>;
+  /** The hidden display captured a window, or streams its whole output. */
+  readonly captured: (instance: Instance) => Effect.Effect<void>;
+  /** The captured window closed. */
+  readonly captureLost: (instance: Instance) => void;
+  /** A quit left the program open: what the extension held back while it closed catches up. */
+  readonly stayedOpen: (instance: Instance) => Effect.Effect<void>;
 }
 
 const QuitHeldEdits = Schema.Literals(["images", "catalogs"]);

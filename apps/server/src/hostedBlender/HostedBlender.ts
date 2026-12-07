@@ -82,15 +82,8 @@ import * as ServerSettings from "../serverSettings.ts";
 import { threadWorkspaceRoot } from "../project/threadWorkspaceRoot.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import {
-  displaySize,
-  helperArguments,
-  runtimeParent,
-  helperEnvironment,
-  newestBlenderConfigVersion,
-} from "./BlenderLaunch.ts";
+import { displaySize, helperEnvironment, runtimeParent } from "./helperLaunch.ts";
 import { SessionControl } from "../preview/SessionControl.ts";
-import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
 import { worthReporting } from "../heavyRun/HeavyRunQueue.ts";
@@ -98,17 +91,12 @@ import * as ProgramBudgets from "./ProgramBudgets.ts";
 import { findProgram as findProfileProgram } from "./profileConfirmation.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 import { heldRecordsRootOf, legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
-import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
-import {
-  BLENDER_HOOK,
-  encodeDisplay,
-  encodeTimeline,
-  encodeViewportWord,
-  hasBlenderExtension,
-} from "./blenderHook.ts";
+import * as BlenderHook from "./blenderHook.ts";
+import { BLENDER_HOOK, hasBlenderExtension } from "./blenderHook.ts";
 import {
   answersAsk,
   CONTROL_SOCKET_ENV,
+  CONTROL_REPLY_TIMEOUT,
   CORE_HOOK,
   type ControlRequestBody,
   decodeControlMessage,
@@ -117,6 +105,7 @@ import {
   encodeQuitRequest,
   encodeSave,
   extensionOf,
+  type HookLaunch,
   GRANT_AGENT_LISTENER,
   hookSupports,
   PANES_HIDDEN,
@@ -143,6 +132,7 @@ import {
   HelperPacketReader,
   type HelperWindow,
   isHelperPacketError,
+  isPng,
 } from "./HelperProtocol.ts";
 import {
   isProjectFile,
@@ -178,6 +168,7 @@ import {
   closeInEffect,
   type Instance,
   liveAsk,
+  START_TIMEOUT,
   namedMainWindowOf,
   type QuitHeard,
   type QuitRequest,
@@ -258,10 +249,6 @@ const ReleasedFinishTimeout = Context.Reference<Duration.Input>(
   { defaultValue: () => RELEASED_FINISH_TIMEOUT },
 );
 
-/** Holds back T3's words to the add-on, on connecting or when a viewport shows; tests use it. */
-export const HeldWords = Context.Reference<
-  (word: "connected" | "viewportShown") => Effect.Effect<void>
->("t3/hostedBlender/HeldWords", { defaultValue: () => () => Effect.void });
 /** Runs between copying a working copy out and removing it from the project; a test holds one there. */
 /** Runs before a launch writes its helper's pid into its launch record; a test holds it there. */
 export const LaunchRecordGate = Context.Reference<() => Effect.Effect<void>>(
@@ -358,8 +345,6 @@ export const HooklessTimings = Context.Reference<HooklessTimings>(
 const SAVE_CHECK_INTERVAL = Duration.millis(200);
 // A desktop Blender that doesn't answer by then counts as one T3 couldn't ask.
 const DESKTOP_PROBE_DEADLINE = Duration.seconds(8);
-// A start that shows no viewport window by then has failed (a broken file, no encoder).
-const START_TIMEOUT = Duration.seconds(90);
 const CONTROL_RETRY_INTERVAL = Duration.millis(200);
 // The add-on starts the agent listener only once this connection is up, so it waits as long as a
 // start does: a slow file still gets its listener while T3 is listening for it. The ending of a
@@ -368,10 +353,8 @@ const CONTROL_CONNECT_ATTEMPTS = Math.ceil(
   Duration.toMillis(START_TIMEOUT) / Duration.toMillis(CONTROL_RETRY_INTERVAL),
 );
 const HELPER_QUIT_TIMEOUT = Duration.seconds(10);
-const CONTROL_REPLY_TIMEOUT = Duration.seconds(5);
 const CONTROL_DRAIN_TIMEOUT = Duration.seconds(1);
 
-const timelineCommand = (shown: boolean) => `${encodeTimeline({ type: "timeline", shown })}\n`;
 /** How long the helper gets to write a frame of the display. */
 const FRAME_TIMEOUT = Duration.seconds(10);
 /** How long a capture the helper refuses is tried again: a window filling the display, about 3 s. */
@@ -437,20 +420,6 @@ export interface AgentListenerReport {
   /** The installed Blender Lab extension's version, once the add-on has said. */
   readonly mcpVersion: string | null;
 }
-
-/** What the add-on renders; the server reads the PNG it wrote. */
-const AddonViewCapture = Schema.Struct({
-  ...HostedBlenderViewCapture.fields,
-  /** Null when Blender can't render this view (an external engine's rendered shading). */
-  screenshot: Schema.NullOr(Schema.Struct({ width: Schema.Int, height: Schema.Int })),
-  /** The file Blender has open, as it names it; `openFile` once T3 has placed it. */
-  filepath: Schema.optional(Schema.String),
-});
-/** A capture as Blender rendered it, with the file it had open as it names it. */
-export type RenderedCapture = HostedBlenderViewCapture & { readonly filepath?: string | undefined };
-/** Above what the add-on's pixel cap can produce; anything larger is not sent. */
-const MAX_SCREENSHOT_BYTES = 8 * 1024 * 1024;
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 
 export type HostedBlenderViewerOutput =
   | { readonly _tag: "frame"; readonly data: Uint8Array }
@@ -849,14 +818,6 @@ const HOOK_MESSAGES = HostedProgramHookMessage.literals;
 const sameState = (a: HostedBlenderThreadState, b: HostedBlenderThreadState) =>
   JSON.stringify(a) === JSON.stringify(b);
 
-/** Each extension's hook, by the name a shipped profile's hook gives it. */
-const EXTENSION_HOOKS = new Map<string, ProgramHook>([["blender", BLENDER_HOOK]]);
-/** What a profile's hook means to the service: its extension's, else the core protocol's. */
-const hookOf = (profile: HostedProgramProfile): ProgramHook => {
-  const extension = extensionOf(profile);
-  return (extension === undefined ? undefined : EXTENSION_HOOKS.get(extension)) ?? CORE_HOOK;
-};
-
 const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -865,15 +826,9 @@ const make = Effect.gen(function* () {
   const net = yield* NetService.NetService;
   const setup = yield* HostedBlenderSetup.HostedBlenderSetup;
   const settings = yield* ServerSettings.ServerSettingsService;
-  // Unreadable settings show the strip, as it is by default.
-  const timelineShown = settings.getSettings.pipe(
-    Effect.map((value) => value.hostedPrograms.extensions.blender.timeline),
-    Effect.orElseSucceed(() => true),
-  );
   const workspacePaths = yield* WorkspacePaths.WorkspacePaths;
   const watcher = yield* BlendFileWatcher.BlendFileWatcher;
   const environment = yield* HostProcess.Environment;
-  const homeDirectory = yield* HostProcess.HomeDirectory;
   const agents = yield* Effect.serviceOption(HostedBlenderAgents.HostedBlenderAgents);
   const desktop = yield* Effect.serviceOption(DesktopBlender.DesktopBlender);
   const budgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
@@ -896,18 +851,10 @@ const make = Effect.gen(function* () {
   >();
   const serviceScope = yield* Effect.scope;
   const signalProcess = yield* LeftoverSignal;
-  const heldWords = yield* HeldWords;
   const holdGate = yield* HoldGate;
   const releasedFinishTimeout = yield* ReleasedFinishTimeout;
   const hooklessTimings = yield* HooklessTimings;
   const programTested = yield* ProgramTested;
-  /** The version Blender's setup check found, as the readiness a launch reads gives it. */
-  const setupBlenderVersion = Stream.runHead(setup.readiness).pipe(
-    Effect.map((readiness) => {
-      const ready = Option.getOrNull(readiness);
-      return ready?.status === "ok" ? ready.blenderVersion : undefined;
-    }),
-  );
   /**
    * A close this launch answered, by exiting cleanly or showing its prompt. With a window its
    * profile's rule matched, the profile passed a test: reported once per launch.
@@ -931,7 +878,6 @@ const make = Effect.gen(function* () {
   const launchRecordGate = yield* LaunchRecordGate;
   // Runs live here, so on shutdown they are ended with recovery copies before it closes.
   const runScope = yield* Scope.fork(serviceScope);
-  let screenshots = 0;
   const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
   let nextViewerId = 0;
   let nextShownAt = 0;
@@ -940,6 +886,27 @@ const make = Effect.gen(function* () {
   let launches = 0;
   let relays = 0;
   const instances = new Map<string, Instance>();
+  // Blender's extension, which calls back into this service where it needs it. Every callback
+  // runs later, once the service is built.
+  const blender = yield* BlenderHook.make({
+    serviceScope,
+    instances: () => instances.values(),
+    instanceFor: (threadId, role, profileId) => instanceFor(threadId, role, profileId),
+    wordsClosed: (instance) => wordsClosed(instance),
+    ask: (instance, body, result, options) => ask(instance, body, result, options),
+    masterOf: (threadId, profileId) => masterOf(threadId, profileId),
+    threadRoot: (threadId) => threadRoot(threadId),
+    realPathOr: (file) => realPathOr(file),
+    setAgentListener: (instance, state) => setAgentListener(instance, state),
+    switchedOff: () => switchedOff,
+  });
+  /** Each extension's hook, by the name a shipped profile's hook gives it. */
+  const extensionHooks = new Map<string, ProgramHook>([["blender", blender.hook]]);
+  /** What a profile's hook means to the service: its extension's, else the core protocol's. */
+  const hookOf = (profile: HostedProgramProfile): ProgramHook => {
+    const extension = extensionOf(profile);
+    return (extension === undefined ? undefined : extensionHooks.get(extension)) ?? CORE_HOOK;
+  };
   // Hosted Blender was switched off in Settings; see the readiness subscription below.
   let switchedOff = false;
   // T3 is stopping: no quit waits on edits to be saved.
@@ -1040,7 +1007,6 @@ const make = Effect.gen(function* () {
   const masterStates = yield* SubscriptionRef.make<ReadonlyMap<string, HostedBlenderMasterState>>(
     new Map(),
   );
-  const userResourcesLock = yield* Semaphore.make(1);
   // File claims and master membership change one at a time: opens, joins and releases.
   const claimLock = yield* Semaphore.make(1);
   /** Master files claimed while the desktop Blender is asked, before their Blender starts. */
@@ -2726,10 +2692,9 @@ const make = Effect.gen(function* () {
       case "ready": {
         instance.stats = { encoder: event.encoder, target: event.target };
         instance.output = { width: event.width, height: event.height };
-        yield* sendDisplay(instance);
-        if (event.target === "output" && instance.shownViewport !== null) {
-          instance.shownViewport.captured = true;
-          yield* viewportShown(instance);
+        if (instance.hook.extension !== undefined) {
+          yield* instance.hook.extension.outputChanged(instance);
+          if (event.target === "output") yield* instance.hook.extension.captured(instance);
         }
         // Sizes asked for before the helper ran went nowhere; ask for the wanted one now.
         instance.displaySize = `${event.width}x${event.height}`;
@@ -2746,8 +2711,9 @@ const make = Effect.gen(function* () {
       case "windowCaptured":
         instance.captureLive = true;
         instance.windowMatched = true;
-        if (instance.shownViewport !== null) instance.shownViewport.captured = true;
-        yield* viewportShown(instance);
+        if (instance.hook.extension !== undefined) {
+          yield* instance.hook.extension.captured(instance);
+        }
         return yield* markRunning(instance);
       case "encoder": {
         if (instance.stats === null) return;
@@ -2762,7 +2728,7 @@ const make = Effect.gen(function* () {
       }
       case "resized":
         instance.output = { width: event.width, height: event.height };
-        return yield* sendDisplay(instance);
+        return yield* instance.hook.extension?.outputChanged(instance) ?? Effect.void;
       case "frameSize":
         instance.viewport = { width: event.width, height: event.height };
         return yield* broadcast(instance, { type: "viewport", ...instance.viewport });
@@ -2785,7 +2751,7 @@ const make = Effect.gen(function* () {
       }
       case "windowClosed":
         instance.captureLive = false;
-        if (instance.shownViewport?.shown === false) instance.shownViewport.captured = false;
+        instance.hook.extension?.captureLost(instance);
         return;
       case "closing": {
         const closing = instance.closing;
@@ -2962,117 +2928,6 @@ const make = Effect.gen(function* () {
         ).pipe(Effect.ignore);
       }),
     );
-
-  /**
-   * A word that shapes Blender's window (Timeline, display, viewport), made when it is written.
-   * One at a time, so a stale one can't follow a newer one; never once a quit is queued, which a
-   * Blender that closes with it unread answers by dropping its last report.
-   */
-  const sendWord = (
-    instance: Instance,
-    make: Effect.Effect<string | null>,
-    onSent: () => void = () => undefined,
-  ) =>
-    instance.words.withPermits(1)(
-      Effect.gen(function* () {
-        if (!hasBlenderExtension(instance.profile)) return false;
-        const line = yield* make;
-        const control = instance.control;
-        if (line === null || control === null || wordsClosed(instance)) return false;
-        yield* control.write(line);
-        onSent();
-        return true;
-      }),
-    );
-
-  // The setting as it is when written, only if Blender last heard otherwise on this connection.
-  const sendTimeline = (instance: Instance) => {
-    let shown = instance.sentTimeline;
-    return sendWord(
-      instance,
-      Effect.map(timelineShown, (current) => {
-        shown = current;
-        return current === instance.sentTimeline ? null : timelineCommand(current);
-      }),
-      () => {
-        instance.sentTimeline = shown;
-      },
-    );
-  };
-
-  const sendDisplay = (instance: Instance) =>
-    sendWord(
-      instance,
-      Effect.sync(() => {
-        if (instance.stats === null) return null;
-        const output = instance.stats.target === "window" ? instance.output : null;
-        return `${encodeDisplay({ type: "display", width: output?.width ?? null, height: output?.height ?? null })}\n`;
-      }),
-    );
-
-  // While connected, the add-on opens a viewport window only once T3 expects it, so the capture
-  // T3 hears next is that window's: every window with its title is made fullscreen, so the
-  // window's size alone can't say which one the helper selected.
-  const expectViewport = Effect.fnUntraced(function* (
-    instance: Instance,
-    generation: number,
-    opened: boolean,
-  ) {
-    instance.shownViewport = {
-      generation,
-      // Streaming the whole output, there's no capture to wait for; a window opened before T3
-      // could expect it is the one a capture live now holds.
-      captured: instance.stats?.target === "output" || (opened && instance.captureLive),
-      shown: false,
-    };
-    if (!opened) {
-      yield* sendWord(
-        instance,
-        Effect.succeed(`${encodeViewportWord({ type: "viewportExpected", generation })}\n`),
-      );
-    }
-    yield* viewportShown(instance);
-  });
-
-  const viewportShown = Effect.fnUntraced(function* (instance: Instance, again = false) {
-    const shown = instance.shownViewport;
-    if (shown === null || !shown.captured || (shown.shown && !again)) return;
-    yield* heldWords("viewportShown").pipe(
-      Effect.andThen(
-        sendWord(
-          instance,
-          Effect.succeed(
-            `${encodeViewportWord({ type: "viewportShown", generation: shown.generation })}\n`,
-          ),
-        ),
-      ),
-      Effect.tap((sent) =>
-        Effect.sync(() => {
-          if (sent) shown.shown = true;
-        }),
-      ),
-      Effect.forkIn(serviceScope),
-    );
-  });
-
-  /**
-   * The words that shape the window, as they are now: on a new connection, which may lack any
-   * of them, or once a quit that held them back leaves Blender open.
-   */
-  const resendWords = Effect.fnUntraced(function* (instance: Instance, connected: boolean) {
-    yield* sendTimeline(instance);
-    yield* sendDisplay(instance);
-    const viewport = instance.shownViewport;
-    if (viewport !== null && (connected || !viewport.shown)) {
-      yield* sendWord(
-        instance,
-        Effect.succeed(
-          `${encodeViewportWord({ type: "viewportExpected", generation: viewport.generation })}\n`,
-        ),
-      );
-      yield* viewportShown(instance, true);
-    }
-  });
 
   const markRunning = Effect.fnUntraced(function* (instance: Instance) {
     instance.shown = true;
@@ -3718,12 +3573,7 @@ const make = Effect.gen(function* () {
         // lose a quick quit's answer.
         const control = instance.control;
         if (control === null) return;
-        // Beside the reader, which a write to a Blender already gone must not hold up.
-        return yield* heldWords("connected").pipe(
-          Effect.andThen(resendWords(instance, true)),
-          Effect.forkIn(serviceScope),
-          Effect.asVoid,
-        );
+        return yield* instance.hook.extension?.connected(instance) ?? Effect.void;
       }
       case "state": {
         if (!hookSupports(instance.profile, "state")) return;
@@ -3743,12 +3593,8 @@ const make = Effect.gen(function* () {
           // Panes learn it now too, so none offers control the server already refuses.
           yield* publishNow();
         }
-        const generation = state.viewport ?? 0;
-        if (generation > 0 && instance.shownViewport?.generation !== generation) {
-          yield* expectViewport(instance, generation, state.viewportAlone === true);
-        } else if (state.viewportWaiting === true) {
-          // Still whole and waiting: T3's word may not have reached it.
-          yield* viewportShown(instance, true);
+        if (instance.hook.extension !== undefined) {
+          yield* instance.hook.extension.stateReported(instance, state);
         }
         if (state.restore !== undefined) {
           // Blender restores the path the copy was saved from; saving must not write elsewhere
@@ -4057,152 +3903,42 @@ const make = Effect.gen(function* () {
       ]),
     ].join(", ");
 
-  // Links are skipped, so nothing in the copy leads back to the desktop Blender's files.
-  // Each folder level shares the first-use copy's span.
-  const copyWithoutLinks: (from: string, to: string) => Effect.Effect<void, PlatformError> =
-    Effect.fnUntraced(function* (from: string, to: string) {
-      yield* fileSystem.makeDirectory(to, { recursive: true });
-      for (const entry of yield* fileSystem.readDirectory(from)) {
-        const source = path.join(from, entry);
-        const info = yield* fileSystem.lstat(source);
-        if (info.type === "Directory") yield* copyWithoutLinks(source, path.join(to, entry));
-        else if (info.type === "File") yield* fileSystem.copyFile(source, path.join(to, entry));
-      }
-    });
-
-  const userBlenderSettings = Effect.fnUntraced(function* () {
-    const configHome = environment.XDG_CONFIG_HOME || path.join(homeDirectory, ".config");
-    const source = path.join(configHome, "blender");
-    const version = newestBlenderConfigVersion(
-      yield* fileSystem.readDirectory(source).pipe(Effect.orElseSucceed(() => [])),
-    );
-    return version === undefined ? undefined : path.join(source, version);
-  });
-
-  // Blender Lab is never kept in the settings copy, where Blender could load it at startup.
-  const removeBlenderLab = Effect.fnUntraced(function* (userResources: string) {
-    const extensions = path.join(userResources, "extensions");
-    const repos = yield* fileSystem.readDirectory(extensions).pipe(Effect.orElseSucceed(() => []));
-    for (const repo of repos) {
-      yield* fileSystem.remove(path.join(extensions, repo, "mcp"), {
-        recursive: true,
-        force: true,
-      });
-    }
-  });
-
-  // What a folder holds, links left out as copyWithoutLinks leaves them, to tell a whole copy.
-  // Each folder level shares the snapshot's span.
-  const listFolder: (
-    dir: string,
-    relative?: string,
-  ) => Effect.Effect<ReadonlyArray<string>, PlatformError> = Effect.fnUntraced(function* (
-    dir: string,
-    relative = "",
-  ) {
-    const entries: Array<string> = [];
-    for (const entry of (yield* fileSystem.readDirectory(path.join(dir, relative))).toSorted()) {
-      const child = path.join(relative, entry);
-      const info = yield* fileSystem.lstat(path.join(dir, child));
-      if (info.type === "Directory") entries.push(`${child}/`, ...(yield* listFolder(dir, child)));
-      else if (info.type === "File") {
-        const mtime = Option.getOrUndefined(info.mtime)?.getTime() ?? 0;
-        entries.push(`${child} ${String(info.size)} ${mtime}`);
-      }
-    }
-    return entries;
-  });
-  const withoutTimes = (entries: ReadonlyArray<string>) =>
-    entries.map((entry) => entry.replace(/ \d+$/, ""));
-
   /**
-   * The user's Blender Lab, copied into a launch's private folder for that Blender alone, or
-   * null with none installed or none that holds still while it is copied.
+   * A launch without an extension: the profile's own command, its MCP on a port of this launch,
+   * which agents reach only by a grant, and its hook's socket in `T3_CONTROL_SOCKET`.
    */
-  const snapshotBlenderLab = Effect.fnUntraced(function* (stateDir: string) {
-    const settings = yield* userBlenderSettings();
-    if (settings === undefined) return null;
-    const extensions = path.join(settings, "extensions");
-    const repos = (yield* fileSystem
-      .readDirectory(extensions)
-      .pipe(Effect.orElseSucceed(() => []))).toSorted(
-      (a, b) =>
-        Number(b === "lab_blender_org") - Number(a === "lab_blender_org") ||
-        (a < b ? -1 : a > b ? 1 : 0),
-    );
-    let installed: string | undefined;
-    for (const repo of repos) {
-      const candidate = path.join(extensions, repo, "mcp");
-      const info = yield* fileSystem.lstat(candidate).pipe(Effect.option);
-      const manifest = path.join(candidate, "blender_manifest.toml");
-      if (
-        Option.isSome(info) &&
-        info.value.type === "Directory" &&
-        (yield* fileSystem.exists(manifest))
-      ) {
-        installed = candidate;
-        break;
-      }
-    }
-    if (installed === undefined) return null;
-    const snapshot = path.join(stateDir, "blender-lab");
-    const copy = path.join(snapshot, "mcp");
-    for (let attempt = 0; attempt < 3; attempt++) {
-      yield* fileSystem.remove(snapshot, { recursive: true, force: true });
-      yield* fileSystem.makeDirectory(snapshot, { recursive: true });
-      const before = yield* listFolder(installed);
-      yield* copyWithoutLinks(installed, copy);
-      const after = yield* listFolder(installed);
-      const copied = yield* listFolder(copy);
-      // Unchanged while it was copied, and all of it copied: one version, whole.
-      if (
-        before.join("\n") === after.join("\n") &&
-        withoutTimes(before).join("\n") === withoutTimes(copied).join("\n")
-      ) {
-        return snapshot;
-      }
-    }
-    yield* Effect.logWarning("hosted Blender's copy of Blender Lab's MCP kept changing");
-    return null;
+  const launchProgram = Effect.fnUntraced(function* (
+    instance: Instance,
+    input: { readonly stateDir: string; readonly controlSocket: string; readonly program: string },
+  ) {
+    yield* setAgentListener(instance, "off");
+    instance.agentListenerGranted = false;
+    instance.mcpPort = instance.profile.mcp === undefined ? null : yield* net.reserveLoopbackPort();
+    const launch: HookLaunch = {
+      startWithin: hooklessTimings.start,
+      env: instance.profile.hook === undefined ? {} : { [CONTROL_SOCKET_ENV]: input.controlSocket },
+      args: () =>
+        Effect.succeed(
+          programHelperArguments(instance.profile, {
+            stateDir: input.stateDir,
+            // Where the helper puts the program's TMPDIR (its `Paths::tmp`).
+            privateTemp: path.join(input.stateDir, "tmp"),
+            ...(instance.programTemp === null ? {} : { threadTemp: instance.programTemp }),
+            program: input.program,
+            instanceId: instance.instanceId,
+            ...(environment.XDG_RUNTIME_DIR ? { userRuntime: environment.XDG_RUNTIME_DIR } : {}),
+            ...(instance.mcpPort === null ? {} : { port: instance.mcpPort }),
+            ...(instance.profile.project.kind === "folder"
+              ? { folder: instance.blendPath }
+              : instance.blendPath === ""
+                ? {}
+                : { file: instance.blendPath }),
+            ...INITIAL_SIZE,
+          }),
+        ),
+    };
+    return launch;
   });
-
-  // Runs before Blender enables add-ons, so Blender Lab never registers from these settings.
-  const writeStartupGate = Effect.fnUntraced(function* (userResources: string) {
-    const startup = path.join(userResources, "scripts", "startup");
-    yield* fileSystem.makeDirectory(startup, { recursive: true });
-    const gate = path.join(startup, "t3_hosted_gate.py");
-    yield* fileSystem.writeFileString(`${gate}.partial`, HOSTED_STARTUP_GATE_SOURCE);
-    yield* fileSystem.rename(`${gate}.partial`, gate);
-  });
-
-  /** T3's own copy of the user's newest Blender settings, made on first use. */
-  const ensureUserResources = userResourcesLock.withPermits(1)(
-    Effect.gen(function* () {
-      const legacy = path.join(legacyRootDir, "user-resources");
-      // The copy an earlier build made keeps the preferences the person set in it since.
-      const target =
-        !(yield* fileSystem.exists(path.join(rootDir, "user-resources"))) &&
-        (yield* fileSystem.exists(legacy))
-          ? legacy
-          : path.join(rootDir, "user-resources");
-      if (!(yield* fileSystem.exists(target))) {
-        const settings = yield* userBlenderSettings();
-        const partial = `${target}.partial`;
-        yield* fileSystem.remove(partial, { recursive: true, force: true });
-        if (settings === undefined) {
-          yield* fileSystem.makeDirectory(partial, { recursive: true });
-        } else {
-          yield* copyWithoutLinks(settings, partial);
-        }
-        yield* removeBlenderLab(partial);
-        yield* fileSystem.rename(partial, target);
-      }
-      // Copies made before T3 kept Blender Lab out still hold it.
-      yield* removeBlenderLab(target);
-      yield* writeStartupGate(target);
-      return target;
-    }),
-  );
 
   const run = Effect.fn("HostedBlender.run")(
     function* (instance: Instance, tools: { readonly helper: string; readonly program: string }) {
@@ -4340,13 +4076,6 @@ const make = Effect.gen(function* () {
       );
       yield* writeRunFacts(instance);
       yield* writeLaunchRecord(instance);
-      // Any profile's hook is reached over the control socket; Blender's extension also brings
-      // T3's control add-on and the settings copy it starts with.
-      const hooked = instance.profile.hook !== undefined;
-      const blender = hasBlenderExtension(instance.profile);
-      const addonPath = path.join(stateDir, "t3_control.py");
-      if (blender) yield* fileSystem.writeFileString(addonPath, CONTROL_ADDON_SOURCE);
-      const userResources = blender ? yield* ensureUserResources : "";
       // Unix socket paths are capped near 108 bytes, so the control socket and the helper's
       // Wayland runtime live in a short private dir.
       const controlDir = yield* fileSystem.makeTempDirectoryScoped({
@@ -4356,36 +4085,13 @@ const make = Effect.gen(function* () {
       yield* fileSystem.chmod(controlDir, 0o700);
       const controlSocket = path.join(controlDir, "control.sock");
       instance.controlDir = controlDir;
-      // A master is shared, so its listener gets a private port its agents' ports relay to.
-      const agentPort =
-        !blender || Option.isNone(agents)
-          ? null
-          : instance.role === "master"
-            ? (yield* agents.value.agentsAllowed)
-              ? yield* agents.value.reservePrivatePort
-              : null
-            : instance.agentWorkingCopy
-              ? yield* agents.value.listenerPort(instance.threadId)
-              : null;
-      if (agentPort === null) yield* setAgentListener(instance, "off");
-      const mcpSnapshot =
-        agentPort === null
-          ? null
-          : yield* snapshotBlenderLab(stateDir).pipe(
-              Effect.catch((cause) =>
-                Effect.logWarning("hosted Blender could not copy Blender Lab's MCP", {
-                  cause,
-                }).pipe(Effect.as(null)),
-              ),
-            );
-      instance.agentListenerGranted = agentPort !== null;
-      // Blender's add-on always takes a port; one nobody granted is never listened on.
-      const addonPort = agentPort ?? (blender ? yield* net.reserveLoopbackPort() : 0);
-      // Another program's MCP listens where its launch says; agents reach it only by a grant.
-      instance.mcpPort =
-        blender || instance.profile.mcp === undefined
-          ? agentPort
-          : yield* net.reserveLoopbackPort();
+      // An extension readies its own launch; any other profile's hook is reached over the
+      // control socket.
+      const launchInput = { stateDir, controlSocket, program: tools.program, size: INITIAL_SIZE };
+      const launch =
+        instance.hook.extension === undefined
+          ? yield* launchProgram(instance, launchInput)
+          : yield* instance.hook.extension.launch(instance, launchInput);
       const shell = yield* ThreadManagementService.ThreadManagementService.pipe(
         Effect.flatMap((threads) => threads.getThreadShell(instance.threadId)),
         Effect.orElseSucceed(() => null),
@@ -4399,50 +4105,9 @@ const make = Effect.gen(function* () {
       ) {
         return yield* Effect.logWarning("hosted Blender's file changed before it started");
       }
-      // Read before Blender reads it, so a change made meanwhile still counts as one.
+      // Read before the program reads it, so a change made meanwhile still counts as one.
       const revision = yield* readFileRevision(instance.blendPath);
-
-      const args = blender
-        ? helperArguments(
-            {
-              stateDir,
-              userResources,
-              blender: tools.program,
-              addonPath,
-              blendPath: instance.blendPath,
-              controlSocket,
-              mcpPort: addonPort,
-              recover: instance.recover,
-              revision,
-              mcpListen: agentPort !== null,
-              timeline: (instance.sentTimeline = yield* timelineShown),
-              ...(mcpSnapshot === null ? {} : { mcpSnapshot }),
-              // Plan mode is read-only, whatever the runtime mode. A master serves threads of
-              // any mode, so its embedded scripts never run.
-              autoRun:
-                instance.role === "working" &&
-                shell?.runtimeMode === "full-access" &&
-                shell.interactionMode !== "plan",
-              ...INITIAL_SIZE,
-            },
-            instance.profile,
-          )
-        : programHelperArguments(instance.profile, {
-            stateDir,
-            // Where the helper puts the program's TMPDIR (its `Paths::tmp`).
-            privateTemp: path.join(stateDir, "tmp"),
-            ...(instance.programTemp === null ? {} : { threadTemp: instance.programTemp }),
-            program: tools.program,
-            instanceId: instance.instanceId,
-            ...(environment.XDG_RUNTIME_DIR ? { userRuntime: environment.XDG_RUNTIME_DIR } : {}),
-            ...(instance.mcpPort === null ? {} : { port: instance.mcpPort }),
-            ...(instance.profile.project.kind === "folder"
-              ? { folder: instance.blendPath }
-              : instance.blendPath === ""
-                ? {}
-                : { file: instance.blendPath }),
-            ...INITIAL_SIZE,
-          });
+      const args = yield* launch.args({ revision, shell });
       const handle = yield* Effect.acquireRelease(
         spawner.spawn(
           ChildProcess.make(tools.helper, args, {
@@ -4454,7 +4119,7 @@ const make = Effect.gen(function* () {
               T3_PROGRAM_PROFILE: instance.profile.id,
               T3_PROGRAM_INSTANCE_ID: instance.instanceId,
               // The helper hands its own variables on to the program.
-              ...(hooked && !blender ? { [CONTROL_SOCKET_ENV]: controlSocket } : {}),
+              ...launch.env,
             },
             stdin: { stream: "pipe", endOnDone: false },
             stdout: "pipe",
@@ -4501,7 +4166,7 @@ const make = Effect.gen(function* () {
       // Other than Blender, only a program that never showed a window fails to start: one with a
       // window, matched or not, may hold the person's work.
       const gaveUp = yield* Deferred.make<void>();
-      yield* Effect.sleep(blender ? START_TIMEOUT : hooklessTimings.start).pipe(
+      yield* Effect.sleep(launch.startWithin).pipe(
         Effect.andThen(
           Effect.suspend(() =>
             instance.status === "running" || instance.windowSeen
@@ -4539,7 +4204,7 @@ const make = Effect.gen(function* () {
         ),
         Effect.forkScoped,
       );
-      if (hooked) {
+      if (instance.profile.hook !== undefined) {
         yield* connectControl(instance, controlSocket).pipe(Effect.ignore, Effect.forkScoped);
       }
       // A program whose hook can't quit it that runs on with no window left (a Wine program that
@@ -4661,17 +4326,6 @@ const make = Effect.gen(function* () {
    * A `.blend` the thread may open: inside its workspace, really (no symlink out), and a file.
    * Opening is the pane's first use, by a caller allowed to start programs here.
    */
-  /** What a launch needs here, or why none can start: never anything about the file. */
-  const launchTools = Effect.fnUntraced(function* () {
-    yield* setup.ensureCheckedForOpen;
-    const tools = yield* setup.readiness.pipe(Stream.runHead, Effect.map(Option.getOrNull));
-    if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
-    if (tools?.status !== "ok") {
-      return yield* new HostedBlenderError({ reason: tools?.status ?? "notSetUp" });
-    }
-    return tools;
-  });
-
   /** The program the profile's `find` resolves to, as Settings and confirmation find it. */
   const findProgram = (profile: HostedProgramProfile) =>
     findProfileProgram(profile, environment).pipe(
@@ -4682,14 +4336,12 @@ const make = Effect.gen(function* () {
     );
 
   /**
-   * The helper and the program a launch runs. Blender needs its own setup; another program needs
-   * only the hidden display, so setup missing nothing but Blender is enough for it.
+   * The helper and the program a launch runs. An extension's program needs its own setup; another
+   * program needs only the hidden display, so setup missing nothing but Blender is enough for it.
    */
   const toolsFor = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
-    if (hasBlenderExtension(profile)) {
-      const ready = yield* launchTools();
-      return { helper: ready.helper, program: ready.blender };
-    }
+    const extension = hookOf(profile).extension;
+    if (extension !== undefined) return yield* extension.tools;
     yield* setup.ensureCheckedForOpen;
     const readiness = yield* setup.readiness.pipe(Stream.runHead, Effect.map(Option.getOrNull));
     if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
@@ -4937,9 +4589,9 @@ const make = Effect.gen(function* () {
     const admittedHold = yield* AdmittedHold;
     const agentSince = yield* AgentOpenSince;
     const instanceId = NodeCrypto.randomUUID();
-    // Blender's version as setup found it now: a test of this launch is of that build.
     const hook = hookOf(input.profile);
-    const version = hasBlenderExtension(input.profile) ? yield* setupBlenderVersion : undefined;
+    // An extension's program version as its setup found it now: a test of this launch is of that build.
+    const version = hook.extension === undefined ? undefined : yield* hook.extension.version;
     const empty = input.blendPath === "";
     const launchFile: KeptFile =
       input.role === "master"
@@ -4991,14 +4643,10 @@ const make = Effect.gen(function* () {
       holdId: admittedHold ?? instanceId,
       viewport: null,
       output: null,
-      shownViewport: null,
-      sentTimeline: true,
-      words: yield* Semaphore.make(1),
       captureLive: false,
       lastKeyframeRequest: Number.NEGATIVE_INFINITY,
       keyframeDeferred: false,
       controlDir: null,
-      capture: null,
       helper: () => Effect.void,
       control: null,
       quit: null,
@@ -5008,7 +4656,6 @@ const make = Effect.gen(function* () {
       saves: new Map(),
       asked: new Map(),
       authorizedRestores: new Set(),
-      hitsLock: yield* Semaphore.make(1),
       lastRequestId: 0,
       fiber: null,
       blenderExit: null,
@@ -6425,7 +6072,7 @@ const make = Effect.gen(function* () {
       Effect.andThen(checkWaitingDisk(instance)),
       Effect.andThen(publishNow()),
       // Beside the caller, which a write to a Blender gone meanwhile must not hold up.
-      Effect.andThen(resendWords(instance, false).pipe(Effect.forkIn(serviceScope))),
+      Effect.andThen(instance.hook.extension?.stayedOpen(instance) ?? Effect.void),
       Effect.asVoid,
     );
 
@@ -6666,25 +6313,6 @@ const make = Effect.gen(function* () {
     ),
     Effect.forkIn(serviceScope),
   );
-
-  // The Timeline switch reaches every running Blender at once, without a restart.
-  const settingsChanges = yield* settings.subscribeChanges;
-  yield* settingsChanges.pipe(
-    Stream.map((value) => value.hostedPrograms.extensions.blender.timeline),
-    Stream.changes,
-    Stream.runForEach(() =>
-      Effect.forEach([...instances.values()], sendTimeline, { discard: true }),
-    ),
-    Effect.forkIn(serviceScope),
-  );
-
-  const setTimeline: HostedBlender["Service"]["setTimeline"] = Effect.fn(
-    "HostedBlender.setTimeline",
-  )(function* (shown) {
-    yield* settings.updateSettings({
-      hostedPrograms: { extensions: { blender: { timeline: shown } } },
-    });
-  });
 
   // Switching Hosted Blender off closes every hosted Blender as a settle does, copies kept.
   // Set before the scan, which an open checks as it reserves its launch, so none slips past.
@@ -7216,7 +6844,7 @@ const make = Effect.gen(function* () {
       const info = yield* fileSystem.lstat(file).pipe(Effect.mapError(() => noScreenshot));
       if (info.type !== "File" || Number(info.size) > MAX_FRAME_BYTES) return yield* noScreenshot;
       const png = yield* fileSystem.readFile(file).pipe(Effect.mapError(() => noScreenshot));
-      if (!PNG_SIGNATURE.every((byte, index) => png[index] === byte)) return yield* noScreenshot;
+      if (!isPng(png)) return yield* noScreenshot;
       instance.lastShot = size.value;
       instance.lastFrame = { png, ...size.value };
       return instance.lastFrame;
@@ -7451,121 +7079,6 @@ const make = Effect.gen(function* () {
     });
     return [...working, ...masters];
   });
-
-  const captureView: HostedBlender["Service"]["captureView"] = Effect.fn(
-    "HostedBlender.captureView",
-  )(function* (threadId, role) {
-    yield* Effect.annotateCurrentSpan({ threadId, role });
-    // Blender's own: only its add-on captures a view.
-    const instance = instanceFor(threadId, role, BLENDER_PROFILE_ID);
-    if (instance === undefined || instance.controlDir === null) {
-      return yield* new HostedBlenderError({ reason: "notRunning" });
-    }
-    // Rendering blocks Blender, so one screenshot renders at a time; callers meanwhile share it.
-    if (instance.capture === null) {
-      const capture = yield* Deferred.make<RenderedCapture, HostedBlenderError>();
-      instance.capture = capture;
-      yield* renderScreenshot(instance, instance.controlDir, capture).pipe(
-        Effect.ensuring(
-          Effect.sync(() => {
-            if (instance.capture === capture) instance.capture = null;
-          }),
-        ),
-        Effect.forkIn(serviceScope),
-      );
-    }
-    const captured = yield* Deferred.await(instance.capture).pipe(
-      Effect.timeoutOption(CONTROL_REPLY_TIMEOUT),
-    );
-    if (Option.isNone(captured)) return yield* new HostedBlenderError({ reason: "noReply" });
-    const { filepath, ...view } = captured.value;
-    if (filepath === undefined) return view;
-    // The master file goes by each thread's own name for it.
-    const known = instance.role === "master" ? masterOf(threadId, instance.profile.id) : undefined;
-    const openFile: KeptFile =
-      known !== undefined && filepath === instance.blendPath
-        ? { kind: "workspace", relativePath: known.relativePath }
-        : keptFileOf(filepath, instance.workspaceRoot, path.relative);
-    return { ...view, openFile };
-  });
-
-  /**
-   * Has the add-on render the viewport into the private control folder and answers `capture`.
-   * It waits for Blender however long the render takes, so the file is removed only once
-   * Blender is done with it, whoever stopped waiting.
-   */
-  const renderScreenshot = Effect.fnUntraced(function* (
-    instance: Instance,
-    controlDir: string,
-    capture: Deferred.Deferred<RenderedCapture, HostedBlenderError>,
-  ) {
-    screenshots += 1;
-    const file = path.join(controlDir, `view-${screenshots}.png`);
-    const noScreenshot = new HostedBlenderError({ reason: "noScreenshot" });
-    const outcome = yield* Effect.gen(function* () {
-      // Blender renders the viewport region with the camera it reports, so the two always agree.
-      const view = yield* ask(
-        instance,
-        { type: "view", screenshot: path.basename(file) },
-        AddonViewCapture,
-        { untimed: true },
-      );
-      if (view.screenshot === null) return yield* noScreenshot;
-      // Only Blender writes in that folder; a link or anything odd there is refused.
-      const info = yield* fileSystem.lstat(file).pipe(Effect.mapError(() => noScreenshot));
-      if (info.type !== "File" || Number(info.size) > MAX_SCREENSHOT_BYTES) {
-        return yield* noScreenshot;
-      }
-      const png = yield* fileSystem.readFile(file).pipe(Effect.mapError(() => noScreenshot));
-      if (!PNG_SIGNATURE.every((byte, index) => png[index] === byte)) return yield* noScreenshot;
-      return {
-        ...view,
-        screenshot: {
-          ...view.screenshot,
-          dataUrl: `data:image/png;base64,${Buffer.from(png).toString("base64")}`,
-        },
-      };
-    }).pipe(Effect.exit);
-    yield* Effect.forEach(
-      [file, `${file}.part`],
-      (leftover) => fileSystem.remove(leftover, { force: true }).pipe(Effect.ignore),
-      { discard: true },
-    );
-    yield* Deferred.done(capture, outcome);
-  });
-
-  const findHits: HostedBlender["Service"]["findHits"] = Effect.fn("HostedBlender.findHits")(
-    function* ({ threadId, projection, marks, role, scene }) {
-      yield* Effect.annotateCurrentSpan({ threadId, marks: marks.length, role });
-      const instance = instanceFor(threadId, role, BLENDER_PROFILE_ID);
-      if (instance === undefined) return yield* new HostedBlenderError({ reason: "notRunning" });
-      const hits = yield* ask(
-        instance,
-        { type: "hits", ...projection, scene, marks },
-        Schema.Union([HostedBlenderHits, Schema.Literal("sceneChanged")]),
-        { slot: instance.hitsLock },
-      );
-      if (hits === "sceneChanged") return yield* new HostedBlenderError({ reason: "sceneChanged" });
-      return hits;
-    },
-  );
-
-  const setView: HostedBlender["Service"]["setView"] = Effect.fn("HostedBlender.setView")(
-    function* ({ threadId, relativePath, view, role }) {
-      yield* Effect.annotateCurrentSpan({ threadId, role });
-      // The link was routed here on the client's last word on the file; Blender may have moved on,
-      // so the add-on compares the file it has open now as it moves the camera.
-      const instance = instanceFor(threadId, role, BLENDER_PROFILE_ID);
-      const root = yield* threadRoot(threadId);
-      const filepath = yield* realPathOr(path.resolve(root ?? "/", relativePath));
-      const moved = yield* ask(
-        instance,
-        { type: "setView", ...view, filepath },
-        Schema.Union([Schema.Literal(true), Schema.Literal("otherFile")]),
-      );
-      if (moved === "otherFile") return yield* new HostedBlenderError({ reason: "otherFileOpen" });
-    },
-  );
 
   const agentListener: HostedBlender["Service"]["agentListener"] = Effect.fn(
     "HostedBlender.agentListener",
@@ -9067,14 +8580,14 @@ const make = Effect.gen(function* () {
     threadState,
     attachViewer,
     runningBlenders,
-    captureView,
+    captureView: blender.captureView,
     screenshot,
     input,
     programs,
     keptPrograms,
-    findHits,
-    setView,
-    setTimeline,
+    findHits: blender.findHits,
+    setView: blender.setView,
+    setTimeline: blender.setTimeline,
   });
 });
 
