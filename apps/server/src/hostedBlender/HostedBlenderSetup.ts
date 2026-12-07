@@ -80,6 +80,8 @@ export type HostedBlenderReadiness =
       readonly blenderMcp: string | null;
       /** The official server's own answers, read from it when setup checked it. */
       readonly blenderMcpCapture: BlenderMcpCapture | null;
+      /** The version the check found `blender` to be, which a tested mark is of. */
+      readonly blenderVersion?: string;
     }
   | Extract<HostedBlenderThreadState, { status: "unavailable" | "notSetUp" }>;
 
@@ -122,6 +124,7 @@ interface Internal {
     readonly blender: string;
     readonly blenderMcp: string | null;
     readonly blenderMcpCapture: BlenderMcpCapture | null;
+    readonly blenderVersion?: string;
   } | null;
   /** From the last check, for the install prompt. */
   readonly osRelease: OsRelease | null;
@@ -494,6 +497,7 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
               blender: facts.blender.path,
               blenderMcp: blenderMcpCapture === null ? null : blenderMcpCapture.command,
               blenderMcpCapture,
+              blenderVersion: facts.blender.version,
             }
           : null,
       osRelease: facts.osRelease,

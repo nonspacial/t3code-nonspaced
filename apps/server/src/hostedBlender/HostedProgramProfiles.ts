@@ -386,21 +386,13 @@ const make = Effect.gen(function* () {
     Effect.flatMap((setup) =>
       Option.isNone(setup)
         ? Effect.succeed(null)
-        : Effect.all([
-            Stream.runHead(setup.value.readiness),
-            Stream.runHead(setup.value.state),
-          ]).pipe(
-            Effect.map(([ready, state]): ProgramBuild | null => {
+        : Stream.runHead(setup.value.readiness).pipe(
+            Effect.map((ready): ProgramBuild | null => {
               const readiness = Option.getOrNull(ready);
               if (readiness?.status !== "ok") return null;
-              const result = Option.getOrNull(state)?.result;
-              const found =
-                result?.status === "checked"
-                  ? result.checks.find((check) => check.item === "blender")?.found
-                  : undefined;
-              return found === undefined || found.trim() === ""
+              return readiness.blenderVersion === undefined
                 ? { program: readiness.blender }
-                : { program: readiness.blender, version: found };
+                : { program: readiness.blender, version: readiness.blenderVersion };
             }),
           ),
     ),

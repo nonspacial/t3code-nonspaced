@@ -1396,15 +1396,11 @@ const make = Effect.gen(function* () {
   const releasedFinishTimeout = yield* ReleasedFinishTimeout;
   const hooklessTimings = yield* HooklessTimings;
   const programTested = yield* ProgramTested;
-  /** The version Blender's setup check found, if it found one. */
-  const setupBlenderVersion = Stream.runHead(setup.state).pipe(
-    Effect.map((state) => {
-      const result = Option.getOrNull(state)?.result;
-      const found =
-        result?.status === "checked"
-          ? result.checks.find((check) => check.item === "blender")?.found
-          : undefined;
-      return found === undefined || found.trim() === "" ? undefined : found;
+  /** The version Blender's setup check found, as the readiness a launch reads gives it. */
+  const setupBlenderVersion = Stream.runHead(setup.readiness).pipe(
+    Effect.map((readiness) => {
+      const ready = Option.getOrNull(readiness);
+      return ready?.status === "ok" ? ready.blenderVersion : undefined;
     }),
   );
   /**

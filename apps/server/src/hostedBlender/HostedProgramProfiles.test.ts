@@ -763,6 +763,7 @@ describe("hosted program profiles", () => {
               status: "ok" as const,
               helper: "/usr/lib/t3/helper",
               blender: blender.path,
+              blenderVersion: blender.version,
               blenderMcp: null,
               blenderMcpCapture: null,
             }),
