@@ -119,6 +119,10 @@
       "types": "./src/state/hostedBlender.ts",
       "default": "./src/state/hostedBlender.ts"
     },
+    "./state/hosted-programs": {
+      "types": "./src/state/hostedPrograms.ts",
+      "default": "./src/state/hostedPrograms.ts"
+    },
     "./preview/server-browser-stream": {
       "types": "./src/preview/serverBrowserStream.ts",
       "default": "./src/preview/serverBrowserStream.ts"

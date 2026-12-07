@@ -221,3 +221,38 @@ describe("hosted Blender touch gestures", () => {
     expect(sent).toContainEqual({ type: "key", code: SHIFT, pressed: true });
   });
 });
+
+describe("touch gestures on a program other than Blender", () => {
+  it("drags with the left button and pans with the middle one, without Blender's Shift", () => {
+    vi.useFakeTimers();
+    const sent: HostedBlenderInputMessage[] = [];
+    const touch = createHostedBlenderTouch({
+      send: (message) => sent.push(message),
+      slop: () => 10,
+      drag: "select",
+    });
+    touch.down(1, { x: 100, y: 100 });
+    touch.move(1, { x: 130, y: 110 });
+    touch.up(1);
+    expect(sent).toEqual([
+      { type: "pointer", x: 100, y: 100 },
+      { type: "button", button: LEFT, pressed: true },
+      { type: "pointer", x: 130, y: 110 },
+      { type: "button", button: LEFT, pressed: false },
+    ]);
+
+    sent.length = 0;
+    touch.down(1, { x: 100, y: 100 });
+    touch.down(2, { x: 200, y: 100 });
+    for (let step = 1; step <= 3; step++) {
+      touch.move(1, { x: 100 + step * 16, y: 100 });
+      touch.move(2, { x: 200 + step * 16, y: 100 });
+    }
+    touch.up(1);
+    expect(sent.some((message) => message.type === "key" && message.code === SHIFT)).toBe(false);
+    expect(sent).toContainEqual({ type: "button", button: MIDDLE, pressed: true });
+    expect(sent.at(-1)).toEqual({ type: "button", button: MIDDLE, pressed: false });
+    touch.dispose();
+    vi.useRealTimers();
+  });
+});

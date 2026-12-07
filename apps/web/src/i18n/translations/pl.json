@@ -25726,5 +25726,7 @@
   ],
   "89ad2d1e3395a5d9": "Wine rysuje TouchDesigner o 22 px krótszy niż okno, więc na dole panelu widać wąski pasek.",
   "9b513d02f23c1de0": "Współdzielone",
-  "2404114e3108bd96": "Działa w Twoim własnym prefiksie Wine, więc współdzieli ustawienia, ostatnie pliki, licencję i komponenty startowe Twojego TouchDesigner. Serwer MCP działający w nim, na przykład twozero, jest dostępny dla każdego lokalnego procesu, poza blokadą agentów T3 Code i ustawieniem Zezwalaj agentom."
+  "2404114e3108bd96": "Działa w Twoim własnym prefiksie Wine, więc współdzieli ustawienia, ostatnie pliki, licencję i komponenty startowe Twojego TouchDesigner. Serwer MCP działający w nim, na przykład twozero, jest dostępny dla każdego lokalnego procesu, poza blokadą agentów T3 Code i ustawieniem Zezwalaj agentom.",
+  "6bb26e90131a0a0f": "Ta sesja nie może oglądać tego programu.",
+  "0817755da60078ca": "Nie można połączyć się ze strumieniem z tej sieci. Wciąż próbujemy."
 }

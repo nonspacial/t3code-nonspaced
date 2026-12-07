@@ -15,6 +15,21 @@ export interface InspectorContent {
   readonly resetKeys?: ReadonlyArray<unknown>;
 }
 
+/**
+ * Whether the workspace shows its inspector. A workspace page (Android's Settings and Usage)
+ * covers the workspace, so it shows only an inspector that page itself registered, never one a
+ * screen under it left behind.
+ */
+export const inspectorShows = (input: {
+  readonly workspacePage: boolean;
+  /** The route that registered the inspector. */
+  readonly inspectorRoute: string | undefined;
+  /** The workspace's route on top. */
+  readonly topRoute: string | undefined;
+}) =>
+  !input.workspacePage ||
+  (input.inspectorRoute !== undefined && input.inspectorRoute === input.topRoute);
+
 const PREWARM_DELAY_MS = 350;
 
 /**

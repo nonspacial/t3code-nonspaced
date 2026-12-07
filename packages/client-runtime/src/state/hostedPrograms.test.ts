@@ -1,0 +1,180 @@
+import type {
+  HostedBlenderMasterState,
+  HostedBlenderThreadState,
+  HostedProgramState,
+} from "@t3tools/contracts";
+import { describe, expect, it } from "vite-plus/test";
+
+import { EnvironmentScopeRequiredError } from "@t3tools/contracts";
+
+import { RemoteEnvironmentAuthFetchError } from "../rpc/http.ts";
+import {
+  launchText,
+  profileInstalled,
+  programsEntry,
+  railItems,
+  streamAccessState,
+} from "./hostedPrograms.ts";
+
+const running = {
+  status: "running",
+  relativePath: "scenes/robot.wip-1a2b.blend",
+  dirty: false,
+} as const satisfies HostedBlenderThreadState;
+const master = {
+  status: "running",
+  relativePath: "scenes/robot.blend",
+  dirty: true,
+} as const satisfies HostedBlenderMasterState;
+const kept = {
+  key: "workspace:part.FCStd",
+  kind: "crashed",
+  file: { kind: "workspace", relativePath: "part.FCStd" },
+  recovery: false,
+} as const;
+const freecad: HostedProgramState = {
+  status: "crashed",
+  copies: [kept],
+  program: { id: "freecad", name: "FreeCAD", icon: "ruler" },
+};
+const touchdesigner: HostedProgramState = {
+  status: "running",
+  relativePath: "show.toe",
+  dirty: false,
+  unsavedUnknown: true,
+  agentActing: true,
+  program: { id: "touchdesigner", name: "TouchDesigner", icon: "workflow" },
+};
+
+describe("railItems", () => {
+  it("lists Blender with its copies once it has a master, then the thread's other programs", () => {
+    const items = railItems({ ...running, others: [touchdesigner, freecad] }, master, "master");
+    expect(items.map((item) => item.id)).toEqual(["blender", "touchdesigner", "freecad"]);
+    expect(items[0]).toMatchObject({
+      running: true,
+      // The master is unsaved, so the program is.
+      unsaved: "yes",
+      copies: {
+        shown: "master",
+        working: "scenes/robot.wip-1a2b.blend",
+        master: "scenes/robot.blend",
+      },
+    });
+    expect(items[1]).toMatchObject({
+      icon: "workflow",
+      running: true,
+      unsaved: "unknown",
+      agentWorking: true,
+      copies: null,
+    });
+    expect(items[2]).toMatchObject({ running: false, unsaved: null, ended: "crashed" });
+  });
+
+  it("leaves Blender off the rail while nothing of it runs, waits or has a master", () => {
+    expect(
+      railItems({ status: "stopped", others: [freecad] }, { status: "none" }, "working"),
+    ).toEqual([expect.objectContaining({ id: "freecad" })]);
+  });
+});
+
+describe("launchText", () => {
+  it("writes a launch as it runs: quoted where an argument has spaces, values T3 fills in named", () => {
+    expect(
+      launchText({
+        command: [
+          { parts: [{ value: "program" }] },
+          { parts: ["--path", "=", { value: "file" }] },
+          { parts: ["My Show.toe"] },
+          { parts: ["--no-patch"], when: "recovering" },
+        ],
+        env: [{ name: "FREECAD_USER_TEMP", parts: [{ value: "privateTemp" }] }],
+      }),
+    ).toEqual({
+      command: '‹program› --path=‹file› "My Show.toe" --no-patch',
+      env: ["FREECAD_USER_TEMP=‹private-temp›"],
+    });
+  });
+});
+
+describe("programsEntry", () => {
+  it("offers the thread's programs whenever its rail has one, naming one that runs", () => {
+    // Only another program, and no turn running: still a way in.
+    expect(
+      programsEntry(
+        railItems({ status: "stopped", others: [freecad, touchdesigner] }, null, "working"),
+      ),
+    ).toEqual({ id: "touchdesigner", name: "TouchDesigner", icon: "workflow", count: 2 });
+    // A copy left to reopen is something to show too; the entry opens the program it names.
+    expect(
+      programsEntry(railItems({ status: "stopped", others: [freecad] }, null, "working")),
+    ).toEqual({
+      id: "freecad",
+      name: "FreeCAD",
+      icon: "ruler",
+      count: 1,
+    });
+    expect(
+      programsEntry(railItems({ status: "stopped" }, { status: "none" }, "working")),
+    ).toBeNull();
+  });
+});
+
+describe("streamAccessState", () => {
+  const offline = new RemoteEnvironmentAuthFetchError({
+    message: "fetch failed",
+    cause: new Error("offline"),
+  });
+  const refused = new EnvironmentScopeRequiredError({
+    code: "insufficient_scope",
+    requiredScope: "orchestration:read",
+    traceId: "trace-1",
+  });
+
+  it("stops once the host has said this session may not watch, whatever the ticket did", () => {
+    expect(streamAccessState({ watchDenied: true, failure: null })).toBe("denied");
+    expect(streamAccessState({ watchDenied: false, failure: refused })).toBe("denied");
+  });
+
+  it("retries a ticket the network couldn't fetch, and is ready otherwise", () => {
+    expect(streamAccessState({ watchDenied: false, failure: offline })).toBe("retry");
+    expect(streamAccessState({ watchDenied: false, failure: null })).toBe("ready");
+  });
+});
+
+describe("profileInstalled", () => {
+  const listing = (origin: "shipped" | "user", program?: string) =>
+    ({
+      profile: {
+        id: origin === "shipped" ? "blender" : "krita",
+        origin,
+        ...(origin === "shipped" ? { hook: { extension: "blender" } } : {}),
+      },
+      ...(program === undefined ? {} : { program }),
+    }) as unknown as Parameters<typeof profileInstalled>[0];
+  const checked = (status: "ok" | "missing" | "outdated") => ({
+    result: {
+      status: "checked" as const,
+      ready: status === "ok",
+      checks: [{ item: "blender" as const, status, found: "5.3" }],
+      distro: "Arch Linux",
+      packageManager: "pacman" as const,
+      capture: "wlr-screencopy" as const,
+      commands: [],
+      checkedAt: 1,
+    },
+    checking: false,
+    installThreadId: null,
+  });
+
+  it("reads Blender from its setup check, and says when it hasn't been checked", () => {
+    expect(profileInstalled(listing("shipped"), checked("ok"))).toBe("ok");
+    expect(profileInstalled(listing("shipped"), checked("outdated"))).toBe("outdated");
+    expect(profileInstalled(listing("shipped"), checked("missing"))).toBe("missing");
+    expect(profileInstalled(listing("shipped"), null)).toBeNull();
+  });
+
+  it("reads any other program from whether its find resolves here", () => {
+    expect(profileInstalled(listing("user", "/usr/bin/krita"), null)).toBe("ok");
+    expect(profileInstalled(listing("user"), null)).toBe("missing");
+  });
+});

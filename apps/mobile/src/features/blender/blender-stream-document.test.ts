@@ -15,6 +15,10 @@ describe("mobile Blender stream bridge", () => {
       null,
     );
     expect(blenderStreamMessage("not json")).toBe(null);
+    expect(blenderStreamMessage('{"type":"status","status":"unreachable"}')).toEqual({
+      type: "status",
+      status: "unreachable",
+    });
     expect(blenderStreamMessage('{"type":"frameSize","width":1046,"height":2004}')).toEqual({
       type: "frameSize",
       width: 1046,
@@ -24,30 +28,37 @@ describe("mobile Blender stream bridge", () => {
 });
 
 describe("mobile Blender viewer recovery", () => {
-  it("refreshes a refused ticket a few times, then waits for Reconnect", () => {
+  it("refreshes a refused ticket a few times, then keeps trying with backoff while it can't reach the stream", () => {
     let state = initialBlenderViewer("v0");
     for (const viewer of ["v1", "v2", "v3"]) {
-      state = blenderViewerReducer(state, { type: "unauthorized", viewer });
-      expect(state).toMatchObject({ status: "connecting", viewer });
+      state = blenderViewerReducer(state, { type: "refused", viewer });
+      expect(state).toMatchObject({ status: "connecting", viewer, retryInMs: null });
     }
-    state = blenderViewerReducer(state, { type: "unauthorized", viewer: "v4" });
-    expect(state).toMatchObject({ status: "error", viewer: "v3" });
-    state = blenderViewerReducer(state, { type: "reconnect", viewer: "v5" });
-    expect(state).toMatchObject({ status: "connecting", viewer: "v5" });
-    state = blenderViewerReducer(state, { type: "unauthorized", viewer: "v6" });
-    expect(state).toMatchObject({ status: "connecting", viewer: "v6" });
+    // A fresh ticket refused again is the network: wait, then try again with another viewer.
+    state = blenderViewerReducer(state, { type: "refused", viewer: "v4" });
+    expect(state).toMatchObject({ status: "unreachable", viewer: "v3", retryInMs: 500 });
+    state = blenderViewerReducer(state, { type: "retry", viewer: "v5" });
+    expect(state).toMatchObject({ status: "unreachable", viewer: "v5", retryInMs: null });
+    // The new viewer's own "connecting" doesn't hide that it still can't reach the stream.
+    state = blenderViewerReducer(state, { type: "status", status: "connecting" });
+    expect(state.status).toBe("unreachable");
+    state = blenderViewerReducer(state, { type: "refused", viewer: "v6" });
+    expect(state).toMatchObject({ status: "unreachable", retryInMs: 1000 });
 
-    // A live stream forgets earlier refusals, so a later one retries again.
-    for (const viewer of ["v7", "v8"]) {
-      state = blenderViewerReducer(state, { type: "unauthorized", viewer });
-    }
+    // Once live, earlier refusals are forgotten.
+    state = blenderViewerReducer(state, { type: "retry", viewer: "v7" });
     state = blenderViewerReducer(state, { type: "status", status: "live" });
-    for (const viewer of ["v9", "v10", "v11"]) {
-      state = blenderViewerReducer(state, { type: "unauthorized", viewer });
-      expect(state, "retries after the stream was live").toMatchObject({
-        status: "connecting",
-        viewer,
-      });
-    }
+    state = blenderViewerReducer(state, { type: "refused", viewer: "v8" });
+    expect(state).toMatchObject({ status: "connecting", viewer: "v8" });
+  });
+
+  it("stops for a viewer that died, until Reconnect", () => {
+    let state = blenderViewerReducer(initialBlenderViewer("v2"), {
+      type: "status",
+      status: "error",
+    });
+    expect(state.status).toBe("error");
+    state = blenderViewerReducer(state, { type: "reconnect", viewer: "v3" });
+    expect(state).toMatchObject({ status: "connecting", viewer: "v3" });
   });
 });

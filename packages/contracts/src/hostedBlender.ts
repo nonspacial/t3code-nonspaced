@@ -871,6 +871,8 @@ export const HostedBlenderStreamServerMessage = Schema.Union([
     /** The hardware encoder refused a session, so this stream encodes on the CPU. */
     softwareEncode: Schema.optionalKey(Schema.Boolean),
   }),
+  /** The answer to a viewer's `ping`: the link is alive, even with no frame to send. */
+  Schema.Struct({ type: Schema.Literal("pong") }),
 ]);
 export type HostedBlenderStreamServerMessage = typeof HostedBlenderStreamServerMessage.Type;
 
@@ -878,6 +880,11 @@ export type HostedBlenderStreamServerMessage = typeof HostedBlenderStreamServerM
 export const HostedBlenderStreamClientMessage = Schema.Union([
   /** The last frame arrived; the next one may be sent. */
   Schema.Struct({ type: Schema.Literal("ack") }),
+  /**
+   * Is the link alive? Answered at once with `pong`, which an idle viewport (no frames, no
+   * stats) never otherwise sends. Servers from before it ignore it.
+   */
+  Schema.Struct({ type: Schema.Literal("ping") }),
   /**
    * The pane's size in device pixels. The display follows the viewer in control, or else the
    * one that most recently opened or showed its pane.

@@ -44,6 +44,10 @@ const stream = vi.hoisted(() => ({
   profiles: null as unknown,
   profilesAsked: 0,
   servesPrograms: true,
+  /** The host has said this session lacks orchestration:read, which watching needs. */
+  watchDenied: false,
+  /** What the pane told the client about the network, in order. */
+  online: [] as boolean[],
   /** Unsaved image edits hold any quit that isn't a discard. */
   imagesHold: false,
   /** Blender has another file open than the quit named, so the next quit is refused. */
@@ -87,6 +91,7 @@ vi.mock(import("@t3tools/client-runtime/hosted-blender/stream"), async (original
         if (stream.visible.at(-1) !== visible) stream.visible.push(visible);
       },
       send: (message: HostedBlenderViewerMessage) => stream.sent.push(message),
+      setOnline: (online: boolean) => stream.online.push(online),
       stop: () => {
         stream.stopped += 1;
       },
@@ -166,12 +171,12 @@ vi.mock(import("~/state/hostedBlender"), async (original) => ({
   useHostedBlenderSetupState: (() => stream.setup) as never,
   // Each program streams under its own profile's route; one access per program, as the atom keeps.
   useHostedBlenderStreamAccess: ((_environmentId: unknown, profile = "blender") => {
-    if (profile === "blender") return stream.access;
+    if (profile === "blender") return { access: stream.access, failure: null };
     const access = (stream.programAccess[String(profile)] ??= {
       ...stream.access,
       wsBase: `wss://t3/${String(profile)}`,
     });
-    return access;
+    return { access, failure: null };
   }) as never,
   useHostedProgramProfiles: ((environmentId: unknown) => {
     if (environmentId !== null) stream.profilesAsked += 1;
@@ -183,6 +188,10 @@ vi.mock(import("~/state/hostedBlender"), async (original) => ({
   }) as never,
 }));
 // Whether the host serves hosted programs, and so `hostedProgram.listProfiles`.
+vi.mock(import("~/state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScopeDenied: (() => stream.watchDenied) as never,
+}));
 vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
   useServerConfigs: (() =>
@@ -259,6 +268,8 @@ const startup = (): Disposable => {
   stream.profiles = null;
   stream.profilesAsked = 0;
   stream.servesPrograms = true;
+  stream.watchDenied = false;
+  stream.online = [];
   stream.access = {
     httpBase: "https://t3",
     wsBase: "wss://t3/blender",
@@ -267,6 +278,72 @@ const startup = (): Disposable => {
   };
   return { [Symbol.dispose]: installKeyboardCapture() };
 };
+
+it("keeps the last frame dimmed under a notice when the link dies, and tells the client when the network goes", async () => {
+  using _app = startup();
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>,
+  );
+  await expect.element(screen.getByText("Watching")).toBeInTheDocument();
+  expect(stream.online).toEqual([true]);
+  globalThis.dispatchEvent(new Event("offline"));
+  expect(stream.online.length).toBe(2);
+  await control({ canOperate: true, controller: "you" });
+
+  // The client gave up a silent link: it let control go and can't reach the stream.
+  await act(async () => {
+    stream.events?.onControl?.({ canOperate: false, controller: "unclaimed" });
+    stream.events?.onStatus("unreachable");
+  });
+  await expect
+    .element(screen.getByText("Can't reach the stream from this network. Still trying."))
+    .toBeVisible();
+  expect(document.querySelector("canvas")?.className).toContain("opacity-70");
+  await expect.element(screen.getByText("Not connected")).toBeInTheDocument();
+  // A replacement socket says who controls before its first frame: the toolbar waits for play.
+  await control({ canOperate: true, controller: "unclaimed" });
+  await expect.element(screen.getByText("Take control")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("You're in control")).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Watching")).not.toBeInTheDocument();
+  // Playing again, control is offered as before.
+  await act(async () => stream.events?.onStatus("live"));
+  await expect.element(screen.getByText("Take control")).toBeInTheDocument();
+});
+
+it("stops watching once the host says this session can't, over the frame it showed", async () => {
+  using _app = startup();
+  const ui = () => (
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>
+  );
+  await using screen = await render(ui());
+  await expect.element(screen.getByText("Watching")).toBeInTheDocument();
+  expect(stream.clients).toBe(1);
+  await control({ canOperate: true, controller: "you" });
+
+  stream.watchDenied = true;
+  await screen.rerender(ui());
+  await expect.element(screen.getByText("This session can't watch this program.")).toBeVisible();
+  // The socket is closed, nothing retries, and this device holds no control.
+  expect(stream.stopped).toBe(1);
+  expect(stream.clients).toBe(1);
+  await expect.element(screen.getByText("You're in control")).not.toBeInTheDocument();
+});
+
+it("never opens a stream for a session the host has said can't watch", async () => {
+  using _app = startup();
+  stream.watchDenied = true;
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>,
+  );
+  await expect.element(screen.getByText("This session can't watch this program.")).toBeVisible();
+  expect(stream.clients).toBe(0);
+});
 
 it("takes control on a click, and gives control back on a click outside", async () => {
   using _app = startup();

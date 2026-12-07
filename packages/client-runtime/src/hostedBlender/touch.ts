@@ -57,16 +57,21 @@ const distanceOf = (a: TouchPoint, b: TouchPoint) => Math.hypot(a.x - b.x, a.y -
 const clampDelta = (value: number) => Math.max(-MAX_DELTA, Math.min(MAX_DELTA, value));
 
 /**
- * Turns touches on the stream into Blender's mouse: one finger orbits (middle drag), two pan
- * (Shift + middle drag), a pinch zooms (wheel notches), a long press right-clicks and a tap
- * left-clicks. `slop` is how far, in stream pixels, a finger moves before it drags; it is read
- * on each touch, so it follows the stream's scale.
+ * Touches as Blender's mouse: one finger orbits (middle drag), two pan (Shift + middle), a pinch
+ * zooms, a long press right-clicks, a tap left-clicks. `slop` (stream pixels) is read per touch.
+ * `drag: "select"`, for other programs: one finger drags with the left button, two with the middle.
  */
+/** Blender's one-finger orbit, or another program's left-button drag. */
+export type HostedBlenderTouchDrag = "orbit" | "select";
+
 export function createHostedBlenderTouch(options: {
   readonly send: (message: HostedBlenderInputMessage) => void;
   readonly slop: () => number;
+  readonly drag?: HostedBlenderTouchDrag;
 }): HostedBlenderTouch {
   const { send, slop } = options;
+  const select = options.drag === "select";
+  const dragButton = select ? LEFT : MIDDLE;
   const fingers = new Map<number, TouchPoint>();
   let gesture: Gesture = { kind: "idle" };
   let captured = false;
@@ -95,10 +100,10 @@ export function createHostedBlenderTouch(options: {
 
   const release = () => {
     clearTimer();
-    if (gesture.kind === "orbit") button(MIDDLE, false);
+    if (gesture.kind === "orbit") button(dragButton, false);
     if (gesture.kind === "pan") {
       button(MIDDLE, false);
-      send({ type: "key", code: SHIFT, pressed: false });
+      if (!select) send({ type: "key", code: SHIFT, pressed: false });
     }
   };
 
@@ -151,7 +156,7 @@ export function createHostedBlenderTouch(options: {
           if (distanceOf(gesture.start, point) <= slop()) return;
           clearTimer();
           pointer(gesture.start);
-          button(MIDDLE, true);
+          button(dragButton, true);
           moveTo(gesture.start, point);
           gesture = { kind: "orbit", last: point };
           return;
@@ -177,7 +182,7 @@ export function createHostedBlenderTouch(options: {
             gesture = { kind: "pinch", base: Math.log(gesture.distance) };
             return zoom(both);
           }
-          send({ type: "key", code: SHIFT, pressed: true });
+          if (!select) send({ type: "key", code: SHIFT, pressed: true });
           button(MIDDLE, true);
           moveTo(gesture.centre, centre);
           gesture = { kind: "pan", last: centre };

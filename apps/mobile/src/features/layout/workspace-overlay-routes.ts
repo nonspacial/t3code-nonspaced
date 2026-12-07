@@ -37,6 +37,7 @@ const LISTED_OVERLAY_ROUTES: ReadonlySet<string> = new Set([
   "ThreadReviewComment",
   "ThreadDevicePreview",
   "ThreadBlender",
+  "ThreadPrograms",
   "ThreadBrowserPreview",
   "ThreadSettingsSheet",
   "WorkflowStep",

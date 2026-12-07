@@ -64,7 +64,13 @@ it("warns after opening the saved file while the desktop Blender keeps unsaved c
     expect(asked?.title).toBe("Your desktop Blender has unsaved changes to hero.blend");
     const openHere = asked?.buttons?.find((button) => button.text === "Open saved file here");
     await act(async () => openHere?.onPress?.());
-    await vi.waitFor(() => expect(harness.navigate).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(harness.navigate).toHaveBeenCalledWith("ThreadPrograms", {
+        environmentId: "environment-1",
+        threadId: "thread-1",
+        program: "blender",
+      }),
+    );
     expect(harness.open.mock.calls.at(-1)).toEqual([
       {
         environmentId: target.environmentId,
@@ -101,6 +107,7 @@ it("asks before opening when memory is short, naming who holds it, and opens on 
             holder: "thread-9",
             bytes: 30 * 1024 ** 3,
           },
+          { kind: "program", name: "FreeCAD", holder: "thread-3", bytes: 4 * 1024 ** 3 },
         ],
       }),
     ),
@@ -117,12 +124,19 @@ it("asks before opening when memory is short, naming who holds it, and opens on 
     await act(async () => action?.onPress());
     const asked = harness.alerts.at(-1);
     expect(asked?.title).toBe("Open anyway?");
+    // As web asks it: the holders listed as the language lists them, then what opening risks.
     expect(asked?.message).toBe(
-      "Not enough memory: Blender (city.blend) holds 30.0 GB. Open anyway?",
+      "Not enough memory: Blender (city.blend) holds 30.0 GB and FreeCAD holds 4.0 GB. Open anyway? Opening it may slow the computer down. T3 Code never stops a running program to free memory: quit one to make room.",
     );
     const yes = asked?.buttons?.find((button) => button.text === "Open anyway");
     await act(async () => yes?.onPress?.());
-    await vi.waitFor(() => expect(harness.navigate).toHaveBeenCalled());
+    await vi.waitFor(() =>
+      expect(harness.navigate).toHaveBeenCalledWith("ThreadPrograms", {
+        environmentId: "environment-1",
+        threadId: "thread-1",
+        program: "blender",
+      }),
+    );
     expect(harness.open.mock.calls.at(-1)).toEqual([
       {
         environmentId: target.environmentId,
