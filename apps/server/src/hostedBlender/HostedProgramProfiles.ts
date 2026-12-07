@@ -447,7 +447,7 @@ const make = Effect.gen(function* () {
               ? resolveMade(made)
               : undefined;
         return resolving === undefined
-          ? Effect.succeed(undefined)
+          ? Effect.undefined
           : resolving.pipe(
               Effect.map((resolved) => withSetupState(resolved, hostedPrograms, build)),
             );
