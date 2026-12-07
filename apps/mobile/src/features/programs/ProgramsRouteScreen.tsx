@@ -182,6 +182,8 @@ function ProgramsScreen(
     );
   const content = (
     <ProgramContent
+      // Each program and copy keeps its own control, details and stream.
+      key={`${activeId ?? "none"}:${props.role}`}
       {...props}
       working={working.data}
       workingError={working.error}
