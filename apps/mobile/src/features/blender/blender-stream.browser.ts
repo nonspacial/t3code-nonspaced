@@ -24,8 +24,13 @@ const KEY_Z = 44;
 const SLOP_CSS_PIXELS = 10;
 const MAX_STREAM_COORDINATE = 7680;
 
+// A fold resizes the view several times in a moment; the display follows once it settles.
+const MEASURE_SETTLE_MS = 250;
+
 interface Viewer {
   readonly stream: HostedBlenderStreamClient;
+  /** Sizes the display to the view once it has settled: after a layout the app saw change. */
+  readonly measure: () => void;
   /** The frame on screen as a PNG; null before one has arrived. */
   readonly snapshot: () => {
     readonly dataUrl: string;
@@ -52,6 +57,8 @@ export function command(next: BlenderStreamCommand) {
       return active.stream.send({ type: "takeControl", takeOver: next.takeOver });
     case "releaseControl":
       return active.stream.send({ type: "releaseControl" });
+    case "measure":
+      return active.measure();
     case "snapshot": {
       const message = JSON.stringify({ type: "snapshot", frame: active.snapshot() });
       // oxlint-disable-next-line unicorn/require-post-message-target-origin -- The native WebView bridge takes one string.
@@ -210,7 +217,24 @@ export function start(configuration: BlenderStreamConfiguration) {
     fit();
   };
   resize();
-  window.addEventListener("resize", resize);
+  let settleTimer: ReturnType<typeof setTimeout> | null = null;
+  const measure = () => {
+    fit();
+    if (settleTimer !== null) clearTimeout(settleTimer);
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      resize();
+    }, MEASURE_SETTLE_MS);
+  };
+  window.addEventListener("resize", measure);
+  // Android's WebView can change size on a fold without a resize event; its surface still does.
+  const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+  observer?.observe(surface);
+  // The WebView follows the OS network: it knows a network went before the socket does.
+  const showOnline = () => client.setOnline(navigator.onLine);
+  showOnline();
+  window.addEventListener("online", showOnline);
+  window.addEventListener("offline", showOnline);
 
   active = {
     stream: client,
@@ -223,8 +247,13 @@ export function start(configuration: BlenderStreamConfiguration) {
       x: Math.round(Math.min(canvas.width, MAX_STREAM_COORDINATE) / 2),
       y: Math.round(Math.min(canvas.height, MAX_STREAM_COORDINATE) / 2),
     }),
+    measure,
     dispose: () => {
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", measure);
+      observer?.disconnect();
+      if (settleTimer !== null) clearTimeout(settleTimer);
+      window.removeEventListener("online", showOnline);
+      window.removeEventListener("offline", showOnline);
       touch?.dispose();
       touch = null;
       client.stop();

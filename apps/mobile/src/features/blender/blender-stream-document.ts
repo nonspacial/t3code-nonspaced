@@ -24,7 +24,9 @@ export type BlenderStreamCommand =
   /** Z, which opens Blender's shading pie. */
   | { readonly type: "shadingPie" }
   /** The frame on screen, which the page answers with a `snapshot` message. */
-  | { readonly type: "snapshot" };
+  | { readonly type: "snapshot" }
+  /** The view's layout changed (a fold, a rotation): size the display to it once settled. */
+  | { readonly type: "measure" };
 
 const BlenderStreamMessage = Schema.Union([
   Schema.Struct({

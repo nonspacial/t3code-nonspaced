@@ -256,6 +256,88 @@ it("says the stream can't be reached when no connection opens in time, and keeps
   client.stop();
 });
 
+describe("a live stream whose link dies", () => {
+  const live = () => {
+    FakeSocket.instances = [];
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    vi.stubGlobal("WebSocket", FakeSocket);
+    vi.stubGlobal("EncodedVideoChunk", vi.fn());
+    vi.stubGlobal("VideoDecoder", vi.fn());
+    const statuses: string[] = [];
+    const control = vi.fn();
+    const client = createHostedBlenderStreamClient(
+      {
+        access: {
+          httpBase: "https://t3",
+          wsBase: "wss://t3/blender",
+          credentials: false,
+          query: {},
+        },
+        threadId: "thread-1",
+      },
+      { present: vi.fn(() => true) },
+      {
+        onStatus: (status) => statuses.push(status),
+        onStats: vi.fn(),
+        onFrameRate: vi.fn(),
+        onUnauthorized: vi.fn(),
+        onControl: control,
+      },
+    );
+    const socket = FakeSocket.instances[0]!;
+    socket.open();
+    socket.receive(JSON.stringify({ type: "control", canOperate: true, controller: "you" }));
+    const pings = () =>
+      socket.sent.filter((message) => message === JSON.stringify({ type: "ping" }));
+    return { client, socket, statuses, control, pings };
+  };
+
+  it("says so within seconds when a server that answers pings goes silent, and tries again", () => {
+    const { client, socket, statuses, control, pings } = live();
+    vi.advanceTimersByTime(2_000);
+    expect(pings()).toHaveLength(1);
+    socket.receive(JSON.stringify({ type: "pong" }));
+    // The network drops: the socket stays open, but nothing more arrives.
+    vi.advanceTimersByTime(5_000);
+    expect(statuses).not.toContain("unreachable");
+    vi.advanceTimersByTime(4_000);
+    expect(statuses.at(-1)).toBe("unreachable");
+    expect(socket.closed).toBe(true);
+    expect(control).toHaveBeenLastCalledWith({ canOperate: false, controller: "unclaimed" });
+    // Recovery is the usual backoff.
+    vi.advanceTimersByTime(500);
+    expect(FakeSocket.instances).toHaveLength(2);
+    FakeSocket.instances[1]!.open();
+    expect(statuses.at(-1)).toBe("connecting");
+    client.stop();
+  });
+
+  it("never calls a server from before pings stalled for being quiet", () => {
+    const { client, socket, statuses } = live();
+    vi.advanceTimersByTime(60_000);
+    expect(statuses).not.toContain("unreachable");
+    expect(socket.closed).toBe(false);
+    client.stop();
+  });
+
+  it("gives up at once when the device goes offline, and tries at once when it is back", () => {
+    const { client, socket, statuses, control } = live();
+    client.setOnline(false);
+    expect(socket.closed).toBe(true);
+    expect(statuses.at(-1)).toBe("unreachable");
+    expect(control).toHaveBeenLastCalledWith({ canOperate: false, controller: "unclaimed" });
+    // Offline, nothing is tried however long it lasts.
+    vi.advanceTimersByTime(60_000);
+    expect(FakeSocket.instances).toHaveLength(1);
+    client.setOnline(true);
+    expect(FakeSocket.instances).toHaveLength(2);
+    client.stop();
+  });
+});
+
 it("waits to retry a stalled connection until its pane is on screen again", () => {
   FakeSocket.instances = [];
   vi.useFakeTimers();

@@ -42,6 +42,7 @@ import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
 import { Notice } from "../../components/ui/Notice";
+import { cn } from "../../lib/cn";
 import { uuidv4 } from "../../lib/uuid";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { m } from "../../i18n/messages";
@@ -592,17 +593,23 @@ export function ProgramStream({
   };
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the toolbar lives in the parent; leaving the stream leaves this device view-only there
   useEffect(() => () => onControl(VIEW_ONLY), [onControl]);
+  // The stream's own state while it isn't live, never the control it had before.
   const statusText =
-    control.controller === "you"
-      ? gt`You're in control`
-      : control.controller === "another-viewer"
-        ? gt`Another device is in control`
-        : control.canOperate
-          ? gt`Watching. Tap to take control.`
-          : gt({ context: "hosted Blender pane status, viewing without control" })`Watching`;
+    status === "connecting"
+      ? gt`Connecting…`
+      : status !== "live"
+        ? gt`Not connected`
+        : control.controller === "you"
+          ? gt`You're in control`
+          : control.controller === "another-viewer"
+            ? gt`Another device is in control`
+            : control.canOperate
+              ? gt`Watching. Tap to take control.`
+              : gt({ context: "hosted Blender pane status, viewing without control" })`Watching`;
   const stats = [
     frameSize ? `${frameSize.width}×${frameSize.height}` : null,
-    rate ? `${rate.framesPerSecond} fps` : null,
+    // A rate from before the link died would read as current.
+    rate && status === "live" ? `${rate.framesPerSecond} fps` : null,
     memoryBytes !== null ? formatAttachmentSize(memoryBytes, messages, locale) : null,
   ]
     .filter((part) => part !== null)
@@ -627,7 +634,11 @@ export function ProgramStream({
                 : null;
   return (
     <View className="flex-1">
-      <View className="m-2 flex-1 overflow-hidden rounded-xl">
+      <View
+        className="m-2 flex-1 overflow-hidden rounded-xl"
+        // A fold changes the view's size; the page sizes the display to it once it settles.
+        onLayout={() => streamRef.current?.command({ type: "measure" })}
+      >
         {access && !denied ? (
           <BlenderStreamWebView
             key={viewer}
@@ -648,7 +659,13 @@ export function ProgramStream({
         ) : null}
         {/* Over any frame a viewer showed before: a denial or a lost ticket outranks it. */}
         {status !== "live" || accessState !== "ready" ? (
-          <View className="absolute inset-0 items-center justify-center gap-4 bg-black px-6">
+          <View
+            className={cn(
+              "absolute inset-0 items-center justify-center gap-4 px-6",
+              // A link that died keeps its last frame, dimmed under the notice.
+              status === "unreachable" && accessState === "ready" ? "bg-black/60" : "bg-black",
+            )}
+          >
             {accessState === "denied" ? (
               <AppText accessibilityRole="alert" className="text-center text-sm text-white/80">
                 {gt`This session can't watch this program.`}

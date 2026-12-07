@@ -29,6 +29,7 @@ const decodeClientMessage = Schema.decodeUnknownOption(
 );
 
 const isProfileId = Schema.is(HostedProgramProfileId);
+const PONG = JSON.stringify({ type: "pong" });
 
 /**
  * The program a socket path names: `<profile>/ws` under the hosted-program route, or Blender on
@@ -117,6 +118,7 @@ const makeHandler = Effect.fnUntraced(function* (blender: HostedBlender.HostedBl
         );
         if (Option.isNone(message)) return;
         if (message.value.type === "ack") return yield* viewer.ack;
+        if (message.value.type === "ping") return yield* write(PONG);
         if (message.value.type === "resize") {
           return yield* viewer.resize(message.value.width, message.value.height);
         }

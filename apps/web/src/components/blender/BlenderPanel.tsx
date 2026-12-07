@@ -1550,6 +1550,11 @@ function BlenderStream(props: {
     const showVisibility = () => client.setVisible(onScreen());
     showVisibility();
     document.addEventListener("visibilitychange", showVisibility);
+    // The browser knows the network went before the socket does.
+    const showOnline = () => client.setOnline(navigator.onLine);
+    showOnline();
+    globalThis.addEventListener("online", showOnline);
+    globalThis.addEventListener("offline", showOnline);
     // Real pixels, so HiDPI screens get a sharp stream.
     const resize = () => {
       const ratio = globalThis.devicePixelRatio || 1;
@@ -1561,6 +1566,8 @@ function BlenderStream(props: {
     return () => {
       if (retryTimer !== null) clearTimeout(retryTimer);
       document.removeEventListener("visibilitychange", showVisibility);
+      globalThis.removeEventListener("online", showOnline);
+      globalThis.removeEventListener("offline", showOnline);
       stopObserving();
       stopWatchingRatio();
       client.stop();
@@ -1756,14 +1763,25 @@ function BlenderStream(props: {
       >
         <canvas
           ref={canvasRef}
-          className={status === "live" && !denied ? "max-h-full max-w-full" : "hidden"}
+          className={
+            denied
+              ? "hidden"
+              : status === "live"
+                ? "max-h-full max-w-full"
+                : // A link that died keeps its last frame, dimmed under the notice.
+                  status === "unreachable"
+                  ? "max-h-full max-w-full opacity-40"
+                  : "hidden"
+          }
         />
         {accessState === "denied" ? (
           <p role="alert" className="px-4 text-center text-sm text-white/80">
             <T>This session can't watch this program.</T>
           </p>
-        ) : accessState === "retry" ? (
-          <StreamStatus status="unreachable" />
+        ) : accessState === "retry" || status === "unreachable" ? (
+          <div className="absolute inset-0 flex items-center justify-center">
+            <StreamStatus status="unreachable" />
+          </div>
         ) : status === "live" ? null : (
           <StreamStatus status={status} />
         )}

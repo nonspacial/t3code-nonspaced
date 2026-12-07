@@ -65,6 +65,11 @@ export interface HostedBlenderStreamClient {
   readonly setVisible: (visible: boolean) => void;
   /** Dropped while disconnected: control doesn't survive a reconnect. */
   readonly send: (message: HostedBlenderViewerMessage) => void;
+  /**
+   * Whether the device has a network, as the platform says. Going offline gives up the
+   * connection at once; coming back tries again at once.
+   */
+  readonly setOnline: (online: boolean) => void;
   readonly stop: () => void;
 }
 
@@ -93,6 +98,10 @@ export const refusedStreamRetry = (
 const ACK = JSON.stringify({ type: "ack" });
 // Long enough for a slow mobile network's TLS and upgrade, short enough not to look stuck.
 const UNREACHABLE_AFTER_MS = 10_000;
+const PING = JSON.stringify({ type: "ping" });
+// An idle viewport sends nothing, so the link is asked; a few missed answers mean it is dead.
+const PING_INTERVAL_MS = 2_000;
+const SILENT_AFTER_MS = 6_000;
 // As the device stream's decoder: past this many queued chunks the decoder has fallen behind.
 const SOFT_DECODE_QUEUE = 8;
 const decodeServerMessage = Schema.decodeUnknownOption(
@@ -238,8 +247,10 @@ export function createHostedBlenderStreamClient(
   let openDeadline: ReturnType<typeof setTimeout> | null = null;
   let stalls = 0;
   let unreachable = false;
-  // A stalled attempt given up while no pane showed the stream: retried once one does.
+  // A connection given up while nobody watched or the device was offline: retried once both hold.
   let stalledWhileHidden = false;
+  let online = true;
+  let pingTimer: ReturnType<typeof setInterval> | null = null;
   let failures = 0;
   let decoder: VideoDecoder | null = null;
   // The SPS the decoder was configured with; a keyframe with another one is a new frame size.
@@ -412,24 +423,23 @@ export function createHostedBlenderStreamClient(
     ws.binaryType = "arraybuffer";
     socket = ws;
     let opened = false;
+    // When this socket last heard anything, and whether its server answers pings at all.
+    let lastHeard = Date.now();
+    let answersPings = false;
     clearOpenDeadline();
+    // A socket stuck connecting never says so on some networks: give it up and try afresh.
     openDeadline = setTimeout(() => {
       openDeadline = null;
       if (stopped || socket !== ws || opened) return;
-      // A socket stuck connecting never says so on some networks: give it up and try afresh.
-      socket = null;
-      ws.close();
-      if (!unreachable) {
-        unreachable = true;
-        events.onStatus("unreachable");
-      }
-      // Nobody is watching: no point trying again until somebody is.
-      if (!visible) {
-        stalledWhileHidden = true;
-        return;
-      }
-      retryTimer = setTimeout(connect, unreachableRetryDelay(++stalls));
+      giveUp(ws);
     }, UNREACHABLE_AFTER_MS);
+    clearPings();
+    pingTimer = setInterval(() => {
+      if (socket !== ws || !opened) return;
+      // An open socket the network dropped stays open, silent: only its missed pongs tell.
+      if (answersPings && Date.now() - lastHeard > SILENT_AFTER_MS) return giveUp(ws);
+      ws.send(PING);
+    }, PING_INTERVAL_MS);
     ws.addEventListener("open", () => {
       if (socket !== ws) return;
       opened = true;
@@ -444,6 +454,7 @@ export function createHostedBlenderStreamClient(
     });
     ws.addEventListener("message", (event) => {
       if (socket !== ws) return;
+      lastHeard = Date.now();
       if (event.data instanceof ArrayBuffer) {
         failures = 0;
         onFrame(ws, event.data);
@@ -469,12 +480,16 @@ export function createHostedBlenderStreamClient(
           return events.onCursor?.(message.value.captured);
         case "viewport":
           return;
+        case "pong":
+          answersPings = true;
+          return;
       }
     });
     ws.addEventListener("close", (event) => {
       if (socket !== ws) return;
       socket = null;
       clearOpenDeadline();
+      clearPings();
       closeDecoder();
       controlling = false;
       events.onControl?.(VIEW_ONLY);
@@ -507,6 +522,46 @@ export function createHostedBlenderStreamClient(
     openDeadline = null;
   }
 
+  function clearPings() {
+    if (pingTimer !== null) clearInterval(pingTimer);
+    pingTimer = null;
+  }
+
+  /**
+   * Abandons a socket the network can't carry: one stuck connecting, a live one gone silent, or
+   * any once the device is offline. Control is let go here, since the server can't hear this
+   * device; the stream is unreachable until a later attempt opens.
+   */
+  function giveUp(ws: WebSocket) {
+    if (socket !== ws) return;
+    socket = null;
+    clearOpenDeadline();
+    clearPings();
+    closeDecoder();
+    controlling = false;
+    events.onControl?.(VIEW_ONLY);
+    events.onCursor?.(false);
+    live = false;
+    ws.close();
+    if (!unreachable) {
+      unreachable = true;
+      events.onStatus("unreachable");
+    }
+    // Nobody is watching, or there's no network: no point trying again until both are back.
+    if (!visible || !online) {
+      stalledWhileHidden = true;
+      return;
+    }
+    retryTimer = setTimeout(connect, unreachableRetryDelay(++stalls));
+  }
+
+  /** Tries again now, after a give-up that waited for the pane or the network. */
+  function resume() {
+    if (stopped || !stalledWhileHidden || !visible || !online) return;
+    stalledWhileHidden = false;
+    connect();
+  }
+
   const reconnect = () => {
     const ws = socket;
     socket = null;
@@ -531,20 +586,29 @@ export function createHostedBlenderStreamClient(
     setVisible: (next) => {
       if (next === visible) return;
       visible = next;
-      if (visible && stalledWhileHidden && !stopped) {
-        stalledWhileHidden = false;
-        connect();
-        return;
-      }
+      if (visible && stalledWhileHidden) return resume();
       sendVisibility();
     },
     send: (message) => {
       if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify(message));
     },
+    setOnline: (next) => {
+      if (next === online) return;
+      online = next;
+      if (!online) {
+        if (retryTimer !== null) clearTimeout(retryTimer);
+        retryTimer = null;
+        if (socket !== null) giveUp(socket);
+        else if (!stopped) stalledWhileHidden = true;
+        return;
+      }
+      resume();
+    },
     stop: () => {
       stopped = true;
       if (retryTimer !== null) clearTimeout(retryTimer);
       clearOpenDeadline();
+      clearPings();
       const ws = socket;
       socket = null;
       closeDecoder();

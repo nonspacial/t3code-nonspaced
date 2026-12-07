@@ -46,6 +46,8 @@ const stream = vi.hoisted(() => ({
   servesPrograms: true,
   /** The host has said this session lacks orchestration:read, which watching needs. */
   watchDenied: false,
+  /** What the pane told the client about the network, in order. */
+  online: [] as boolean[],
   /** Unsaved image edits hold any quit that isn't a discard. */
   imagesHold: false,
   /** Blender has another file open than the quit named, so the next quit is refused. */
@@ -89,6 +91,7 @@ vi.mock(import("@t3tools/client-runtime/hosted-blender/stream"), async (original
         if (stream.visible.at(-1) !== visible) stream.visible.push(visible);
       },
       send: (message: HostedBlenderViewerMessage) => stream.sent.push(message),
+      setOnline: (online: boolean) => stream.online.push(online),
       stop: () => {
         stream.stopped += 1;
       },
@@ -266,6 +269,7 @@ const startup = (): Disposable => {
   stream.profilesAsked = 0;
   stream.servesPrograms = true;
   stream.watchDenied = false;
+  stream.online = [];
   stream.access = {
     httpBase: "https://t3",
     wsBase: "wss://t3/blender",
@@ -274,6 +278,31 @@ const startup = (): Disposable => {
   };
   return { [Symbol.dispose]: installKeyboardCapture() };
 };
+
+it("keeps the last frame dimmed under a notice when the link dies, and tells the client when the network goes", async () => {
+  using _app = startup();
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>,
+  );
+  await expect.element(screen.getByText("Watching")).toBeInTheDocument();
+  expect(stream.online).toEqual([true]);
+  globalThis.dispatchEvent(new Event("offline"));
+  expect(stream.online.length).toBe(2);
+  await control({ canOperate: true, controller: "you" });
+
+  // The client gave up a silent link: it let control go and can't reach the stream.
+  await act(async () => {
+    stream.events?.onControl?.({ canOperate: false, controller: "unclaimed" });
+    stream.events?.onStatus("unreachable");
+  });
+  await expect
+    .element(screen.getByText("Can't reach the stream from this network. Still trying."))
+    .toBeVisible();
+  expect(document.querySelector("canvas")?.className).toContain("opacity-40");
+  await expect.element(screen.getByText("You're in control")).not.toBeInTheDocument();
+});
 
 it("stops watching once the host says this session can't, over the frame it showed", async () => {
   using _app = startup();

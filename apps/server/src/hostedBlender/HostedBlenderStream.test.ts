@@ -329,3 +329,30 @@ it.effect("passes visibility on, and handles a viewer's messages one at a time",
     expect(seen.at(-1)).toEqual({ visible: true });
   }),
 );
+
+it.effect("answers a viewer's ping at once, so a client can tell a live link from a dead one", () =>
+  Effect.gen(function* () {
+    const output = yield* Queue.make<HostedBlender.HostedBlenderViewerOutput>();
+    const inputs: unknown[] = [];
+    const socket = yield* serve([AuthOrchestrationReadScope], () =>
+      Effect.succeed({
+        _tag: "attached" as const,
+        viewer: {
+          output,
+          ack: Effect.void,
+          resize: () => Effect.void,
+          setVisible: () => Effect.void,
+          input: (message) => Effect.sync(() => inputs.push(message)),
+        },
+      }),
+    );
+    const pong = Promise.withResolvers<unknown>();
+    socket.addEventListener("message", (event) => {
+      if (typeof event.data === "string") pong.resolve(JSON.parse(event.data));
+    });
+    // A watch-only session pings too: liveness needs no control.
+    socket.addEventListener("open", () => socket.send(JSON.stringify({ type: "ping" })));
+    expect(yield* Effect.promise(() => pong.promise)).toEqual({ type: "pong" });
+    expect(inputs).toEqual([]);
+  }),
+);
