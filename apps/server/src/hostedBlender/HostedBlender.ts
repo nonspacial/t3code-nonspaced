@@ -600,9 +600,14 @@ export class HostedBlender extends Context.Service<
      * The thread's agent listener, or null with no hosted Blender. `wait` waits for a starting
      * listener to settle; one that never does counts as failed.
      */
+    /** `profile`: the program whose listener it reports, Blender's unless named. */
     readonly agentListener: (
       threadId: ThreadId,
-      options?: { readonly wait?: boolean; readonly role?: HostedBlenderRole },
+      options?: {
+        readonly wait?: boolean;
+        readonly role?: HostedBlenderRole;
+        readonly profile?: HostedProgramProfileId;
+      },
     ) => Effect.Effect<AgentListenerReport | null>;
     /**
      * What an agent session may reach of the thread's program of another profile in `role` now:
@@ -1682,20 +1687,30 @@ const make = Effect.gen(function* () {
     );
   };
 
-  /** Other threads' held copies of one of the thread's masters that it moved past, unanswered. */
+  /**
+   * Other threads' held copies of one of the thread's masters that it moved past, unanswered: one
+   * master's at a time, so the notice names the only master its answer touches.
+   */
   const heldBehindOf = (threadId: ThreadId): HostedBlenderHeldBehind | undefined => {
-    const masters = mastersOf(threadId);
-    const behind = [...workingCopies].filter(
-      ([id, record]) =>
-        record.state === "held" &&
-        masters.some((known) => known.blendPath === record.master) &&
-        record.threadId !== threadId &&
-        record.kept !== true &&
-        behindMaster.has(id),
-    );
-    const [first, ...rest] = behind.map(([id, record]) => ({ id, heldAt: record.heldAt ?? 0 }));
-    const known = masters.find((master) => master.blendPath === behind[0]?.[1].master);
-    if (first === undefined || known === undefined) return undefined;
+    const behindOf = (known: KnownMaster) =>
+      [...workingCopies].filter(
+        ([id, record]) =>
+          record.state === "held" &&
+          record.master === known.blendPath &&
+          record.profile === known.profile.id &&
+          record.threadId !== threadId &&
+          record.kept !== true &&
+          behindMaster.has(id),
+      );
+    const [known, behind] =
+      mastersOf(threadId)
+        .map((master) => [master, behindOf(master)] as const)
+        .find(([, copies]) => copies.length > 0) ?? [];
+    const [first, ...rest] = (behind ?? []).map(([id, record]) => ({
+      id,
+      heldAt: record.heldAt ?? 0,
+    }));
+    if (first === undefined || known === undefined || behind === undefined) return undefined;
     return {
       copies: [first, ...rest],
       master: known.relativePath,
@@ -6067,17 +6082,33 @@ const make = Effect.gen(function* () {
       return yield* new HostedBlenderError({ reason: "stillSaving" });
     }
     // A running program restores the copy a reload kept in place; nothing else reopens it. A
-    // copy belongs to the program that kept it.
+    // copy belongs to the program that kept it: a master's, to the program named, or whose
+    // master's copy, or running master's own file, the key is.
+    const masterProgram =
+      role !== "master"
+        ? undefined
+        : (named ??
+          options?.profile?.id ??
+          masterCopyNamed(threadId, key)?.known.profile.id ??
+          mastersOf(threadId).find((known) => {
+            const instance = instanceFor(threadId, "master", known.profile.id);
+            return (
+              instance !== undefined &&
+              copyKeyOf(instance.profile.id, instance.endFile.file) === key
+            );
+          })?.profile.id);
     const running =
       role === "master"
-        ? instanceFor(threadId, role)
+        ? masterProgram === undefined
+          ? undefined
+          : instanceFor(threadId, role, masterProgram)
         : instanceFor(threadId, undefined, cardProfileOf(threadId, key));
     if (running !== undefined) {
       cancelOwedClose(running);
       return yield* restoreInPlace(running, key, restore, replaceUnsaved === true);
     }
     if (role === "master") {
-      const copy = masterCopyNamed(threadId, key, named ?? options?.profile?.id);
+      const copy = masterCopyNamed(threadId, key, masterProgram);
       if (copy === undefined || copy.key !== key) {
         return yield* new HostedBlenderError({ reason: "nothingToReopen" });
       }
@@ -7807,49 +7838,51 @@ const make = Effect.gen(function* () {
   const programs: HostedBlender["Service"]["programs"] = Effect.fn("HostedBlender.programs")(
     function* (threadId) {
       yield* Effect.annotateCurrentSpan({ threadId });
-      const master = instanceFor(threadId, "master");
-      return [...workingOf(threadId), ...(master === undefined ? [] : [master])].flatMap(
-        (instance): Array<RunningProgram> => {
-          const role = instance.role;
-          const open = instance.openFile;
-          // A hook names the open file once it has said; before that, and without one, the launch's.
-          const file =
-            open === undefined ? (instance.blendPath === "" ? null : instance.blendPath) : open;
-          const folderProject = instance.profile.project.kind === "folder";
-          // As the pane shows it: the hook's word once it has said, else the title's.
-          const unsaved = unsavedFromHook(instance)
-            ? !instance.stateReported
-              ? "unknown"
-              : instance.dirty
-                ? "yes"
-                : "no"
-            : instance.clean === "unknown"
-              ? "unknown"
-              : instance.clean
-                ? "no"
-                : "yes";
-          return [
-            {
-              role,
-              profile: instance.profile,
-              status: cancellingQuit(instance) ? "starting" : instance.status,
-              file: folderProject ? null : file,
-              folder: folderProject
-                ? instance.blendPath || null
-                : file === null || file === ""
-                  ? null
-                  : path.dirname(file),
-              unsaved,
-              waitingAtPrompt: waitingAtPrompt(instance),
-              instanceId: instance.instanceId,
-              port: instance.mcpPort,
-              softwareEncode: instance.stats?.softwareEncode === true,
-              memoryBytes: instance.memoryBytes,
-              gpuMemoryBytes: instance.gpuMemoryBytes,
-            },
-          ];
-        },
-      );
+      // Every master the thread runs, one per program.
+      const masters = mastersOf(threadId).flatMap((known) => {
+        const master = instanceFor(threadId, "master", known.profile.id);
+        return master === undefined ? [] : [master];
+      });
+      return [...workingOf(threadId), ...masters].flatMap((instance): Array<RunningProgram> => {
+        const role = instance.role;
+        const open = instance.openFile;
+        // A hook names the open file once it has said; before that, and without one, the launch's.
+        const file =
+          open === undefined ? (instance.blendPath === "" ? null : instance.blendPath) : open;
+        const folderProject = instance.profile.project.kind === "folder";
+        // As the pane shows it: the hook's word once it has said, else the title's.
+        const unsaved = unsavedFromHook(instance)
+          ? !instance.stateReported
+            ? "unknown"
+            : instance.dirty
+              ? "yes"
+              : "no"
+          : instance.clean === "unknown"
+            ? "unknown"
+            : instance.clean
+              ? "no"
+              : "yes";
+        return [
+          {
+            role,
+            profile: instance.profile,
+            status: cancellingQuit(instance) ? "starting" : instance.status,
+            file: folderProject ? null : file,
+            folder: folderProject
+              ? instance.blendPath || null
+              : file === null || file === ""
+                ? null
+                : path.dirname(file),
+            unsaved,
+            waitingAtPrompt: waitingAtPrompt(instance),
+            instanceId: instance.instanceId,
+            port: instance.mcpPort,
+            softwareEncode: instance.stats?.softwareEncode === true,
+            memoryBytes: instance.memoryBytes,
+            gpuMemoryBytes: instance.gpuMemoryBytes,
+          },
+        ];
+      });
     },
   );
 
@@ -7909,7 +7942,8 @@ const make = Effect.gen(function* () {
     "HostedBlender.captureView",
   )(function* (threadId, role) {
     yield* Effect.annotateCurrentSpan({ threadId, role });
-    const instance = instanceFor(threadId, role);
+    // Blender's own: only its add-on captures a view.
+    const instance = instanceFor(threadId, role, BLENDER_PROFILE_ID);
     if (instance === undefined || instance.controlDir === null) {
       return yield* new HostedBlenderError({ reason: "notRunning" });
     }
@@ -7989,7 +8023,7 @@ const make = Effect.gen(function* () {
   const findHits: HostedBlender["Service"]["findHits"] = Effect.fn("HostedBlender.findHits")(
     function* ({ threadId, projection, marks, role, scene }) {
       yield* Effect.annotateCurrentSpan({ threadId, marks: marks.length, role });
-      const instance = instanceFor(threadId, role);
+      const instance = instanceFor(threadId, role, BLENDER_PROFILE_ID);
       if (instance === undefined) return yield* new HostedBlenderError({ reason: "notRunning" });
       const hits = yield* ask(
         instance,
@@ -8007,7 +8041,7 @@ const make = Effect.gen(function* () {
       yield* Effect.annotateCurrentSpan({ threadId, role });
       // The link was routed here on the client's last word on the file; Blender may have moved on,
       // so the add-on compares the file it has open now as it moves the camera.
-      const instance = instanceFor(threadId, role);
+      const instance = instanceFor(threadId, role, BLENDER_PROFILE_ID);
       const root = yield* threadRoot(threadId);
       const filepath = yield* realPathOr(path.resolve(root ?? "/", relativePath));
       const moved = yield* ask(
@@ -8022,7 +8056,7 @@ const make = Effect.gen(function* () {
   const agentListener: HostedBlender["Service"]["agentListener"] = Effect.fn(
     "HostedBlender.agentListener",
   )(function* (threadId, options) {
-    const instance = instanceFor(threadId, options?.role);
+    const instance = instanceFor(threadId, options?.role, options?.profile ?? BLENDER_PROFILE_ID);
     if (instance === undefined) return null;
     const listener =
       options?.wait === false
@@ -8122,7 +8156,11 @@ const make = Effect.gen(function* () {
       return {
         _tag: "none",
         relativePath: instance?.relativePath ?? null,
-        listener: yield* agentListener(threadId, { wait: false, role }),
+        listener: yield* agentListener(threadId, {
+          wait: false,
+          role,
+          ...(profile === undefined ? {} : { profile }),
+        }),
       } as const;
     },
   );

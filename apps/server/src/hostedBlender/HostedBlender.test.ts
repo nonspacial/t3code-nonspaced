@@ -17,6 +17,7 @@ import {
   type HostedBlenderThreadState,
   type HostedProgramProfile,
   type HostedProgramProfileId,
+  type HostedBlenderHeldBehind,
   type RuntimeMode,
   ThreadId,
   type HostedProgramInputAction,
@@ -2911,6 +2912,68 @@ describe("B19: a finished thread's working copy is held", () => {
       expect(NodeFS.statSync(at(COPY)).nlink).toBe(2);
       expect(NodeFS.readFileSync(at("cube.blend"), "utf8")).toBe("master");
     }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "asks about each master's held copies on its own, and Delete takes only that master's",
+    () =>
+      Effect.gen(function* () {
+        const { dir, at, record, heldWhen, heldFile, start } = yield* heldHost("held-ask-programs");
+        NodeFS.writeFileSync(NodePath.join(dir, "bin", "fakecad"), "#!/bin/sh\nexit 1\n", {
+          mode: 0o755,
+        });
+        const fakecadCopy = workingCopyName("drawing.fcad", threadId, FAKECAD);
+        NodeFS.writeFileSync(at("drawing.fcad"), "drawing");
+        const service = yield* start;
+        yield* record(service);
+        yield* service
+          .makeWorkingCopy({
+            threadId,
+            master: at("drawing.fcad"),
+            path: at(fakecadCopy),
+            relativePath: fakecadCopy,
+            profile: FAKECAD,
+          })
+          .pipe(Effect.orDie);
+        yield* service.closeOnSettle({ threadId });
+        const held = yield* heldWhen(service, (list) => list.length === 2);
+        const entry = (name: string) => {
+          const found = held.find((copy) => copy.path === at(name));
+          assert(found !== undefined);
+          return { id: found.id, heldAt: found.heldAt };
+        };
+        const askedWhen = (done: (behind: HostedBlenderHeldBehind | undefined) => boolean) =>
+          service.threadState(otherThreadId).pipe(
+            Stream.map((state) => ("heldBehind" in state ? state.heldBehind : undefined)),
+            Stream.filter(done),
+            Stream.runHead,
+            Effect.map(Option.getOrThrow),
+          );
+        // Another thread works on both masters, in their own programs, and both change.
+        yield* service.knowMaster({ threadId: otherThreadId, relativePath: "cube.blend" });
+        yield* service.knowMaster(
+          { threadId: otherThreadId, relativePath: "drawing.fcad" },
+          { profile: FAKECAD },
+        );
+        NodeFS.writeFileSync(at("cube.blend"), "master, copied back into");
+        NodeFS.writeFileSync(at("drawing.fcad"), "drawing, copied back into");
+        yield* service.knowMaster({ threadId: otherThreadId, relativePath: "cube.blend" });
+        yield* service.knowMaster(
+          { threadId: otherThreadId, relativePath: "drawing.fcad" },
+          { profile: FAKECAD },
+        );
+        // One master's notice at a time, naming that master and listing only its copies.
+        const first = yield* askedWhen((behind) => behind !== undefined);
+        assert(first !== undefined);
+        const [mine, theirs] =
+          first.master === "cube.blend" ? [COPY, fakecadCopy] : [fakecadCopy, COPY];
+        expect(first.copies).toEqual([entry(mine)]);
+        yield* service.deleteHeld(first.copies);
+        expect(NodeFS.existsSync(NodePath.dirname(heldFile(entry(theirs).id)))).toBe(true);
+        expect(
+          yield* askedWhen((behind) => behind?.copies[0]?.id === entry(theirs).id),
+        ).toMatchObject({ copies: [entry(theirs)] });
+      }).pipe(Effect.scoped),
   );
 
   it.live("asks once the master moved on: Delete removes them, Keep isn't asked again", () =>
@@ -14413,6 +14476,8 @@ const twoPrograms = Effect.fn(function* (
   behaviour: Parameters<typeof fakecad>[1] = {},
   /** The Blender stand-in's scenario, and its matrix for `matrix`. */
   blender: { readonly scenario?: string; readonly matrix?: Partial<Cell> } = {},
+  /** Writes what T3's state should hold before the service starts. */
+  seed: (dir: string) => void = () => {},
 ) {
   const dir = yield* tempDir(prefix);
   const bin = fakeTools(dir);
@@ -14438,6 +14503,7 @@ const twoPrograms = Effect.fn(function* (
   NodeFS.writeFileSync(NodePath.join(dir, "cube.blend"), "");
   NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
   NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+  seed(dir);
   const blenderCommands = NodePath.join(dir, "commands.log");
   if (blender.matrix !== undefined) {
     NodeFS.writeFileSync(NodePath.join(dir, "matrix.json"), JSON.stringify(blender.matrix));
@@ -14605,6 +14671,74 @@ const attachTo = (
   );
 
 describe("Several programs in one thread", () => {
+  it.live("lists every master the thread runs, and Blender's tools reach Blender's", () =>
+    Effect.gen(function* () {
+      const { service } = yield* twoPrograms("several-running-masters");
+      const running = (profile?: HostedProgramProfileId) =>
+        service.masterState(threadId, profile).pipe(
+          Stream.filter((state) => state.status === "running"),
+          Stream.runHead,
+        );
+      // FakeCAD's master first, so a lookup taking the first master would find it.
+      yield* service.openMaster({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* running("fakecad");
+      yield* service.openMaster({ threadId, relativePath: "cube.blend" });
+      yield* running();
+      expect(
+        (yield* service.programs(threadId))
+          .filter((program) => program.role === "master")
+          .map((program) => program.profile.id)
+          .toSorted(),
+      ).toEqual(["blender", "fakecad"]);
+      // Blender's agent tools reach Blender's master, not FakeCAD's, which listens for none.
+      const listener = yield* service.agentListener(threadId, { wait: false, role: "master" });
+      expect(listener?.state).toBe("starting");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "reopening Blender's master starts Blender's, leaving another program's running master",
+    () =>
+      Effect.gen(function* () {
+        let key = "";
+        const { service } = yield* twoPrograms("several-masters", {}, {}, (dir) => {
+          key = `outside:${NodePath.join(NodeFS.realpathSync(dir), "cube.blend")}`;
+          const copy = NodePath.join(
+            dir,
+            "userdata",
+            "hosted-programs",
+            "blender",
+            "recovery",
+            Buffer.from("t3:master").toString("base64url"),
+            NodeCrypto.createHash("sha256").update(key).digest("hex"),
+          );
+          NodeFS.mkdirSync(copy, { recursive: true });
+          NodeFS.writeFileSync(
+            NodePath.join(copy, "record.json"),
+            JSON.stringify({
+              threadId: "t3:master",
+              file: { kind: "outside", path: key.slice("outside:".length) },
+              kind: "closed",
+              recovery: false,
+              keptAt: 1,
+            }),
+          );
+        });
+        yield* service.openMaster({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+        yield* service.masterState(threadId, "fakecad").pipe(
+          Stream.filter((state) => state.status === "running"),
+          Stream.runHead,
+        );
+        yield* service.knowMaster({ threadId, relativePath: "cube.blend" });
+        expect(yield* firstMaster(service, threadId)).toMatchObject({ status: "closed" });
+        yield* service.reopen({ threadId, role: "master", key, restore: false });
+        expect((yield* firstMaster(service, threadId)).status).toMatch(/^(starting|running)$/);
+        expect(yield* firstMaster(service, threadId, "fakecad")).toMatchObject({
+          status: "running",
+        });
+      }).pipe(Effect.scoped),
+  );
+
   it.live(
     "a working copy in each program keeps each program's copy-back and master, and a request names its own",
     () =>
