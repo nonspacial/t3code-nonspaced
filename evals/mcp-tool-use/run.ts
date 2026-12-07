@@ -3391,8 +3391,17 @@ const decodeCase = Schema.decodeUnknownEffect(Schema.fromJsonString(McpToolUseCa
 const EVAL_HOST = parseOsRelease('ID=arch\nPRETTY_NAME="Arch Linux"\n');
 const SETUP_PROFILES = [TOUCHDESIGNER_PROFILE];
 
+class UnknownSetupProfileError extends Schema.TaggedError<UnknownSetupProfileError>()(
+  "UnknownSetupProfileError",
+  { caseId: Schema.String, profile: Schema.String },
+) {
+  override get message(): string {
+    return `${this.caseId}: setupPrompt names "${this.profile}", which no shipped profile is.`;
+  }
+}
+
 /** A case whose prompt is T3's own setup prompt, built from this checkout's text. */
-const withSetupPrompt = (testCase: McpToolUseCase): McpToolUseCase => {
+const withSetupPrompt = Effect.fn("withSetupPrompt")(function* (testCase: McpToolUseCase) {
   const setup = testCase.setupPrompt;
   if (setup === undefined) return testCase;
   if (setup.kind === "create") {
@@ -3400,9 +3409,11 @@ const withSetupPrompt = (testCase: McpToolUseCase): McpToolUseCase => {
   }
   if (setup.kind === "confirmed") return { ...testCase, prompt: programConfirmedPrompt(setup) };
   const profile = SETUP_PROFILES.find((shipped) => shipped.id === setup.profile);
-  if (profile === undefined) throw new Error(`${testCase.id}: no shipped profile ${setup.profile}`);
+  if (profile === undefined) {
+    return yield* new UnknownSetupProfileError({ caseId: testCase.id, profile: setup.profile });
+  }
   return { ...testCase, prompt: programInstallPrompt(profile, EVAL_HOST) };
-};
+});
 const decodeBaselineRow = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -3465,9 +3476,10 @@ const main = Effect.gen(function* () {
       .filter((name) => name.endsWith(".ndjson"))
       .toSorted()
       .map((name) => path.join(casesDir, name));
-  const cases = (yield* Effect.forEach(caseFiles, (file) => readNdjson(file, decodeCase)))
-    .flat()
-    .map(withSetupPrompt);
+  const cases = yield* Effect.forEach(
+    (yield* Effect.forEach(caseFiles, (file) => readNdjson(file, decodeCase))).flat(),
+    withSetupPrompt,
+  );
   const wanted = flags.case?.flatMap((ids) => ids.split(","));
   const codex = isCodex(flags.model);
   const harness = codex ? "codex" : "claude";

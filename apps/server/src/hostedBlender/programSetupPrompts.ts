@@ -30,7 +30,7 @@ const SUDO_RULE =
 const mcpRule = (name: string) =>
   [
     `- After the profile is saved, look for an existing MCP server for ${name} (its own, or a maintained one others use), with a few searches at most. If you find one, propose it in this thread: what it is, where it comes from, what it can do, and the \`mcp\` entry you would add to the profile, with T3 Code's placeholders (\`{port}\`, \`{folder}\`, \`{file}\`, \`{instanceId}\`) for what changes per launch. If there is none, say so. Don't write an MCP server unless the person asks for one.`,
-    "- Never install third-party code the person didn't name (an MCP server, a plugin, a script from the web) in the turn you find it. Propose it, ask, and end your turn to wait for their answer.",
+    "- Never install third-party code the person didn't name (an MCP server, a plugin, a script from the web) in the turn you find it. Propose it, ask, and wait for their answer. Code the person named for you to install (in their notes or a reply) is theirs to ask for: install it.",
   ].join("\n");
 
 const testSteps = (id: string, name: string) =>
@@ -48,7 +48,7 @@ const allowAgentsRule = (name: string) =>
   `- If \`program_open\` refuses because agents aren't allowed for ${name}, ask the person to switch on "Allow agents" for it in Settings › Hosted programs.`;
 
 const confirmRule = (name: string) =>
-  `- If \`program_open\` refuses because no one has confirmed the profile, don't work around it (no other profile, no launching ${name} yourself). Tell the person: "Confirm ${name} in Settings › Hosted programs and I'll test it", and end your turn. T3 Code messages you here once they confirm it.`;
+  `- If \`program_open\` refuses because no one has confirmed the profile, don't work around it (no other profile, no launching ${name} yourself). Report what you saved and your MCP proposal, end with "Confirm ${name} in Settings › Hosted programs and I'll test it", and end your turn. T3 Code messages you here once they confirm it.`;
 
 /** Install with agent: a shipped profile's program is missing, and the agent installs it. */
 export const programInstallPrompt = (
@@ -102,7 +102,8 @@ export const programCreatePrompt = (input: {
     "",
     `1. Find ${input.name} on this machine: a command on PATH, a launcher, a Flatpak, an AppImage, or a Wine prefix. If it isn't installed, say how it could be installed and ask the person before installing it.`,
     `2. Save the profile first, before any research: read \`program_profiles\` for how T3 Code's profiles are written, then call \`program_profile_save\` with id \`${input.id}\`. Make its window rule (\`window.titleMatch\` or \`window.appIdMatch\`) match ${input.name}'s main window and nothing else, and set \`window.unsavedTitleMarker\` and \`quit.saveShortcut\` when ${input.name} has them.`,
-    "3. Test it (below), then look for an MCP server (rules below), then report.",
+    `3. Look for an MCP server for ${input.name} and propose it (rules below).`,
+    "4. Test the profile (below), then report.",
     "",
     "Rules:",
     SUDO_RULE,
