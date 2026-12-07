@@ -67,7 +67,7 @@ export const programInstallPrompt = (
           `${profile.name}'s profile has no install steps for this distro: find the right way to install it here, and say what you chose before you install it.`,
         ]
       : [
-          "Install steps from its profile (check them against this machine before running them):",
+          `${profile.name}'s profile ships these install steps, and the person asked for them by choosing Install with agent. Run them unless something on this machine says they won't work here; if one fails, find what this machine needs instead:`,
           "```sh",
           ...steps,
           "```",

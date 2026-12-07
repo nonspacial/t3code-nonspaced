@@ -12853,7 +12853,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
           .pipe(Effect.provideContext(marks));
         expect(kept.screenshot?.data).toBe(Buffer.from(frame.png).toString("base64"));
         // Kept for the person who runs this proof: T3's own copy of what the test showed.
-        const proof = process.env.T3_TESTED_PROOF_PNG;
+        const proof = hostEnvironment.T3_TESTED_PROOF_PNG;
         if (proof !== undefined) NodeFS.writeFileSync(proof, frame.png);
       }).pipe(Effect.scoped),
   );

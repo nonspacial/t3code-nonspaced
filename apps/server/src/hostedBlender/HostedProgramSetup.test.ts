@@ -8,6 +8,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   type HostedProgramProfile,
   type HostedProgramProfileDraft,
+  type HostedProgramProfileRevision,
   type HostedProgramsSettings,
   ProjectId,
   ProviderInstanceId,
@@ -202,7 +203,10 @@ const harness = Effect.gen(function* () {
     person: {
       confirm: (
         id: string,
-        reviewed: { readonly revision: never; readonly program: string | undefined },
+        reviewed: {
+          readonly revision: HostedProgramProfileRevision;
+          readonly program: string | undefined;
+        },
       ) => within(person.confirm(id, reviewed)),
     },
     launched,
