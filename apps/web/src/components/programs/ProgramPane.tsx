@@ -2140,7 +2140,7 @@ function ProgramReopenCard(props: {
       action={
         canOperate ? (
           <>
-            {copy.file.kind === "workspace" ? (
+            {copy.file.kind === "workspace" || copy.startsEmpty === true ? (
               <Button size="sm" disabled={pending} onClick={() => void run("fresh")}>
                 <T>Reopen</T>
               </Button>
@@ -2150,18 +2150,21 @@ function ProgramReopenCard(props: {
                 {isCopied ? <T>Copied</T> : <T>Copy path</T>}
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={pending}
-              onClick={() =>
-                keepsWork
-                  ? setConfirmingDiscard({ key: copy.key, keptAt: copy.keptAt })
-                  : void run("dismiss")
-              }
-            >
-              {keepsWork ? <T>Discard</T> : <T>Dismiss</T>}
-            </Button>
+            {/* A held copy is deleted from Settings › Hosted programs, never dismissed here. */}
+            {copy.held === true && !keepsWork ? null : (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={pending}
+                onClick={() =>
+                  keepsWork
+                    ? setConfirmingDiscard({ key: copy.key, keptAt: copy.keptAt })
+                    : void run("dismiss")
+                }
+              >
+                {keepsWork ? <T>Discard</T> : <T>Dismiss</T>}
+              </Button>
+            )}
             <DiscardDialog
               name={name}
               crashed={copy.kind === "crashed"}

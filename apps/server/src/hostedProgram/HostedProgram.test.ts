@@ -12165,6 +12165,45 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("a profile with no project reopens empty from its card, keeping the card's copy", () =>
+    Effect.gen(function* () {
+      const autosaving: HostedProgramProfile = {
+        ...FAKECAD_EMPTY,
+        recovery: {
+          files: [{ name: "{stem}.autosave", untitled: "Unnamed.autosave" }],
+          note: "FakeCAD autosaves.",
+        },
+      };
+      const { dir, service, awaitState, answer } = yield* fakecad(
+        "mode-empty-reopen",
+        { dirty: true },
+        autosaving,
+      );
+      yield* service.open({ threadId }, { profile: autosaving });
+      yield* awaitState(isRunning);
+      const launches = NodePath.join(dir, "userdata", "hosted-programs", "fakecad", "launches");
+      const tmp = NodePath.join(launches, NodeFS.readdirSync(launches)[0]!, "tmp");
+      NodeFS.mkdirSync(tmp, { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(tmp, "Unnamed.autosave"), "untitled work");
+      answer("crash");
+      const crashed = yield* awaitState((state) => state.status === "crashed");
+      assert(crashed.status === "crashed");
+      const [copy] = crashed.copies;
+      expect(copy).toMatchObject({ file: { kind: "untitled" }, recovery: true, startsEmpty: true });
+      // Open would replace the copy at its end; Reopen starts it empty beside the copy.
+      const refused = yield* service.open({ threadId }, { profile: autosaving }).pipe(Effect.flip);
+      expect(refused.reason).toBe("recoveryPending");
+      yield* service.reopen(
+        { threadId, key: copy!.key, restore: false, profile: "fakecad" },
+        { profile: autosaving },
+      );
+      yield* awaitState(isRunning);
+      const [kept] = yield* service.keptCopies(threadId);
+      expect(kept?.key).toBe(copy!.key);
+      expect(NodeFS.readFileSync(kept!.copyPath!, "utf8")).toBe("untitled work");
+    }).pipe(Effect.scoped),
+  );
+
   it.live(
     "copy-back copies the whole file over an unchanged master, keeping who may read it, and asks once it changed",
     () =>

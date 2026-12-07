@@ -2424,6 +2424,53 @@ it("a stopped program's card picks among its copies, discards the one picked, an
   );
 });
 
+it("a program with no project reopens from its untitled card, and a held copy's card leaves deleting it to Settings", async () => {
+  using _app = startup();
+  await canReopen();
+  stream.state = {
+    status: "stopped",
+    others: [
+      {
+        status: "crashed",
+        copies: [
+          {
+            key: "fakecad|untitled",
+            kind: "crashed",
+            file: { kind: "untitled" },
+            recovery: true,
+            startsEmpty: true,
+            copyPath: "/state/fakecad/Unnamed.autosave",
+            keptAt: 7,
+          },
+          { ...kept("closed", "drawings/base.fcad", false), held: true, keptAt: 3 },
+        ],
+        program: FAKECAD,
+      },
+    ],
+  };
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "FakeCAD" }).click();
+  await screen.getByRole("button", { name: "Reopen" }).click();
+  await vi.waitFor(() =>
+    expect(stream.commands.filter((command) => command.label.endsWith(":reopen"))).toEqual([
+      expect.objectContaining({
+        value: expect.objectContaining({
+          input: {
+            threadId: "thread-1",
+            key: "fakecad|untitled",
+            profile: "fakecad",
+            restore: false,
+          },
+        }),
+      }),
+    ]),
+  );
+  await screen.getByRole("button", { name: "base.fcad" }).click();
+  await expect.element(screen.getByText(/It had base\.fcad open/)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Reopen" })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
+});
+
 it("watches the shown program in the mini-player, which another program in the pane leaves up", async () => {
   using _app = startup();
   twoPrograms();

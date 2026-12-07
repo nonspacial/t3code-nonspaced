@@ -1018,6 +1018,10 @@ const make = Effect.gen(function* () {
     ...(record.programTemp === undefined ? {} : { programRecovery: true }),
   });
 
+  /** An untitled copy of a program with no project, which Reopen starts empty beside the copy. */
+  const startsEmpty = (record: RecoveryRecord) =>
+    record.file.kind === "untitled" && profileNamed(record.profile)?.project.kind === "none";
+
   /** The thread's copies, newest first, as the pane and the agent see them. */
   const copiesOf = (threadId: string): Array<HostedBlenderKeptCopy> =>
     Array.from(records.get(threadId)?.values() ?? [])
@@ -1028,6 +1032,7 @@ const make = Effect.gen(function* () {
           ...recordCardOf(threadId, key, record),
           file: record.file,
           ...(missingOriginals.has(copyId(threadId, key)) ? { missing: true } : {}),
+          ...(startsEmpty(record) ? { startsEmpty: true } : {}),
           // T3 reopens only workspace files it still finds, and restores only through a hook that
           // can; the person can find any other copy here.
           ...(record.recovery &&
@@ -4259,13 +4264,15 @@ const make = Effect.gen(function* () {
     const held = (heldCardsByThread().get(threadId) ?? []).find((card) => card.key === key);
     const file = record?.file ?? held?.file;
     if (file === undefined) return yield* new HostedProgramError({ reason: "nothingToReopen" });
-    // T3 opens only workspace files, so only there can it check where a restore would save.
-    if (file.kind !== "workspace") {
+    // T3 opens only workspace files, so only there can it check where a restore would save. A
+    // program with no project has no file: its untitled copy's Reopen starts it empty beside it.
+    if (file.kind === "outside") {
       return yield* new HostedProgramError({ reason: "notInWorkspace" });
     }
+    const relativePath = file.kind === "workspace" ? file.relativePath : undefined;
     // In the program that left it, as its record or its held copy names it.
     const heldRecord = [...workingCopies.values()].find(
-      (copy) => copy.threadId === threadId && copy.relativePath === file.relativePath,
+      (copy) => copy.threadId === threadId && copy.relativePath === relativePath,
     );
     if (options?.profile !== undefined) knownProfiles.set(options.profile.id, options.profile);
     // By the id its card names: after a restart, a profile settings hold may be one this server
@@ -4277,6 +4284,9 @@ const make = Effect.gen(function* () {
       return yield* new HostedProgramError({ reason: "nothingToReopen" });
     }
     const profile = options?.profile ?? (yield* currentProfileOf(id, profileNamed(id)));
+    if (relativePath === undefined && profile.project.kind !== "none") {
+      return yield* new HostedProgramError({ reason: "notInWorkspace" });
+    }
     // Only a hook that restores at launch puts kept changes back as its program starts;
     // otherwise the copy stays where it is (another hook restores into a running program).
     if (restore && record?.recovery === true && !hookOf(profile).restoresAtLaunch) {
@@ -4288,10 +4298,10 @@ const make = Effect.gen(function* () {
     // A copy held since the thread finished goes back first, for its unsaved work to land on.
     yield* openingCopy(
       threadId,
-      file.relativePath,
+      relativePath ?? "",
       profile.id,
       Effect.gen(function* () {
-        const found = yield* checkedFile(threadId, file.relativePath, profile).pipe(
+        const found = yield* checkedFile(threadId, relativePath, profile).pipe(
           Effect.tapError((error) => noteMissing(error, threadId, key)),
         );
         // The exact executable its person approved, never one `find` resolves now.

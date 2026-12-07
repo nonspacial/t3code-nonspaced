@@ -212,6 +212,8 @@ export const HostedBlenderKeptCopy = Schema.Struct({
   missing: Schema.optional(Schema.Boolean),
   /** The program's own recovery of the file is kept, and it offers it when Reopen opens it again. */
   programRecovery: Schema.optional(Schema.Boolean),
+  /** Its program has no project: Reopen starts it empty, and the copy stays where it is. */
+  startsEmpty: Schema.optionalKey(Schema.Boolean),
   /** When this copy was kept, which a Discard names so it never removes a newer one. */
   keptAt: Schema.optionalKey(Schema.Number),
   /**
