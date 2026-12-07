@@ -5261,11 +5261,11 @@ const make = Effect.gen(function* () {
     }
     const tools = yield* toolsFor(profile);
     const { kind, extensions } = profile.project;
-    // A folder project may name none: an Ableton set is a folder like any other.
+    // A project naming no extensions takes any file or folder: an Ableton set is a folder.
     if (
       kind !== "none" &&
       (relativePath === undefined ||
-        ((kind === "file" || extensions.length > 0) && !isProjectFile(profile, relativePath)))
+        (extensions.length > 0 && !isProjectFile(profile, relativePath)))
     ) {
       return yield* new HostedBlenderError({ reason: "notBlendFile" });
     }
@@ -5279,9 +5279,13 @@ const make = Effect.gen(function* () {
       return { tools, profile, relativePath: profile.name, blendPath: "", root: realRoot };
     }
     // No cause on these: the error reaches the browser, and the reason says what was wrong.
-    const resolved = yield* workspacePaths
-      .resolveRelativePathWithinRoot({ workspaceRoot: root, relativePath })
-      .pipe(Effect.mapError(() => new HostedBlenderError({ reason: "notInWorkspace" })));
+    // `.` is the workspace itself, which a folder project may be.
+    const resolved =
+      kind === "folder" && relativePath === "."
+        ? { absolutePath: root, relativePath: "." }
+        : yield* workspacePaths
+            .resolveRelativePathWithinRoot({ workspaceRoot: root, relativePath })
+            .pipe(Effect.mapError(() => new HostedBlenderError({ reason: "notInWorkspace" })));
     // A symlink inside the workspace must not reach a file outside it.
     const real = yield* Effect.all([
       fileSystem.realPath(root),

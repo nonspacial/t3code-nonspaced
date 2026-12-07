@@ -11776,6 +11776,24 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("a file profile with no extensions opens any file, and a folder one the workspace", () =>
+    Effect.gen(function* () {
+      const ANY_FILE: HostedProgramProfile = {
+        ...FAKECAD,
+        project: { kind: "file", extensions: [], defaultOpen: "direct" },
+      };
+      const anyFile = yield* fakecad("mode-any-file", {}, ANY_FILE);
+      NodeFS.writeFileSync(NodePath.join(anyFile.dir, "notes.txt"), "notes\n");
+      yield* anyFile.service.open({ threadId, relativePath: "notes.txt" }, { profile: ANY_FILE });
+      expect(yield* anyFile.awaitState(isRunning)).toMatchObject({ relativePath: "notes.txt" });
+
+      const workspace = yield* fakecad("mode-folder-workspace", {}, FAKECAD_FOLDER);
+      yield* workspace.service.open({ threadId, relativePath: "." }, { profile: FAKECAD_FOLDER });
+      yield* workspace.awaitState(isRunning);
+      expect(workspace.launches()[0]?.program.at(-1)).toBe(NodeFS.realpathSync(workspace.dir));
+    }).pipe(Effect.scoped),
+  );
+
   it.live("a profile with no project starts empty", () =>
     Effect.gen(function* () {
       const { dir, service, awaitState, launches } = yield* fakecad(

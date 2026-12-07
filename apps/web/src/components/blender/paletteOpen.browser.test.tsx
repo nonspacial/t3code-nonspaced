@@ -216,7 +216,12 @@ it("asks before opening a program the memory won't fit, holding the queue until 
       ),
     },
   ];
-  const touchDesigner = { id: "touchdesigner", name: "TouchDesigner", extension: ".toe" };
+  const touchDesigner = {
+    id: "touchdesigner",
+    name: "TouchDesigner",
+    kind: "file",
+    extensions: [".toe"],
+  } as const;
   await using _screen = await render(<HostedBlenderOpenRequests />);
   await act(() =>
     requestHostedBlenderOpen(

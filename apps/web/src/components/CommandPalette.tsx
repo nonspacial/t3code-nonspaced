@@ -276,10 +276,10 @@ import {
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
-import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
+import { HostedBlenderOpenRequests, requestHostedBlenderOpen } from "./blender/paletteOpen";
 import {
   BLENDER_TO_OPEN,
-  fileOpenOf,
+  programOpenOf,
   otherOpenLabel,
   type ProgramToOpen,
 } from "./programs/useOpenInProgram";
@@ -637,8 +637,8 @@ function OpenCommandPaletteDialog(props: {
       ? "working"
       : (store.roles[scopedThreadKey(blenderThreadRef)] ?? "working"),
   );
-  // A host that serves hosted programs lists them: each that opens one kind of file gets its own
-  // "Open <program>…", and its other open mode beside it.
+  // A host that serves hosted programs lists them: each gets its own "Open <program>…", and a file
+  // program its other open mode beside it.
   const otherFilePrograms = (
     useHostedProgramProfiles(
       blenderThreadRef !== null && servesHostedPrograms(activeThreadServerConfig)
@@ -646,7 +646,7 @@ function OpenCommandPaletteDialog(props: {
         : null,
     ).listings ?? []
   ).flatMap(({ profile }) => {
-    const opens = fileOpenOf(profile);
+    const opens = programOpenOf(profile);
     return opens?.program === undefined
       ? []
       : [{ toOpen: opens.program, icon: profile.icon, otherWorkingCopy: opens.otherWorkingCopy }];
@@ -1831,12 +1831,25 @@ function OpenCommandPaletteDialog(props: {
         },
       });
     }
-    // Every other program the host can open a file in, picked from that program's files.
+    // Every other program the host can open: a file or folder picked, or one with no project.
     for (const { toOpen, icon, otherWorkingCopy } of otherFilePrograms) {
+      if (toOpen.kind === "none") {
+        actionItems.push({
+          kind: "action",
+          value: `action:open-program:${toOpen.id}`,
+          searchTerms: [toOpen.name, "hosted", "program", "open", "start"],
+          title: gt`Open ${{ program: toOpen.name }}`,
+          icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
+          run: async () => {
+            requestHostedBlenderOpen(threadRef, undefined, threadRef, undefined, toOpen);
+          },
+        });
+        continue;
+      }
       actionItems.push({
         kind: "action",
         value: `action:open-program:${toOpen.id}`,
-        searchTerms: [toOpen.name, "hosted", "program", "open", toOpen.extension],
+        searchTerms: [toOpen.name, "hosted", "program", "open", ...toOpen.extensions],
         title: gt`Open ${{ program: toOpen.name }}…`,
         icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
         keepOpen: true,
@@ -1844,6 +1857,8 @@ function OpenCommandPaletteDialog(props: {
           openChildSearch("blend-files", { query, linkedThreadSearch }, undefined, toOpen);
         },
       });
+      // A folder is never copied: it has one way to open.
+      if (otherWorkingCopy === null) continue;
       actionItems.push({
         kind: "action",
         value: `action:open-program-${otherWorkingCopy ? "as-working-copy" : "directly"}:${toOpen.id}`,
@@ -1853,7 +1868,7 @@ function OpenCommandPaletteDialog(props: {
           "program",
           "open",
           ...(otherWorkingCopy ? ["working copy", "copy"] : ["directly", "original"]),
-          toOpen.extension,
+          ...toOpen.extensions,
         ],
         title: otherOpenLabel(gt, toOpen.name, otherWorkingCopy),
         description: otherWorkingCopy

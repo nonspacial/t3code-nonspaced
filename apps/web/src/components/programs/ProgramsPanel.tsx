@@ -12,7 +12,7 @@ import {
 } from "@t3tools/client-runtime/state/hosted-programs";
 import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
 import { BotIcon, PlusIcon } from "lucide-react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { T, useGT } from "gt-react";
 import { Fragment, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
@@ -43,7 +43,10 @@ import { useBlenderRoleStore } from "../blender/blenderRole";
 import { ProfileIcon } from "./ProfileIcon";
 import { ProgramRail } from "./ProgramRail";
 import { useCopyBack } from "./useCopyBack";
-import { fileOpenOf, otherOpenLabel } from "./useOpenInProgram";
+import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
+
+import { requestHostedBlenderOpen } from "../blender/paletteOpen";
+import { otherOpenLabel, programOpenOf } from "./useOpenInProgram";
 import { railProgramOf } from "./railProgram";
 
 /**
@@ -132,8 +135,8 @@ function OpenProgramMenu(props: {
   readonly running: ReadonlyArray<string>;
 }) {
   const gt = useGT();
-  const messages = useMessages();
   const [open, setOpen] = useState(false);
+  const shown = useActiveProjectTarget()?.threadRef ?? null;
   const canOpen = useAtomValue(
     hostedBlenderEnvironment.open.permissionAtom(props.threadRef.environmentId),
   );
@@ -169,43 +172,38 @@ function OpenProgramMenu(props: {
           </MenuGroupLabel>
           {profiles.map((profile) => {
             const blender = profile.id === BLENDER_PROFILE_ID;
-            const opens = fileOpenOf(profile);
+            const opens = programOpenOf(profile);
             const program = opens?.program;
+            // A folder or file program picks what to open; one with no project just starts.
+            const openPicked = (workingCopy?: boolean) =>
+              program?.kind === "none"
+                ? requestHostedBlenderOpen(props.threadRef, undefined, shown, undefined, program)
+                : openCommandPalette({
+                    open: "blend-files",
+                    target: props.target,
+                    ...(workingCopy === undefined ? {} : { workingCopy }),
+                    ...(program === undefined ? {} : { program }),
+                  });
             return (
               <Fragment key={profile.id}>
                 <MenuItem
                   disabled={(!blender && program === undefined) || unavailable}
-                  onClick={() =>
-                    openCommandPalette({
-                      open: "blend-files",
-                      target: props.target,
-                      ...(program === undefined ? {} : { program }),
-                    })
-                  }
+                  onClick={() => openPicked()}
                 >
                   <ProfileIcon icon={profile.icon} />
                   {profile.name}
                   <MenuItemDetail>
-                    {!blender && program === undefined ? (
-                      messages(OPENS_LATER)
-                    ) : unavailable ? (
+                    {unavailable ? (
                       <T>Not available on this host</T>
                     ) : props.running.includes(profile.id) ? (
                       gt`Running`
                     ) : null}
                   </MenuItemDetail>
                 </MenuItem>
-                {opens === null ? null : (
+                {opens === null || opens.otherWorkingCopy === null ? null : (
                   <MenuItem
                     disabled={unavailable}
-                    onClick={() =>
-                      openCommandPalette({
-                        open: "blend-files",
-                        target: props.target,
-                        workingCopy: opens.otherWorkingCopy,
-                        ...(program === undefined ? {} : { program }),
-                      })
-                    }
+                    onClick={() => openPicked(opens.otherWorkingCopy ?? undefined)}
                   >
                     <ProfileIcon icon={profile.icon} />
                     {otherOpenLabel(gt, profile.name, opens.otherWorkingCopy)}
@@ -233,6 +231,3 @@ function OpenProgramMenu(props: {
     </Menu>
   );
 }
-
-/** Programs that open a folder or nothing don't open from the pane yet. */
-const OPENS_LATER = msg("Coming with more programs");

@@ -23876,7 +23876,6 @@
   "5f14529bf58c5504": "Skapa med agent…",
   "2ffa86fd5748d588": "Osparat: okänt",
   "8ed195c2190a21ae": "Okänt om något är osparat",
-  "22efd30d8d0c7f3e": "Kommer med fler program",
   "79a6d392fcd082b7": ["Öppna ", ["program"], " direkt…"],
   "9da136cbb0d3062b": "Öppnar själva filen, inte en arbetskopia",
   "d6375d3122590f06": ["Öppna ", ["program"], " som arbetskopia…"],
@@ -24220,5 +24219,10 @@
     ["program"],
     " först: T3 Code kan inte se vad som är öppet där."
   ],
-  "c093113f5576866d": "FreeCAD sparar återställningsfiler automatiskt i en egen tillfällig mapp för den här tråden, skild från din skrivbords-FreeCADs. Efter en krasch eller ett stopp erbjuder FreeCAD att återställa dem när du öppnar det igen i den här tråden; en vanlig stängning eller ett förkastande tar bort dem."
+  "c093113f5576866d": "FreeCAD sparar återställningsfiler automatiskt i en egen tillfällig mapp för den här tråden, skild från din skrivbords-FreeCADs. Efter en krasch eller ett stopp erbjuder FreeCAD att återställa dem när du öppnar det igen i den här tråden; en vanlig stängning eller ett förkastande tar bort dem.",
+  "215c717abc5a958c": ["Öppna ", ["program"]],
+  "d80dfb81289585f5": "Inga matchande mappar.",
+  "703e82a33fd9c1c1": "Inga mappar i det här projektet.",
+  "c757d8c8479b22d8": "Den här arbetsytan",
+  "6322650d6d36b024": "Sök mappar…"
 }

@@ -284,6 +284,31 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceEntries", (it) => {
         }
       }),
     );
+
+    it.effect(
+      "finds files with any of the extensions asked for, such as a program's every kind",
+      () =>
+        Effect.gen(function* () {
+          const cwd = yield* makeTempDir();
+          for (let index = 0; index < 8; index += 1) {
+            yield* writeTextFile(cwd, `notes-${index}.md`, "notes\n");
+          }
+          yield* writeTextFile(cwd, "parts/bracket.FCStd", "part\n");
+          yield* writeTextFile(cwd, "parts/bracket.step", "step\n");
+          const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
+          const found = yield* workspaceEntries.search({
+            cwd,
+            query: "",
+            limit: 4,
+            kind: "file",
+            extensions: [".fcstd", ".step"],
+          });
+          expect(found.entries.map((entry) => entry.path).toSorted()).toEqual([
+            "parts/bracket.FCStd",
+            "parts/bracket.step",
+          ]);
+        }),
+    );
   });
 
   describe("listIgnoredFiles", () => {

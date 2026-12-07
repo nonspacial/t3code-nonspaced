@@ -276,6 +276,8 @@ export class ProjectMutationError extends Schema.TaggedError<ProjectMutationErro
 export const ProjectEntryKind = Schema.Literals(["file", "directory"]);
 export type ProjectEntryKind = typeof ProjectEntryKind.Type;
 
+const SearchExtension = Schema.String.check(Schema.isPattern(/^\.[A-Za-z0-9]{1,16}$/));
+
 export const ProjectSearchEntriesInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   query: TrimmedString.check(Schema.isMaxLength(256)),
@@ -283,7 +285,9 @@ export const ProjectSearchEntriesInput = Schema.Struct({
   kind: Schema.optional(ProjectEntryKind),
   imageOnly: Schema.optional(Schema.Boolean),
   /** Only files ending in this extension, any case, such as `.blend`. */
-  extension: Schema.optional(Schema.String.check(Schema.isPattern(/^\.[A-Za-z0-9]{1,16}$/))),
+  extension: Schema.optional(SearchExtension),
+  /** Only files ending in any of these, as a program's profile lists them. */
+  extensions: Schema.optional(Schema.Array(SearchExtension).check(Schema.isMaxLength(32))),
 });
 export type ProjectSearchEntriesInput = typeof ProjectSearchEntriesInput.Type;
 

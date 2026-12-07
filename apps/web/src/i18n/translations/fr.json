@@ -24142,7 +24142,6 @@
   "5f14529bf58c5504": "Créer avec un agent…",
   "2ffa86fd5748d588": "Non enregistré : inconnu",
   "8ed195c2190a21ae": "Impossible de savoir s'il y a des modifications non enregistrées",
-  "22efd30d8d0c7f3e": "Arrive avec d'autres programmes",
   "79a6d392fcd082b7": ["Ouvrir ", ["program"], " directement…"],
   "9da136cbb0d3062b": "Ouvre le fichier lui-même, pas une copie de travail",
   "d6375d3122590f06": ["Ouvrir ", ["program"], " en copie de travail…"],
@@ -24493,5 +24492,10 @@
     ["program"],
     " : T3 Code ne peut pas savoir ce qui y est ouvert."
   ],
-  "c093113f5576866d": "FreeCAD enregistre automatiquement ses fichiers de récupération dans un dossier temporaire propre à ce fil, à part de ceux de votre FreeCAD de bureau. Après un plantage ou un arrêt, FreeCAD propose de les récupérer quand vous le rouvrez dans ce fil ; une fermeture normale ou un abandon les supprime."
+  "c093113f5576866d": "FreeCAD enregistre automatiquement ses fichiers de récupération dans un dossier temporaire propre à ce fil, à part de ceux de votre FreeCAD de bureau. Après un plantage ou un arrêt, FreeCAD propose de les récupérer quand vous le rouvrez dans ce fil ; une fermeture normale ou un abandon les supprime.",
+  "215c717abc5a958c": ["Ouvrir ", ["program"]],
+  "d80dfb81289585f5": "Aucun dossier correspondant.",
+  "703e82a33fd9c1c1": "Aucun dossier dans ce projet.",
+  "c757d8c8479b22d8": "Cet espace de travail",
+  "6322650d6d36b024": "Rechercher des dossiers…"
 }

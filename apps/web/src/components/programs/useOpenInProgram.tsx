@@ -20,41 +20,51 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { useBlenderRoleStore } from "../blender/blenderRole";
 import { useOpenAnyway } from "../blender/OpenAnyway";
 
-/** A profile's program the palette opens a file in, by the one kind of file it lists. */
+/** A profile's program the palette and the pane's + open, by what its project is. */
 export interface ProgramToOpen {
   readonly id: HostedProgramProfileId;
   readonly name: string;
-  /** With its dot. */
-  readonly extension: string;
+  /** A file of its own (any file without extensions), a folder, or nothing. */
+  readonly kind: HostedProgramProfile["project"]["kind"];
+  /** A file program's kinds of file, with their dots. */
+  readonly extensions: ReadonlyArray<string>;
 }
 
 /** Blender, which the palette opens `.blend` files in when nothing else is named. */
 export const BLENDER_TO_OPEN: ProgramToOpen = {
   id: BLENDER_PROFILE_ID,
   name: BLENDER_NAME,
-  extension: ".blend",
+  kind: "file",
+  extensions: [".blend"],
 };
 
 /**
- * How the pane's + and the palette open a profile's files: in its own program (Blender's needs
- * none named), and the mode it doesn't open in by default, offered beside it. Null for a profile
- * that opens no file, or one from a host that doesn't list its project.
+ * How the pane's + and the palette open a profile: in its own program (Blender's needs none
+ * named), and for a file program the mode it doesn't open in by default, offered beside it. Null
+ * for a profile from a host that doesn't list its project.
  */
-export const fileOpenOf = (
+export const programOpenOf = (
   profile: Pick<HostedProgramProfile, "id" | "name"> & {
     readonly project?: HostedProgramProfile["project"];
   },
-): { readonly program: ProgramToOpen | undefined; readonly otherWorkingCopy: boolean } | null => {
-  if (profile.project?.kind !== "file") return null;
-  const extension = profile.project.extensions[0];
-  const blender = profile.id === BLENDER_PROFILE_ID;
-  if (!blender && extension === undefined) return null;
+): {
+  readonly program: ProgramToOpen | undefined;
+  /** For a file program, whether its other mode is a working copy; null without one. */
+  readonly otherWorkingCopy: boolean | null;
+} | null => {
+  const project = profile.project;
+  if (project === undefined) return null;
   return {
     program:
-      blender || extension === undefined
+      profile.id === BLENDER_PROFILE_ID
         ? undefined
-        : { id: profile.id, name: profile.name, extension },
-    otherWorkingCopy: profile.project.defaultOpen !== "workingCopy",
+        : {
+            id: profile.id,
+            name: profile.name,
+            kind: project.kind,
+            extensions: project.kind === "file" ? project.extensions : [],
+          },
+    otherWorkingCopy: project.kind === "file" ? project.defaultOpen !== "workingCopy" : null,
   };
 };
 
@@ -68,8 +78,8 @@ export const otherOpenLabel = (
 const isHostedBlenderError = Schema.is(HostedBlenderError);
 
 /**
- * Opening a workspace file in a program other than Blender for the thread, then showing it in
- * the Programs pane. `onSettled` runs once the open is over, done or failed.
+ * Opening a workspace file or folder, or nothing, in a program other than Blender for the thread,
+ * then showing it in the Programs pane. `onSettled` runs once the open is over, done or failed.
  */
 export function useOpenInProgram(
   threadRef: ScopedThreadRef,
@@ -87,14 +97,21 @@ export function useOpenInProgram(
   const memory = useOpenAnyway();
   const showPane = () => useRightPanelStore.getState().open(threadRef, "programs");
 
-  /** `openAnyway`: the person said yes to opening past the machine's memory. */
-  const openFile = async (relativePath: string, workingCopy?: boolean, openAnyway = false) => {
+  /**
+   * `relativePath` is none for a program with no project. `openAnyway`: the person said yes to
+   * opening past the machine's memory.
+   */
+  const openFile = async (
+    relativePath: string | undefined,
+    workingCopy?: boolean,
+    openAnyway = false,
+  ) => {
     const result = await open({
       environmentId: threadRef.environmentId,
       input: {
         threadId: threadRef.threadId,
         profile: program.id,
-        relativePath,
+        ...(relativePath === undefined ? {} : { relativePath }),
         ...(workingCopy === undefined ? {} : { workingCopy }),
         ...(openAnyway ? { openAnyway } : {}),
       },
