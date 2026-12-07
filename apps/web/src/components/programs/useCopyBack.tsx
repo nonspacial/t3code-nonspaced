@@ -1,5 +1,4 @@
 import {
-  BLENDER_PROFILE_ID,
   type HostedProgramCopyBackResult,
   type HostedProgramCopyTarget,
   type ScopedThreadRef,
@@ -24,6 +23,8 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { fileName } from "../blender/useQuitHostedBlender";
 
+type CopyToCopyBack = Pick<HostedProgramCopyTarget, "copy" | "master" | "profile">;
+
 /** The question, with the program of the copy it is about. */
 type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChanged" }> &
   Pick<HostedProgramCopyTarget, "profile">;
@@ -40,14 +41,14 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
   const [asked, setAsked] = useState<Asked | null>(null);
   const [pending, setPending] = useState(false);
 
-  const attempt = async (target: HostedProgramCopyTarget, answer: Asked | null) => {
+  const attempt = async (target: CopyToCopyBack, answer: Asked | null) => {
     const master = target.master;
     setPending(true);
     const result = await run({
       environmentId: threadRef.environmentId,
       input: {
         threadId: threadRef.threadId,
-        profile: target.profile ?? BLENDER_PROFILE_ID,
+        profile: target.profile,
         copy: target.copy,
         ...(answer === null ? {} : { masterRevision: answer.masterRevision }),
       },
@@ -65,10 +66,7 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
       return;
     }
     if (result.value.status === "masterChanged") {
-      setAsked({
-        ...result.value,
-        ...(target.profile === undefined ? {} : { profile: target.profile }),
-      });
+      setAsked({ ...result.value, profile: target.profile });
       return;
     }
     toastManager.add(
@@ -105,11 +103,7 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
             onClick={() =>
               asked !== null &&
               void attempt(
-                {
-                  copy: asked.copy,
-                  master: asked.master,
-                  ...(asked.profile === undefined ? {} : { profile: asked.profile }),
-                },
+                { copy: asked.copy, master: asked.master, profile: asked.profile },
                 asked,
               )
             }
@@ -120,5 +114,5 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
       </AlertDialogPopup>
     </AlertDialog>
   );
-  return { copyBack: (target: HostedProgramCopyTarget) => attempt(target, null), dialog };
+  return { copyBack: (target: CopyToCopyBack) => attempt(target, null), dialog };
 }

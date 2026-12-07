@@ -1,6 +1,5 @@
 import { programOfThread } from "@t3tools/client-runtime/state/hosted-blender";
-import { masterOf } from "@t3tools/client-runtime/state/hosted-programs";
-import { BLENDER_PROFILE_ID, type HostedProgram, type ScopedThreadRef } from "@t3tools/contracts";
+import type { HostedProgram, ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { create } from "zustand";
 
@@ -57,10 +56,7 @@ export function HostedBlenderQuitRequests() {
 function PaletteQuit(props: QuitRequest) {
   // Live, so a dialog asked again after Blender opened another file names that file.
   const working = useHostedBlenderState(props.role === "working" ? props.threadRef : null);
-  const master = masterOf(
-    useHostedBlenderMasterState(props.role === "master" ? props.threadRef : null),
-    BLENDER_PROFILE_ID,
-  );
+  const master = useHostedBlenderMasterState(props.role === "master" ? props.threadRef : null);
   const state =
     props.role === "master"
       ? master

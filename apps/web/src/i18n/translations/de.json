@@ -22233,7 +22233,6 @@
   "3530f8f9c35d9746": "Steuerung übernehmen",
   "43411429dcf45859": "Steuerung übernehmen",
   "34803d3b77414328": "Vollbild",
-  "921084857192ecc5": "Ein anderes Gerät hat die Steuerung von Blender übernommen",
   "2151790bc5e65b31": "Auf diesem Host nicht verfügbar",
   "b94f5fc6d71bc852": "Einrichtung erforderlich",
   "61363df2a96b100b": "Dateien öffnen",
@@ -22392,8 +22391,6 @@
   "8884c1281f2a2db4": "Mausrad",
   "295182c176fc7bd0": "Trackpad",
   "8b290ab856b8f02b": "Blender beenden",
-  "6b30f7f4ebd659d7": "Zu viele Personen sehen diesem Blender gerade zu. Versuche es später erneut.",
-  "1681e6f089782b9d": "Dieser Browser kann den Blender-Stream nicht abspielen.",
   "7579927020ad5107": "Du hast die Steuerung",
   "67ab7e22612414d0": "Ein anderes Gerät hat die Steuerung",
   "81f3ce1d88ecf7bb": "Zuschauen",
@@ -24131,5 +24128,22 @@
   "2a1c1f489e6714b0": "Der NVIDIA-Encoder liest die Frames jedes Programms direkt aus der GPU.",
   "b6490beed2cb936a": "Gehostete Programme zeichnen mit der GPU.",
   "9165a8ccefc66d44": "Dieser Server hat eine GPU, aber T3 Code kann nicht darauf zugreifen. Füge deinen Benutzer den Gruppen render und video hinzu. Bis dahin sind gehostete Programme langsam.",
-  "6b6a59977bc6fafc": "Keine GPU gefunden. Gehostete Programme funktionieren trotzdem, aber langsam."
+  "6b6a59977bc6fafc": "Keine GPU gefunden. Gehostete Programme funktionieren trotzdem, aber langsam.",
+  "5716bc5d74bb044a": ["Ein anderes Gerät hat die Steuerung von ", ["program"], " übernommen"],
+  "03d86051cacc5a58": [
+    "Zu viele Personen sehen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " gerade zu. Versuche es später erneut."
+  ],
+  "c117184ffff5f6c5": [
+    "Dieser Browser kann den Stream von ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nicht abspielen."
+  ]
 }

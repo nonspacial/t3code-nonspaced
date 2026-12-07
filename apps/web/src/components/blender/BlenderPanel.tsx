@@ -34,9 +34,8 @@ import {
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
-  copyTargetFor,
   hookAnswers,
-  masterOf,
+  shownCopyTarget,
   streamAccessState,
 } from "@t3tools/client-runtime/state/hosted-programs";
 import {
@@ -117,7 +116,7 @@ import {
   useHostedBlenderStreamAccess,
 } from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
-import { environmentServerConfigsAtom, primaryServerKeybindingsAtom } from "~/state/server";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -237,19 +236,15 @@ const programCopy = (
   thread: HostedBlenderThreadState | null,
   state: Extract<HostedProgramState, { readonly relativePath: string }>,
 ): ShownCopy | null => {
-  const target = copyTargetFor(thread, state.program.id);
-  return target !== undefined &&
-    (target.relativePath === undefined || target.relativePath === state.relativePath)
-    ? { shown: "working", masterPath: target.master }
-    : null;
+  const target = shownCopyTarget(thread, state.program.id, state.relativePath);
+  return target === undefined ? null : { shown: "working", masterPath: target.master };
 };
 
 function BlenderSide(
   props: BlenderPanelProps & { readonly working: HostedBlenderThreadState | null },
 ) {
   const working = props.working;
-  // Another program's master is that program's, never Blender's.
-  const master = masterOf(useHostedBlenderMasterState(props.threadRef), BLENDER_PROFILE_ID);
+  const master = useHostedBlenderMasterState(props.threadRef);
   // A link to the master's file picks the Master side, so the choice lives outside the pane.
   const role = useBlenderRoleStore(
     (store) => store.roles[scopedThreadKey(props.threadRef)] ?? "working",
@@ -1134,9 +1129,8 @@ function BlenderToolbar(props: {
     hostedBlenderEnvironment.setTimeline.permissionAtom(props.threadRef.environmentId),
   );
   // A server setting, not this device's: the strip is part of the window every viewer sees.
-  const timeline = blenderTimelineShown(
-    useAtomValue(environmentServerConfigsAtom).get(props.threadRef.environmentId),
-  );
+  const config = useServerConfigs().get(props.threadRef.environmentId);
+  const timeline = blenderTimelineShown(config);
   const setTimeline = useAtomCommand(hostedBlenderEnvironment.setTimeline);
   // Blender's animation editor: no other program has one.
   const showTimeline = canSetTimeline && props.program.id === BLENDER_PROFILE_ID;
@@ -1144,14 +1138,12 @@ function BlenderToolbar(props: {
     hostedBlenderEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
   );
   const copyBack = useCopyBack(props.threadRef);
-  const target = copyTargetFor(useHostedBlenderState(props.threadRef), props.program.id);
-  // From the program's working copy, on a host with copy-back; the master is what it replaces.
-  const copyBackTarget =
-    servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId)) &&
-    canCopyBack &&
-    props.copy?.shown !== "master"
-      ? target
-      : undefined;
+  const target = shownCopyTarget(
+    useHostedBlenderState(props.threadRef),
+    props.program.id,
+    props.state.relativePath,
+  );
+  const copyBackTarget = servesHostedPrograms(config) && canCopyBack ? target : undefined;
   const m = useMessages();
   const [keyboardLayout, setKeyboardLayout] = useLocalStorage<KeyboardLayoutSetting, string>(
     KEYBOARD_LAYOUT_KEY,
@@ -1543,7 +1535,10 @@ function BlenderStream(props: {
   const changeControl = useEffectEvent((next: HostedBlenderControl) => {
     if (controllerRef.current === "you" && next.controller === "another-viewer") {
       toastManager.add(
-        stackedThreadToast({ type: "info", title: gt`Another device took control of Blender` }),
+        stackedThreadToast({
+          type: "info",
+          title: gt`Another device took control of ${{ program: props.name }}`,
+        }),
       );
     }
     const granted = controllerRef.current !== "you" && next.controller === "you";
@@ -1862,10 +1857,10 @@ function BlenderStream(props: {
           </p>
         ) : accessState === "retry" || status === "unreachable" ? (
           <div className="absolute inset-0 flex items-center justify-center">
-            <StreamStatus status="unreachable" />
+            <StreamStatus status="unreachable" program={props.name} />
           </div>
         ) : status === "live" ? null : (
-          <StreamStatus status={status} />
+          <StreamStatus status={status} program={props.name} />
         )}
       </div>
       {blocked && !floating && !paused ? <AgentBlockedLayer /> : null}
@@ -1915,7 +1910,10 @@ const subscribePageVisibility = (onChange: () => void) => {
 };
 const pageIsVisible = () => document.visibilityState === "visible";
 
-function StreamStatus(props: { readonly status: Exclude<HostedBlenderStreamStatus, "live"> }) {
+function StreamStatus(props: {
+  readonly status: Exclude<HostedBlenderStreamStatus, "live">;
+  readonly program: string;
+}) {
   switch (props.status) {
     case "connecting":
       return <Spinner />;
@@ -1924,13 +1922,17 @@ function StreamStatus(props: { readonly status: Exclude<HostedBlenderStreamStatu
     case "full":
       return (
         <p className="px-4 text-center text-sm text-white/80">
-          <T>Too many people are watching this Blender. Try again later.</T>
+          <T>
+            Too many people are watching this <Var>{props.program}</Var>. Try again later.
+          </T>
         </p>
       );
     case "unsupported":
       return (
         <p className="px-4 text-center text-sm text-white/80">
-          <T>This browser can't play the Blender stream.</T>
+          <T>
+            This browser can't play the <Var>{props.program}</Var> stream.
+          </T>
         </p>
       );
     case "unreachable":

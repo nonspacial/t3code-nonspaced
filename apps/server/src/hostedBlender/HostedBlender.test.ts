@@ -16,6 +16,7 @@ import {
   type HostedBlenderRunningList,
   type HostedBlenderThreadState,
   type HostedProgramProfile,
+  type HostedProgramProfileId,
   type RuntimeMode,
   ThreadId,
   type HostedProgramInputAction,
@@ -8500,8 +8501,11 @@ describe("Master Blenders", () => {
   );
 });
 
-const firstMaster = (service: HostedBlender.HostedBlender["Service"], id: ThreadId) =>
-  service.masterState(id).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+const firstMaster = (
+  service: HostedBlender.HostedBlender["Service"],
+  id: ThreadId,
+  profile?: HostedProgramProfileId,
+) => service.masterState(id, profile).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 
 /** A desktop Blender with `file` open (or nothing), recording what T3 asks of it. */
 const fakeDesktop = (initial: DesktopBlender.DesktopBlenderProbe, quits = true) => {
@@ -9519,7 +9523,7 @@ const programEntry = (
   if (profileId === "blender" || state.status === "unavailable") return state;
   const thread = {
     ...(state.heldBehind === undefined ? {} : { heldBehind: state.heldBehind }),
-    ...(state.copyTarget === undefined ? {} : { copyTarget: state.copyTarget }),
+    ...(state.copyTargets === undefined ? {} : { copyTargets: state.copyTargets }),
   };
   const own = state.others?.find((other) => other.program.id === profileId);
   if (own !== undefined) {
@@ -11884,11 +11888,17 @@ const knownClean = (state: HostedBlenderThreadState) =>
   state.status === "running" && !state.dirty && state.unsavedUnknown === undefined;
 
 /** The working copy the thread's state names as its copy-back target, or none. */
+/** The copy the thread's state names as `profile`'s copy-back target. */
+const copyIn = (state: HostedBlenderThreadState, profile = "fakecad") =>
+  "copyTargets" in state
+    ? state.copyTargets?.find((target) => target.profile === profile)?.copy
+    : undefined;
+
 const copyTargetOf = (service: HostedBlender.HostedBlender["Service"], id: ThreadId) =>
   service.threadState(id).pipe(
     Stream.runHead,
     Effect.map(Option.getOrThrow),
-    Effect.map((state) => ("copyTarget" in state ? (state.copyTarget?.copy ?? "none") : "none")),
+    Effect.map((state) => copyIn(state) ?? "none"),
   );
 
 const firstStateOf = (service: HostedBlender.HostedBlender["Service"], id: ThreadId) =>
@@ -12074,6 +12084,7 @@ describe("Open modes and working copies for any program", () => {
         NodeFS.writeFileSync(copy, "mine\n");
         expect(
           yield* service.copyBack({
+            profile: "fakecad",
             threadId: threadId,
             copy: yield* copyTargetOf(service, threadId),
           }),
@@ -12083,6 +12094,7 @@ describe("Open modes and working copies for any program", () => {
         NodeFS.writeFileSync(master, "theirs\n");
         NodeFS.writeFileSync(copy, "mine again\n");
         const asked = yield* service.copyBack({
+          profile: "fakecad",
           threadId: threadId,
           copy: yield* copyTargetOf(service, threadId),
         });
@@ -12091,6 +12103,7 @@ describe("Open modes and working copies for any program", () => {
         // Changed again after asking: the answer was about another version, so it asks again.
         NodeFS.writeFileSync(master, "theirs, later\n");
         const again = yield* service.copyBack({
+          profile: "fakecad",
           threadId,
           masterRevision: asked.masterRevision,
           copy: asked.copy,
@@ -12100,6 +12113,7 @@ describe("Open modes and working copies for any program", () => {
         // Answered for the version there now, it copies.
         expect(
           yield* service.copyBack({
+            profile: "fakecad",
             threadId,
             masterRevision: again.masterRevision,
             copy: again.copy,
@@ -12112,6 +12126,7 @@ describe("Open modes and working copies for any program", () => {
         NodeFS.writeFileSync(copy, "third\n");
         expect(
           yield* service.copyBack({
+            profile: "fakecad",
             threadId: threadId,
             copy: yield* copyTargetOf(service, threadId),
           }),
@@ -12129,14 +12144,22 @@ describe("Open modes and working copies for any program", () => {
       );
       yield* unsaved.awaitState((state) => state.status === "running" && state.dirty);
       const refused = yield* unsaved.service
-        .copyBack({ threadId: threadId, copy: yield* copyTargetOf(unsaved.service, threadId) })
+        .copyBack({
+          profile: "fakecad",
+          threadId: threadId,
+          copy: yield* copyTargetOf(unsaved.service, threadId),
+        })
         .pipe(Effect.flip);
       expect(refused.reason).toBe("copyUnsaved");
 
       const { dir, service, awaitState, launches } = yield* fakecad("master-open", {});
       // With no working copy there is nothing to copy back.
       const none = yield* service
-        .copyBack({ threadId: threadId, copy: yield* copyTargetOf(service, threadId) })
+        .copyBack({
+          profile: "fakecad",
+          threadId: threadId,
+          copy: yield* copyTargetOf(service, threadId),
+        })
         .pipe(Effect.flip);
       expect(none.reason).toBe("noWorkingCopy");
       yield* service.open(
@@ -12156,7 +12179,11 @@ describe("Open modes and working copies for any program", () => {
         NodePath.join(real, "drawing.fcad"),
       ]);
       const busy = yield* service
-        .copyBack({ threadId: threadId, copy: yield* copyTargetOf(service, threadId) })
+        .copyBack({
+          profile: "fakecad",
+          threadId: threadId,
+          copy: yield* copyTargetOf(service, threadId),
+        })
         .pipe(Effect.flip);
       expect(busy.reason).toBe("masterOpen");
     }).pipe(Effect.scoped),
@@ -12225,8 +12252,13 @@ describe("Open modes and working copies for any program", () => {
       );
       const answers = yield* Effect.all(
         [
-          service.copyBack({ threadId: threadId, copy: yield* copyTargetOf(service, threadId) }),
           service.copyBack({
+            profile: "fakecad",
+            threadId: threadId,
+            copy: yield* copyTargetOf(service, threadId),
+          }),
+          service.copyBack({
+            profile: "fakecad",
             threadId: otherThreadId,
             copy: yield* copyTargetOf(service, otherThreadId),
           }),
@@ -12252,7 +12284,11 @@ describe("Open modes and working copies for any program", () => {
       );
       yield* awaitState(isRunning);
       const refused = yield* service
-        .copyBack({ threadId: threadId, copy: yield* copyTargetOf(service, threadId) })
+        .copyBack({
+          profile: "fakecad",
+          threadId: threadId,
+          copy: yield* copyTargetOf(service, threadId),
+        })
         .pipe(Effect.flip);
       expect(refused.reason).toBe("copyUnsavedUnknown");
     }).pipe(Effect.scoped),
@@ -12387,6 +12423,7 @@ describe("Open modes and working copies for any program", () => {
       // Its master changed meanwhile: the question names it and this copy.
       NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "changed\n");
       const asked = yield* service.copyBack({
+        profile: "fakecad",
         threadId: threadId,
         copy: yield* copyTargetOf(service, threadId),
       });
@@ -12394,7 +12431,12 @@ describe("Open modes and working copies for any program", () => {
       expect(asked.master).toBe("other.fcad");
       // Another copy than the thread's is never taken, answer or not.
       const elsewhere = yield* service
-        .copyBack({ threadId, masterRevision: asked.masterRevision, copy: "another copy" })
+        .copyBack({
+          profile: "fakecad",
+          threadId,
+          masterRevision: asked.masterRevision,
+          copy: "another copy",
+        })
         .pipe(Effect.flip);
       expect(elsewhere.reason).toBe("copyNotCurrent");
       // Quit, the thread's copy is still the one copy-back takes.
@@ -12402,6 +12444,7 @@ describe("Open modes and working copies for any program", () => {
       yield* awaitState((state) => state.status !== "running");
       expect(
         yield* service.copyBack({
+          profile: "fakecad",
           threadId,
           masterRevision: asked.masterRevision,
           copy: asked.copy,
@@ -12434,7 +12477,11 @@ describe("Open modes and working copies for any program", () => {
       yield* service.open({ threadId, relativePath: "cube.blend" });
       yield* awaitStatus("starting");
       const refused = yield* service
-        .copyBack({ threadId: threadId, copy: yield* copyTargetOf(service, threadId) })
+        .copyBack({
+          profile: "fakecad",
+          threadId: threadId,
+          copy: yield* copyTargetOf(service, threadId),
+        })
         .pipe(Effect.flip);
       expect(refused.reason).toBe("copyUnsavedUnknown");
       expect(NodeFS.readFileSync(NodePath.join(dir, "cube.blend"), "utf8")).toBe("");
@@ -12468,6 +12515,7 @@ describe("Open modes and working copies for any program", () => {
       NodeFS.writeFileSync(NodePath.join(dir, copyName), "mine\n");
       expect(
         yield* service.copyBack({
+          profile: "fakecad",
           threadId: threadId,
           copy: yield* copyTargetOf(service, threadId),
         }),
@@ -12475,6 +12523,7 @@ describe("Open modes and working copies for any program", () => {
       // What landed after T3's rename isn't the copy's: the next copy-back asks first.
       expect(
         (yield* service.copyBack({
+          profile: "fakecad",
           threadId: threadId,
           copy: yield* copyTargetOf(service, threadId),
         })).status,
@@ -12569,12 +12618,9 @@ describe("Open modes and working copies for any program", () => {
       expect(refused.reason).toBe("otherFileOpen");
       expect(yield* copyTargetOf(service, threadId)).toBe(first);
       expect(yield* firstStateOf(service, threadId)).toMatchObject({
-        copyTarget: {
-          copy: first,
-          master: "drawing.fcad",
-          profile: "fakecad",
-          relativePath: copyName,
-        },
+        copyTargets: [
+          { copy: first, master: "drawing.fcad", profile: "fakecad", relativePath: copyName },
+        ],
       });
       // Named by its program, so clients never show it as Blender's.
       expect(yield* firstMaster(service, threadId)).toMatchObject({
@@ -12614,7 +12660,9 @@ describe("Open modes and working copies for any program", () => {
       expect(yield* copyTargetOf(service, threadId)).toBe(first);
       expect(launches()).toHaveLength(2);
       // Copy-back still means the thread's first copy, whose master is open, so it waits.
-      const still = yield* service.copyBack({ threadId, copy: first }).pipe(Effect.flip);
+      const still = yield* service
+        .copyBack({ profile: "fakecad", threadId, copy: first })
+        .pipe(Effect.flip);
       expect(still.reason).toBe("masterOpen");
     }).pipe(Effect.scoped),
   );
@@ -12635,6 +12683,7 @@ describe("Open modes and working copies for any program", () => {
       yield* awaitState(knownClean);
       NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "changed\n");
       const asked = yield* service.copyBack({
+        profile: "fakecad",
         threadId,
         copy: yield* copyTargetOf(service, threadId),
       });
@@ -12647,7 +12696,12 @@ describe("Open modes and working copies for any program", () => {
       );
       yield* awaitState(knownClean);
       const late = yield* service
-        .copyBack({ threadId, copy: asked.copy, masterRevision: asked.masterRevision })
+        .copyBack({
+          profile: "fakecad",
+          threadId,
+          copy: asked.copy,
+          masterRevision: asked.masterRevision,
+        })
         .pipe(Effect.flip);
       expect(late.reason).toBe("copyNotCurrent");
       expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe("changed\n");
@@ -12685,7 +12739,7 @@ describe("Open modes and working copies for any program", () => {
       yield* awaitState(knownClean);
       NodeFS.writeFileSync(copy, "mine\n");
       const refused = yield* service
-        .copyBack({ threadId, copy: yield* copyTargetOf(service, threadId) })
+        .copyBack({ profile: "fakecad", threadId, copy: yield* copyTargetOf(service, threadId) })
         .pipe(Effect.flip);
       expect(refused.reason).toBe("copyChanged");
       expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe("drawing\n");
@@ -12856,13 +12910,13 @@ describe("Open modes and working copies for any program", () => {
       NodeFS.writeFileSync(NodePath.join(dir, copyName), "first copy\n");
       yield* service.threadState(threadId).pipe(
         Stream.map(shownProgram),
-        Stream.filter((state) => "copyTarget" in state && state.copyTarget?.copy !== first),
+        Stream.filter((state) => copyIn(state) !== first),
         Stream.runHead,
         Effect.andThen(Deferred.succeed(movedOn, undefined)),
         Effect.forkScoped,
       );
       const copying = yield* service
-        .copyBack({ threadId, copy: first })
+        .copyBack({ profile: "fakecad", threadId, copy: first })
         .pipe(Effect.exit, Effect.forkScoped);
       yield* Deferred.await(staging);
       // The thread takes the copy of other.fcad while the first one's copy-back is staged.
@@ -13996,9 +14050,9 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           const opened = yield* awaitState(knownClean);
           expect(opened).toMatchObject({
             relativePath: copyName,
-            copyTarget: { master: "part.FCStd", profile: "freecad", relativePath: copyName },
+            copyTargets: [{ master: "part.FCStd", profile: "freecad", relativePath: copyName }],
           });
-          const copy = "copyTarget" in opened ? opened.copyTarget?.copy : undefined;
+          const copy = copyIn(opened, "freecad");
           assert(copy !== undefined);
           yield* freecad.frame("freecad-copy-01-working-copy");
 
@@ -14024,7 +14078,9 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           yield* freecad.frame("freecad-copy-02-saved");
           expect(objects()).toContain("OBJECTS Box");
 
-          expect(yield* service.copyBack({ threadId, copy })).toEqual({ status: "copied" });
+          expect(yield* service.copyBack({ threadId, profile: "freecad", copy })).toEqual({
+            status: "copied",
+          });
           expect(objects()).toMatch(/OBJECTS\s*$/m);
 
           // The part changed meanwhile: copy-back asks, and replaces it only once agreed.
@@ -14037,12 +14093,17 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
               "doc.save()",
             ].join("\n"),
           );
-          const asked = yield* service.copyBack({ threadId, copy });
+          const asked = yield* service.copyBack({ threadId, profile: "freecad", copy });
           assert(asked.status === "masterChanged");
           expect(asked).toMatchObject({ copy, master: "part.FCStd" });
           expect(objects()).toContain("OBJECTS Cylinder");
           expect(
-            yield* service.copyBack({ threadId, copy, masterRevision: asked.masterRevision }),
+            yield* service.copyBack({
+              threadId,
+              profile: "freecad",
+              copy,
+              masterRevision: asked.masterRevision,
+            }),
           ).toEqual({ status: "copied" });
           expect(objects()).toMatch(/OBJECTS\s*$/m);
           yield* freecad.frame("freecad-copy-03-copied-back");
@@ -14527,6 +14588,59 @@ const attachTo = (
   );
 
 describe("Several programs in one thread", () => {
+  it.live(
+    "a working copy in each program keeps each program's copy-back and master, and a request names its own",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, awaitState } = yield* twoPrograms("several-copies");
+        yield* service.open(
+          { threadId, relativePath: "drawing.fcad", workingCopy: true },
+          { profile: FAKECAD },
+        );
+        yield* service.open({ threadId, relativePath: "cube.blend", workingCopy: true });
+        const both = yield* awaitState(
+          (state) =>
+            bothRunning(state) &&
+            othersOf(state).some((other) => other.status === "running" && !other.dirty) &&
+            "copyTargets" in state &&
+            state.copyTargets?.length === 2,
+        );
+        const targets = "copyTargets" in both ? (both.copyTargets ?? []) : [];
+        expect(targets.map((target) => [target.profile, target.master])).toEqual([
+          ["fakecad", "drawing.fcad"],
+          ["blender", "cube.blend"],
+        ]);
+        // Blender's copy took Blender's master; FakeCAD's stays its own.
+        expect(yield* firstMaster(service, threadId)).toMatchObject({
+          relativePath: "cube.blend",
+          profile: "blender",
+        });
+        expect(yield* firstMaster(service, threadId, "fakecad")).toMatchObject({
+          relativePath: "drawing.fcad",
+          profile: "fakecad",
+        });
+        const fakecadCopy = targets[0]?.copy;
+        assert(fakecadCopy !== undefined);
+        const master = NodePath.join(dir, "drawing.fcad");
+        NodeFS.writeFileSync(
+          NodePath.join(dir, workingCopyName("drawing.fcad", threadId, FAKECAD)),
+          "mine\n",
+        );
+        // Named as Blender's, or naming no program, FakeCAD's copy is never copied back.
+        for (const profile of ["blender", undefined] as const) {
+          const refused = yield* service
+            .copyBack({ threadId, copy: fakecadCopy, ...(profile ? { profile } : {}) })
+            .pipe(Effect.flip);
+          expect(refused.reason).toBe("copyNotCurrent");
+        }
+        expect(NodeFS.readFileSync(master, "utf8")).toBe("drawing\n");
+        expect(
+          yield* service.copyBack({ threadId, profile: "fakecad", copy: fakecadCopy }),
+        ).toEqual({ status: "copied" });
+        expect(NodeFS.readFileSync(master, "utf8")).toBe("mine\n");
+      }).pipe(Effect.scoped),
+  );
+
   it.live("runs one program of each profile at once, each with its own state", () =>
     Effect.gen(function* () {
       const { service, awaitState, openBlender, openFakecad } = yield* twoPrograms("several");

@@ -19,7 +19,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   activeRailId,
   copyTargetFor,
-  masterOf,
+  shownCopyTarget,
   hookAnswers,
   railItems,
   railTap,
@@ -201,7 +201,7 @@ function ProgramsScreen(
           working={working.data}
           workingError={working.error}
           onRetry={working.refresh}
-          master={masterOf(master, BLENDER_PROFILE_ID)}
+          master={master}
           activeId={activeId}
           copies={active?.copies !== null && active?.copies !== undefined}
         />
@@ -463,17 +463,14 @@ function OtherProgram(
   const { program } = state;
   if (state.status === "running") {
     // The thread's working copy, when this program has it open; it has no master to show.
-    const target = copyTargetFor(props.thread, program.id);
-    const showsCopy =
-      target !== undefined &&
-      (target.relativePath === undefined || target.relativePath === state.relativePath);
+    const shown = shownCopyTarget(props.thread, program.id, state.relativePath);
     return (
       <RunningProgram
         environmentId={props.environmentId}
         threadId={props.threadId}
         state={state}
         program={program}
-        copy={showsCopy ? "working" : null}
+        copy={shown === undefined ? null : "working"}
       />
     );
   }
@@ -886,10 +883,12 @@ function ProgramDetails(
     hostedBlenderEnvironment.copyBack.permissionAtom(props.environmentId),
   );
   const copyBack = useCopyBack(props);
-  const target = copyTargetFor(useHostedBlenderState(props).data, props.program.id);
-  // From the program's working copy, on a host with copy-back; the master is what it replaces.
-  const copyBackTarget =
-    servesHostedPrograms(config) && canCopyBack && props.copy !== "master" ? target : undefined;
+  const target = shownCopyTarget(
+    useHostedBlenderState(props).data,
+    props.program.id,
+    props.state.relativePath,
+  );
+  const copyBackTarget = servesHostedPrograms(config) && canCopyBack ? target : undefined;
   // Navigating or asking over a closing sheet races its dismissal: both wait until it has closed.
   const afterClose = useRef<(() => void) | null>(null);
   const choose = (action: () => void) => {

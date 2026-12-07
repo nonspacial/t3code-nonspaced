@@ -48,7 +48,6 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import {
-  BLENDER_PROFILE_ID,
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
@@ -277,7 +276,12 @@ import {
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
 import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
-import { BLENDER_TO_OPEN, type ProgramToOpen } from "./programs/useOpenInProgram";
+import {
+  BLENDER_TO_OPEN,
+  fileOpenOf,
+  otherOpenLabel,
+  type ProgramToOpen,
+} from "./programs/useOpenInProgram";
 import {
   hostedBlenderEnvironment,
   useHostedBlenderMasterState,
@@ -640,19 +644,10 @@ function OpenCommandPaletteDialog(props: {
         : null,
     ).listings ?? []
   ).flatMap(({ profile }) => {
-    const extension = profile.project.kind === "file" ? profile.project.extensions[0] : undefined;
-    return profile.id === BLENDER_PROFILE_ID || extension === undefined
+    const opens = fileOpenOf(profile);
+    return opens?.program === undefined
       ? []
-      : [
-          {
-            id: profile.id,
-            name: profile.name,
-            icon: profile.icon,
-            extension,
-            workingCopyByDefault:
-              profile.project.kind === "file" && profile.project.defaultOpen === "workingCopy",
-          },
-        ];
+      : [{ toOpen: opens.program, icon: profile.icon, otherWorkingCopy: opens.otherWorkingCopy }];
   });
   const canOpenBlender = useAtomValue(
     hostedBlenderEnvironment.open.permissionAtom(
@@ -1804,14 +1799,13 @@ function OpenCommandPaletteDialog(props: {
       });
     }
     // Every other program the host can open a file in, picked from that program's files.
-    for (const program of otherFilePrograms) {
-      const toOpen = { id: program.id, name: program.name, extension: program.extension };
+    for (const { toOpen, icon, otherWorkingCopy } of otherFilePrograms) {
       actionItems.push({
         kind: "action",
-        value: `action:open-program:${program.id}`,
-        searchTerms: [program.name, "hosted", "program", "open", program.extension],
-        title: gt`Open ${{ program: program.name }}…`,
-        icon: <ProfileIcon icon={program.icon} className={ITEM_ICON_CLASS} />,
+        value: `action:open-program:${toOpen.id}`,
+        searchTerms: [toOpen.name, "hosted", "program", "open", toOpen.extension],
+        title: gt`Open ${{ program: toOpen.name }}…`,
+        icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
           openChildSearch("blend-files", { query, linkedThreadSearch }, undefined, toOpen);
@@ -1819,25 +1813,23 @@ function OpenCommandPaletteDialog(props: {
       });
       actionItems.push({
         kind: "action",
-        value: `action:open-program-${program.workingCopyByDefault ? "directly" : "as-working-copy"}:${program.id}`,
-        searchTerms: program.workingCopyByDefault
-          ? [program.name, "hosted", "program", "open", "directly", "original", program.extension]
-          : [program.name, "hosted", "program", "open", "working copy", "copy", program.extension],
-        title: program.workingCopyByDefault
-          ? gt`Open ${{ program: program.name }} directly…`
-          : gt`Open ${{ program: program.name }} as working copy…`,
-        description: program.workingCopyByDefault
-          ? gt`Opens the file itself, not a working copy`
-          : gt`Opens a copy beside the file, to copy back when it's ready`,
-        icon: <ProfileIcon icon={program.icon} className={ITEM_ICON_CLASS} />,
+        value: `action:open-program-${otherWorkingCopy ? "as-working-copy" : "directly"}:${toOpen.id}`,
+        searchTerms: [
+          toOpen.name,
+          "hosted",
+          "program",
+          "open",
+          ...(otherWorkingCopy ? ["working copy", "copy"] : ["directly", "original"]),
+          toOpen.extension,
+        ],
+        title: otherOpenLabel(gt, toOpen.name, otherWorkingCopy),
+        description: otherWorkingCopy
+          ? gt`Opens a copy beside the file, to copy back when it's ready`
+          : gt`Opens the file itself, not a working copy`,
+        icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
-          openChildSearch(
-            "blend-files",
-            { query, linkedThreadSearch },
-            !program.workingCopyByDefault,
-            toOpen,
-          );
+          openChildSearch("blend-files", { query, linkedThreadSearch }, otherWorkingCopy, toOpen);
         },
       });
     }

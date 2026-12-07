@@ -22273,7 +22273,6 @@
   "3530f8f9c35d9746": "Prendre le contrôle",
   "43411429dcf45859": "Prendre le contrôle",
   "34803d3b77414328": "Plein écran",
-  "921084857192ecc5": "Un autre appareil a pris le contrôle de Blender",
   "2151790bc5e65b31": "Non disponible sur cet hôte",
   "b94f5fc6d71bc852": "Configuration requise",
   "61363df2a96b100b": "Ouvrir Fichiers",
@@ -22433,8 +22432,6 @@
   "8884c1281f2a2db4": "Molette de la souris",
   "295182c176fc7bd0": "Pavé tactile",
   "8b290ab856b8f02b": "Quitter Blender",
-  "6b30f7f4ebd659d7": "Trop de personnes regardent ce Blender. Réessayez plus tard.",
-  "1681e6f089782b9d": "Ce navigateur ne peut pas lire le flux Blender.",
   "7579927020ad5107": "Vous avez le contrôle",
   "67ab7e22612414d0": "Un autre appareil a le contrôle",
   "81f3ce1d88ecf7bb": "Visionnage",
@@ -24177,5 +24174,22 @@
   "2a1c1f489e6714b0": "L’encodeur NVIDIA lit les images de chaque programme directement depuis le GPU.",
   "b6490beed2cb936a": "Les programmes hébergés dessinent avec le GPU.",
   "9165a8ccefc66d44": "Ce serveur a un GPU, mais T3 Code ne peut pas y accéder. Ajoutez votre utilisateur aux groupes render et video. D’ici là, les programmes hébergés seront lents.",
-  "6b6a59977bc6fafc": "Aucun GPU trouvé. Les programmes hébergés fonctionnent quand même, mais lentement."
+  "6b6a59977bc6fafc": "Aucun GPU trouvé. Les programmes hébergés fonctionnent quand même, mais lentement.",
+  "5716bc5d74bb044a": ["Un autre appareil a pris le contrôle de ", ["program"]],
+  "03d86051cacc5a58": [
+    "Trop de personnes regardent ce ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Réessayez plus tard."
+  ],
+  "c117184ffff5f6c5": [
+    "Ce navigateur ne peut pas lire le flux ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ]
 }

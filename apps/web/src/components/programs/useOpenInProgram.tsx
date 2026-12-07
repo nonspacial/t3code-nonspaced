@@ -4,6 +4,7 @@ import { BLENDER_NAME } from "@t3tools/client-runtime/state/hosted-blender";
 import {
   BLENDER_PROFILE_ID,
   HostedBlenderError,
+  type HostedProgramProfile,
   type HostedProgramProfileId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
@@ -33,6 +34,36 @@ export const BLENDER_TO_OPEN: ProgramToOpen = {
   name: BLENDER_NAME,
   extension: ".blend",
 };
+
+/**
+ * How the pane's + and the palette open a profile's files: in its own program (Blender's needs
+ * none named), and the mode it doesn't open in by default, offered beside it. Null for a profile
+ * that opens no file, or one from a host that doesn't list its project.
+ */
+export const fileOpenOf = (
+  profile: Pick<HostedProgramProfile, "id" | "name"> & {
+    readonly project?: HostedProgramProfile["project"];
+  },
+): { readonly program: ProgramToOpen | undefined; readonly otherWorkingCopy: boolean } | null => {
+  if (profile.project?.kind !== "file") return null;
+  const extension = profile.project.extensions[0];
+  const blender = profile.id === BLENDER_PROFILE_ID;
+  if (!blender && extension === undefined) return null;
+  return {
+    program:
+      blender || extension === undefined
+        ? undefined
+        : { id: profile.id, name: profile.name, extension },
+    otherWorkingCopy: profile.project.defaultOpen !== "workingCopy",
+  };
+};
+
+/** The entry for the open mode `fileOpenOf` offers beside the default. */
+export const otherOpenLabel = (
+  gt: ReturnType<typeof useGT>,
+  program: string,
+  workingCopy: boolean,
+) => (workingCopy ? gt`Open ${{ program }} as working copy…` : gt`Open ${{ program }} directly…`);
 
 const isHostedBlenderError = Schema.is(HostedBlenderError);
 

@@ -83,7 +83,11 @@ describe("railItems", () => {
       profile: "freecad",
       relativePath: "part.wip-1a2b.FCStd",
     };
-    const items = railItems({ ...running, copyTarget, others: [part] }, master, "working");
+    const items = railItems(
+      { ...running, copyTargets: [copyTarget], others: [part] },
+      master,
+      "working",
+    );
     expect(items[0]?.copies).toMatchObject({ copyBackTo: null, showsMaster: true });
     expect(items[1]?.copies).toEqual({
       shown: "working",
@@ -103,7 +107,7 @@ describe("railItems", () => {
       profile: "freecad",
     } as const satisfies HostedBlenderMasterState;
     const alone = railItems(
-      { status: "stopped", copyTarget, others: [part] },
+      { status: "stopped", copyTargets: [copyTarget], others: [part] },
       freecadMaster,
       "working",
     );

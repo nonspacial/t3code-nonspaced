@@ -22156,7 +22156,6 @@
   "3530f8f9c35d9746": "Tomar el control",
   "43411429dcf45859": "Tomar el control",
   "34803d3b77414328": "Pantalla completa",
-  "921084857192ecc5": "Otro dispositivo tomó el control de Blender",
   "2151790bc5e65b31": "No disponible en este host",
   "b94f5fc6d71bc852": "Falta configurar",
   "61363df2a96b100b": "Abrir Archivos",
@@ -22316,8 +22315,6 @@
   "8884c1281f2a2db4": "Rueda del ratón",
   "295182c176fc7bd0": "Panel táctil",
   "8b290ab856b8f02b": "Salir de Blender",
-  "6b30f7f4ebd659d7": "Hay demasiadas personas viendo este Blender. Inténtalo más tarde.",
-  "1681e6f089782b9d": "Este navegador no puede reproducir la transmisión de Blender.",
   "7579927020ad5107": "Tienes el control",
   "67ab7e22612414d0": "Otro dispositivo tiene el control",
   "81f3ce1d88ecf7bb": "Viendo",
@@ -24064,5 +24061,22 @@
   "2a1c1f489e6714b0": "El codificador de NVIDIA lee los fotogramas de cada programa directamente de la GPU.",
   "b6490beed2cb936a": "Los programas alojados dibujan con la GPU.",
   "9165a8ccefc66d44": "Este servidor tiene una GPU, pero T3 Code no puede abrirla. Añade tu usuario a los grupos render y video. Hasta entonces, los programas alojados irán lentos.",
-  "6b6a59977bc6fafc": "No se encontró ninguna GPU. Los programas alojados siguen funcionando, pero lentos."
+  "6b6a59977bc6fafc": "No se encontró ninguna GPU. Los programas alojados siguen funcionando, pero lentos.",
+  "5716bc5d74bb044a": ["Otro dispositivo tomó el control de ", ["program"]],
+  "03d86051cacc5a58": [
+    "Hay demasiadas personas viendo este ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Inténtalo más tarde."
+  ],
+  "c117184ffff5f6c5": [
+    "Este navegador no puede reproducir la transmisión de ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ]
 }

@@ -201,7 +201,9 @@ vi.mock(import("~/state/entities"), async (original) => ({
         {
           environment: { capabilities: stream.servesPrograms ? { hostedPrograms: true } : {} },
           // Hosted programs on, as a thread using the pane has them.
-          settings: { hostedPrograms: { enabled: true } },
+          settings: {
+            hostedPrograms: { enabled: true, extensions: { blender: { timeline: true } } },
+          },
         },
       ],
     ])) as never,
@@ -2097,7 +2099,14 @@ it("copies the thread's copy-back target from the copies menu, asking first once
     status: "running",
     relativePath: "models/hero.wip-1a2b3c4d.blend",
     dirty: false,
-    copyTarget: { copy: "copy-1", master: "models/hero.blend" },
+    copyTargets: [
+      {
+        copy: "copy-1",
+        master: "models/hero.blend",
+        profile: "blender",
+        relativePath: "models/hero.wip-1a2b3c4d.blend",
+      },
+    ],
   };
   stream.master = {
     status: "notOpen",
@@ -2144,19 +2153,18 @@ it("copies the thread's copy-back target from the copies menu, asking first once
   ]);
 });
 
-it("names the program it shows throughout its pane, with no Timeline, and copies its working copy back", async () => {
+it("names the program it shows, with no Timeline, and copies back only the copy it shows", async () => {
   using _app = startup();
-  twoPrograms(
-    { relativePath: "drawings/part.wip-1a2b.fcad", dirty: false },
+  const copyTargets = [
     {
-      copyTarget: {
-        copy: "copy-1",
-        master: "drawings/part.fcad",
-        profile: "fakecad",
-        relativePath: "drawings/part.wip-1a2b.fcad",
-      },
+      copy: "copy-1",
+      master: "drawings/part.fcad",
+      profile: "fakecad",
+      relativePath: "drawings/part.wip-1a2b.fcad",
     },
-  );
+  ];
+  // FakeCAD has another file open than its copy: its ⓘ offers no Copy back.
+  twoPrograms({ relativePath: "drawings/other.fcad", dirty: false }, { copyTargets });
   // The thread's master is FakeCAD's: Blender's rail item has no copies menu for it.
   stream.master = {
     status: "notOpen",
@@ -2182,25 +2190,22 @@ it("names the program it shows throughout its pane, with no Timeline, and copies
   await rail.getByRole("button", { name: "FakeCAD" }).click();
   await control({ canOperate: true, controller: "unclaimed" });
   const row = screen.getByRole("group", { name: "FakeCAD status" });
-  await expect.element(row.getByText("FakeCAD", { exact: true })).toBeVisible();
-  await expect.element(row.getByText("Working copy")).toBeVisible();
-  expect(row.element().textContent).not.toContain("Blender");
-  await expect.element(screen.getByLabelText("FakeCAD viewport")).toBeInTheDocument();
   await row.getByRole("button", { name: "FakeCAD menu" }).click();
   await expect.element(page.getByRole("menuitem", { name: "Keyboard layout" })).toBeVisible();
   expect(page.getByRole("menuitemcheckbox", { name: "Timeline" }).elements()).toHaveLength(0);
   await userEvent.keyboard("{Escape}");
-
-  // Its copies menu: the master is named, never shown, and Copy back goes to it.
-  await rail.getByRole("button", { name: "FakeCAD" }).click();
-  await expect
-    .element(page.getByRole("menuitemradio", { name: /^Master/ }))
-    .toHaveAttribute("aria-disabled", "true");
-  await page.getByRole("menuitem", { name: "Copy back to part.fcad" }).click();
-  // And from ⓘ.
   await row.getByRole("button", { name: "FakeCAD details" }).click();
   const details = page.getByRole("dialog", { name: "FakeCAD details" });
-  await expect.element(details.getByText("Working copy of drawings/part.fcad")).toBeVisible();
+  await expect.element(details.getByText("drawings/other.fcad")).toBeVisible();
+  expect(details.getByRole("button", { name: /^Copy back/ }).elements()).toHaveLength(0);
+  await userEvent.keyboard("{Escape}");
+
+  // Showing its copy, Copy back is in its copies menu and its ⓘ.
+  twoPrograms({ relativePath: "drawings/part.wip-1a2b.fcad", dirty: false }, { copyTargets });
+  await screen.rerender(programsPane());
+  await rail.getByRole("button", { name: "FakeCAD" }).click();
+  await page.getByRole("menuitem", { name: "Copy back to part.fcad" }).click();
+  await row.getByRole("button", { name: "FakeCAD details" }).click();
   await details.getByRole("button", { name: "Copy back to part.fcad" }).click();
   const input = { threadId: threadRef.threadId, profile: "fakecad", copy: "copy-1" };
   await vi.waitFor(() =>

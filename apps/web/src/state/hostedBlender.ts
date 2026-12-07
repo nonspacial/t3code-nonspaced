@@ -10,6 +10,7 @@ import {
   hostedBlenderStreamPath,
   servesHostedPrograms,
 } from "@t3tools/client-runtime/state/hosted-blender";
+import { blenderMasterOf } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   type EnvironmentId,
   type HostedBlenderHeldList,
@@ -101,15 +102,17 @@ export function useHostedBlenderMasterState(
   threadRef: ScopedThreadRef | null,
 ): HostedBlenderMasterState | null {
   const resolve = useMessages();
-  return useEnvironmentQuery(
-    threadRef === null
-      ? null
-      : hostedBlenderEnvironment.masterState({
-          environmentId: threadRef.environmentId,
-          input: { threadId: threadRef.threadId },
-        }),
-    resolve,
-  ).data;
+  return blenderMasterOf(
+    useEnvironmentQuery(
+      threadRef === null
+        ? null
+        : hostedBlenderEnvironment.masterState({
+            environmentId: threadRef.environmentId,
+            input: { threadId: threadRef.threadId },
+          }),
+      resolve,
+    ).data,
+  );
 }
 
 /** The environment's hosted Blender setup. Watching it runs no check. */

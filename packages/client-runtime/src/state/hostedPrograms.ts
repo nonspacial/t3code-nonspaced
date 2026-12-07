@@ -121,16 +121,14 @@ function blenderRailItem(
 }
 
 /**
- * The thread's master when it opens in `program`, else none: a server from before other programs
- * had masters names no program, and its master is Blender's.
+ * The thread's master if it is Blender's, else none: a master naming no program is from a server
+ * before other programs had masters, and is Blender's.
  */
-export const masterOf = (
-  // Undefined too, as the checks before took it: a query hook can hand that over.
+export const blenderMasterOf = (
   master: HostedBlenderMasterState | null | undefined,
-  program: string,
 ): HostedBlenderMasterState | null => {
   if (master === null || master === undefined) return null;
-  return master.status === "none" || (master.profile ?? BLENDER_PROFILE_ID) === program
+  return master.status === "none" || (master.profile ?? BLENDER_PROFILE_ID) === BLENDER_PROFILE_ID
     ? master
     : { status: "none" };
 };
@@ -142,11 +140,9 @@ export const masterOf = (
 function otherRailItem(
   state: HostedProgramState,
   target: HostedProgramCopyTarget | undefined,
-  master: HostedBlenderMasterState | null,
 ): RailItem {
   const up = state.status === "running" || state.status === "starting";
-  const showsCopy =
-    up && (target?.relativePath === undefined || target.relativePath === state.relativePath);
+  const showsCopy = up && showsCopyOf(target, state.relativePath);
   return {
     id: state.program.id,
     name: state.program.name,
@@ -162,7 +158,7 @@ function otherRailItem(
             working: showsCopy ? state.relativePath : null,
             workingStatus: showsCopy ? state.status : "off",
             master: target.master,
-            masterStatus: copyStatus(master),
+            masterStatus: "off",
             copyBackTo: target.master,
             showsMaster: false,
           },
@@ -176,15 +172,11 @@ export function railItems(
   master: HostedBlenderMasterState | null,
   shown: HostedBlenderRole,
 ): ReadonlyArray<RailItem> {
-  const blender = blenderRailItem(working, masterOf(master, BLENDER_PROFILE_ID), shown);
+  const blender = blenderRailItem(working, blenderMasterOf(master), shown);
   return [
     ...(blender === null ? [] : [blender]),
     ...otherPrograms(working).map((state) =>
-      otherRailItem(
-        state,
-        copyTargetFor(working, state.program.id),
-        masterOf(master, state.program.id),
-      ),
+      otherRailItem(state, copyTargetFor(working, state.program.id)),
     ),
   ];
 }
@@ -252,22 +244,33 @@ export const launchText = (launch: Pick<HostedProgramLaunchPreview, "command" | 
   env: launch.env.map((variable) => `${variable.name}=${launchPartsText(variable.parts)}`),
 });
 
-/** The thread's copy-back target, in any of its states; undefined without one. */
-const copyTargetOf = (
-  working: HostedBlenderThreadState | null,
-): HostedProgramCopyTarget | undefined =>
-  working !== null && "copyTarget" in working ? working.copyTarget : undefined;
-
-/**
- * The thread's copy-back target when its copy opens in `program`; a server from before other
- * programs had copies names no program, and its copies are Blender's.
- */
+/** The thread's copy-back target in `program`, in any of the thread's states; undefined without one. */
 export const copyTargetFor = (
   working: HostedBlenderThreadState | null,
   program: string,
+): HostedProgramCopyTarget | undefined =>
+  working !== null && "copyTargets" in working
+    ? working.copyTargets?.find((target) => target.profile === program)
+    : undefined;
+
+/** The program shows its working copy: the file it has open is the target's copy. */
+const showsCopyOf = (
+  target: HostedProgramCopyTarget | undefined,
+  relativePath: string | undefined,
+): target is HostedProgramCopyTarget =>
+  target !== undefined && target.relativePath === relativePath;
+
+/**
+ * The program's copy-back target while the program shows that copy (`relativePath` is the file
+ * it has open): Copy back takes it then, and replaces its master.
+ */
+export const shownCopyTarget = (
+  working: HostedBlenderThreadState | null,
+  program: string,
+  relativePath: string | undefined,
 ): HostedProgramCopyTarget | undefined => {
-  const target = copyTargetOf(working);
-  return (target?.profile ?? BLENDER_PROFILE_ID) === program ? target : undefined;
+  const target = copyTargetFor(working, program);
+  return showsCopyOf(target, relativePath) ? target : undefined;
 };
 
 /** Whether the program's control hook answers `message`; without a hook T3 uses its baseline. */

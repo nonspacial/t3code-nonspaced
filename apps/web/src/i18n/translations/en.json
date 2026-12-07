@@ -21876,7 +21876,6 @@
   "3530f8f9c35d9746": "Take over",
   "43411429dcf45859": "Take control",
   "34803d3b77414328": "Fullscreen",
-  "921084857192ecc5": "Another device took control of Blender",
   "2151790bc5e65b31": "Not available on this host",
   "b94f5fc6d71bc852": "Setup needed",
   "61363df2a96b100b": "Open Files",
@@ -22036,8 +22035,6 @@
   "8884c1281f2a2db4": "Mouse wheel",
   "295182c176fc7bd0": "Trackpad",
   "8b290ab856b8f02b": "Quit Blender",
-  "6b30f7f4ebd659d7": "Too many people are watching this Blender. Try again later.",
-  "1681e6f089782b9d": "This browser can't play the Blender stream.",
   "7579927020ad5107": "You're in control",
   "67ab7e22612414d0": "Another device is in control",
   "81f3ce1d88ecf7bb": "Watching",
@@ -23762,5 +23759,22 @@
   "2a1c1f489e6714b0": "NVIDIA's encoder reads each program's frames straight from the GPU.",
   "b6490beed2cb936a": "Hosted programs draw with the GPU.",
   "9165a8ccefc66d44": "This server has a GPU, but T3 Code can't open it. Add your user to the render and video groups. Until then, hosted programs will be slow.",
-  "6b6a59977bc6fafc": "No GPU found. Hosted programs still work, but slowly."
+  "6b6a59977bc6fafc": "No GPU found. Hosted programs still work, but slowly.",
+  "5716bc5d74bb044a": ["Another device took control of ", ["program"]],
+  "03d86051cacc5a58": [
+    "Too many people are watching this ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Try again later."
+  ],
+  "c117184ffff5f6c5": [
+    "This browser can't play the ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " stream."
+  ]
 }

@@ -1,5 +1,4 @@
 import {
-  BLENDER_PROFILE_ID,
   type EnvironmentId,
   type HostedProgramCopyBackResult,
   type HostedProgramCopyTarget,
@@ -12,6 +11,7 @@ import { hostedBlenderEnvironment } from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 
+type CopyToCopyBack = Pick<HostedProgramCopyTarget, "copy" | "master" | "profile">;
 type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChanged" }>;
 
 const baseName = (relativePath: string) => relativePath.split("/").at(-1) ?? relativePath;
@@ -28,13 +28,13 @@ export function useCopyBack(thread: {
   const gt = useGT();
   const run = useAtomCommand(hostedBlenderEnvironment.copyBack, { reportFailure: false });
 
-  const attempt = async (target: HostedProgramCopyTarget, answer: Asked | null) => {
+  const attempt = async (target: CopyToCopyBack, answer: Asked | null) => {
     const master = baseName(target.master);
     const result = await run({
       environmentId: thread.environmentId,
       input: {
         threadId: thread.threadId,
-        profile: target.profile ?? BLENDER_PROFILE_ID,
+        profile: target.profile,
         copy: target.copy,
         ...(answer === null ? {} : { masterRevision: answer.masterRevision }),
       },
@@ -56,16 +56,9 @@ export function useCopyBack(thread: {
       confirmText: gt`Replace ${{ name }}`,
       destructive: true,
       onConfirm: () =>
-        void attempt(
-          {
-            copy: asked.copy,
-            master: asked.master,
-            ...(target.profile === undefined ? {} : { profile: target.profile }),
-          },
-          asked,
-        ),
+        void attempt({ copy: asked.copy, master: asked.master, profile: target.profile }, asked),
     });
   };
 
-  return (target: HostedProgramCopyTarget) => void attempt(target, null);
+  return (target: CopyToCopyBack) => void attempt(target, null);
 }

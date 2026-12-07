@@ -592,8 +592,9 @@ export class HostedBlender extends Context.Service<
      * when the master changed since the copy was made, unless `masterRevision` names the version
      * there now; refused while the copy has unsaved changes or a hosted program has the master.
      */
+    /** `profile`: the program whose copy it names, Blender's unless named. */
     readonly copyBack: (
-      input: HostedProgramCopyBackInput,
+      input: HostedProgramCopyBackInput & { readonly profile?: HostedProgramProfileId },
     ) => Effect.Effect<HostedProgramCopyBackResult, HostedBlenderError>;
     /**
      * The thread's agent listener, or null with no hosted Blender. `wait` waits for a starting
@@ -749,7 +750,11 @@ export class HostedBlender extends Context.Service<
       HostedBlenderError
     >;
     /** The thread's known master, opened again as `openMaster` would. */
-    readonly reopenMaster: (threadId: ThreadId) => Effect.Effect<void, HostedBlenderError>;
+    /** Opens the thread's master in the program again, Blender's unless named. */
+    readonly reopenMaster: (
+      threadId: ThreadId,
+      profile?: HostedProgramProfileId,
+    ) => Effect.Effect<void, HostedBlenderError>;
     /**
      * `blender_start` made the thread's working copy from `relativePath`, so that is its master,
      * known but not chosen: nothing starts, no relay opens, and no master Blender counts it until
@@ -760,8 +765,8 @@ export class HostedBlender extends Context.Service<
       options?: { readonly profile?: HostedProgramProfile },
     ) => Effect.Effect<void, HostedBlenderError>;
     /**
-     * The thread stops using its master; the master Blender quits when no thread uses it. One
-     * with unsaved changes stays open until someone quits it.
+     * The thread stops using its masters, in every program; a master program quits when no
+     * thread uses it. One with unsaved changes stays open until someone quits it.
      */
     readonly releaseMaster: (threadId: ThreadId) => Effect.Effect<void>;
     /**
@@ -769,7 +774,11 @@ export class HostedBlender extends Context.Service<
      * thread that chose it. `relativePath` is the master the user saw; a changed one is refused.
      */
     readonly moveIntoT3: (input: HostedBlenderOpenInput) => Effect.Effect<void, HostedBlenderError>;
-    readonly masterState: (threadId: ThreadId) => Stream.Stream<HostedBlenderMasterState>;
+    /** The thread's master in the program, Blender's unless named. */
+    readonly masterState: (
+      threadId: ThreadId,
+      profile?: HostedProgramProfileId,
+    ) => Stream.Stream<HostedBlenderMasterState>;
     /**
      * A new frame of the program's whole display, captured now whether or not anyone watches;
      * `input` takes points in its pixels.
@@ -1460,12 +1469,15 @@ const make = Effect.gen(function* () {
   // Copies whose file the last Reopen found gone, by `copyId`; the pane shows where the copy is.
   const missingOriginals = new Set<string>();
   const copyId = (threadId: string, key: string) => `${threadId}\n${key}`;
-  // Each thread's working copy, by its record's id, as last opened: copy-back takes it, and the
-  // thread's state names it, with its master, as `copyTarget`.
-  const selectedCopies = new Map<ThreadId, string>();
-  const copyTargets = yield* SubscriptionRef.make<ReadonlyMap<ThreadId, HostedProgramCopyTarget>>(
-    new Map(),
-  );
+  // Each thread's working copy in each program, by its record's id, as last opened: copy-back
+  // takes it, and the thread's state names it, with its master, among `copyTargets`. A program's
+  // copy never replaces another program's.
+  const selectedCopies = new Map<string, string>();
+  const copyTargets = yield* SubscriptionRef.make<
+    ReadonlyMap<ThreadId, ReadonlyArray<HostedProgramCopyTarget>>
+  >(new Map());
+  /** One thread's place for one program, which its master and copy-back target each have. */
+  const programSlot = (threadId: ThreadId, profileId: string) => `${profileId}\n${threadId}`;
   // The profiles opens have named, by id: a record names its program by id alone.
   // Agents' profiles are known from the start, so a restart salvages their launches by their
   // own rules before anything opens them again.
@@ -1480,10 +1492,14 @@ const make = Effect.gen(function* () {
   /** Its program puts a kept copy back itself: Blender's extension, or a hook that restores. */
   const restoresKept = (profile: HostedProgramProfile | null) =>
     profile === null || hasBlenderExtension(profile) || hookSupports(profile, "restore");
-  /** Each thread's master file, by its checked real path, and what T3 last saw of it. */
+  /**
+   * Each thread's master file in each program, by `programSlot`: its checked real path, and what
+   * T3 last saw of it.
+   */
   const threadMasters = new Map<
-    ThreadId,
+    string,
     {
+      readonly threadId: ThreadId;
       readonly blendPath: string;
       readonly relativePath: string;
       desktop: "open" | "noAddon" | null;
@@ -1501,9 +1517,26 @@ const make = Effect.gen(function* () {
       profile: HostedProgramProfile;
     }
   >();
+  type KnownMaster = typeof threadMasters extends Map<string, infer Known> ? Known : never;
+  /** The thread's master in the program, Blender's unless named. */
+  const masterOf = (threadId: ThreadId, profileId: string = BLENDER_PROFILE_ID) =>
+    threadMasters.get(programSlot(threadId, profileId));
+  /** Every master the thread has, one per program. */
+  const mastersOf = (threadId: ThreadId) =>
+    [...threadMasters.values()].filter((known) => known.threadId === threadId);
+  const setMaster = (known: KnownMaster) =>
+    threadMasters.set(programSlot(known.threadId, known.profile.id), known);
+  /** Forgets `known`, unless the thread chose another master in that program meanwhile. */
+  const dropMaster = (known: KnownMaster) => {
+    const slot = programSlot(known.threadId, known.profile.id);
+    if (threadMasters.get(slot) !== known) return;
+    threadMasters.delete(slot);
+    heldStale = true;
+  };
   // Masters whose last start failed, by real path, until they are opened again.
   const failedMasters = new Map<string, HostedProgramProfileId>();
-  const masterStates = yield* SubscriptionRef.make<ReadonlyMap<ThreadId, HostedBlenderMasterState>>(
+  // By `programSlot`.
+  const masterStates = yield* SubscriptionRef.make<ReadonlyMap<string, HostedBlenderMasterState>>(
     new Map(),
   );
   const userResourcesLock = yield* Semaphore.make(1);
@@ -1649,20 +1682,20 @@ const make = Effect.gen(function* () {
     );
   };
 
-  /** Other threads' held copies of the thread's master that it moved past, unanswered. */
+  /** Other threads' held copies of one of the thread's masters that it moved past, unanswered. */
   const heldBehindOf = (threadId: ThreadId): HostedBlenderHeldBehind | undefined => {
-    const known = threadMasters.get(threadId);
-    if (known === undefined) return undefined;
+    const masters = mastersOf(threadId);
     const behind = [...workingCopies].filter(
       ([id, record]) =>
         record.state === "held" &&
-        record.master === known.blendPath &&
+        masters.some((known) => known.blendPath === record.master) &&
         record.threadId !== threadId &&
         record.kept !== true &&
         behindMaster.has(id),
     );
     const [first, ...rest] = behind.map(([id, record]) => ({ id, heldAt: record.heldAt ?? 0 }));
-    if (first === undefined) return undefined;
+    const known = masters.find((master) => master.blendPath === behind[0]?.[1].master);
+    if (first === undefined || known === undefined) return undefined;
     return {
       copies: [first, ...rest],
       master: known.relativePath,
@@ -1681,7 +1714,9 @@ const make = Effect.gen(function* () {
       return SubscriptionRef.set(
         heldBehinds,
         new Map(
-          Array.from(threadMasters.keys()).flatMap((threadId) => {
+          Array.from(
+            new Set(Array.from(threadMasters.values(), (known) => known.threadId)),
+          ).flatMap((threadId) => {
             const behind = heldBehindOf(threadId);
             return behind === undefined ? [] : [[threadId, behind] as const];
           }),
@@ -1833,8 +1868,7 @@ const make = Effect.gen(function* () {
    * The master copy a thread's Master side shows, while none runs: the newest of its master
    * file's and those kept of another file its master Blender had open. `own` is the former.
    */
-  const masterCopyOf = (threadId: ThreadId) => {
-    const known = threadMasters.get(threadId);
+  const masterCopyOf = (known: KnownMaster | undefined) => {
     if (known === undefined) return undefined;
     const ownKey = copyKeyOf(known.profile.id, masterFileOf(known.blendPath));
     const [newest] = Array.from(records.get(MASTER_OWNER) ?? [])
@@ -1847,12 +1881,12 @@ const make = Effect.gen(function* () {
 
   // A running Blender outranks what an earlier one left to reopen, and that outranks a failed
   // start, so a restore that fails to start still offers its recovery copy.
-  const masterStateOf = (threadId: ThreadId): HostedBlenderMasterState => {
-    const known = threadMasters.get(threadId);
-    if (known === undefined) return { status: "none" };
+  const masterStateOf = (known: KnownMaster): HostedBlenderMasterState => {
+    const profile = known.profile.id;
     const instance = instances.get(masterKey(known.blendPath));
-    if (instance?.masterThreads.has(threadId)) {
+    if (instance?.masterThreads.has(known.threadId)) {
       return {
+        profile,
         // Unavailable while a quit it may still carry out is unsettled.
         status: cancellingQuit(instance) ? "starting" : instance.status,
         relativePath: known.relativePath,
@@ -1866,10 +1900,11 @@ const make = Effect.gen(function* () {
     }
     // The master's one copy, shown to each thread under its own name for the file. One of
     // another file its master Blender had open is shown by that file's path, with where it is.
-    const copy = masterCopyOf(threadId);
+    const copy = masterCopyOf(known);
     if (copy !== undefined) {
       const { key, record, own } = copy;
       return {
+        profile,
         status: record.kind,
         relativePath: known.relativePath,
         copies: [
@@ -1888,9 +1923,10 @@ const make = Effect.gen(function* () {
       };
     }
     if (failedMasters.has(known.blendPath)) {
-      return { status: "failed", relativePath: known.relativePath };
+      return { profile, status: "failed", relativePath: known.relativePath };
     }
     return {
+      profile,
       status: "notOpen",
       relativePath: known.relativePath,
       desktop: known.desktop,
@@ -1947,15 +1983,6 @@ const make = Effect.gen(function* () {
     return byThread;
   };
 
-  /** The thread's master, naming its program when that isn't Blender, as clients route it. */
-  const masterStateWithProfile = (threadId: ThreadId): HostedBlenderMasterState => {
-    const state = masterStateOf(threadId);
-    const profile = threadMasters.get(threadId)?.profile.id;
-    return state.status === "none" || profile === undefined || profile === BLENDER_PROFILE_ID
-      ? state
-      : { ...state, profile };
-  };
-
   /** A program as clients show it, with the core messages its hook answers. */
   const programOf = (profileId: string): HostedProgram => {
     const profile = profileNamed(profileId);
@@ -1985,12 +2012,7 @@ const make = Effect.gen(function* () {
         Effect.andThen(
           SubscriptionRef.set(
             masterStates,
-            new Map(
-              Array.from(threadMasters.keys(), (threadId) => [
-                threadId,
-                masterStateWithProfile(threadId),
-              ]),
-            ),
+            new Map(Array.from(threadMasters, ([slot, known]) => [slot, masterStateOf(known)])),
           ),
         ),
       ),
@@ -3581,12 +3603,14 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         // Only the agent session that asked, while it is still the thread's, keeps its relay.
         for (const threadId of instance.agentThreads) {
-          if (!(yield* sessionCurrent(threadId))) instance.agentThreads.delete(threadId);
+          if (!(yield* sessionCurrent(threadId, instance.profile.id))) {
+            instance.agentThreads.delete(threadId);
+          }
         }
         const ready = instance.agentListener === "ready" && !instance.agentListenerRevoked;
         // A relay serves the session it was opened for; a newer one gets a fresh relay.
         for (const [threadId, relay] of instance.forwards) {
-          const session = threadMasters.get(threadId)?.agentSession ?? null;
+          const session = masterOf(threadId, instance.profile.id)?.agentSession ?? null;
           if (ready && instance.agentThreads.has(threadId) && relay.session === session) continue;
           instance.forwards.delete(threadId);
           yield* Scope.close(relay.scope, Exit.void);
@@ -3610,7 +3634,7 @@ const make = Effect.gen(function* () {
                 ),
               ),
           }).pipe(Scope.provide(scope), Effect.isSuccess);
-          const session = threadMasters.get(threadId)?.agentSession ?? null;
+          const session = masterOf(threadId, instance.profile.id)?.agentSession ?? null;
           if (opened) instance.forwards.set(threadId, { scope, session, id, listenPort });
           else yield* Scope.close(scope, Exit.void);
         }
@@ -3639,7 +3663,7 @@ const make = Effect.gen(function* () {
       return false;
     }
     for (const threadId of instance.masterThreads) {
-      const session = threadMasters.get(threadId)?.agentSession ?? null;
+      const session = masterOf(threadId, instance.profile.id)?.agentSession ?? null;
       if (session !== null && (yield* holder(threadId)) === session) return true;
     }
     return false;
@@ -3673,9 +3697,9 @@ const make = Effect.gen(function* () {
       ? Effect.void
       : agents.value.programAccessEnded({ profile: instance.profile.id, ...end });
 
-  /** The agent session that asked for the thread's master is still the thread's. */
-  const sessionCurrent = Effect.fnUntraced(function* (threadId: ThreadId) {
-    const session = threadMasters.get(threadId)?.agentSession ?? null;
+  /** The agent session that asked for the thread's master in the program is still the thread's. */
+  const sessionCurrent = Effect.fnUntraced(function* (threadId: ThreadId, profileId: string) {
+    const session = masterOf(threadId, profileId)?.agentSession ?? null;
     if (session === null || Option.isNone(agents)) return false;
     return (yield* agents.value.currentSession(threadId)) === session;
   });
@@ -3695,7 +3719,9 @@ const make = Effect.gen(function* () {
       // A master listens only for an agent session still current; a stale one never starts it.
       if (instance.role === "master") {
         let current = false;
-        for (const threadId of instance.agentThreads) current ||= yield* sessionCurrent(threadId);
+        for (const threadId of instance.agentThreads) {
+          current ||= yield* sessionCurrent(threadId, instance.profile.id);
+        }
         if (!current) return;
       }
       instance.agentListenerGrantSent = true;
@@ -5683,9 +5709,10 @@ const make = Effect.gen(function* () {
         return yield* new HostedBlenderError({ reason: "openInAnotherThread" });
       }
     }
+    // Only this program's master: another program's master and copy are never touched.
     yield* inThreadQueue(threadId)(
       Effect.gen(function* () {
-        const previous = threadMasters.get(threadId);
+        const previous = masterOf(threadId, record.profile);
         if (previous === undefined || previous.blendPath === record.master) return;
         const running = instances.get(masterKey(previous.blendPath));
         if (
@@ -5697,8 +5724,8 @@ const make = Effect.gen(function* () {
         }
         // The thread leaves its master first; one that stays (asked to close, it didn't) keeps
         // the thread on it, and the copy isn't opened.
-        yield* leave(threadId);
-        if (threadMasters.get(threadId)?.blendPath === previous.blendPath) {
+        yield* leave(previous);
+        if (masterOf(threadId, record.profile)?.blendPath === previous.blendPath) {
           return yield* new HostedBlenderError({ reason: "masterUnsaved" });
         }
       }),
@@ -5722,7 +5749,7 @@ const make = Effect.gen(function* () {
     // just started for this one closes again.
     const taken = yield* inThreadQueue(threadId)(
       Effect.sync(() => {
-        const current = threadMasters.get(threadId);
+        const current = masterOf(threadId, record.profile);
         return current !== undefined && current.blendPath !== record.master;
       }),
     );
@@ -5737,21 +5764,27 @@ const make = Effect.gen(function* () {
       return yield* new HostedBlenderError({ reason: "otherFileOpen" });
     }
     // Under the claim lock, which copy-back's last check before its rename takes too.
-    yield* claimLock.withPermits(1)(Effect.sync(() => selectedCopies.set(threadId, id)));
+    yield* claimLock.withPermits(1)(
+      Effect.sync(() => selectedCopies.set(programSlot(threadId, record.profile), id)),
+    );
     yield* SubscriptionRef.update(copyTargets, (targets) =>
-      new Map(targets).set(threadId, {
-        copy: id,
-        master,
-        profile: record.profile,
-        relativePath: path.relative(root, record.path),
-      }),
+      new Map(targets).set(threadId, [
+        ...(targets.get(threadId) ?? []).filter((target) => target.profile !== record.profile),
+        {
+          copy: id,
+          master,
+          profile: record.profile,
+          relativePath: path.relative(root, record.path),
+        },
+      ]),
     );
     yield* inThreadQueue(threadId)(
       Effect.gen(function* () {
-        const previous = threadMasters.get(threadId);
+        const previous = masterOf(threadId, record.profile);
         // Chosen meanwhile, after the check above: the person's choice stands.
         if (previous !== undefined) return;
-        threadMasters.set(threadId, {
+        setMaster({
+          threadId,
           blendPath: record.master,
           relativePath: master,
           desktop: null,
@@ -5887,10 +5920,18 @@ const make = Effect.gen(function* () {
         ? working[0]
         : working.find((instance) => instance.profile.id === profileId);
     }
-    const known = threadMasters.get(threadId as ThreadId);
-    const master = known === undefined ? undefined : instances.get(masterKey(known.blendPath));
-    if (profileId !== undefined && master?.profile.id !== profileId) return undefined;
-    return master?.masterThreads.has(threadId as ThreadId) ? master : undefined;
+    // Unnamed, whichever master program the thread runs.
+    const known =
+      profileId === undefined
+        ? mastersOf(threadId as ThreadId)
+        : [masterOf(threadId as ThreadId, profileId)].filter((master) => master !== undefined);
+    return known
+      .map((master) => instances.get(masterKey(master.blendPath)))
+      .find(
+        (master) =>
+          master?.masterThreads.has(threadId as ThreadId) === true &&
+          (profileId === undefined || master.profile.id === profileId),
+      );
   };
 
   /** The thread's working Blender on `file`; runs inside open's or reopen's span. */
@@ -6030,7 +6071,7 @@ const make = Effect.gen(function* () {
       return yield* restoreInPlace(running, key, restore, replaceUnsaved === true);
     }
     if (role === "master") {
-      const copy = masterCopyOf(threadId);
+      const copy = masterCopyOf(masterOf(threadId, named ?? options?.profile?.id));
       if (copy === undefined || copy.key !== key) {
         return yield* new HostedBlenderError({ reason: "nothingToReopen" });
       }
@@ -6234,7 +6275,7 @@ const make = Effect.gen(function* () {
         return yield* new HostedBlenderError({ reason: "stillSaving" });
       }
       if (role === "master") {
-        const copy = masterCopyOf(threadId);
+        const copy = masterCopyOf(masterOf(threadId, profile));
         if (copy === undefined || copy.key !== key) return;
         if (instances.has(masterKey(copy.known.blendPath))) return;
         // A copy kept since the person chose to discard is one they never saw: it stays.
@@ -7148,7 +7189,13 @@ const make = Effect.gen(function* () {
     const instance = found;
     // Nothing running: a stale Quit never touches what an ended Blender kept. Discard does.
     if (instance === undefined) {
-      const known = role === "master" ? threadMasters.get(threadId) : undefined;
+      // The asked program's master, else the thread's master whose start failed.
+      const known =
+        role !== "master"
+          ? undefined
+          : asked !== undefined
+            ? masterOf(threadId, asked)
+            : mastersOf(threadId).find((master) => failedMasters.has(master.blendPath));
       const failed =
         role === "master"
           ? known === undefined
@@ -7374,12 +7421,13 @@ const make = Effect.gen(function* () {
       Stream.onStart(
         afterSalvage.pipe(
           Effect.andThen(
-            Effect.suspend(() => {
-              const known = threadMasters.get(threadId);
-              return known === undefined
-                ? Effect.void
-                : checkMasters(known.blendPath).pipe(Effect.forkIn(serviceScope), Effect.asVoid);
-            }),
+            Effect.suspend(() =>
+              Effect.forEach(
+                mastersOf(threadId),
+                (known) => checkMasters(known.blendPath).pipe(Effect.forkIn(serviceScope)),
+                { discard: true },
+              ),
+            ),
           ),
         ),
       ),
@@ -7389,12 +7437,12 @@ const make = Effect.gen(function* () {
           published?.blender ?? (readiness.status === "ok" ? { status: "stopped" } : readiness);
         if (state.status === "unavailable") return state;
         const heldBehind = behinds.get(threadId);
-        const copyTarget = targets.get(threadId);
+        const [target, ...moreTargets] = targets.get(threadId) ?? [];
         const [first, ...rest] = published?.others ?? [];
         return {
           ...state,
           ...(heldBehind === undefined ? {} : { heldBehind }),
-          ...(copyTarget === undefined ? {} : { copyTarget }),
+          ...(target === undefined ? {} : { copyTargets: [target, ...moreTargets] }),
           ...(first === undefined ? {} : { others: [first, ...rest] }),
         };
       }),
@@ -7827,29 +7875,28 @@ const make = Effect.gen(function* () {
           path: record.path,
         })),
     ];
-    const known = threadMasters.get(threadId);
-    if (known === undefined || instanceFor(threadId, "master") !== undefined) return working;
-    const failedMaster = failedMasters.get(known.blendPath);
-    if (failedMaster !== undefined) {
+    // Each master not running for the thread: a failed start, else what its last run left.
+    const masters = mastersOf(threadId).flatMap((known): ReadonlyArray<KeptProgram> => {
+      if (instanceFor(threadId, "master", known.profile.id) !== undefined) return [];
+      const failedMaster = failedMasters.get(known.blendPath);
+      if (failedMaster !== undefined) {
+        return [{ role: "master" as const, status: "failed" as const, profile: failedMaster }];
+      }
+      const copy = masterCopyOf(known);
+      if (copy === undefined) return [];
       return [
-        ...working,
-        { role: "master" as const, status: "failed" as const, profile: failedMaster },
+        {
+          role: "master" as const,
+          status: copy.record.kind,
+          profile: copy.record.profile,
+          file: copy.own
+            ? ({ kind: "workspace", relativePath: known.relativePath } as const)
+            : copy.record.file,
+          recovery: copy.record.recovery,
+        },
       ];
-    }
-    const copy = masterCopyOf(threadId);
-    if (copy === undefined) return working;
-    return [
-      ...working,
-      {
-        role: "master" as const,
-        status: copy.record.kind,
-        profile: copy.record.profile,
-        file: copy.own
-          ? ({ kind: "workspace", relativePath: known.relativePath } as const)
-          : copy.record.file,
-        recovery: copy.record.recovery,
-      },
-    ];
+    });
+    return [...working, ...masters];
   });
 
   const captureView: HostedBlender["Service"]["captureView"] = Effect.fn(
@@ -7880,7 +7927,7 @@ const make = Effect.gen(function* () {
     const { filepath, ...view } = captured.value;
     if (filepath === undefined) return view;
     // The master file goes by each thread's own name for it.
-    const known = instance.role === "master" ? threadMasters.get(threadId) : undefined;
+    const known = instance.role === "master" ? masterOf(threadId, instance.profile.id) : undefined;
     const openFile: KeptFile =
       known !== undefined && filepath === instance.blendPath
         ? { kind: "workspace", relativePath: known.relativePath }
@@ -8017,7 +8064,7 @@ const make = Effect.gen(function* () {
         // A working program's agents are those of the threads holding it: its owner and sharers.
         (role === "working" && instance.threadId !== threadId && !instance.sharers.has(threadId)) ||
         // A shared master's, as Blender's relays: only the session that opened it for this thread.
-        (role === "master" && threadMasters.get(threadId)?.agentSession !== session)
+        (role === "master" && masterOf(threadId, profile)?.agentSession !== session)
         ? undefined
         : instance;
     };
@@ -8088,9 +8135,9 @@ const make = Effect.gen(function* () {
             revocation === null || threadId === revocation.threadId;
           // An ended session's request is forgotten wherever it waits: desktop, stopped or joined.
           // Blender's switch (null) is Blender's alone; another program's grants end on its own.
-          for (const [id, known] of threadMasters) {
+          for (const known of threadMasters.values()) {
             if (revocation === null && !hasBlenderExtension(known.profile)) continue;
-            if (forThread(id) && ended(known.agentSession)) known.agentSession = null;
+            if (forThread(known.threadId) && ended(known.agentSession)) known.agentSession = null;
           }
           yield* Effect.forEach(
             [...instances.values()],
@@ -8103,7 +8150,7 @@ const make = Effect.gen(function* () {
               // One thread's access to a shared master ends, its relay at once; others keep theirs.
               // A relay opened for the ended session closes even when a newer grant is recorded;
               // the sync then opens a fresh one for that grant.
-              const known = threadMasters.get(revocation.threadId);
+              const known = masterOf(revocation.threadId, instance.profile.id);
               const relay = instance.forwards.get(revocation.threadId);
               const stale = relay !== undefined && ended(relay.session);
               if (known?.agentSession == null) instance.agentThreads.delete(revocation.threadId);
@@ -8175,10 +8222,9 @@ const make = Effect.gen(function* () {
   ) {
     yield* afterSalvage;
     // The thread's known master opens in the program its working copy did.
-    const known = threadMasters.get(threadId);
     const profile =
       options?.profile ??
-      (known?.relativePath === relativePath ? known.profile : undefined) ??
+      mastersOf(threadId).find((known) => known.relativePath === relativePath)?.profile ??
       BLENDER_PROFILE;
     const checked = yield* checkedBlend(threadId, relativePath, profile);
     // The exact executable its caller approved, never one `find` resolves now.
@@ -8193,20 +8239,25 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         // A refused Move leaves the thread's master as it was.
         if (options?.desktopOnly === true) yield* desktopMoveTarget(file.blendPath);
-        const previous = threadMasters.get(threadId);
+        // The thread's master is that file in one program; asked for in another, it is refused.
+        if (
+          mastersOf(threadId).some(
+            (other) => other.blendPath === file.blendPath && other.profile.id !== file.profile.id,
+          )
+        ) {
+          return yield* new HostedBlenderError({ reason: "masterInOtherProgram" });
+        }
+        const previous = masterOf(threadId, file.profile.id);
         if (previous !== undefined && previous.blendPath !== file.blendPath) {
-          yield* leave(threadId);
+          yield* leave(previous);
           // The pane reaches a master only through its thread; one with unsaved work stays.
-          if (threadMasters.get(threadId)?.blendPath === previous.blendPath) {
+          if (masterOf(threadId, file.profile.id)?.blendPath === previous.blendPath) {
             return yield* new HostedBlenderError({ reason: "masterUnsaved" });
           }
         }
-        // The thread's master is that file in one program; asked for in another, it is refused.
-        const kept = threadMasters.get(threadId);
-        if (kept !== undefined && kept.profile.id !== file.profile.id) {
-          return yield* new HostedBlenderError({ reason: "masterInOtherProgram" });
-        }
+        const kept = masterOf(threadId, file.profile.id);
         const known = kept ?? {
+          threadId,
           blendPath: file.blendPath,
           relativePath: file.relativePath,
           desktop: null,
@@ -8226,7 +8277,7 @@ const make = Effect.gen(function* () {
             yield* endProgramAccess(master, { threadId, role: "master", session: before });
           }
         }
-        threadMasters.set(threadId, known);
+        setMaster(known);
         heldStale = true;
         yield* checkMasters(file.blendPath).pipe(Effect.forkIn(serviceScope));
         return yield* inMasterQueue(file.blendPath)(
@@ -8344,9 +8395,11 @@ const make = Effect.gen(function* () {
     const instance = started.instance;
     instance.retryQuit = false;
     cancelOwedClose(instance);
-    for (const [id, known] of threadMasters) {
+    for (const known of threadMasters.values()) {
+      const id = known.threadId;
       if (
         known.blendPath !== file.blendPath ||
+        known.profile.id !== instance.profile.id ||
         (id !== threadId && (existing !== undefined || !known.chosen))
       ) {
         continue;
@@ -8354,7 +8407,7 @@ const make = Effect.gen(function* () {
       known.desktop = null;
       instance.masterThreads.add(id);
       // Granted only to the agent session that asked, while it is still the thread's.
-      if (yield* sessionCurrent(id)) instance.agentThreads.add(id);
+      if (yield* sessionCurrent(id, instance.profile.id)) instance.agentThreads.add(id);
     }
     yield* maybeGrant(instance);
     yield* syncForwards(instance);
@@ -8487,17 +8540,14 @@ const make = Effect.gen(function* () {
       ? yield* quitIfClean(instance)
       : yield* closeIfClean(instance);
     instance.retryQuit = outcome === "uncertain";
-    if (outcome === "quit" && threadMasters.get(threadId)?.blendPath === instance.blendPath) {
-      threadMasters.delete(threadId);
-      heldStale = true;
-    }
+    const known = masterOf(threadId, instance.profile.id);
+    if (outcome === "quit" && known?.blendPath === instance.blendPath) dropMaster(known);
     yield* publishNow();
   });
 
-  /** In the master's queue, finished even when the caller stops waiting. */
-  const leave = Effect.fnUntraced(function* (threadId: ThreadId) {
-    const known = threadMasters.get(threadId);
-    if (known === undefined) return;
+  /** The thread leaves `known`, in the master's queue, finished even when the caller stops waiting. */
+  const leave = Effect.fnUntraced(function* (known: KnownMaster) {
+    const threadId = known.threadId;
     const step = inMasterQueue(known.blendPath)(
       Effect.gen(function* () {
         known.agentSession = null;
@@ -8507,20 +8557,14 @@ const make = Effect.gen(function* () {
           yield* syncProgramAgentAccess(instance);
         }
         if (instance === undefined || !instance.masterThreads.has(threadId)) {
-          if (threadMasters.get(threadId) === known) {
-            threadMasters.delete(threadId);
-            heldStale = true;
-          }
+          dropMaster(known);
           return yield* publishNow();
         }
         instance.agentThreads.delete(threadId);
         yield* syncForwards(instance);
         if (instance.masterThreads.size > 1) {
           instance.masterThreads.delete(threadId);
-          if (threadMasters.get(threadId) === known) {
-            threadMasters.delete(threadId);
-            heldStale = true;
-          }
+          dropMaster(known);
           return yield* publishNow();
         }
         yield* decideQuit(instance, threadId);
@@ -8546,11 +8590,11 @@ const make = Effect.gen(function* () {
   const releaseMaster: HostedBlender["Service"]["releaseMaster"] = Effect.fn(
     "HostedBlender.releaseMaster",
   )(function* (threadId) {
-    yield* inThreadQueue(threadId)(leave(threadId));
+    yield* inThreadQueue(threadId)(Effect.forEach(mastersOf(threadId), leave, { discard: true }));
   });
 
-  const knownMaster = (threadId: ThreadId) => {
-    const known = threadMasters.get(threadId);
+  const knownMaster = (threadId: ThreadId, profileId: string = BLENDER_PROFILE_ID) => {
+    const known = masterOf(threadId, profileId);
     return known === undefined
       ? Effect.fail(new HostedBlenderError({ reason: "noMaster" }))
       : Effect.succeed(known);
@@ -8576,13 +8620,14 @@ const make = Effect.gen(function* () {
   ) {
     yield* inThreadQueue(threadId)(
       Effect.suspend(() => {
-        const previous = threadMasters.get(threadId);
+        const previous = masterOf(threadId, file.profile.id);
         // A master the person or an agent chose stays; switching is an open's.
         if (previous?.blendPath === file.blendPath || previous?.chosen === true) {
           return Effect.void;
         }
         heldStale = true;
-        threadMasters.set(threadId, {
+        setMaster({
+          threadId,
           blendPath: file.blendPath,
           relativePath: file.relativePath,
           desktop: null,
@@ -8600,9 +8645,9 @@ const make = Effect.gen(function* () {
 
   const reopenMaster: HostedBlender["Service"]["reopenMaster"] = Effect.fn(
     "HostedBlender.reopenMaster",
-  )(function* (threadId) {
-    const known = yield* knownMaster(threadId);
-    yield* openMaster({ threadId, relativePath: known.relativePath });
+  )(function* (threadId, profileId) {
+    const known = yield* knownMaster(threadId, profileId);
+    yield* openMaster({ threadId, relativePath: known.relativePath }, { profile: known.profile });
   });
 
   /** What the desktop Blender has now, for every thread that chose this master. */
@@ -8647,7 +8692,7 @@ const make = Effect.gen(function* () {
       yield* inMasterQueue(blendPath)(
         Effect.gen(function* () {
           // Checked in its turn: a leave queued first may have dropped the thread's choice.
-          const current = threadMasters.get(threadId);
+          const current = masterOf(threadId);
           if (current !== known || current.relativePath !== relativePath) {
             return yield* new HostedBlenderError({ reason: "masterChanged" });
           }
@@ -8697,20 +8742,20 @@ const make = Effect.gen(function* () {
           // Published first, so a hosted open that fails leaves the pane offering to try again.
           yield* publishNow();
           // The threads that still chose this master go with it, the mover first if it did.
-          const mover = threadMasters.get(threadId);
+          const mover = masterOf(threadId);
           if (mover?.blendPath === blendPath) mover.chosen = true;
-          const movers = [...threadMasters]
-            .filter(([, other]) => other.blendPath === blendPath && other.chosen)
-            .map(([id]) => id)
-            .toSorted((a) => (a === threadId ? -1 : 0));
+          const movers = [...threadMasters.values()]
+            .filter(
+              (other) =>
+                other.blendPath === blendPath &&
+                other.chosen &&
+                other.profile.id === BLENDER_PROFILE_ID,
+            )
+            .toSorted((a) => (a.threadId === threadId ? -1 : 0));
           const first = movers[0];
           if (first === undefined) return;
-          const file = yield* checkedBlend(
-            first,
-            threadMasters.get(first)!.relativePath,
-            BLENDER_PROFILE,
-          );
-          const opened = yield* joinMaster(first, file);
+          const file = yield* checkedBlend(first.threadId, first.relativePath, BLENDER_PROFILE);
+          const opened = yield* joinMaster(first.threadId, file);
           if (opened._tag === "desktop") {
             return yield* new HostedBlenderError({ reason: "desktopDidNotQuit" });
           }
@@ -9171,11 +9216,13 @@ const make = Effect.gen(function* () {
   );
 
   const copyBack: HostedBlender["Service"]["copyBack"] = Effect.fn("HostedBlender.copyBack")(
-    function* ({ threadId, masterRevision, copy }) {
-      yield* Effect.annotateCurrentSpan({ threadId });
+    function* ({ threadId, masterRevision, copy, profile = BLENDER_PROFILE_ID }) {
+      yield* Effect.annotateCurrentSpan({ threadId, profile });
       yield* afterSalvage;
-      // The working copy the thread opened last, running or not, and only that one.
-      const id = selectedCopies.get(threadId);
+      // The working copy the thread opened last in the named program, running or not, and only
+      // that one: a request naming one program never copies another's back.
+      const slot = programSlot(threadId, profile);
+      const id = selectedCopies.get(slot);
       const selected = id === undefined ? undefined : workingCopies.get(id);
       if (id === undefined || selected === undefined) {
         return yield* new HostedBlenderError({ reason: "noWorkingCopy" });
@@ -9191,6 +9238,9 @@ const make = Effect.gen(function* () {
               const record = workingCopies.get(id);
               if (record?.state !== "live" || record.master !== selected.master) {
                 return yield* new HostedBlenderError({ reason: "noWorkingCopy" });
+              }
+              if (record.profile !== profile) {
+                return yield* new HostedBlenderError({ reason: "copyNotCurrent" });
               }
               const changed = (now: string) =>
                 now !== record.copiedFrom && now !== agreed
@@ -9222,7 +9272,7 @@ const make = Effect.gen(function* () {
               // Checked again as it is replaced: no hosted program claims a file meanwhile.
               const answer = yield* claimLock.withPermits(1)(
                 Effect.gen(function* () {
-                  if (selectedCopies.get(threadId) !== id) {
+                  if (selectedCopies.get(slot) !== id) {
                     return yield* new HostedBlenderError({ reason: "copyNotCurrent" });
                   }
                   yield* refuseUnsavedCopy(record);
@@ -9313,9 +9363,15 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const masterState: HostedBlender["Service"]["masterState"] = (threadId) =>
+  const masterState: HostedBlender["Service"]["masterState"] = (
+    threadId,
+    profileId = BLENDER_PROFILE_ID,
+  ) =>
     SubscriptionRef.changes(masterStates).pipe(
-      Stream.map((all): HostedBlenderMasterState => all.get(threadId) ?? { status: "none" }),
+      Stream.map(
+        (all): HostedBlenderMasterState =>
+          all.get(programSlot(threadId, profileId)) ?? { status: "none" },
+      ),
       Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
     );
 

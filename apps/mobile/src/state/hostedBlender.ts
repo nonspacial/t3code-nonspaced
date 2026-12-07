@@ -4,6 +4,7 @@ import {
   hostedBlenderStreamPath,
   hostedProgramProfilesKey,
 } from "@t3tools/client-runtime/state/hosted-blender";
+import { blenderMasterOf } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_PROFILE_ID,
   type EnvironmentId,
@@ -69,7 +70,7 @@ export function useHostedBlenderState(
 export function useHostedBlenderMasterState(
   thread: { readonly environmentId: EnvironmentId; readonly threadId: ThreadId } | null,
 ) {
-  return useEnvironmentQuery(
+  const query = useEnvironmentQuery(
     thread === null
       ? null
       : hostedBlenderEnvironment.masterState({
@@ -77,6 +78,7 @@ export function useHostedBlenderMasterState(
           input: { threadId: thread.threadId },
         }),
   );
+  return { ...query, data: blenderMasterOf(query.data) };
 }
 
 // As the device hub's: each viewer resolves its own ticket, so a return to the screen never

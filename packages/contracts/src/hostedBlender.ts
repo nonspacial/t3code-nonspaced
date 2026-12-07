@@ -283,16 +283,15 @@ export const HostedBlenderHeldInput = Schema.Struct({
 export type HostedBlenderHeldInput = typeof HostedBlenderHeldInput.Type;
 
 /**
- * The working copy the thread opened last, which copy-back takes: its id, which the request
- * names, and its master relative to the workspace, which the menu names.
+ * The working copy the thread opened last in one program, which copy-back takes: its id, which
+ * the request names, its master relative to the workspace, which the menu names, and the copy
+ * itself, by which a client tells it is the file the program shows.
  */
 export const HostedProgramCopyTarget = Schema.Struct({
   copy: Schema.String,
   master: TrimmedNonEmptyString,
-  /** The program the copy opens in. Absent from a server before any program had copies: Blender's. */
-  profile: Schema.optionalKey(HostedProgramProfileId),
-  /** The copy, relative to the workspace, for a client to tell it is the file a program shows. */
-  relativePath: Schema.optionalKey(TrimmedNonEmptyString),
+  profile: HostedProgramProfileId,
+  relativePath: TrimmedNonEmptyString,
 });
 export type HostedProgramCopyTarget = typeof HostedProgramCopyTarget.Type;
 
@@ -313,7 +312,8 @@ export type HostedProgramState = typeof HostedProgramState.Type;
 
 const heldBehind = {
   heldBehind: Schema.optionalKey(HostedBlenderHeldBehind),
-  copyTarget: Schema.optionalKey(HostedProgramCopyTarget),
+  /** At most one per program: opening a working copy in one program leaves the others'. */
+  copyTargets: Schema.optionalKey(Schema.NonEmptyArray(HostedProgramCopyTarget)),
   /**
    * The thread's other programs, one per profile, each with its own state. The state itself is
    * always Blender's, so a client from before them never shows another program as Blender.
@@ -323,7 +323,7 @@ const heldBehind = {
 
 /**
  * A thread's hosted Blender. `unavailable` is a host that can never run one (not Linux);
- * `notSetUp` is a Linux host missing `missing`. `heldBehind` and `copyTarget`, in any state: see their types.
+ * `notSetUp` is a Linux host missing `missing`. `heldBehind` and `copyTargets`, in any state: see their types.
  */
 export const HostedBlenderThreadState = Schema.Union([
   Schema.Struct({
@@ -357,13 +357,16 @@ export const HostedBlenderRole = Schema.Literals(["working", "master"]);
 export type HostedBlenderRole = typeof HostedBlenderRole.Type;
 
 /**
+ * The program the master opens in. This server always names it; one from before other programs
+ * had masters names none, and its master is Blender's.
+ */
+const MasterProfile = Schema.optionalKey(HostedProgramProfileId);
+
+/**
  * The thread's master file and where it is open. `none`: the thread has named no master yet.
  * `notOpen`: no master Blender has it; `desktop` is what T3 last found in the user's desktop
  * Blender: `open` there (Move into T3 can take it), or `noAddon`, a desktop Blender T3 can't ask.
  */
-/** The program the thread's master opens in. Absent from a server before other programs had masters: Blender's. */
-const MasterProfile = Schema.optionalKey(HostedProgramProfileId);
-
 export const HostedBlenderMasterState = Schema.Union([
   Schema.Struct({ status: Schema.Literal("none") }),
   Schema.Struct({
