@@ -12285,6 +12285,45 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live(
+    "a held copy of another program is recorded in its own folder, never where an older build sweeps Blender's",
+    () =>
+      Effect.gen(function* () {
+        const { dir, layer, service, awaitState } = yield* fakecad("held-own-root", {
+          close: "exits",
+        });
+        yield* service.open(
+          { threadId, relativePath: "drawing.fcad", workingCopy: true },
+          { profile: FAKECAD },
+        );
+        yield* awaitState(isRunning);
+        yield* service.closeOnSettle({ threadId });
+        yield* service.heldCopies.pipe(
+          Stream.filter((list) => list.length > 0),
+          Stream.runHead,
+        );
+        const blenders = NodePath.join(dir, "userdata", "hosted-blender", "working-copies");
+        const own = NodePath.join(dir, "userdata", "hosted-programs", "fakecad", "working-copies");
+        expect(NodeFS.existsSync(blenders) ? NodeFS.readdirSync(blenders) : []).toEqual([]);
+        const [id] = NodeFS.readdirSync(own);
+        assert(id !== undefined);
+        // One an earlier build wrote among Blender's is read and changed where it is.
+        NodeFS.mkdirSync(blenders, { recursive: true });
+        NodeFS.renameSync(NodePath.join(own, id), NodePath.join(blenders, id));
+        const later = yield* serviceFor(layer);
+        const [held] = yield* later.heldCopies.pipe(
+          Stream.filter((list) => list.length > 0),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        yield* later.keepHeld([{ id: held!.id, heldAt: held!.heldAt }]);
+        expect(
+          JSON.parse(NodeFS.readFileSync(NodePath.join(blenders, id, "record.json"), "utf8")),
+        ).toMatchObject({ profile: "fakecad", kept: true });
+        expect(NodeFS.existsSync(NodePath.join(own, id))).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
   it.live("a held copy's cleanup takes only backups named from the copy, never its master", () =>
     Effect.gen(function* () {
       // As a profile saved before T3 checked its backups may still name them.
