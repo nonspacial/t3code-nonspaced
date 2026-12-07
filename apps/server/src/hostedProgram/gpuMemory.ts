@@ -121,6 +121,10 @@ const processMemory = (text: string) => {
   return byPid;
 };
 
+/** A whole number of MiB from nvidia-smi's CSV, in bytes; none for `[N/A]` or anything else. */
+const mibField = (field: string | undefined) =>
+  field !== undefined && /^\d+$/.test(field) ? Number(field) * MiB : undefined;
+
 /** `a, b, c` lines of nvidia-smi's CSV. */
 const csvRows = (text: string) =>
   text
@@ -307,14 +311,21 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       Effect.orElseSucceed(() => []),
     );
     if (rows.length > 0) {
-      return rows.map(([name, total, used]) => ({
-        name: name!,
-        driver: "nvidia",
-        source: "nvidiaSmi" as const,
-        integrated: false,
-        totalBytes: Number(total) * MiB,
-        usedBytes: Number(used) * MiB,
-      }));
+      return rows.map(([name, total, used]) => {
+        const totalBytes = mibField(total);
+        const usedBytes = mibField(used);
+        return {
+          name: name!,
+          driver: "nvidia",
+          source: "nvidiaSmi" as const,
+          integrated: false,
+          ...(totalBytes === undefined
+            ? { unreadable: "cardSizeUnknown" as const }
+            : usedBytes === undefined
+              ? { totalBytes, unreadable: "cardUseUnknown" as const }
+              : { totalBytes, usedBytes }),
+        };
+      });
     }
     const named = cardsFound.filter((card) => card.driver === "nvidia");
     return (named.length === 0 ? [undefined] : named).map((card) => ({

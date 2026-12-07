@@ -131,14 +131,20 @@ const run = <A, E>(body: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path |
 
 describe("GpuMemory", () => {
   it.effect(
-    "reads NVIDIA's processes with one nvidia-smi call per reading, and its cards' totals",
+    "reads NVIDIA's processes with one nvidia-smi call per reading, and its cards' totals, unknown where it says N/A",
     () =>
       run(
         Effect.gen(function* () {
           const fake = yield* machine({
             nvidiaSmi: (args) =>
               args.includes(CARDS)
-                ? "NVIDIA GeForce RTX 4090, 24564, 6614\nNVIDIA GeForce RTX 4090, 24564, 1000\n"
+                ? [
+                    "NVIDIA GeForce RTX 4090, 24564, 6614",
+                    "NVIDIA GeForce RTX 4090, 24564, 1000",
+                    "NVIDIA RTX A2000, 12282, [N/A]",
+                    "NVIDIA T400, [N/A], [N/A]",
+                    "",
+                  ].join("\n")
                 : args.join(" ") === PIDS.join(" ")
                   ? PIDS_OUTPUT
                   : undefined,
@@ -175,6 +181,21 @@ describe("GpuMemory", () => {
               integrated: false,
               totalBytes: 24564 * MiB,
               usedBytes: 1000 * MiB,
+            },
+            {
+              name: "NVIDIA RTX A2000",
+              driver: "nvidia",
+              source: "nvidiaSmi",
+              integrated: false,
+              totalBytes: 12282 * MiB,
+              unreadable: "cardUseUnknown",
+            },
+            {
+              name: "NVIDIA T400",
+              driver: "nvidia",
+              source: "nvidiaSmi",
+              integrated: false,
+              unreadable: "cardSizeUnknown",
             },
           ]);
         }),
