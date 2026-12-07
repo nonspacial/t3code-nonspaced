@@ -66,6 +66,22 @@ const LaunchRecord = Schema.fromJsonString(
     reloads: Schema.optional(Schema.Boolean),
     /** The program's own temp folder it runs in, which salvage names on its file's card. */
     programTemp: Schema.optional(Schema.String),
+    /**
+     * The recovery rules it launched under, so salvage reads its files as that run named them
+     * however the profile changed since. Without them, salvage can't be sure what it kept.
+     */
+    recovery: Schema.optional(
+      Schema.Struct({
+        files: Schema.Array(
+          Schema.Struct({
+            name: Schema.String,
+            untitled: Schema.optional(Schema.String),
+            sinceOpen: Schema.optional(Schema.Boolean),
+          }),
+        ),
+        extensions: Schema.Array(Schema.String),
+      }),
+    ),
   }),
 );
 export const decodeLaunchRecord = Schema.decodeUnknownOption(LaunchRecord);

@@ -5090,6 +5090,10 @@ const make = Effect.gen(function* () {
                 ? {}
                 : {
                     profile: instance.profile.id,
+                    recovery: {
+                      files: instance.profile.recovery.files,
+                      extensions: instance.profile.project.extensions,
+                    },
                     ...(hookSupports(instance.profile, "reload") ||
                     hookSupports(instance.profile, "restore")
                       ? {
