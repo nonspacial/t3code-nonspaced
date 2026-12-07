@@ -2,7 +2,7 @@
 import { HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
-import { ViewerFlow } from "../../../../apps/server/src/hostedBlender/ViewerFlow.ts";
+import { ViewerFlow } from "../../../../apps/server/src/hostedProgram/ViewerFlow.ts";
 import {
   avcFrameSize,
   createHostedBlenderStreamClient,
