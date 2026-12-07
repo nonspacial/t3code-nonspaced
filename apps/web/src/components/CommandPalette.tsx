@@ -276,6 +276,7 @@ import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
 import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
 import { CREATE_WITH_AGENT_COMING } from "./programs/railProgram";
+import type { ProgramToOpen } from "./programs/useOpenInProgram";
 import {
   hostedBlenderEnvironment,
   useHostedBlenderMasterState,
@@ -410,6 +411,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           initialContext={state.restoredSearch}
           blendTarget={state.blendTarget}
           blendWorkingCopy={state.blendWorkingCopy}
+          blendProgram={state.blendProgram}
         />
       </CommandDialog>
       <HostedBlenderQuitRequests />
@@ -431,6 +433,7 @@ function CommandPaletteDialog(props: {
   readonly initialContext: CommandPaletteReturnContext | undefined;
   readonly blendTarget: ActiveProjectTarget | null | undefined;
   readonly blendWorkingCopy: boolean | undefined;
+  readonly blendProgram: ProgramToOpen | undefined;
 }) {
   const gt = useGT();
   const composerHandleRef = useComposerHandleContext();
@@ -441,7 +444,9 @@ function CommandPaletteDialog(props: {
         props.mode === "files"
           ? gt`File picker`
           : props.mode === "blend-files"
-            ? gt`Open in Blender`
+            ? props.blendProgram === undefined
+              ? gt`Open in Blender`
+              : gt`Open in ${{ program: props.blendProgram.name }}`
             : props.mode === "content"
               ? gt`Search project contents`
               : gt`Command palette`
@@ -469,7 +474,7 @@ function CommandPaletteDialog(props: {
       ) : props.mode === "blend-files" ? (
         <ProjectFilePicker
           setOpen={props.setOpen}
-          opensIn="blender"
+          opensIn={props.blendProgram ?? "blender"}
           {...(props.blendTarget === undefined ? {} : { target: props.blendTarget })}
           {...(props.blendWorkingCopy === undefined ? {} : { workingCopy: props.blendWorkingCopy })}
         />

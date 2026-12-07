@@ -23497,5 +23497,10 @@
   ],
   "0c6e0932901b0505": "crashed",
   "7b63495f8c115dc2": "didn't start",
-  "4598c88ce585c67f": "closed"
+  "4598c88ce585c67f": "closed",
+  "bf620db7bc8c6ef7": ["Open in ", ["program"]],
+  "1492dd20f1caafbb": ["No matching ", ["extension"], " files."],
+  "65f1e100324050be": ["No ", ["extension"], " files in this project."],
+  "ef9ba5e6fa4002fe": ["Search ", ["extension"], " files…"],
+  "4ee13c6ab684f809": ["Couldn't open in ", ["program"]]
 }

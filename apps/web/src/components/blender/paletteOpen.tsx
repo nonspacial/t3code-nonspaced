@@ -5,6 +5,7 @@ import { create } from "zustand";
 
 import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 
+import { type ProgramToOpen, useOpenInProgram } from "../programs/useOpenInProgram";
 import { useOpenInHostedBlender } from "./OpenInHostedBlender";
 
 interface OpenRequest {
@@ -13,6 +14,8 @@ interface OpenRequest {
   readonly relativePath: string;
   /** How it opens; without it, the profile's default. */
   readonly workingCopy: boolean | undefined;
+  /** The program it opens in; Blender without one. */
+  readonly program: ProgramToOpen | undefined;
   /** The thread on screen when it was picked; once another shows, a waiting pick is dropped. */
   readonly pickedOn: string | null;
   /** Sent already: a palette mounted again later must not open the file a second time. */
@@ -22,9 +25,15 @@ interface OpenRequest {
 /** How long a pick waits for the thread's Blender state before it is dropped. */
 const START_DEADLINE_MS = 5_000;
 
-const sameFile = (request: OpenRequest, threadRef: ScopedThreadRef, relativePath: string) =>
+const sameFile = (
+  request: OpenRequest,
+  threadRef: ScopedThreadRef,
+  relativePath: string,
+  program: ProgramToOpen | undefined,
+) =>
   scopedThreadKey(request.threadRef) === scopedThreadKey(threadRef) &&
-  request.relativePath === relativePath;
+  request.relativePath === relativePath &&
+  request.program?.id === program?.id;
 
 // The command palette closes as its file is picked, so the opens and their dialogs live outside
 // it: one at a time, so a question about the desktop Blender is never dropped by the next pick.
@@ -53,16 +62,20 @@ const settle = (id: number) =>
     queue: state.queue.filter((request) => request.id !== id),
   }));
 
-/** Opens a `.blend` in the thread's hosted Blender as the file preview's button does. */
+/**
+ * Opens a `.blend` in the thread's hosted Blender as the file preview's button does, or a file in
+ * the thread's `program`.
+ */
 export function requestHostedBlenderOpen(
   threadRef: ScopedThreadRef,
   relativePath: string,
   shownThread: ScopedThreadRef | null,
   workingCopy?: boolean,
+  program?: ProgramToOpen,
 ): void {
   useOpenRequestStore.setState((state) =>
     // Picked again before the first pick was over: one open.
-    state.queue.some((request) => sameFile(request, threadRef, relativePath))
+    state.queue.some((request) => sameFile(request, threadRef, relativePath, program))
       ? state
       : {
           next: state.next + 1,
@@ -73,6 +86,7 @@ export function requestHostedBlenderOpen(
               threadRef,
               relativePath,
               workingCopy,
+              program,
               pickedOn: shownThread === null ? null : scopedThreadKey(shownThread),
               started: false,
             },
@@ -81,14 +95,39 @@ export function requestHostedBlenderOpen(
   );
 }
 
-/** Where the palette's Open Blender… opens and asks; mounted beside the palette. */
+/** Where the palette's Open Blender… and other programs' opens run and ask; beside the palette. */
 export function HostedBlenderOpenRequests() {
   const request = useOpenRequestStore((state) => state.queue[0] ?? null);
-  return request === null ? null : <PaletteOpen key={request.id} {...request} />;
+  if (request === null) return null;
+  return request.program === undefined ? (
+    <PaletteOpen key={request.id} {...request} />
+  ) : (
+    <PaletteProgramOpen key={request.id} {...request} program={request.program} />
+  );
 }
 
 function PaletteOpen(props: OpenRequest) {
   const opener = useOpenInHostedBlender(props.threadRef, () => settle(props.id));
+  useStartWhenReady(props, opener);
+  return opener.dialog;
+}
+
+function PaletteProgramOpen(props: OpenRequest & { readonly program: ProgramToOpen }) {
+  useStartWhenReady(
+    props,
+    useOpenInProgram(props.threadRef, props.program, () => settle(props.id)),
+  );
+  return null;
+}
+
+/** Starts the request once its opener can, while its thread is still the one on screen. */
+function useStartWhenReady(
+  props: OpenRequest,
+  opener: {
+    readonly available: boolean;
+    readonly open: (relativePath: string, workingCopy?: boolean) => Promise<void>;
+  },
+) {
   const shown = useActiveProjectTarget()?.threadRef ?? null;
   const shownKey = shown === null ? null : scopedThreadKey(shown);
   const start = useEffectEvent(() => {
@@ -106,5 +145,4 @@ function PaletteOpen(props: OpenRequest) {
     const timer = setTimeout(() => settle(props.id), START_DEADLINE_MS);
     return () => clearTimeout(timer);
   }, [props.started, props.id]);
-  return opener.dialog;
 }

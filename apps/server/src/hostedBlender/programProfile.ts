@@ -38,6 +38,15 @@ export const programCommand = (
   values: Placeholders,
 ) => [program, ...fill(profile.launch.command.slice(1), values)];
 
+/** The variables the profile sets for its program, with a launch's placeholders filled. */
+export const programEnvironment = (profile: HostedProgramProfile, values: Placeholders) =>
+  Object.fromEntries(
+    Object.entries(profile.launch.env ?? {}).map(([name, value]) => [
+      name,
+      fillPlaceholders(value, values),
+    ]),
+  );
+
 /** The arguments that load the profile's hook plugin, if it has one. */
 export const hookArguments = (profile: HostedProgramProfile, values: Placeholders) =>
   profile.hook === undefined ? [] : fill(profile.hook.plugin.arguments, values);
@@ -126,6 +135,8 @@ export const programHelperArguments = (
     readonly file?: string;
     readonly folder?: string;
     readonly instanceId?: string;
+    /** The person's own runtime directory, where their sound server's sockets are. */
+    readonly userRuntime?: string;
     readonly width: number;
     readonly height: number;
   },
@@ -141,6 +152,10 @@ export const programHelperArguments = (
     ...(matched && window.hideFirstWindow ? ["--hide-first-window"] : []),
     ...(profile.launch.display === "wayland" ? [] : ["--display", profile.launch.display]),
     ...(profile.launch.audio ? ["--audio"] : []),
+    // The helper's own XDG_RUNTIME_DIR is the private folder T3 gives it.
+    ...(profile.launch.audio && launch.userRuntime !== undefined
+      ? ["--user-runtime", launch.userRuntime]
+      : []),
     "--width",
     String(launch.width),
     "--height",

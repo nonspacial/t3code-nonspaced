@@ -1100,6 +1100,27 @@ mod tests {
     }
 
     #[test]
+    fn touchdesigners_rule_takes_its_main_window_alone() {
+        // Its shipped profile's title match: Wine gives every window one app id.
+        let touchdesigner = rule(Some(".toe"), None, Fullscreen::AfterAppear);
+        assert!(touchdesigner.matches(&facts(
+            "TouchDesigner 2025.32460: z:/work/set.toe*",
+            "steam_proton",
+            false,
+            false
+        )));
+        for other in [
+            "TouchDesigner",
+            "C:\\Program Files\\TouchDesigner 2025.32460\\bin\\TouchDesigner.exe",
+        ] {
+            assert!(
+                !touchdesigner.matches(&facts(other, "steam_proton", true, false)),
+                "{other}"
+            );
+        }
+    }
+
+    #[test]
     fn dialogs_never_match_unless_the_first_window_is_hidden_instead() {
         let generic = rule(Some("FreeCAD"), None, Fullscreen::OnAppear);
         assert!(

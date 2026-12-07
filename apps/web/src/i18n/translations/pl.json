@@ -25504,5 +25504,10 @@
   ],
   "0c6e0932901b0505": "awaria",
   "7b63495f8c115dc2": "nie uruchomił się",
-  "4598c88ce585c67f": "zamknięty"
+  "4598c88ce585c67f": "zamknięty",
+  "bf620db7bc8c6ef7": ["Otwórz w programie ", ["program"]],
+  "1492dd20f1caafbb": ["Brak pasujących plików ", ["extension"], "."],
+  "65f1e100324050be": ["Brak plików ", ["extension"], " w tym projekcie."],
+  "ef9ba5e6fa4002fe": ["Szukaj plików ", ["extension"], "…"],
+  "4ee13c6ab684f809": ["Nie udało się otworzyć w programie ", ["program"]]
 }

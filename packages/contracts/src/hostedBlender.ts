@@ -611,6 +611,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "masterInOtherProgram",
       "hookPluginUnwritten",
       "quitInProgress",
+      "programNotFound",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -709,6 +710,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "T3 Code asked the program to save but couldn't confirm the file was saved, so the program stays open. Check it in the pane.";
       case "hookPluginUnwritten":
         return "This program's hook names {plugin}, a file T3 Code writes only for the programs it ships. Name your plugin's own path in the hook's arguments.";
+      case "programNotFound":
+        return "The program this profile runs isn't installed on this host, or isn't where its profile looks. Install it, or point its profile at it in Settings › Hosted programs.";
       case "quitInProgress":
         return "The program said it is quitting but hasn't finished, so T3 Code leaves it running. Check it in the pane.";
       case "noWindowToClose":

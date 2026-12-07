@@ -13,6 +13,7 @@ import {
   workingCopySuffixOf,
 } from "./programProfile.ts";
 import { comboKeys } from "./programInput.ts";
+import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
 import {
   cleanupOf,
   decodeRunFacts,
@@ -51,10 +52,48 @@ const HOOKLESS: HostedProgramProfile = {
 const encodeProfile = Schema.encodeSync(HostedProgramProfile);
 const decodeProfile = Schema.decodeUnknownSync(HostedProgramProfile);
 
-describe("Blender's profile", () => {
-  it("is a valid profile, the same after a round trip through its schema", () => {
-    const encoded = encodeProfile(BLENDER_PROFILE);
-    expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(BLENDER_PROFILE);
+describe("shipped profiles", () => {
+  it("are valid profiles, the same after a round trip through their schema", () => {
+    for (const profile of [BLENDER_PROFILE, TOUCHDESIGNER_PROFILE]) {
+      const encoded = encodeProfile(profile);
+      expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(profile);
+    }
+  });
+
+  it("runs TouchDesigner's launcher unpatched on X11 with audio, fullscreen once its main window appears", () => {
+    expect(
+      programHelperArguments(TOUCHDESIGNER_PROFILE, {
+        stateDir: "/s",
+        program: "/home/me/.local/bin/touchdesigner",
+        file: "/w/My Set.toe",
+        instanceId: "i1",
+        userRuntime: "/run/user/1000",
+        width: 1280,
+        height: 720,
+      }),
+    ).toEqual([
+      "--state-dir",
+      "/s",
+      // Matched by title alone: every Wine window has one app id.
+      "--window-title",
+      ".toe",
+      "--fullscreen",
+      "after-appear",
+      "--display",
+      "x11",
+      "--audio",
+      // Its sound server's sockets: the helper's own runtime directory is T3's private one.
+      "--user-runtime",
+      "/run/user/1000",
+      "--width",
+      "1280",
+      "--height",
+      "720",
+      "--",
+      "/home/me/.local/bin/touchdesigner",
+      "--no-patch",
+      "/w/My Set.toe",
+    ]);
   });
 });
 

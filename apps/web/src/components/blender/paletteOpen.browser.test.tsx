@@ -14,6 +14,8 @@ const fake = vi.hoisted(() => ({
   available: true,
   ask: false,
   opens: [] as string[],
+  /** Opens in another program, as `<profile>:<path>`. */
+  programOpens: [] as string[],
   modes: [] as Array<boolean | undefined>,
   mounted: 0,
   answers: [] as Array<() => void>,
@@ -63,6 +65,19 @@ vi.mock("./OpenInHostedBlender", async () => {
     },
   };
 });
+vi.mock("../programs/useOpenInProgram", () => ({
+  useOpenInProgram: (
+    _threadRef: unknown,
+    program: { readonly id: string },
+    onSettled?: () => void,
+  ) => ({
+    available: true,
+    open: async (relativePath: string) => {
+      fake.programOpens.push(`${program.id}:${relativePath}`);
+      onSettled?.();
+    },
+  }),
+}));
 vi.mock("~/hooks/useActiveProjectTarget", async () => {
   const { useSyncExternalStore } = await import("react");
   const subscribe = (listener: () => void) => {
@@ -83,6 +98,7 @@ const startup = () => {
   fake.available = true;
   fake.ask = false;
   fake.opens = [];
+  fake.programOpens = [];
   fake.modes = [];
   fake.answers = [];
   fake.shown = blenderThread;
@@ -167,4 +183,22 @@ it("drops a pick still waiting for the thread's Blender once another thread show
   await vi.waitFor(() => expect(fake.mounted).toBe(0));
   await act(() => setAvailable(true));
   expect(fake.opens).toEqual([]);
+});
+
+it("opens a pick for another program in that program, never in Blender", async () => {
+  startup();
+  await using _screen = await render(<HostedBlenderOpenRequests />);
+  const touchDesigner = { id: "touchdesigner", name: "TouchDesigner", extension: ".toe" };
+  await act(() =>
+    requestHostedBlenderOpen(
+      blenderThread,
+      "sets/live.toe",
+      blenderThread,
+      undefined,
+      touchDesigner,
+    ),
+  );
+  await pick("models/hero.blend");
+  await vi.waitFor(() => expect(fake.opens).toEqual(["models/hero.blend"]));
+  expect(fake.programOpens).toEqual(["touchdesigner:sets/live.toe"]);
 });

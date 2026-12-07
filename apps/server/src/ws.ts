@@ -229,6 +229,7 @@ import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
 import {
   forProfile,
+  openableProfile,
   runningOf,
   shippedProfiles,
   streamForProfile,
@@ -3839,7 +3840,13 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderCheckSetup]: (_input) => hostedBlenderSetup.check,
         [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) => hostedBlenderSetup.installWithAgent,
         [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
-          forProfile(profile, hostedBlender.open(input)),
+          openableProfile(profile).pipe(
+            Effect.flatMap((opened) =>
+              opened.id === BLENDER_PROFILE_ID
+                ? hostedBlender.open(input)
+                : hostedBlender.open(input, { profile: opened }),
+            ),
+          ),
         // Quit, Reopen and Discard act on what a thread already runs or kept, so they take any
         // profile, as the thread's state names its programs; one it has nothing of is a no-op.
         [WS_METHODS.hostedProgramQuit]: ({ profile, ...input }) =>

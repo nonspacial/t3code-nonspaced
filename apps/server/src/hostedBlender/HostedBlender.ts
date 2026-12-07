@@ -135,6 +135,7 @@ import {
 } from "./HelperProtocol.ts";
 import {
   isProjectFile,
+  programEnvironment,
   programHelperArguments,
   recoveryStemOf,
   workingCopyNameOf,
@@ -4278,6 +4279,7 @@ const make = Effect.gen(function* () {
             stateDir,
             program: tools.program,
             instanceId: instance.instanceId,
+            ...(environment.XDG_RUNTIME_DIR ? { userRuntime: environment.XDG_RUNTIME_DIR } : {}),
             ...(instance.profile.project.kind === "folder"
               ? { folder: instance.blendPath }
               : instance.blendPath === ""
@@ -4291,6 +4293,10 @@ const make = Effect.gen(function* () {
             cwd: stateDir,
             env: {
               ...helperEnvironment(environment),
+              // The profile's own variables, never over T3's below.
+              ...(blender
+                ? {}
+                : programEnvironment(instance.profile, { instanceId: instance.instanceId })),
               XDG_RUNTIME_DIR: controlDir,
               // Passed on to the program, so an MCP the agent wires can find this run.
               T3_PROGRAM_PROFILE: instance.profile.id,
@@ -4508,15 +4514,19 @@ const make = Effect.gen(function* () {
     return tools;
   });
 
-  /** The first of a profile's `find` entries that is a file, by path or on PATH. */
+  /** The first of a profile's `find` entries that is a file, by path (`~/` is home) or on PATH. */
   const findProgram = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
     const resolve = yield* SpawnExecutableResolution;
     const platform = yield* HostProcess.Platform;
     for (const entry of profile.find) {
-      const found = yield* Effect.promise(async () => resolve(entry, platform, environment));
+      if (entry.startsWith("~/") && !environment.HOME) continue;
+      const candidate = entry.startsWith("~/")
+        ? path.join(environment.HOME!, entry.slice(2))
+        : entry;
+      const found = yield* Effect.promise(async () => resolve(candidate, platform, environment));
       if (found !== undefined) return found;
     }
-    return yield* new HostedBlenderError({ reason: "notSetUp" });
+    return yield* new HostedBlenderError({ reason: "programNotFound" });
   });
 
   /**
@@ -5118,18 +5128,27 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * The document a main window's title names, by the profile's format: what comes before its
-   * `titleMatch`, without the unsaved marker the title read looks for. None without that format.
+   * The document a main window's title names, without the unsaved marker the title read looks
+   * for: the project file whose path ends it (TouchDesigner's `TouchDesigner <build>: <path>`),
+   * else what comes before its `titleMatch` (`<doc> - FreeCAD`). None without either format.
    */
   const titledName = (profile: HostedProgramProfile, title: string) => {
     const { titleMatch, unsavedTitleMarker: marker } = profile.window;
     if (titleMatch === undefined) return undefined;
+    const unmarked = (text: string) => {
+      let named = text.trim();
+      if (marker !== undefined && named.startsWith(marker))
+        named = named.slice(marker.length).trim();
+      if (marker !== undefined && named.endsWith(marker))
+        named = named.slice(0, -marker.length).trim();
+      return named;
+    };
+    // A Windows program under Wine names it by its Windows path.
+    const last = unmarked(title).split(/[\\/]/).at(-1) ?? "";
+    if (isProjectFile(profile, last)) return last;
     const end = title.lastIndexOf(titleMatch);
     if (end < 0) return undefined;
-    let named = title.slice(0, end).trim();
-    if (marker !== undefined && named.startsWith(marker)) named = named.slice(marker.length).trim();
-    if (marker !== undefined && named.endsWith(marker))
-      named = named.slice(0, -marker.length).trim();
+    const named = unmarked(title.slice(0, end));
     return named === "" ? undefined : named;
   };
 

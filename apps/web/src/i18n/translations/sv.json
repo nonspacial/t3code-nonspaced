@@ -23643,5 +23643,10 @@
   ],
   "0c6e0932901b0505": "kraschade",
   "7b63495f8c115dc2": "startade inte",
-  "4598c88ce585c67f": "stängd"
+  "4598c88ce585c67f": "stängd",
+  "bf620db7bc8c6ef7": ["Öppna i ", ["program"]],
+  "1492dd20f1caafbb": ["Inga matchande ", ["extension"], "-filer."],
+  "65f1e100324050be": ["Inga ", ["extension"], "-filer i det här projektet."],
+  "ef9ba5e6fa4002fe": ["Sök ", ["extension"], "-filer…"],
+  "4ee13c6ab684f809": ["Det gick inte att öppna i ", ["program"]]
 }

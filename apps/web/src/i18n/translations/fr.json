@@ -23905,5 +23905,10 @@
   ],
   "0c6e0932901b0505": "planté",
   "7b63495f8c115dc2": "n’a pas démarré",
-  "4598c88ce585c67f": "fermé"
+  "4598c88ce585c67f": "fermé",
+  "bf620db7bc8c6ef7": ["Ouvrir dans ", ["program"]],
+  "1492dd20f1caafbb": ["Aucun fichier ", ["extension"], " correspondant."],
+  "65f1e100324050be": ["Aucun fichier ", ["extension"], " dans ce projet."],
+  "ef9ba5e6fa4002fe": ["Rechercher des fichiers ", ["extension"], "…"],
+  "4ee13c6ab684f809": ["Impossible d’ouvrir dans ", ["program"]]
 }
