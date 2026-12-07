@@ -6,7 +6,12 @@ import {
   isQuitUnanswered,
   quitFileOf,
 } from "@t3tools/client-runtime/state/hosted-blender";
-import type { HostedBlenderKeptFile, ScopedThreadRef } from "@t3tools/contracts";
+import {
+  BLENDER_PROFILE_ID,
+  type HostedBlenderKeptFile,
+  type HostedProgram,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
 import { T, useGT, useMessages } from "gt-react";
 import { useRef, useState } from "react";
@@ -30,13 +35,25 @@ import { useAtomCommand } from "~/state/use-atom-command";
 interface Asked {
   readonly openFile: HostedBlenderKeptFile | undefined;
   readonly relativePath: string;
-  readonly target: { readonly role?: "master"; readonly master?: string };
+  readonly target: QuitTarget;
   /** It changed while the dialog was open, or a choice found Blender had another file open. */
   readonly changed?: true;
 }
 
+/** Which program: its master Blender, a master by its key, or another of the thread's programs. */
+type QuitTarget = {
+  readonly role?: "master";
+  readonly master?: string;
+  readonly program?: HostedProgram;
+};
+
 const askedKey = (asked: Asked) =>
-  JSON.stringify([quitFileOf(asked), asked.target.role ?? null, asked.target.master ?? null]);
+  JSON.stringify([
+    quitFileOf(asked),
+    asked.target.role ?? null,
+    asked.target.master ?? null,
+    asked.target.program?.id ?? null,
+  ]);
 
 export const fileName = (relativePath: string) =>
   relativePath.slice(relativePath.lastIndexOf("/") + 1);
@@ -57,7 +74,7 @@ export interface QuitFile {
 export function useQuitHostedBlender(
   threadRef: ScopedThreadRef,
   file: QuitFile,
-  target: { readonly role?: "master"; readonly master?: string } = {},
+  target: QuitTarget = {},
 ) {
   const gt = useGT();
   const m = useMessages();
@@ -81,21 +98,36 @@ export function useQuitHostedBlender(
   // Chosen while a Save and quit waited in a busy Blender, which the discard then ended.
   const discarded = useRef(false);
   const name = blendFileName(quitFileOf(asked ?? live), gt`Untitled scene`);
+  const program = target.program;
+  // Another program offers what its hook does; without one, Quit asks its window to close as
+  // its ✕ does, and its own save prompt shows in the stream.
+  const saves = program === undefined || hookAnswers(program, "save");
+  const discards = program === undefined || hookAnswers(program, "quit");
+  const blenderTitle = gt`Couldn't quit Blender`;
   const report = (cause: Cause.Cause<unknown>) =>
     toastManager.add(
       stackedThreadToast({
         type: "error",
-        title: gt`Couldn't quit Blender`,
-        description: isDiscardUnconfirmed(cause)
-          ? gt`Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.`
-          : isQuitUnanswered(cause)
-            ? gt`Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.`
-            : formatEnvironmentQueryError(cause, m),
+        title:
+          program === undefined ? blenderTitle : gt`Couldn't quit ${{ program: program.name }}`,
+        description:
+          program !== undefined
+            ? formatEnvironmentQueryError(cause, m)
+            : isDiscardUnconfirmed(cause)
+              ? gt`Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.`
+              : isQuitUnanswered(cause)
+                ? gt`Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.`
+                : formatEnvironmentQueryError(cause, m),
       }),
     );
   // Either choice names the file the dialog showed, and is refused once Blender has another open.
   const chosen = asked ?? live;
   const named = chosen.openFile === undefined ? {} : { openFile: chosen.openFile };
+  const targeted = {
+    profile: chosen.target.program?.id ?? BLENDER_PROFILE_ID,
+    ...(chosen.target.role === undefined ? {} : { role: chosen.target.role }),
+    ...(chosen.target.master === undefined ? {} : { master: chosen.target.master }),
+  };
   // Blender has another file open by then: the dialog stays, asking afresh for that one.
   const askAgain = () => {
     setHeld(null);
@@ -106,7 +138,7 @@ export function useQuitHostedBlender(
     discarded.current = false;
     const result = await quit({
       environmentId: threadRef.environmentId,
-      input: { threadId: threadRef.threadId, save: true, ...named, ...chosen.target },
+      input: { threadId: threadRef.threadId, save: true, ...named, ...targeted },
     });
     setSaving(false);
     if (discarded.current) return;
@@ -128,7 +160,7 @@ export function useQuitHostedBlender(
         threadId: threadRef.threadId,
         save: false,
         ...(discard ? { discard, ...named } : {}),
-        ...chosen.target,
+        ...targeted,
       },
     });
     setDiscarding(false);
@@ -151,16 +183,29 @@ export function useQuitHostedBlender(
   };
   return {
     quitting: saving || discarding,
+    // Without a choice to offer, Quit is the close itself.
     request: (dirty: boolean) =>
-      dirty || file.quitHeld !== undefined ? setConfirming(true) : void quitWithoutSaving(false),
+      (dirty || file.quitHeld !== undefined) && (saves || discards)
+        ? setConfirming(true)
+        : void quitWithoutSaving(false),
     dialog: (
       <AlertDialog open={confirming} onOpenChange={changeOpen}>
         <AlertDialogPopup>
           <AlertDialogHeader>
             <AlertDialogTitle>{gt`Save changes to ${{ name }} before quitting?`}</AlertDialogTitle>
             <AlertDialogDescription>
-              {asked?.changed === true ? <>{gt`Blender has ${{ name }} open now.`} </> : null}
-              {shownHeld === null ? (
+              {asked?.changed === true ? (
+                <>
+                  {program === undefined
+                    ? gt`Blender has ${{ name }} open now.`
+                    : gt`${{ program: program.name }} has ${{ name }} open now.`}{" "}
+                </>
+              ) : null}
+              {program !== undefined && !discards ? (
+                gt`Quit closes ${{ program: program.name }} as its ✕ does, and it asks about changes it hasn't saved.`
+              ) : program !== undefined ? (
+                gt`Changes ${{ program: program.name }} hasn't saved are lost if you quit without saving.`
+              ) : shownHeld === null ? (
                 <T>Changes Blender hasn't saved are lost if you quit without saving.</T>
               ) : shownHeld.edits === "catalogs" ? (
                 <T>
@@ -178,20 +223,36 @@ export function useQuitHostedBlender(
               <T>Cancel</T>
             </AlertDialogClose>
             {/* Open while a save waits in a busy Blender: the way out of a save that never ends. */}
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={discarding}
-              onClick={() => void quitWithoutSaving(true)}
-            >
-              <T>Quit without saving</T>
-            </Button>
-            <Button size="sm" disabled={saving || discarding} onClick={() => void saveAndQuit()}>
-              <T>Save and quit</T>
-            </Button>
+            {discards ? (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={discarding}
+                onClick={() => void quitWithoutSaving(true)}
+              >
+                <T>Quit without saving</T>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={saving || discarding}
+                onClick={() => void quitWithoutSaving(false)}
+              >
+                <T>Quit</T>
+              </Button>
+            )}
+            {saves ? (
+              <Button size="sm" disabled={saving || discarding} onClick={() => void saveAndQuit()}>
+                <T>Save and quit</T>
+              </Button>
+            ) : null}
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
     ),
   };
 }
+
+const hookAnswers = (program: HostedProgram, message: "save" | "quit") =>
+  program.hook?.includes(message) === true;

@@ -1,14 +1,14 @@
 import * as NodeHttpServerRequest from "@effect/platform-node/NodeHttpServerRequest";
 import {
   AuthOrchestrationReadScope,
-  AuthTerminalOperateScope,
   BLENDER_PROFILE_ID,
+  AuthTerminalOperateScope,
   HOSTED_BLENDER_STREAM_FULL_CLOSE_CODE,
   HOSTED_BLENDER_STREAM_PATH,
   HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE,
   HOSTED_PROGRAM_STREAM_PATH,
   HostedBlenderStreamClientMessage,
-  hostedProgramStreamPath,
+  HostedProgramProfileId,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
@@ -28,20 +28,29 @@ const decodeClientMessage = Schema.decodeUnknownOption(
   Schema.fromJsonString(HostedBlenderStreamClientMessage),
 );
 
+const isProfileId = Schema.is(HostedProgramProfileId);
+
+/**
+ * The program a socket path names: `<profile>/ws` under the hosted-program route, or Blender on
+ * the route apps from before hosted programs use, which never show another program as Blender.
+ */
+const programOf = (pathname: string): HostedProgramProfileId | undefined => {
+  if (pathname === `${HOSTED_BLENDER_STREAM_PATH}/ws`) return BLENDER_PROFILE_ID;
+  const prefix = `${HOSTED_PROGRAM_STREAM_PATH}/`;
+  if (!pathname.startsWith(prefix) || !pathname.endsWith("/ws")) return undefined;
+  const profile = pathname.slice(prefix.length, -"/ws".length);
+  return isProfileId(profile) ? profile : undefined;
+};
+
 // Request middleware owns tracing, including long-lived WebSocket sessions.
-const makeHandler = Effect.fnUntraced(function* (
-  blender: HostedBlender.HostedBlender["Service"],
-  socketPath: string,
-) {
+const makeHandler = Effect.fnUntraced(function* (blender: HostedBlender.HostedBlender["Service"]) {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const url = requestUrl(request);
-  if (
-    Option.isNone(url) ||
-    url.value.pathname !== socketPath ||
-    request.headers.upgrade?.toLowerCase() !== "websocket"
-  ) {
+  if (Option.isNone(url) || request.headers.upgrade?.toLowerCase() !== "websocket") {
     return HttpServerResponse.text("Not Found", { status: 404 });
   }
+  const program = programOf(url.value.pathname);
+  if (program === undefined) return HttpServerResponse.text("Not Found", { status: 404 });
   // Watching needs only read access; guest links have no session and never reach this.
   const session = yield* authenticateMediaRequest(AuthOrchestrationReadScope);
   // Taking control is a shell's worth of power: Blender's Python console runs anything.
@@ -54,7 +63,12 @@ const makeHandler = Effect.fnUntraced(function* (
       const role = url.value.searchParams.get("role") === "master" ? "master" : "working";
       // A tab reconnecting in the background says so up front, so nothing starts for it.
       const visible = url.value.searchParams.get("hidden") !== "1";
-      const attached = yield* blender.attachViewer(threadId, { canOperate, role, visible });
+      const attached = yield* blender.attachViewer(threadId, {
+        canOperate,
+        role,
+        visible,
+        profile: program,
+      });
       const incoming = NodeHttpServerRequest.toIncomingMessage(request);
       // H.264 is already compressed; without deflate every pending write stays in the socket
       // buffer bounded below.
@@ -134,17 +148,9 @@ const makeHandler = Effect.fnUntraced(function* (
 export const routeLayer = HttpRouter.use((router) =>
   Effect.gen(function* () {
     const blender = yield* HostedBlender.HostedBlender;
-    // Blender's is the one profile hosted here: any other's path is not found.
-    yield* router.add(
-      "GET",
-      `${HOSTED_PROGRAM_STREAM_PATH}/*`,
-      makeHandler(blender, `${hostedProgramStreamPath(BLENDER_PROFILE_ID)}/ws`),
-    );
-    // Apps from before hosted programs watch Blender here.
-    yield* router.add(
-      "GET",
-      `${HOSTED_BLENDER_STREAM_PATH}/*`,
-      makeHandler(blender, `${HOSTED_BLENDER_STREAM_PATH}/ws`),
-    );
+    // Each of a thread's programs has its own viewers, under its profile.
+    yield* router.add("GET", `${HOSTED_PROGRAM_STREAM_PATH}/*`, makeHandler(blender));
+    // Apps from before hosted programs watch the program the thread's state shows here.
+    yield* router.add("GET", `${HOSTED_BLENDER_STREAM_PATH}/*`, makeHandler(blender));
   }),
 );

@@ -153,6 +153,13 @@ pub enum Event {
         /// The program's X11 `DISPLAY`, when it was given one.
         x11_display: Option<String>,
     },
+    /// The stream's encoder changed from the one `ready` or the last `encoder` named: the
+    /// hardware encoder refused a session and it fell back, or it was shown again and the
+    /// first choice took it back. `software` is a CPU encoder.
+    Encoder {
+        encoder: String,
+        software: bool,
+    },
     /// The hidden display's output mode changed.
     Resized {
         width: u32,

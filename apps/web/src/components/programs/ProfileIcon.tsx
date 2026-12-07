@@ -4,8 +4,21 @@ import {
   BrushIcon,
   MusicIcon,
   RulerIcon,
+  type LucideIcon,
   WorkflowIcon,
 } from "lucide-react";
+
+const ICONS: Readonly<Record<string, LucideIcon>> = {
+  box: BoxIcon,
+  workflow: WorkflowIcon,
+  ruler: RulerIcon,
+  brush: BrushIcon,
+  music: MusicIcon,
+};
+
+/** A profile's `icon` for the rail, or a window for any other. */
+export const profileIconOf = (icon: string | undefined): LucideIcon =>
+  (icon === undefined ? undefined : ICONS[icon]) ?? AppWindowIcon;
 
 /** How the pane and Settings show a profile's program: its `icon`, or a window for any other. */
 export function ProfileIcon(props: {

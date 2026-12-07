@@ -1,4 +1,5 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import { programOfThread } from "@t3tools/client-runtime/state/hosted-blender";
+import type { HostedProgram, ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useEffectEvent } from "react";
 import { create } from "zustand";
 
@@ -14,6 +15,8 @@ interface QuitRequest {
   readonly file: QuitFile;
   readonly dirty: boolean;
   readonly role: HostedBlenderRole;
+  /** Another of the thread's programs than Blender. */
+  readonly program?: HostedProgram | undefined;
   /** Asked already: a palette mounted again later must not quit a second time. */
   readonly started: boolean;
 }
@@ -23,15 +26,24 @@ const useQuitRequestStore = create<{ readonly request: QuitRequest | null }>(() 
   request: null,
 }));
 
-/** Quits the thread's hosted Blender as the pane's Quit Blender does, asking first if unsaved. */
+/** Quits one of the thread's programs as the pane's Quit does, asking first where it can. */
 export function requestHostedBlenderQuit(
   threadRef: ScopedThreadRef,
   file: QuitFile,
   dirty: boolean,
   role: HostedBlenderRole,
+  program?: HostedProgram,
 ): void {
   useQuitRequestStore.setState((state) => ({
-    request: { id: (state.request?.id ?? 0) + 1, threadRef, file, dirty, role, started: false },
+    request: {
+      id: (state.request?.id ?? 0) + 1,
+      threadRef,
+      file,
+      dirty,
+      role,
+      program,
+      started: false,
+    },
   }));
 }
 
@@ -45,12 +57,21 @@ function PaletteQuit(props: QuitRequest) {
   // Live, so a dialog asked again after Blender opened another file names that file.
   const working = useHostedBlenderState(props.role === "working" ? props.threadRef : null);
   const master = useHostedBlenderMasterState(props.role === "master" ? props.threadRef : null);
-  const state = props.role === "master" ? master : working;
+  const state =
+    props.role === "master"
+      ? master
+      : props.program === undefined
+        ? working
+        : programOfThread(working, props.program.id);
   const live = state?.status === "running" || state?.status === "starting" ? state : props.file;
   const quit = useQuitHostedBlender(
     props.threadRef,
     live,
-    props.role === "master" ? { role: "master" } : {},
+    props.role === "master"
+      ? { role: "master" }
+      : props.program === undefined
+        ? {}
+        : { program: props.program },
   );
   const start = useEffectEvent(() => {
     // Claimed once, so neither a second effect run (Strict Mode) nor a later mount asks again.

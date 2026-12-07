@@ -22159,7 +22159,6 @@
   "32034d507bf201fd": "Menú de Blender",
   "921084857192ecc5": "Otro dispositivo tomó el control de Blender",
   "b43f18ef86381949": "Viewport de Blender",
-  "9e8876ae75bebc29": ["Memoria de Blender ", ["size"]],
   "2151790bc5e65b31": "No disponible en este host",
   "b94f5fc6d71bc852": "Falta configurar",
   "61363df2a96b100b": "Abrir Archivos",
@@ -22325,8 +22324,6 @@
   "67ab7e22612414d0": "Otro dispositivo tiene el control",
   "81f3ce1d88ecf7bb": "Viendo",
   "3906097eebf88153": "Mostrando toda la pantalla",
-  "27ea83219396f796": "Sin GPU: Blender irá lento",
-  "156c7543e861dda6": "Sin acceso a la GPU: Blender irá lento",
   "7f38426f6d0dd3cb": [
     [
       "count",
@@ -23717,9 +23714,6 @@
     }
   ],
   "27f3cda02607c690": "Usa la GPU",
-  "00603393c426aee6": "Los agentes pueden usar Blender",
-  "a381f928a62c52a0": "Los agentes no pueden usar Blender",
-  "b32ae9d5f1fee368": "Permitir agentes cubre las herramientas de Blender de T3 Code. Un MCP que un agente haya conectado por su cuenta no está cubierto.",
   "443f5bebd629aa63": "Cambiar en Ajustes",
   "c37f829c3d80a3fa": "No hay archivos .blend que coincidan.",
   "419e2eb9277fd73c": "No hay archivos .blend en este proyecto.",
@@ -23763,5 +23757,41 @@
     ["name"],
     " con la copia de trabajo, y lo que cambió en él desde entonces se pierde."
   ],
-  "fbf914272f5242ba": ["Reemplazar ", ["name"]]
+  "fbf914272f5242ba": ["Reemplazar ", ["name"]],
+  "62f022aa4f95a2d6": ["Detalles de ", ["program"]],
+  "940f3716f842de77": "Codificación por software: el codificador de la GPU rechazó esta transmisión, así que la codifica la CPU",
+  "83c6a510a3f5c830": "Ver en el minirreproductor",
+  "0208f851369dd82c": ["Iniciando ", { "i": 1, "v": "v" }, "…"],
+  "4f222bf28f382486": "Codificación por software",
+  "7d0fd0bf8ce51b3b": ["Memoria de ", ["program"], " ", ["size"]],
+  "3b2feb5ce6093c9a": ["Sin GPU: ", ["program"], " irá lento"],
+  "56fc52ba2e222448": ["Sin acceso a la GPU: ", ["program"], " irá lento"],
+  "bd6a58395e1d19d4": ["Los agentes pueden usar ", ["program"]],
+  "20e9f5a5845c66cd": ["Los agentes no pueden usar ", ["program"]],
+  "19115238378aaf50": [
+    "Permitir agentes cubre las herramientas de ",
+    ["program"],
+    " de T3 Code. Un MCP que un agente haya conectado por su cuenta no está cubierto."
+  ],
+  "9c774c025c34022c": "Sin título",
+  "570542000af2d870": ["No se pudo volver a abrir ", ["program"]],
+  "c6b6b783ac727e95": [["program"], " se cerró inesperadamente"],
+  "927c81eb5825bd63": [["program"], " se cerró"],
+  "66a4b3aec42cc2d4": [["program"], " no se inició"],
+  "0a03b9da46ed467c": ["Tenía ", { "i": 1, "v": "v" }, " abierto."],
+  "f403f10da44df991": ["No se pudo cerrar ", ["program"]],
+  "5804247e7831d26e": [["program"], " tiene ", ["name"], " abierto ahora."],
+  "ffd02c71306f0d1c": [
+    "Los cambios que ",
+    ["program"],
+    " no ha guardado se pierden si cierras sin guardar."
+  ],
+  "5ddb2a81922744cf": [
+    "«Salir» cierra ",
+    ["program"],
+    " como su ✕, y te pregunta por los cambios que no ha guardado."
+  ],
+  "0c6e0932901b0505": "se cerró inesperadamente",
+  "7b63495f8c115dc2": "no se inició",
+  "4598c88ce585c67f": "cerrado"
 }

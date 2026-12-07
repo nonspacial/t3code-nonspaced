@@ -7,6 +7,8 @@ import {
   type HostedBlenderSetupState,
   type HostedBlenderSubscribeInput,
   type HostedBlenderThreadState,
+  type HostedProgramProfileId,
+  type HostedProgramState,
   HostedProgramUnknownProfileError,
   hostedProgramStreamPath,
   type ServerSettings,
@@ -141,11 +143,27 @@ export const blenderHostingPatch = (
   return servesPrograms ? { hostedPrograms: hostedProgramsFromLegacy(legacy) } : legacy;
 };
 
-/** Where the server streams hosted Blenders. */
-export const hostedBlenderStreamPath = (config: Parameters<typeof servesHostedPrograms>[0]) =>
-  servesHostedPrograms(config)
-    ? hostedProgramStreamPath(BLENDER_PROFILE_ID)
-    : HOSTED_BLENDER_STREAM_PATH;
+/**
+ * Where the server streams a thread's `profile` program. A server from before hosted programs
+ * runs only Blender, on the old route.
+ */
+export const hostedBlenderStreamPath = (
+  config: Parameters<typeof servesHostedPrograms>[0],
+  profile: HostedProgramProfileId = BLENDER_PROFILE_ID,
+) => (servesHostedPrograms(config) ? hostedProgramStreamPath(profile) : HOSTED_BLENDER_STREAM_PATH);
+
+/** The thread's programs other than Blender, each with its own state; Blender's is the state. */
+export const otherPrograms = (
+  state: HostedBlenderThreadState | null,
+): ReadonlyArray<HostedProgramState> =>
+  state === null || state.status === "unavailable" ? [] : (state.others ?? []);
+
+/** One of the thread's programs other than Blender, by profile, while it has something to show. */
+export const programOfThread = (
+  state: HostedBlenderThreadState | null,
+  profile: HostedProgramProfileId,
+): HostedProgramState | null =>
+  otherPrograms(state).find((other) => other.program.id === profile) ?? null;
 
 /** Whether the connected server serves `hostedProgram.*`; the older names until it is known. */
 export const servesHostedProgramsNow = currentSession().pipe(
@@ -346,12 +364,14 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
       scheduler,
       concurrency,
     }),
+    // Quit, Reopen and Discard name the program; a server from before hosted programs runs only
+    // Blender, which its `hostedBlender.*` means.
     quit: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:quit",
-      tag: WS_METHODS.hostedBlenderQuit,
-      execute: (input) =>
+      tag: WS_METHODS.hostedProgramQuit,
+      execute: ({ profile, ...input }) =>
         blenderRequest(
-          () => requestGuarded(WS_METHODS.hostedProgramQuit, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedProgramQuit, { ...input, profile }),
           () => requestGuarded(WS_METHODS.hostedBlenderQuit, input),
         ),
       scheduler,
@@ -359,10 +379,10 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
     }),
     reopen: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:reopen",
-      tag: WS_METHODS.hostedBlenderReopen,
-      execute: (input) =>
+      tag: WS_METHODS.hostedProgramReopen,
+      execute: ({ profile, ...input }) =>
         blenderRequest(
-          () => requestGuarded(WS_METHODS.hostedProgramReopen, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedProgramReopen, { ...input, profile }),
           () => requestGuarded(WS_METHODS.hostedBlenderReopen, input),
         ),
       scheduler,
@@ -370,10 +390,10 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
     }),
     dismiss: createEnvironmentRpcCommand(runtime, {
       label: "environment-data:hosted-blender:dismiss",
-      tag: WS_METHODS.hostedBlenderDismiss,
-      execute: (input) =>
+      tag: WS_METHODS.hostedProgramDismiss,
+      execute: ({ profile, ...input }) =>
         blenderRequest(
-          () => requestGuarded(WS_METHODS.hostedProgramDismiss, asBlender(input)),
+          () => requestGuarded(WS_METHODS.hostedProgramDismiss, { ...input, profile }),
           () => requestGuarded(WS_METHODS.hostedBlenderDismiss, input),
         ),
       scheduler,
@@ -384,7 +404,12 @@ export function createHostedBlenderEnvironmentAtoms<R, E>(
       idleTtlMs: STATE_IDLE_TTL_MS,
       subscribe: (input: NoInput) =>
         blenderStream(
-          () => subscribe(WS_METHODS.hostedProgramSubscribeRunning, asBlender(input)),
+          // Every program's, each row naming its own; a server from before runs only Blender.
+          () =>
+            subscribe(WS_METHODS.hostedProgramSubscribeRunning, {
+              ...asBlender(input),
+              every: true,
+            }),
           () => subscribe(WS_METHODS.hostedBlenderSubscribeRunning, input),
         ),
     }),

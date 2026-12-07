@@ -14,15 +14,19 @@ import {
   type HostedBlenderStreamStatus,
   VIEW_ONLY,
 } from "@t3tools/client-runtime/hosted-blender/stream";
-import type {
-  EnvironmentId,
-  HostedBlenderKeptCopy,
-  HostedBlenderMasterState,
-  HostedBlenderRequirement,
-  HostedBlenderRunningState,
-  ProjectId,
-  HostedBlenderThreadState,
-  ScopedThreadRef,
+import {
+  BLENDER_PROFILE_ID,
+  type EnvironmentId,
+  type HostedBlenderKeptCopy,
+  type HostedBlenderMasterState,
+  type HostedBlenderRequirement,
+  type HostedBlenderRunningState,
+  type ProjectId,
+  type HostedBlenderThreadState,
+  type HostedProgram,
+  type HostedProgramProfileId,
+  type HostedProgramState,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -31,6 +35,7 @@ import {
   blendFileName,
   type ProgramUnsaved,
   blenderTimelineShown,
+  programOfThread,
   quitFileOf,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
@@ -176,14 +181,37 @@ interface BlenderPanelProps {
   /** Where Screenshot & annotate puts what it captures. */
   readonly composerTarget: ComposerThreadTarget;
   readonly projectId?: ProjectId | undefined;
+  /** Which of the thread's programs, by profile; Blender's by default. */
+  readonly program?: HostedProgramProfileId | undefined;
 }
 
 /**
  * The thread's working Blender, or, once the thread has a master, whichever of the two the
- * Programs rail's copies menu chose.
+ * Programs rail's copies menu chose. Another program the thread runs shows on its own.
  */
 export function BlenderPanel(props: BlenderPanelProps) {
-  const working = useHostedBlenderState(props.threadRef);
+  const thread = useHostedBlenderState(props.threadRef);
+  if (props.program === undefined || props.program === BLENDER_PROFILE_ID) {
+    return <BlenderSide {...props} working={thread} />;
+  }
+  const other = programOfThread(thread, props.program);
+  if (other === null) return <StateCard title={<T>Nothing running</T>} />;
+  switch (other.status) {
+    case "starting":
+    case "running":
+      return <RunningBlender {...props} state={other} copy={null} shownProgram={other.program} />;
+    case "closed":
+    case "crashed":
+      return <ProgramReopenCard threadRef={props.threadRef} state={other} />;
+    case "failed":
+      return <ProgramFailedCard threadRef={props.threadRef} program={other.program} />;
+  }
+}
+
+function BlenderSide(
+  props: BlenderPanelProps & { readonly working: HostedBlenderThreadState | null },
+) {
+  const working = props.working;
   const master = useHostedBlenderMasterState(props.threadRef);
   // A link to the master's file picks the Master side, so the choice lives outside the pane.
   const role = useBlenderRoleStore(
@@ -328,21 +356,27 @@ function WorkingBlender(
 /** The pane floating over chat while the agent works: watch-only, scaled to fit. */
 export function FloatingBlender(props: {
   readonly threadRef: ScopedThreadRef;
+  /** Which of the thread's programs; Blender's by default. */
+  readonly program?: HostedProgramProfileId;
   readonly onFrameSize: (size: { readonly width: number; readonly height: number }) => void;
 }) {
-  const state = useHostedBlenderState(props.threadRef);
+  const thread = useHostedBlenderState(props.threadRef);
   const handleRef = useRef<BlenderStreamHandle | null>(null);
+  const program = props.program ?? BLENDER_PROFILE_ID;
+  const state = program === BLENDER_PROFILE_ID ? thread : programOfThread(thread, program);
   if (state?.status !== "running") {
     return (
       <div className="flex size-full items-center justify-center bg-black">
-        {state?.status === "starting" || state === null ? <Spinner /> : null}
+        {state?.status === "starting" || thread === null ? <Spinner /> : null}
       </div>
     );
   }
   return (
     <BlenderStream
+      key={program}
       environmentId={props.threadRef.environmentId}
       threadId={props.threadRef.threadId}
+      program={program}
       onStats={ignoreStats}
       onControl={ignoreControl}
       onFrameSize={props.onFrameSize}
@@ -442,6 +476,7 @@ function ReopenCard(props: {
     const input = {
       threadId: props.threadRef.threadId,
       key: copy.key,
+      profile: BLENDER_PROFILE_ID,
       ...(props.master ? { role: "master" as const } : {}),
     };
     const result =
@@ -868,10 +903,13 @@ function RunningBlender(
     readonly master?: boolean;
     /** Shown under the toolbar. */
     readonly notice?: ReactNode;
+    /** Another of the thread's programs than Blender. */
+    readonly shownProgram?: HostedProgram;
   },
 ) {
   const gt = useGT();
   const master = props.master === true;
+  const program = props.shownProgram;
   const [statsFeed] = useState(createStatsFeed);
   const hasFrame = useSyncExternalStore(statsFeed.subscribe, statsFeed.hasFrame);
   const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
@@ -890,7 +928,11 @@ function RunningBlender(
     (selection) => selection.dismissedReloads[reloadKey(props.threadRef, master)],
   );
   const reloadKept = props.state.reloadKept;
-  const quit = useQuitHostedBlender(props.threadRef, props.state, master ? { role: "master" } : {});
+  const quit = useQuitHostedBlender(
+    props.threadRef,
+    props.state,
+    master ? { role: "master" } : program === undefined ? {} : { program },
+  );
   return (
     <div className="flex h-full min-h-0 flex-col">
       <BlenderToolbar
@@ -898,10 +940,12 @@ function RunningBlender(
         state={props.state}
         control={control}
         streamRef={streamRef}
-        onAnnotate={live ? annotation.start : null}
+        // Marks are cast into Blender's scene; other programs have none to cast into.
+        onAnnotate={live && program === undefined ? annotation.start : null}
         copy={props.copy}
         feed={statsFeed}
         quit={quit}
+        program={program ?? BLENDER_PROGRAM}
       />
       {props.notice}
       {props.state.quitHeld === undefined ? null : (
@@ -930,7 +974,15 @@ function RunningBlender(
       ) : null}
       {props.state.status === "starting" ? (
         <StateCard
-          title={<T>Starting Blender…</T>}
+          title={
+            program === undefined ? (
+              <T>Starting Blender…</T>
+            ) : (
+              <T>
+                Starting <Var>{program.name}</Var>…
+              </T>
+            )
+          }
           description={
             <T>
               Opening <Var>{fileName(props.state.relativePath)}</Var> on the hidden display.
@@ -940,11 +992,12 @@ function RunningBlender(
       ) : props.visible ? (
         // With nobody watching, the server stops capturing, so a hidden pane disconnects.
         <BlenderStream
-          // A new stream for the other Blender, not a reconnect of this one.
-          key={master ? "master" : "working"}
+          // A new stream for the other Blender or program, not a reconnect of this one.
+          key={master ? "master" : (program?.id ?? "working")}
           environmentId={props.threadRef.environmentId}
           threadId={props.threadRef.threadId}
           master={master}
+          {...(program === undefined ? {} : { program: program.id })}
           onStats={statsFeed.update}
           onControl={setControl}
           handleRef={streamRef}
@@ -960,6 +1013,7 @@ function RunningBlender(
         feed={statsFeed}
         control={control}
         environmentId={props.threadRef.environmentId}
+        program={program?.name ?? BLENDER_NAME}
       />
     </div>
   );
@@ -1015,6 +1069,7 @@ function BlenderToolbar(props: {
   readonly copy: ShownCopy | null;
   readonly feed: StatsFeed;
   readonly quit: ReturnType<typeof useQuitHostedBlender>;
+  readonly program: HostedProgram;
 }) {
   const gt = useGT();
   const canQuit = useAtomValue(
@@ -1184,6 +1239,7 @@ function BlenderToolbar(props: {
         feed={props.feed}
         canQuit={canQuit}
         quit={quit}
+        program={props.program}
       />
       {quit.dialog}
     </StatusRow>
@@ -1339,9 +1395,12 @@ function BlenderStream(props: {
   readonly overlay?: ReactNode;
   /** An agent is acting in this Blender: the viewer's input waits until it lets go. */
   readonly blocked?: boolean;
+  /** Which of the thread's programs, by profile: each streams on its own route. */
+  readonly program?: HostedProgramProfileId;
 }) {
   const gt = useGT();
-  const access = useHostedBlenderStreamAccess(props.environmentId);
+  const program = props.program ?? BLENDER_PROFILE_ID;
+  const access = useHostedBlenderStreamAccess(props.environmentId, program);
   const containerRef = useRef<HTMLDivElement>(null);
   const boundaryRef = useRef<HTMLDivElement>(null);
   const ownCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -1414,7 +1473,7 @@ function BlenderStream(props: {
         onStatus: setStatus,
         onStats: (server) => onStats((current) => ({ ...current, server })),
         onFrameRate: (rate) => onStats((current) => ({ ...current, rate })),
-        onUnauthorized: () => refreshHostedBlenderStreamAccess(environmentId),
+        onUnauthorized: () => refreshHostedBlenderStreamAccess(environmentId, program),
         onControl: changeControl,
         onCursor: (captured) => {
           capturedRef.current = captured;
@@ -1458,7 +1517,7 @@ function BlenderStream(props: {
       handleRef.current = null;
       changeControl(VIEW_ONLY);
     };
-  }, [access, environmentId, threadId, master, onStats, handleRef, floating, canvasRef]);
+  }, [access, environmentId, threadId, master, onStats, handleRef, floating, canvasRef, program]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the server when Settings or Usage cover or uncover the thread, without reconnecting
   useEffect(() => {
@@ -1681,6 +1740,8 @@ function BlenderStatusStrip(props: {
   readonly feed: StatsFeed;
   readonly control: HostedBlenderControl;
   readonly environmentId: EnvironmentId;
+  /** The program's name, which the GPU and memory notes give. */
+  readonly program: string;
 }) {
   const gt = useGT();
   const stats = useSyncExternalStore(props.feed.subscribe, props.feed.get);
@@ -1711,13 +1772,20 @@ function BlenderStatusStrip(props: {
           <T>Showing the whole display</T>
         </span>
       ) : null}
+      {stats.server?.softwareEncode === true ? (
+        <span className="min-w-0 truncate text-warning-foreground">
+          <T context="the stream is encoded on the CPU, the GPU encoder refused it">
+            Software encode
+          </T>
+        </span>
+      ) : null}
       {gpu === "warning" ? (
         <span className="min-w-0 truncate text-warning-foreground">
-          <T>No GPU: Blender will be slow</T>
+          {gt`No GPU: ${{ program: props.program }} will be slow`}
         </span>
       ) : gpu === "missing" ? (
         <span className="min-w-0 truncate text-warning-foreground">
-          <T>No GPU access: Blender will be slow</T>
+          {gt`No GPU access: ${{ program: props.program }} will be slow`}
         </span>
       ) : null}
       {/* Who's in control comes first; in a narrow pane the stats shorten instead of wrapping. */}
@@ -1726,9 +1794,139 @@ function BlenderStatusStrip(props: {
       ) : null}
       {stats.server?.memoryBytes != null ? (
         <span className={`shrink-0 font-mono${parts.length > 0 ? "" : " ml-auto"}`}>
-          {gt`Blender memory ${{ size: formatBytes(stats.server.memoryBytes) }}`}
+          {gt`${{ program: props.program }} memory ${{ size: formatBytes(stats.server.memoryBytes) }}`}
         </span>
       ) : null}
     </div>
+  );
+}
+
+/** Blender as the status row and its details name it. */
+const BLENDER_PROGRAM: HostedProgram = { id: BLENDER_PROFILE_ID, name: BLENDER_NAME };
+
+/**
+ * What another program's last run left: its copy of the file, which Reopen opens again (and
+ * Restore restores, where its hook can), or Discard lets go.
+ */
+function ProgramReopenCard(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly state: Extract<HostedProgramState, { status: "closed" | "crashed" }>;
+}) {
+  const gt = useGT();
+  const m = useMessages();
+  const environmentId = props.threadRef.environmentId;
+  const canOperate = useAtomValue(hostedBlenderEnvironment.reopen.permissionAtom(environmentId));
+  const reopen = useAtomCommand(hostedBlenderEnvironment.reopen, { reportFailure: false });
+  const dismiss = useAtomCommand(hostedBlenderEnvironment.dismiss, { reportFailure: false });
+  const [pending, setPending] = useState(false);
+  const { program } = props.state;
+  const [copy] = props.state.copies;
+  const name = keptName(copy, gt`Untitled`);
+  const restores = copy.recovery && program.hook?.includes("restore") === true;
+  const { copyPath } = copy;
+  const { copyToClipboard, isCopied } = useCopyToClipboard<void>({
+    onError: () =>
+      toastManager.add(stackedThreadToast({ type: "error", title: gt`Couldn't copy the path` })),
+  });
+  const run = async (action: "restore" | "fresh" | "dismiss") => {
+    setPending(true);
+    const input = { threadId: props.threadRef.threadId, key: copy.key, profile: program.id };
+    const result =
+      action === "dismiss"
+        ? await dismiss({
+            environmentId,
+            input: { ...input, ...(copy.keptAt === undefined ? {} : { keptAt: copy.keptAt }) },
+          })
+        : await reopen({ environmentId, input: { ...input, restore: action === "restore" } });
+    setPending(false);
+    if (result._tag === "Failure") {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title: gt`Couldn't reopen ${{ program: program.name }}`,
+          description: formatEnvironmentQueryError(result.cause, m),
+        }),
+      );
+    }
+  };
+  return (
+    <StateCard
+      title={
+        props.state.status === "crashed"
+          ? gt`${{ program: program.name }} crashed`
+          : gt`${{ program: program.name }} was closed`
+      }
+      description={
+        <T>
+          It had <Var>{name}</Var> open.
+        </T>
+      }
+      action={
+        canOperate ? (
+          <>
+            {copy.file.kind === "workspace" ? (
+              <Button size="sm" disabled={pending} onClick={() => void run("fresh")}>
+                <T>Reopen</T>
+              </Button>
+            ) : null}
+            {restores ? (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={pending}
+                onClick={() => void run("restore")}
+              >
+                <T>Restore changes</T>
+              </Button>
+            ) : null}
+            {copyPath === undefined ? null : (
+              <Button size="sm" variant="outline" onClick={() => copyToClipboard(copyPath)}>
+                {isCopied ? <T>Copied</T> : <T>Copy path</T>}
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={pending}
+              onClick={() => void run("dismiss")}
+            >
+              <T>Dismiss</T>
+            </Button>
+          </>
+        ) : null
+      }
+    />
+  );
+}
+
+/** Another program's start failed; opening its file again retries, and Dismiss clears it. */
+function ProgramFailedCard(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly program: HostedProgram;
+}) {
+  const gt = useGT();
+  const environmentId = props.threadRef.environmentId;
+  const canOperate = useAtomValue(hostedBlenderEnvironment.dismiss.permissionAtom(environmentId));
+  const dismiss = useAtomCommand(hostedBlenderEnvironment.dismiss);
+  return (
+    <StateCard
+      title={gt`${{ program: props.program.name }} didn't start`}
+      action={
+        canOperate ? (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              void dismiss({
+                environmentId,
+                input: { threadId: props.threadRef.threadId, profile: props.program.id },
+              })
+            }
+          >
+            <T>Dismiss</T>
+          </Button>
+        ) : null
+      }
+    />
   );
 }
