@@ -500,8 +500,9 @@ export const createWorkingCopy = Effect.fnUntraced(function* (master: string, wo
 
 /**
  * Stages the working copy's saved file, opened without following links, beside its master and
- * written out to the disk, for the caller to rename over the master once it has checked again: a
- * crash leaves the master as it was or as the copy, never half. Gone with the scope unless renamed.
+ * written out to the disk with the master's mode, for the caller to rename over the master once it
+ * has checked again: a crash leaves the master as it was or as the copy, never half. Gone with the
+ * scope unless renamed.
  */
 export const stageBesideMaster = Effect.fnUntraced(function* (copy: OpenMediaFile, master: string) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -511,7 +512,8 @@ export const stageBesideMaster = Effect.fnUntraced(function* (copy: OpenMediaFil
     .makeTempDirectoryScoped({ directory: path.dirname(master), prefix: ".t3-copy-back-" })
     .pipe(Effect.mapError(couldNotCopy));
   const partial = path.join(staging, "master");
+  const { mode } = yield* fileSystem.stat(master).pipe(Effect.mapError(couldNotCopy));
   // A save meanwhile changes what is copied; the caller's check of the copy's revision sees it.
-  yield* copyOpenFile(copy, partial).pipe(Effect.mapError(couldNotCopy));
+  yield* copyOpenFile(copy, partial, mode & 0o7777).pipe(Effect.mapError(couldNotCopy));
   return partial;
 });

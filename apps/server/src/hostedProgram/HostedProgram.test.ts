@@ -11851,10 +11851,12 @@ describe("Open modes and working copies for any program", () => {
   );
 
   it.live(
-    "copy-back copies the whole file over an unchanged master, and asks once it changed",
+    "copy-back copies the whole file over an unchanged master, keeping its mode, and asks once it changed",
     () =>
       Effect.gen(function* () {
         const { dir, service, awaitState } = yield* fakecad("copy-back", { hook: {} }, HOOKED);
+        // A private master stays private.
+        NodeFS.chmodSync(NodePath.join(dir, "drawing.fcad"), 0o600);
         yield* service.open(
           { threadId, relativePath: "drawing.fcad", workingCopy: true },
           { profile: HOOKED },
@@ -11863,6 +11865,7 @@ describe("Open modes and working copies for any program", () => {
         const master = NodePath.join(dir, "drawing.fcad");
         const copy = NodePath.join(dir, copyName);
         const read = (file: string) => NodeFS.readFileSync(file, "utf8");
+        const modeOf = (file: string) => NodeFS.statSync(file).mode & 0o7777;
         NodeFS.writeFileSync(copy, "mine\n");
         expect(
           yield* service.copyBack({
@@ -11872,8 +11875,10 @@ describe("Open modes and working copies for any program", () => {
           }),
         ).toEqual({ status: "copied" });
         expect(read(master)).toBe("mine\n");
-        // The person changed the master since: T3 asks rather than overwrite it.
+        expect(modeOf(master)).toBe(0o600);
+        // The person changed the master since, and shared it: T3 asks rather than overwrite it.
         NodeFS.writeFileSync(master, "theirs\n");
+        NodeFS.chmodSync(master, 0o664);
         NodeFS.writeFileSync(copy, "mine again\n");
         const asked = yield* service.copyBack({
           profile: "fakecad",
@@ -11904,6 +11909,7 @@ describe("Open modes and working copies for any program", () => {
           status: "copied",
         });
         expect(read(master)).toBe("mine again\n");
+        expect(modeOf(master)).toBe(0o664);
         // From then on the master is the copy's again: no question.
         NodeFS.writeFileSync(copy, "third\n");
         expect(
