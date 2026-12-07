@@ -23,13 +23,15 @@ const PLUGIN: HostedProgramProfile = {
 const parsed = (line: string) => JSON.parse(line) as Record<string, unknown>;
 
 describe("the control hook's core protocol", () => {
-  it("speaks agentAccess only with Blender, whatever another hook declares", () => {
+  it("speaks every core message a hook declares, agentAccess included", () => {
     expect(
-      (["state", "save", "quit", "reload", "restore"] as const).every((m) =>
+      (["state", "save", "quit", "reload", "restore", "agentAccess"] as const).every((m) =>
         hookSupports(PLUGIN, m),
       ),
     ).toBe(true);
-    expect(hookSupports(PLUGIN, "agentAccess")).toBe(false);
+    expect(hookSupports({ ...PLUGIN, hook: { ...PLUGIN.hook!, supports: [] } }, "save")).toBe(
+      false,
+    );
     expect(hookSupports(BLENDER_PROFILE, "reload")).toBe(true);
     expect(hookSupports(BLENDER_PROFILE, "agentAccess")).toBe(true);
   });

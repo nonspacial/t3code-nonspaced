@@ -23,6 +23,7 @@ import {
   type RuntimeRequestId,
   type ServerProviderModel,
   type ThreadId,
+  mcpServerVariableRecord,
 } from "@t3tools/contracts";
 import type { MuseSettings } from "../settings.ts";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
@@ -1964,6 +1965,26 @@ export const makeMuseAdapterV2 = Effect.fn("makeMuseAdapterV2")(function* (
                     url: mcpSession.endpoint,
                     headers: { Authorization: mcpSession.authorizationHeader },
                   },
+                  // What T3 serves under the session's endpoint (each hosted program's MCP);
+                  // Muse is given none of the person's own servers.
+                  ...Object.fromEntries(
+                    McpProviderSession.sessionMcpServers(mcpSession).flatMap((server) =>
+                      server.transport.type === "http" &&
+                      McpProviderSession.isT3ServedMcpUrl(mcpSession, server.transport.url)
+                        ? [
+                            [
+                              server.name,
+                              {
+                                transport: "streamableHttp",
+                                mode: "optional",
+                                url: server.transport.url,
+                                headers: mcpServerVariableRecord(server.transport.headers),
+                              },
+                            ],
+                          ]
+                        : [],
+                    ),
+                  ),
                 },
               }
             : undefined;

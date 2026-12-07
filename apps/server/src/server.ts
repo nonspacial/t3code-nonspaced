@@ -134,6 +134,7 @@ import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as GpuMemory from "./hostedBlender/gpuMemory.ts";
 import * as ProgramBudgets from "./hostedBlender/ProgramBudgets.ts";
 import * as HostedBlenderAgents from "./hostedBlender/HostedBlenderAgents.ts";
+import { layerAgentProfiles } from "./hostedBlender/profileRoute.ts";
 import * as HostedBlenderMcpProxy from "./hostedBlender/HostedBlenderMcpProxy.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
 import * as HostedBlenderStream from "./hostedBlender/HostedBlenderStream.ts";
@@ -639,6 +640,8 @@ const layerHostedBlender = HostedBlender.layer.pipe(
 
 // Below provider sessions, which give threads its MCP; setup's readiness is fed in from above.
 const layerHostedBlenderAgents = HostedBlenderAgents.layer.pipe(
+  // The profiles agents may use, shared with the MCP routes and agent tools above.
+  Layer.provideMerge(layerAgentProfiles()),
   Layer.provide(layerServerSettings),
   Layer.provide(NetService.layer),
 );
@@ -936,7 +939,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
 const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(AcpRegistrySupport.layerFromHost.pipe(Layer.provide(ProviderHostLive.layer))),
-  Layer.provideMerge(Layer.merge(layerHostedBlenderAgents, layerHostedProgramProfiles)),
+  Layer.provideMerge(
+    // Every profile change reaches the agents' profiles and their MCP routes as it is written.
+    HostedProgramProfiles.layerFeedingAgentProfiles.pipe(
+      Layer.provideMerge(Layer.merge(layerHostedBlenderAgents, layerHostedProgramProfiles)),
+    ),
+  ),
   Layer.provideMerge(
     Layer.mergeAll(
       layerProviderEventLoggers,

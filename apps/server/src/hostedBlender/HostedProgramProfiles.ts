@@ -28,7 +28,7 @@ import * as Stream from "effect/Stream";
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { findProgram, isConfirmedAs, revisionOf } from "./profileConfirmation.ts";
-import { AgentProfiles, profileListing } from "./profileRoute.ts";
+import { AgentProfiles, profileListing, ShippedProfiles } from "./profileRoute.ts";
 
 /** A profile as T3 runs it now, with whether a person stands behind what it runs. */
 export interface ResolvedProfile {
@@ -60,7 +60,7 @@ const decodeOption = Schema.decodeUnknownOption(HostedProgramProfile);
 
 /** The shipped profile with this id, if T3 ships one. */
 export const shippedProfile = (id: HostedProgramProfileId) =>
-  AgentProfiles.pipe(Effect.map((shipped) => shipped.find((profile) => profile.id === id)));
+  ShippedProfiles.pipe(Effect.map((shipped) => shipped.find((profile) => profile.id === id)));
 
 /** A profile a person or an agent stands behind, if `confirmation` is of it as it is now. */
 const resolveConfirmed = Effect.fnUntraced(function* (
@@ -124,7 +124,7 @@ const resolveShipped = Effect.fnUntraced(function* (
  * made; a made profile never takes a shipped profile's id.
  */
 const resolveProfiles = Effect.fnUntraced(function* (hostedPrograms: HostedProgramsSettings) {
-  const shipped = yield* AgentProfiles;
+  const shipped = yield* ShippedProfiles;
   const shippedIds = new Set(shipped.map((profile) => profile.id));
   const shippedResolved = yield* Effect.forEach(shipped, (base) =>
     resolveShipped(base, hostedPrograms.overrides?.[base.id]),
@@ -289,7 +289,7 @@ const make = Effect.gen(function* () {
   );
 
   /** The shipped profiles alone, for when settings can't be read. */
-  const shippedOnly = AgentProfiles.pipe(
+  const shippedOnly = ShippedProfiles.pipe(
     Effect.flatMap((shipped) =>
       Effect.forEach(shipped, (profile) => resolveShipped(profile, undefined)),
     ),
@@ -455,3 +455,28 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(HostedProgramProfiles, make);
+
+/**
+ * A profile as agents get it: its MCP only while it is confirmed as it is, with the program its
+ * `find` resolves to now, so no registration or capture runs an MCP no person approved.
+ */
+const agentProfileOf = (resolved: ResolvedProfile): HostedProgramProfile => {
+  if (resolved.confirmed || resolved.profile.mcp === undefined) return resolved.profile;
+  const { mcp: _unapproved, ...rest } = resolved.profile;
+  return rest;
+};
+
+/**
+ * Keeps `AgentProfiles` the profiles as settings hold them now: each save, delete, override,
+ * reset and confirmation reaches agents, and their MCP routes come and go without a restart.
+ */
+export const layerFeedingAgentProfiles = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const profiles = yield* HostedProgramProfiles;
+    const store = yield* AgentProfiles;
+    yield* profiles.changes.pipe(
+      Stream.runForEach((resolved) => store.set(resolved.map(agentProfileOf))),
+      Effect.forkScoped,
+    );
+  }),
+);

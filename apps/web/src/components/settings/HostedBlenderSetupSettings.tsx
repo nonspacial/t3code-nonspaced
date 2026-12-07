@@ -16,7 +16,11 @@ import { T, useGT, useMessages, Var } from "gt-react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { hostedBlenderEnvironment, useHostedBlenderSetupState } from "~/state/hostedBlender";
+import {
+  hostedBlenderEnvironment,
+  useHostedBlenderSetupState,
+  useHostedProgramProfiles,
+} from "~/state/hostedBlender";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -25,6 +29,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { AllowAgentsCutOff } from "./HostedProgramProfiles";
 import { ScopedSwitch } from "./ScopedSwitch";
 import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
@@ -111,6 +116,9 @@ export function BlenderProgramSettings(props: {
   );
   const setTimeline = useAtomCommand(hostedBlenderEnvironment.setTimeline);
   const state = useHostedBlenderSetupState(hosting.enabled ? props.environmentId : null);
+  const blenderProfile = useHostedProgramProfiles(
+    hosting.enabled ? props.environmentId : null,
+  ).listings?.find((listing) => listing.profile.id === BLENDER_PROFILE_ID)?.profile;
   const result = state?.result ?? null;
   const ready = result?.status === "checked" && result.ready;
   const mcpFound =
@@ -126,9 +134,14 @@ export function BlenderProgramSettings(props: {
         settingKeys={["hostedBlenderAllowAgents"]}
         managedPaths={[`hostedPrograms.programs.${BLENDER_PROFILE_ID}.allowAgents`]}
         description={
-          ready && mcpFound
-            ? gt`Agents in Claude and Codex threads may start this server's hosted Blenders, from their next session. Other providers are not supported yet.`
-            : gt`Finish setup first, including the official Blender MCP server. Agents use it to work in hosted Blenders.`
+          ready && mcpFound ? (
+            <>
+              {gt`Agents may start this server's hosted Blenders, from their next session.`}{" "}
+              {blenderProfile === undefined ? null : <AllowAgentsCutOff profile={blenderProfile} />}
+            </>
+          ) : (
+            gt`Finish setup first, including the official Blender MCP server. Agents use it to work in hosted Blenders.`
+          )
         }
         control={
           <ScopedSwitch

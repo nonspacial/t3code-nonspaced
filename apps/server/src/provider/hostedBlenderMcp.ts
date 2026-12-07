@@ -1,11 +1,16 @@
 import { BLENDER_PROFILE_ID, hostedProgramMcpServers } from "@t3tools/contracts";
-import type { McpProviderSessionConfig } from "@t3tools/provider-core/server/mcpSession";
+import {
+  type McpProviderSessionConfig,
+  programMcpHttpServers,
+  type ProgramMcpRegistration,
+} from "@t3tools/provider-core/server/mcpSession";
 import type * as Schema from "effect/Schema";
 
 /**
- * The official Blender Lab MCP twice beside `t3-code`: `blender-hosted` for the thread's working
- * Blender, `blender-master` for its master, both served by T3 (`HostedBlenderMcpProxy.ts`). The
- * user's own `blender` entry, for their desktop Blender, is never touched.
+ * Each hosted program's registered MCP twice beside `t3-code`: `<profile>-hosted` for the
+ * thread's working program, `<profile>-master` for its master, all served by T3
+ * (`HostedBlenderMcpProxy.ts`). Blender's are `blender-hosted` and `blender-master`; the user's
+ * own `blender` entry, for their desktop Blender, is never touched.
  */
 export const BLENDER_HOSTED_MCP_SERVER = hostedProgramMcpServers(BLENDER_PROFILE_ID).hosted;
 export const BLENDER_MASTER_MCP_SERVER = hostedProgramMcpServers(BLENDER_PROFILE_ID).master;
@@ -52,25 +57,30 @@ const CODEX_BLENDER_TOOL_TIMEOUT_SEC = 300;
 
 type BlenderSession = Pick<
   McpProviderSessionConfig,
-  "endpoint" | "authorizationHeader" | "hostedBlender"
+  "endpoint" | "authorizationHeader" | "programMcps"
 >;
 
-export interface HostedBlenderHttpServer {
-  readonly name: string;
-  readonly url: string;
-  readonly authorizationHeader: string;
-}
+/** A profile's registered MCP as a session carries it. */
+export const programMcpRegistration = (profile: {
+  readonly id: string;
+  readonly mcp?: { readonly readOnlyTools: ReadonlyArray<string> } | undefined;
+}): ProgramMcpRegistration => ({
+  profile: profile.id,
+  readOnlyTools: profile.mcp?.readOnlyTools ?? [],
+});
 
-/** The session's own credential picks the thread and its ports; the URL names only the role. */
-export function hostedBlenderHttpServers(
-  session: BlenderSession,
-): ReadonlyArray<HostedBlenderHttpServer> {
-  return [BLENDER_HOSTED_MCP_SERVER, BLENDER_MASTER_MCP_SERVER].map((name) => ({
-    name,
-    url: `${session.endpoint}/${name}`,
-    authorizationHeader: session.authorizationHeader,
-  }));
-}
+export const BLENDER_PROGRAM_MCP = programMcpRegistration({
+  id: BLENDER_PROFILE_ID,
+  mcp: { readOnlyTools: BLENDER_MCP_READ_ONLY_TOOLS },
+});
+
+/** The program MCPs the session was given. */
+export const programMcpRegistrations = (
+  session: BlenderSession | undefined,
+): ReadonlyArray<ProgramMcpRegistration> => session?.programMcps ?? [];
+
+const programServers = (session: BlenderSession | undefined) =>
+  session === undefined ? [] : programMcpHttpServers(session);
 
 interface ModePolicy {
   readonly runtimeMode: string;
@@ -96,6 +106,15 @@ const accessFor = (policy: ModePolicy | undefined): BlenderToolAccess => {
   return policy?.runtimeMode === "full-access" ? "all" : "ask";
 };
 
+/** Plan mode, or a read-only sandbox, with program MCPs to keep to their read-only tools. */
+export const programMcpsReadOnly = (session: BlenderSession | undefined, policy: ModePolicy) =>
+  programMcpRegistrations(session).length > 0 && accessFor(policy) === "readOnly";
+
+// Blender Lab's tools are known; another program's tools off its read-only list are refused
+// by T3's decision and its proxy instead.
+const knownWriteTools = (profile: string): ReadonlyArray<string> =>
+  profile === BLENDER_PROFILE_ID ? BLENDER_MCP_WRITE_TOOLS : [];
+
 export function claudeHostedBlenderOverrides(
   session: BlenderSession | undefined,
   policy: ModePolicy,
@@ -111,13 +130,10 @@ export function claudeHostedBlenderOverrides(
   readonly allowedTools: ReadonlyArray<string>;
   readonly disallowedTools: ReadonlyArray<string>;
 } {
-  if (session?.hostedBlender === undefined) {
-    return { mcpServers: {}, allowedTools: [], disallowedTools: [] };
-  }
-  const servers = hostedBlenderHttpServers(session);
+  const servers = programServers(session);
   const access = accessFor(policy);
-  const named = (tools: ReadonlyArray<string>) =>
-    servers.flatMap((server) => tools.map((tool) => `mcp__${server.name}__${tool}`));
+  const named = (server: (typeof servers)[number], tools: ReadonlyArray<string>) =>
+    tools.map((tool) => `mcp__${server.name}__${tool}`);
   return {
     mcpServers: Object.fromEntries(
       servers.map((server) => [
@@ -132,20 +148,26 @@ export function claudeHostedBlenderOverrides(
     allowedTools:
       access === "all"
         ? servers.map((server) => `mcp__${server.name}__*`)
-        : named(BLENDER_MCP_READ_ONLY_TOOLS),
-    disallowedTools: access === "readOnly" ? named(BLENDER_MCP_WRITE_TOOLS) : [],
+        : servers.flatMap((server) => named(server, server.readOnlyTools)),
+    disallowedTools:
+      access === "readOnly"
+        ? servers.flatMap((server) => named(server, knownWriteTools(server.profile)))
+        : [],
   };
 }
 
-const codexApprovals = (access: BlenderToolAccess): Record<string, Schema.Json> => {
+const codexApprovals = (
+  access: BlenderToolAccess,
+  readOnlyTools: ReadonlyArray<string>,
+): Record<string, Schema.Json> => {
   if (access === "all") return { default_tools_approval_mode: "approve" };
   const readOnly = Object.fromEntries(
-    BLENDER_MCP_READ_ONLY_TOOLS.map((tool) => [tool, { approval_mode: "approve" }]),
+    readOnlyTools.map((tool) => [tool, { approval_mode: "approve" }]),
   );
   // Codex runs a "prompt" tool unasked under `on-request`, so plan mode lists only read-only ones.
   return access === "readOnly"
     ? {
-        enabled_tools: [...BLENDER_MCP_READ_ONLY_TOOLS],
+        enabled_tools: [...readOnlyTools],
         default_tools_approval_mode: "prompt",
         tools: readOnly,
       }
@@ -156,53 +178,52 @@ export function codexHostedBlenderConfig(
   session: BlenderSession | undefined,
   policy: ModePolicy | undefined,
 ): Record<string, Schema.Json> {
-  if (session?.hostedBlender === undefined) return {};
-  const approvals = codexApprovals(accessFor(policy));
+  const access = accessFor(policy);
   return Object.fromEntries(
-    hostedBlenderHttpServers(session).map((server) => [
+    programServers(session).map((server) => [
       `mcp_servers.${server.name}`,
       {
         url: server.url,
         http_headers: { Authorization: server.authorizationHeader },
         tool_timeout_sec: CODEX_BLENDER_TOOL_TIMEOUT_SEC,
-        ...approvals,
+        ...codexApprovals(access, server.readOnlyTools),
       },
     ]),
   );
 }
 
 /**
- * What a Codex thread loads its Blender servers with, or undefined without them. Codex reads MCP
+ * What a Codex thread loads its program servers with, or undefined without them. Codex reads MCP
  * config only when it loads a thread, so a turn whose key differs must load the thread again.
  */
 export function codexHostedBlenderApprovalsKey(
   session: BlenderSession | undefined,
   policy: ModePolicy | undefined,
 ): string | undefined {
-  return session?.hostedBlender === undefined
+  return programMcpRegistrations(session).length === 0
     ? undefined
     : JSON.stringify(codexHostedBlenderConfig(session, policy));
 }
 
-const HOSTED_BLENDER_SERVERS: ReadonlySet<string> = new Set([
-  BLENDER_HOSTED_MCP_SERVER,
-  BLENDER_MASTER_MCP_SERVER,
-]);
-const READ_ONLY: ReadonlySet<string> = new Set(BLENDER_MCP_READ_ONLY_TOOLS);
-
 /**
- * What T3 decides when Claude forwards a Blender call for a permission decision. `ask`: outside
- * full access a tool off the read-only list goes through the approval flow, even in a mode where
- * Claude would otherwise be allowed through. `deny`: plan mode refuses everything off that list,
- * so a tool Blender Lab adds later is refused too. `default`: T3's usual handling.
+ * T3's decision on a program MCP call Claude forwards. `ask`: outside full access, a tool off the
+ * profile's read-only list goes through approval. `deny`: plan mode refuses everything off it,
+ * tools added later included. `default`: T3's usual handling. Blender's list without the session's.
  */
 export function claudeHostedBlenderToolDecision(
   toolName: string,
   policy: ModePolicy,
+  registrations: ReadonlyArray<ProgramMcpRegistration> = [],
 ): "default" | "ask" | "deny" {
-  const match = /^mcp__([^_]+(?:-[^_]+)*)__(.+)$/.exec(toolName);
-  if (match === null || !HOSTED_BLENDER_SERVERS.has(match[1]!)) return "default";
-  if (READ_ONLY.has(match[2]!)) return "default";
+  const match = /^mcp__(.+?)__(.+)$/.exec(toolName);
+  if (match === null) return "default";
+  const registration = [BLENDER_PROGRAM_MCP, ...registrations].find((candidate) => {
+    const names = hostedProgramMcpServers(candidate.profile);
+    return match[1] === names.hosted || match[1] === names.master;
+  });
+  if (registration === undefined || registration.readOnlyTools.includes(match[2]!)) {
+    return "default";
+  }
   const access = accessFor(policy);
   return access === "all" ? "default" : access === "readOnly" ? "deny" : "ask";
 }

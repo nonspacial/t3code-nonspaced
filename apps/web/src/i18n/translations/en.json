@@ -22330,7 +22330,26 @@
     "."
   ],
   "77e2ba01461cdf5f": "Delete",
-  "5fe4d5fdcc17393a": "Agents in Claude and Codex threads may start this server's hosted Blenders, from their next session. Other providers are not supported yet.",
+  "336e5c9edf1df96a": "Agents may start this server's hosted Blenders, from their next session.",
+  "45134e96f3dbce61": "Off cuts off T3 Code's program tools for it.",
+  "415041323c5dd4a8": [
+    "Off cuts off T3 Code's program tools for it and its ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " and",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " MCP servers."
+  ],
+  "17e7cfe4ec41200d": "Its plugin also stops listening for agents, so an MCP an agent wired to it itself is cut off too.",
+  "25d7cfe716aa029d": "An MCP an agent wired to the program itself stays connected while the program runs.",
+  "b174e201969f24fa": "The program's own port stays open while it runs, so an MCP an agent wired to it itself still reaches it.",
+  "9c4fb0225656e3d1": "Other accounts on this computer could reach that port too.",
   "1080b323fab83a76": "Finish setup first, including the official Blender MCP server. Agents use it to work in hosted Blenders.",
   "bccecfaa56647670": "Allow agents to start hosted Blenders",
   "51e0d2928ad5ed38": "Show Blender's Timeline under the 3D view in the Blender pane, for every hosted Blender on this server.",

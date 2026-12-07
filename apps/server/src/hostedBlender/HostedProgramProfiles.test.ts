@@ -9,6 +9,7 @@ import {
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
@@ -17,7 +18,12 @@ import * as ServerSettings from "../serverSettings.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import * as HostedProgramProfileConfirmations from "./HostedProgramProfileConfirmations.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
-import { AgentProfiles } from "./profileRoute.ts";
+import {
+  AgentProfiles,
+  confirmedMcp,
+  layerAgentProfiles,
+  ShippedProfiles,
+} from "./profileRoute.ts";
 
 const FAKECAD: HostedProgramProfileDraft = {
   schemaVersion: 1,
@@ -81,7 +87,7 @@ const layerWith = (
   return HostedProgramProfileConfirmations.layer.pipe(
     Layer.provideMerge(HostedProgramProfiles.layer),
     Layer.provideMerge(options.emitting === true ? emittingSettings : testSettings),
-    Layer.provideMerge(Layer.succeed(AgentProfiles, [BLENDER_PROFILE, FAKEVIEW])),
+    Layer.provideMerge(Layer.succeed(ShippedProfiles, [BLENDER_PROFILE, FAKEVIEW])),
     Layer.provideMerge(Layer.succeed(SpawnExecutableResolution, (command) => host.get(command))),
   );
 };
@@ -158,7 +164,7 @@ describe("hosted program profiles", () => {
         };
         const afterUpdate = yield* profiles
           .get("fakeview")
-          .pipe(Effect.provideService(AgentProfiles, [BLENDER_PROFILE, updated]));
+          .pipe(Effect.provideService(ShippedProfiles, [BLENDER_PROFILE, updated]));
         expect(afterUpdate?.profile).toMatchObject({
           minVersion: "2.0",
           window: { titleMatch: "FakeView 2" },
@@ -231,6 +237,41 @@ describe("hosted program profiles", () => {
         }),
       ),
     ),
+  );
+
+  it.effect(
+    "agents' profiles follow every change, with an MCP only once a person confirmed it",
+    () =>
+      Effect.gen(function* () {
+        const { profiles, person } = yield* services;
+        const store = yield* AgentProfiles;
+        const agentsSee = (until: (listed: ReadonlyArray<HostedProgramProfile>) => boolean) =>
+          store.changes.pipe(Stream.filter(until), Stream.runHead, Effect.map(Option.getOrThrow));
+        const named = (listed: ReadonlyArray<HostedProgramProfile>) =>
+          listed.find((profile) => profile.id === "fakecad");
+        const mcp = {
+          command: ["fakecad-mcp", "--port", "{port}"],
+          readOnlyTools: [],
+          portStaysOpenWarning: false,
+        } as const;
+        yield* profiles.agentSave({ ...FAKECAD, mcp }, threadA);
+        // An agent's profile opens by id at once, but its MCP runs only once confirmed.
+        const unconfirmed = named(yield* agentsSee((listed) => named(listed) !== undefined));
+        expect(unconfirmed?.mcp).toBeUndefined();
+        const saved = yield* profiles.get("fakecad");
+        yield* person.confirm("fakecad", reviewedOf(saved!));
+        const confirmed = named(yield* agentsSee((listed) => named(listed)?.mcp !== undefined));
+        expect(confirmedMcp(confirmed!)).toEqual(mcp);
+        yield* profiles.delete("fakecad");
+        yield* agentsSee((listed) => named(listed) === undefined);
+      }).pipe(
+        Effect.provide(
+          HostedProgramProfiles.layerFeedingAgentProfiles.pipe(
+            Layer.provideMerge(layerWith({ emitting: true })),
+            Layer.provideMerge(layerAgentProfiles([BLENDER_PROFILE, FAKEVIEW])),
+          ),
+        ),
+      ),
   );
 
   it.effect(
@@ -440,11 +481,11 @@ describe("hosted program profiles", () => {
         const updated = { ...FAKEVIEW, minVersion: "2.0" };
         const afterUpdate = yield* profiles
           .get("fakeview")
-          .pipe(Effect.provideService(AgentProfiles, [BLENDER_PROFILE, updated]));
+          .pipe(Effect.provideService(ShippedProfiles, [BLENDER_PROFILE, updated]));
         expect(afterUpdate).toMatchObject({ confirmed: false, changedSinceConfirmed: true });
         const reconfirmed = yield* person
           .confirm("fakeview", reviewedOf(afterUpdate!))
-          .pipe(Effect.provideService(AgentProfiles, [BLENDER_PROFILE, updated]));
+          .pipe(Effect.provideService(ShippedProfiles, [BLENDER_PROFILE, updated]));
         expect(reconfirmed).toMatchObject({ confirmed: true });
 
         // Saved against a preview the program moved since: nothing changes.
