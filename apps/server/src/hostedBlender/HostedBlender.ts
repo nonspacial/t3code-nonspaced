@@ -35,6 +35,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   HostedBlenderViewCapture,
+  hostedProgramAllowsAgents,
   type HostedProgramCopyBackInput,
   type HostedProgramInputAction,
   type HostedProgramCopyBackResult,
@@ -342,6 +343,21 @@ export type AgentGrant =
       readonly listener: AgentListenerReport | null;
     };
 
+/** A live grant of another profile's program: its launch, and what fills its MCP command. */
+export type ProgramGrant =
+  | {
+      readonly _tag: "granted";
+      readonly grant: string;
+      readonly port: number;
+      readonly values: {
+        readonly port: number;
+        readonly instanceId: string;
+        readonly file: string;
+        readonly folder: string;
+      };
+    }
+  | { readonly _tag: "none" };
+
 export interface AgentListenerReport {
   readonly state: AgentListenerState;
   /** `connectionLost` whenever T3 lost Blender, whatever else ended access first. */
@@ -548,6 +564,25 @@ export class HostedBlender extends Context.Service<
       threadId: ThreadId,
       options?: { readonly wait?: boolean; readonly role?: HostedBlenderRole },
     ) => Effect.Effect<AgentListenerReport | null>;
+    /**
+     * What an agent session may reach of the thread's program of another profile in `role` now:
+     * its MCP's port and what fills the profile's MCP command, while that program runs for it.
+     */
+    readonly programGrant: (input: {
+      readonly threadId: ThreadId;
+      readonly role: HostedBlenderRole;
+      readonly profile: HostedProgramProfileId;
+      /** A master is granted only to the agent session that opened it for its thread. */
+      readonly session: string;
+    }) => Effect.Effect<ProgramGrant>;
+    /**
+     * Runs `effect` with viewers locked out of the thread's program of `profile` in `role`, as any
+     * agent call to it does; as it is when none runs.
+     */
+    readonly withProgramAgentLock: <A, E>(
+      target: ProgramTarget,
+      effect: Effect.Effect<A, E>,
+    ) => Effect.Effect<A, E>;
     /**
      * What an agent session may reach of the thread's program in `role` now, or why not:
      * `profile`'s, else Blender, else the first started.
@@ -1053,6 +1088,8 @@ interface Instance {
   mcpVersion: string | null;
   /** The agent is acting through Blender Lab, as the add-on reports it; for the pane's badge. */
   agentActing: boolean;
+  /** What another program's hook was last told of its agent listener, on this connection. */
+  programAgentAccess: boolean | null;
   /** This run's id, also in the program's `T3_PROGRAM_INSTANCE_ID`. */
   readonly instanceId: string;
   /** Agent calls driving it now, which lock viewers out as `agentActing` does. */
@@ -1339,7 +1376,7 @@ const make = Effect.gen(function* () {
   // own rules before anything opens them again.
   const knownProfiles = new Map<string, HostedProgramProfile>([
     [BLENDER_PROFILE.id, BLENDER_PROFILE],
-    ...(yield* AgentProfiles).map((profile): [string, HostedProgramProfile] => [
+    ...(yield* (yield* AgentProfiles).current).map((profile): [string, HostedProgramProfile] => [
       profile.id,
       profile,
     ]),
@@ -3247,6 +3284,61 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  /**
+   * Some agent session may reach another program's instance now: "Allow agents" is on for its
+   * profile, and a thread holding it (its owner or a sharer, or a thread whose session opened the
+   * master) has a session holding the profile's MCP.
+   */
+  const programAccessWanted = Effect.fnUntraced(function* (instance: Instance) {
+    if (Option.isNone(agents)) return false;
+    const allowed = yield* settings.getSettings.pipe(
+      Effect.map((value) => hostedProgramAllowsAgents(value, instance.profile.id)),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!allowed) return false;
+    const holder = (threadId: ThreadId) =>
+      agents.value.programMcpSession(threadId, instance.profile.id);
+    if (instance.role === "working") {
+      for (const threadId of [instance.threadId, ...instance.sharers.keys()]) {
+        if ((yield* holder(threadId)) !== null) return true;
+      }
+      return false;
+    }
+    for (const threadId of instance.masterThreads) {
+      const session = threadMasters.get(threadId)?.agentSession ?? null;
+      if (session !== null && (yield* holder(threadId)) === session) return true;
+    }
+    return false;
+  });
+
+  /**
+   * Another program's hook opens its own agent listener only while a live grant may reach it:
+   * told on connecting, and again whenever the switch, a session or the threads holding it change.
+   */
+  const syncProgramAgentAccess = Effect.fnUntraced(function* (instance: Instance) {
+    const control = instance.control;
+    if (
+      control === null ||
+      hasBlenderExtension(instance.profile) ||
+      !hookSupports(instance.profile, "agentAccess")
+    ) {
+      return;
+    }
+    const wanted = yield* programAccessWanted(instance);
+    if (instance.programAgentAccess === wanted) return;
+    instance.programAgentAccess = wanted;
+    yield* control.write(wanted ? GRANT_AGENT_LISTENER : STOP_AGENT_LISTENER);
+  });
+
+  /** A thread or session stopped holding another program: the MCP servers it ran for it end. */
+  const endProgramAccess = (
+    instance: Instance,
+    end: Omit<HostedBlenderAgents.ProgramAccessEnd, "profile">,
+  ) =>
+    hasBlenderExtension(instance.profile) || instance.mcpPort === null || Option.isNone(agents)
+      ? Effect.void
+      : agents.value.programAccessEnded({ profile: instance.profile.id, ...end });
+
   /** The agent session that asked for the thread's master is still the thread's. */
   const sessionCurrent = Effect.fnUntraced(function* (threadId: ThreadId) {
     const session = threadMasters.get(threadId)?.agentSession ?? null;
@@ -3983,6 +4075,7 @@ const make = Effect.gen(function* () {
       if (instance.agentListenerRevoked && hookSupports(instance.profile, "agentAccess")) {
         yield* instance.control.write(STOP_AGENT_LISTENER);
       }
+      yield* syncProgramAgentAccess(instance);
       const decoder = new TextDecoder();
       let buffer = "";
       return yield* Effect.forever(
@@ -4012,6 +4105,7 @@ const make = Effect.gen(function* () {
             // Nothing more will answer the requests still waiting.
             instance.requests.clear();
             instance.control = null;
+            instance.programAgentAccess = null;
             // A Blender T3 is closing drops this connection as it goes; that isn't a loss the
             // agent should work around, and its access already ended with the close.
             const closing = closingByT3(instance);
@@ -4338,8 +4432,13 @@ const make = Effect.gen(function* () {
               ),
             );
       instance.agentListenerGranted = agentPort !== null;
-      const mcpPort = agentPort ?? (blender ? yield* net.reserveLoopbackPort() : 0);
-      instance.mcpPort = agentPort;
+      // Blender's add-on always takes a port; one nobody granted is never listened on.
+      const addonPort = agentPort ?? (blender ? yield* net.reserveLoopbackPort() : 0);
+      // Another program's MCP listens where its launch says; agents reach it only by a grant.
+      instance.mcpPort =
+        blender || instance.profile.mcp === undefined
+          ? agentPort
+          : yield* net.reserveLoopbackPort();
       const shell = yield* ThreadManagementService.ThreadManagementService.pipe(
         Effect.flatMap((threads) => threads.getThreadShell(instance.threadId)),
         Effect.orElseSucceed(() => null),
@@ -4365,7 +4464,7 @@ const make = Effect.gen(function* () {
               addonPath,
               blendPath: instance.blendPath,
               controlSocket,
-              mcpPort,
+              mcpPort: addonPort,
               recover: instance.recover,
               revision,
               mcpListen: agentPort !== null,
@@ -4387,6 +4486,7 @@ const make = Effect.gen(function* () {
             privateTemp: path.join(stateDir, "tmp"),
             program: tools.program,
             instanceId: instance.instanceId,
+            ...(instance.mcpPort === null ? {} : { port: instance.mcpPort }),
             ...(instance.profile.project.kind === "folder"
               ? { folder: instance.blendPath }
               : instance.blendPath === ""
@@ -4567,6 +4667,16 @@ const make = Effect.gen(function* () {
         Effect.ensuring(
           Effect.gen(function* () {
             instances.delete(instance.key);
+            if (
+              !hasBlenderExtension(instance.profile) &&
+              instance.mcpPort !== null &&
+              Option.isSome(agents)
+            ) {
+              yield* agents.value.programAccessEnded({
+                profile: instance.profile.id,
+                grant: instance.launchId,
+              });
+            }
             yield* settle(instance.session.close());
             if (instance.status === "starting" && !quitAsked(instance)) {
               if (instance.role === "working") failStart(instance.threadId, instance.profile.id);
@@ -4980,6 +5090,7 @@ const make = Effect.gen(function* () {
       workspaceRoot: input.workspaceRoot,
       mcpVersion: null,
       agentActing: false,
+      programAgentAccess: null,
       instanceId,
       agentCalls: 0,
       inputLock: yield* Semaphore.make(1),
@@ -5443,6 +5554,7 @@ const make = Effect.gen(function* () {
       claim.sharers.set(threadId, file.relativePath);
       clearFailedStart(threadId, file.profile.id);
       cancelOwedClose(claim);
+      yield* syncProgramAgentAccess(claim);
       return yield* publishNow();
     }
     if (claim !== undefined) {
@@ -6262,6 +6374,8 @@ const make = Effect.gen(function* () {
    */
   const leaveShared = Effect.fnUntraced(function* (instance: Instance, threadId: ThreadId) {
     if (instance.sharers.delete(threadId)) {
+      yield* endProgramAccess(instance, { threadId, role: "working" });
+      yield* syncProgramAgentAccess(instance);
       yield* publishNow();
       return true;
     }
@@ -6284,6 +6398,9 @@ const make = Effect.gen(function* () {
       };
     }
     instances.set(instance.key, instance);
+    // Published once the program is its next owner's, so no grant reads the one leaving.
+    yield* endProgramAccess(instance, { threadId, role: "working" });
+    yield* syncProgramAgentAccess(instance);
     // Its end keeps its copy for its owner then, and a start after a crash salvages it for the
     // owner its launch folder names: the new one.
     yield* writeLaunchRecord(instance).pipe(
@@ -6460,6 +6577,17 @@ const make = Effect.gen(function* () {
     const owed = instance.quit;
     if (owed?.phase === "owed" && (by === undefined || owed.by === by)) owed.phase = "gaveUp";
   };
+
+  // Another program's own listener follows its profile's "Allow agents", as the switch says.
+  // A profile whose MCP confirmation is withdrawn, or comes back, moves its listener as well.
+  const profilesSeen = (yield* AgentProfiles).changes;
+  const programAccessChanges = yield* settings.subscribeChanges;
+  yield* Stream.merge(programAccessChanges, profilesSeen).pipe(
+    Stream.runForEach(() =>
+      Effect.forEach([...instances.values()], syncProgramAgentAccess, { discard: true }),
+    ),
+    Effect.forkIn(serviceScope),
+  );
 
   // The Timeline switch reaches every running Blender at once, without a restart.
   const settingsChanges = yield* settings.subscribeChanges;
@@ -7387,6 +7515,50 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const programGrant: HostedBlender["Service"]["programGrant"] = Effect.fn(
+    "HostedBlender.programGrant",
+  )(function* ({ threadId, role, profile, session }) {
+    yield* Effect.annotateCurrentSpan({ threadId, role, profile });
+    const held = () => {
+      const instance = instanceFor(threadId, role, profile);
+      return instance === undefined ||
+        instance.profile.id !== profile ||
+        hasBlenderExtension(instance.profile) ||
+        instance.mcpPort === null ||
+        quitAsked(instance) ||
+        // A working program's agents are those of the threads holding it: its owner and sharers.
+        (role === "working" && instance.threadId !== threadId && !instance.sharers.has(threadId)) ||
+        // A shared master's, as Blender's relays: only the session that opened it for this thread.
+        (role === "master" && threadMasters.get(threadId)?.agentSession !== session)
+        ? undefined
+        : instance;
+    };
+    const before = held();
+    if (before === undefined) return { _tag: "none" } as const;
+    // A session that started since the last sync may hold the MCP now.
+    yield* syncProgramAgentAccess(before);
+    // A leave, release or quit while that ran takes the grant with it.
+    const instance = held();
+    const port = instance?.mcpPort ?? null;
+    if (instance === undefined || instance !== before || port === null) {
+      return { _tag: "none" } as const;
+    }
+    const open = instance.openFile ?? (instance.blendPath === "" ? null : instance.blendPath);
+    const folderProject = instance.profile.project.kind === "folder";
+    const file = folderProject ? "" : (open ?? "");
+    return {
+      _tag: "granted",
+      grant: instance.launchId,
+      port,
+      values: {
+        port,
+        instanceId: instance.instanceId,
+        file,
+        folder: folderProject ? instance.blendPath : file === "" ? "" : path.dirname(file),
+      },
+    } as const;
+  });
+
   const agentGrant: HostedBlender["Service"]["agentGrant"] = Effect.fn("HostedBlender.agentGrant")(
     function* ({ threadId, role, session, profile }) {
       const instance = instanceFor(threadId, role, profile);
@@ -7427,7 +7599,9 @@ const make = Effect.gen(function* () {
           const forThread = (threadId: ThreadId) =>
             revocation === null || threadId === revocation.threadId;
           // An ended session's request is forgotten wherever it waits: desktop, stopped or joined.
+          // Blender's switch (null) is Blender's alone; another program's grants end on its own.
           for (const [id, known] of threadMasters) {
+            if (revocation === null && !hasBlenderExtension(known.profile)) continue;
             if (forThread(id) && ended(known.agentSession)) known.agentSession = null;
           }
           yield* Effect.forEach(
@@ -7452,6 +7626,10 @@ const make = Effect.gen(function* () {
             },
             { discard: true },
           );
+          // Another program's own listener closes once no session may reach it.
+          yield* Effect.forEach([...instances.values()], syncProgramAgentAccess, {
+            discard: true,
+          });
         }),
       ),
       Effect.forkIn(serviceScope),
@@ -7551,7 +7729,15 @@ const make = Effect.gen(function* () {
           profile: file.profile,
         };
         known.chosen = true;
-        if (options?.agentSession !== undefined) known.agentSession = options.agentSession;
+        if (options?.agentSession !== undefined) {
+          const before = known.agentSession;
+          known.agentSession = options.agentSession;
+          // Another session's open moves the master's grant: the one before loses it.
+          const master = instances.get(masterKey(file.blendPath));
+          if (master !== undefined && before !== null && before !== options.agentSession) {
+            yield* endProgramAccess(master, { threadId, role: "master", session: before });
+          }
+        }
         threadMasters.set(threadId, known);
         heldStale = true;
         yield* checkMasters(file.blendPath).pipe(Effect.forkIn(serviceScope));
@@ -7684,6 +7870,8 @@ const make = Effect.gen(function* () {
     }
     yield* maybeGrant(instance);
     yield* syncForwards(instance);
+    // A session joining a master already running may hold its program's MCP.
+    yield* syncProgramAgentAccess(instance);
     yield* publishNow();
     return { _tag: "hosted" as const, desktopUnchecked: instance.desktopUnchecked };
   });
@@ -7826,6 +8014,10 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         known.agentSession = null;
         const instance = instances.get(masterKey(known.blendPath));
+        if (instance !== undefined) {
+          yield* endProgramAccess(instance, { threadId, role: "master" });
+          yield* syncProgramAgentAccess(instance);
+        }
         if (instance === undefined || !instance.masterThreads.has(threadId)) {
           if (threadMasters.get(threadId) === known) {
             threadMasters.delete(threadId);
@@ -8671,6 +8863,14 @@ const make = Effect.gen(function* () {
     copyBack,
     agentListener,
     agentGrant,
+    programGrant,
+    withProgramAgentLock: Effect.fn("HostedBlender.withProgramAgentLock")(function* <A, E>(
+      target: ProgramTarget,
+      effect: Effect.Effect<A, E>,
+    ) {
+      const instance = programFor(target);
+      return yield* instance === undefined ? effect : withAgentLock(instance, effect);
+    }),
     quit,
     reopen,
     dismiss,

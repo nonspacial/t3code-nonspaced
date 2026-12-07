@@ -366,6 +366,47 @@ function ProfileRow(props: {
   );
 }
 
+/**
+ * What switching "Allow agents" off cuts off for the program, and what it can't: the program's
+ * own port stays open unless its hook closes it, and so does any MCP an agent wired to it.
+ */
+export function AllowAgentsCutOff(props: { readonly profile: HostedProgramProfile }) {
+  const { profile } = props;
+  const servers = hostedProgramMcpServers(profile.id);
+  const closesOwnPort = profile.hook?.supports.includes("agentAccess") === true;
+  return (
+    <>
+      {profile.mcp === undefined ? (
+        <T>Off cuts off T3 Code's program tools for it.</T>
+      ) : (
+        <T>
+          Off cuts off T3 Code's program tools for it and its <Var>{servers.hosted}</Var> and{" "}
+          <Var>{servers.master}</Var> MCP servers.
+        </T>
+      )}{" "}
+      {closesOwnPort ? (
+        <T>
+          Its plugin also stops listening for agents, so an MCP an agent wired to it itself is cut
+          off too.
+        </T>
+      ) : profile.mcp === undefined ? (
+        <T>An MCP an agent wired to the program itself stays connected while the program runs.</T>
+      ) : (
+        <T>
+          The program's own port stays open while it runs, so an MCP an agent wired to it itself
+          still reaches it.
+        </T>
+      )}
+      {!closesOwnPort && profile.mcp?.portStaysOpenWarning === true ? (
+        <>
+          {" "}
+          <T>Other accounts on this computer could reach that port too.</T>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 function Fact(props: { readonly label: ReactNode; readonly children: ReactNode }) {
   return (
     <>
@@ -793,6 +834,9 @@ function ProfileDetails(props: {
               <LaunchNotes preview={mcp} program={profile.name} path={path} />
             </>
           )}
+        </Fact>
+        <Fact label={<T context="whether coding agents may use the program">Agents</T>}>
+          <AllowAgentsCutOff profile={profile} />
         </Fact>
         <Fact label={<T context="sound">Audio</T>}>
           {profile.launch.audio ? (

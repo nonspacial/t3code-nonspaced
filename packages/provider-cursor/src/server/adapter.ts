@@ -224,7 +224,7 @@ export function cursorMcpServers(
   if (session === undefined) {
     return undefined;
   }
-  const servers = session.tools?.servers ?? [];
+  const servers = McpProviderSession.sessionMcpServers(session);
   return {
     ...Object.fromEntries(
       servers.map((server): [string, McpServerConfig] => [

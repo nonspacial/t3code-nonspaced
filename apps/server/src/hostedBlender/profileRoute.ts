@@ -10,13 +10,16 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
 
 import { launchPreview } from "./BlenderLaunch.ts";
 import { mcpPreview } from "./blenderMcpStdio.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { CONTROL_SOCKET_ENV, hasBlenderExtension } from "./controlHook.ts";
 import type { HostedBlenderReadiness } from "./HostedBlenderSetup.ts";
+import { revisionOf } from "./profileConfirmation.ts";
 import type { ResolvedProfile } from "./HostedProgramProfiles.ts";
 import {
   fillPlaceholders,
@@ -134,11 +137,63 @@ export const profileListing = (
 
 const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [BLENDER_PROFILE];
 
-/** The profiles this build ships, which people's and agents' own profiles join in settings. */
-export const AgentProfiles = Context.Reference<ReadonlyArray<HostedProgramProfile>>(
-  "t3/hostedBlender/profileRoute/AgentProfiles",
+/**
+ * The profiles this build ships, which people's and agents' own profiles join in settings, and
+ * people's overrides change. `HostedProgramProfiles` reads them; agents read `AgentProfiles`.
+ */
+export const ShippedProfiles = Context.Reference<ReadonlyArray<HostedProgramProfile>>(
+  "t3/hostedBlender/profileRoute/ShippedProfiles",
   { defaultValue: () => SHIPPED_PROFILES },
 );
+
+/**
+ * The profiles agents may open by id, as they are now. Profiles people and agents add, change or
+ * remove are `set` here; whatever follows `changes` sees each, the current list first.
+ */
+export interface ProfileStore {
+  readonly current: Effect.Effect<ReadonlyArray<HostedProgramProfile>>;
+  readonly changes: Stream.Stream<ReadonlyArray<HostedProgramProfile>>;
+  readonly set: (profiles: ReadonlyArray<HostedProgramProfile>) => Effect.Effect<void>;
+}
+
+/** A store that never changes, for a server or test that hosts a fixed list. */
+export const fixedProfiles = (profiles: ReadonlyArray<HostedProgramProfile>): ProfileStore => ({
+  current: Effect.succeed(profiles),
+  changes: Stream.make(profiles),
+  set: () => Effect.die("This server's hosted program profiles are fixed."),
+});
+
+export const AgentProfiles = Context.Reference<ProfileStore>(
+  "t3/hostedBlender/profileRoute/AgentProfiles",
+  { defaultValue: () => fixedProfiles(SHIPPED_PROFILES) },
+);
+
+/** A store that changes as `set` says, starting from the shipped profiles. */
+export const layerAgentProfiles = (
+  initial: ReadonlyArray<HostedProgramProfile> = SHIPPED_PROFILES,
+) =>
+  Layer.effect(
+    AgentProfiles,
+    SubscriptionRef.make(initial).pipe(
+      Effect.map((ref): ProfileStore => ({
+        current: SubscriptionRef.get(ref),
+        changes: SubscriptionRef.changes(ref),
+        set: (profiles) => SubscriptionRef.set(ref, profiles),
+      })),
+    ),
+  );
+
+/**
+ * T3 ships it, or a person approved this exact revision, MCP command, environment and tools
+ * included. Whether `find` still resolves to the approved program needs a host lookup, so
+ * `HostedProgramProfiles` gives agents a profile's MCP only while it is confirmed.
+ */
+const mcpConfirmed = (profile: HostedProgramProfile) =>
+  profile.origin === "shipped" || profile.confirmed?.revision === revisionOf(profile);
+
+/** The profile's MCP, while T3 may run it. */
+export const confirmedMcp = (profile: HostedProgramProfile) =>
+  profile.mcp !== undefined && mcpConfirmed(profile) ? profile.mcp : undefined;
 
 /**
  * What an agent given hosted programs reads: the generic section, then each shipped profile's

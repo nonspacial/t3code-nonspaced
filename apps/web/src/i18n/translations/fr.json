@@ -22733,7 +22733,26 @@
     "."
   ],
   "77e2ba01461cdf5f": "Supprimer",
-  "5fe4d5fdcc17393a": "Les agents des fils Claude et Codex peuvent démarrer les Hosted Blender de ce serveur, à partir de leur prochaine session. Les autres fournisseurs ne sont pas encore pris en charge.",
+  "336e5c9edf1df96a": "Les agents peuvent démarrer les Hosted Blender de ce serveur, à partir de leur prochaine session.",
+  "45134e96f3dbce61": "Désactivé, il perd les outils de programme de T3 Code.",
+  "415041323c5dd4a8": [
+    "Désactivé, il perd les outils de programme de T3 Code et ses serveurs MCP ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " et",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "17e7cfe4ec41200d": "Son plugin cesse aussi d'écouter les agents, donc un MCP qu'un agent y a branché lui-même est coupé aussi.",
+  "25d7cfe716aa029d": "Un MCP qu'un agent a branché lui-même sur le programme reste connecté tant que le programme tourne.",
+  "b174e201969f24fa": "Le port propre du programme reste ouvert tant qu'il tourne, donc un MCP qu'un agent y a branché lui-même l'atteint toujours.",
+  "9c4fb0225656e3d1": "D'autres comptes de cet ordinateur pourraient aussi atteindre ce port.",
   "1080b323fab83a76": "Terminez d’abord la configuration, y compris le serveur MCP officiel de Blender. Les agents s’en servent pour travailler dans Hosted Blender.",
   "bccecfaa56647670": "Autoriser les agents à démarrer Hosted Blender",
   "51e0d2928ad5ed38": "Affiche la chronologie de Blender sous la vue 3D dans le panneau Blender, pour chaque Blender hébergé sur ce serveur.",

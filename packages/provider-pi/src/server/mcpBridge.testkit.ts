@@ -63,6 +63,14 @@ export async function loadMcpBridge(
     readonly allowsTool?: (name: string) => boolean;
     readonly runtimeMode?: string;
     readonly inputSchema?: Record<string, unknown>;
+    /** Hosted programs' registered MCPs, as `T3_MCP_PROGRAM_SERVERS` names them. */
+    readonly programServers?: ReadonlyArray<{
+      readonly name: string;
+      readonly url: string;
+      readonly readOnlyTools: ReadonlyArray<string>;
+    }>;
+    /** URLs whose requests fail, as an unreachable server's do. */
+    readonly unreachable?: ReadonlyArray<string>;
   } = {},
 ) {
   const handlers = new Map<string, AgentStartHook>();
@@ -107,6 +115,9 @@ export async function loadMcpBridge(
         T3_MCP_BEARER_TOKEN: "fixture-token",
         T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
         T3_PI_RUNTIME_MODE: options.runtimeMode,
+        ...(options.programServers === undefined
+          ? {}
+          : { T3_MCP_PROGRAM_SERVERS: JSON.stringify(options.programServers) }),
       },
     },
     AbortSignal,
@@ -118,6 +129,7 @@ export async function loadMcpBridge(
       transport: { body: string; headers: Record<string, string>; signal?: AbortSignal },
     ) => {
       transport.signal?.throwIfAborted();
+      if (options.unreachable?.includes(url)) throw new Error(`connect ECONNREFUSED ${url}`);
       transports.push({
         url,
         authorization: transport.headers.authorization!,
