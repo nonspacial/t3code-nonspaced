@@ -17,6 +17,7 @@ import { ServerConfig } from "../config.ts";
 import { DeviceService } from "../device/DeviceService.ts";
 import { HostedProgram } from "../hostedProgram/HostedProgram.ts";
 import { HostedBlenderAgents } from "../hostedProgram/HostedBlenderAgents.ts";
+import { ProgramAgentSettings } from "../hostedProgram/ProgramAgentSettings.ts";
 import { ProgramMcpProxy } from "../hostedProgram/ProgramMcpProxy.ts";
 import { ServerEnvironment } from "../environment/ServerEnvironment.ts";
 import { GitManager } from "../git/GitManager.ts";
@@ -75,6 +76,7 @@ const toolHandlerServices = Layer.mergeAll(
   Layer.mock(DeviceService)({}),
   Layer.mock(HostedProgram)({}),
   Layer.mock(HostedBlenderAgents)({}),
+  Layer.mock(ProgramAgentSettings)({}),
   Layer.mock(ProgramMcpProxy)({}),
   Layer.mock(HostedProgramProfiles)({}),
   Layer.mock(DocumentText)({}),

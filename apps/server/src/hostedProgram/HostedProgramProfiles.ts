@@ -33,9 +33,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
-import { hasBlenderExtension } from "./blenderHook.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { findProgram, isConfirmedAs, revisionOf } from "./profileConfirmation.ts";
+import { hasHookExtension } from "./programHooks.ts";
 import { AgentProfiles, profileListing, ShippedProfiles, soundSocketsIn } from "./profileRoute.ts";
 
 /** A profile as T3 runs it now, with whether a person stands behind what it runs. */
@@ -648,10 +648,10 @@ export const personLaunch = Effect.fn("HostedProgramProfiles.personLaunch")(func
   const resolved = yield* profiles.get(id).pipe(Effect.orDie);
   if (resolved === undefined) return yield* new HostedProgramUnknownProfileError({ profile: id });
   const pinned = { revision: resolved.revision, executable: resolved.executable };
-  // Only T3's built-in programs are found by their setup; any other runs what was approved or
+  // Only a hook extension's program is found by its setup; any other runs what was approved or
   // nothing, never what another resolver finds at launch.
   const authorize =
-    !hasBlenderExtension(resolved.profile) && pinned.executable === undefined
+    !hasHookExtension(resolved.profile) && pinned.executable === undefined
       ? Effect.fail(new HostedProgramError({ reason: "notSetUp" }))
       : profiles.get(id).pipe(
           Effect.orDie,

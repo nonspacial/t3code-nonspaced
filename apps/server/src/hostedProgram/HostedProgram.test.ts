@@ -62,6 +62,7 @@ import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
 import * as BlenderHook from "./blenderHook.ts";
 import * as HostedProgram from "./HostedProgram.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
+import * as ProgramAgentSettings from "./ProgramAgentSettings.ts";
 import * as ProgramMcpProxy from "./ProgramMcpProxy.ts";
 import { AgentProfiles, fixedProfiles, ShippedProfiles } from "./profileRoute.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
@@ -9580,9 +9581,11 @@ const fakecad = Effect.fn(function* (
       Layer.provideMerge(layer),
       Layer.provideMerge(
         Layer.mergeAll(
-          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+          Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
             programAllowsAgents: (id) =>
               Queue.offer(allowChecks, id).pipe(Effect.map(() => allowed.has(id))),
+          }),
+          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
             currentSession: () => Effect.sync(() => (host.noBlenderMcp === true ? null : session)),
             threadMcpSession: () => Effect.sync(() => session),
             programMcpSession: (_thread, id) =>
@@ -15549,8 +15552,10 @@ const twoPrograms = Effect.fn(function* (
       Layer.provideMerge(layer),
       Layer.provideMerge(
         Layer.mergeAll(
-          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+          Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
             programAllowsAgents: () => Effect.succeed(true),
+          }),
+          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
             currentSession: () => Effect.succeed("session-1"),
             threadMcpSession: () => Effect.succeed("session-1"),
           }),

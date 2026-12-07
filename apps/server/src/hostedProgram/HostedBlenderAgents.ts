@@ -6,10 +6,7 @@ import {
   type HostedProgramProfileId,
   type ThreadId,
 } from "@t3tools/contracts";
-import type {
-  HostedBlenderMcpLaunch,
-  ProgramMcpRegistration,
-} from "@t3tools/provider-core/server/mcpSession";
+import type { HostedBlenderMcpLaunch } from "@t3tools/provider-core/server/mcpSession";
 import {
   type BlenderMcpBuild,
   type BlenderMcpCapture,
@@ -37,9 +34,9 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import type { ChildProcessSpawner } from "effect/process";
 
 import * as ServerConfig from "../config.ts";
-import { programMcpRegistration } from "../provider/hostedBlenderMcp.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
+import { ProgramAgentSettings } from "./ProgramAgentSettings.ts";
 import { AgentProfiles, confirmedMcp } from "./profileRoute.ts";
 import {
   captureError,
@@ -134,11 +131,6 @@ export class HostedBlenderAgents extends Context.Service<
       threadId: ThreadId,
     ) => Effect.Effect<HostedBlenderMcpLaunch | undefined>;
     /**
-     * At session start: the registered MCPs of every profile but Blender's (whose MCP comes with
-     * `sessionLaunch`) that agents may use, whose MCP command the person confirmed.
-     */
-    readonly programMcps: Effect.Effect<ReadonlyArray<ProgramMcpRegistration>>;
-    /**
      * Hosted programs are on here, so the session gets T3's `program_*` tools: to find and make
      * profiles before any exists or allows agents, and to be told why one refuses. Each launch and
      * control call checks its profile's own switch, confirmation and the thread's mode.
@@ -215,8 +207,6 @@ export class HostedBlenderAgents extends Context.Service<
     readonly routeEnds: Effect.Effect<Stream.Stream<HostedBlenderRouteEnded>, never, Scope.Scope>;
     /** "Allow agents to start hosted Blenders", read now. */
     readonly agentsAllowed: Effect.Effect<boolean>;
-    /** The profile's own "Allow agents", read now; hosted programs must be on as well. */
-    readonly programAllowsAgents: (profile: HostedProgramProfileId) => Effect.Effect<boolean>;
     /**
      * Keeps setup's readiness for `sessionLaunch`. Setup sits above provider sessions (its install
      * agent starts a thread), so it is followed here rather than depended on.
@@ -254,23 +244,7 @@ const make = Effect.gen(function* () {
     Effect.orElseSucceed(() => false),
   );
 
-  const programAllowsAgents = (profile: HostedProgramProfileId) =>
-    settings.getSettings.pipe(
-      Effect.map((value) => hostedProgramAllowsAgents(value, profile)),
-      Effect.orElseSucceed(() => false),
-    );
-
-  /** Profiles other than Blender whose MCP the person confirmed. */
-  const registrable = (profiles: ReadonlyArray<HostedProgramProfile>) =>
-    profiles.filter(
-      (profile) => profile.id !== BLENDER_PROFILE_ID && confirmedMcp(profile) !== undefined,
-    );
-
-  const programMcps = Effect.gen(function* () {
-    const profiles = registrable(yield* profileStore.current);
-    const allowed = yield* Effect.filter(profiles, (profile) => programAllowsAgents(profile.id));
-    return allowed.map(programMcpRegistration);
-  });
+  const { programAllowsAgents } = yield* ProgramAgentSettings;
 
   const captures = new Map<HostedProgramProfileId, ProgramMcpCaptured>();
   const captureLock = yield* Semaphore.make(1);
@@ -565,7 +539,6 @@ const make = Effect.gen(function* () {
         : null;
     }),
     sessionLaunch,
-    programMcps,
     hostedProgramsEnabled,
     programMcpCapture: Effect.fn("HostedBlenderAgents.programMcpCapture")((profile) =>
       takeCapture(profile, false, true),
@@ -616,7 +589,6 @@ const make = Effect.gen(function* () {
     }),
     routeEnds: PubSub.subscribe(routeEnded).pipe(Effect.map(Stream.fromSubscription)),
     agentsAllowed,
-    programAllowsAgents,
     followSetup,
   });
 });

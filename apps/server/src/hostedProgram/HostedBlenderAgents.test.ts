@@ -28,6 +28,7 @@ import * as NodePath from "node:path";
 import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
+import * as ProgramAgentSettings from "./ProgramAgentSettings.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { FAKE_PROGRAM_MCP_SOURCE, FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
@@ -86,6 +87,7 @@ const layerFor = (input: {
 }) =>
   HostedBlenderAgents.layerFollowSetup.pipe(
     Layer.provideMerge(HostedBlenderAgents.layer),
+    Layer.provideMerge(ProgramAgentSettings.layer),
     Layer.provideMerge(layerAgentProfiles(input.profiles ?? [BLENDER_PROFILE])),
     Layer.provideMerge(
       input.environment === undefined
@@ -179,7 +181,11 @@ describe("HostedBlenderAgents.sessionLaunch", () => {
         const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
         assert.isTrue(yield* agents.hostedProgramsEnabled);
         assert.isUndefined(yield* agents.sessionLaunch(threadId), "Blender's MCP needs its setup");
-        assert.deepEqual(yield* agents.programMcps, [], "FakeCAD's switch is off");
+        assert.deepEqual(
+          yield* (yield* ProgramAgentSettings.ProgramAgentSettings).programMcps,
+          [],
+          "FakeCAD's switch is off",
+        );
       }).pipe(
         Effect.provide(
           layerFor({
@@ -202,11 +208,15 @@ describe("HostedBlenderAgents.sessionLaunch", () => {
     Effect.gen(function* () {
       const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
       const settings = yield* ServerSettings.ServerSettingsService;
-      assert.deepEqual(yield* agents.programMcps, [], "agents not allowed for any but Blender");
+      assert.deepEqual(
+        yield* (yield* ProgramAgentSettings.ProgramAgentSettings).programMcps,
+        [],
+        "agents not allowed for any but Blender",
+      );
       yield* settings.updateSettings({
         hostedPrograms: { programs: { fakecad: { allowAgents: true } } },
       });
-      assert.deepEqual(yield* agents.programMcps, [
+      assert.deepEqual(yield* (yield* ProgramAgentSettings.ProgramAgentSettings).programMcps, [
         { profile: "fakecad", readOnlyTools: ["inspect"] },
       ]);
       assert.isUndefined(yield* agents.sessionLaunch(threadId), "Blender's own switch stays off");

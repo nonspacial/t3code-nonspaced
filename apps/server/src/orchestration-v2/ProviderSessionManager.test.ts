@@ -5182,7 +5182,6 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
     const ended: Array<string> = [];
     const agentsLayer = (given: typeof launch | undefined, hosting = true) =>
       Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-        programMcps: Effect.succeed([]),
         hostedProgramsEnabled: Effect.succeed(hosting),
         sessionLaunch: (threadId) =>
           Effect.sync(() => {
@@ -5348,7 +5347,6 @@ it.effect(
       let readCredential: Effect.Effect<string | undefined> = Effect.succeed("unread");
       let launches = 0;
       const agentsLayer = Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-        programMcps: Effect.succeed([]),
         hostedProgramsEnabled: Effect.succeed(true),
         // Each session start offers a different launch, so the credential is replaced.
         sessionLaunch: () =>
@@ -5440,7 +5438,6 @@ it.effect(
         tmpDir: "/tmp/t3hb-mcp",
       };
       const agentsLayer = Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-        programMcps: Effect.succeed([]),
         hostedProgramsEnabled: Effect.succeed(true),
         sessionLaunch: () => Effect.succeed(launch),
         sessionEnded: (threadId) =>

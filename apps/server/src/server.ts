@@ -139,6 +139,7 @@ import * as HostedProgram from "./hostedProgram/HostedProgram.ts";
 import * as GpuMemory from "./hostedProgram/gpuMemory.ts";
 import * as ProgramBudgets from "./hostedProgram/ProgramBudgets.ts";
 import * as HostedBlenderAgents from "./hostedProgram/HostedBlenderAgents.ts";
+import * as ProgramAgentSettings from "./hostedProgram/ProgramAgentSettings.ts";
 import { layerAgentProfiles } from "./hostedProgram/profileRoute.ts";
 import * as ProgramMcpProxy from "./hostedProgram/ProgramMcpProxy.ts";
 import * as HostedBlenderSetup from "./hostedProgram/HostedBlenderSetup.ts";
@@ -650,6 +651,8 @@ const layerHostedBlender = HostedProgram.layer.pipe(
 
 // Below provider sessions, which give threads its MCP; setup's readiness is fed in from above.
 const layerHostedBlenderAgents = HostedBlenderAgents.layer.pipe(
+  // What the person allows agents with each program, shared with sessions and agent tools above.
+  Layer.provideMerge(ProgramAgentSettings.layer),
   // The profiles agents may use, shared with the MCP routes and agent tools above.
   Layer.provideMerge(layerAgentProfiles()),
   Layer.provide(layerServerSettings),

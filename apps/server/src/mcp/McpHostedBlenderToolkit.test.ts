@@ -32,6 +32,7 @@ import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as HostedProgram from "../hostedProgram/HostedProgram.ts";
 import * as HostedBlenderAgents from "../hostedProgram/HostedBlenderAgents.ts";
+import * as ProgramAgentSettings from "../hostedProgram/ProgramAgentSettings.ts";
 import * as ProgramMcpProxy from "../hostedProgram/ProgramMcpProxy.ts";
 import { BLENDER_PROFILE } from "../hostedProgram/blenderProfile.ts";
 import * as HostedProgramProfileConfirmations from "../hostedProgram/HostedProgramProfileConfirmations.ts";
@@ -230,10 +231,12 @@ const layerFor = (input: {
               input.quits?.push(quit);
             }),
         }),
+        // blender_start and blender_master_open go through the program tools' checks.
+        Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
+          programAllowsAgents: () => Effect.succeed(input.allowed ?? true),
+        }),
         Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
           agentsAllowed: Effect.succeed(input.allowed ?? true),
-          // blender_start and blender_master_open go through the program tools' checks.
-          programAllowsAgents: () => Effect.succeed(input.allowed ?? true),
           revocations: Stream.never,
         }),
         Layer.mock(ProgramMcpProxy.ProgramMcpProxy)({
@@ -847,9 +850,11 @@ const programLayerFor = (input: {
               return { png: PNG, width: 640, height: 360 };
             }),
         }),
-        Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+        Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
           programAllowsAgents: (profile) =>
             Effect.succeed(input.allowed === undefined || input.allowed.includes(profile)),
+        }),
+        Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
           currentSession: () => Effect.succeed("provider-session-hosted-blender-test"),
           threadMcpSession: () => Effect.succeed("provider-session-hosted-blender-test"),
         }),

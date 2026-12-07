@@ -43,6 +43,7 @@ import {
 } from "./blenderMcpStdio.ts";
 import * as HostedProgram from "./HostedProgram.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
+import * as ProgramAgentSettings from "./ProgramAgentSettings.ts";
 import * as ProgramMcpProxy from "./ProgramMcpProxy.ts";
 
 /**
@@ -197,6 +198,7 @@ const setup = Effect.fnUntraced(function* (options?: { readonly command?: string
       Layer.provideMerge(McpProviderSessions.layer),
       Layer.provide(
         Layer.mergeAll(
+          Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({}),
           Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
             agentsAllowed: Effect.sync(() => allowed.value),
             routeEnds: Effect.map(PubSub.subscribe(ends), Stream.fromSubscription),
@@ -1006,6 +1008,9 @@ const programSetup = Effect.fnUntraced(function* () {
       Layer.provideMerge(McpProviderSessions.layer),
       Layer.provide(
         Layer.mergeAll(
+          Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
+            programAllowsAgents: (id) => Effect.sync(() => id === "fakecad" && allowed.value),
+          }),
           Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
             routeEnds: Effect.map(PubSub.subscribe(ends), Stream.fromSubscription),
             programMcpCapture: () =>
@@ -1013,7 +1018,6 @@ const programSetup = Effect.fnUntraced(function* () {
                 captures.count += 1;
                 return duringCapture.value.pipe(Effect.as(captured));
               }),
-            programAllowsAgents: (id) => Effect.sync(() => id === "fakecad" && allowed.value),
             programMcpRevision: (id) =>
               profiles.current.pipe(
                 Effect.map((list) => {

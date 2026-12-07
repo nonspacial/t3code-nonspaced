@@ -43,10 +43,11 @@ import { threadWorkspaceRoot } from "../project/threadWorkspaceRoot.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import { DESKTOP_MCP_SERVER, masterAccessHelp, openAgentMaster } from "./agentMaster.ts";
 import { startAgentWorkingCopy, workingAccessHelp } from "./agentWorkingCopy.ts";
-import { hasBlenderExtension } from "./blenderHook.ts";
 import { hookSupports } from "./controlHook.ts";
+import { hasHookExtension, hookFactsOf } from "./programHooks.ts";
 import * as HostedProgram from "./HostedProgram.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
+import { ProgramAgentSettings } from "./ProgramAgentSettings.ts";
 import * as ProgramMcpProxy from "./ProgramMcpProxy.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TaskFolders from "../workspace/TaskFolders.ts";
@@ -502,6 +503,7 @@ const screenshotResult = (profile: HostedProgramProfile, frame: HostedProgram.Pr
 const make = Effect.gen(function* () {
   const hostedPrograms = yield* HostedProgram.HostedProgram;
   const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+  const agentSettings = yield* ProgramAgentSettings;
   const proxy = yield* ProgramMcpProxy.ProgramMcpProxy;
   const profileService = yield* HostedProgramProfiles.HostedProgramProfiles;
   const settings = yield* ServerSettings.ServerSettingsService;
@@ -549,7 +551,7 @@ const make = Effect.gen(function* () {
         reason: `This host has no hosted program profile "${id}". It has: ${known.map(({ profile }) => `"${profile.id}"`).join(", ")}. Call program_profiles to see them, and program_profile_save to add one for the program.`,
       });
     }
-    if (!(yield* agents.programAllowsAgents(resolved.profile.id))) {
+    if (!(yield* agentSettings.programAllowsAgents(resolved.profile.id))) {
       return yield* new HostedProgramToolError({ reason: agentsOff(resolved.profile) });
     }
     return resolved;
@@ -591,7 +593,7 @@ const make = Effect.gen(function* () {
     role: HostedBlenderRole,
   ) {
     if (profile.mcp === undefined) return undefined;
-    const holder = hasBlenderExtension(profile)
+    const holder = hookFactsOf(profile).ownsAgentListener
       ? yield* agents.currentSession(threadId)
       : yield* agents.programMcpSession(threadId, profile.id);
     if (holder !== session) return undefined;
@@ -611,11 +613,11 @@ const make = Effect.gen(function* () {
     role: HostedBlenderRole,
   ) {
     if (profile.mcp === undefined) return null;
-    const blender = hasBlenderExtension(profile);
-    const grant = blender
+    const listener = hookFactsOf(profile).ownsAgentListener;
+    const grant = listener
       ? yield* hostedPrograms.agentGrant({ threadId, role, session, profile: profile.id })
       : yield* hostedPrograms.programGrant({ threadId, role, profile: profile.id, session });
-    const current = blender
+    const current = listener
       ? yield* agents.currentSession(threadId)
       : yield* agents.programMcpSession(threadId, profile.id);
     return grant._tag === "granted" && current === session
@@ -646,12 +648,13 @@ const make = Effect.gen(function* () {
     const gated = Effect.gen(function* () {
       const known = (yield* profiles).find((candidate) => candidate.profile.id === call.profile);
       if (known === undefined) return;
-      const allowed = yield* agents.programAllowsAgents(call.profile);
+      const allowed = yield* agentSettings.programAllowsAgents(call.profile);
       if (!known.confirmed || !allowed) yield* setupGates.hit(call.threadId, call.profile);
     }).pipe(Effect.ignore);
     const resolved = yield* changing(call, tool).pipe(Effect.tapError(() => gated));
     yield* mayStart(call.threadId, resolved).pipe(Effect.tapError(() => gated));
-    if (!hasBlenderExtension(resolved.profile) && resolved.executable === undefined) {
+    // An extension's program is the one its own setup found.
+    if (!hasHookExtension(resolved.profile) && resolved.executable === undefined) {
       return yield* new HostedProgramToolError({
         reason: !resolved.confirmedWithoutProgram
           ? `"${resolved.profile.id}"'s find names no program on this host. Install ${resolved.profile.name}, or fix the profile's find if your thread made it.`
@@ -1100,7 +1103,7 @@ const make = Effect.gen(function* () {
     const allows = Effect.fnUntraced(function* (profile: HostedProgramProfileId) {
       const known = allowed.get(profile);
       if (known !== undefined) return known;
-      const now = yield* agents.programAllowsAgents(profile);
+      const now = yield* agentSettings.programAllowsAgents(profile);
       allowed.set(profile, now);
       return now;
     });
@@ -1127,10 +1130,11 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const { profile } = program;
         if (!(yield* allows(profile.id))) return cutOff(profile.id, program.role, program.status);
-        const blender = hasBlenderExtension(profile);
+        // A hook's own agent listener reports the file it serves.
+        const listener = hookFactsOf(profile).ownsAgentListener;
         const base = blenderAccess.find((entry) => entry.role === program.role);
         const file =
-          blender && base !== undefined && "file" in base
+          listener && base !== undefined && "file" in base
             ? base.file
             : program.file === null
               ? undefined
@@ -1156,12 +1160,12 @@ const make = Effect.gen(function* () {
           ...(mcpServer === undefined ? {} : { mcpServer }),
           // Blender's listener port is private, behind the session's own proxy; a port is named
           // only for a profile that opens one for agents.
-          ...(program.port === null || blender ? {} : { port: program.port }),
+          ...(program.port === null || listener ? {} : { port: program.port }),
           instanceId: program.instanceId,
           ...(program.memoryBytes == null ? {} : { memoryBytes: program.memoryBytes }),
           ...(program.gpuMemoryBytes == null ? {} : { gpuMemoryBytes: program.gpuMemoryBytes }),
           // Blender's access is its MCP listener's; any other program's is T3's own tools.
-          ...(blender && base !== undefined
+          ...(listener && base !== undefined
             ? {
                 ...("agentAccess" in base
                   ? { agentAccess: base.agentAccess && refused === null }
@@ -1223,7 +1227,7 @@ const make = Effect.gen(function* () {
       .quit({ threadId: call.threadId, save: call.save }, { profile: profile.id, agent: true })
       .pipe(
         Effect.mapError((error) =>
-          hasBlenderExtension(profile) && error.reason !== "notRunning"
+          hasHookExtension(profile) && error.reason !== "notRunning"
             ? new HostedProgramToolError({
                 reason: quitRefusal(error, "program_quit", profile.name),
               })
@@ -1307,8 +1311,8 @@ const make = Effect.gen(function* () {
             origin: profile.origin,
             confirmed,
             ...(profile.madeBy?.threadId === call.threadId ? { madeByYou: true } : {}),
-            agentsAllowed: yield* agents.programAllowsAgents(profile.id),
-            installed: program !== undefined || hasBlenderExtension(profile),
+            agentsAllowed: yield* agentSettings.programAllowsAgents(profile.id),
+            installed: program !== undefined || hasHookExtension(profile),
             ...(program === undefined ? {} : { program }),
             opens: profile.project.kind,
             extensions: profile.project.extensions,
@@ -1321,7 +1325,7 @@ const make = Effect.gen(function* () {
       // In full only while the user lets agents use it, and its variables' values only for the
       // thread that wrote them: another's may hold what that thread or the user put there.
       const shown =
-        named === undefined || !(yield* agents.programAllowsAgents(named.profile.id))
+        named === undefined || !(yield* agentSettings.programAllowsAgents(named.profile.id))
           ? undefined
           : named.profile.origin === "agent" &&
               named.profile.madeBy?.threadId === call.threadId &&
@@ -1350,7 +1354,7 @@ const make = Effect.gen(function* () {
     const saved = yield* profileService
       .agentSave(call.profile, call.threadId)
       .pipe(Effect.mapError(refusal));
-    const allowed = yield* agents.programAllowsAgents(saved.profile.id);
+    const allowed = yield* agentSettings.programAllowsAgents(saved.profile.id);
     return {
       profile: saved.profile.id,
       confirmed: false,

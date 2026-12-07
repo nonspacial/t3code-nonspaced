@@ -47,6 +47,7 @@ import {
 } from "./blenderMcpStdio.ts";
 import * as HostedProgram from "./HostedProgram.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
+import { ProgramAgentSettings } from "./ProgramAgentSettings.ts";
 import { AgentProfiles, confirmedMcp } from "./profileRoute.ts";
 import { type ProgramMcpCaptureError, programMcpSpawn } from "./programMcp.ts";
 
@@ -281,6 +282,7 @@ const NOT_ANSWERING =
 
 const make = Effect.gen(function* () {
   const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
+  const agentSettings = yield* ProgramAgentSettings;
   const hostedBlender = yield* HostedProgram.HostedProgram;
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
@@ -550,7 +552,7 @@ const make = Effect.gen(function* () {
           return yield* new ProgramMcpUnavailableError({ reason: unavailable });
         }
         // Switched off, a registered session learns nothing, and no discovery starts for it.
-        if (!(yield* agents.programAllowsAgents(profile.id))) {
+        if (!(yield* agentSettings.programAllowsAgents(profile.id))) {
           return yield* new ProgramMcpUnavailableError({ reason: agentsOff });
         }
         return (yield* agents.programMcpCapture(profile)).capture;
@@ -563,7 +565,8 @@ const make = Effect.gen(function* () {
         const arrival = yield* agents.programMcpRevision(profile.id);
         if (arrival === null || !(yield* stillCurrent)) return yield* refuse(changedSince);
         // Switched off, a call starts no discovery and reaches nothing.
-        if (!(yield* agents.programAllowsAgents(profile.id))) return yield* refuse(agentsOff);
+        if (!(yield* agentSettings.programAllowsAgents(profile.id)))
+          return yield* refuse(agentsOff);
         if (!(yield* allowedByMode(caller.threadId, tool, readOnly))) {
           return yield* refuse(planRefusal(tool), false);
         }
@@ -592,7 +595,8 @@ const make = Effect.gen(function* () {
         const captured = yield* agents.programMcpCapture(profile).pipe(Effect.mapError(ends));
         const tmpDir = yield* agents.programMcpTmpDir(profile).pipe(Effect.mapError(ends));
         return Effect.fnUntraced(function* (role: HostedBlenderAgents.HostedBlenderRole) {
-          if (!(yield* agents.programAllowsAgents(profile.id))) return yield* refuse(agentsOff);
+          if (!(yield* agentSettings.programAllowsAgents(profile.id)))
+            return yield* refuse(agentsOff);
           const grant = yield* hostedBlender.programGrant({
             threadId: caller.threadId,
             role,

@@ -57,6 +57,7 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as HostedBlenderAgents from "../hostedProgram/HostedBlenderAgents.ts";
+import * as ProgramAgentSettings from "../hostedProgram/ProgramAgentSettings.ts";
 import { BLENDER_PROGRAM_MCP } from "../provider/hostedBlenderMcp.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
@@ -528,6 +529,9 @@ export const layerWithOptions = (
       const hostedBlenderAgents = yield* Effect.serviceOption(
         HostedBlenderAgents.HostedBlenderAgents,
       );
+      const programAgentSettings = yield* Effect.serviceOption(
+        ProgramAgentSettings.ProgramAgentSettings,
+      );
       const spawner = yield* Effect.serviceOption(ChildProcessSpawner.ChildProcessSpawner);
       const withEnvironmentReferences = Effect.fn(
         "ProviderSessionManagerV2.withEnvironmentReferences",
@@ -798,9 +802,9 @@ export const layerWithOptions = (
                 const hostedBlender = Option.isNone(hostedBlenderAgents)
                   ? undefined
                   : yield* hostedBlenderAgents.value.sessionLaunch(threadId);
-                const otherProgramMcps = Option.isNone(hostedBlenderAgents)
+                const otherProgramMcps = Option.isNone(programAgentSettings)
                   ? []
-                  : yield* hostedBlenderAgents.value.programMcps;
+                  : yield* programAgentSettings.value.programMcps;
                 const programMcps: ReadonlyArray<ProgramMcpRegistration> = [
                   ...(hostedBlender === undefined ? [] : [BLENDER_PROGRAM_MCP]),
                   ...otherProgramMcps,
