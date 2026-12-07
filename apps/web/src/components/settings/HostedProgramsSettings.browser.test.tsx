@@ -248,6 +248,7 @@ describe("Settings › Hosted programs", () => {
 
   it("quits another program's master by its own profile and the master's key", async () => {
     hostingBlender();
+    state.commands = [];
     const master = "master:/home/user/acme/app/drawings/part.fcad";
     state.running = [
       {
@@ -275,6 +276,41 @@ describe("Settings › Hosted programs", () => {
               role: "master",
               master,
             },
+          }),
+        }),
+      ]),
+    );
+  });
+
+  it("asks before quitting a program whose hook saves but doesn't quit, and saves when asked", async () => {
+    hostingBlender();
+    state.commands = [];
+    state.running = [
+      {
+        threadId: ThreadId.make("thread-a"),
+        status: "running",
+        relativePath: "drawings/part.fcad",
+        memoryBytes: null,
+        dirty: true,
+        program: { id: "fakecad", name: "FakeCAD", hook: ["save"] },
+      },
+    ];
+    const quits = () => state.commands.filter((command) => command.label.endsWith(":quit"));
+    await using screen = await render(<HostedProgramsSettingsPanel />);
+    await screen.getByRole("button", { name: /Running programs/ }).click();
+    await screen.getByRole("button", { name: "Quit", exact: true }).click();
+    // Its own prompt answers a close, so the dialog offers a save first or a plain Quit.
+    await expect.element(screen.getByRole("button", { name: "Save and quit" })).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Quit without saving" }))
+      .not.toBeInTheDocument();
+    expect(quits()).toEqual([]);
+    await screen.getByRole("button", { name: "Save and quit" }).click();
+    await vi.waitFor(() =>
+      expect(quits()).toEqual([
+        expect.objectContaining({
+          value: expect.objectContaining({
+            input: { threadId: "thread-a", save: true, profile: "fakecad" },
           }),
         }),
       ]),

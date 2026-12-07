@@ -23802,6 +23802,11 @@
     ["program"],
     " não salvou são perdidas se você encerrar sem salvar."
   ],
+  "5ddb2a81922744cf": [
+    "\"Sair\" fecha ",
+    ["program"],
+    " como o ✕ dele, e ele pergunta sobre as alterações que não salvou."
+  ],
   "0c6e0932901b0505": "travou",
   "7b63495f8c115dc2": "não iniciou",
   "4598c88ce585c67f": "fechado",

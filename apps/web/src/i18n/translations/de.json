@@ -23854,6 +23854,11 @@
     ["program"],
     " nicht gespeichert hat, gehen verloren, wenn du ohne Speichern beendest."
   ],
+  "5ddb2a81922744cf": [
+    "„Beenden“ schließt ",
+    ["program"],
+    " wie sein ✕, und es fragt nach Änderungen, die es nicht gespeichert hat."
+  ],
   "0c6e0932901b0505": "abgestürzt",
   "7b63495f8c115dc2": "nicht gestartet",
   "4598c88ce585c67f": "geschlossen",

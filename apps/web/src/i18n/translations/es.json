@@ -23786,6 +23786,11 @@
     ["program"],
     " no ha guardado se pierden si cierras sin guardar."
   ],
+  "5ddb2a81922744cf": [
+    "«Salir» cierra ",
+    ["program"],
+    " como su ✕, y te pregunta por los cambios que no ha guardado."
+  ],
   "0c6e0932901b0505": "se cerró inesperadamente",
   "7b63495f8c115dc2": "no se inició",
   "4598c88ce585c67f": "cerrado",

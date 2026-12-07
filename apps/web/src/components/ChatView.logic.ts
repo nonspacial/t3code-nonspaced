@@ -167,16 +167,15 @@ export function agentControlledBrowserCloseConfirmation(
 export function shouldRenderPreviewMiniPlayer(
   source: PreviewMiniPlayerSource | null,
   renderedRightPanelSurface: RightPanelSurface | null,
-  /** The program the Programs pane shows, when the mini-player names one. */
+  /** The program the Programs pane shows; unset is Blender. */
   programsPaneShows?: HostedProgramProfileId,
 ): boolean {
   if (source === null) return false;
   if (source.kind === "blender") {
-    // A second program floats beside the one the pane shows.
+    // A second program floats beside the one the pane shows. No id, or no choice yet, is Blender.
     return (
       renderedRightPanelSurface?.kind !== "programs" ||
-      // A pane with no choice yet shows Blender.
-      (source.program !== undefined && source.program !== (programsPaneShows ?? BLENDER_PROFILE_ID))
+      (source.program ?? BLENDER_PROFILE_ID) !== (programsPaneShows ?? BLENDER_PROFILE_ID)
     );
   }
   if (source.kind === "browser") {
