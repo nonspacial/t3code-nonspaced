@@ -186,6 +186,53 @@ describe("hosted program profiles", () => {
   );
 
   it.effect(
+    "a person's launch runs the program they approved, and starts nothing once the profile changes or loses confirmation",
+    () =>
+      Effect.gen(function* () {
+        const { profiles } = yield* services;
+        yield* overridePreviewed("fakeview", { find: ["/opt/fakeview/bin/fakeview"] });
+        const launch = yield* HostedProgramProfiles.personLaunch(profiles, "fakeview");
+        expect(launch.profile.find).toEqual(["/opt/fakeview/bin/fakeview"]);
+        expect(launch.program).toBe("/opt/fakeview/bin/fakeview");
+        yield* launch.authorize;
+        // Changed since: the launch it pinned starts nothing.
+        yield* overridePreviewed("fakeview", { find: ["/usr/bin/fakeview"] });
+        expect(yield* launch.authorize.pipe(Effect.flip)).toMatchObject({
+          reason: "profileUnconfirmed",
+        });
+        // Never confirmed: refused at launch, whatever asked for it.
+        yield* storeAsIs({ ...FAKECAD, origin: "agent" });
+        const unconfirmed = yield* HostedProgramProfiles.personLaunch(profiles, "fakecad");
+        expect(yield* unconfirmed.authorize.pipe(Effect.flip)).toMatchObject({
+          reason: "profileUnconfirmed",
+        });
+        expect(
+          yield* HostedProgramProfiles.personLaunch(profiles, "nothing").pipe(Effect.flip),
+        ).toMatchObject({ _tag: "HostedProgramUnknownProfileError" });
+      }).pipe(
+        Effect.provide(
+          layerWith({
+            host: hostWith({
+              fakecad: "/usr/bin/fakecad",
+              fakeview: "/usr/bin/fakeview",
+              "/opt/fakeview/bin/fakeview": "/opt/fakeview/bin/fakeview",
+            }),
+          }),
+        ),
+      ),
+  );
+
+  it.effect("a person's launch of a program with nothing approved to run starts nothing", () =>
+    Effect.gen(function* () {
+      const { profiles } = yield* services;
+      // Shipped, so confirmed, but its program isn't on this host: no other resolver runs.
+      const launch = yield* HostedProgramProfiles.personLaunch(profiles, "fakeview");
+      expect(launch.program).toBeUndefined();
+      expect(yield* launch.authorize.pipe(Effect.flip)).toMatchObject({ reason: "notSetUp" });
+    }).pipe(Effect.provide(layerWith({ host: hostWith({}) }))),
+  );
+
+  it.effect(
     "an override stores only the fields changed, follows T3's updates for the rest, and reset removes it",
     () =>
       Effect.gen(function* () {

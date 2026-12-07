@@ -149,6 +149,8 @@ export const profileVariables = (
   profile: HostedProgramProfile,
   launch: {
     readonly privateTemp: string;
+    /** The thread's own temp folder for the program, which its `tempDirEnv` names. */
+    readonly threadTemp?: string;
     readonly file?: string;
     readonly folder?: string;
     readonly instanceId?: string;
@@ -164,7 +166,9 @@ export const profileVariables = (
     ...Object.entries(profile.launch.env ?? {}).map(
       ([name, value]) => [name, fillPlaceholders(value, values)] as const,
     ),
-    ...(profile.launch.tempDirEnv ?? []).map((name) => [name, launch.privateTemp] as const),
+    ...(profile.launch.tempDirEnv ?? []).map(
+      (name) => [name, launch.threadTemp ?? launch.privateTemp] as const,
+    ),
   ]);
   return [...effective];
 };
@@ -179,6 +183,8 @@ export const programHelperArguments = (
     readonly stateDir: string;
     /** The helper's private temp folder for the program, its `TMPDIR`: `<stateDir>/tmp`. */
     readonly privateTemp: string;
+    /** The thread's own temp folder for the program, kept for its own recovery. */
+    readonly threadTemp?: string;
     /** The executable the profile's `find` located. */
     readonly program: string;
     /** A file project's file, or a folder project's folder; neither for an empty start. */

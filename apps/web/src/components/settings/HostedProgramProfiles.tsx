@@ -468,6 +468,13 @@ function LaunchValueText(props: {
       return <T>a private runtime folder for this launch</T>;
     case "privateTemp":
       return <T>a private temporary folder for this launch</T>;
+    case "threadTemp":
+      return (
+        <T>
+          this thread's own temporary folder for <Var>{props.program}</Var>, kept after a crash so
+          its own recovery finds it
+        </T>
+      );
     case "userResources":
       return <T>T3 Code's copy of your Blender settings</T>;
     case "waylandDisplay":

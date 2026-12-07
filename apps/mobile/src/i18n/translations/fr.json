@@ -14056,5 +14056,6 @@
   "f919dc8b99588226": "Aucun n'est présent sur ce serveur pour l'instant.",
   "beca1a61a61aaf50": ["Sur ce serveur, c’est ", ["program"], "."],
   "371f005cf0a097e0": "Agents activés",
-  "0a8c3f60f85d2786": "Agents désactivés"
+  "0a8c3f60f85d2786": "Agents désactivés",
+  "2932c9e672c4761c": [["program"], " proposera sa récupération à la réouverture."]
 }

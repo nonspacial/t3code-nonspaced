@@ -210,6 +210,8 @@ export const HostedBlenderKeptCopy = Schema.Struct({
   reloaded: Schema.optional(Schema.Boolean),
   /** The file is gone from the workspace, as the last Reopen found; `copyPath` says where the copy is. */
   missing: Schema.optional(Schema.Boolean),
+  /** The program's own recovery of the file is kept, and it offers it when Reopen opens it again. */
+  programRecovery: Schema.optional(Schema.Boolean),
   /** When this copy was kept, which a Discard names so it never removes a newer one. */
   keptAt: Schema.optionalKey(Schema.Number),
   /**

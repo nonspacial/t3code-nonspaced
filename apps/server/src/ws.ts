@@ -3857,9 +3857,8 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) => hostedBlenderSetup.installWithAgent,
         [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
           HostedProgramProfiles.openableProfile(hostedProgramProfiles, profile).pipe(
-            Effect.flatMap((opened) =>
-              personOpens(input, hostedBlender.open(input, { profile: opened })),
-            ),
+            Effect.andThen(HostedProgramProfiles.personLaunch(hostedProgramProfiles, profile)),
+            Effect.flatMap((launch) => personOpens(input, hostedBlender.open(input, launch))),
           ),
         // Quit, Reopen and Discard act on what a thread already runs or kept, so they take any
         // profile, as the thread's state names its programs; one it has nothing of is a no-op.
@@ -3867,7 +3866,11 @@ export const layerWsRpc = (
           hostedBlender.quit(input, { profile }),
         [WS_METHODS.hostedProgramSubscribeThread]: (input) =>
           streamForProfile(input.profile, hostedBlender.threadState(input.threadId)),
-        [WS_METHODS.hostedProgramReopen]: (input) => hostedBlender.reopen(input),
+        // A Reopen that starts its program runs what the person approved, checked as it launches.
+        [WS_METHODS.hostedProgramReopen]: (input) =>
+          HostedProgramProfiles.personLaunch(hostedProgramProfiles, input.profile).pipe(
+            Effect.flatMap((launch) => hostedBlender.reopen(input, launch)),
+          ),
         [WS_METHODS.hostedProgramDismiss]: (input) => hostedBlender.dismiss(input),
         [WS_METHODS.hostedProgramSubscribeRunning]: (input) =>
           input.every === true

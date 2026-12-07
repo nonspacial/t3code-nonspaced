@@ -30,6 +30,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { hasBlenderExtension } from "./controlHook.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { findProgram, isConfirmedAs, revisionOf } from "./profileConfirmation.ts";
 import { AgentProfiles, profileListing, ShippedProfiles, soundSocketsIn } from "./profileRoute.ts";
@@ -498,6 +499,41 @@ export const openableProfile = Effect.fn("HostedProgramProfiles.openableProfile"
   if (resolved === undefined) return yield* new HostedProgramUnknownProfileError({ profile: id });
   if (!resolved.confirmed) return yield* new HostedBlenderError({ reason: "profileUnconfirmed" });
   return resolved.profile;
+});
+
+/**
+ * A person's open or Reopen of `id`: its profile as Settings resolves it now, the program its
+ * person approved (never what `find` resolves at launch), and the same check again under the
+ * launch reservation, so nothing starts once it has lost its confirmation or changed since.
+ */
+export const personLaunch = Effect.fn("HostedProgramProfiles.personLaunch")(function* (
+  profiles: HostedProgramProfiles["Service"],
+  id: string,
+) {
+  const resolved = yield* profiles.get(id).pipe(Effect.orDie);
+  if (resolved === undefined) return yield* new HostedProgramUnknownProfileError({ profile: id });
+  const pinned = { revision: resolved.revision, executable: resolved.executable };
+  // Only T3's built-in programs are found by their setup; any other runs what was approved or
+  // nothing, never what another resolver finds at launch.
+  const authorize =
+    !hasBlenderExtension(resolved.profile) && pinned.executable === undefined
+      ? Effect.fail(new HostedBlenderError({ reason: "notSetUp" }))
+      : profiles.get(id).pipe(
+          Effect.orDie,
+          Effect.flatMap((now) =>
+            now !== undefined &&
+            now.confirmed &&
+            now.revision === pinned.revision &&
+            now.executable === pinned.executable
+              ? Effect.void
+              : Effect.fail(new HostedBlenderError({ reason: "profileUnconfirmed" })),
+          ),
+        );
+  return {
+    profile: resolved.profile,
+    ...(resolved.executable === undefined ? {} : { program: resolved.executable }),
+    authorize,
+  };
 });
 
 /**

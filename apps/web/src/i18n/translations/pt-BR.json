@@ -24030,5 +24030,11 @@
   "9b513d02f23c1de0": "Compartilhado",
   "2404114e3108bd96": "Ele roda no seu próprio prefixo do Wine, então compartilha as preferências, os arquivos recentes, a licença e os componentes de inicialização do seu TouchDesigner. Um servidor MCP dentro dele, como o do twozero, pode ser acessado por qualquer processo local, fora do bloqueio de agentes do T3 Code e de Permitir agentes.",
   "6bb26e90131a0a0f": "Esta sessão não pode assistir a este programa.",
-  "0817755da60078ca": "Não é possível acessar o stream por esta rede. Ainda tentando."
+  "0817755da60078ca": "Não é possível acessar o stream por esta rede. Ainda tentando.",
+  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " vai oferecer a recuperação quando você reabrir."],
+  "32bd2f56b3e132f4": [
+    "a pasta temporária própria desta conversa para o ",
+    { "i": 1, "v": "v" },
+    ", mantida após uma falha para que a recuperação dele a encontre"
+  ]
 }

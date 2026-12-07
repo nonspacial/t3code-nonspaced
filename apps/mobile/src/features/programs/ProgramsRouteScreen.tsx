@@ -540,6 +540,11 @@ function OtherReopenCard(
       <AppText className="text-center text-sm text-foreground-muted">
         {gt`It had ${{ name }} open.`}
       </AppText>
+      {copy.programRecovery === true ? (
+        <AppText className="text-center text-sm text-foreground-muted">
+          {gt`${{ program: program.name }} will offer its recovery when you reopen.`}
+        </AppText>
+      ) : null}
       {copy.copyPath === undefined ? null : (
         <AppText selectable className="text-center font-mono text-xs text-foreground-muted">
           {copy.copyPath}
