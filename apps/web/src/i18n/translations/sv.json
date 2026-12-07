@@ -22472,7 +22472,26 @@
     "."
   ],
   "77e2ba01461cdf5f": "Radera",
-  "5fe4d5fdcc17393a": "Agenter i Claude- och Codex-trådar får starta den här serverns Hosted Blender, från nästa session. Andra leverantörer stöds inte än.",
+  "336e5c9edf1df96a": "Agenter får starta den här serverns Hosted Blender, från nästa session.",
+  "45134e96f3dbce61": "Av stänger av T3 Codes programverktyg för det.",
+  "415041323c5dd4a8": [
+    "Av stänger av T3 Codes programverktyg för det och dess MCP-servrar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " och",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "17e7cfe4ec41200d": "Dess plugin slutar också lyssna efter agenter, så en MCP som en agent själv kopplat till det stängs också av.",
+  "25d7cfe716aa029d": "En MCP som en agent själv kopplat till programmet förblir ansluten medan programmet körs.",
+  "b174e201969f24fa": "Programmets egen port förblir öppen medan det körs, så en MCP som en agent själv kopplat till det når det fortfarande.",
+  "9c4fb0225656e3d1": "Andra konton på den här datorn kan också nå den porten.",
   "1080b323fab83a76": "Slutför konfigurationen först, inklusive den officiella Blender-MCP-servern. Agenter använder den för att arbeta i Hosted Blender.",
   "bccecfaa56647670": "Tillåt agenter att starta Hosted Blender",
   "51e0d2928ad5ed38": "Visar Blenders tidslinje under 3D-vyn i Blender-panelen, för varje värdad Blender på den här servern.",
@@ -23608,6 +23627,69 @@
     " med arbetskopian, och det som ändrats i den sedan dess går förlorat."
   ],
   "fbf914272f5242ba": ["Ersätt ", ["name"]],
+  "424b5274fe009b79": "Det är inte giltig JSON.",
+  "9fe38ba45ff9c672": ["Det är ingen giltig ändring: ", ["detail"]],
+  "3bc9efb0c0d9dcde": ["Det är ingen giltig profil: ", ["detail"]],
+  "86045bd6fe1d5bc7": ["Behåll dess id, ", ["id"], "."],
+  "078d4e914a82a713": "Återställ",
+  "d5dd8a8ca0673c4b": "Gå tillbaka till T3 Codes egen profil?",
+  "fd71fd384f173baf": "Ta bort",
+  "959cd4009c677554": "Ta bort den här profilen? Efteråt kan varken du eller agenter öppna den.",
+  "66fe780bb4fa85a6": "Granska vad den här profilen kör",
+  "bd9fb16e4cca29c6": "Bekräfta",
+  "4fe7dc71575846bd": "Att bekräfta kräver terminalåtkomst på den här servern.",
+  "fb793ea73d848696": "Att ändra profiler kräver åtkomst till inställningar och terminal på den här servern.",
+  "d2b42fb3c6f4c50e": [
+    "Dina ändringar av ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " som JSON. Fält du utelämnar följer T3 Codes uppdateringar."
+  ],
+  "cb5d16918aa62e4a": "Hela profilen som JSON.",
+  "96983ec35b970048": "Spara",
+  "01aae880a05d9548": "Redigera",
+  "cadcdc7c62ccd6e9": "Ändrad av dig",
+  "85735d42eb8fd461": "T3 Code bygger själv hur programmet startas, så dess profil kan inte ändras här.",
+  "4cb6d554a673c680": ["Låt agenter använda ", ["program"]],
+  "edafc3f3811b71b3": [
+    "Letar efter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "ba9f5a5ec6380928": "Inget av dem finns på den här servern nu.",
+  "8e39a81628bf290d": [
+    "På den här servern är det ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "467b18c8375d1f69": "Ändrad sedan du bekräftade den",
+  "6b8d8646063032f4": "Profilen, eller programmet den hittar, är inte längre det du bekräftade. Programmet, kommandot och miljön nedan körs som du på den här servern varje gång den öppnas. Tills du bekräftar dem igen öppnar agenter den bara i trådar med full åtkomst.",
+  "28454fa413be056d": "Ingen har bekräftat den sedan den skapades eller senast ändrades. Programmet, kommandot och miljön nedan körs som du på den här servern varje gång den öppnas. Tills du bekräftar dem öppnar agenter den bara i trådar med full åtkomst.",
+  "dcf6f95455fa2c8c": "Tillåt agenter",
+  "d75f242a0aa86c9b": "Agenter får öppna och styra det här programmet med T3 Codes programverktyg.",
+  "5b13bfa9128451b3": "Agenter kan inte öppna eller styra det här programmet; T3 Code nekar dess programverktyg.",
+  "27a6ab4e3e928ef3": ["En profil har redan id ", ["id"], ": välj ett annat."],
+  "4a198c45b5786b12": "Lägg till profil",
+  "f256d224089a7086": "Ny profil",
+  "6b3417fdcb9fe8ef": "Ange hur programmet hittas, vad som ska köras och vad det öppnar. Att spara bekräftar vad det kör.",
+  "e76c9881d196ff4d": "Program",
+  "20d7b4e1a33d6c40": "Inget verktyg tillåts i planeringsläget: alla räknas som skrivande.",
+  "f32079d9d7f7fd15": [
+    "Tillåtna i planeringsläget: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Alla andra verktyg räknas som skrivande."
+  ],
   "62f022aa4f95a2d6": ["Detaljer om ", ["program"]],
   "940f3716f842de77": "Programvarukodning: GPU:ns kodare avvisade den här strömmen, så processorn kodar den",
   "83c6a510a3f5c830": "Titta i minispelaren",
@@ -23730,15 +23812,20 @@
   ],
   "af0da5c6f27129af": "AMD anger inte vilka GPU:er som är integrerade, så en med under 2 GB eget minne räknas som integrerad och en med mer som ett eget kort.",
   "1f440f44aec6dbec": ["GPU ", ["size"]],
+  "52856fdcf4abeb0b": "Vad som körs när du sparar",
+  "76238a49b07090c5": "Servern skickade ingen revision att bekräfta. Uppdatera T3 Code där.",
+  "ac96efea42be2681": "Förhandsgranska för att se vad den kör. Att spara bekräftar exakt det.",
+  "dfcf005a46ec9975": "Att spara bekräftar att detta körs som du på den här servern varje gång den öppnas:",
+  "7dd084b02f7c4f50": "Förhandsgranska",
   "bf620db7bc8c6ef7": ["Öppna i ", ["program"]],
-  "1492dd20f1caafbb": ["Inga matchande ", ["extension"], "-filer."],
-  "65f1e100324050be": ["Inga ", ["extension"], "-filer i det här projektet."],
-  "ef9ba5e6fa4002fe": ["Sök ", ["extension"], "-filer…"],
-  "4ee13c6ab684f809": ["Det gick inte att öppna i ", ["program"]],
+  "0a92f0797df25fbe": [["program"], " har inte svarat än. Titta i panelen innan du försöker igen."],
   "90b1c42d991f78b2": [
     ["program"],
     " svarade inte, så det förblir öppet, och avslutet körs inte senare av sig självt. Försök igen när det är klart med det det gör."
   ],
+  "1492dd20f1caafbb": ["Inga matchande ", ["extension"], "-filer."],
+  "65f1e100324050be": ["Inga ", ["extension"], "-filer i det här projektet."],
+  "ef9ba5e6fa4002fe": ["Sök ", ["extension"], "-filer…"],
   "04c4a6e6f2566efd": [
     "Trådens ",
     ["program"],
@@ -23747,10 +23834,16 @@
   "25c0d0601257771a": ["Den här filen är redan öppen i en annan tråds ", ["program"], "."],
   "08fa29934d5a2211": ["Bara filer i trådens arbetsyta kan öppnas i ", ["program"], "."],
   "64a1960fdfcbfa4d": [["program"], " kan inte öppna den här sortens fil."],
+  "a5333d7e8019b3e3": [
+    "Bekräfta ",
+    ["program"],
+    " i Inställningar › Värdade program innan du öppnar det."
+  ],
   "751362f7f26edbb9": [
     ["program"],
     " är inte installerat på den här värden, eller finns inte där profilen letar."
   ],
+  "4ee13c6ab684f809": ["Det gick inte att öppna i ", ["program"]],
   "ebf8596a7df168df": [
     "TouchDesigner har ingen tidsstyrd autosparning. Om det kraschar skriver det",
     " ",
@@ -23760,8 +23853,7 @@
     },
     " bredvid projektet, som öppnas i felsäkert läge, och T3 Code behåller en kopia som trådens återställningskopia. Den platsen kommer från TouchDesigners dokumentation och har inte kontrollerats under Wine."
   ],
+  "89ad2d1e3395a5d9": "Wine ritar TouchDesigner 22 px kortare än fönstret, så en smal remsa syns längst ned i panelen.",
   "9b513d02f23c1de0": "Delat",
-  "2404114e3108bd96": "Det körs i ditt eget Wine-prefix, så det delar ditt TouchDesigners inställningar, senaste filer, licens och startkomponenter. En MCP-server i det, som twozeros, kan nås av alla lokala processer, utanför T3 Codes agentlås och Tillåt agenter.",
-  "0a92f0797df25fbe": [["program"], " har inte svarat än. Titta i panelen innan du försöker igen."],
-  "89ad2d1e3395a5d9": "Wine ritar TouchDesigner 22 px kortare än fönstret, så en smal remsa syns längst ned i panelen."
+  "2404114e3108bd96": "Det körs i ditt eget Wine-prefix, så det delar ditt TouchDesigners inställningar, senaste filer, licens och startkomponenter. En MCP-server i det, som twozeros, kan nås av alla lokala processer, utanför T3 Codes agentlås och Tillåt agenter."
 }

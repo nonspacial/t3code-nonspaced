@@ -1,12 +1,11 @@
 import {
   HostedProgramLaunchCondition,
   type HostedProgramLaunchPreview,
-  type HostedProgramLaunchValue,
   type HostedProgramProfile,
 } from "@t3tools/contracts";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { CONTROL_SOCKET_ENV, hasBlenderExtension } from "./controlHook.ts";
+import { CONTROL_SOCKET_ENV } from "./controlHook.ts";
 import {
   fillPlaceholders,
   hookArguments,
@@ -123,74 +122,12 @@ const markedLaunch = (on: Conditions): BlenderLaunch => ({
   height: 0,
 });
 
-/** The person's sound sockets the helper finds and hands a program with audio on. */
-export interface SoundSockets {
-  readonly pipewire: boolean;
-  readonly pulse: boolean;
-}
-
 /**
- * Exactly what a launch of `profile` runs, for Settings: the argv `helperArguments` (Blender's)
- * or `programHelperArguments` builds, with what only some launches add marked, and the
- * variables the server and the helper set for the program (its `program_env`, in Rust). Values
- * only a launch knows are named, not filled.
+ * Exactly what a launch of `profile` runs, for Settings: the argv `helperArguments` builds, with
+ * what only some launches add marked, and the variables the helper sets for the program (its
+ * `program_env`, in Rust). Values only a launch knows are named, not filled.
  */
-export const launchPreview = (
-  profile: HostedProgramProfile,
-  sound: SoundSockets,
-): HostedProgramLaunchPreview => {
-  const blender = hasBlenderExtension(profile);
-  const display = profile.launch.display;
-  const values = {
-    file: mark("file"),
-    folder: mark("folder"),
-    port: mark("port"),
-    instanceId: mark("instanceId"),
-  };
-  const launchValue = (value: HostedProgramLaunchValue) => ({ value });
-  return {
-    command: blender ? blenderCommandPreview(profile) : programCommandPreview(profile),
-    env: [
-      ...Object.entries(profile.launch.env ?? {}).map(([name, value]) => ({
-        name,
-        parts: launchParts(fillPlaceholders(value, values)),
-      })),
-      ...(profile.launch.tempDirEnv ?? []).map((name) => ({
-        name,
-        parts: [launchValue("privateTemp")],
-      })),
-      ...(blender
-        ? []
-        : [
-            { name: "T3_PROGRAM_PROFILE", parts: [profile.id] },
-            { name: "T3_PROGRAM_INSTANCE_ID", parts: [launchValue("instanceId")] },
-            ...(profile.hook === undefined
-              ? []
-              : [{ name: CONTROL_SOCKET_ENV, parts: [launchValue("controlSocket")] }]),
-          ]),
-      { name: "XDG_RUNTIME_DIR", parts: [launchValue("privateRuntime")] },
-      { name: "TMPDIR", parts: [launchValue("privateTemp")] },
-      ...(blender
-        ? [{ name: "BLENDER_USER_RESOURCES", parts: [launchValue("userResources")] }]
-        : []),
-      ...(display === "x11"
-        ? [{ name: "XDG_SESSION_TYPE", parts: ["x11"] }]
-        : [{ name: "WAYLAND_DISPLAY", parts: [launchValue("waylandDisplay")] }]),
-      ...(display === "wayland" ? [] : [{ name: "DISPLAY", parts: [launchValue("x11Display")] }]),
-      // The helper sets each only for a socket it finds in the person's runtime directory.
-      ...(profile.launch.audio && sound.pipewire
-        ? [{ name: "PIPEWIRE_REMOTE", parts: [launchValue("pipewire")] }]
-        : []),
-      ...(profile.launch.audio && sound.pulse
-        ? [{ name: "PULSE_SERVER", parts: [launchValue("pulse")] }]
-        : []),
-      { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
-    ],
-  };
-};
-
-/** Blender's argv, each argument marked with the condition without which it isn't added. */
-const blenderCommandPreview = (profile: HostedProgramProfile) => {
+export const launchPreview = (profile: HostedProgramProfile): HostedProgramLaunchPreview => {
   const command = programArguments(markedLaunch(ALL_CONDITIONS), profile);
   const withouts = HostedProgramLaunchCondition.literals.map(
     (condition) =>
@@ -199,20 +136,45 @@ const blenderCommandPreview = (profile: HostedProgramProfile) => {
         new Set(programArguments(markedLaunch({ ...ALL_CONDITIONS, [condition]: false }), profile)),
       ] as const,
   );
-  return command.map((arg) => {
-    const when = withouts.find(([, args]) => !args.has(arg))?.[0];
-    return { parts: launchParts(arg), ...(when === undefined ? {} : { when }) };
-  });
-};
-
-/** Another program's argv: its command with what opens, then its hook's arguments. */
-const programCommandPreview = (profile: HostedProgramProfile) => {
-  const opened =
-    profile.project.kind === "folder" ? { folder: mark("folder") } : { file: mark("file") };
-  return [
-    ...programCommand(profile, mark("program"), { ...opened, instanceId: mark("instanceId") }),
-    ...hookArguments(profile, {}),
-  ].map((arg) => ({ parts: launchParts(arg) }));
+  const display = profile.launch.display;
+  const values = {
+    file: mark("file"),
+    folder: mark("folder"),
+    port: mark("port"),
+    instanceId: mark("instanceId"),
+  };
+  return {
+    command: command.map((arg) => {
+      const when = withouts.find(([, args]) => !args.has(arg))?.[0];
+      return { parts: launchParts(arg), ...(when === undefined ? {} : { when }) };
+    }),
+    env: [
+      ...Object.entries(profile.launch.env ?? {}).map(([name, value]) => ({
+        name,
+        parts: launchParts(fillPlaceholders(value, values)),
+      })),
+      ...(profile.launch.tempDirEnv ?? []).map((name) => ({
+        name,
+        parts: [{ value: "privateTemp" as const }],
+      })),
+      { name: "XDG_RUNTIME_DIR", parts: [{ value: "privateRuntime" }] },
+      { name: "TMPDIR", parts: [{ value: "privateTemp" }] },
+      { name: "BLENDER_USER_RESOURCES", parts: [{ value: "userResources" }] },
+      ...(display === "x11"
+        ? [{ name: "XDG_SESSION_TYPE", parts: ["x11"] }]
+        : [{ name: "WAYLAND_DISPLAY", parts: [{ value: "waylandDisplay" as const }] }]),
+      ...(display === "wayland"
+        ? []
+        : [{ name: "DISPLAY", parts: [{ value: "x11Display" as const }] }]),
+      ...(profile.launch.audio
+        ? [
+            { name: "PIPEWIRE_REMOTE", parts: [{ value: "pipewire" as const }] },
+            { name: "PULSE_SERVER", parts: [{ value: "pulse" as const }] },
+          ]
+        : []),
+      { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
+    ],
+  };
 };
 
 /**

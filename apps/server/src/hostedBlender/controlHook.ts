@@ -21,13 +21,9 @@ export const CONTROL_SOCKET_ENV = "T3_CONTROL_SOCKET";
 export const hasBlenderExtension = (profile: HostedProgramProfile) =>
   profile.origin === "shipped" && profile.hook?.extension === "blender";
 
-/**
- * The profile's hook speaks this core message, and T3 sends it. Agents reach only Blender until
- * other profiles have a registered MCP, so only Blender's gets `agentAccess`.
- */
+/** The profile's hook speaks this core message, and T3 sends it. */
 export const hookSupports = (profile: HostedProgramProfile, message: HostedProgramHookMessage) =>
-  profile.hook?.supports.includes(message) === true &&
-  (message !== "agentAccess" || hasBlenderExtension(profile));
+  profile.hook?.supports.includes(message) === true;
 
 /** What a hook that isn't Blender's may say in `state`; Blender's extension says more. */
 export const stateFromHook = (profile: HostedProgramProfile, state: State): State =>

@@ -134,9 +134,12 @@ import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as GpuMemory from "./hostedBlender/gpuMemory.ts";
 import * as ProgramBudgets from "./hostedBlender/ProgramBudgets.ts";
 import * as HostedBlenderAgents from "./hostedBlender/HostedBlenderAgents.ts";
+import { layerAgentProfiles } from "./hostedBlender/profileRoute.ts";
 import * as HostedBlenderMcpProxy from "./hostedBlender/HostedBlenderMcpProxy.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
 import * as HostedBlenderStream from "./hostedBlender/HostedBlenderStream.ts";
+import * as HostedProgramProfileConfirmations from "./hostedBlender/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramProfiles from "./hostedBlender/HostedProgramProfiles.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -637,8 +640,15 @@ const layerHostedBlender = HostedBlender.layer.pipe(
 
 // Below provider sessions, which give threads its MCP; setup's readiness is fed in from above.
 const layerHostedBlenderAgents = HostedBlenderAgents.layer.pipe(
+  // The profiles agents may use, shared with the MCP routes and agent tools above.
+  Layer.provideMerge(layerAgentProfiles()),
   Layer.provide(layerServerSettings),
   Layer.provide(NetService.layer),
+);
+
+// Profiles live in settings; agents' tools and the client RPCs read and write the same ones.
+const layerHostedProgramProfiles = HostedProgramProfiles.layer.pipe(
+  Layer.provide(layerServerSettings),
 );
 
 const layerWorkspaceEntries = WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer));
@@ -929,7 +939,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
 const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(AcpRegistrySupport.layerFromHost.pipe(Layer.provide(ProviderHostLive.layer))),
-  Layer.provideMerge(layerHostedBlenderAgents),
+  Layer.provideMerge(
+    // Every profile change reaches the agents' profiles and their MCP routes as it is written.
+    HostedProgramProfiles.layerFeedingAgentProfiles.pipe(
+      Layer.provideMerge(Layer.merge(layerHostedBlenderAgents, layerHostedProgramProfiles)),
+    ),
+  ),
   Layer.provideMerge(
     Layer.mergeAll(
       layerProviderEventLoggers,
@@ -1028,7 +1043,8 @@ const layerMakeRoutes = Layer.mergeAll(
     HostedBlenderStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer,
+    // A person's profile saves and confirmations reach the client RPCs alone, never agents' tools.
+    Ws.layer.pipe(Layer.provide(HostedProgramProfileConfirmations.layer)),
     speechStreamRouteLayer,
   ),
   McpGatewayHttp.layer.pipe(

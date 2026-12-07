@@ -53,6 +53,7 @@ import {
   t3McpServerName,
 } from "@t3tools/provider-opencode/testing";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
+import { programMcpRules } from "@t3tools/provider-opencode/server/v2/adapter";
 import { openCode2ReplayRuntime } from "./OpenCode2AdapterV2.testkit.ts";
 import {
   makeProviderReplayGate,
@@ -5442,3 +5443,28 @@ const providerTurnId = Effect.gen(function* () {
     nativeTurnId: `${SESSION}:attempt:attempt:opencode2-adapter`,
   });
 }).pipe(Effect.provide(IdAllocator.layer));
+
+it("keeps a hosted program's MCP writes to the thread's mode, never the user servers' allow", () => {
+  const servers = [{ name: "t3u-c26f2f1f-fakecad-hosted", readOnlyTools: ["inspect"] }];
+  const rules = (
+    runtimeMode: ProviderAdapter.ProviderAdapterV2RuntimePolicy["runtimeMode"],
+    plan = false,
+  ) =>
+    programMcpRules({ runtimeMode, interactionMode: plan ? "plan" : "default" }, servers).map(
+      (rule) => `${rule.action}:${rule.effect}`,
+    );
+  // The read-only tool's rule comes last, so it outranks the server-wide one.
+  assert.deepEqual(rules("approval-required"), [
+    "t3u-c26f2f1f-fakecad-hosted_*:ask",
+    "t3u-c26f2f1f-fakecad-hosted_inspect:allow",
+  ]);
+  assert.deepEqual(rules("auto-accept-edits"), rules("approval-required"));
+  assert.deepEqual(rules("full-access", true), [
+    "t3u-c26f2f1f-fakecad-hosted_*:deny",
+    "t3u-c26f2f1f-fakecad-hosted_inspect:allow",
+  ]);
+  assert.deepEqual(rules("full-access"), [
+    "t3u-c26f2f1f-fakecad-hosted_*:allow",
+    "t3u-c26f2f1f-fakecad-hosted_inspect:allow",
+  ]);
+});

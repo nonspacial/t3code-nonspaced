@@ -24308,7 +24308,26 @@
     "."
   ],
   "77e2ba01461cdf5f": "Usuń",
-  "5fe4d5fdcc17393a": "Agenci w wątkach Claude i Codex mogą uruchamiać hostowane Blendery tego serwera, począwszy od następnej sesji. Inni dostawcy nie są jeszcze obsługiwani.",
+  "336e5c9edf1df96a": "Agenci mogą uruchamiać hostowane Blendery tego serwera, począwszy od następnej sesji.",
+  "45134e96f3dbce61": "Wyłączenie odcina od niego narzędzia programów T3 Code.",
+  "415041323c5dd4a8": [
+    "Wyłączenie odcina od niego narzędzia programów T3 Code i jego serwery MCP ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "17e7cfe4ec41200d": "Jego wtyczka też przestaje nasłuchiwać agentów, więc MCP, które agent sam do niego podłączył, również zostaje odcięte.",
+  "25d7cfe716aa029d": "MCP, które agent sam podłączył do programu, pozostaje połączone, dopóki program działa.",
+  "b174e201969f24fa": "Własny port programu pozostaje otwarty, dopóki program działa, więc MCP, które agent sam do niego podłączył, nadal do niego dociera.",
+  "9c4fb0225656e3d1": "Inne konta na tym komputerze również mogłyby dotrzeć do tego portu.",
   "1080b323fab83a76": "Najpierw dokończ konfigurację, w tym oficjalny serwer Blender MCP. Agenci używają go do pracy w hostowanych Blenderach.",
   "bccecfaa56647670": "Pozwól agentom uruchamiać hostowane Blendery",
   "51e0d2928ad5ed38": "Pokazuj Oś czasu Blendera pod widokiem 3D w panelu Blendera, dla każdego hostowanego Blendera na tym serwerze.",
@@ -25469,6 +25488,69 @@
     " kopią roboczą, a zmiany wprowadzone w nim od tego czasu przepadną."
   ],
   "fbf914272f5242ba": ["Zastąp ", ["name"]],
+  "424b5274fe009b79": "To nie jest poprawny JSON.",
+  "9fe38ba45ff9c672": ["To nie jest poprawna zmiana: ", ["detail"]],
+  "3bc9efb0c0d9dcde": ["To nie jest poprawny profil: ", ["detail"]],
+  "86045bd6fe1d5bc7": ["Zachowaj jego identyfikator: ", ["id"], "."],
+  "078d4e914a82a713": "Przywróć",
+  "d5dd8a8ca0673c4b": "Wrócić do własnego profilu T3 Code?",
+  "fd71fd384f173baf": "Usuń",
+  "959cd4009c677554": "Usunąć ten profil? Potem ani Ty, ani agenci nie będziecie mogli go otworzyć.",
+  "66fe780bb4fa85a6": "Sprawdź, co uruchamia ten profil",
+  "bd9fb16e4cca29c6": "Potwierdź",
+  "4fe7dc71575846bd": "Potwierdzenie wymaga dostępu do terminala na tym serwerze.",
+  "fb793ea73d848696": "Zmiana profili wymaga dostępu do ustawień i terminala na tym serwerze.",
+  "d2b42fb3c6f4c50e": [
+    "Twoje zmiany w ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " jako JSON. Pola, które pominiesz, podążają za aktualizacjami T3 Code."
+  ],
+  "cb5d16918aa62e4a": "Cały profil jako JSON.",
+  "96983ec35b970048": "Zapisz",
+  "01aae880a05d9548": "Edytuj",
+  "cadcdc7c62ccd6e9": "Zmienione przez Ciebie",
+  "85735d42eb8fd461": "T3 Code sam buduje uruchomienie tego programu, więc jego profilu nie można tu zmienić.",
+  "4cb6d554a673c680": ["Pozwól agentom używać ", ["program"]],
+  "edafc3f3811b71b3": [
+    "Szuka ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "ba9f5a5ec6380928": "Żadnego z nich nie ma teraz na tym serwerze.",
+  "8e39a81628bf290d": [
+    "Na tym serwerze to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "467b18c8375d1f69": "Zmienione od Twojego potwierdzenia",
+  "6b8d8646063032f4": "Profil lub program, który znajduje, nie jest już tym, co potwierdziłeś. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki nie potwierdzisz ich ponownie, agenci otwierają go tylko w wątkach z pełnym dostępem.",
+  "28454fa413be056d": "Nikt go nie potwierdził od utworzenia lub ostatniej zmiany. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki ich nie potwierdzisz, agenci otwierają go tylko w wątkach z pełnym dostępem.",
+  "dcf6f95455fa2c8c": "Zezwól agentom",
+  "d75f242a0aa86c9b": "Agenci mogą otwierać ten program i sterować nim narzędziami programów T3 Code.",
+  "5b13bfa9128451b3": "Agenci nie mogą otwierać tego programu ani nim sterować; T3 Code odrzuca jego narzędzia programów.",
+  "27a6ab4e3e928ef3": ["Profil o identyfikatorze ", ["id"], " już istnieje: wybierz inny."],
+  "4a198c45b5786b12": "Dodaj profil",
+  "f256d224089a7086": "Nowy profil",
+  "6b3417fdcb9fe8ef": "Określ, jak znaleźć program, co uruchomić i co otwiera. Zapisanie potwierdza to, co uruchamia.",
+  "e76c9881d196ff4d": "Program",
+  "20d7b4e1a33d6c40": "W trybie planowania żadne narzędzie nie jest dozwolone: każde liczy się jako zapis.",
+  "f32079d9d7f7fd15": [
+    "Dozwolone w trybie planowania: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Każde inne narzędzie liczy się jako zapis."
+  ],
   "62f022aa4f95a2d6": ["Szczegóły: ", ["program"]],
   "940f3716f842de77": "Kodowanie programowe: koder GPU odrzucił ten strumień, więc koduje go procesor",
   "83c6a510a3f5c830": "Oglądaj w miniodtwarzaczu",
@@ -25591,16 +25673,25 @@
   ],
   "af0da5c6f27129af": "AMD nie podaje, które GPU są zintegrowane, więc GPU z mniej niż 2 GB własnej pamięci liczy się jako zintegrowane, a z większą jako osobna karta.",
   "1f440f44aec6dbec": ["GPU ", ["size"]],
+  "52856fdcf4abeb0b": "Co uruchomi zapisanie",
+  "76238a49b07090c5": "Serwer nie wysłał wersji do potwierdzenia. Zaktualizuj tam T3 Code.",
+  "ac96efea42be2681": "Wyświetl podgląd, aby zobaczyć, co uruchamia. Zapisanie potwierdza dokładnie to.",
+  "dfcf005a46ec9975": "Zapisanie potwierdza, że to będzie uruchamiane jako ty na tym serwerze przy każdym otwarciu:",
+  "7dd084b02f7c4f50": "Podgląd",
   "bf620db7bc8c6ef7": ["Otwórz w programie ", ["program"]],
-  "1492dd20f1caafbb": ["Brak pasujących plików ", ["extension"], "."],
-  "65f1e100324050be": ["Brak plików ", ["extension"], " w tym projekcie."],
-  "ef9ba5e6fa4002fe": ["Szukaj plików ", ["extension"], "…"],
-  "4ee13c6ab684f809": ["Nie udało się otworzyć w programie ", ["program"]],
+  "0a92f0797df25fbe": [
+    "Program ",
+    ["program"],
+    " jeszcze nie odpowiedział. Sprawdź panel, zanim spróbujesz ponownie."
+  ],
   "90b1c42d991f78b2": [
     "Program ",
     ["program"],
     " nie odpowiedział, więc pozostaje otwarty, a zamknięcie nie wykona się później samo. Spróbuj ponownie, gdy skończy to, co robi."
   ],
+  "1492dd20f1caafbb": ["Brak pasujących plików ", ["extension"], "."],
+  "65f1e100324050be": ["Brak plików ", ["extension"], " w tym projekcie."],
+  "ef9ba5e6fa4002fe": ["Szukaj plików ", ["extension"], "…"],
   "04c4a6e6f2566efd": [
     "Program ",
     ["program"],
@@ -25613,11 +25704,17 @@
     " można otwierać tylko pliki z przestrzeni roboczej wątku."
   ],
   "64a1960fdfcbfa4d": ["Program ", ["program"], " nie może otworzyć tego rodzaju pliku."],
+  "a5333d7e8019b3e3": [
+    "Przed otwarciem potwierdź program ",
+    ["program"],
+    " w Ustawienia › Hostowane programy."
+  ],
   "751362f7f26edbb9": [
     "Program ",
     ["program"],
     " nie jest zainstalowany na tym hoście albo nie ma go tam, gdzie szuka go profil."
   ],
+  "4ee13c6ab684f809": ["Nie udało się otworzyć w programie ", ["program"]],
   "ebf8596a7df168df": [
     "TouchDesigner nie ma okresowego autozapisu. Gdy ulegnie awarii, zapisuje",
     " ",
@@ -25627,12 +25724,7 @@
     },
     " obok projektu; plik ten otwiera się w trybie awaryjnym, a T3 Code zachowuje jego kopię jako kopię odzyskiwania wątku. To położenie pochodzi z dokumentacji TouchDesigner i nie zostało sprawdzone pod Wine."
   ],
+  "89ad2d1e3395a5d9": "Wine rysuje TouchDesigner o 22 px krótszy niż okno, więc na dole panelu widać wąski pasek.",
   "9b513d02f23c1de0": "Współdzielone",
-  "2404114e3108bd96": "Działa w Twoim własnym prefiksie Wine, więc współdzieli ustawienia, ostatnie pliki, licencję i komponenty startowe Twojego TouchDesigner. Serwer MCP działający w nim, na przykład twozero, jest dostępny dla każdego lokalnego procesu, poza blokadą agentów T3 Code i ustawieniem Zezwalaj agentom.",
-  "0a92f0797df25fbe": [
-    "Program ",
-    ["program"],
-    " jeszcze nie odpowiedział. Sprawdź panel, zanim spróbujesz ponownie."
-  ],
-  "89ad2d1e3395a5d9": "Wine rysuje TouchDesigner o 22 px krótszy niż okno, więc na dole panelu widać wąski pasek."
+  "2404114e3108bd96": "Działa w Twoim własnym prefiksie Wine, więc współdzieli ustawienia, ostatnie pliki, licencję i komponenty startowe Twojego TouchDesigner. Serwer MCP działający w nim, na przykład twozero, jest dostępny dla każdego lokalnego procesu, poza blokadą agentów T3 Code i ustawieniem Zezwalaj agentom."
 }

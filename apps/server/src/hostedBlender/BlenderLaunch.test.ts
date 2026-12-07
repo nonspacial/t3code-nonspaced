@@ -3,9 +3,6 @@ import { describe, expect, it } from "@effect/vitest";
 import type { HostedProgramLaunchPreview, HostedProgramLaunchValue } from "@t3tools/contracts";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
-
-const BOTH_SOCKETS = { pipewire: true, pulse: true };
 import { mcpPreview, roleEnvironment } from "./blenderMcpStdio.ts";
 import {
   displaySize,
@@ -169,7 +166,7 @@ describe("launchPreview", () => {
   const blenderPart = (args: ReadonlyArray<string>) => args.slice(args.indexOf("--") + 1);
 
   it("is what the helper runs, filled in, with each thing only some launches add marked by its own condition", () => {
-    const preview = launchPreview(BLENDER_PROFILE, BOTH_SOCKETS);
+    const preview = launchPreview(BLENDER_PROFILE);
     const base = { ...launch, autoRun: true };
     expect(filled(preview, [])).toEqual(blenderPart(helperArguments(base)));
     // Each condition is one field of the launch, so each can hold without the others: a working
@@ -189,25 +186,11 @@ describe("launchPreview", () => {
   });
 
   it("names the variables the hidden display helper sets for Blender", () => {
-    expect(launchPreview(BLENDER_PROFILE, BOTH_SOCKETS).env).toEqual([
+    expect(launchPreview(BLENDER_PROFILE).env).toEqual([
       { name: "XDG_RUNTIME_DIR", parts: [{ value: "privateRuntime" }] },
       { name: "TMPDIR", parts: [{ value: "privateTemp" }] },
       { name: "BLENDER_USER_RESOURCES", parts: [{ value: "userResources" }] },
       { name: "WAYLAND_DISPLAY", parts: [{ value: "waylandDisplay" }] },
-      { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
-    ]);
-  });
-
-  it("names another program's variables, and sound only through the sockets the helper finds", () => {
-    expect(launchPreview(TOUCHDESIGNER_PROFILE, { pipewire: true, pulse: false }).env).toEqual([
-      { name: "TOUCH_NO_UPDATE_CHECK", parts: ["1"] },
-      { name: "T3_PROGRAM_PROFILE", parts: ["touchdesigner"] },
-      { name: "T3_PROGRAM_INSTANCE_ID", parts: [{ value: "instanceId" }] },
-      { name: "XDG_RUNTIME_DIR", parts: [{ value: "privateRuntime" }] },
-      { name: "TMPDIR", parts: [{ value: "privateTemp" }] },
-      { name: "XDG_SESSION_TYPE", parts: ["x11"] },
-      { name: "DISPLAY", parts: [{ value: "x11Display" }] },
-      { name: "PIPEWIRE_REMOTE", parts: [{ value: "pipewire" }] },
       { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
     ]);
   });

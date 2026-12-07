@@ -95,9 +95,11 @@ export function useOpenInProgram(
             ? gt`Only files in the thread's workspace can be opened in ${{ program: program.name }}.`
             : error.reason === "notBlendFile"
               ? gt`${{ program: program.name }} can't open this kind of file.`
-              : error.reason === "programNotFound"
-                ? gt`${{ program: program.name }} isn't installed on this host, or isn't where its profile looks.`
-                : null;
+              : error.reason === "profileUnconfirmed"
+                ? gt`Confirm ${{ program: program.name }} in Settings › Hosted programs before opening it.`
+                : error.reason === "programNotFound"
+                  ? gt`${{ program: program.name }} isn't installed on this host, or isn't where its profile looks.`
+                  : null;
     toastManager.add(
       stackedThreadToast({
         type: "error",

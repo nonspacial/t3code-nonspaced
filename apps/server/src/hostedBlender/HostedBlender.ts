@@ -35,6 +35,7 @@ import {
   ThreadId,
   TrimmedNonEmptyString,
   HostedBlenderViewCapture,
+  hostedProgramAllowsAgents,
   type HostedProgramCopyBackInput,
   type HostedProgramInputAction,
   type HostedProgramCopyBackResult,
@@ -89,6 +90,7 @@ import {
 import { SessionControl } from "../preview/SessionControl.ts";
 import { HOSTED_STARTUP_GATE_SOURCE } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
 import { worthReporting } from "../heavyRun/HeavyRunQueue.ts";
 import * as ProgramBudgets from "./ProgramBudgets.ts";
 import { AgentProfiles } from "./profileRoute.ts";
@@ -139,7 +141,6 @@ import {
 import {
   isProjectFile,
   namePattern,
-  programEnvironment,
   titledName,
   programHelperArguments,
   recoveryStemOf,
@@ -344,6 +345,21 @@ export type AgentGrant =
       readonly listener: AgentListenerReport | null;
     };
 
+/** A live grant of another profile's program: its launch, and what fills its MCP command. */
+export type ProgramGrant =
+  | {
+      readonly _tag: "granted";
+      readonly grant: string;
+      readonly port: number;
+      readonly values: {
+        readonly port: number;
+        readonly instanceId: string;
+        readonly file: string;
+        readonly folder: string;
+      };
+    }
+  | { readonly _tag: "none" };
+
 export interface AgentListenerReport {
   readonly state: AgentListenerState;
   /** `connectionLost` whenever T3 lost Blender, whatever else ended access first. */
@@ -510,6 +526,19 @@ export type HostedBlenderAttachResult =
   | { readonly _tag: "stopped" }
   | { readonly _tag: "full" };
 
+/** How an open launches its program, beside what it opens. */
+export interface LaunchOptions {
+  /** The program to open it in; Blender's profile by default. */
+  readonly profile?: HostedProgramProfile;
+  /** The exact executable to run, never one `find` resolves at launch. */
+  readonly program?: string;
+  /**
+   * Checked under the launch reservation, after every slower step of the open: a refusal here
+   * starts nothing, whatever changed while the open waited.
+   */
+  readonly authorize?: Effect.Effect<void, HostedBlenderError>;
+}
+
 /**
  * A thread's hosted Blender: labwc, Blender and T3's control add-on, run by the hidden display
  * helper, and the viewers watching its viewport window.
@@ -524,11 +553,7 @@ export class HostedBlender extends Context.Service<
      */
     readonly open: (
       input: HostedBlenderOpenFileInput,
-      options?: {
-        readonly agentWorkingCopy?: boolean;
-        /** The program to open it in; Blender's profile by default. */
-        readonly profile?: HostedProgramProfile;
-      },
+      options?: LaunchOptions & { readonly agentWorkingCopy?: boolean },
     ) => Effect.Effect<void, HostedBlenderError>;
     /**
      * Copies the thread's working copy, as saved, whole over its master. Asks (`masterChanged`)
@@ -546,6 +571,25 @@ export class HostedBlender extends Context.Service<
       threadId: ThreadId,
       options?: { readonly wait?: boolean; readonly role?: HostedBlenderRole },
     ) => Effect.Effect<AgentListenerReport | null>;
+    /**
+     * What an agent session may reach of the thread's program of another profile in `role` now:
+     * its MCP's port and what fills the profile's MCP command, while that program runs for it.
+     */
+    readonly programGrant: (input: {
+      readonly threadId: ThreadId;
+      readonly role: HostedBlenderRole;
+      readonly profile: HostedProgramProfileId;
+      /** A master is granted only to the agent session that opened it for its thread. */
+      readonly session: string;
+    }) => Effect.Effect<ProgramGrant>;
+    /**
+     * Runs `effect` with viewers locked out of the thread's program of `profile` in `role`, as any
+     * agent call to it does; as it is when none runs.
+     */
+    readonly withProgramAgentLock: <A, E>(
+      target: ProgramTarget,
+      effect: Effect.Effect<A, E>,
+    ) => Effect.Effect<A, E>;
     /**
      * What an agent session may reach of the thread's program in `role` now, or why not:
      * `profile`'s, else Blender, else the first started.
@@ -663,11 +707,9 @@ export class HostedBlender extends Context.Service<
      */
     readonly openMaster: (
       input: HostedBlenderOpenInput,
-      options?: {
+      options?: LaunchOptions & {
         /** The provider session whose agent asked; access lasts only while it is current. */
         readonly agentSession?: string;
-        /** The program it opens in: the thread's known master's, else Blender's. */
-        readonly profile?: HostedProgramProfile;
       },
     ) => Effect.Effect<
       | { readonly _tag: "desktop" }
@@ -1053,6 +1095,8 @@ interface Instance {
   mcpVersion: string | null;
   /** The agent is acting through Blender Lab, as the add-on reports it; for the pane's badge. */
   agentActing: boolean;
+  /** What another program's hook was last told of its agent listener, on this connection. */
+  programAgentAccess: boolean | null;
   /** This run's id, also in the program's `T3_PROGRAM_INSTANCE_ID`. */
   readonly instanceId: string;
   /** Agent calls driving it now, which lock viewers out as `agentActing` does. */
@@ -1344,7 +1388,7 @@ const make = Effect.gen(function* () {
   // own rules before anything opens them again.
   const knownProfiles = new Map<string, HostedProgramProfile>([
     [BLENDER_PROFILE.id, BLENDER_PROFILE],
-    ...(yield* AgentProfiles).map((profile): [string, HostedProgramProfile] => [
+    ...(yield* (yield* AgentProfiles).current).map((profile): [string, HostedProgramProfile] => [
       profile.id,
       profile,
     ]),
@@ -3321,6 +3365,61 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  /**
+   * Some agent session may reach another program's instance now: "Allow agents" is on for its
+   * profile, and a thread holding it (its owner or a sharer, or a thread whose session opened the
+   * master) has a session holding the profile's MCP.
+   */
+  const programAccessWanted = Effect.fnUntraced(function* (instance: Instance) {
+    if (Option.isNone(agents)) return false;
+    const allowed = yield* settings.getSettings.pipe(
+      Effect.map((value) => hostedProgramAllowsAgents(value, instance.profile.id)),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!allowed) return false;
+    const holder = (threadId: ThreadId) =>
+      agents.value.programMcpSession(threadId, instance.profile.id);
+    if (instance.role === "working") {
+      for (const threadId of [instance.threadId, ...instance.sharers.keys()]) {
+        if ((yield* holder(threadId)) !== null) return true;
+      }
+      return false;
+    }
+    for (const threadId of instance.masterThreads) {
+      const session = threadMasters.get(threadId)?.agentSession ?? null;
+      if (session !== null && (yield* holder(threadId)) === session) return true;
+    }
+    return false;
+  });
+
+  /**
+   * Another program's hook opens its own agent listener only while a live grant may reach it:
+   * told on connecting, and again whenever the switch, a session or the threads holding it change.
+   */
+  const syncProgramAgentAccess = Effect.fnUntraced(function* (instance: Instance) {
+    const control = instance.control;
+    if (
+      control === null ||
+      hasBlenderExtension(instance.profile) ||
+      !hookSupports(instance.profile, "agentAccess")
+    ) {
+      return;
+    }
+    const wanted = yield* programAccessWanted(instance);
+    if (instance.programAgentAccess === wanted) return;
+    instance.programAgentAccess = wanted;
+    yield* control.write(wanted ? GRANT_AGENT_LISTENER : STOP_AGENT_LISTENER);
+  });
+
+  /** A thread or session stopped holding another program: the MCP servers it ran for it end. */
+  const endProgramAccess = (
+    instance: Instance,
+    end: Omit<HostedBlenderAgents.ProgramAccessEnd, "profile">,
+  ) =>
+    hasBlenderExtension(instance.profile) || instance.mcpPort === null || Option.isNone(agents)
+      ? Effect.void
+      : agents.value.programAccessEnded({ profile: instance.profile.id, ...end });
+
   /** The agent session that asked for the thread's master is still the thread's. */
   const sessionCurrent = Effect.fnUntraced(function* (threadId: ThreadId) {
     const session = threadMasters.get(threadId)?.agentSession ?? null;
@@ -4057,6 +4156,7 @@ const make = Effect.gen(function* () {
       if (instance.agentListenerRevoked && hookSupports(instance.profile, "agentAccess")) {
         yield* instance.control.write(STOP_AGENT_LISTENER);
       }
+      yield* syncProgramAgentAccess(instance);
       const decoder = new TextDecoder();
       let buffer = "";
       return yield* Effect.forever(
@@ -4086,6 +4186,7 @@ const make = Effect.gen(function* () {
             // Nothing more will answer the requests still waiting.
             instance.requests.clear();
             instance.control = null;
+            instance.programAgentAccess = null;
             // A Blender T3 is closing drops this connection as it goes; that isn't a loss the
             // agent should work around, and its access already ended with the close.
             const closing = closingByT3(instance);
@@ -4413,8 +4514,13 @@ const make = Effect.gen(function* () {
               ),
             );
       instance.agentListenerGranted = agentPort !== null;
-      const mcpPort = agentPort ?? (blender ? yield* net.reserveLoopbackPort() : 0);
-      instance.mcpPort = agentPort;
+      // Blender's add-on always takes a port; one nobody granted is never listened on.
+      const addonPort = agentPort ?? (blender ? yield* net.reserveLoopbackPort() : 0);
+      // Another program's MCP listens where its launch says; agents reach it only by a grant.
+      instance.mcpPort =
+        blender || instance.profile.mcp === undefined
+          ? agentPort
+          : yield* net.reserveLoopbackPort();
       const shell = yield* ThreadManagementService.ThreadManagementService.pipe(
         Effect.flatMap((threads) => threads.getThreadShell(instance.threadId)),
         Effect.orElseSucceed(() => null),
@@ -4440,7 +4546,7 @@ const make = Effect.gen(function* () {
               addonPath,
               blendPath: instance.blendPath,
               controlSocket,
-              mcpPort,
+              mcpPort: addonPort,
               recover: instance.recover,
               revision,
               mcpListen: agentPort !== null,
@@ -4458,9 +4564,12 @@ const make = Effect.gen(function* () {
           )
         : programHelperArguments(instance.profile, {
             stateDir,
+            // Where the helper puts the program's TMPDIR (its `Paths::tmp`).
+            privateTemp: path.join(stateDir, "tmp"),
             program: tools.program,
             instanceId: instance.instanceId,
             ...(environment.XDG_RUNTIME_DIR ? { userRuntime: environment.XDG_RUNTIME_DIR } : {}),
+            ...(instance.mcpPort === null ? {} : { port: instance.mcpPort }),
             ...(instance.profile.project.kind === "folder"
               ? { folder: instance.blendPath }
               : instance.blendPath === ""
@@ -4474,10 +4583,6 @@ const make = Effect.gen(function* () {
             cwd: stateDir,
             env: {
               ...helperEnvironment(environment),
-              // The profile's own variables, never over T3's below.
-              ...(blender
-                ? {}
-                : programEnvironment(instance.profile, { instanceId: instance.instanceId })),
               XDG_RUNTIME_DIR: controlDir,
               // Passed on to the program, so an MCP the agent wires can find this run.
               T3_PROGRAM_PROFILE: instance.profile.id,
@@ -4645,6 +4750,16 @@ const make = Effect.gen(function* () {
         Effect.ensuring(
           Effect.gen(function* () {
             instances.delete(instance.key);
+            if (
+              !hasBlenderExtension(instance.profile) &&
+              instance.mcpPort !== null &&
+              Option.isSome(agents)
+            ) {
+              yield* agents.value.programAccessEnded({
+                profile: instance.profile.id,
+                grant: instance.launchId,
+              });
+            }
             yield* settle(instance.session.close());
             if (instance.status === "starting" && !quitAsked(instance)) {
               if (instance.role === "working") failStart(instance.threadId, instance.profile.id);
@@ -4739,6 +4854,30 @@ const make = Effect.gen(function* () {
             );
     return { helper, program: yield* findProgram(profile) };
   });
+
+  /**
+   * Profile `id` as it is now: a reopen runs today's settings, never the ones of the launch it
+   * reopens, and nothing for a profile since deleted. Read from the caller's context; without
+   * the profiles service (a narrow test), `launched`, or the profile this server knows by `id`.
+   */
+  const currentProfileOf = Effect.fnUntraced(function* (
+    id: string,
+    launched: HostedProgramProfile | null,
+  ) {
+    const profiles = yield* Effect.serviceOption(HostedProgramProfiles.HostedProgramProfiles);
+    if (Option.isNone(profiles)) return launched ?? profileNamed(id) ?? BLENDER_PROFILE;
+    const current = yield* profiles.value
+      .get(id)
+      .pipe(Effect.mapError(() => new HostedBlenderError({ reason: "unavailable" })));
+    if (current === undefined) return yield* new HostedBlenderError({ reason: "profileDeleted" });
+    knownProfiles.set(current.profile.id, current.profile);
+    return current.profile;
+  });
+
+  /** The open's own check under the launch reservation; none lets every launch through. */
+  const authorizeOf = (
+    options: LaunchOptions | undefined,
+  ): Effect.Effect<void, HostedBlenderError> => options?.authorize ?? Effect.void;
 
   // Runs inside open's or openMaster's span.
   const checkedBlend = Effect.fnUntraced(function* (
@@ -5048,6 +5187,7 @@ const make = Effect.gen(function* () {
       workspaceRoot: input.workspaceRoot,
       mcpVersion: null,
       agentActing: false,
+      programAgentAccess: null,
       instanceId,
       agentCalls: 0,
       inputLock: yield* Semaphore.make(1),
@@ -5151,7 +5291,12 @@ const make = Effect.gen(function* () {
       threadId,
       target ?? "",
       Effect.gen(function* () {
-        const file = yield* checkedBlend(threadId, target, profile);
+        const checked = yield* checkedBlend(threadId, target, profile);
+        // The exact executable its caller approved, never one `find` resolves now.
+        const file =
+          options?.program === undefined
+            ? checked
+            : { ...checked, tools: { ...checked.tools, program: options.program } };
         if (releasedHolds(threadId, copyKeyOf(file.profile.id, workingFileOf(file)))) {
           return yield* new HostedBlenderError({ reason: "stillSaving" });
         }
@@ -5166,7 +5311,10 @@ const make = Effect.gen(function* () {
         }
         const selecting = yield* copyToSelect(threadId, file, false);
         yield* claimLock.withPermits(1)(
-          startWorking(threadId, file, null, false, options?.agentWorkingCopy === true, !copy),
+          Effect.andThen(
+            authorizeOf(options),
+            startWorking(threadId, file, null, false, options?.agentWorkingCopy === true, !copy),
+          ),
         );
         if (selecting !== undefined) yield* commitCopy(threadId, selecting, file.root);
       }),
@@ -5487,6 +5635,7 @@ const make = Effect.gen(function* () {
       claim.sharers.set(threadId, file.relativePath);
       clearFailedStart(threadId, file.profile.id);
       cancelOwedClose(claim);
+      yield* syncProgramAgentAccess(claim);
       return yield* publishNow();
     }
     if (claim !== undefined) {
@@ -5548,10 +5697,11 @@ const make = Effect.gen(function* () {
         });
       }
       failedRestores.delete(copyId(MASTER_OWNER, key));
+      const masterProfile = yield* currentProfileOf(copy.known.profile.id, copy.known.profile);
       // Restored in the master Blender, which this thread joins; others then join it as usual.
       return yield* openMasterFile(
         { threadId, relativePath: copy.known.relativePath },
-        undefined,
+        { profile: masterProfile },
         restore && copy.record.recovery ? sessionPath(MASTER_OWNER, key) : null,
       ).pipe(
         Effect.tap(() => Effect.sync(() => missingOriginals.delete(copyId(MASTER_OWNER, key)))),
@@ -5572,10 +5722,10 @@ const make = Effect.gen(function* () {
       (copy) => copy.threadId === threadId && copy.relativePath === file.relativePath,
     );
     if (options?.profile !== undefined) knownProfiles.set(options.profile.id, options.profile);
-    const profile =
-      options?.profile ??
-      profileNamed(record?.profile ?? heldRecord?.profile ?? BLENDER_PROFILE.id) ??
-      BLENDER_PROFILE;
+    // By the id its card names: after a restart, a profile settings hold may be one this server
+    // has not launched yet.
+    const id = options?.profile?.id ?? record?.profile ?? heldRecord?.profile ?? BLENDER_PROFILE.id;
+    const profile = yield* currentProfileOf(id, options?.profile ?? profileNamed(id));
     // Only Blender's hook restores kept changes as its program starts; otherwise the copy stays
     // where it is (another hook restores into a running program).
     if (restore && record?.recovery === true && !hasBlenderExtension(profile)) {
@@ -6312,6 +6462,8 @@ const make = Effect.gen(function* () {
    */
   const leaveShared = Effect.fnUntraced(function* (instance: Instance, threadId: ThreadId) {
     if (instance.sharers.delete(threadId)) {
+      yield* endProgramAccess(instance, { threadId, role: "working" });
+      yield* syncProgramAgentAccess(instance);
       yield* publishNow();
       return true;
     }
@@ -6334,6 +6486,9 @@ const make = Effect.gen(function* () {
       };
     }
     instances.set(instance.key, instance);
+    // Published once the program is its next owner's, so no grant reads the one leaving.
+    yield* endProgramAccess(instance, { threadId, role: "working" });
+    yield* syncProgramAgentAccess(instance);
     // Its end keeps its copy for its owner then, and a start after a crash salvages it for the
     // owner its launch folder names: the new one.
     yield* writeLaunchRecord(instance).pipe(
@@ -6510,6 +6665,17 @@ const make = Effect.gen(function* () {
     const owed = instance.quit;
     if (owed?.phase === "owed" && (by === undefined || owed.by === by)) owed.phase = "gaveUp";
   };
+
+  // Another program's own listener follows its profile's "Allow agents", as the switch says.
+  // A profile whose MCP confirmation is withdrawn, or comes back, moves its listener as well.
+  const profilesSeen = (yield* AgentProfiles).changes;
+  const programAccessChanges = yield* settings.subscribeChanges;
+  yield* Stream.merge(programAccessChanges, profilesSeen).pipe(
+    Stream.runForEach(() =>
+      Effect.forEach([...instances.values()], syncProgramAgentAccess, { discard: true }),
+    ),
+    Effect.forkIn(serviceScope),
+  );
 
   // The Timeline switch reaches every running Blender at once, without a restart.
   const settingsChanges = yield* settings.subscribeChanges;
@@ -7438,6 +7604,50 @@ const make = Effect.gen(function* () {
     };
   });
 
+  const programGrant: HostedBlender["Service"]["programGrant"] = Effect.fn(
+    "HostedBlender.programGrant",
+  )(function* ({ threadId, role, profile, session }) {
+    yield* Effect.annotateCurrentSpan({ threadId, role, profile });
+    const held = () => {
+      const instance = instanceFor(threadId, role, profile);
+      return instance === undefined ||
+        instance.profile.id !== profile ||
+        hasBlenderExtension(instance.profile) ||
+        instance.mcpPort === null ||
+        quitAsked(instance) ||
+        // A working program's agents are those of the threads holding it: its owner and sharers.
+        (role === "working" && instance.threadId !== threadId && !instance.sharers.has(threadId)) ||
+        // A shared master's, as Blender's relays: only the session that opened it for this thread.
+        (role === "master" && threadMasters.get(threadId)?.agentSession !== session)
+        ? undefined
+        : instance;
+    };
+    const before = held();
+    if (before === undefined) return { _tag: "none" } as const;
+    // A session that started since the last sync may hold the MCP now.
+    yield* syncProgramAgentAccess(before);
+    // A leave, release or quit while that ran takes the grant with it.
+    const instance = held();
+    const port = instance?.mcpPort ?? null;
+    if (instance === undefined || instance !== before || port === null) {
+      return { _tag: "none" } as const;
+    }
+    const open = instance.openFile ?? (instance.blendPath === "" ? null : instance.blendPath);
+    const folderProject = instance.profile.project.kind === "folder";
+    const file = folderProject ? "" : (open ?? "");
+    return {
+      _tag: "granted",
+      grant: instance.launchId,
+      port,
+      values: {
+        port,
+        instanceId: instance.instanceId,
+        file,
+        folder: folderProject ? instance.blendPath : file === "" ? "" : path.dirname(file),
+      },
+    } as const;
+  });
+
   const agentGrant: HostedBlender["Service"]["agentGrant"] = Effect.fn("HostedBlender.agentGrant")(
     function* ({ threadId, role, session, profile }) {
       const instance = instanceFor(threadId, role, profile);
@@ -7478,7 +7688,9 @@ const make = Effect.gen(function* () {
           const forThread = (threadId: ThreadId) =>
             revocation === null || threadId === revocation.threadId;
           // An ended session's request is forgotten wherever it waits: desktop, stopped or joined.
+          // Blender's switch (null) is Blender's alone; another program's grants end on its own.
           for (const [id, known] of threadMasters) {
+            if (revocation === null && !hasBlenderExtension(known.profile)) continue;
             if (forThread(id) && ended(known.agentSession)) known.agentSession = null;
           }
           yield* Effect.forEach(
@@ -7503,6 +7715,10 @@ const make = Effect.gen(function* () {
             },
             { discard: true },
           );
+          // Another program's own listener closes once no session may reach it.
+          yield* Effect.forEach([...instances.values()], syncProgramAgentAccess, {
+            discard: true,
+          });
         }),
       ),
       Effect.forkIn(serviceScope),
@@ -7551,11 +7767,10 @@ const make = Effect.gen(function* () {
     { threadId, relativePath }: { readonly threadId: ThreadId; readonly relativePath: string },
     /** `desktopOnly`: the preview's Move, which goes ahead only while the desktop Blender has it. */
     options:
-      | {
+      | (LaunchOptions & {
           readonly agentSession?: string;
           readonly desktopOnly?: boolean;
-          readonly profile?: HostedProgramProfile;
-        }
+        })
       | undefined,
     recover: string | null | undefined,
   ) {
@@ -7566,7 +7781,12 @@ const make = Effect.gen(function* () {
       options?.profile ??
       (known?.relativePath === relativePath ? known.profile : undefined) ??
       BLENDER_PROFILE;
-    const file = yield* checkedBlend(threadId, relativePath, profile);
+    const checked = yield* checkedBlend(threadId, relativePath, profile);
+    // The exact executable its caller approved, never one `find` resolves now.
+    const file =
+      options?.program === undefined
+        ? checked
+        : { ...checked, tools: { ...checked.tools, program: options.program } };
     if (releasedHolds(MASTER_OWNER, copyKeyOf(profile.id, masterFileOf(file.blendPath)))) {
       return yield* new HostedBlenderError({ reason: "stillSaving" });
     }
@@ -7598,12 +7818,20 @@ const make = Effect.gen(function* () {
           profile: file.profile,
         };
         known.chosen = true;
-        if (options?.agentSession !== undefined) known.agentSession = options.agentSession;
+        if (options?.agentSession !== undefined) {
+          const before = known.agentSession;
+          known.agentSession = options.agentSession;
+          // Another session's open moves the master's grant: the one before loses it.
+          const master = instances.get(masterKey(file.blendPath));
+          if (master !== undefined && before !== null && before !== options.agentSession) {
+            yield* endProgramAccess(master, { threadId, role: "master", session: before });
+          }
+        }
         threadMasters.set(threadId, known);
         heldStale = true;
         yield* checkMasters(file.blendPath).pipe(Effect.forkIn(serviceScope));
         return yield* inMasterQueue(file.blendPath)(
-          joinMaster(threadId, file, recover, options?.desktopOnly === true),
+          joinMaster(threadId, file, recover, options?.desktopOnly === true, authorizeOf(options)),
         );
       }),
     );
@@ -7620,6 +7848,8 @@ const make = Effect.gen(function* () {
     recover: string | null | undefined = undefined,
     /** Starts and joins nothing unless the desktop Blender still has the file. */
     desktopOnly = false,
+    /** Checked under the launch reservation, as an open's `authorize` is. */
+    authorize: Effect.Effect<void, HostedBlenderError> = Effect.void,
   ) {
     // Switched off while it waited in the master's queue.
     if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
@@ -7683,22 +7913,25 @@ const make = Effect.gen(function* () {
       if (desktopOnly) return yield* new HostedBlenderError({ reason: desktopGone(probe) });
       failedMasters.delete(file.blendPath);
       const instance = yield* claimLock.withPermits(1)(
-        Effect.suspend(() => {
-          reserved.delete(file.blendPath);
-          return startInstance(
-            {
-              role: "master",
-              threadId,
-              profile: file.profile,
-              relativePath: file.relativePath,
-              blendPath: file.blendPath,
-              agentWorkingCopy: false,
-              workspaceRoot: file.root,
-              recover: recover ?? null,
-            },
-            file.tools,
-          );
-        }),
+        Effect.andThen(
+          authorize,
+          Effect.suspend(() => {
+            reserved.delete(file.blendPath);
+            return startInstance(
+              {
+                role: "master",
+                threadId,
+                profile: file.profile,
+                relativePath: file.relativePath,
+                blendPath: file.blendPath,
+                agentWorkingCopy: false,
+                workspaceRoot: file.root,
+                recover: recover ?? null,
+              },
+              file.tools,
+            );
+          }),
+        ),
       );
       // A desktop Blender nobody could ask, or one that didn't answer in time.
       instance.desktopUnchecked = Option.isNone(probe) || probe.value._tag === "noAddon";
@@ -7726,6 +7959,8 @@ const make = Effect.gen(function* () {
     }
     yield* maybeGrant(instance);
     yield* syncForwards(instance);
+    // A session joining a master already running may hold its program's MCP.
+    yield* syncProgramAgentAccess(instance);
     yield* publishNow();
     return { _tag: "hosted" as const, desktopUnchecked: instance.desktopUnchecked };
   });
@@ -7868,6 +8103,10 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         known.agentSession = null;
         const instance = instances.get(masterKey(known.blendPath));
+        if (instance !== undefined) {
+          yield* endProgramAccess(instance, { threadId, role: "master" });
+          yield* syncProgramAgentAccess(instance);
+        }
         if (instance === undefined || !instance.masterThreads.has(threadId)) {
           if (threadMasters.get(threadId) === known) {
             threadMasters.delete(threadId);
@@ -8713,6 +8952,14 @@ const make = Effect.gen(function* () {
     copyBack,
     agentListener,
     agentGrant,
+    programGrant,
+    withProgramAgentLock: Effect.fn("HostedBlender.withProgramAgentLock")(function* <A, E>(
+      target: ProgramTarget,
+      effect: Effect.Effect<A, E>,
+    ) {
+      const instance = programFor(target);
+      return yield* instance === undefined ? effect : withAgentLock(instance, effect);
+    }),
     quit,
     reopen,
     dismiss,

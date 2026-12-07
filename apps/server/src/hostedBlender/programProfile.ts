@@ -38,15 +38,6 @@ export const programCommand = (
   values: Placeholders,
 ) => [program, ...fill(profile.launch.command.slice(1), values)];
 
-/** The variables the profile sets for its program, with a launch's placeholders filled. */
-export const programEnvironment = (profile: HostedProgramProfile, values: Placeholders) =>
-  Object.fromEntries(
-    Object.entries(profile.launch.env ?? {}).map(([name, value]) => [
-      name,
-      fillPlaceholders(value, values),
-    ]),
-  );
-
 /**
  * The document a main window's title names, without the unsaved marker the title read looks for:
  * the project file ending it, after its path or a `: ` (TouchDesigner's `TouchDesigner <build>:
@@ -150,6 +141,35 @@ export const namePattern = (pattern: string, fills: Readonly<Record<string, stri
   );
 
 /**
+ * The variables a profile sets for its program, each name once with the value that takes effect:
+ * its own `launch.env`, filled as its argv is, then each `tempDirEnv` name pointed at the
+ * program's private temp folder. The profile's schema keeps out names T3 sets itself.
+ */
+export const profileVariables = (
+  profile: HostedProgramProfile,
+  launch: {
+    readonly privateTemp: string;
+    readonly file?: string;
+    readonly folder?: string;
+    readonly instanceId?: string;
+  },
+): ReadonlyArray<readonly [string, string]> => {
+  const values = {
+    ...(launch.file === undefined ? {} : { file: launch.file }),
+    ...(launch.folder === undefined ? {} : { folder: launch.folder }),
+    ...(launch.instanceId === undefined ? {} : { instanceId: launch.instanceId }),
+  };
+  // As the helper applies them, a later assignment of a name replaces an earlier one.
+  const effective = new Map<string, string>([
+    ...Object.entries(profile.launch.env ?? {}).map(
+      ([name, value]) => [name, fillPlaceholders(value, values)] as const,
+    ),
+    ...(profile.launch.tempDirEnv ?? []).map((name) => [name, launch.privateTemp] as const),
+  ]);
+  return [...effective];
+};
+
+/**
  * The hidden display helper's command line for a program without Blender's extension: the
  * profile's command, then the arguments that load its hook's plugin, if it has one.
  */
@@ -157,6 +177,8 @@ export const programHelperArguments = (
   profile: HostedProgramProfile,
   launch: {
     readonly stateDir: string;
+    /** The helper's private temp folder for the program, its `TMPDIR`: `<stateDir>/tmp`. */
+    readonly privateTemp: string;
     /** The executable the profile's `find` located. */
     readonly program: string;
     /** A file project's file, or a folder project's folder; neither for an empty start. */
@@ -165,6 +187,8 @@ export const programHelperArguments = (
     readonly instanceId?: string;
     /** The person's own runtime directory, where their sound server's sockets are. */
     readonly userRuntime?: string;
+    /** Where its MCP listens, for a profile that registers one. */
+    readonly port?: number;
     readonly width: number;
     readonly height: number;
   },
@@ -184,6 +208,8 @@ export const programHelperArguments = (
     ...(profile.launch.audio && launch.userRuntime !== undefined
       ? ["--user-runtime", launch.userRuntime]
       : []),
+    // The profile's variables reach the program alone, never labwc or the helper.
+    ...profileVariables(profile, launch).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
     "--width",
     String(launch.width),
     "--height",
@@ -193,6 +219,7 @@ export const programHelperArguments = (
       ...(launch.file === undefined ? {} : { file: launch.file }),
       ...(launch.folder === undefined ? {} : { folder: launch.folder }),
       ...(launch.instanceId === undefined ? {} : { instanceId: launch.instanceId }),
+      ...(launch.port === undefined ? {} : { port: launch.port }),
     }),
     ...hookArguments(profile, {}),
   ];
@@ -210,3 +237,14 @@ export const launchParts = (text: string): Array<HostedProgramLaunchPart> =>
     .flatMap((piece, index): Array<HostedProgramLaunchPart> =>
       piece === "" ? [] : index % 2 === 1 && isLaunchValue(piece) ? [{ value: piece }] : [piece],
     );
+
+/** The variables of T3's own environment `passes` lets through, for a process T3 starts. */
+export const passedEnvironment = (
+  environment: Readonly<Record<string, string | undefined>>,
+  passes: (name: string) => boolean,
+): Record<string, string> =>
+  Object.fromEntries(
+    Object.entries(environment).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined && passes(entry[0]),
+    ),
+  );
