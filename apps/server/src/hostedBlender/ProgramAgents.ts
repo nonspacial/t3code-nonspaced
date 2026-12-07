@@ -598,6 +598,8 @@ const make = Effect.gen(function* () {
     }
     // Unique in the machine's queue: this server's process, and its count of opens.
     const id = `open-${process.pid}-${++opens}`;
+    // The thread's endings so far: one after this, as it settles, means nothing starts for it.
+    const since = yield* hostedBlender.endedMark;
     const opened = yield* Deferred.make<A, HostedBlenderToolError>();
     const waited = yield* Deferred.make<string>();
     const admitted = Effect.scoped(
@@ -614,13 +616,16 @@ const make = Effect.gen(function* () {
         if (answer === "cancelled") return;
         // Admitted after the call answered: what it was allowed then may have changed since.
         yield* stillMay(target);
-        waits.delete(key);
-        // The program's own hold takes this place over as it starts; the scope's end lets go
-        // of it only if nothing did.
+        // Still listed, and cancellable, until the launch has registered. The program's own hold
+        // takes this place over as it starts; the scope's end lets go of it only if nothing did.
         yield* Deferred.complete(
           opened,
-          open.pipe(Effect.provideService(HostedBlender.AdmittedHold, id)),
+          open.pipe(
+            Effect.provideService(HostedBlender.AdmittedHold, id),
+            Effect.provideService(HostedBlender.AgentOpenSince, since),
+          ),
         );
+        waits.delete(key);
       }),
     );
     // Its thread archived or deleted, its session ended, or the person's permission withdrawn

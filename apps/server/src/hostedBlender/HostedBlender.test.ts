@@ -9254,7 +9254,12 @@ const fakecad = Effect.fn(function* (
   profile: HostedProgramProfile = FAKECAD,
   host: Pick<
     Host,
-    "readiness" | "fileSystem" | "launchRecordGate" | "threadSettled" | "budgets"
+    | "readiness"
+    | "fileSystem"
+    | "launchRecordGate"
+    | "threadSettled"
+    | "budgets"
+    | "beforeThreadLookup"
   > & {
     readonly timings?: Partial<HostedBlender.HooklessTimings>;
     /** How long an agent's open waits within its call, and how often a wait checks again. */
@@ -9297,6 +9302,9 @@ const fakecad = Effect.fn(function* (
     ...(host.launchRecordGate === undefined ? {} : { launchRecordGate: host.launchRecordGate }),
     ...(host.threadSettled === undefined ? {} : { threadSettled: host.threadSettled }),
     ...(host.budgets === undefined ? {} : { budgets: host.budgets }),
+    ...(host.beforeThreadLookup === undefined
+      ? {}
+      : { beforeThreadLookup: host.beforeThreadLookup }),
   });
   // The agent tools' service over the same hosted program service, as the MCP server builds it.
   const allowed = new Set<string>([profile.id, BLENDER_PROFILE.id]);
@@ -12407,6 +12415,8 @@ describe("An agent's program tools", () => {
 const fakeBudgets = Effect.fn(function* (options: {
   readonly short?: ProgramBudgets.ProgramShortfall;
   readonly admitAtOnce?: boolean;
+  /** Holds a reservation once made, until opened. */
+  readonly reserveGate?: Deferred.Deferred<void>;
 }) {
   const admitGate = yield* Deferred.make<"admitted" | "cancelled">();
   const tracked: Array<ProgramBudgets.TrackedProgram> = [];
@@ -12417,13 +12427,19 @@ const fakeBudgets = Effect.fn(function* (options: {
   const unreserved: Array<string> = [];
   let short = options.short;
   const waitingSeen = yield* Deferred.make<string>();
+  const reservedSeen = yield* Deferred.make<void>();
   const service = ProgramBudgets.ProgramBudgets.of({
     budgetOf: () => Effect.succeed({ memoryBytes: 1024 ** 3, gpuMemoryBytes: 0, measured: false }),
     reserve: (input) =>
       Effect.sync(() => {
         reserved.push(input.id);
         return short;
-      }),
+      }).pipe(
+        Effect.tap(() => Deferred.succeed(reservedSeen, undefined)),
+        Effect.tap(() =>
+          options.reserveGate === undefined ? Effect.void : Deferred.await(options.reserveGate),
+        ),
+      ),
     unreserve: (id) =>
       Effect.sync(() => {
         unreserved.push(id);
@@ -12464,6 +12480,8 @@ const fakeBudgets = Effect.fn(function* (options: {
     roomy: () => {
       short = undefined;
     },
+    /** Told once a reservation is made. */
+    reservedSeen: Deferred.await(reservedSeen),
     /** Told the id of the first open that waits. */
     waitingSeen: Deferred.await(waitingSeen),
     admit: Deferred.succeed(admitGate, "admitted" as const),
@@ -12587,6 +12605,135 @@ describe("Memory budgets", () => {
       yield* budgets.admit;
       yield* TestClock.adjust("1 millis");
       expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a person's open interrupted once its memory is reserved leaves no reservation", () =>
+    Effect.gen(function* () {
+      const gate = yield* Deferred.make<void>();
+      const budgets = yield* fakeBudgets({ reserveGate: gate });
+      const { service, dir } = yield* fakecad("budget-interrupt", {}, FAKECAD, {
+        budgets: budgets.service,
+      });
+      const opening = yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedBlender.MemoryCheck, "ask"), Effect.forkScoped);
+      yield* budgets.reservedSeen;
+      // Interrupted right after the reservation is written, before any launch takes it over.
+      const interrupting = yield* Fiber.interrupt(opening).pipe(Effect.forkScoped);
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(interrupting);
+      expect(budgets.unreserved).toEqual(budgets.reserved);
+      expect(budgets.tracked).toEqual([]);
+      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a person's open of a program it already runs reserves nothing", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      const { service, awaitState } = yield* fakecad("budget-reuse", {}, FAKECAD, {
+        budgets: budgets.service,
+      });
+      yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedBlender.MemoryCheck, "ask"));
+      yield* awaitState((state) => state.status === "running");
+      expect(budgets.reserved).toHaveLength(1);
+      // Open again: the launch confirms nothing new starts, so nothing is asked or reserved.
+      yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedBlender.MemoryCheck, "ask"));
+      expect(budgets.reserved).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a program that quits while a person's open expected to reuse it is reserved for", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      let armed = false;
+      const reached = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { service, awaitState, awaitStatus } = yield* fakecad(
+        "budget-reuse-gone",
+        { close: "exits" },
+        FAKECAD,
+        {
+          budgets: budgets.service,
+          beforeThreadLookup: () =>
+            armed
+              ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(release)))
+              : Effect.void,
+        },
+      );
+      const ask = Effect.provideService(HostedBlender.MemoryCheck, "ask");
+      yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(ask);
+      yield* awaitState((state) => state.status === "running");
+      // Opened again while it runs: expected to reuse it, so nothing is reserved yet.
+      armed = true;
+      const again = yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(ask, Effect.forkScoped);
+      yield* Deferred.await(reached);
+      armed = false;
+      // It quits while that open prepares: the launch refuses to start one unreserved, and the
+      // open starts it again on memory reserved first.
+      yield* service.quit({ threadId, save: false });
+      yield* awaitStatus("stopped");
+      yield* Deferred.succeed(release, undefined);
+      yield* Fiber.join(again);
+      yield* awaitState((state) => state.status === "running");
+      expect(budgets.reserved).toHaveLength(2);
+      expect(budgets.tracked.map((program) => program.id)).toEqual(budgets.reserved);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("an agent's open admitted before its thread settled never starts after", () =>
+    Effect.gen(function* () {
+      const { service, dir } = yield* fakecad("budget-ended", {});
+      const since = yield* service.endedMark;
+      yield* service.closeOnSettle({ threadId });
+      const refused = yield* service
+        .open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(Effect.provideService(HostedBlender.AgentOpenSince, since), Effect.flip);
+      expect(refused.reason).toBe("threadEnded");
+      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("settling while an admitted open is still preparing starts nothing", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      // Each lookup of the thread's workspace, once armed, waits for the test.
+      let armed = false;
+      const reached = yield* Deferred.make<void>();
+      const release = yield* Deferred.make<void>();
+      const { service, programs, dir } = yield* fakecad("budget-preparing", {}, FAKECAD, {
+        budgets: budgets.service,
+        waitTimings: WAIT,
+        beforeThreadLookup: () =>
+          armed
+            ? Deferred.succeed(reached, undefined).pipe(Effect.andThen(Deferred.await(release)))
+            : Effect.void,
+      });
+      yield* programs.open(budgetCall).pipe(Effect.forkScoped);
+      yield* budgets.waitingSeen;
+      armed = true;
+      yield* budgets.admit;
+      yield* Deferred.await(reached);
+      // Still preparing: the wait is listed until it launches.
+      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toMatchObject([
+        { status: "waiting" },
+      ]);
+      yield* service.closeOnSettle({ threadId });
+      armed = false;
+      yield* Deferred.succeed(release, undefined);
+      yield* TestClock.adjust("1 millis");
+      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
+      expect(budgets.tracked).toEqual([]);
+      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
     }).pipe(Effect.scoped),
   );
 

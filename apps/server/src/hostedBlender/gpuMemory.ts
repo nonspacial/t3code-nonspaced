@@ -4,6 +4,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as Stream from "effect/Stream";
 import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
@@ -100,6 +101,8 @@ const CARD_TOTALS = ["--query-gpu=name,memory.total,memory.used", "--format=csv,
  * N/A. Only the `Process ID` and `Used GPU Memory` lines are read: a name may hold anything.
  */
 const processMemory = (text: string) => {
+  // A listing without its header was cut short: unknown, not a machine with nothing on its GPU.
+  if (!/^\s*Attached GPUs\s*:/m.test(text)) return undefined;
   const byPid = new Map<number, number | null>();
   let pid: number | undefined;
   for (const line of text.split("\n")) {
@@ -269,13 +272,16 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
         const before = byPid.get(pid);
         byPid.set(pid, bytes === null || before === null ? null : (before ?? 0) + bytes);
       };
-      const fromNvidia = nvidia
-        ? yield* settings.nvidiaSmi(PROCESSES).pipe(Effect.option)
+      const listed = nvidia
+        ? yield* settings.nvidiaSmi(PROCESSES).pipe(
+            Effect.map(processMemory),
+            Effect.orElseSucceed(() => undefined),
+          )
         : undefined;
-      if (fromNvidia?._tag === "Some") {
-        for (const [pid, used] of processMemory(fromNvidia.value)) {
-          if (asked.has(pid)) add(pid, used);
-        }
+      // An NVIDIA GPU nvidia-smi can't read leaves every program's GPU use unknown.
+      if (nvidia && listed === undefined) return undefined;
+      for (const [pid, used] of listed ?? []) {
+        if (asked.has(pid)) add(pid, used);
       }
       if (counted.size > 0) {
         const seen = new Set<string>();
@@ -291,14 +297,17 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
           }
         }
       }
-      return fromNvidia?._tag === "Some" || counted.size > 0 ? byPid : undefined;
+      return nvidia || counted.size > 0 ? byPid : undefined;
     },
   );
 
   const nvidiaCards = Effect.gen(function* () {
-    const totals = yield* settings.nvidiaSmi(CARD_TOTALS).pipe(Effect.option);
-    if (totals._tag === "Some") {
-      return csvRows(totals.value).map(([name, total, used]) => ({
+    const rows = yield* settings.nvidiaSmi(CARD_TOTALS).pipe(
+      Effect.map(csvRows),
+      Effect.orElseSucceed(() => []),
+    );
+    if (rows.length > 0) {
+      return rows.map(([name, total, used]) => ({
         name: name!,
         driver: "nvidia",
         source: "nvidiaSmi" as const,
@@ -341,16 +350,26 @@ export const layer = Layer.effect(
     return yield* make({
       procRoot: "/proc",
       sysRoot: "/sys",
+      // Its output counts only when it exited cleanly: a failed probe prints little or nothing.
       nvidiaSmi: (args) =>
-        spawner
-          .string(ChildProcess.make("nvidia-smi", [...args], { stdin: "ignore", stderr: "ignore" }))
-          .pipe(
-            Effect.timeoutOption("5 seconds"),
-            Effect.flatMap((text) =>
-              text._tag === "Some" ? Effect.succeed(text.value) : Effect.fail("timed out"),
-            ),
-            Effect.mapError((cause) => (typeof cause === "string" ? cause : "couldn't run")),
+        Effect.scoped(
+          Effect.gen(function* () {
+            const handle = yield* spawner.spawn(
+              ChildProcess.make("nvidia-smi", [...args], { stdin: "ignore", stderr: "ignore" }),
+            );
+            const [text, code] = yield* Effect.all(
+              [handle.stdout.pipe(Stream.decodeText(), Stream.mkString), handle.exitCode],
+              { concurrency: "unbounded" },
+            );
+            return Number(code) === 0 ? text : yield* Effect.fail(`exited with ${code}`);
+          }),
+        ).pipe(
+          Effect.timeoutOption("5 seconds"),
+          Effect.flatMap((text) =>
+            text._tag === "Some" ? Effect.succeed(text.value) : Effect.fail("timed out"),
           ),
+          Effect.mapError((cause) => (typeof cause === "string" ? cause : "couldn't run")),
+        ),
     });
   }),
 );

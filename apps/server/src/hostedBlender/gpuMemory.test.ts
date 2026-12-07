@@ -201,6 +201,27 @@ describe("GpuMemory", () => {
     ),
   );
 
+  it.effect("reads an nvidia-smi that answers nothing whole as unknown, never as none", () =>
+    run(
+      Effect.gen(function* () {
+        // It ran, but printed no process listing, or no card: an incomplete probe.
+        const fake = yield* machine({ nvidiaSmi: () => "" });
+        yield* fake.nvidiaDriver;
+        yield* fake.card("card0", "0000:01:00.0", "nvidia");
+        const gpus = yield* fake.gpus();
+        expect(yield* gpus.processes([100, 200])).toBeUndefined();
+        expect(yield* gpus.cards).toEqual([
+          {
+            name: "NVIDIA GPU (card0)",
+            driver: "nvidia",
+            integrated: false,
+            unreadable: "nvidiaSmiFailed",
+          },
+        ]);
+      }),
+    ),
+  );
+
   it.effect("reads an AMD card's totals from sysfs and each process's VRAM from fdinfo", () =>
     run(
       Effect.gen(function* () {

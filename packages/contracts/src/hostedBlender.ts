@@ -605,6 +605,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "quitInProgress",
       "notEnoughMemory",
       "needsAdmission",
+      "threadEnded",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
@@ -709,6 +710,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "This program's hook names {plugin}, a file T3 Code writes only for the programs it ships. Name your plugin's own path in the hook's arguments.";
       case "quitInProgress":
         return "The program said it is quitting but hasn't finished, so T3 Code leaves it running. Check it in the pane.";
+      case "threadEnded":
+        return "This thread settled while its program waited to open, so it didn't open.";
       case "needsAdmission":
         return "Opening this would start a new program, which has to wait for memory first.";
       case "notEnoughMemory":

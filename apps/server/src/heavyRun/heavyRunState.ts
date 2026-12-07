@@ -163,7 +163,8 @@ CREATE TABLE IF NOT EXISTS peaks (
   durationMs INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS peaksByJob ON peaks (jobKey);
-CREATE TABLE IF NOT EXISTS programs (
+-- Hosted programs' tables, named apart from those an unreleased build made with other columns.
+CREATE TABLE IF NOT EXISTS programHolds (
   id TEXT PRIMARY KEY,
   holder TEXT NOT NULL,
   program TEXT NOT NULL,
@@ -179,7 +180,7 @@ CREATE TABLE IF NOT EXISTS programs (
   pidStart TEXT,
   held INTEGER NOT NULL DEFAULT 0
 );
-CREATE TABLE IF NOT EXISTS programPeaks (
+CREATE TABLE IF NOT EXISTS programPeaksV2 (
   profile TEXT NOT NULL,
   peak INTEGER NOT NULL,
   -- Null where no GPU could be read: unknown, not none.
@@ -363,7 +364,7 @@ export class HeavyRunState {
 
   programs(): ReadonlyArray<ProgramRow> {
     return this.db
-      .prepare("SELECT * FROM programs ORDER BY startedAt, rowid")
+      .prepare("SELECT * FROM programHolds ORDER BY startedAt, rowid")
       .all() as unknown as ReadonlyArray<ProgramRow>;
   }
 
@@ -371,7 +372,7 @@ export class HeavyRunState {
   holdProgram(row: ProgramRow): void {
     this.db
       .prepare(
-        `INSERT OR REPLACE INTO programs (id, holder, program, profile, budget, gpuBudget, used,
+        `INSERT OR REPLACE INTO programHolds (id, holder, program, profile, budget, gpuBudget, used,
           gpuUsed, startedAt, ownerPid, ownerStart, pid, pidStart, held)
          VALUES (:id, :holder, :program, :profile, :budget, :gpuBudget, :used, :gpuUsed,
           :startedAt, :ownerPid, :ownerStart, :pid, :pidStart, :held)`,
@@ -385,27 +386,26 @@ export class HeavyRunState {
   ): void {
     this.db
       .prepare(
-        `UPDATE programs SET holder = :holder, used = :used, gpuUsed = :gpuUsed, pid = :pid,
+        `UPDATE programHolds SET holder = :holder, used = :used, gpuUsed = :gpuUsed, pid = :pid,
           pidStart = :pidStart WHERE id = :id`,
       )
       .run({ id, ...update });
   }
 
   releaseProgram(id: string): void {
-    this.db.prepare("DELETE FROM programs WHERE id = ?").run(id);
+    this.db.prepare("DELETE FROM programHolds WHERE id = ?").run(id);
   }
 
   /** An admitted open's place, unless the program's own hold has taken it over. */
   releaseAdmission(id: string): void {
-    this.db.prepare("DELETE FROM programs WHERE id = ? AND held = 0").run(id);
+    this.db.prepare("DELETE FROM programHolds WHERE id = ? AND held = 0").run(id);
   }
 
   /** The largest of a profile's recent peaks, as for a job. */
   programPeaks(profile: string): ProgramPeaks {
     const row = this.db
       .prepare(
-        `SELECT MAX(peak) AS peak, MAX(gpuPeak) AS gpuPeak FROM (SELECT peak, gpuPeak FROM
-          programPeaks WHERE profile = ? ORDER BY rowid DESC LIMIT ?)`,
+        `SELECT MAX(peak) AS peak, MAX(gpuPeak) AS gpuPeak FROM (SELECT peak, gpuPeak FROM programPeaksV2 WHERE profile = ? ORDER BY rowid DESC LIMIT ?)`,
       )
       .get(profile, RECENT_PEAKS) as { peak: number | null; gpuPeak: number | null } | undefined;
     return {
@@ -416,12 +416,12 @@ export class HeavyRunState {
 
   learnProgram(profile: string, peak: number, gpuPeak: number | null): void {
     this.db
-      .prepare("INSERT INTO programPeaks (profile, peak, gpuPeak) VALUES (?, ?, ?)")
+      .prepare("INSERT INTO programPeaksV2 (profile, peak, gpuPeak) VALUES (?, ?, ?)")
       .run(profile, peak, gpuPeak);
     this.db
       .prepare(
-        `DELETE FROM programPeaks WHERE profile = ? AND rowid NOT IN
-          (SELECT rowid FROM programPeaks WHERE profile = ? ORDER BY rowid DESC LIMIT ?)`,
+        `DELETE FROM programPeaksV2 WHERE profile = ? AND rowid NOT IN
+          (SELECT rowid FROM programPeaksV2 WHERE profile = ? ORDER BY rowid DESC LIMIT ?)`,
       )
       .run(profile, profile, RECENT_PEAKS);
   }

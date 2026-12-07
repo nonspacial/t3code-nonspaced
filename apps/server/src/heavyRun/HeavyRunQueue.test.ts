@@ -2024,6 +2024,37 @@ describe("HeavyRunQueue hosted programs", () => {
     ),
   );
 
+  it.effect("works on a queue file an earlier build of hosted programs made", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        // Its tables, as that build made them: no held flag, and a GPU peak that can't be null.
+        const legacy = new NodeSqlite.DatabaseSync(`${stateDir}/queue.sqlite`);
+        legacy.exec(`
+          CREATE TABLE programs (id TEXT PRIMARY KEY, holder TEXT NOT NULL, program TEXT NOT NULL,
+            profile TEXT NOT NULL, budget INTEGER NOT NULL, gpuBudget INTEGER, used INTEGER,
+            gpuUsed INTEGER, startedAt INTEGER NOT NULL, ownerPid INTEGER NOT NULL,
+            ownerStart TEXT NOT NULL, pid INTEGER, pidStart TEXT);
+          CREATE TABLE programPeaks (profile TEXT NOT NULL, peak INTEGER NOT NULL,
+            gpuPeak INTEGER NOT NULL);
+          INSERT INTO programPeaks VALUES ('blender', 1, 0);
+        `);
+        legacy.close();
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        // A run with no GPU reading learns no GPU peak, and its place goes with it.
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const hold = yield* queue.holdProgram(blender("p9", "thread-9", 4 * GiB));
+            yield* hold.report({ usedBytes: 3 * GiB });
+          }),
+        );
+        expect((yield* queue.status).programs).toEqual([]);
+        // The earlier build's peaks were never measured by this one: none are taken from them.
+        expect(yield* queue.programPeaks("blender")).toEqual({ peakBytes: 3 * GiB });
+      }),
+    ),
+  );
+
   it.effect("counts a program whose server died for as long as the program runs", () =>
     withState((stateDir) =>
       Effect.gen(function* () {

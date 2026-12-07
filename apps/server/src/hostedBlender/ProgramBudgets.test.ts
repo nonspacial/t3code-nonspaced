@@ -324,10 +324,9 @@ describe("ProgramBudgets", () => {
         });
         expect(yield* open("small", TOUCHDESIGNER)).toBeUndefined();
         yield* budgets.unreserve("small");
-        // A card whose use can't be read isn't checked against, once the cards are read again.
+        // Every decision reads the cards afresh: a card whose use can\'t be read isn\'t checked.
         const { usedBytes: _used, ...unknownUse } = gpus.cards[0]!;
         gpus.cards = [{ ...unknownUse, unreadable: "cardUseUnknown" }];
-        yield* TestClock.adjust("10 seconds");
         expect(yield* open("big-again", BIG_GPU)).toBeUndefined();
       }),
     ),

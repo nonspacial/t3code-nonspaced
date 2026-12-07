@@ -35,6 +35,7 @@ const serve = (
       open: () => Effect.void,
       joinsRunning: () => Effect.succeed(false),
       endedThreads: Stream.never,
+      endedMark: Effect.succeed(0),
       copyBack: () => Effect.die("unused"),
       quit: () => Effect.void,
       reopen: () => Effect.void,

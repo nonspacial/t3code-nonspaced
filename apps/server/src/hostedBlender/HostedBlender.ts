@@ -237,6 +237,15 @@ export const AdmittedHold = Context.Reference<string | undefined>("t3/hostedBlen
   defaultValue: () => undefined,
 });
 
+/**
+ * An agent's admitted open, by the `endedMark` it waited from: its thread settling since means
+ * nothing starts for it, decided as the launch registers.
+ */
+export const AgentOpenSince = Context.Reference<number | undefined>(
+  "t3/hostedBlender/AgentOpenSince",
+  { defaultValue: () => undefined },
+);
+
 export const HoldGate = Context.Reference<(copyPath: string) => Effect.Effect<void>>(
   "t3/hostedBlender/HoldGate",
   { defaultValue: () => () => Effect.void },
@@ -686,6 +695,8 @@ export class HostedBlender extends Context.Service<
     readonly programs: (threadId: ThreadId) => Effect.Effect<ReadonlyArray<RunningProgram>>;
     /** Each thread as it settles, is archived or is deleted. */
     readonly endedThreads: Stream.Stream<ThreadId>;
+    /** A count of threads' endings so far, for an agent's open to wait from (`AgentOpenSince`). */
+    readonly endedMark: Effect.Effect<number>;
     /**
      * Whether opening `relativePath` joins a program already running, which takes no more
      * memory: a master open in its master program, or a direct open of a file a shareable
@@ -1206,6 +1217,13 @@ const make = Effect.gen(function* () {
   const budgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
   // Threads settled, archived or deleted: what they asked for that hasn't started never starts.
   const endedThreads = yield* PubSub.unbounded<ThreadId>();
+  let endings = 0;
+  const endedAt = new Map<ThreadId, number>();
+  /** Marked before anything waits, so a launch registering after it sees it. */
+  const markEnded = (threadId: ThreadId) =>
+    Effect.sync(() => {
+      endedAt.set(threadId, ++endings);
+    }).pipe(Effect.andThen(PubSub.publish(endedThreads, threadId)));
   // Where setup finds the helper, for a program other than Blender when Blender isn't set up.
   const hiddenDisplay = yield* Effect.serviceOption(HiddenDisplayBinary.HiddenDisplayBinary);
   const lookupContext = yield* Effect.context<
@@ -4614,7 +4632,47 @@ const make = Effect.gen(function* () {
     }
   });
 
-  const startInstance = Effect.fnUntraced(function* (
+  /**
+   * Runs a person's open on memory reserved for it first, under the id its launch takes over.
+   * The release is in place before the reservation is made, and lets go only of a reservation
+   * nothing took over.
+   */
+  const reserving = <A, E, R>(
+    profile: HostedProgramProfile,
+    threadId: ThreadId,
+    file: string | undefined,
+    effect: Effect.Effect<A, E, R>,
+  ): Effect.Effect<A, E | HostedBlenderError, R> =>
+    Option.isNone(budgets)
+      ? effect
+      : Effect.acquireUseRelease(
+          Effect.gen(function* () {
+            const id = `reserved-${NodeCrypto.randomUUID()}`;
+            yield* reserveFor(profile, id, threadId, file);
+            return id;
+          }),
+          (id) =>
+            effect.pipe(
+              Effect.provideService(MemoryCheck, "skip"),
+              Effect.provideService(AdmittedHold, id),
+            ),
+          (id) => budgets.value.unreserve(id),
+        );
+
+  const startInstance: (
+    input: {
+      readonly role: HostedBlenderRole;
+      readonly threadId: ThreadId;
+      readonly profile: HostedProgramProfile;
+      readonly relativePath: string;
+      readonly blendPath: string;
+      readonly agentWorkingCopy: boolean;
+      readonly workspaceRoot: string;
+      readonly recover: string | null;
+      readonly shareable?: boolean;
+    },
+    tools: { readonly helper: string; readonly program: string },
+  ) => Effect.Effect<Instance, HostedBlenderError> = Effect.fnUntraced(function* (
     input: {
       readonly role: HostedBlenderRole;
       readonly threadId: ThreadId;
@@ -4636,17 +4694,19 @@ const make = Effect.gen(function* () {
     if (switchedOff) return yield* new HostedBlenderError({ reason: "notSetUp" });
     const memoryCheck = yield* MemoryCheck;
     if (memoryCheck === "join") return yield* new HostedBlenderError({ reason: "needsAdmission" });
-    const admittedHold = yield* AdmittedHold;
-    const instanceId = NodeCrypto.randomUUID();
     // A person is asked before a program that would crowd the machine opens; never queued. What
-    // it needs is reserved in the same step, under the id its hold takes over.
+    // it needs is reserved first, and the launch takes the reservation over.
     if (Option.isSome(budgets) && memoryCheck === "ask") {
-      yield* reserveFor(input.profile, instanceId, input.threadId, input.blendPath);
-      if (switchedOff) {
-        yield* budgets.value.unreserve(instanceId);
-        return yield* new HostedBlenderError({ reason: "notSetUp" });
-      }
+      return yield* reserving(
+        input.profile,
+        input.threadId,
+        input.blendPath,
+        startInstance(input, tools),
+      );
     }
+    const admittedHold = yield* AdmittedHold;
+    const agentSince = yield* AgentOpenSince;
+    const instanceId = NodeCrypto.randomUUID();
     const empty = input.blendPath === "";
     const launchFile: KeptFile =
       input.role === "master"
@@ -4771,6 +4831,11 @@ const make = Effect.gen(function* () {
     if (input.recover === null && waiting?.reloaded === true && waiting.recovery) {
       instance.reloadKept = { key: fileKeyOf(launchFile), at: waiting.keptAt };
     }
+    // With no wait since the check: a settlement either marked the thread first, and nothing
+    // starts, or finds this program registered and closes it.
+    if (agentSince !== undefined && (endedAt.get(input.threadId) ?? 0) > agentSince) {
+      return yield* new HostedBlenderError({ reason: "threadEnded" });
+    }
     instances.set(instance.key, instance);
     yield* publishNow();
     // Started now, so a quit straight after still runs its cleanup; a fiber interrupted before
@@ -4815,19 +4880,22 @@ const make = Effect.gen(function* () {
     // A person's open that will start a program reserves its memory before any copy is made or
     // moved back, so a refusal leaves nothing changed on disk. The launch then takes it over.
     const asking = Option.isSome(budgets) && (yield* MemoryCheck) === "ask";
-    const startsOne =
-      asking &&
-      instanceFor(threadId, undefined) === undefined &&
-      (copy ||
-        relativePath === undefined ||
-        !(yield* joinsRunning({ threadId, profile, role: "working", relativePath })));
-    if (!startsOne) return yield* opening(threadId, relativePath, choice, copy, profile, options);
-    const reservation = `open-${NodeCrypto.randomUUID()}`;
-    yield* reserveFor(profile, reservation, threadId, relativePath);
-    return yield* opening(threadId, relativePath, choice, copy, profile, options).pipe(
-      Effect.provideService(MemoryCheck, "skip"),
-      Effect.provideService(AdmittedHold, reservation),
-      Effect.ensuring(Option.isSome(budgets) ? budgets.value.unreserve(reservation) : Effect.void),
+    const rest = opening(threadId, relativePath, choice, copy, profile, options);
+    if (!asking) return yield* rest;
+    const reused =
+      instanceFor(threadId, undefined) !== undefined ||
+      (!copy &&
+        relativePath !== undefined &&
+        (yield* joinsRunning({ threadId, profile, role: "working", relativePath })));
+    if (!reused) return yield* reserving(profile, threadId, relativePath, rest);
+    // Expected to reuse a running program, which the launch confirms under its locks: one that
+    // has gone meanwhile is opened again, on memory reserved before its copy is touched.
+    return yield* rest.pipe(
+      Effect.provideService(MemoryCheck, "join"),
+      Effect.catchIf(
+        (error) => error.reason === "needsAdmission",
+        () => reserving(profile, threadId, relativePath, rest),
+      ),
     );
   });
 
@@ -6048,7 +6116,7 @@ const make = Effect.gen(function* () {
     "HostedBlender.closeOnSettle",
   )(function* ({ threadId }) {
     yield* Effect.annotateCurrentSpan({ threadId });
-    yield* PubSub.publish(endedThreads, threadId);
+    yield* markEnded(threadId);
     const instance = instanceFor(threadId, undefined);
     if (instance !== undefined && (yield* leaveShared(instance, threadId))) return;
     // With a Blender, its end holds the copy, however long a held close keeps it open.
@@ -6060,7 +6128,7 @@ const make = Effect.gen(function* () {
     "HostedBlender.forgetThread",
   )(function* ({ threadId }) {
     yield* Effect.annotateCurrentSpan({ threadId });
-    yield* PubSub.publish(endedThreads, threadId);
+    yield* markEnded(threadId);
     const found = instanceFor(threadId, undefined);
     const instance =
       found !== undefined && (yield* leaveShared(found, threadId)) ? undefined : found;
@@ -8333,6 +8401,7 @@ const make = Effect.gen(function* () {
   return HostedBlender.of({
     joinsRunning,
     endedThreads: Stream.fromPubSub(endedThreads),
+    endedMark: Effect.sync(() => endings),
     openMaster,
     reopenMaster,
     knowMaster,

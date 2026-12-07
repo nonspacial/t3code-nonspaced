@@ -6,7 +6,6 @@ import type {
   HostedProgramMemoryReport,
   HostedProgramProfile,
 } from "@t3tools/contracts";
-import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
@@ -110,8 +109,6 @@ const LEARNED_MARGIN = 1.1;
 const GPU_SHARE = 0.9;
 // Settings lists every program's use, so it is sampled whether or not anyone watches.
 const SAMPLE_INTERVAL = Duration.seconds(5);
-// A waiting open checks the GPU on each of the queue's polls; its cards change slower than that.
-const CARDS_KEPT = Duration.seconds(10);
 const MAX_TREE = 512;
 
 /** Use the kernel can't reclaim, as the heavy-run queue learns budgets: not file cache. */
@@ -190,18 +187,6 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
       Effect.logWarning(`hosted programs could not ${what}`, error).pipe(Effect.as(fallback)),
     );
 
-  let cardsRead: { readonly at: number; readonly cards: ReadonlyArray<HostedProgramGpu> } | null =
-    null;
-  const recentCards = Effect.gen(function* () {
-    const now = yield* Clock.currentTimeMillis;
-    if (cardsRead !== null && now - cardsRead.at < Duration.toMillis(CARDS_KEPT)) {
-      return cardsRead.cards;
-    }
-    const cards = yield* gpus.cards;
-    cardsRead = { at: now, cards };
-    return cards;
-  });
-
   const budgetOf: ProgramBudgets["Service"]["budgetOf"] = Effect.fn("ProgramBudgets.budgetOf")(
     function* (profile) {
       const peaks = Option.isNone(queue)
@@ -223,9 +208,12 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
     },
   );
 
-  /** What an open needs of the GPU, and the roomiest card's room, read outside the queue. */
+  /**
+   * What an open needs of the GPU, and the roomiest card's room, read afresh for each decision
+   * (one nvidia-smi call): a cached reading beside newer program use could count room twice.
+   */
   const gpuNeed = Effect.fn("ProgramBudgets.gpuNeed")(function* (gpuBudget: number) {
-    const room = gpuBudget === 0 ? undefined : roomiestCard(yield* recentCards);
+    const room = gpuBudget === 0 ? undefined : roomiestCard(yield* gpus.cards);
     return { budgetBytes: gpuBudget, room } satisfies HeavyRunQueue.GpuNeed;
   });
 
