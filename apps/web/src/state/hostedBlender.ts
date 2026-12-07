@@ -210,12 +210,16 @@ export function useProgramAgentsAllowed(
   return profile === BLENDER_PROFILE_ID ? blender : other;
 }
 
+/** The stream's access, and why fetching it failed: a refusal, or the network. */
 export function useHostedBlenderStreamAccess(
   environmentId: EnvironmentId,
   profile: HostedProgramProfileId = BLENDER_PROFILE_ID,
-): DeviceHubAccess | null {
+): { readonly access: DeviceHubAccess | null; readonly failure: unknown } {
   const result = useAtomValue(streamAccessAtom({ environmentId, profile }));
-  return AsyncResult.isSuccess(result) ? result.value : null;
+  return {
+    access: AsyncResult.isSuccess(result) ? result.value : null,
+    failure: AsyncResult.isFailure(result) ? Cause.squash(result.cause) : null,
+  };
 }
 
 /** A refused upgrade means the ticket expired; this mints a fresh one. */
@@ -266,12 +270,6 @@ export function readLatest<A, E>(
 }
 
 const isHostedBlenderError = Schema.is(HostedBlenderError);
-
-/** A discard refused because Blender has another file open than the one its dialog named. */
-export const isOpenFileChanged = (cause: Cause.Cause<unknown>) => {
-  const error = Cause.squash(cause);
-  return isHostedBlenderError(error) && error.reason === "openFileChanged";
-};
 
 /**
  * Moves the person's viewport window to a view link's camera on `relativePath`. A Blender still

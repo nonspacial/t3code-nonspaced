@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
+import * as TestClock from "effect/testing/TestClock";
 import { HttpRouter, HttpServer } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
@@ -329,5 +330,91 @@ it.effect("passes visibility on, and handles a viewer's messages one at a time",
     expect(seen[1]).toEqual({ type: "key", code: 1, pressed: true });
     expect(seen[2]).toBe("ack");
     expect(seen.at(-1)).toEqual({ visible: true });
+  }),
+);
+
+it.effect("answers a viewer's ping at once, so a client can tell a live link from a dead one", () =>
+  Effect.gen(function* () {
+    const output = yield* Queue.make<HostedBlender.HostedBlenderViewerOutput>();
+    const inputs: unknown[] = [];
+    const socket = yield* serve([AuthOrchestrationReadScope], () =>
+      Effect.succeed({
+        _tag: "attached" as const,
+        viewer: {
+          output,
+          ack: Effect.void,
+          resize: () => Effect.void,
+          setVisible: () => Effect.void,
+          input: (message) => Effect.sync(() => inputs.push(message)),
+        },
+      }),
+    );
+    const pong = Promise.withResolvers<unknown>();
+    socket.addEventListener("message", (event) => {
+      if (typeof event.data === "string") pong.resolve(JSON.parse(event.data));
+    });
+    // A watch-only session pings too: liveness needs no control.
+    socket.addEventListener("open", () => socket.send(JSON.stringify({ type: "ping" })));
+    expect(yield* Effect.promise(() => pong.promise)).toEqual({ type: "pong" });
+    expect(inputs).toEqual([]);
+  }),
+);
+
+const silentViewer = (detached: { count: number }) =>
+  Effect.acquireRelease(
+    Effect.gen(function* () {
+      const output = yield* Queue.make<HostedBlender.HostedBlenderViewerOutput>();
+      return {
+        _tag: "attached" as const,
+        viewer: {
+          output,
+          ack: Effect.void,
+          resize: () => Effect.void,
+          setVisible: () => Effect.void,
+          input: () => Effect.void,
+        },
+      };
+    }),
+    () => Effect.sync(() => (detached.count += 1)),
+  );
+
+it.effect(
+  "lets go of a viewer whose link died, so the same phone back on another network isn't locked out",
+  () =>
+    Effect.gen(function* () {
+      const detached = { count: 0 };
+      const socket = yield* serve([AuthOrchestrationReadScope], () => silentViewer(detached));
+      const closed = Promise.withResolvers<void>();
+      const pong = Promise.withResolvers<void>();
+      socket.addEventListener("close", () => closed.resolve());
+      socket.addEventListener("message", () => pong.resolve());
+      socket.addEventListener("open", () => socket.send(JSON.stringify({ type: "ping" })));
+      yield* Effect.promise(() => pong.promise);
+      // A Wi-Fi to cellular handoff: the old socket goes silent, and nothing closes it.
+      yield* TestClock.adjust("10 seconds");
+      expect(detached.count).toBe(0);
+      yield* TestClock.adjust("5 seconds");
+      yield* Effect.promise(() => closed.promise);
+      expect(detached.count).toBe(1);
+    }),
+);
+
+it.effect("keeps a viewer that never pinged, or that says it is off screen, however quiet", () =>
+  Effect.gen(function* () {
+    const detached = { count: 0 };
+    // A client from before pings, quiet on an idle viewport.
+    const older = yield* serve([AuthOrchestrationReadScope], () => silentViewer(detached));
+    // A throttled background tab, which said it was hidden before going quiet.
+    const hidden = yield* serve([AuthOrchestrationReadScope], () => silentViewer(detached));
+    const answered = Promise.withResolvers<void>();
+    hidden.addEventListener("message", () => answered.resolve());
+    hidden.addEventListener("open", () => {
+      hidden.send(JSON.stringify({ type: "ping" }));
+      hidden.send(JSON.stringify({ type: "visibility", visible: false }));
+    });
+    yield* Effect.promise(() => answered.promise);
+    yield* TestClock.adjust("1 minute");
+    expect(detached.count).toBe(0);
+    expect([older.readyState, hidden.readyState]).toEqual([WebSocket.OPEN, WebSocket.OPEN]);
   }),
 );

@@ -159,11 +159,9 @@ import {
 import { editPendingThreadMessage } from "../../state/edit-pending-thread-message";
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
-import {
-  chatHostedBlenderThread,
-  watchableHostedBlender,
-} from "@t3tools/client-runtime/state/hosted-blender";
-import { useHostedBlenderState } from "../../state/hostedBlender";
+import { chatHostedBlenderThread } from "@t3tools/client-runtime/state/hosted-blender";
+import { programsEntry, railItems } from "@t3tools/client-runtime/state/hosted-programs";
+import { useHostedBlenderMasterState, useHostedBlenderState } from "../../state/hostedBlender";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";
 import { previewEnvironment, useThreadServerBrowserTabCount } from "../../state/preview";
 import { useHtmlRenderTheme } from "./HtmlRenderWebView";
@@ -504,22 +502,28 @@ function ThreadDetailBody(
       ...(tabId === undefined ? {} : { tabId }),
     });
   };
-  // Watched only while a turn runs, as on web: a thread opened and read holds no Blender stream.
-  const watchableBlender = watchableHostedBlender(
-    useHostedBlenderState(
-      chatHostedBlenderThread(
-        props.serverConfig,
-        props.draftMode || props.selectedThread.runtime?.activeRunId == null
-          ? null
-          : { environmentId: props.environmentId, threadId: props.selectedThread.id },
-      ),
-    ).data,
+  // The way into the thread's programs whenever its rail has one, read from the same state. Only
+  // where hosting is on: reading it starts no stream.
+  const programsThread = chatHostedBlenderThread(
+    props.serverConfig,
+    props.draftMode
+      ? null
+      : { environmentId: props.environmentId, threadId: props.selectedThread.id },
   );
-  const openBlender = () => {
+  const programs = programsEntry(
+    railItems(
+      useHostedBlenderState(programsThread).data,
+      useHostedBlenderMasterState(programsThread).data,
+      "working",
+    ),
+  );
+  // Opens the program the button names; the Programs screen falls back to the first if it went.
+  const openPrograms = (program: string) => {
     Keyboard.dismiss();
-    navigation.navigate("ThreadBlender", {
+    navigation.navigate("ThreadPrograms", {
       environmentId: props.environmentId,
       threadId: props.selectedThread.id,
+      program,
     });
   };
   const isKeyboardVisible = useKeyboardState((state) => state.isVisible);
@@ -986,7 +990,7 @@ function ThreadDetailBody(
     agentsSegment !== null ||
     devicePreviewCount > 0 ||
     browserTabCount > 0 ||
-    watchableBlender !== null;
+    programs !== null;
   const selectedThreadFeed = props.selectedThreadFeed;
   // A palette message result opens the thread at that message: earlier
   // history loads until the message is in the feed, which then scrolls to it.
@@ -1773,8 +1777,8 @@ function ThreadDetailBody(
                         ? { count: browserTabCount, onPress: () => openBrowserPreview() }
                         : null
                     }
-                    blenderPreview={
-                      watchableBlender ? { ...watchableBlender, onPress: openBlender } : null
+                    programsPreview={
+                      programs ? { ...programs, onPress: () => openPrograms(programs.id) } : null
                     }
                     showScrollToEnd={showScrollToEndButton}
                     onScrollToEnd={handleScrollToEnd}

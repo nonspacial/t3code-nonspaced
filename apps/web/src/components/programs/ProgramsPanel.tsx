@@ -1,10 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
 import {
-  BLENDER_NAME,
-  otherPrograms,
-  servesHostedPrograms,
-} from "@t3tools/client-runtime/state/hosted-blender";
+  activeRailId,
+  copyTargetOf,
+  railItems,
+} from "@t3tools/client-runtime/state/hosted-programs";
 import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
 import { BotIcon, PlusIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
@@ -37,7 +38,7 @@ import { useBlenderRoleStore } from "../blender/blenderRole";
 import { ProfileIcon } from "./ProfileIcon";
 import { ProgramRail } from "./ProgramRail";
 import { useCopyBack } from "./useCopyBack";
-import { blenderRailProgram, CREATE_WITH_AGENT_COMING, otherRailProgram } from "./railProgram";
+import { CREATE_WITH_AGENT_COMING, railProgramOf } from "./railProgram";
 
 /**
  * The thread's hosted programs in one right-panel surface: a rail of programs beside the one
@@ -56,21 +57,18 @@ export function ProgramsPanel(props: {
   const master = useHostedBlenderMasterState(props.threadRef);
   const threadKey = scopedThreadKey(props.threadRef);
   const role = useBlenderRoleStore((store) => store.roles[threadKey] ?? "working");
-  const blender = blenderRailProgram(working, master, role);
-  const programs = [
-    ...(blender === null ? [] : [blender]),
-    ...otherPrograms(working).map(otherRailProgram),
-  ];
+  const items = railItems(working, master, role);
+  const programs = items.map(railProgramOf);
   // The program shown is the pane's own choice, kept outside so the mini-player can float another.
   const chosen = useBlenderRoleStore((store) => store.programs[threadKey]);
-  const activeId = programs.find((program) => program.id === chosen)?.id ?? programs[0]?.id ?? null;
+  const activeId = activeRailId(items, chosen);
   // Only a host with hosted programs copies back, and only for those who may change files there.
   const serves = servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId));
   const canCopyBack = useAtomValue(
     hostedBlenderEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
   );
   const copyBack = useCopyBack(props.threadRef);
-  const target = working !== null && "copyTarget" in working ? working.copyTarget : undefined;
+  const target = copyTargetOf(working);
   return (
     <div className="flex h-full min-h-0">
       {copyBack.dialog}

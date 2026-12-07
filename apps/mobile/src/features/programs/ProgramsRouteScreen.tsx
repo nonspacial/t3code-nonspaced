@@ -1,0 +1,971 @@
+import { useAtomValue } from "@effect/atom-react";
+import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
+import {
+  type HostedBlenderControl,
+  VIEW_ONLY,
+} from "@t3tools/client-runtime/hosted-blender/stream";
+import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
+import {
+  BLENDER_NAME,
+  blenderHosting,
+  blenderUnsaved,
+  blendFileName,
+  programOfThread,
+  quitFileOf,
+  servesHostedPrograms,
+  stillSavingText,
+} from "@t3tools/client-runtime/state/hosted-blender";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import {
+  activeRailId,
+  copyTargetOf,
+  hookAnswers,
+  railItems,
+  railTap,
+  type RailItem,
+} from "@t3tools/client-runtime/state/hosted-programs";
+import {
+  BLENDER_PROFILE_ID,
+  EnvironmentId,
+  type HostedBlenderMasterState,
+  type HostedBlenderRole,
+  type HostedBlenderRunningState,
+  type HostedBlenderThreadState,
+  type HostedProgram,
+  type HostedProgramState,
+  hostedProgramAllowsAgents,
+  ThreadId,
+} from "@t3tools/contracts";
+import { useGT, useMessages } from "gt-react-native";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { ScrollView, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
+import { SymbolView } from "../../components/ui/AppSymbol";
+import { AppText } from "../../components/ui/AppText";
+import { Button } from "../../components/ui/Button";
+import { ControlPill } from "../../components/ui/ControlPill";
+import * as Dialog from "../../components/ui/Dialog";
+import { GlassSurface } from "../../components/ui/GlassSurface";
+import { Notice } from "../../components/ui/Notice";
+import { PaneSheet } from "../../components/ui/PaneSheet";
+import { SheetCloseButton } from "../../components/ui/SheetHeader";
+import { useAppForeground } from "../../lib/appState";
+import { cn } from "../../lib/cn";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
+import { formSheetDetents } from "../../native/sheet-surface";
+import {
+  hostedBlenderEnvironment,
+  useHostedBlenderMasterState,
+  useHostedBlenderState,
+} from "../../state/hostedBlender";
+import { formatEnvironmentQueryError } from "../../state/query";
+import { environmentServerConfigsAtom } from "../../state/server";
+import { useAtomCommand } from "../../state/use-atom-command";
+import {
+  BlenderStateCard,
+  HeldCopiesNotice,
+  KeptCopyCard,
+  ProgramStream,
+  ReloadNotices,
+  StateMessage,
+} from "../blender/BlenderPane";
+import type { BlenderStreamRef } from "../blender/BlenderStreamWebView";
+import { RailLayout } from "../layout/RailLayout";
+import { openSettings } from "../settings/settings-navigation";
+import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
+import { CopiesSheet } from "./CopiesSheet";
+import { askOpenAnyway } from "./openAnyway";
+import { ProgramRail } from "./ProgramRail";
+import { useCopyBack } from "./useCopyBack";
+import { type ProgramFrame, useProgramScreenshot } from "./useProgramScreenshot";
+import { useQuitProgram } from "./useQuitProgram";
+
+const BLENDER: HostedProgram = { id: BLENDER_PROFILE_ID, name: BLENDER_NAME };
+const fileName = (relativePath: string) => relativePath.slice(relativePath.lastIndexOf("/") + 1);
+
+interface Thread {
+  readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
+}
+
+/** What the Programs screen and its deep link name: the thread, and the program and copy shown. */
+export type ProgramsRouteParams = {
+  readonly environmentId: string;
+  readonly threadId: string;
+  readonly program?: string;
+  readonly role?: HostedBlenderRole;
+};
+
+/** The thread's hosted programs: one stream at a time, chosen from a row or rail of programs. */
+export function ProgramsRouteScreen({ route }: StaticScreenProps<ProgramsRouteParams>) {
+  const navigation = useNavigation();
+  const onClose = () => navigation.goBack();
+  const { environmentId, threadId } = route.params;
+  const isBlankLink = environmentId.trim().length === 0 || threadId.trim().length === 0;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pops a deep-linked route with a blank environment or thread off the navigator
+  useEffect(() => {
+    if (isBlankLink) onClose();
+  }, [isBlankLink, onClose]);
+  if (isBlankLink) return null;
+  return (
+    <ProgramsScreen
+      environmentId={EnvironmentId.make(environmentId)}
+      threadId={ThreadId.make(threadId)}
+      program={route.params.program}
+      role={route.params.role ?? "working"}
+      // The route holds what is shown, so a deep link opens it and Back keeps it.
+      onShow={(next) => navigation.setParams(next)}
+      onClose={onClose}
+    />
+  );
+}
+
+function ProgramsScreen(
+  props: Thread & {
+    readonly program: string | undefined;
+    readonly role: HostedBlenderRole;
+    readonly onShow: (next: {
+      readonly program?: string;
+      readonly role?: HostedBlenderRole;
+    }) => void;
+    readonly onClose: () => void;
+  },
+) {
+  const gt = useGT();
+  const insets = useSafeAreaInsets();
+  const { themeVariables } = useAppearancePreferences();
+  const working = useHostedBlenderState(props);
+  const master = useHostedBlenderMasterState(props).data;
+  const items = railItems(working.data, master, props.role);
+  const activeId = activeRailId(items, props.program);
+  const active = items.find((item) => item.id === activeId) ?? null;
+  const [copiesOpen, setCopiesOpen] = useState(false);
+  const serves = servesHostedPrograms(
+    useAtomValue(environmentServerConfigsAtom).get(props.environmentId),
+  );
+  const canCopyBack = useAtomValue(
+    hostedBlenderEnvironment.copyBack.permissionAtom(props.environmentId),
+  );
+  const copyBack = useCopyBack(props);
+  const target = copyTargetOf(working.data);
+  const onTap = (item: RailItem) => {
+    switch (railTap({ activeId, copiesOpen }, item)) {
+      case "switch":
+        setCopiesOpen(false);
+        return props.onShow({ program: item.id });
+      case "openCopies":
+        return setCopiesOpen(true);
+      case "closeCopies":
+        return setCopiesOpen(false);
+      case "none":
+        return;
+    }
+  };
+  return (
+    <View className="flex-1" style={{ backgroundColor: themeVariables["--color-sheet-solid"] }}>
+      <RailLayout
+        renderBar={(row) => (
+          <View className="px-3" style={{ paddingTop: Math.max(insets.top, 12) }}>
+            <GlassSurface className="flex-row items-center gap-1 p-1">
+              <SheetCloseButton accessibilityLabel={gt`Close programs`} onClose={props.onClose} />
+              {row === null ? (
+                <AppText numberOfLines={1} className="flex-1 px-1 font-t3-medium text-base">
+                  {gt`Programs`}
+                </AppText>
+              ) : (
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} className="flex-1">
+                  {row}
+                </ScrollView>
+              )}
+            </GlassSurface>
+          </View>
+        )}
+        renderRail={(orientation) =>
+          items.length === 0 ? null : (
+            <ProgramRail
+              items={items}
+              activeId={activeId}
+              orientation={orientation}
+              onTap={onTap}
+            />
+          )
+        }
+      >
+        <ProgramContent
+          // Each program and copy keeps its own control, details and stream.
+          key={`${activeId ?? "none"}:${props.role}`}
+          {...props}
+          working={working.data}
+          workingError={working.error}
+          onRetry={working.refresh}
+          master={master}
+          activeId={activeId}
+          copies={active?.copies !== null && active?.copies !== undefined}
+        />
+      </RailLayout>
+      <CopiesSheet
+        item={active}
+        open={copiesOpen}
+        onClose={() => setCopiesOpen(false)}
+        onShowCopy={(role) => props.onShow({ program: BLENDER_PROFILE_ID, role })}
+        {...(serves && canCopyBack && target !== undefined
+          ? { onCopyBack: () => copyBack(target) }
+          : {})}
+      />
+    </View>
+  );
+}
+
+/** The program shown: Blender's working copy or master, or another of the thread's programs. */
+function ProgramContent(
+  props: Thread & {
+    readonly working: HostedBlenderThreadState | null;
+    readonly workingError: string | null;
+    readonly onRetry: () => void;
+    readonly master: HostedBlenderMasterState | null;
+    readonly activeId: string | null;
+    readonly role: HostedBlenderRole;
+    readonly copies: boolean;
+  },
+) {
+  const gt = useGT();
+  const { themeVariables } = useAppearancePreferences();
+  const working = props.working;
+  if (working === null) {
+    return (
+      <StateMessage>
+        {props.workingError ? (
+          <>
+            <AppText selectable className="text-center text-sm text-foreground-muted">
+              {props.workingError}
+            </AppText>
+            <View className="items-center">
+              <Button label={gt`Retry`} tone="secondary" onPress={props.onRetry} />
+            </View>
+          </>
+        ) : (
+          <AppActivityIndicator color={themeVariables["--color-icon"]} />
+        )}
+      </StateMessage>
+    );
+  }
+  if (props.activeId !== null && props.activeId !== BLENDER_PROFILE_ID) {
+    const other = programOfThread(working, props.activeId);
+    return other === null ? (
+      <BlenderStateCard
+        environmentId={props.environmentId}
+        threadId={props.threadId}
+        state={working}
+      />
+    ) : (
+      <OtherProgram environmentId={props.environmentId} threadId={props.threadId} state={other} />
+    );
+  }
+  const copy = props.copies ? props.role : null;
+  const heldBehind = "heldBehind" in working ? working.heldBehind : undefined;
+  return (
+    <View className="flex-1">
+      {heldBehind === undefined ? null : (
+        <HeldCopiesNotice environmentId={props.environmentId} behind={heldBehind} />
+      )}
+      {copy === "master" ? (
+        <MasterBlender
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          state={props.master}
+        />
+      ) : working.status === "running" ? (
+        <RunningProgram
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          state={working}
+          program={BLENDER}
+          copy={copy}
+        />
+      ) : (
+        <>
+          <StatusLead program={BLENDER} copy={copy} file={null} />
+          <BlenderStateCard
+            environmentId={props.environmentId}
+            threadId={props.threadId}
+            state={working}
+          />
+        </>
+      )}
+    </View>
+  );
+}
+
+function MasterBlender(props: Thread & { readonly state: HostedBlenderMasterState | null }) {
+  const gt = useGT();
+  const state = props.state;
+  const lead = (
+    <StatusLead
+      program={BLENDER}
+      copy="master"
+      file={state === null || state.status === "none" ? null : fileName(state.relativePath)}
+    />
+  );
+  if (state?.status === "running") {
+    return (
+      <>
+        {state.desktopUnchecked === true ? (
+          <View className="px-3 pt-2">
+            <Notice
+              message={gt`A desktop Blender T3 Code couldn't ask was running when the master opened, and may have it open too. Whichever saves second overwrites the other's work.`}
+            />
+          </View>
+        ) : null}
+        <RunningProgram {...props} state={state} program={BLENDER} copy="master" role="master" />
+      </>
+    );
+  }
+  if (state?.status === "closed" || state?.status === "crashed") {
+    return (
+      <>
+        {lead}
+        <KeptCopyCard {...props} copies={state.copies} role="master" />
+      </>
+    );
+  }
+  if (state?.status === "notOpen" || state?.status === "failed") {
+    return (
+      <>
+        {lead}
+        <MasterCard {...props} state={state} />
+      </>
+    );
+  }
+  return (
+    <>
+      {lead}
+      <StateMessage>
+        <AppActivityIndicator colorClassName="accent-icon" />
+        {state?.status === "starting" ? (
+          <AppText className="text-center font-t3-medium text-base">{gt`Starting Blender…`}</AppText>
+        ) : null}
+      </StateMessage>
+    </>
+  );
+}
+
+/** A master T3 Code isn't running: open it here, or move it in from the desktop Blender. */
+function MasterCard(
+  props: Thread & {
+    readonly state: Extract<HostedBlenderMasterState, { status: "notOpen" | "failed" }>;
+  },
+) {
+  const gt = useGT();
+  const locale = useFormattingLocale();
+  const canOpen = useAtomValue(
+    hostedBlenderEnvironment.openMaster.permissionAtom(props.environmentId),
+  );
+  const canMove = useAtomValue(
+    hostedBlenderEnvironment.moveIntoT3.permissionAtom(props.environmentId),
+  );
+  const openMaster = useAtomCommand(hostedBlenderEnvironment.openMaster, { reportFailure: false });
+  const moveIntoT3 = useAtomCommand(hostedBlenderEnvironment.moveIntoT3, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const { state } = props;
+  const name = fileName(state.relativePath);
+  const run = async (action: "open" | "move", openAnyway = false) => {
+    setBusy(true);
+    // Move names the master shown, so a stale tap can't move a different one.
+    const result = await (
+      action === "open"
+        ? openMaster({
+            environmentId: props.environmentId,
+            input: { threadId: props.threadId, ...(openAnyway ? { openAnyway } : {}) },
+          })
+        : moveIntoT3({
+            environmentId: props.environmentId,
+            input: { threadId: props.threadId, relativePath: state.relativePath },
+          })
+    ).finally(() => setBusy(false));
+    if (result._tag === "Success") return;
+    if (askOpenAnyway(squashAtomCommandFailure(result), locale, () => void run(action, true))) {
+      return;
+    }
+    Dialog.alert(
+      action === "open" ? gt`Couldn't open the master` : gt`Couldn't move into T3 Code`,
+      stillSavingText(result.cause, name) ?? formatEnvironmentQueryError(result.cause),
+    );
+  };
+  const onDesktop = state.status === "notOpen" && state.desktop === "open";
+  const title =
+    state.status === "failed"
+      ? gt`Blender didn't start`
+      : onDesktop
+        ? gt`Open in your desktop Blender`
+        : gt`Master not open in T3 Code`;
+  const detail =
+    state.status === "failed"
+      ? gt`Blender couldn't open ${{ name }} on the hidden display. Check that Blender opens it, then open it again.`
+      : state.desktop === "open"
+        ? state.desktopDirty
+          ? gt`Move into T3 Code saves ${{ name }} in your desktop Blender, with its unsaved changes, quits that Blender and opens the file here. Its undo history is lost.`
+          : gt`Move into T3 Code saves ${{ name }} in your desktop Blender, quits that Blender and opens the file here. Its undo history is lost.`
+        : state.desktop === "noAddon"
+          ? gt`A desktop Blender is running, but T3 Code can't reach its MCP add-on to see whether it has ${{ name }} open. Save and close the file there before opening it here.`
+          : gt`${{ name }} isn't open in a master Blender. Agents copy their proven changes into it there.`;
+  return (
+    <StateMessage>
+      <AppText className="text-center font-t3-medium text-base">{title}</AppText>
+      <AppText className="text-center text-sm text-foreground-muted">{detail}</AppText>
+      {/* Android's Button starts itself on its line; a content-wide box centres it. */}
+      {onDesktop ? (
+        canMove ? (
+          <View className="self-center">
+            <Button
+              label={gt`Move into T3 Code`}
+              disabled={busy}
+              onPress={() => void run("move")}
+            />
+          </View>
+        ) : null
+      ) : canOpen ? (
+        <View className="self-center">
+          <Button
+            label={gt`Open in T3 Code`}
+            tone="secondary"
+            disabled={busy}
+            onPress={() => void run("open")}
+          />
+        </View>
+      ) : null}
+    </StateMessage>
+  );
+}
+
+type EndedProgram = Extract<HostedProgramState, { status: "closed" | "crashed" }>;
+const ended = (state: HostedProgramState): state is EndedProgram =>
+  state.status === "closed" || state.status === "crashed";
+
+/** Another of the thread's programs: its stream, what its last run left, or a failed start. */
+function OtherProgram(props: Thread & { readonly state: HostedProgramState }) {
+  const gt = useGT();
+  const { state } = props;
+  const { program } = state;
+  if (state.status === "running") {
+    return (
+      <RunningProgram
+        environmentId={props.environmentId}
+        threadId={props.threadId}
+        state={state}
+        program={program}
+        copy={null}
+      />
+    );
+  }
+  return (
+    <View className="flex-1">
+      <StatusLead program={program} copy={null} file={null} />
+      {state.status === "starting" ? (
+        <StateMessage>
+          <AppActivityIndicator colorClassName="accent-icon" />
+          <AppText className="text-center font-t3-medium text-base">
+            {gt`Starting ${{ program: program.name }}…`}
+          </AppText>
+        </StateMessage>
+      ) : ended(state) ? (
+        <OtherReopenCard
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          state={state}
+        />
+      ) : (
+        <OtherFailedCard
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          program={program}
+        />
+      )}
+    </View>
+  );
+}
+
+/**
+ * What another program's last run left: its copy of the file, which Reopen opens again (and
+ * Restore restores, where its hook can), or Dismiss lets go.
+ */
+function OtherReopenCard(
+  props: Thread & {
+    readonly state: EndedProgram;
+  },
+) {
+  const gt = useGT();
+  const canOperate = useAtomValue(
+    hostedBlenderEnvironment.reopen.permissionAtom(props.environmentId),
+  );
+  const reopen = useAtomCommand(hostedBlenderEnvironment.reopen, { reportFailure: false });
+  const dismiss = useAtomCommand(hostedBlenderEnvironment.dismiss, { reportFailure: false });
+  const [pending, setPending] = useState(false);
+  const { program } = props.state;
+  const [copy] = props.state.copies;
+  const name =
+    copy.file.kind === "untitled"
+      ? gt`Untitled`
+      : fileName(copy.file.kind === "workspace" ? copy.file.relativePath : copy.file.path);
+  const restores = copy.recovery && hookAnswers(program, "restore");
+  const run = async (action: "restore" | "fresh" | "dismiss") => {
+    setPending(true);
+    const input = { threadId: props.threadId, key: copy.key, profile: program.id };
+    const result = await (
+      action === "dismiss"
+        ? dismiss({
+            environmentId: props.environmentId,
+            input: { ...input, ...(copy.keptAt === undefined ? {} : { keptAt: copy.keptAt }) },
+          })
+        : reopen({
+            environmentId: props.environmentId,
+            input: { ...input, restore: action === "restore" },
+          })
+    ).finally(() => setPending(false));
+    if (result._tag === "Failure") {
+      Dialog.alert(
+        gt`Couldn't reopen ${{ program: program.name }}`,
+        formatEnvironmentQueryError(result.cause),
+      );
+    }
+  };
+  return (
+    <StateMessage>
+      <AppText className="text-center font-t3-medium text-base">
+        {props.state.status === "crashed"
+          ? gt`${{ program: program.name }} crashed`
+          : gt`${{ program: program.name }} was closed`}
+      </AppText>
+      <AppText className="text-center text-sm text-foreground-muted">
+        {gt`It had ${{ name }} open.`}
+      </AppText>
+      {copy.copyPath === undefined ? null : (
+        <AppText selectable className="text-center font-mono text-xs text-foreground-muted">
+          {copy.copyPath}
+        </AppText>
+      )}
+      {canOperate ? (
+        <View className="flex-row flex-wrap justify-center gap-2">
+          {copy.file.kind === "workspace" ? (
+            <Button label={gt`Reopen`} disabled={pending} onPress={() => void run("fresh")} />
+          ) : null}
+          {restores ? (
+            <Button
+              label={gt`Restore changes`}
+              tone="secondary"
+              disabled={pending}
+              onPress={() => void run("restore")}
+            />
+          ) : null}
+          <Button
+            label={gt`Dismiss`}
+            tone="text"
+            disabled={pending}
+            onPress={() => void run("dismiss")}
+          />
+        </View>
+      ) : null}
+    </StateMessage>
+  );
+}
+
+/** Another program's start failed; opening its file again retries, and Dismiss clears it. */
+function OtherFailedCard(props: Thread & { readonly program: HostedProgram }) {
+  const gt = useGT();
+  const canOperate = useAtomValue(
+    hostedBlenderEnvironment.dismiss.permissionAtom(props.environmentId),
+  );
+  const dismiss = useAtomCommand(hostedBlenderEnvironment.dismiss);
+  return (
+    <StateMessage>
+      <AppText className="text-center font-t3-medium text-base">
+        {gt`${{ program: props.program.name }} didn't start`}
+      </AppText>
+      {canOperate ? (
+        <View className="self-center">
+          <Button
+            label={gt`Dismiss`}
+            tone="text"
+            onPress={() =>
+              void dismiss({
+                environmentId: props.environmentId,
+                input: { threadId: props.threadId, profile: props.program.id },
+              })
+            }
+          />
+        </View>
+      ) : null}
+    </StateMessage>
+  );
+}
+
+/** The program, which copy shows, and its file: the status row's start, alone over a card. */
+function StatusLead(props: {
+  readonly program: HostedProgram;
+  readonly copy: HostedBlenderRole | null;
+  readonly file: string | null;
+  readonly unsaved?: "yes" | "no" | "unknown";
+  readonly children?: ReactNode;
+}) {
+  const gt = useGT();
+  return (
+    <View
+      accessibilityLabel={gt`${{ program: props.program.name }} status`}
+      className="min-h-11 flex-row items-center gap-2 border-b border-border-subtle px-4 py-1"
+    >
+      <AppText className="font-t3-bold text-sm">{props.program.name}</AppText>
+      {props.copy === null ? null : (
+        <AppText className="text-xs text-foreground-muted">
+          {props.copy === "master"
+            ? gt({ context: "the master .blend file" })`Master`
+            : gt`Working copy`}
+        </AppText>
+      )}
+      <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+        {props.file === null ? null : (
+          <AppText numberOfLines={1} className="shrink font-mono text-xs">
+            {props.file}
+          </AppText>
+        )}
+        {props.unsaved === "yes" || props.unsaved === "unknown" ? (
+          <View
+            accessibilityRole="image"
+            accessibilityLabel={
+              props.unsaved === "yes" ? gt`Unsaved changes` : gt`Can't tell if unsaved`
+            }
+            className={cn(
+              "h-1.5 w-1.5 rounded-full",
+              props.unsaved === "yes" ? "bg-warning" : "border border-warning",
+            )}
+          />
+        ) : null}
+      </View>
+      {props.children}
+    </View>
+  );
+}
+
+/**
+ * A running program: the status row (its file, unsaved, the agent's lock, control and details),
+ * what is waiting on it, and its stream while the screen is in front.
+ */
+function RunningProgram(
+  props: Thread & {
+    readonly state: HostedBlenderRunningState;
+    readonly program: HostedProgram;
+    readonly copy: HostedBlenderRole | null;
+    readonly role?: "master";
+  },
+) {
+  const gt = useGT();
+  const insets = useSafeAreaInsets();
+  const { themeVariables } = useAppearancePreferences();
+  const focused = useIsFocused();
+  const foreground = useAppForeground();
+  const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
+  // Control actions only while the stream plays: a replacement socket can say who controls
+  // before any frame, while the notice says the stream can't be reached.
+  const [streamLive, setStreamLive] = useState(false);
+  const [memoryBytes, setMemoryBytes] = useState<number | null>(null);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const streamRef = useRef<BlenderStreamRef>(null);
+  // The stream's answer to a frame request, which Screenshot waits on.
+  const frameRequest = useRef<((frame: ProgramFrame | null) => void) | null>(null);
+  const blender = props.program.id === BLENDER_PROFILE_ID;
+  const { canOperate, controller } = streamLive && focused && foreground ? control : VIEW_ONLY;
+  const locked = props.state.agentActing === true;
+  const name = blendFileName(quitFileOf(props.state), gt`Untitled scene`);
+  const screenshot = useProgramScreenshot({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+    ...(props.role === undefined ? {} : { role: props.role }),
+    name,
+    streamFrame: () =>
+      new Promise((resolve) => {
+        const stream = streamRef.current;
+        if (stream === null) return resolve(null);
+        frameRequest.current?.(null);
+        frameRequest.current = resolve;
+        stream.command({ type: "snapshot" });
+        // A page that never answers leaves no screenshot waiting.
+        setTimeout(() => {
+          if (frameRequest.current !== resolve) return;
+          frameRequest.current = null;
+          resolve(null);
+        }, 3_000);
+      }),
+  });
+  return (
+    <View className="flex-1">
+      <StatusLead
+        program={props.program}
+        copy={props.copy}
+        file={name}
+        unsaved={blenderUnsaved(props.state)}
+      >
+        {controller === "you" ? (
+          <>
+            {blender ? (
+              <ControlPill
+                variant="pill"
+                label="Z"
+                accessibilityLabel={gt`Shading pie`}
+                onPress={() => streamRef.current?.command({ type: "shadingPie" })}
+              />
+            ) : null}
+            <ControlPill
+              variant="pill"
+              label={gt({ context: "stops controlling hosted Blender" })`Done`}
+              accessibilityLabel={gt`Give back control`}
+              onPress={() => streamRef.current?.command({ type: "releaseControl" })}
+            />
+          </>
+        ) : canOperate && !locked ? (
+          <ControlPill
+            variant="pill"
+            label={controller === "another-viewer" ? gt`Take over` : gt`Take control`}
+            onPress={() =>
+              streamRef.current?.command({
+                type: "takeControl",
+                takeOver: controller === "another-viewer",
+              })
+            }
+          />
+        ) : null}
+        {/* Blender's alone, as on web: it renders its own view; it still works while locked. */}
+        {blender ? (
+          <ControlPill
+            icon="camera"
+            variant={locked ? "pill" : "circle"}
+            {...(locked
+              ? {
+                  label: gt({
+                    context: "button, adds a picture of the program to the message",
+                  })`Screenshot`,
+                }
+              : {})}
+            accessibilityLabel={gt`Screenshot`}
+            disabled={screenshot.taking}
+            onPress={screenshot.take}
+          />
+        ) : null}
+        <ControlPill
+          icon="info.circle"
+          accessibilityLabel={gt`${{ program: props.program.name }} details`}
+          onPress={() => setDetailsOpen(true)}
+        />
+      </StatusLead>
+      {/* Always there, so the lock is announced when it comes. */}
+      <View accessibilityLiveRegion="polite" accessibilityRole="text">
+        {locked ? (
+          <View className="flex-row items-center gap-1.5 px-4 pt-2">
+            <SymbolView
+              name={{ ios: "lock.fill", android: "lock" }}
+              size={12}
+              tintColorClassName="accent-icon"
+            />
+            <AppText className="text-xs text-foreground-muted">
+              {gt`Agent is working: input refused`}
+            </AppText>
+          </View>
+        ) : null}
+      </View>
+      {screenshot.added ? (
+        <View className="px-3 pt-2">
+          <Notice
+            message={gt`Screenshot added to your message.`}
+            onDismiss={screenshot.dismiss}
+            dismissLabel={gt`Dismiss`}
+          />
+        </View>
+      ) : null}
+      {props.state.waitingAtPrompt === undefined ? null : (
+        <View className="px-3 pt-2">
+          <Notice
+            message={gt`${{ program: props.state.waitingAtPrompt.program }} is waiting for you to save or discard.`}
+          />
+        </View>
+      )}
+      {blender && props.role === undefined ? (
+        <ReloadNotices
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          state={props.state}
+        />
+      ) : null}
+      {focused && foreground ? (
+        // With nobody watching, the server stops capturing, so a hidden screen disconnects.
+        <ProgramStream
+          key={`${props.environmentId}:${props.threadId}:${props.program.id}:${props.role ?? "working"}`}
+          environmentId={props.environmentId}
+          threadId={props.threadId}
+          program={props.program}
+          {...(props.role === "master" ? { master: true } : {})}
+          muted={themeVariables["--color-foreground-muted"]}
+          bottomInset={insets.bottom}
+          streamRef={streamRef}
+          onControl={setControl}
+          onMemory={setMemoryBytes}
+          onLive={setStreamLive}
+          onFrame={(frame) => {
+            const resolve = frameRequest.current;
+            frameRequest.current = null;
+            resolve?.(frame);
+          }}
+          agentActing={locked}
+        />
+      ) : (
+        <View className="flex-1" />
+      )}
+      <ProgramDetails
+        {...props}
+        name={name}
+        memoryBytes={memoryBytes}
+        open={detailsOpen}
+        onClose={() => setDetailsOpen(false)}
+      />
+    </View>
+  );
+}
+
+/**
+ * Behind ⓘ, as on web: the file, which copy, unsaved, what waits on the program, its memory, whether
+ * agents may use it, and Quit.
+ */
+function ProgramDetails(
+  props: Thread & {
+    readonly state: HostedBlenderRunningState;
+    readonly program: HostedProgram;
+    readonly copy: HostedBlenderRole | null;
+    readonly role?: "master";
+    readonly name: string;
+    readonly memoryBytes: number | null;
+    readonly open: boolean;
+    readonly onClose: () => void;
+  },
+) {
+  const gt = useGT();
+  const messages = useMessages();
+  const locale = useFormattingLocale();
+  const navigation = useNavigation();
+  const insets = useSafeAreaInsets();
+  const config = useAtomValue(environmentServerConfigsAtom).get(props.environmentId);
+  const quit = useQuitProgram({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+    program: props.program,
+    ...(props.role === undefined ? {} : { role: props.role }),
+  });
+  const blender = props.program.id === BLENDER_PROFILE_ID;
+  const program = props.program.name;
+  // Navigating or asking over a closing sheet races its dismissal: both wait until it has closed.
+  const afterClose = useRef<(() => void) | null>(null);
+  const choose = (action: () => void) => {
+    afterClose.current = action;
+    props.onClose();
+  };
+  const closed = () => {
+    props.onClose();
+    const action = afterClose.current;
+    afterClose.current = null;
+    action?.();
+  };
+  const agentsAllowed =
+    config === undefined
+      ? false
+      : blender
+        ? blenderHosting(config.settings, servesHostedPrograms(config)).allowAgents
+        : hostedProgramAllowsAgents(config.settings, props.program.id);
+  const file = quitFileOf(props.state);
+  const path =
+    file.kind === "workspace"
+      ? file.relativePath
+      : file.kind === "outside"
+        ? file.path
+        : gt`Untitled scene`;
+  const unsaved = blenderUnsaved(props.state);
+  return (
+    <PaneSheet
+      isOpen={props.open}
+      detents={formSheetDetents(0.55, 0.9)}
+      onDismiss={closed}
+      onNativeDismiss={closed}
+    >
+      <ScrollView
+        contentContainerClassName="gap-4 px-5 pt-5"
+        contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) }}
+      >
+        <AppText className="font-t3-bold text-lg">{gt`${{ program }} details`}</AppText>
+        <View className="gap-1">
+          <AppText selectable className="font-mono text-sm">
+            {path}
+          </AppText>
+          <AppText className="text-sm text-foreground-muted">
+            {props.copy === null
+              ? gt`Working on the original`
+              : props.copy === "master"
+                ? gt`The master, shared with the threads working on it`
+                : gt`Working copy`}
+          </AppText>
+        </View>
+        <View className="gap-1">
+          <AppText className="text-sm">
+            {unsaved === "yes"
+              ? gt`Unsaved changes`
+              : unsaved === "no"
+                ? gt`Saved`
+                : gt`Unsaved: can't tell`}
+          </AppText>
+          {props.state.waitingAtPrompt === undefined ? null : (
+            <AppText className="text-sm text-warning-foreground">
+              {gt`${{ program: props.state.waitingAtPrompt.program }} is waiting for you to save or discard.`}
+            </AppText>
+          )}
+          {props.memoryBytes === null ? null : (
+            <AppText className="font-mono text-sm text-foreground-muted">
+              {gt`${{ program }} memory ${{ size: formatAttachmentSize(props.memoryBytes, messages, locale) }}`}
+            </AppText>
+          )}
+        </View>
+        <View className="gap-1">
+          <AppText className="text-sm">
+            {agentsAllowed
+              ? gt`Agents can use ${{ program }}`
+              : gt`Agents can't use ${{ program }}`}
+          </AppText>
+          <AppText className="text-sm text-foreground-muted">
+            {gt`Allow agents covers T3 Code's ${{ program }} tools. An MCP an agent wired up itself isn't covered.`}
+          </AppText>
+          <View className="items-start pt-1">
+            <Button
+              label={gt`Change in Settings`}
+              tone="secondary"
+              size="compact"
+              onPress={() =>
+                // Through the Settings tab, so Hosted programs is its own workspace page there,
+                // not a page left under the Programs overlay, and its inspector can show.
+                choose(() =>
+                  openSettings(navigation, "SettingsHostedPrograms", {
+                    environmentId: String(props.environmentId),
+                  }),
+                )
+              }
+            />
+          </View>
+        </View>
+        {quit.canQuit ? (
+          <View className="items-start">
+            <Button
+              label={gt`Quit ${{ program }}`}
+              icon="power"
+              tone="danger"
+              disabled={quit.quitting}
+              onPress={() => choose(() => quit.askToQuit(props.state))}
+            />
+          </View>
+        ) : null}
+      </ScrollView>
+    </PaneSheet>
+  );
+}

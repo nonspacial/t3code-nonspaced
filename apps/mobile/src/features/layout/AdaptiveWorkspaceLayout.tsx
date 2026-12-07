@@ -106,7 +106,7 @@ import { PaneContext } from "../../components/ui/Pane";
 import { WORKSPACE_PANE_TIMING } from "./workspace-pane-animation";
 import { WorkspaceInspectorPane } from "./workspace-inspector-pane";
 import { WorkspaceInspectorSheet } from "./workspace-inspector-sheet";
-import type { InspectorContent } from "./inspector-panes";
+import { type InspectorContent, inspectorShows } from "./inspector-panes";
 import {
   WorkspaceContentWidthContext,
   WorkspaceSettledContentWidthContext,
@@ -139,6 +139,12 @@ import { SettingsWorkspaceLayout } from "../settings/SettingsWorkspaceLayout";
 import { WorkspaceThreadSidebar } from "./workspace/WorkspaceThreadSidebar";
 
 export { useAdaptiveWorkspaceLayout, useWorkspacePaneState };
+
+/** The key of the workspace route on top of the root stack, under any overlays. */
+function topWorkspaceRouteKey(navigation: Parameters<typeof rootStackState>[0]) {
+  const state = rootStackState(navigation);
+  return workspaceRoutesOf(state?.routes.slice(0, state.index + 1) ?? []).workspace.at(-1)?.key;
+}
 
 /**
  * Shows these panes in the workspace's inspector while this screen is focused. Register on focus
@@ -416,9 +422,14 @@ function AdaptiveWorkspaceLayoutContent(
   // Without a column the inspector is a sheet, opened only on request for the route on top, and
   // shown again when that route returns to the top.
   const [inspectorSheetRoute, setInspectorSheetRoute] = useState<string | null>(null);
+  const inspectorOnPage = inspectorShows({
+    workspacePage,
+    inspectorRoute: workspaceInspector?.routeKey,
+    topRoute: workspacePage ? topWorkspaceRouteKey(navigation) : undefined,
+  });
   const inspectorSheetOpen =
     !fileInspector.supported &&
-    !workspacePage &&
+    inspectorOnPage &&
     inspectorSheetRoute !== null &&
     workspaceInspector?.active === true &&
     workspaceInspector.routeKey === inspectorSheetRoute;
@@ -434,7 +445,7 @@ function AdaptiveWorkspaceLayoutContent(
         primarySidebarPreferredVisible: showPrimarySidebar,
         // Only a column a screen fills makes room, so a stale preference can't hide the sidebar.
         auxiliaryPanePreferredVisible:
-          !workspacePage && inspectorActive && fileInspectorPreferredVisible,
+          inspectorOnPage && inspectorActive && fileInspectorPreferredVisible,
         auxiliaryPanePreferredWidth: fileInspectorPreferredWidth ?? undefined,
         nativeInspectorWidth,
       }),
@@ -444,12 +455,12 @@ function AdaptiveWorkspaceLayoutContent(
       fileInspectorPreferredVisible,
       fileInspectorPreferredWidth,
       inspectorActive,
+      inspectorOnPage,
       layout,
       nativeWorkspace,
       showPrimarySidebar,
       sidebarFloats,
       width,
-      workspacePage,
     ],
   );
   // Routes still on the stack remember their reveal, so going back to one keeps the user's choice.
@@ -530,9 +541,7 @@ function AdaptiveWorkspaceLayoutContent(
       setInspectorSheetRoute(null);
       return;
     }
-    const state = rootStackState(navigation);
-    const top = workspaceRoutesOf(state?.routes.slice(0, state.index + 1) ?? []).workspace.at(-1);
-    setInspectorSheetRoute(top?.key ?? null);
+    setInspectorSheetRoute(topWorkspaceRouteKey(navigation) ?? null);
   };
   const handleOpenFilesCommand = () => {
     const activeThread = parseActiveThreadPath(pathname);
