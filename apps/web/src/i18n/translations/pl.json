@@ -25502,6 +25502,11 @@
     ["program"],
     " zostaną utracone, jeśli zamkniesz bez zapisywania."
   ],
+  "5ddb2a81922744cf": [
+    "„Zamknij” zamyka ",
+    ["program"],
+    " tak jak jego ✕, a program zapyta o niezapisane zmiany."
+  ],
   "0c6e0932901b0505": "awaria",
   "7b63495f8c115dc2": "nie uruchomił się",
   "4598c88ce585c67f": "zamknięty"

@@ -23903,6 +23903,11 @@
     ["program"],
     " sont perdues si vous quittez sans enregistrer."
   ],
+  "5ddb2a81922744cf": [
+    "« Quitter » ferme ",
+    ["program"],
+    " comme son ✕, et il demande quoi faire des modifications qu'il n'a pas enregistrées."
+  ],
   "0c6e0932901b0505": "planté",
   "7b63495f8c115dc2": "n’a pas démarré",
   "4598c88ce585c67f": "fermé"

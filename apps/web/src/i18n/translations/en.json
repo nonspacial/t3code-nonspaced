@@ -23495,6 +23495,11 @@
     ["program"],
     " hasn't saved are lost if you quit without saving."
   ],
+  "5ddb2a81922744cf": [
+    "Quit closes ",
+    ["program"],
+    " as its ✕ does, and it asks about changes it hasn't saved."
+  ],
   "0c6e0932901b0505": "crashed",
   "7b63495f8c115dc2": "didn't start",
   "4598c88ce585c67f": "closed"
