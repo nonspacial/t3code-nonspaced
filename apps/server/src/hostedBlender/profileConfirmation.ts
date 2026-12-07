@@ -1,5 +1,6 @@
 // @effect-diagnostics nodeBuiltinImport:off - a profile's revision is a synchronous hash of it.
 import * as NodeCrypto from "node:crypto";
+import * as NodePath from "node:path";
 
 import {
   type HostedProgramConfirmation,
@@ -39,7 +40,8 @@ export const revisionOf = (profile: HostedProgramProfile): HostedProgramProfileR
 
 /**
  * The program the profile's `find` resolves to on this host now, as a launch finds it: the first
- * entry that is an executable, by path or on PATH. Undefined when none is.
+ * entry that is an executable, by path or on PATH. Undefined when none is. Always absolute, as
+ * this server found it: the helper starts it from its own private folder.
  */
 export const findProgram = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
   const resolve = yield* SpawnExecutableResolution;
@@ -47,7 +49,7 @@ export const findProgram = Effect.fnUntraced(function* (profile: HostedProgramPr
   const environment = yield* HostProcess.Environment;
   for (const entry of profile.find) {
     const found = yield* Effect.promise(async () => resolve(entry, platform, environment));
-    if (found !== undefined) return found;
+    if (found !== undefined) return NodePath.resolve(found);
   }
   return undefined;
 });

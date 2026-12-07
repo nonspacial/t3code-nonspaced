@@ -86,8 +86,10 @@ const installFields = {
 };
 
 /**
- * Variables T3 and the helper set for every program, which a profile never sets: the helper's
- * display, runtime and sound ones, and those that name the launch to its hook and MCP.
+ * Variables T3 and the helper own for a program, which a profile never sets: the helper's display,
+ * runtime and sound ones (`XDG_SESSION_TYPE` on X11, Blender's settings copy for Blender), those
+ * it strips, and those that name the launch to its hook and MCP. A launch would replace or drop a
+ * profile's value for any of them, so Settings would show one the program never gets.
  */
 const HOSTED_PROGRAM_RESERVED_ENV: ReadonlySet<string> = new Set([
   "T3_PROGRAM_PROFILE",
@@ -98,6 +100,8 @@ const HOSTED_PROGRAM_RESERVED_ENV: ReadonlySet<string> = new Set([
   "DISPLAY",
   "XAUTHORITY",
   "XDG_RUNTIME_DIR",
+  "XDG_SESSION_TYPE",
+  "BLENDER_USER_RESOURCES",
   "TMPDIR",
   "LABWC_UPDATE_ACTIVATION_ENV",
   "PIPEWIRE_REMOTE",
@@ -606,6 +610,8 @@ export const HostedProgramProfileErrorReason = Schema.Literals([
   "builtIn",
   /** The profile or override would be invalid as a whole. */
   "invalid",
+  /** An override that changes nothing: only Reset makes a profile T3's own again. */
+  "emptyOverride",
   /** The profile, or the program its `find` resolves to, changed since the person read it. */
   "changed",
   /** The settings file could not be written, or a policy manages it. */
@@ -629,6 +635,8 @@ export class HostedProgramProfileError extends Schema.TaggedError<HostedProgramP
         return "T3 Code builds this program's launch itself, so its profile can't be overridden. Set its path in its own setup instead.";
       case "invalid":
         return "That would leave the profile invalid.";
+      case "emptyOverride":
+        return "That changes nothing. To go back to T3 Code's own profile, use Reset.";
       case "changed":
         return "The profile, or the program it finds, changed since you read it. Read it again before confirming.";
       case "notSaved":

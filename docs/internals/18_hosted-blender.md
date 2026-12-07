@@ -420,10 +420,16 @@ and the person-only `HostedProgramProfileConfirmations` write them (see
   extension code reads; neither may a made profile name T3's `{plugin}` file or an `extension`.
 - A profile's revision hashes everything but its confirmation, so a change to `find`, a hook's
   arguments or its MCP command unconfirms it as surely as its argv or environment would. The
-  confirmation also records the program `find` resolved to, since the same `find` can name another
-  binary later; launches of a confirmed profile run that program.
+  confirmation also records the program `find` resolved to (absolute, since the helper starts it
+  from its own folder), since the same `find` can name another binary later; launches of a
+  confirmed profile run that program. One confirmed while `find` found nothing runs nothing, in
+  any mode, until confirmed again. An override that changes nothing is refused: only Reset makes
+  a profile T3's again.
 - A profile's `launch.env` and `tempDirEnv` reach its program alone, through the helper's `--env`:
-  never labwc, and never in place of the names the helper and T3 set themselves.
+  never labwc, and never in place of the names the helper and T3 set themselves (the contract
+  refuses those, `XDG_SESSION_TYPE` and `BLENDER_USER_RESOURCES` included, so Settings never shows
+  a value the program doesn't get). Only a Blender launch passes `--user-resources`, so no other
+  program gets Blender's settings copy.
 - Only shipped profiles' `agent.instructions` reach agents' instructions: a made profile's text is
   never put in front of another agent.
 - A shipped profile with T3's own extension (Blender) takes no override: the extension builds its

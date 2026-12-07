@@ -46,6 +46,11 @@ export interface ResolvedProfile {
   readonly executable?: string;
   /** A person confirmed it, but it, or the program `find` resolves to, changed since. */
   readonly changedSinceConfirmed: boolean;
+  /**
+   * A person confirmed it as it is while its program wasn't on this host. It runs nothing, in any
+   * thread, until they confirm it again with the program `find` resolves to now.
+   */
+  readonly confirmedWithoutProgram: boolean;
   /** A shipped profile's fields a person changed. */
   readonly override?: HostedProgramProfileOverride;
 }
@@ -66,7 +71,10 @@ const resolveConfirmed = Effect.fnUntraced(function* (
   const program = yield* findProgram(profile);
   const revision = revisionOf(profile);
   const confirmed = isConfirmedAs(confirmation, revision, program);
-  const executable = confirmed ? confirmation?.program : program;
+  // Approved as running nothing: a program installed since is one no person saw.
+  const confirmedWithoutProgram =
+    confirmation?.revision === revision && confirmation.program === undefined;
+  const executable = confirmed || confirmedWithoutProgram ? confirmation?.program : program;
   return {
     profile,
     revision,
@@ -74,6 +82,7 @@ const resolveConfirmed = Effect.fnUntraced(function* (
     ...(program === undefined ? {} : { program }),
     ...(executable === undefined ? {} : { executable }),
     changedSinceConfirmed: !confirmed && confirmation !== undefined,
+    confirmedWithoutProgram,
     ...(override === undefined ? {} : { override }),
   } satisfies ResolvedProfile;
 });
@@ -99,6 +108,7 @@ const resolveShipped = Effect.fnUntraced(function* (
       confirmed: true,
       ...(program === undefined ? {} : { program, executable: program }),
       changedSinceConfirmed: false,
+      confirmedWithoutProgram: false,
     } satisfies ResolvedProfile;
   }
   // An override a T3 update left invalid falls back to the shipped profile, listed for Reset.
@@ -189,6 +199,10 @@ export const overriddenProfile = Effect.fnUntraced(function* (
   }
   if (hostedProgramBuiltIn(shipped)) {
     return yield* new HostedProgramProfileError({ reason: "builtIn" });
+  }
+  // Only Reset makes it T3's again: an override changing nothing would remove what was approved.
+  if (Object.values(fields).every((value) => value === undefined)) {
+    return yield* new HostedProgramProfileError({ reason: "emptyOverride" });
   }
   return yield* checkedProfile(withProfileOverride(shipped, fields));
 });

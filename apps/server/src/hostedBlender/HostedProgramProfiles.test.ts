@@ -195,6 +195,45 @@ describe("hosted program profiles", () => {
   );
 
   it.effect(
+    "names the program it finds by its absolute path, where `find` resolves a relative one",
+    () =>
+      Effect.gen(function* () {
+        const { profiles } = yield* services;
+        const preview = yield* profiles.preview({ profile: FAKECAD });
+        expect(preview.program).toBe(`${process.cwd()}/tools/fakecad`);
+      }).pipe(Effect.provide(layerWith({ host: hostWith({ fakecad: "tools/fakecad" }) }))),
+  );
+
+  it.effect("an override saved empty changes nothing: only Reset makes a profile T3's again", () =>
+    Effect.gen(function* () {
+      const { profiles, person } = yield* services;
+      yield* overridePreviewed("fakeview", { find: ["/opt/fakeview/run.sh"] });
+      const before = (yield* stored).overrides;
+      const shipped = yield* profiles.get("fakeview");
+      const previewed = yield* profiles
+        .preview({ shipped: "fakeview", override: {} })
+        .pipe(Effect.flip);
+      expect(previewed).toMatchObject({ reason: "emptyOverride" });
+      const saved = yield* person
+        .override("fakeview", {}, { revision: shipped!.revision, program: shipped!.program })
+        .pipe(Effect.flip);
+      expect(saved).toMatchObject({ reason: "emptyOverride" });
+      expect((yield* stored).overrides).toEqual(before);
+      yield* profiles.reset("fakeview");
+      expect((yield* stored).overrides ?? {}).toEqual({});
+    }).pipe(
+      Effect.provide(
+        layerWith({
+          host: hostWith({
+            fakeview: "/usr/bin/fakeview",
+            "/opt/fakeview/run.sh": "/opt/fakeview/run.sh",
+          }),
+        }),
+      ),
+    ),
+  );
+
+  it.effect(
     "a person's save confirms what runs, the program it finds included, and any change unconfirms it",
     () =>
       Effect.gen(function* () {

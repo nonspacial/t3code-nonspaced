@@ -4652,15 +4652,18 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * The profile `launched` is now: a reopen runs today's settings, never the ones of the launch
-   * it reopens, and nothing for a profile since deleted. Read from the caller's context; without
-   * the profiles service (a narrow test), the launch's own.
+   * Profile `id` as it is now: a reopen runs today's settings, never the ones of the launch it
+   * reopens, and nothing for a profile since deleted. Read from the caller's context; without
+   * the profiles service (a narrow test), `launched`, or the profile this server knows by `id`.
    */
-  const currentProfileOf = Effect.fnUntraced(function* (launched: HostedProgramProfile) {
+  const currentProfileOf = Effect.fnUntraced(function* (
+    id: string,
+    launched: HostedProgramProfile | null,
+  ) {
     const profiles = yield* Effect.serviceOption(HostedProgramProfiles.HostedProgramProfiles);
-    if (Option.isNone(profiles)) return launched;
+    if (Option.isNone(profiles)) return launched ?? profileNamed(id) ?? BLENDER_PROFILE;
     const current = yield* profiles.value
-      .get(launched.id)
+      .get(id)
       .pipe(Effect.mapError(() => new HostedBlenderError({ reason: "unavailable" })));
     if (current === undefined) return yield* new HostedBlenderError({ reason: "profileDeleted" });
     knownProfiles.set(current.profile.id, current.profile);
@@ -5498,7 +5501,7 @@ const make = Effect.gen(function* () {
         });
       }
       failedRestores.delete(copyId(MASTER_OWNER, key));
-      const masterProfile = yield* currentProfileOf(copy.known.profile);
+      const masterProfile = yield* currentProfileOf(copy.known.profile.id, copy.known.profile);
       // Restored in the master Blender, which this thread joins; others then join it as usual.
       return yield* openMasterFile(
         { threadId, relativePath: copy.known.relativePath },
@@ -5523,11 +5526,10 @@ const make = Effect.gen(function* () {
       (copy) => copy.threadId === threadId && copy.relativePath === file.relativePath,
     );
     if (options?.profile !== undefined) knownProfiles.set(options.profile.id, options.profile);
-    const profile = yield* currentProfileOf(
-      options?.profile ??
-        profileNamed(record?.profile ?? heldRecord?.profile ?? BLENDER_PROFILE.id) ??
-        BLENDER_PROFILE,
-    );
+    // By the id its card names: after a restart, a profile settings hold may be one this server
+    // has not launched yet.
+    const id = options?.profile?.id ?? record?.profile ?? heldRecord?.profile ?? BLENDER_PROFILE.id;
+    const profile = yield* currentProfileOf(id, options?.profile ?? profileNamed(id));
     // Only Blender's hook restores kept changes as its program starts; otherwise the copy stays
     // where it is (another hook restores into a running program).
     if (restore && record?.recovery === true && !hasBlenderExtension(profile)) {

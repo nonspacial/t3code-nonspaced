@@ -9455,6 +9455,8 @@ const fakecad = Effect.fn(function* (
       ? {}
       : { beforeThreadLookup: host.beforeThreadLookup }),
   });
+  // Where `find` finds the program; moved, the profile runs another executable.
+  let programDir = bin;
   // The agent tools' service over the same hosted program service, as the MCP server builds it.
   const allowed = new Set<string>([profile.id, BLENDER_PROFILE.id]);
   // The thread's current agent session; null once it has ended.
@@ -9491,7 +9493,7 @@ const fakecad = Effect.fn(function* (
           Layer.succeed(AgentProfiles, [BLENDER_PROFILE, profile]),
           // Programs are found where the stand-in's PATH has them, as the service runs them.
           Layer.succeed(SpawnExecutableResolution, (command) => {
-            const found = NodePath.join(bin, command);
+            const found = NodePath.join(programDir, command);
             return NodeFS.existsSync(found) ? found : undefined;
           }),
           host.waitTimings === undefined
@@ -9539,6 +9541,13 @@ const fakecad = Effect.fn(function* (
     /** The thread's agent session ends. */
     endSession: () => {
       session = null;
+    },
+    /** The program moves: `find` now resolves to a copy of it elsewhere. */
+    moveProgram: () => {
+      const moved = NodePath.join(dir, "moved");
+      NodeFS.mkdirSync(moved, { recursive: true });
+      NodeFS.copyFileSync(NodePath.join(bin, "fakecad"), NodePath.join(moved, "fakecad"));
+      programDir = moved;
     },
     awaitState,
     awaitStatus: (status: HostedBlenderThreadState["status"]) =>
@@ -12035,6 +12044,59 @@ describe("Open modes and working copies for any program", () => {
       });
     }).pipe(Effect.scoped),
   );
+
+  it.live(
+    "reopens a kept copy after a restart in its own profile, found by id, or not at all",
+    () =>
+      Effect.gen(function* () {
+        const { dir, layer } = yield* fakecad("reopen-by-id", {});
+        const key = "fakecad|workspace:drawing.fcad";
+        const copy = NodePath.join(
+          dir,
+          "userdata",
+          "hosted-programs",
+          "blender",
+          "recovery",
+          Buffer.from(threadId).toString("base64url"),
+          NodeCrypto.createHash("sha256").update(key).digest("hex"),
+        );
+        NodeFS.mkdirSync(copy, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(copy, "session.blend"), "unsaved work\n");
+        NodeFS.writeFileSync(
+          NodePath.join(copy, "record.json"),
+          JSON.stringify({
+            profile: "fakecad",
+            threadId,
+            file: { kind: "workspace", relativePath: "drawing.fcad" },
+            kind: "crashed",
+            recovery: true,
+            keptAt: 1,
+          }),
+        );
+        // The server after a restart, which has launched nothing of FakeCAD's yet.
+        const service = yield* serviceFor(layer);
+        const asked: Array<string> = [];
+        const profilesWith = (present: boolean) =>
+          Layer.mock(HostedProgramProfiles.HostedProgramProfiles)({
+            get: (id) =>
+              Effect.sync(() => {
+                asked.push(id);
+                return present && id === FAKECAD.id ? ({ profile: FAKECAD } as never) : undefined;
+              }),
+          });
+        const deleted = yield* service
+          .reopen({ threadId, key, restore: false })
+          .pipe(Effect.flip, Effect.provide(profilesWith(false)));
+        expect(deleted.reason).toBe("profileDeleted");
+        expect(asked).toEqual(["fakecad"]);
+        yield* service
+          .reopen({ threadId, key, restore: false })
+          .pipe(Effect.provide(profilesWith(true)));
+        expect((yield* service.programs(threadId)).map((program) => program.profile.id)).toEqual([
+          "fakecad",
+        ]);
+      }).pipe(Effect.scoped),
+  );
 });
 
 /** KWrite as a profile with no hook: its title marks an unsaved file with `*`. */
@@ -12342,6 +12404,8 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         expect(temp).toBe(kwrite!.env.get("TMPDIR"));
         expect(temp).not.toBe("/not/its/tmp");
         expect(NodeFS.statSync(temp!).isDirectory()).toBe(true);
+        // Blender's settings copy is Blender's alone.
+        expect(kwrite!.env.has("BLENDER_USER_RESOURCES")).toBe(false);
         // Never the helper's or labwc's.
         for (const other of launched.filter(({ comm }) => comm !== "kwrite")) {
           expect(other.env.has("T3_TEST_PROFILE_VAR"), other.comm).toBe(false);
@@ -13698,6 +13762,26 @@ describe("Memory budgets", () => {
       expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
       allowAgents(FAKECAD.id, true);
       expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("a wait goes once its profile would run another program, so a retry queues fresh", () =>
+    Effect.gen(function* () {
+      const budgets = yield* fakeBudgets({});
+      const { programs, moveProgram, dir } = yield* fakecad("budget-moved", {}, FAKECAD, {
+        budgets: budgets.service,
+        waitTimings: WAIT,
+      });
+      yield* programs.open(budgetCall).pipe(Effect.forkScoped);
+      yield* budgets.waitingSeen;
+      moveProgram();
+      yield* TestClock.adjust(WAIT.recheck);
+      yield* TestClock.adjust("1 millis");
+      expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([]);
+      yield* budgets.admit;
+      yield* TestClock.adjust("1 millis");
+      expect(budgets.tracked).toEqual([]);
+      expect(NodeFS.existsSync(NodePath.join(dir, "launches.log"))).toBe(false);
     }).pipe(Effect.scoped),
   );
 

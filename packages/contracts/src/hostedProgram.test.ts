@@ -75,7 +75,15 @@ describe("HostedProgramProfile", () => {
       expect(withEnv({ [name]: "x" }), name).toBe("Failure");
       expect(withEnv({}, [name]), name).toBe("Failure");
     }
-    for (const reserved of ["DISPLAY", "TMPDIR", "T3_PROGRAM_INSTANCE_ID", "T3CODE_HOME"]) {
+    // Every name the helper sets for a program, Blender's settings and an X11 session included.
+    for (const reserved of [
+      "DISPLAY",
+      "TMPDIR",
+      "T3_PROGRAM_INSTANCE_ID",
+      "T3CODE_HOME",
+      "BLENDER_USER_RESOURCES",
+      "XDG_SESSION_TYPE",
+    ]) {
       expect(withEnv({ [reserved]: "x" }), reserved).toBe("Failure");
       expect(withEnv({}, [reserved]), reserved).toBe("Failure");
     }

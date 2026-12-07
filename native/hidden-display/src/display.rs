@@ -393,6 +393,8 @@ pub struct ProgramDisplay<'a> {
     pub x11: Option<&'a str>,
     /// `user_audio`'s variables, empty with audio off.
     pub audio: Env,
+    /// Blender's settings copy, as `BLENDER_USER_RESOURCES`; `None` for every other program.
+    pub user_resources: Option<&'a Path>,
 }
 
 /// labwc drops `TMPDIR` from programs it starts, so the program is started by the helper instead,
@@ -408,12 +410,14 @@ pub fn program_env(
     };
     let mut env = with(
         isolated(parent),
-        &[
-            ("XDG_RUNTIME_DIR", &runtime),
-            ("TMPDIR", &paths.tmp),
-            ("BLENDER_USER_RESOURCES", &paths.user_resources),
-        ],
+        &[("XDG_RUNTIME_DIR", &runtime), ("TMPDIR", &paths.tmp)],
     );
+    if let Some(resources) = display.user_resources {
+        env.push((
+            "BLENDER_USER_RESOURCES".into(),
+            resources.as_os_str().to_owned(),
+        ));
+    }
     match display.wayland {
         Some(socket) => env.push(("WAYLAND_DISPLAY".into(), socket.as_os_str().to_owned())),
         // Toolkits choose Wayland for a Wayland session even without a socket to find.
@@ -688,6 +692,7 @@ mod tests {
             wayland: Some(socket),
             x11: None,
             audio: Vec::new(),
+            user_resources: None,
         }
     }
 
@@ -696,7 +701,10 @@ mod tests {
         let env = program_env(
             parent(),
             &paths(),
-            wayland(Path::new("/state/run/wayland-0")),
+            ProgramDisplay {
+                user_resources: Some(Path::new("/state/blender-user")),
+                ..wayland(Path::new("/state/run/wayland-0"))
+            },
         );
         assert_eq!(get(&env, "TMPDIR"), ["/state/tmp"]);
         assert_eq!(get(&env, "BLENDER_USER_RESOURCES"), ["/state/blender-user"]);
@@ -710,6 +718,17 @@ mod tests {
     }
 
     #[test]
+    fn another_program_never_gets_blenders_settings_folder() {
+        let env = program_env(
+            parent(),
+            &paths(),
+            wayland(Path::new("/state/run/wayland-0")),
+        );
+        assert!(get(&env, "BLENDER_USER_RESOURCES").is_empty());
+        assert_eq!(get(&env, "TMPDIR"), ["/state/tmp"]);
+    }
+
+    #[test]
     fn an_x11_program_gets_xwaylands_display_and_no_xauthority() {
         let socket = Path::new("/state/run/wayland-0");
         let x11 = program_env(
@@ -719,6 +738,7 @@ mod tests {
                 wayland: None,
                 x11: Some(":4"),
                 audio: Vec::new(),
+                user_resources: None,
             },
         );
         assert_eq!(get(&x11, "DISPLAY"), [":4"]);
@@ -735,6 +755,7 @@ mod tests {
                 wayland: Some(socket),
                 x11: Some(":4"),
                 audio: Vec::new(),
+                user_resources: None,
             },
         );
         assert_eq!(get(&both, "DISPLAY"), [":4"]);
@@ -803,6 +824,7 @@ mod tests {
                 wayland: Some(Path::new("/s/wayland-0")),
                 x11: None,
                 audio: both,
+                user_resources: None,
             },
         );
         assert_eq!(get(&program, "PULSE_SERVER"), [pulse.as_str()]);

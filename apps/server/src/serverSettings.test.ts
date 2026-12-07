@@ -2764,22 +2764,33 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           "hostedPrograms.enabled": { value: true, locked: true },
         },
       },
-    ])("never takes profiles or overrides from a policy ($name)", ({ settings }) =>
-      Effect.gen(function* () {
-        const service = yield* ServerSettingsModule.ServerSettingsService;
-        const settings = yield* service.getSettings;
-        assert.isTrue(settings.hostedPrograms.enabled);
-        assert.deepEqual(settings.hostedPrograms.profiles ?? {}, {});
-        assert.deepEqual(settings.hostedPrograms.overrides ?? {}, {});
-      }).pipe(
-        Effect.provide(
-          layerServerSettings({
-            schemaVersion: 1,
-            organization: "Example Corp",
-            settings: settings as never,
-          }),
+    ])(
+      "never takes profiles or overrides from a policy, and keeps a person's ($name)",
+      ({ settings }) =>
+        Effect.gen(function* () {
+          const service = yield* ServerSettingsModule.ServerSettingsService;
+          const settings = yield* service.getSettings;
+          assert.isTrue(settings.hostedPrograms.enabled);
+          assert.deepEqual(settings.hostedPrograms.profiles ?? {}, {});
+          assert.deepEqual(settings.hostedPrograms.overrides ?? {}, {});
+          // A person's profile saves and stays listed, while the policy's fields stay locked.
+          const { confirmed: _confirmed, ...unconfirmed } = confirmedProfile;
+          const mine = { ...unconfirmed, id: "person-made", name: "Person made" };
+          yield* service.updateHostedProgramProfiles(() =>
+            Effect.succeed({ profiles: { "person-made": mine as never } }),
+          );
+          const after = yield* service.getSettings;
+          assert.deepEqual(Object.keys(after.hostedPrograms.profiles ?? {}), ["person-made"]);
+          assert.isTrue(after.hostedPrograms.enabled);
+        }).pipe(
+          Effect.provide(
+            layerServerSettings({
+              schemaVersion: 1,
+              organization: "Example Corp",
+              settings: settings as never,
+            }),
+          ),
         ),
-      ),
     );
   },
 );

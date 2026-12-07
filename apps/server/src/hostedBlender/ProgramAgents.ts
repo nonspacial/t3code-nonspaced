@@ -293,7 +293,27 @@ interface OpenTarget {
   readonly relativePath?: string | undefined;
   /** The tool that asked, for a refusal's words. */
   readonly tool: string;
+  /** What the open was allowed to run: a profile that runs anything else since opens nothing. */
+  readonly allowed?: {
+    readonly revision: HostedProgramProfiles.ResolvedProfile["revision"];
+    readonly executable: string | undefined;
+  };
 }
+
+/** Refused when `now` is not the revision and executable the open was allowed. */
+const sameAsAllowed = (
+  allowed: OpenTarget["allowed"],
+  now: HostedProgramProfiles.ResolvedProfile,
+  tool: string,
+) =>
+  allowed === undefined ||
+  (now.revision === allowed.revision && now.executable === allowed.executable)
+    ? Effect.void
+    : Effect.fail(
+        new HostedBlenderToolError({
+          reason: `"${now.profile.id}" changed while it was opening, so T3 started nothing. Call program_profiles, then ${tool} again.`,
+        }),
+      );
 
 /**
  * How long an agent's call waits for its open before answering `waiting`, and how often a waiting
@@ -591,9 +611,11 @@ const make = Effect.gen(function* () {
     yield* mayStart(call.threadId, resolved);
     if (!hasBlenderExtension(resolved.profile) && resolved.executable === undefined) {
       return yield* new HostedBlenderToolError({
-        reason: resolved.confirmed
-          ? `The user confirmed "${resolved.profile.id}" while its program wasn't on this host, so T3 runs nothing for it. Ask them to install ${resolved.profile.name} and confirm the profile again in Settings › Hosted programs.`
-          : `"${resolved.profile.id}"'s find names no program on this host. Install ${resolved.profile.name}, or fix the profile's find if your thread made it.`,
+        reason: !resolved.confirmedWithoutProgram
+          ? `"${resolved.profile.id}"'s find names no program on this host. Install ${resolved.profile.name}, or fix the profile's find if your thread made it.`
+          : resolved.program === undefined
+            ? `The user confirmed "${resolved.profile.id}" while its program wasn't on this host, so T3 runs nothing for it. Ask them to install ${resolved.profile.name} and confirm the profile again in Settings › Hosted programs.`
+            : `The user confirmed "${resolved.profile.id}" while its program wasn't on this host, and ${resolved.profile.name} is installed now. T3 runs it only once they confirm it again in Settings › Hosted programs: ask them to.`,
       });
     }
     return resolved;
@@ -606,17 +628,10 @@ const make = Effect.gen(function* () {
    */
   const starting = Effect.fnUntraced(function* (call: AgentCall, tool: string) {
     const allowed = yield* startable(call, tool);
+    const pinned = { revision: allowed.revision, executable: allowed.executable };
     let refusedAtLaunch: HostedBlenderToolError | undefined;
     const authorize = startable(call, tool).pipe(
-      Effect.flatMap((now) =>
-        now.revision === allowed.revision && now.executable === allowed.executable
-          ? Effect.void
-          : Effect.fail(
-              new HostedBlenderToolError({
-                reason: `"${allowed.profile.id}" changed while it was opening, so T3 started nothing. Call program_profiles, then ${tool} again.`,
-              }),
-            ),
-      ),
+      Effect.flatMap((now) => sameAsAllowed(pinned, now, tool)),
       Effect.catchTags({
         HostedBlenderToolError: (refusal) => {
           refusedAtLaunch = refusal;
@@ -627,6 +642,7 @@ const make = Effect.gen(function* () {
     );
     return {
       profile: allowed.profile,
+      allowed: pinned,
       launch: {
         profile: allowed.profile,
         ...(allowed.executable === undefined ? {} : { program: allowed.executable }),
@@ -656,10 +672,12 @@ const make = Effect.gen(function* () {
    * under the launch reservation (`starting`).
    */
   const stillMay = Effect.fn("ProgramAgents.stillMay")(function* (target: OpenTarget) {
-    yield* startable(
+    const now = yield* startable(
       { threadId: target.threadId, session: target.session, profile: target.profile.id },
       target.tool,
     );
+    // Changed since: the wait goes, so a retry queues for what the profile runs now.
+    yield* sameAsAllowed(target.allowed, now, target.tool);
     const shell = yield* threads
       .getThreadShell(target.threadId)
       .pipe(Effect.orElseSucceed(() => null));
@@ -945,6 +963,7 @@ const make = Effect.gen(function* () {
         // Only an open of the file itself can join another thread's program.
         ...(at === undefined || workingCopy ? {} : { relativePath: at.relativePath }),
         tool: "program_open",
+        allowed: start.allowed,
       },
       hostedBlender
         .open(
@@ -1008,6 +1027,7 @@ const make = Effect.gen(function* () {
           file: call.path,
           relativePath: at.relativePath,
           tool: "program_master_open",
+          allowed: start.allowed,
         },
         hostedBlender
           .openMaster({ threadId: call.threadId, relativePath: at.relativePath }, start.launch)

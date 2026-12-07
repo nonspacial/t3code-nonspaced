@@ -93,9 +93,6 @@ const withApproval = (profile: HostedProgramProfile, confirmed: HostedProgramCon
   return { ...rest, confirmed };
 };
 
-const isEmpty = (override: HostedProgramProfileOverride) =>
-  Object.values(override).every((value) => value === undefined);
-
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const profiles = yield* HostedProgramProfiles;
@@ -137,13 +134,8 @@ const make = Effect.gen(function* () {
     const at = yield* now;
     yield* writeProfiles(settings, (current) =>
       Effect.gen(function* () {
-        const others = Object.fromEntries(
-          Object.entries(current.overrides ?? {}).filter(([key]) => key !== id),
-        );
-        // Nothing changed is no override: the profile is T3's again, whole and as it ships.
-        if (isEmpty(fields)) return { overrides: others };
         const confirmed = yield* approval(merged, reviewed, at);
-        return { overrides: { ...others, [id]: { fields, confirmed } } };
+        return { overrides: { ...current.overrides, [id]: { fields, confirmed } } };
       }),
     );
     return yield* shippedNow(id);

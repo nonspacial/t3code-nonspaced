@@ -31,7 +31,7 @@ use encoder::{ENCODER_ORDER, Encoder, EncoderKind, SharedOutput};
 const USAGE: &str = "usage:
   t3-hidden-display --state-dir DIR [options] -- COMMAND [ARGS...]
       --state-dir DIR        private runtime, tmp and labwc config live here
-      --user-resources DIR   BLENDER_USER_RESOURCES (default DIR/blender-user)
+      --user-resources DIR   Blender's BLENDER_USER_RESOURCES, set only when given
       --window-title TEXT    stream the display while the first window whose title
                              contains TEXT fills it (default: the whole display)
       --app-id ID            ... whose app id (X11: WM_CLASS) is ID; with --window-title,
@@ -413,6 +413,11 @@ fn run(args: RunArgs) -> ExitCode {
         wayland: (args.display != DisplayMode::X11).then_some(socket.as_path()),
         x11: x11.as_deref(),
         audio,
+        // Only a Blender launch names its settings copy; another program never gets Blender's.
+        user_resources: args
+            .user_resources
+            .is_some()
+            .then_some(paths.user_resources.as_path()),
     };
     // A profile's variables pass the same isolation as the user's; T3's own are set after them.
     let program_env = display::program_env(
@@ -913,7 +918,14 @@ mod tests {
                 ("EMPTY".into(), "".into())
             ]
         );
-        for bad in ["NOVALUE", "=x", "1ABC=x", "A-B=x", "A B=x", "\u{e9}T\u{e9}=x"] {
+        for bad in [
+            "NOVALUE",
+            "=x",
+            "1ABC=x",
+            "A-B=x",
+            "A B=x",
+            "\u{e9}T\u{e9}=x",
+        ] {
             assert!(parse_args(args(&["--state-dir", "/s", "--env", bad, "--", "p"])).is_err());
         }
     }

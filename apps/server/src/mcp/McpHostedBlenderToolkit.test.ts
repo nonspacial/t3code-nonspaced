@@ -1231,32 +1231,41 @@ describe("program_* tools", () => {
     },
   );
 
-  it.effect("run nothing for a profile the user confirmed while its program was missing", () => {
-    const opens: Array<{ readonly profile: string; readonly program?: string }> = [];
-    return Effect.gen(function* () {
-      yield* call("program_profile_save", { profile: fakeplay }, programsCaller);
-      yield* confirmAsPerson;
-      const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
-      expect(yield* profiles.get("fakeplay")).toMatchObject({ confirmed: true });
-      const opened = yield* call(
+  it.effect(
+    "run nothing for a profile confirmed while its program was missing, until it is confirmed again",
+    () => {
+      const opens: Array<{ readonly profile: string; readonly program?: string }> = [];
+      const host = new Map<string, string>();
+      const openIt = call(
         "program_open",
         { profile: "fakeplay", path: "song.fplay" },
         programsCaller,
       );
-      expect(opened.isError).toBe(true);
-      expect(JSON.stringify(opened.content)).toContain("wasn't on this host");
-      expect(opens).toEqual([]);
-    }).pipe(
-      Effect.provide(
-        programLayerFor({
-          state: fakecadState,
-          runtimeMode: "approval-required",
-          host: new Map(),
-          opens,
-        }),
-      ),
-    );
-  });
+      return Effect.gen(function* () {
+        yield* call("program_profile_save", { profile: fakeplay }, programsCaller);
+        yield* confirmAsPerson;
+        const profiles = yield* HostedProgramProfiles.HostedProgramProfiles;
+        expect(yield* profiles.get("fakeplay")).toMatchObject({ confirmed: true });
+        const missing = yield* openIt;
+        expect(missing.isError).toBe(true);
+        expect(JSON.stringify(missing.content)).toContain("wasn't on this host");
+        // Installed since, even a Full-access thread starts nothing the user never saw.
+        host.set("fakeplay", "/usr/bin/fakeplay");
+        const installed = yield* openIt;
+        expect(installed.isError).toBe(true);
+        expect(JSON.stringify(installed.content)).toContain("confirm it again");
+        expect(opens).toEqual([]);
+        // Confirmed again with the program it finds now, it opens.
+        yield* confirmAsPerson;
+        expect((yield* openIt).isError).toBe(false);
+        expect(opens).toMatchObject([{ profile: "fakeplay", program: "/usr/bin/fakeplay" }]);
+      }).pipe(
+        Effect.provide(
+          programLayerFor({ state: fakecadState, runtimeMode: "full-access", host, opens }),
+        ),
+      );
+    },
+  );
 
   it.effect(
     "show a profile's variable values only to the thread that wrote it, while unconfirmed",
