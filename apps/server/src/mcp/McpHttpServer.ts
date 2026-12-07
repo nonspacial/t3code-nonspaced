@@ -1674,10 +1674,11 @@ export const layerDeviceToolkit = Layer.mergeAll(
   layerDeviceScreenshotRegistration,
 );
 
+// One ProgramAgents with the program tools': a blender_start waiting for memory is theirs to see.
 export const layerHostedBlenderToolkit = toolkitRegistration(
   HostedBlenderToolkit,
   HostedBlenderHandlers.layer,
-);
+).pipe(Layer.provide(ProgramAgents.layer));
 
 export const layerHostedProgramToolkit = Layer.mergeAll(
   toolkitRegistration(HostedProgramToolkit, HostedBlenderHandlers.layerPrograms),

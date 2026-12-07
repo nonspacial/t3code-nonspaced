@@ -276,6 +276,7 @@ import {
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
 import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
+import { ProgramOpenRequests } from "./programs/programOpenRequests";
 import { CREATE_WITH_AGENT_COMING } from "./programs/railProgram";
 import {
   hostedBlenderEnvironment,
@@ -416,6 +417,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
       </CommandDialog>
       <HostedBlenderQuitRequests />
       <HostedBlenderOpenRequests />
+      <ProgramOpenRequests />
     </ComposerHandleContext>
   );
 }

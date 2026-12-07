@@ -44,5 +44,7 @@ export const FREECAD_PROFILE = {
     note: "FreeCAD autosaves recovery files into this program's own temporary folder, apart from your desktop FreeCAD's. T3 Code doesn't keep them yet: they go with that folder when the program ends.",
   },
   quit: { saveShortcut: "Ctrl+S" },
-  resources: { expectedMemory: 1024 * 1024 * 1024 },
+  // With a small part open, FreeCAD measured ~510 MB of memory (~710 MB with the hidden display)
+  // and ~40 MB of GPU memory; the hidden display with labwc and NVENC adds ~440 MB of GPU memory.
+  resources: { expectedMemory: 768 * 1024 ** 2, expectedGpuMemory: 512 * 1024 ** 2 },
 } satisfies HostedProgramProfile;

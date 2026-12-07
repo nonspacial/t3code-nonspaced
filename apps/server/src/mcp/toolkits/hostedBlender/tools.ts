@@ -41,6 +41,9 @@ const dependencies = [
   Path.Path,
 ];
 
+// Opening or quitting waits for memory, or cancels that wait, through the program tools' service.
+const openingDependencies = [...dependencies, ProgramAgents.ProgramAgents];
+
 const HostedBlenderToolFailure = Schema.Union([HostedBlenderToolError, OrchestratorMcpFailure]);
 
 const BlenderStartTool = Tool.make("blender_start", {
@@ -49,7 +52,7 @@ const BlenderStartTool = Tool.make("blender_start", {
   parameters: HostedBlenderToolStartInput,
   success: HostedBlenderToolStartResult,
   failure: HostedBlenderToolFailure,
-  dependencies,
+  dependencies: openingDependencies,
 })
   .annotate(Tool.Title, "Start hosted Blender")
   .annotate(Tool.Readonly, false)
@@ -64,7 +67,7 @@ const BlenderMasterOpenTool = Tool.make("blender_master_open", {
   parameters: HostedBlenderToolMasterOpenInput,
   success: HostedBlenderToolMasterOpenResult,
   failure: HostedBlenderToolFailure,
-  dependencies,
+  dependencies: openingDependencies,
 })
   .annotate(Tool.Title, "Open master in Blender")
   .annotate(Tool.Readonly, false)
@@ -80,7 +83,7 @@ const BlenderStatusTool = Tool.make("blender_status", {
   success: HostedBlenderToolStatusResult,
   failure: HostedBlenderToolFailure,
   // Whether the session's Blender servers take calls at all, beside each listener's state.
-  dependencies: [...dependencies, HostedBlenderMcpProxy.HostedBlenderMcpProxy],
+  dependencies: [...openingDependencies, HostedBlenderMcpProxy.HostedBlenderMcpProxy],
 })
   .annotate(Tool.Title, "Hosted Blender status")
   .annotate(Tool.Readonly, true)
@@ -94,7 +97,7 @@ const BlenderQuitTool = Tool.make("blender_quit", {
   parameters: HostedBlenderToolQuitInput,
   success: Schema.Record(Schema.String, Schema.Never),
   failure: HostedBlenderToolFailure,
-  dependencies,
+  dependencies: openingDependencies,
 })
   .annotate(Tool.Title, "Quit hosted Blender")
   .annotate(Tool.Readonly, false)

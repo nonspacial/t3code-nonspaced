@@ -22,7 +22,7 @@ import {
 import { useProjectFilePickerQuery } from "./projectFilesQueryState";
 import { useServerConfigs } from "~/state/entities";
 import { requestHostedBlenderOpen } from "../blender/paletteOpen";
-import { useOpenProgramFile } from "../programs/useOpenProgramFile";
+import { requestProgramOpen } from "../programs/programOpenRequests";
 
 interface ProjectFilePickerProps {
   readonly setOpen: (open: boolean) => void;
@@ -127,7 +127,6 @@ function OpenProjectFilePicker(
   const extension = extensions[0] ?? ".blend";
   const isListed = (path: string) =>
     extensions.some((candidate) => path.toLowerCase().endsWith(candidate.toLowerCase()));
-  const openProgramFile = useOpenProgramFile();
   // Decided once per host: a host from before `extension` ignores it, so it gets the old ".blend"
   // query, as many results as one search returns, and the check below.
   const byExtension =
@@ -170,7 +169,7 @@ function OpenProjectFilePicker(
     icon: <PierreEntryIcon pathValue={match.path} kind="file" theme={resolvedTheme} />,
     run: async () => {
       if (program !== undefined) {
-        await openProgramFile(target.threadRef, match.path, program);
+        requestProgramOpen(target.threadRef, match.path, program);
       } else if (blendOnly) {
         requestHostedBlenderOpen(
           target.threadRef,

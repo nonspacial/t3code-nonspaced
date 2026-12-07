@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { createCanvasFrameSink } from "@t3tools/client-runtime/device/frame";
 import {
   detectKeymap,
@@ -119,6 +120,7 @@ import {
   ReloadBlockedNotice,
   ReloadedNotice,
 } from "./BlenderMaster";
+import { useOpenAnyway } from "./OpenAnyway";
 import { useBlenderRoleStore } from "./blenderRole";
 import {
   attachBlenderInput,
@@ -447,6 +449,7 @@ function ReopenCard(props: {
     hostedBlenderEnvironment.openMaster.permissionAtom(environmentId),
   );
   const openMaster = useAtomCommand(hostedBlenderEnvironment.openMaster, { reportFailure: false });
+  const memory = useOpenAnyway();
   const [pending, setPending] = useState(false);
   // The copy the open Discard dialog shows: a copy kept since is never discarded with it.
   const [confirmingDiscard, setConfirmingDiscard] = useState<{
@@ -506,13 +509,19 @@ function ReopenCard(props: {
     props.master && !reopenable && "relativePath" in props.state
       ? fileName(props.state.relativePath)
       : undefined;
-  const openTheMaster = async () => {
+  const openTheMaster = async (openAnyway = false) => {
     setPending(true);
     const result = await openMaster({
       environmentId,
-      input: { threadId: props.threadRef.threadId },
+      input: { threadId: props.threadRef.threadId, ...(openAnyway ? { openAnyway } : {}) },
     });
     setPending(false);
+    if (
+      result._tag === "Failure" &&
+      memory.ask(squashAtomCommandFailure(result), () => void openTheMaster(true))
+    ) {
+      return;
+    }
     if (result._tag === "Failure") {
       toastManager.add(
         stackedThreadToast({
@@ -758,6 +767,7 @@ function ReopenCard(props: {
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
+      {memory.dialog}
     </>
   );
 }

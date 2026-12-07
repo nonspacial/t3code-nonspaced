@@ -85,3 +85,52 @@ it("warns after opening the saved file while the desktop Blender keeps unsaved c
     container.remove();
   }
 });
+
+it("asks before opening when memory is short, naming who holds it, and opens on yes", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  harness.open.mockImplementationOnce(async () => ({
+    _tag: "Failure",
+    cause: Cause.fail(
+      new HostedBlenderError({
+        reason: "notEnoughMemory",
+        memoryShort: "memory",
+        memoryHolders: [
+          {
+            kind: "program",
+            name: "Blender (city.blend)",
+            holder: "thread-9",
+            bytes: 30 * 1024 ** 3,
+          },
+        ],
+      }),
+    ),
+  }));
+  let action: ReturnType<typeof useOpenInHostedBlender> = null;
+  function Probe() {
+    action = useOpenInHostedBlender(target);
+    return null;
+  }
+  const container = document.body.appendChild(document.createElement("div"));
+  const root = createRoot(container);
+  try {
+    act(() => root.render(<Probe />));
+    await act(async () => action?.onPress());
+    const asked = harness.alerts.at(-1);
+    expect(asked?.title).toBe("Open anyway?");
+    expect(asked?.message).toBe(
+      "Not enough memory: Blender (city.blend) holds 30.0 GB. Open anyway?",
+    );
+    const yes = asked?.buttons?.find((button) => button.text === "Open anyway");
+    await act(async () => yes?.onPress?.());
+    await vi.waitFor(() => expect(harness.navigate).toHaveBeenCalled());
+    expect(harness.open.mock.calls.at(-1)).toEqual([
+      {
+        environmentId: target.environmentId,
+        input: { threadId: target.threadId, relativePath: target.relativePath, openAnyway: true },
+      },
+    ]);
+  } finally {
+    act(() => root.unmount());
+    container.remove();
+  }
+});

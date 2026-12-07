@@ -13663,5 +13663,12 @@
   ],
   "dde09928785b0105": "Hosted Blender är avstängt. Slå på Hostade program under Inställningar › Hostade program i T3 Code på webben eller datorn.",
   "38455f5aa03c44de": "T3 Code har inte kontrollerat den här servern än. Kontrollera den under Inställningar › Hostade program i T3 Code på webben eller datorn.",
-  "ba85d801732e90c2": [["program"], " väntar på att du sparar eller förkastar."]
+  "ba85d801732e90c2": [["program"], " väntar på att du sparar eller förkastar."],
+  "11de6c63caf4db34": [["name"], " använder ", ["size"], " GPU-minne"],
+  "d5536e98e28776fb": [["name"], " använder ", ["size"]],
+  "4b671857d16e9b4c": "andra program",
+  "49413c98411cc711": ["Inte tillräckligt med GPU-minne: ", ["holders"], ". Öppna ändå?"],
+  "7ed7658fb45e1d05": ["Inte tillräckligt med minne: ", ["holders"], ". Öppna ändå?"],
+  "e52ee429378519eb": "Öppna ändå?",
+  "6a0dfd9f2ccbc4bc": "Öppna ändå"
 }

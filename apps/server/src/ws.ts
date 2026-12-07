@@ -234,6 +234,7 @@ import {
   shippedProfiles,
   streamForProfile,
 } from "./hostedBlender/profileRoute.ts";
+import * as ProgramBudgets from "./hostedBlender/ProgramBudgets.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -1659,6 +1660,18 @@ export const layerWsRpc = (
       const deviceService = yield* DeviceService.DeviceService;
       const hostedBlender = yield* HostedBlender.HostedBlender;
       const hostedBlenderSetup = yield* HostedBlenderSetup.HostedBlenderSetup;
+      const programBudgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
+      // A person's open is checked against the machine's memory unless they said open anyway.
+      const personOpens = <A, E, R>(
+        input: { readonly openAnyway?: boolean | undefined },
+        open: Effect.Effect<A, E, R>,
+      ) =>
+        open.pipe(
+          Effect.provideService(
+            HostedBlender.MemoryCheck,
+            input.openAnyway === true ? "skip" : "ask",
+          ),
+        );
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -3812,7 +3825,7 @@ export const layerWsRpc = (
         [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
-        [WS_METHODS.hostedBlenderOpen]: (input) => hostedBlender.open(input),
+        [WS_METHODS.hostedBlenderOpen]: (input) => personOpens(input, hostedBlender.open(input)),
         // Apps from before hosted programs know only Blender, so these name it.
         [WS_METHODS.hostedBlenderQuit]: (input) =>
           hostedBlender.quit(input, { profile: BLENDER_PROFILE_ID }),
@@ -3834,13 +3847,16 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderSetTimeline]: (input) => hostedBlender.setTimeline(input.shown),
         [WS_METHODS.hostedBlenderSubscribeMaster]: (input) =>
           hostedBlender.masterState(input.threadId),
-        [WS_METHODS.hostedBlenderOpenMaster]: (input) => hostedBlender.reopenMaster(input.threadId),
+        [WS_METHODS.hostedBlenderOpenMaster]: (input) =>
+          personOpens(input, hostedBlender.reopenMaster(input.threadId)),
         [WS_METHODS.hostedBlenderMoveIntoT3]: (input) => hostedBlender.moveIntoT3(input),
         [WS_METHODS.hostedBlenderSubscribeSetup]: (_input) => hostedBlenderSetup.state,
         [WS_METHODS.hostedBlenderCheckSetup]: (_input) => hostedBlenderSetup.check,
         [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) => hostedBlenderSetup.installWithAgent,
         [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
-          openInProfile(profile, (shipped) => hostedBlender.open(input, { profile: shipped })),
+          openInProfile(profile, (shipped) =>
+            personOpens(input, hostedBlender.open(input, { profile: shipped })),
+          ),
         // Quit, Reopen and Discard act on what a thread already runs or kept, so they take any
         // profile, as the thread's state names its programs; one it has nothing of is a no-op.
         [WS_METHODS.hostedProgramQuit]: ({ profile, ...input }) =>
@@ -3870,7 +3886,7 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramSubscribeMaster]: (input) =>
           streamForProfile(input.profile, hostedBlender.masterState(input.threadId)),
         [WS_METHODS.hostedProgramOpenMaster]: (input) =>
-          forProfile(input.profile, hostedBlender.reopenMaster(input.threadId)),
+          forProfile(input.profile, personOpens(input, hostedBlender.reopenMaster(input.threadId))),
         [WS_METHODS.hostedProgramMoveIntoT3]: ({ profile, ...input }) =>
           forProfile(profile, hostedBlender.moveIntoT3(input)),
         [WS_METHODS.hostedProgramSubscribeSetup]: (input) =>
@@ -3881,6 +3897,10 @@ export const layerWsRpc = (
           forProfile(input.profile, hostedBlenderSetup.installWithAgent),
         [WS_METHODS.hostedProgramCopyBack]: ({ profile, ...input }) =>
           forProfile(profile, hostedBlender.copyBack(input)),
+        [WS_METHODS.hostedProgramMemory]: (_input) =>
+          Option.isSome(programBudgets)
+            ? programBudgets.value.report(shippedProfiles(null).map((listing) => listing.profile))
+            : Effect.succeed({ budgets: false, gpus: [], profiles: [] }),
         [WS_METHODS.hostedProgramListProfiles]: (_input) =>
           hostedBlenderSetup.readiness.pipe(
             Stream.runHead,
