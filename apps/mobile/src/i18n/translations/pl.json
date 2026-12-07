@@ -1,4 +1,6 @@
 {
+  "20bcb51b72f81d18": "Wczytaj mimo to",
+  "ff043b6f11a3c75e": "Ten plik jest za duży, aby wyświetlić podgląd.",
   "1cddd78588e82fc5": "Czaty",
   "b6bcd5a674924f68": "Pull requesty",
   "fa6d4078ba835d1f": "Zgłoszenia",
@@ -324,11 +326,303 @@
   "245ec097b84c62eb": "Wybierz opcję",
   "4ab67f7efdaa0f68": "Strumień przeglądarki nie powiódł się.",
   "43411429dcf45859": "Przejmij sterowanie",
+  "ff8939d10f7d8f92": "Zamknij Blendera",
+  "ab03f1ebb486c2b5": ["Zastąpić niezapisane zmiany w ", ["name"], "?"],
+  "1850c99e81f8674c": "Blender ma zmiany od ponownego wczytania pliku. Przywrócenie przywraca zachowane zmiany, a obecne zachowuje zamiast nich jako kopię odzyskiwania, więc możesz je znowu przywrócić.",
+  "bb3694a645c2279c": "Przywróć zmiany",
+  "72ddc52b46740eb7": [
+    "Plik ",
+    ["name"],
+    " zmienił się na dysku. Blender wczyta go, gdy zakończy się praca agenta, która w nim trwa."
+  ],
+  "89eeeae242844327": [
+    "Plik ",
+    ["name"],
+    " zmienił się na dysku. Blender wczyta go, gdy niezapisane edycje obrazów zostaną zapisane lub odrzucone, bo kopia odzyskiwania nie może ich zachować."
+  ],
+  "97636f77958313e5": [
+    "Plik ",
+    ["name"],
+    " zmienił się na dysku. Blender wczyta go, gdy niezapisane edycje katalogu zasobów zostaną zapisane lub odrzucone, bo kopia odzyskiwania nie może ich zachować."
+  ],
+  "a526c2d66bb0f04f": [
+    "Plik ",
+    ["name"],
+    " zmienił się na dysku, ale Blender nie zdołał najpierw zachować jego niezapisanych zmian, więc nie wczytał nowej wersji."
+  ],
+  "1e70c0ff8441a2f5": [
+    "Plik ",
+    ["name"],
+    " zmienił się na dysku, ale Blender nie zdołał wczytać nowej wersji. Spróbuje ponownie, gdy plik się zmieni."
+  ],
+  "ddc55069f603b0b8": "Blender pozostał otwarty: zamknięcie spowodowałoby utratę niezapisanych edycji obrazów, których kopia odzyskiwania nie może zachować. Zapisz je lub spakuj w Blenderze (Image › Save All Images albo Image › Pack) albo zamknij bez zapisywania.",
+  "6e026fc30c458fca": "Blender pozostał otwarty: zamknięcie spowodowałoby utratę niezapisanych edycji katalogu zasobów, których kopia odzyskiwania nie może zachować. Zapisz je w przeglądarce zasobów Blendera albo zamknij bez zapisywania.",
+  "423a1bb48ac92f15": [
+    "Plik ",
+    ["name"],
+    " zmienił się na dysku, więc Blender wczytał go ponownie. Jego niezapisane zmiany zachowano jako kopię odzyskiwania."
+  ],
+  "0d2a85d48239cedd": "Nieznany wątek",
+  "62e0bce35c89c7f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Usunąć kopię roboczą z ", ["threads"], "?"],
+        "one": ["Usunąć kopię roboczą z ", ["threads"], "?"],
+        "few": ["Usunąć ", ["count"], " kopie robocze z ", ["threads"], "?"],
+        "many": ["Usunąć ", ["count"], " kopii roboczych z ", ["threads"], "?"],
+        "other": ["Usunąć ", ["count"], " kopii roboczych z ", ["threads"], "?"]
+      }
+    ]
+  ],
+  "1c0a92f00e75d938": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          "Plik ",
+          ["master"],
+          " zmienił się, odkąd T3 Code przechowuje tę kopię, ale T3 Code nie wie, czy praca tamtego wątku do niego trafiła. Usunięcia kopii nie można cofnąć."
+        ],
+        "one": [
+          "Plik ",
+          ["master"],
+          " zmienił się, odkąd T3 Code przechowuje tę kopię, ale T3 Code nie wie, czy praca tamtego wątku do niego trafiła. Usunięcia kopii nie można cofnąć."
+        ],
+        "few": [
+          "Plik ",
+          ["master"],
+          " zmienił się, odkąd T3 Code przechowuje te kopie, ale T3 Code nie wie, czy praca tamtych wątków do niego trafiła. Ich usunięcia nie można cofnąć."
+        ],
+        "many": [
+          "Plik ",
+          ["master"],
+          " zmienił się, odkąd T3 Code przechowuje te kopie, ale T3 Code nie wie, czy praca tamtych wątków do niego trafiła. Ich usunięcia nie można cofnąć."
+        ],
+        "other": [
+          "Plik ",
+          ["master"],
+          " zmienił się, odkąd T3 Code przechowuje te kopie, ale T3 Code nie wie, czy praca tamtych wątków do niego trafiła. Ich usunięcia nie można cofnąć."
+        ]
+      }
+    ]
+  ],
+  "e34cd1d6c5fce42b": "Usuń",
+  "637de598b02665b5": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          "Plik ",
+          ["master"],
+          " zmienił się, odkąd T3 Code przechowuje jego kopię roboczą z ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code nie wie, czy praca tamtego wątku trafiła do pliku głównego. Usuń ją albo zachowaj do ",
+          ["date"],
+          "."
+        ],
+        "one": [
+          "Plik ",
+          ["master"],
+          " zmienił się, odkąd T3 Code przechowuje jego kopię roboczą z ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code nie wie, czy praca tamtego wątku trafiła do pliku głównego. Usuń ją albo zachowaj do ",
+          ["date"],
+          "."
+        ],
+        "few": [
+          "Plik ",
+          ["master"],
+          " zmienił się, odkąd T3 Code przechowuje ",
+          ["count"],
+          " jego kopie robocze z ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code nie wie, czy praca tamtych wątków trafiła do pliku głównego. Usuń je albo zachowaj do ",
+          ["date"],
+          "."
+        ],
+        "many": [
+          "Plik ",
+          ["master"],
+          " zmienił się, odkąd T3 Code przechowuje ",
+          ["count"],
+          " jego kopii roboczych z ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code nie wie, czy praca tamtych wątków trafiła do pliku głównego. Usuń je albo zachowaj do ",
+          ["date"],
+          "."
+        ],
+        "other": [
+          "Plik ",
+          ["master"],
+          " zmienił się, odkąd T3 Code przechowuje ",
+          ["count"],
+          " jego kopii roboczych z ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code nie wie, czy praca tamtych wątków trafiła do pliku głównego. Usuń je albo zachowaj do ",
+          ["date"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "bd7d1f05c7a1f56d": "Zachowaj",
+  "c87a5bc601eccec8": "Niedostępne na tym hoście",
+  "2f53eb8a79f8e1a8": "Hostowany Blender wymaga serwera z Linuksem. Pliki 3D nadal możesz otwierać w podglądzie pliku.",
+  "a1451e4da88142cd": "Hostowany Blender nie jest skonfigurowany",
+  "32dadb04cbc8f039": "Brak działającego hostowanego Blendera",
+  "b77f3e086fdf5cc1": "Otwórz plik .blend w podglądzie pliku i wybierz Otwórz w hostowanym Blenderze.",
+  "f5282f03a106aa47": "Blender się nie uruchomił",
+  "1a707dab53951a60": "Blender nie zdołał otworzyć pliku na ukrytym ekranie. Sprawdź, czy Blender go otwiera, a potem ponownie otwórz plik w hostowanym Blenderze.",
+  "03e9697d26ec06a3": "Uruchamianie Blendera…",
+  "b97a9826865b0ce5": ["Otwieranie pliku ", ["name"], " na ukrytym ekranie."],
+  "d3093300a1c9f831": ["Odrzucić autozapis ", ["name"], "?"],
+  "06febef227292de6": ["Odrzucić niezapisane zmiany w ", ["name"], "?"],
+  "bc895527f78c3e43": "Ostatnio zapisana wersja pliku zostaje zachowana. Tej operacji nie można cofnąć.",
+  "8da2cb2319c96a81": "Odrzuć",
+  "f86bcc6bd16aebc8": [
+    "Plik ",
+    ["name"],
+    " jest poza tym projektem, więc T3 Code nie może go ponownie otworzyć. Jego niezapisane zmiany zachowano w ",
+    ["path"],
+    "."
+  ],
+  "c6f73f2c2de980b3": [
+    "Plik ",
+    ["name"],
+    " jest poza tym projektem, więc T3 Code nie może go ponownie otworzyć."
+  ],
+  "b6e6de0c6a988fcd": ["T3 Code zachował niezapisane zmiany sceny bez nazwy w ", ["path"], "."],
+  "fad9b9abf81fae7a": "Blender miał otwartą scenę bez nazwy, której T3 Code nie może ponownie otworzyć.",
+  "130f8e0b53401650": [
+    "Pliku ",
+    ["name"],
+    " nie ma już w tym projekcie, więc T3 Code nie może go ponownie otworzyć. Jego niezapisane zmiany zachowano w ",
+    ["path"],
+    "."
+  ],
+  "859612460c163428": [
+    "Pliku ",
+    ["name"],
+    " nie ma już w tym projekcie, więc T3 Code nie może go ponownie otworzyć."
+  ],
+  "dcafb428ed2ac569": [
+    "Blender nie zdołał przywrócić kopii pliku ",
+    ["name"],
+    ". Kopia jest zachowana: spróbuj ponownie, otwórz ostatnio zapisaną wersję pliku albo odrzuć kopię."
+  ],
+  "43ea2401c4e226a7": [
+    "Blender z plikiem ",
+    ["name"],
+    " nieoczekiwanie się zatrzymał. Uruchom ponownie, aby otworzyć ostatnio zapisaną wersję pliku, albo przywróć jego najnowszy autozapis."
+  ],
+  "2a0609a9a10951ef": [
+    "Blender z plikiem ",
+    ["name"],
+    " nieoczekiwanie się zatrzymał. Uruchom ponownie, aby otworzyć ostatnio zapisaną wersję pliku."
+  ],
+  "f34d8221c7296e29": [
+    "T3 Code zachował te niezapisane zmiany pliku ",
+    ["name"],
+    ", gdy Blender wczytał go ponownie po zmianie na dysku. Plik na dysku jest od nich nowszy."
+  ],
+  "2f8365ca32151694": [
+    "T3 Code zamknął plik ",
+    ["name"],
+    ", gdy ten wątek się zakończył lub T3 Code się zatrzymał, i zachował jego niezapisane zmiany. Otwórz ponownie, aby je przywrócić."
+  ],
+  "574ddbe5a324e642": [
+    "T3 Code przeniósł plik ",
+    ["name"],
+    " poza ten projekt po zakończeniu wątku i przechowuje go do 30 dni. Otwórz ponownie, aby go przywrócić i otworzyć."
+  ],
+  "d5d2184055605b65": [
+    "T3 Code zamknął plik ",
+    ["name"],
+    ", gdy ten wątek się zakończył lub T3 Code się zatrzymał."
+  ],
+  "a64eb5874ed11a24": "Przywróć autozapis",
+  "9f25feb90583ab95": "Otwórz ponownie",
+  "a1adbdf6da7d71f2": "Otwórz ostatnio zapisaną wersję",
+  "9f7e11e10f43ec0f": "Uruchom ponownie",
+  "c70cba5f77f7abbd": "Blender uległ awarii",
+  "83116beaeed50f15": "Blender został zamknięty",
+  "cb163f83cbb5dc5f": "Zachowano też:",
+  "33910cc9a4a3f4c1": "Masz kontrolę",
+  "a2634beeb459f568": "Inne urządzenie ma kontrolę",
+  "6efe72702e918bfb": "Oglądanie. Dotknij, aby przejąć kontrolę.",
+  "659bb4b6d90bb71c": "Oglądanie",
+  "e5190cc4661009f3": "Zbyt wiele osób ogląda tego Blendera. Spróbuj ponownie później.",
+  "ec948326d4e54150": "To urządzenie nie może odtworzyć strumienia Blendera.",
+  "ee19406cbe61df11": "Podgląd Blendera nieoczekiwanie się zatrzymał.",
   "83deabb11b24d127": "Nie udało się wczytać przeglądarki podglądu. Połącz się ponownie i spróbuj ponownie.",
   "70ea96f13745580c": "Skopiuj",
   "79be67c8885af022": "Połącz ponownie",
+  "921084857192ecc5": "Inne urządzenie przejęło kontrolę nad Blenderem",
+  "446c6729a8da3853": "Agent pracuje: interakcja zablokowana",
+  "b43f18ef86381949": "Rzutnia Blendera",
+  "4349cfedecf10352": "Oglądaj Blendera",
+  "217ef77d94f58e64": [
+    "Oglądaj plik ",
+    ["name"],
+    " i steruj nim w hostowanym Blenderze tego wątku"
+  ],
+  "b8e4a26fd72629b3": "pomocnik ukrytego ekranu T3 Code",
+  "1ba662d397dbbc79": "koder H.264",
+  "ec03ad8212265586": "wtyczka OpenGL GStreamera",
+  "72cc80bbc13a8390": [
+    "Na tym serwerze brakuje: ",
+    ["list"],
+    ". Zainstaluj je na serwerze, a potem otwórz to ponownie."
+  ],
+  "ceebfbc74f89ff33": ["Twój desktopowy Blender nadal ma niezapisane zmiany w pliku ", ["name"]],
+  "5eb3a796c464da79": "Blender, który zapisze jako drugi, nadpisze pracę drugiego.",
+  "208242a967273119": "Nie udało się przenieść do T3 Code",
+  "03e7c50e85c4d878": "Nie udało się otworzyć w hostowanym Blenderze",
+  "528cc8cb184f89ea": ["Twój desktopowy Blender ma niezapisane zmiany w pliku ", ["name"]],
+  "a79ea23a4dc80065": ["Twój desktopowy Blender ma otwarty plik ", ["name"]],
+  "ff5c1496383a2617": [
+    "Opcja Przenieś do T3 Code zapisuje plik ",
+    ["name"],
+    " w Twoim desktopowym Blenderze wraz z niezapisanymi zmianami, zamyka tego Blendera i otwiera plik tutaj. Historia cofania pliku przepada. Otwarcie tutaj zapisanego pliku zostawia te zmiany tam niezapisane, a Blender, który zapisze jako drugi, nadpisze pracę drugiego."
+  ],
+  "37e25925baf5d5ff": [
+    "Opcja Przenieś do T3 Code zapisuje plik ",
+    ["name"],
+    " w Twoim desktopowym Blenderze, zamyka tego Blendera i otwiera plik tutaj. Historia cofania pliku przepada. Otwarcie go także tutaj sprawia, że jeden plik mają otwarty dwa Blendery, a ten, który zapisze jako drugi, nadpisze pracę drugiego."
+  ],
+  "d275f939ae53a5c9": "Otwórz tutaj zapisany plik",
+  "7921f099b612834b": "Otwórz także tutaj",
+  "521ef0c62dcde37e": "Przenieś do T3 Code",
+  "f59073367366b6ae": "Otwórz w hostowanym Blenderze",
   "d3525873a1d4f72a": "Nowa karta",
   "25ac3bfd75b701a9": ["Nowe urządzenie zalogowało się do ", ["environment"]],
+  "eafabd7f251f7a5b": [
+    "Nowe urządzenie zalogowało się do ",
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " środowisk"],
+        "many": [["count"], " środowisk"],
+        "one": [["count"], " środowiska"],
+        "other": [["count"], " środowiska"]
+      }
+    ]
+  ],
   "dc169b011b0738a6": [
     ["device"],
     " połączyło się przez ",
@@ -349,6 +643,27 @@
     " przez ",
     ["product"],
     ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w T3 Code na tym komputerze."
+  ],
+  "264a434905bff2fe": [
+    ["device"],
+    " połączyło się przez ",
+    ["product"],
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w T3 Code na każdym komputerze."
+  ],
+  "6d9f3fb9c7f97392": [
+    [
+      "count",
+      "plural",
+      {
+        "few": ["Połączono ", ["count"], " urządzenia"],
+        "many": ["Połączono ", ["count"], " urządzeń"],
+        "one": ["Połączono ", ["count"], " urządzenie"],
+        "other": ["Połączono ", ["count"], " urządzeń"]
+      }
+    ],
+    " przez ",
+    ["product"],
+    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w T3 Code na każdym komputerze."
   ],
   "1b724aa461039271": "Odmów",
   "24cb27df6ff1c9fc": "Zatwierdź",
@@ -451,13 +766,12 @@
   "0510d67033913b3f": "Nie udało się przeglądać tego ZIP-a",
   "af8f2a96e9672196": [["error"], " Zapisz ZIP, aby otworzyć go w innej aplikacji."],
   "7fcd2323ff2d0db8": "Może być niekompletny lub uszkodzony. Zapisz ZIP, aby otworzyć go w innej aplikacji.",
-  "ff043b6f11a3c75e": "Ten plik jest za duży, aby wyświetlić podgląd.",
+  "c93f1b3dfbe58a92": "Za duży, aby przeglądać tutaj",
   "b401dc3c2f7e61bb": "Nie udało się pobrać tego ZIP-a",
   "8c18fd07bd45995d": "Sprawdź połączenie z tym środowiskiem i spróbuj ponownie.",
   "da7046455e7d4ecb": "Otwieranie ZIP-a...",
   "ea130b171ebcb8cd": "Pobieranie anulowane",
   "bde787813659d239": "ZIP nie został pobrany. Spróbuj ponownie, aby wyświetlić listę jego plików.",
-  "20bcb51b72f81d18": "Wczytaj mimo to",
   "fecb660d5f347ef9": "Zapisz ZIP",
   "1b3dad9b33723237": [
     [
@@ -488,7 +802,6 @@
     ]
   ],
   "dacf5e91681c0bf1": "Wstecz",
-  "c93f1b3dfbe58a92": "Za duży, aby przeglądać tutaj",
   "e484739922d1e141": [
     "Podglądy kończą się na ",
     ["size"],
@@ -946,14 +1259,14 @@
   "c64ab020a8d1c210": "Model",
   "aaefb2f83f151149": "Domyślny",
   "0487e070e5500e83": "Starsza",
-  "7c8d8879807f87f4": "Pokaż mniej",
-  "31339673e5f0d894": "Pokaż więcej",
   "9102cb0042528fe0": "Środowisko uruchomieniowe",
   "7ea4418c69b344ce": "Opcje",
   "3affeaee1763fbcb": "Ulubione",
   "64f1aeaf473ec492": "Brak pasujących modeli",
   "7aad45683a1c4096": "Brak ulubionych modeli",
   "d6fc8b1c41dc890e": "Brak dostępnych modeli",
+  "056a7d2d40da10d3": "Tylko ulubione",
+  "3810eda57e4cf9bb": "Pokaż starsze modele",
   "c5d0d5f1f2266b17": "Znajdź model",
   "8c56b3d0091c0616": "bieżąca",
   "7b40332712128cb9": "worktree",
@@ -1548,6 +1861,8 @@
   "aab252b6f21fd9e3": "Edytuj",
   "a23adc330fb9a3a3": "Pokaż mniej",
   "c269e209043238c5": "Pokaż więcej",
+  "7c8d8879807f87f4": "Pokaż mniej",
+  "31339673e5f0d894": "Pokaż więcej",
   "9ff8fea51677383d": "Kontrole zakończone",
   "157fff4c984665e4": "Kontrole nie przechodzą",
   "e4069c27c3532b77": "Kontrole trwają",
@@ -2715,6 +3030,7 @@
   "54a91ff60df73f67": "Uruchamia się",
   "d4edf5fdae30568c": "Zadanie",
   "1381f649a54865d2": "Nazwa",
+  "c9ddf61ff9c24f80": "Otwórz ten plik w T3 Code na desktopie lub webie, aby zobaczyć go w 3D.",
   "fcfef3208e148d3c": "Sprawdź problemy",
   "86d681e02962bb29": "Prompt",
   "386970de589b9a12": "Co agent ma robić za każdym razem?",
@@ -3645,13 +3961,6 @@
   "46537f0d9f731ba8": "Nie udało się otworzyć strony logowania.",
   "26b95e1b582381ed": "Zatwierdź dostęp w przeglądarce. Następnie otworzy się strona, która może się nie wczytać: skopiuj adres tej strony i wklej go tutaj.",
   "08ace06c89b1257e": "Dokończ logowanie",
-  "59663bc2895bd020": "Nie znaleziono wątku",
-  "c7e754bdace59255": ["Mógł zostać usunięty albo nie ma go na ", ["environment"], "."],
-  "9950fe1527269349": "Nie dodano środowiska",
-  "1ff116090cdf42cb": "Dodaj je, aby otworzyć ten wątek.",
-  "3751256d2cd6d469": "Skopiuj pełną ścieżkę",
-  "a8d56811af708de0": "Skopiuj ścieżkę względną",
-  "dc739255cb39d311": "Otwórz w przeglądarce plików",
   "9fe86c1eda93d28b": ["Obraz niedostępny. ", ["detail"]],
   "b0869ddd3f0cf8c2": "To połączenie nie może odczytać plików hosta. Sparuj ponownie z nowym linkiem, aby go wyświetlić.",
   "bd07c6957afd1119": "Nie udało się wczytać pracy podagenta.",
@@ -3932,7 +4241,6 @@
   "2a114c4f5385d50d": "Ładowanie wyjścia…",
   "6c7a46304d5a10a9": ["Osiągnięto limit użycia. Ponów po ", ["resetTime"], "."],
   "1879b8ed43369156": "Osiągnięto limit użycia.",
-  "8657b4fbc05cc08e": "Zweryfikuj konto Google",
   "6000c9d9d237a5f1": "Podaj ścieżkę obszaru roboczego",
   "0cd7bc65f49511c7": "Plan zapisany w obszarze roboczym",
   "63dd1b5421a581ed": "Nie udało się zapisać planu",
@@ -4031,7 +4339,6 @@
   "9740d4ee4eb5763d": "Anulowano",
   "efb476970bebe324": "Przerwano",
   "9e54267112d61252": "Inne",
-  "47405be6479f2642": "Wątek",
   "4c363d865e9f082e": "Wybierz projekt",
   "5d3ec9d6b326fe06": "Nie udało się uruchomić triage",
   "38f9abb166d8185b": [["message"], " Uruchom ", ["command"], " w terminalu na tej maszynie."],
@@ -6442,78 +6749,6 @@
       }
     ]
   ],
-  "aef5df95b3f3c660": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Sprawdzono serwery MCP ", ["count"], " raz"],
-        "few": ["Sprawdzono serwery MCP ", ["count"], " razy"],
-        "many": ["Sprawdzono serwery MCP ", ["count"], " razy"],
-        "other": ["Sprawdzono serwery MCP ", ["count"], " razy"]
-      }
-    ]
-  ],
-  "888e374f90f72c5c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Próbowano sprawdzić serwery MCP ", ["count"], " raz"],
-        "few": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"],
-        "many": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"],
-        "other": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"]
-      }
-    ]
-  ],
-  "e9b9f9db57cc859f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Skonfigurowano ", ["count"], " serwer MCP"],
-        "few": ["Skonfigurowano ", ["count"], " serwery MCP"],
-        "many": ["Skonfigurowano ", ["count"], " serwerów MCP"],
-        "other": ["Skonfigurowano ", ["count"], " serwera MCP"]
-      }
-    ]
-  ],
-  "f80b4b6d124f8863": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Próbowano skonfigurować ", ["count"], " serwer MCP"],
-        "few": ["Próbowano skonfigurować ", ["count"], " serwery MCP"],
-        "many": ["Próbowano skonfigurować ", ["count"], " serwerów MCP"],
-        "other": ["Próbowano skonfigurować ", ["count"], " serwera MCP"]
-      }
-    ]
-  ],
-  "b4bd920198f2446f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Usunięto ", ["count"], " serwer MCP"],
-        "few": ["Usunięto ", ["count"], " serwery MCP"],
-        "many": ["Usunięto ", ["count"], " serwerów MCP"],
-        "other": ["Usunięto ", ["count"], " serwera MCP"]
-      }
-    ]
-  ],
-  "b9a1b086b2f18ed6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Próbowano usunąć ", ["count"], " serwer MCP"],
-        "few": ["Próbowano usunąć ", ["count"], " serwery MCP"],
-        "many": ["Próbowano usunąć ", ["count"], " serwerów MCP"],
-        "other": ["Próbowano usunąć ", ["count"], " serwera MCP"]
-      }
-    ]
-  ],
   "615176df27d7c853": [
     [
       "count",
@@ -8420,11 +8655,6 @@
     ["name"],
     " sprzed ponownego uruchomienia T3 Code. Spróbuj ponownie za chwilę."
   ],
-  "11de6c63caf4db34": [["name"], " zajmuje ", ["size"], " pamięci GPU"],
-  "d5536e98e28776fb": [["name"], " zajmuje ", ["size"]],
-  "4b671857d16e9b4c": "inne programy",
-  "49413c98411cc711": ["Za mało pamięci GPU: ", ["holders"], ". Otworzyć mimo to?"],
-  "7ed7658fb45e1d05": ["Za mało pamięci: ", ["holders"], ". Otworzyć mimo to?"],
   "12ebc88b678d7a97": "Zgłoszeń nie można jeszcze przeglądać dla tego hosta.",
   "bee6095ec0820dd2": "Nie połączono. Dodaj swój osobisty klucz API, aby wyświetlić jego zgłoszenia.",
   "6c9e9697e0097edd": "Nie połączono. Dodaj swój token API, aby wyświetlić jego zgłoszenia.",
@@ -10472,48 +10702,6 @@
       }
     ]
   ],
-  "51963f5d0bd9ccdf": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Wyświetlono serwery MCP",
-        "declined": "Odrzucono wyświetlanie serwerów MCP",
-        "failed": "Nie udało się wyświetlić serwerów MCP",
-        "inProgress": "Wyświetlanie serwerów MCP",
-        "other": "Wyświetlanie serwerów MCP",
-        "stopped": "Zatrzymano wyświetlanie serwerów MCP"
-      }
-    ]
-  ],
-  "e6cda34a73899236": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Skonfigurowano serwer MCP",
-        "declined": "Odrzucono konfigurowanie serwera MCP",
-        "failed": "Nie udało się skonfigurować serwera MCP",
-        "inProgress": "Konfigurowanie serwera MCP",
-        "other": "Konfigurowanie serwera MCP",
-        "stopped": "Zatrzymano konfigurowanie serwera MCP"
-      }
-    ]
-  ],
-  "5ab61492f25b40ff": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Usunięto serwer MCP",
-        "declined": "Odrzucono usuwanie serwera MCP",
-        "failed": "Nie udało się usunąć serwera MCP",
-        "inProgress": "Usuwanie serwera MCP",
-        "other": "Usuwanie serwera MCP",
-        "stopped": "Zatrzymano usuwanie serwera MCP"
-      }
-    ]
-  ],
   "18b653ce619754d2": [
     [
       "status",
@@ -10924,9 +11112,6 @@
   "4dd1e2dd1d52ded5": "Zaktualizuj preferencje środowiska",
   "ed540e076c53684e": "Przeczytaj motywy",
   "d2adc348f98c2ee6": "Ustaw motyw",
-  "97c5edf5963a188d": "Wyświetl serwery MCP",
-  "eb9a5eca00ab1289": "Skonfiguruj serwer MCP",
-  "8c543c73a3b7c3f5": "Usuń serwer MCP",
   "5d0073f8f89c6872": "Uruchom wątek projektu",
   "4409a4deca3eda41": "Wyświetl listę projektów",
   "f9e808763f69d497": "Przeczytaj projekt",
@@ -11301,8 +11486,12 @@
   ],
   "aa738d5fa6a52e05": "To połączenie nie może zmieniać załączników.",
   "887ada5ce3e05577": "Usuń załączniki z kompozytora przed edytowaniem tej wiadomości.",
+  "47405be6479f2642": "Wątek",
   "3326a14ee3ac5341": "Dodaj do czatu",
+  "3751256d2cd6d469": "Skopiuj pełną ścieżkę",
+  "a8d56811af708de0": "Skopiuj ścieżkę względną",
   "e3c66e03f487e479": "Skopiuj URL",
+  "dc739255cb39d311": "Otwórz w przeglądarce plików",
   "bfea4e1c08096661": "Zapisywanie filmu…",
   "185e40f146327a75": "Zapisywanie obrazu…",
   "4a9289e77a1b2b26": "Otwieranie arkusza udostępniania…",
@@ -11821,7 +12010,6 @@
   "25ea9413fd563724": "Nie udało się sparować ze środowiskiem.",
   "ba2b444c4aebc6ec": "To połączenie nie może zaktualizować gałęzi wątku.",
   "9ca21d8f7622f31a": "Załączniki nie są gotowe",
-  "42e35a6d1296e101": "Za dużo załączników",
   "e8e508394f9ae7ab": "Poczekaj, aż wysyłki się zakończą, albo ponów nieudane wysyłki.",
   "7f900c33fec31cf9": [
     [
@@ -11862,6 +12050,7 @@
   "ee73f305272c8fa9": "Nie udało się zapisać wiadomości w kolejce",
   "023ea5007bca3f66": "Przed zapisaniem poczekaj na zakończenie zmian w wersji roboczej.",
   "452f59906fb9d03b": "Dodaj wiadomość",
+  "42e35a6d1296e101": "Za dużo załączników",
   "84c79b5ed7054100": "Wiadomość w kolejce nie została zaktualizowana",
   "d73ffe0a484114e2": [
     "Wiadomość w kolejce nie może przejść do czatu bocznego. Usuń ",
@@ -11923,299 +12112,29 @@
   "28c0be74dd5fad3b": "Odśwież zarchiwizowane wątki",
   "ef5fd3138f95f318": "Nie udało się wczytać wszystkich archiwów",
   "26a8e439cedbce61": "Ładowanie archiwum...",
+  "9fb42df7c6181ae9": "Nie udało się zamknąć Blendera",
+  "a505fa8cd85bdc88": "Blender nie odpowiedział, więc pozostaje otwarty ze swoimi zmianami. Jeśli nadal nie odpowiada, ponowne wybranie Zamknij bez zapisywania zatrzyma go i zachowa ostatni autozapis Blendera.",
+  "6e3405b92f1c0411": "Blender nie odpowiedział, więc pozostaje otwarty, a zamknięcie nie nastąpi później samo. Spróbuj ponownie, gdy Blender skończy to, co robi.",
   "7ba8b4e91b621320": "Nie udało się przywrócić zmian",
   "6217e818860df33a": "Nie udało się zmienić przechowywanych kopii roboczych",
   "566283d0af0b78e1": "Nie udało się ponownie uruchomić Blendera",
   "e0c9c8f3cc45b18c": "Nie udało się ponownie otworzyć Blendera",
+  "1975bdf66ced8acb": ["Zapisać zmiany w ", ["name"], " przed zamknięciem?"],
   "abd383c64e3bffbc": "Scena bez nazwy",
-  "ab03f1ebb486c2b5": ["Zastąpić niezapisane zmiany w ", ["name"], "?"],
-  "1850c99e81f8674c": "Blender ma zmiany od ponownego wczytania pliku. Przywrócenie przywraca zachowane zmiany, a obecne zachowuje zamiast nich jako kopię odzyskiwania, więc możesz je znowu przywrócić.",
-  "bb3694a645c2279c": "Przywróć zmiany",
-  "72ddc52b46740eb7": [
-    "Plik ",
-    ["name"],
-    " zmienił się na dysku. Blender wczyta go, gdy zakończy się praca agenta, która w nim trwa."
+  "3729dbb371511bc5": "Zmiany, których Blender nie zapisał, przepadną, jeśli zamkniesz bez zapisywania.",
+  "2541a08ca2d0785f": "Blender ma niezapisane edycje katalogu zasobów, które zamknięcie bez zapisywania odrzuci.",
+  "0110e029908031b5": [
+    "Blender nie zdołał zapisać: ",
+    ["images"],
+    ", więc zamknięcie bez zapisywania odrzuci ich edycje."
   ],
-  "89eeeae242844327": [
-    "Plik ",
-    ["name"],
-    " zmienił się na dysku. Blender wczyta go, gdy niezapisane edycje obrazów zostaną zapisane lub odrzucone, bo kopia odzyskiwania nie może ich zachować."
-  ],
-  "97636f77958313e5": [
-    "Plik ",
-    ["name"],
-    " zmienił się na dysku. Blender wczyta go, gdy niezapisane edycje katalogu zasobów zostaną zapisane lub odrzucone, bo kopia odzyskiwania nie może ich zachować."
-  ],
-  "a526c2d66bb0f04f": [
-    "Plik ",
-    ["name"],
-    " zmienił się na dysku, ale Blender nie zdołał najpierw zachować jego niezapisanych zmian, więc nie wczytał nowej wersji."
-  ],
-  "1e70c0ff8441a2f5": [
-    "Plik ",
-    ["name"],
-    " zmienił się na dysku, ale Blender nie zdołał wczytać nowej wersji. Spróbuje ponownie, gdy plik się zmieni."
-  ],
-  "ddc55069f603b0b8": "Blender pozostał otwarty: zamknięcie spowodowałoby utratę niezapisanych edycji obrazów, których kopia odzyskiwania nie może zachować. Zapisz je lub spakuj w Blenderze (Image › Save All Images albo Image › Pack) albo zamknij bez zapisywania.",
-  "6e026fc30c458fca": "Blender pozostał otwarty: zamknięcie spowodowałoby utratę niezapisanych edycji katalogu zasobów, których kopia odzyskiwania nie może zachować. Zapisz je w przeglądarce zasobów Blendera albo zamknij bez zapisywania.",
-  "ba85d801732e90c2": [["program"], " czeka, aż zapiszesz lub odrzucisz zmiany."],
-  "423a1bb48ac92f15": [
-    "Plik ",
-    ["name"],
-    " zmienił się na dysku, więc Blender wczytał go ponownie. Jego niezapisane zmiany zachowano jako kopię odzyskiwania."
-  ],
-  "0d2a85d48239cedd": "Nieznany wątek",
-  "62e0bce35c89c7f2": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": ["Usunąć kopię roboczą z ", ["threads"], "?"],
-        "one": ["Usunąć kopię roboczą z ", ["threads"], "?"],
-        "few": ["Usunąć ", ["count"], " kopie robocze z ", ["threads"], "?"],
-        "many": ["Usunąć ", ["count"], " kopii roboczych z ", ["threads"], "?"],
-        "other": ["Usunąć ", ["count"], " kopii roboczych z ", ["threads"], "?"]
-      }
-    ]
-  ],
-  "1c0a92f00e75d938": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          "Plik ",
-          ["master"],
-          " zmienił się, odkąd T3 Code przechowuje tę kopię, ale T3 Code nie wie, czy praca tamtego wątku do niego trafiła. Usunięcia kopii nie można cofnąć."
-        ],
-        "one": [
-          "Plik ",
-          ["master"],
-          " zmienił się, odkąd T3 Code przechowuje tę kopię, ale T3 Code nie wie, czy praca tamtego wątku do niego trafiła. Usunięcia kopii nie można cofnąć."
-        ],
-        "few": [
-          "Plik ",
-          ["master"],
-          " zmienił się, odkąd T3 Code przechowuje te kopie, ale T3 Code nie wie, czy praca tamtych wątków do niego trafiła. Ich usunięcia nie można cofnąć."
-        ],
-        "many": [
-          "Plik ",
-          ["master"],
-          " zmienił się, odkąd T3 Code przechowuje te kopie, ale T3 Code nie wie, czy praca tamtych wątków do niego trafiła. Ich usunięcia nie można cofnąć."
-        ],
-        "other": [
-          "Plik ",
-          ["master"],
-          " zmienił się, odkąd T3 Code przechowuje te kopie, ale T3 Code nie wie, czy praca tamtych wątków do niego trafiła. Ich usunięcia nie można cofnąć."
-        ]
-      }
-    ]
-  ],
-  "e34cd1d6c5fce42b": "Usuń",
-  "637de598b02665b5": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          "Plik ",
-          ["master"],
-          " zmienił się, odkąd T3 Code przechowuje jego kopię roboczą z ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code nie wie, czy praca tamtego wątku trafiła do pliku głównego. Usuń ją albo zachowaj do ",
-          ["date"],
-          "."
-        ],
-        "one": [
-          "Plik ",
-          ["master"],
-          " zmienił się, odkąd T3 Code przechowuje jego kopię roboczą z ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code nie wie, czy praca tamtego wątku trafiła do pliku głównego. Usuń ją albo zachowaj do ",
-          ["date"],
-          "."
-        ],
-        "few": [
-          "Plik ",
-          ["master"],
-          " zmienił się, odkąd T3 Code przechowuje ",
-          ["count"],
-          " jego kopie robocze z ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code nie wie, czy praca tamtych wątków trafiła do pliku głównego. Usuń je albo zachowaj do ",
-          ["date"],
-          "."
-        ],
-        "many": [
-          "Plik ",
-          ["master"],
-          " zmienił się, odkąd T3 Code przechowuje ",
-          ["count"],
-          " jego kopii roboczych z ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code nie wie, czy praca tamtych wątków trafiła do pliku głównego. Usuń je albo zachowaj do ",
-          ["date"],
-          "."
-        ],
-        "other": [
-          "Plik ",
-          ["master"],
-          " zmienił się, odkąd T3 Code przechowuje ",
-          ["count"],
-          " jego kopii roboczych z ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code nie wie, czy praca tamtych wątków trafiła do pliku głównego. Usuń je albo zachowaj do ",
-          ["date"],
-          "."
-        ]
-      }
-    ]
-  ],
-  "bd7d1f05c7a1f56d": "Zachowaj",
-  "c87a5bc601eccec8": "Niedostępne na tym hoście",
-  "2f53eb8a79f8e1a8": "Hostowany Blender wymaga serwera z Linuksem. Pliki 3D nadal możesz otwierać w podglądzie pliku.",
-  "a1451e4da88142cd": "Hostowany Blender nie jest skonfigurowany",
-  "32dadb04cbc8f039": "Brak działającego hostowanego Blendera",
-  "b77f3e086fdf5cc1": "Otwórz plik .blend w podglądzie pliku i wybierz Otwórz w hostowanym Blenderze.",
-  "f5282f03a106aa47": "Blender się nie uruchomił",
-  "1a707dab53951a60": "Blender nie zdołał otworzyć pliku na ukrytym ekranie. Sprawdź, czy Blender go otwiera, a potem ponownie otwórz plik w hostowanym Blenderze.",
-  "03e9697d26ec06a3": "Uruchamianie Blendera…",
-  "b97a9826865b0ce5": ["Otwieranie pliku ", ["name"], " na ukrytym ekranie."],
-  "d3093300a1c9f831": ["Odrzucić autozapis ", ["name"], "?"],
-  "06febef227292de6": ["Odrzucić niezapisane zmiany w ", ["name"], "?"],
-  "bc895527f78c3e43": "Ostatnio zapisana wersja pliku zostaje zachowana. Tej operacji nie można cofnąć.",
-  "8da2cb2319c96a81": "Odrzuć",
-  "f86bcc6bd16aebc8": [
-    "Plik ",
-    ["name"],
-    " jest poza tym projektem, więc T3 Code nie może go ponownie otworzyć. Jego niezapisane zmiany zachowano w ",
-    ["path"],
-    "."
-  ],
-  "c6f73f2c2de980b3": [
-    "Plik ",
-    ["name"],
-    " jest poza tym projektem, więc T3 Code nie może go ponownie otworzyć."
-  ],
-  "b6e6de0c6a988fcd": ["T3 Code zachował niezapisane zmiany sceny bez nazwy w ", ["path"], "."],
-  "fad9b9abf81fae7a": "Blender miał otwartą scenę bez nazwy, której T3 Code nie może ponownie otworzyć.",
-  "130f8e0b53401650": [
-    "Pliku ",
-    ["name"],
-    " nie ma już w tym projekcie, więc T3 Code nie może go ponownie otworzyć. Jego niezapisane zmiany zachowano w ",
-    ["path"],
-    "."
-  ],
-  "859612460c163428": [
-    "Pliku ",
-    ["name"],
-    " nie ma już w tym projekcie, więc T3 Code nie może go ponownie otworzyć."
-  ],
-  "dcafb428ed2ac569": [
-    "Blender nie zdołał przywrócić kopii pliku ",
-    ["name"],
-    ". Kopia jest zachowana: spróbuj ponownie, otwórz ostatnio zapisaną wersję pliku albo odrzuć kopię."
-  ],
-  "43ea2401c4e226a7": [
-    "Blender z plikiem ",
-    ["name"],
-    " nieoczekiwanie się zatrzymał. Uruchom ponownie, aby otworzyć ostatnio zapisaną wersję pliku, albo przywróć jego najnowszy autozapis."
-  ],
-  "2a0609a9a10951ef": [
-    "Blender z plikiem ",
-    ["name"],
-    " nieoczekiwanie się zatrzymał. Uruchom ponownie, aby otworzyć ostatnio zapisaną wersję pliku."
-  ],
-  "f34d8221c7296e29": [
-    "T3 Code zachował te niezapisane zmiany pliku ",
-    ["name"],
-    ", gdy Blender wczytał go ponownie po zmianie na dysku. Plik na dysku jest od nich nowszy."
-  ],
-  "2f8365ca32151694": [
-    "T3 Code zamknął plik ",
-    ["name"],
-    ", gdy ten wątek się zakończył lub T3 Code się zatrzymał, i zachował jego niezapisane zmiany. Otwórz ponownie, aby je przywrócić."
-  ],
-  "574ddbe5a324e642": [
-    "T3 Code przeniósł plik ",
-    ["name"],
-    " poza ten projekt po zakończeniu wątku i przechowuje go do 30 dni. Otwórz ponownie, aby go przywrócić i otworzyć."
-  ],
-  "d5d2184055605b65": [
-    "T3 Code zamknął plik ",
-    ["name"],
-    ", gdy ten wątek się zakończył lub T3 Code się zatrzymał."
-  ],
-  "a64eb5874ed11a24": "Przywróć autozapis",
-  "9f25feb90583ab95": "Otwórz ponownie",
-  "a1adbdf6da7d71f2": "Otwórz ostatnio zapisaną wersję",
-  "9f7e11e10f43ec0f": "Uruchom ponownie",
-  "c70cba5f77f7abbd": "Blender uległ awarii",
-  "83116beaeed50f15": "Blender został zamknięty",
-  "cb163f83cbb5dc5f": "Zachowano też:",
-  "33910cc9a4a3f4c1": "Masz kontrolę",
-  "a2634beeb459f568": "Inne urządzenie ma kontrolę",
-  "6efe72702e918bfb": "Oglądanie. Dotknij, aby przejąć kontrolę.",
-  "659bb4b6d90bb71c": "Oglądanie",
-  "e5190cc4661009f3": "Zbyt wiele osób ogląda tego Blendera. Spróbuj ponownie później.",
-  "cd62e757c78559ab": ["Zbyt wiele osób ogląda ", ["program"], ". Spróbuj ponownie później."],
-  "ec948326d4e54150": "To urządzenie nie może odtworzyć strumienia Blendera.",
-  "b8cfc3f96cb058da": ["To urządzenie nie może odtworzyć strumienia ", ["program"], "."],
-  "555d9adc86e055b8": "Nie można połączyć się ze strumieniem z tej sieci. Wciąż próbujemy.",
-  "ee19406cbe61df11": "Podgląd Blendera nieoczekiwanie się zatrzymał.",
-  "3b79dd88171046b7": ["Podgląd ", ["program"], " nieoczekiwanie się zatrzymał."],
-  "b43f18ef86381949": "Rzutnia Blendera",
-  "af16a3ba429d7532": ["Okno ", ["program"]],
-  "921084857192ecc5": "Inne urządzenie przejęło kontrolę nad Blenderem",
-  "5716bc5d74bb044a": ["Inne urządzenie przejęło kontrolę nad ", ["program"]],
-  "446c6729a8da3853": "Agent pracuje: interakcja zablokowana",
-  "cbe0bc8e8cc3f4aa": "Podgląd nieoczekiwanie się zatrzymał.",
-  "4349cfedecf10352": "Oglądaj Blendera",
-  "217ef77d94f58e64": [
-    "Oglądaj plik ",
-    ["name"],
-    " i steruj nim w hostowanym Blenderze tego wątku"
-  ],
-  "dde09928785b0105": "Hostowany Blender jest wyłączony. Włącz Hostowane programy w Ustawienia › Hostowane programy w T3 Code na webie lub desktopie.",
-  "38455f5aa03c44de": "T3 Code nie sprawdził jeszcze tego serwera. Sprawdź go w Ustawienia › Hostowane programy w T3 Code na webie lub desktopie.",
-  "b8e4a26fd72629b3": "pomocnik ukrytego ekranu T3 Code",
-  "1ba662d397dbbc79": "koder H.264",
-  "ec03ad8212265586": "wtyczka OpenGL GStreamera",
-  "72cc80bbc13a8390": [
-    "Na tym serwerze brakuje: ",
-    ["list"],
-    ". Zainstaluj je na serwerze, a potem otwórz to ponownie."
-  ],
-  "ceebfbc74f89ff33": ["Twój desktopowy Blender nadal ma niezapisane zmiany w pliku ", ["name"]],
-  "5eb3a796c464da79": "Blender, który zapisze jako drugi, nadpisze pracę drugiego.",
-  "208242a967273119": "Nie udało się przenieść do T3 Code",
-  "03e7c50e85c4d878": "Nie udało się otworzyć w hostowanym Blenderze",
-  "528cc8cb184f89ea": ["Twój desktopowy Blender ma niezapisane zmiany w pliku ", ["name"]],
-  "a79ea23a4dc80065": ["Twój desktopowy Blender ma otwarty plik ", ["name"]],
-  "ff5c1496383a2617": [
-    "Opcja Przenieś do T3 Code zapisuje plik ",
-    ["name"],
-    " w Twoim desktopowym Blenderze wraz z niezapisanymi zmianami, zamyka tego Blendera i otwiera plik tutaj. Historia cofania pliku przepada. Otwarcie tutaj zapisanego pliku zostawia te zmiany tam niezapisane, a Blender, który zapisze jako drugi, nadpisze pracę drugiego."
-  ],
-  "37e25925baf5d5ff": [
-    "Opcja Przenieś do T3 Code zapisuje plik ",
-    ["name"],
-    " w Twoim desktopowym Blenderze, zamyka tego Blendera i otwiera plik tutaj. Historia cofania pliku przepada. Otwarcie go także tutaj sprawia, że jeden plik mają otwarty dwa Blendery, a ten, który zapisze jako drugi, nadpisze pracę drugiego."
-  ],
-  "d275f939ae53a5c9": "Otwórz tutaj zapisany plik",
-  "7921f099b612834b": "Otwórz także tutaj",
-  "521ef0c62dcde37e": "Przenieś do T3 Code",
-  "f59073367366b6ae": "Otwórz w hostowanym Blenderze",
+  "99a189ada0dec8d6": "Blender ma niezapisane edycje obrazów, które zamknięcie bez zapisywania odrzuci.",
+  "987f14c12622936d": "Zamknij bez zapisywania",
+  "e8c7d1ce2b0af442": "Zapisz i zamknij",
+  "518ac3ff2aa6ef15": "Menu kołowe cieniowania",
+  "3c4fc9997c212075": "Gotowe",
+  "62e7167b9f1aeba1": "Oddaj kontrolę",
+  "3530f8f9c35d9746": "Przejmij",
   "b95d1b796e53bf8f": "Zamknij przeglądarkę",
   "08155183d8929aa3": "Wstecz",
   "31e04598b19a2d2d": "Adres",
@@ -12288,40 +12207,6 @@
   "607d719bf7cd6933": ["Włącz ", ["environment"]],
   "a35685d9ad9de747": "Wczytywanie połączonych środowisk chmurowych.",
   "91ca3ba7b2f9d6b6": "Brak dodatkowych połączonych środowisk chmurowych.",
-  "eafabd7f251f7a5b": [
-    "Nowe urządzenie zalogowało się do ",
-    [
-      "count",
-      "plural",
-      {
-        "few": [["count"], " środowisk"],
-        "many": [["count"], " środowisk"],
-        "one": [["count"], " środowiska"],
-        "other": [["count"], " środowiska"]
-      }
-    ]
-  ],
-  "264a434905bff2fe": [
-    ["device"],
-    " połączyło się przez ",
-    ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w T3 Code na każdym komputerze."
-  ],
-  "6d9f3fb9c7f97392": [
-    [
-      "count",
-      "plural",
-      {
-        "few": ["Połączono ", ["count"], " urządzenia"],
-        "many": ["Połączono ", ["count"], " urządzeń"],
-        "one": ["Połączono ", ["count"], " urządzenie"],
-        "other": ["Połączono ", ["count"], " urządzeń"]
-      }
-    ],
-    " przez ",
-    ["product"],
-    ". Jeśli to nie ty, usuń je w Ustawienia → Dostęp w T3 Code na każdym komputerze."
-  ],
   "30da3cd3e5597bc9": "Co spróbować",
   "561f8e3097bf9636": ["Zwiń szczegóły ", ["environment"]],
   "e3bd74271920fc48": ["Rozwiń szczegóły ", ["environment"]],
@@ -12485,7 +12370,6 @@
   "fada2f9bd282f967": ["Zapisana miniatura pliku ", ["name"]],
   "6dee4e738153ea4b": "W tym pliku nie zapisano miniatury",
   "6401211cefd5c06d": "Blender zapisuje ten obraz razem z plikiem, więc może być nieaktualny, jeśli plik zapisał skrypt.",
-  "c9ddf61ff9c24f80": "Otwórz ten plik w T3 Code na desktopie lub webie, aby zobaczyć go w 3D.",
   "bbb646ab4aec078f": "Zaznacz tekst",
   "0894d32c42fe7e31": "Zwykły tekst",
   "f6709876b351298a": "Zamknij wyszukiwanie plików",
@@ -12638,126 +12522,6 @@
   "94085cbbb38a0351": "Poszerz panel",
   "d80ba0b64baf79e6": "Zwęż panel",
   "8451b629b604f32b": ["Szerokość: ", ["width"], " pkt"],
-  "8e87a705b94895b2": "Uruchomione",
-  "1268bdc70c233005": "Nie uruchomił się",
-  "5ed9495418623c58": "Nieuruchomione",
-  "3bc5519665b8498a": ["Kopie programu ", ["program"]],
-  "3084fd3b8658047f": "Kopia robocza",
-  "4fcb0b52495d93a4": "Nieotwarty",
-  "810e9c0cff6ecf25": "Wzorzec",
-  "be520d93150d76c5": "Współdzielony z wątkami, które nad nim pracują",
-  "f3efd55d5f2aa383": ["Skopiuj z powrotem do ", ["master"]],
-  "f6483d82e88034c7": "Hostowane programy",
-  "9954c1c910b45117": "niezapisane zmiany",
-  "d64484531a5bf4d1": "nie wiadomo, czy są niezapisane zmiany",
-  "7d9ae5f8b20b842a": "agent pracuje",
-  "0c6e0932901b0505": "awaria",
-  "7b63495f8c115dc2": "nie uruchomił się",
-  "4598c88ce585c67f": "zamknięty",
-  "c9695db6d0798a42": "ma kopię roboczą i wzorzec",
-  "4ee8d31c6228e8c5": "Zamknij programy",
-  "4b31d93e30e2b7f8": "Programy",
-  "f3424581bef13657": "Gdy otwierano wzorzec, działał Blender na komputerze, o który T3 Code nie mógł zapytać, i może on mieć go również otwartego. Ten, który zapisze jako drugi, nadpisze pracę drugiego.",
-  "13b826832e3d2943": "Nie udało się otworzyć pliku głównego",
-  "34390d281c7b2c37": "Otwórz w swoim desktopowym Blenderze",
-  "cec6864d4dde0e8d": "Plik główny nie jest otwarty w T3 Code",
-  "676103d12010540c": [
-    "Blender nie mógł otworzyć ",
-    ["name"],
-    " na ukrytym ekranie. Sprawdź, czy Blender go otwiera, a potem otwórz go ponownie."
-  ],
-  "0f948255d518548d": [
-    "Przenieś do T3 Code zapisuje ",
-    ["name"],
-    " w Blenderze na komputerze wraz z niezapisanymi zmianami, zamyka ten Blender i otwiera plik tutaj. Historia cofania zostanie utracona."
-  ],
-  "9c4dc5e0bb8ee577": [
-    "Przenieś do T3 Code zapisuje ",
-    ["name"],
-    " w Blenderze na komputerze, zamyka ten Blender i otwiera plik tutaj. Historia cofania zostanie utracona."
-  ],
-  "09627b55d06c43ad": [
-    "Działa Blender na komputerze, ale T3 Code nie może połączyć się z jego dodatkiem MCP, by sprawdzić, czy ma otwarty ",
-    ["name"],
-    ". Zapisz i zamknij tam plik, zanim otworzysz go tutaj."
-  ],
-  "0f0bb5828602285d": [
-    ["name"],
-    " nie jest otwarty w głównym Blenderze. Agenci kopiują tam swoje sprawdzone zmiany."
-  ],
-  "329d38419390cf5b": "Otwórz w T3 Code",
-  "17059b364a3f0d84": ["Uruchamianie ", ["program"], "…"],
-  "9c774c025c34022c": "Bez tytułu",
-  "570542000af2d870": ["Nie udało się ponownie otworzyć: ", ["program"]],
-  "c6b6b783ac727e95": [["program"], " uległ awarii"],
-  "927c81eb5825bd63": [["program"], " został zamknięty"],
-  "7e0b7369fce834cc": ["Miał otwarty plik ", ["name"], "."],
-  "66a4b3aec42cc2d4": [["program"], " się nie uruchomił"],
-  "9acbcc028772929f": ["Stan ", ["program"]],
-  "b2b0196ed100a298": "Niezapisane zmiany",
-  "8ed195c2190a21ae": "Nie wiadomo, czy są niezapisane zmiany",
-  "518ac3ff2aa6ef15": "Menu kołowe cieniowania",
-  "3c4fc9997c212075": "Gotowe",
-  "62e7167b9f1aeba1": "Oddaj kontrolę",
-  "3530f8f9c35d9746": "Przejmij",
-  "2c5102e714104f27": "Szczegóły Blendera",
-  "62f022aa4f95a2d6": ["Szczegóły: ", ["program"]],
-  "2129c4ba4ee03667": "Agent pracuje: dane wejściowe odrzucone",
-  "87129236b3fdb9d4": "Praca na oryginale",
-  "177877e493bbb790": "Plik główny, współdzielony z wątkami, które nad nim pracują",
-  "a88a5f313dac798f": "Zapisane",
-  "2ffa86fd5748d588": "Niezapisane: nie wiadomo",
-  "7d0fd0bf8ce51b3b": ["Pamięć ", ["program"], "a: ", ["size"]],
-  "bd6a58395e1d19d4": ["Agenci mogą używać ", ["program"], "a"],
-  "20e9f5a5845c66cd": ["Agenci nie mogą używać ", ["program"], "a"],
-  "19115238378aaf50": [
-    "Zezwolenie agentom obejmuje narzędzia ",
-    ["program"],
-    "a w T3 Code. MCP, które agent podłączył sam, nie jest objęte."
-  ],
-  "fb49b668680c6727": "Zmień w ustawieniach",
-  "ff8939d10f7d8f92": "Zamknij Blendera",
-  "cefb0f560771dc8b": ["Zamknij ", ["program"]],
-  "e52ee429378519eb": "Otworzyć mimo to?",
-  "e4d7b23aba918caf": "Może to spowolnić komputer. T3 Code nigdy nie zatrzymuje działającego programu, by zwolnić pamięć: zamknij któryś, aby zrobić miejsce.",
-  "6a0dfd9f2ccbc4bc": "Otwórz mimo to",
-  "e3bbf8cfc388e3fb": ["Nie udało się skopiować z powrotem do ", ["master"]],
-  "f8e39902f216fd4d": ["Skopiowano z powrotem do ", ["master"]],
-  "fe5447fbfcc0e4aa": [["name"], " zmienił się od utworzenia tej kopii roboczej"],
-  "7f94c94667de2eb1": [
-    "Kopiowanie z powrotem zastępuje ",
-    ["name"],
-    " kopią roboczą, a zmiany wprowadzone w nim od tego czasu przepadną."
-  ],
-  "fbf914272f5242ba": ["Zastąp ", ["name"]],
-  "9fb42df7c6181ae9": "Nie udało się zamknąć Blendera",
-  "a505fa8cd85bdc88": "Blender nie odpowiedział, więc pozostaje otwarty ze swoimi zmianami. Jeśli nadal nie odpowiada, ponowne wybranie Zamknij bez zapisywania zatrzyma go i zachowa ostatni autozapis Blendera.",
-  "6e3405b92f1c0411": "Blender nie odpowiedział, więc pozostaje otwarty, a zamknięcie nie nastąpi później samo. Spróbuj ponownie, gdy Blender skończy to, co robi.",
-  "f403f10da44df991": ["Nie udało się zamknąć: ", ["program"]],
-  "ffd02c71306f0d1c": [
-    "Zmiany niezapisane w ",
-    ["program"],
-    " zostaną utracone, jeśli zamkniesz bez zapisywania."
-  ],
-  "5ddb2a81922744cf": [
-    "„Zamknij” zamyka ",
-    ["program"],
-    " tak jak jego ✕, a program zapyta o niezapisane zmiany."
-  ],
-  "3729dbb371511bc5": "Zmiany, których Blender nie zapisał, przepadną, jeśli zamkniesz bez zapisywania.",
-  "2541a08ca2d0785f": "Blender ma niezapisane edycje katalogu zasobów, które zamknięcie bez zapisywania odrzuci.",
-  "0110e029908031b5": [
-    "Blender nie zdołał zapisać: ",
-    ["images"],
-    ", więc zamknięcie bez zapisywania odrzuci ich edycje."
-  ],
-  "99a189ada0dec8d6": "Blender ma niezapisane edycje obrazów, które zamknięcie bez zapisywania odrzuci.",
-  "08a7ed3559914bbc": ["Blender ma teraz otwarty plik ", ["name"], "."],
-  "5804247e7831d26e": [["program"], " ma teraz otwarty plik ", ["name"], "."],
-  "1975bdf66ced8acb": ["Zapisać zmiany w ", ["name"], " przed zamknięciem?"],
-  "987f14c12622936d": "Zamknij bez zapisywania",
-  "f0a4283faf8a9b3e": "Zamknij",
-  "e8c7d1ce2b0af442": "Zapisz i zamknij",
   "f5e7433b460e2114": "Projekt nie został dodany",
   "3b89afbe41e33667": "Ścieżka folderu",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],
@@ -13359,7 +13123,6 @@
     ["version"],
     ". Serwer uruchomi się ponownie i połączy ponownie. Działające wątki mogą zostać przerwane."
   ],
-  "933aaa950fc4922b": "Programy i profile",
   "cc6d88f9820517a8": "Zaktualizuj aplikację desktopową na tej maszynie.",
   "41b67c1c5549c994": ["Zaktualizuj i uruchom ponownie ", ["product"], " na tej maszynie."],
   "3ca016f9b59fd6a9": "Stan dostawców odświeżony.",
@@ -13388,79 +13151,6 @@
     },
     " podczas wysyłania."
   ],
-  "0fae187c501f0986": "Zaktualizuj T3 Code na tym serwerze, aby zobaczyć jego profile programów.",
-  "8db3a7a3697323bf": "Programy działają na ukrytym ekranie tego serwera, obok swojego wątku.",
-  "78cf323545b64618": "Ponów",
-  "c1686e1830394685": "Profile",
-  "f799f1dd8c7c7416": "Przegląd",
-  "063404cd5a667474": "Profil",
-  "75c57eb18006a63e": "Ten profil już nie istnieje.",
-  "039ab6cefa90e359": "Program",
-  "f7e96b2bada7af2a": "Zainstalowane",
-  "0920515e77ee0e37": "Potwierdzony",
-  "67b6378c2e9741f3": "Agenci",
-  "1576ca9943828f5c": "Tak",
-  "23cc5aaa9124554a": "Polecenie",
-  "29648cc79865fc8c": "Środowisko",
-  "341f1d2f62ef52b2": "Nic nie dodano",
-  "ffd773f2da462bea": "Brak zarejestrowanego",
-  "ac74882bc491df69": "Niepotwierdzony",
-  "d9a2639c1dff04d1": "Zmienione przez Ciebie",
-  "107867b709cef702": "Zezwól agentom",
-  "7f5a086b5b56bcc8": "Agenci mogą otwierać ten program i sterować nim narzędziami programów T3 Code.",
-  "13e998cdb3617b7d": "Agenci nie mogą otwierać tego programu ani nim sterować; T3 Code odrzuca jego narzędzia programów.",
-  "552da797918db1d7": "Program",
-  "67c7688cafa71e03": "Dźwięk",
-  "890eaa2815a77b26": "Włączone. Jego dźwięk trafia do twojego PipeWire, które daje mu też twój mikrofon. Wyłączenie dźwięku nie blokuje mikrofonu.",
-  "1f2edb4f23f27c84": "Wyłączone. T3 Code nie przekazuje mu twoich gniazd PipeWire ani PulseAudio, więc nie dostaje przez nie ani dźwięku, ani mikrofonu. Profil z włączonym dźwiękiem dostaje oba.",
-  "0aaa1645be342680": "Otwiera",
-  "4b5e312801055dd9": "Folder, edytowany na miejscu",
-  "2dbedc209cc63350": "Pusty, bez pliku",
-  "acca76b462994ec0": "Kopię roboczą pliku",
-  "a8980b9cdc53e6dc": "Sam plik",
-  "405ec956695a9033": "Z jego wtyczki sterującej",
-  "db8b3c254ad94d05": ["Z tytułu okna, który pokazuje ", ["marker"], ", gdy są niezapisane zmiany"],
-  "fe03ccdada3a7d95": "Nieznany: T3 Code nie może tego odczytać, więc nigdy nie zakłada, że plik jest zapisany",
-  "4388902a8ba62a8c": "Odzyskiwanie",
-  "16f7d48cb24828d3": "Zmienione od Twojego potwierdzenia",
-  "8e519a26f8375206": "Sprawdź, co uruchamia ten profil",
-  "503c71664d901bba": "Profil lub program, który znajduje, nie jest już tym, co potwierdziłeś. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki nie potwierdzisz ich ponownie, agenci otwierają go tylko w wątkach z pełnym dostępem.",
-  "cadf1c9510afa90e": "Nikt go nie potwierdził od utworzenia lub ostatniej zmiany. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki ich nie potwierdzisz, agenci otwierają go tylko w wątkach z pełnym dostępem.",
-  "482666eb154ed12e": "Potwierdź",
-  "12518be574350ca8": "Potwierdzenie wymaga dostępu do terminala na tym serwerze.",
-  "e34fa06223ea12f5": "T3 Code sam buduje uruchomienie tego programu, więc jego profilu nie można tu zmienić.",
-  "98b0ed2b671296ee": "Zmiana profili wymaga dostępu do ustawień i terminala na tym serwerze.",
-  "424b5274fe009b79": "To nie jest poprawny JSON.",
-  "9fe38ba45ff9c672": ["To nie jest poprawna zmiana: ", ["detail"]],
-  "3bc9efb0c0d9dcde": ["To nie jest poprawny profil: ", ["detail"]],
-  "86045bd6fe1d5bc7": ["Zachowaj jego identyfikator: ", ["id"], "."],
-  "76238a49b07090c5": "Serwer nie wysłał wersji do potwierdzenia. Zaktualizuj tam T3 Code.",
-  "e3c6bf8119fc787d": "Nie udało się zmienić profilu",
-  "8276213fe6849570": [
-    "Twoje zmiany w ",
-    ["program"],
-    " jako JSON. Pominięte pola podążają za aktualizacjami T3 Code."
-  ],
-  "5ba3dc8eb86fc2e9": "Cały profil jako JSON.",
-  "0e9d56e5efb19101": "JSON profilu",
-  "27f245926ee7b773": "Wyświetl podgląd, aby zobaczyć, co uruchamia. Zapisanie potwierdza dokładnie to.",
-  "f9f901f39ebb0442": "Zapisanie potwierdza, że to będzie uruchamiane jako ty na tym serwerze przy każdym otwarciu:",
-  "596dcde37ff0e0b8": "Podgląd",
-  "27bcdf05e6dde37b": "Zapisz",
-  "381e15c1ad0bb9c5": "Edytuj",
-  "078d4e914a82a713": "Resetuj",
-  "d5dd8a8ca0673c4b": "Wrócić do własnego profilu T3 Code?",
-  "fd71fd384f173baf": "Usuń",
-  "959cd4009c677554": "Usunąć ten profil? Potem ani Ty, ani agenci nie będziecie mogli go otworzyć.",
-  "8645a3b5589a0113": "Wbudowany",
-  "1ab36d42c3f37370": "Utworzony przez agenta",
-  "b4e7e7a3edd9a40f": "Utworzony przez ciebie",
-  "693ea2b78c273b2a": "Zainstalowane",
-  "371f005cf0a097e0": "Agenci włączeni",
-  "0a8c3f60f85d2786": "Agenci wyłączeni",
-  "6a2715446c24118e": ["Szuka ", ["programs"], "."],
-  "f919dc8b99588226": "Żadnego z nich nie ma teraz na tym serwerze.",
-  "beca1a61a61aaf50": ["Na tym serwerze to ", ["program"], "."],
   "06cd6b2977eca575": "Dotyczy kompozytora, gdy podłączona jest klawiatura sprzętowa.",
   "594e7e2af13a8e52": "Telefony pokazują pierwsze cztery włączone sekcje; paski tabletów Android pokazują wszystkie włączone sekcje. Pozostałe sekcje pojawiają się na górze Ustawień. Ukryte sekcje pojawiają się tylko tutaj. Ustawienia zawsze są na końcu. Zapisane na tym urządzeniu.",
   "e4ae57e5f7524e2b": "Wybierz linki widoczne w nawigacji. Ustawienia są zawsze widoczne. Zapisano na tym urządzeniu.",
@@ -14287,8 +13977,12 @@
   "62180f6d3648fd2f": "Brak wiadomości czekających w tej kolejce.",
   "d506b798402041ab": "Wyślij teraz",
   "93588122692ad0be": "Otwieranie wątku…",
+  "9950fe1527269349": "Nie dodano środowiska",
+  "1ff116090cdf42cb": "Dodaj je, aby otworzyć ten wątek.",
   "8f8642c009bcb299": [["environment"], " jest wyłączone"],
+  "59663bc2895bd020": "Nie znaleziono wątku",
   "25d88defe97b83fd": "Włącz je, aby otworzyć ten wątek.",
+  "c7e754bdace59255": ["Mógł zostać usunięty albo nie ma go na ", ["environment"], "."],
   "3736b4f57bef5d72": "Włącz",
   "867fcf71df86d4e0": ["Łączenie z ", ["environment"]],
   "004a7c346792b455": ["Nie można połączyć się z ", ["environment"]],
@@ -14329,9 +14023,7 @@
   "fd0e3dabf28f6c06": "Ustawienia wątku",
   "92482884b20a2264": "Anuluj ustawienia wątku",
   "686ff5c5493e3e5b": "Filtry modeli",
-  "056a7d2d40da10d3": "Tylko ulubione",
   "c1899370994a56c8": "Dostawca",
-  "3810eda57e4cf9bb": "Pokaż starsze modele",
   "6981a79a41fb2188": "Zapisz",
   "58ca2fa0558f5710": "Gotowe",
   "44e006e05711cd76": "Opcja",
@@ -14545,6 +14237,7 @@
   "dcdf040dcbb09692": "Ponów przygotowanie obszaru roboczego",
   "63023e9894d35df8": [["summary"], ": ", ["message"]],
   "7d74a624fd65f8a2": "Przytrzymaj, aby skopiować.",
+  "8657b4fbc05cc08e": "Zweryfikuj konto Google",
   "5bc8a1e94c73fec7": [["preview"], ", wywołanie narzędzia nie powiodło się"],
   "8c619cae0c6c6a08": [["preview"], ", zalogowano"],
   "366f45c9a43941f7": "Otwiera wątek tego agenta. Przytrzymaj, aby skopiować.",
@@ -15105,5 +14798,312 @@
   "1ab119761e56e578": "Ustawia zarówno jasny, jak i ciemny wygląd",
   "24acaf6376f08666": ["Motyw ", ["theme"]],
   "fc81bc22e1922b68": ["Wygląd ", ["mode"]],
-  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne."
+  "8d545d54c0a9e950": "Ukrywa polecenia, edycje i wyszukiwania uruchamiane przez agentów. Ukryj udane zachowuje niepowodzenia. Zen pokazuje tylko końcowe odpowiedzi. Zatwierdzenia, pytania i błędy są zawsze widoczne.",
+  "8c543c73a3b7c3f5": "Usuń serwer MCP",
+  "97c5edf5963a188d": "Wyświetl serwery MCP",
+  "aef5df95b3f3c660": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Sprawdzono serwery MCP ", ["count"], " raz"],
+        "few": ["Sprawdzono serwery MCP ", ["count"], " razy"],
+        "many": ["Sprawdzono serwery MCP ", ["count"], " razy"],
+        "other": ["Sprawdzono serwery MCP ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "51963f5d0bd9ccdf": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Wyświetlono serwery MCP",
+        "declined": "Odrzucono wyświetlanie serwerów MCP",
+        "failed": "Nie udało się wyświetlić serwerów MCP",
+        "inProgress": "Wyświetlanie serwerów MCP",
+        "other": "Wyświetlanie serwerów MCP",
+        "stopped": "Zatrzymano wyświetlanie serwerów MCP"
+      }
+    ]
+  ],
+  "b4bd920198f2446f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Usunięto ", ["count"], " serwer MCP"],
+        "few": ["Usunięto ", ["count"], " serwery MCP"],
+        "many": ["Usunięto ", ["count"], " serwerów MCP"],
+        "other": ["Usunięto ", ["count"], " serwera MCP"]
+      }
+    ]
+  ],
+  "eb9a5eca00ab1289": "Skonfiguruj serwer MCP",
+  "e6cda34a73899236": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Skonfigurowano serwer MCP",
+        "declined": "Odrzucono konfigurowanie serwera MCP",
+        "failed": "Nie udało się skonfigurować serwera MCP",
+        "inProgress": "Konfigurowanie serwera MCP",
+        "other": "Konfigurowanie serwera MCP",
+        "stopped": "Zatrzymano konfigurowanie serwera MCP"
+      }
+    ]
+  ],
+  "e9b9f9db57cc859f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Skonfigurowano ", ["count"], " serwer MCP"],
+        "few": ["Skonfigurowano ", ["count"], " serwery MCP"],
+        "many": ["Skonfigurowano ", ["count"], " serwerów MCP"],
+        "other": ["Skonfigurowano ", ["count"], " serwera MCP"]
+      }
+    ]
+  ],
+  "5ab61492f25b40ff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Usunięto serwer MCP",
+        "declined": "Odrzucono usuwanie serwera MCP",
+        "failed": "Nie udało się usunąć serwera MCP",
+        "inProgress": "Usuwanie serwera MCP",
+        "other": "Usuwanie serwera MCP",
+        "stopped": "Zatrzymano usuwanie serwera MCP"
+      }
+    ]
+  ],
+  "f80b4b6d124f8863": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano skonfigurować ", ["count"], " serwer MCP"],
+        "few": ["Próbowano skonfigurować ", ["count"], " serwery MCP"],
+        "many": ["Próbowano skonfigurować ", ["count"], " serwerów MCP"],
+        "other": ["Próbowano skonfigurować ", ["count"], " serwera MCP"]
+      }
+    ]
+  ],
+  "b9a1b086b2f18ed6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano usunąć ", ["count"], " serwer MCP"],
+        "few": ["Próbowano usunąć ", ["count"], " serwery MCP"],
+        "many": ["Próbowano usunąć ", ["count"], " serwerów MCP"],
+        "other": ["Próbowano usunąć ", ["count"], " serwera MCP"]
+      }
+    ]
+  ],
+  "888e374f90f72c5c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Próbowano sprawdzić serwery MCP ", ["count"], " raz"],
+        "few": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"],
+        "many": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"],
+        "other": ["Próbowano sprawdzić serwery MCP ", ["count"], " razy"]
+      }
+    ]
+  ],
+  "dde09928785b0105": "Hostowany Blender jest wyłączony. Włącz Hostowane programy w Ustawienia › Hostowane programy w T3 Code na webie lub desktopie.",
+  "38455f5aa03c44de": "T3 Code nie sprawdził jeszcze tego serwera. Sprawdź go w Ustawienia › Hostowane programy w T3 Code na webie lub desktopie.",
+  "ba85d801732e90c2": [["program"], " czeka, aż zapiszesz lub odrzucisz zmiany."],
+  "11de6c63caf4db34": [["name"], " zajmuje ", ["size"], " pamięci GPU"],
+  "d5536e98e28776fb": [["name"], " zajmuje ", ["size"]],
+  "4b671857d16e9b4c": "inne programy",
+  "49413c98411cc711": ["Za mało pamięci GPU: ", ["holders"], ". Otworzyć mimo to?"],
+  "7ed7658fb45e1d05": ["Za mało pamięci: ", ["holders"], ". Otworzyć mimo to?"],
+  "e52ee429378519eb": "Otworzyć mimo to?",
+  "6a0dfd9f2ccbc4bc": "Otwórz mimo to",
+  "cd62e757c78559ab": ["Zbyt wiele osób ogląda ", ["program"], ". Spróbuj ponownie później."],
+  "b8cfc3f96cb058da": ["To urządzenie nie może odtworzyć strumienia ", ["program"], "."],
+  "555d9adc86e055b8": "Nie można połączyć się ze strumieniem z tej sieci. Wciąż próbujemy.",
+  "3b79dd88171046b7": ["Podgląd ", ["program"], " nieoczekiwanie się zatrzymał."],
+  "af16a3ba429d7532": ["Okno ", ["program"]],
+  "5716bc5d74bb044a": ["Inne urządzenie przejęło kontrolę nad ", ["program"]],
+  "cbe0bc8e8cc3f4aa": "Podgląd nieoczekiwanie się zatrzymał.",
+  "8e87a705b94895b2": "Uruchomione",
+  "1268bdc70c233005": "Nie uruchomił się",
+  "5ed9495418623c58": "Nieuruchomione",
+  "3bc5519665b8498a": ["Kopie programu ", ["program"]],
+  "3084fd3b8658047f": "Kopia robocza",
+  "4fcb0b52495d93a4": "Nieotwarty",
+  "810e9c0cff6ecf25": "Wzorzec",
+  "be520d93150d76c5": "Współdzielony z wątkami, które nad nim pracują",
+  "f3efd55d5f2aa383": ["Skopiuj z powrotem do ", ["master"]],
+  "f6483d82e88034c7": "Hostowane programy",
+  "9954c1c910b45117": "niezapisane zmiany",
+  "d64484531a5bf4d1": "nie wiadomo, czy są niezapisane zmiany",
+  "7d9ae5f8b20b842a": "agent pracuje",
+  "0c6e0932901b0505": "awaria",
+  "7b63495f8c115dc2": "nie uruchomił się",
+  "4598c88ce585c67f": "zamknięty",
+  "c9695db6d0798a42": "ma kopię roboczą i wzorzec",
+  "4ee8d31c6228e8c5": "Zamknij programy",
+  "4b31d93e30e2b7f8": "Programy",
+  "f3424581bef13657": "Gdy otwierano wzorzec, działał Blender na komputerze, o który T3 Code nie mógł zapytać, i może on mieć go również otwartego. Ten, który zapisze jako drugi, nadpisze pracę drugiego.",
+  "13b826832e3d2943": "Nie udało się otworzyć pliku głównego",
+  "34390d281c7b2c37": "Otwórz w swoim desktopowym Blenderze",
+  "cec6864d4dde0e8d": "Plik główny nie jest otwarty w T3 Code",
+  "676103d12010540c": [
+    "Blender nie mógł otworzyć ",
+    ["name"],
+    " na ukrytym ekranie. Sprawdź, czy Blender go otwiera, a potem otwórz go ponownie."
+  ],
+  "0f948255d518548d": [
+    "Przenieś do T3 Code zapisuje ",
+    ["name"],
+    " w Blenderze na komputerze wraz z niezapisanymi zmianami, zamyka ten Blender i otwiera plik tutaj. Historia cofania zostanie utracona."
+  ],
+  "9c4dc5e0bb8ee577": [
+    "Przenieś do T3 Code zapisuje ",
+    ["name"],
+    " w Blenderze na komputerze, zamyka ten Blender i otwiera plik tutaj. Historia cofania zostanie utracona."
+  ],
+  "09627b55d06c43ad": [
+    "Działa Blender na komputerze, ale T3 Code nie może połączyć się z jego dodatkiem MCP, by sprawdzić, czy ma otwarty ",
+    ["name"],
+    ". Zapisz i zamknij tam plik, zanim otworzysz go tutaj."
+  ],
+  "0f0bb5828602285d": [
+    ["name"],
+    " nie jest otwarty w głównym Blenderze. Agenci kopiują tam swoje sprawdzone zmiany."
+  ],
+  "329d38419390cf5b": "Otwórz w T3 Code",
+  "17059b364a3f0d84": ["Uruchamianie ", ["program"], "…"],
+  "9c774c025c34022c": "Bez tytułu",
+  "570542000af2d870": ["Nie udało się ponownie otworzyć: ", ["program"]],
+  "c6b6b783ac727e95": [["program"], " uległ awarii"],
+  "927c81eb5825bd63": [["program"], " został zamknięty"],
+  "7e0b7369fce834cc": ["Miał otwarty plik ", ["name"], "."],
+  "66a4b3aec42cc2d4": [["program"], " się nie uruchomił"],
+  "9acbcc028772929f": ["Stan ", ["program"]],
+  "b2b0196ed100a298": "Niezapisane zmiany",
+  "8ed195c2190a21ae": "Nie wiadomo, czy są niezapisane zmiany",
+  "2c5102e714104f27": "Szczegóły Blendera",
+  "62f022aa4f95a2d6": ["Szczegóły: ", ["program"]],
+  "2129c4ba4ee03667": "Agent pracuje: dane wejściowe odrzucone",
+  "87129236b3fdb9d4": "Praca na oryginale",
+  "177877e493bbb790": "Plik główny, współdzielony z wątkami, które nad nim pracują",
+  "a88a5f313dac798f": "Zapisane",
+  "2ffa86fd5748d588": "Niezapisane: nie wiadomo",
+  "7d0fd0bf8ce51b3b": ["Pamięć ", ["program"], "a: ", ["size"]],
+  "bd6a58395e1d19d4": ["Agenci mogą używać ", ["program"], "a"],
+  "20e9f5a5845c66cd": ["Agenci nie mogą używać ", ["program"], "a"],
+  "19115238378aaf50": [
+    "Zezwolenie agentom obejmuje narzędzia ",
+    ["program"],
+    "a w T3 Code. MCP, które agent podłączył sam, nie jest objęte."
+  ],
+  "fb49b668680c6727": "Zmień w ustawieniach",
+  "cefb0f560771dc8b": ["Zamknij ", ["program"]],
+  "e4d7b23aba918caf": "Może to spowolnić komputer. T3 Code nigdy nie zatrzymuje działającego programu, by zwolnić pamięć: zamknij któryś, aby zrobić miejsce.",
+  "e3bbf8cfc388e3fb": ["Nie udało się skopiować z powrotem do ", ["master"]],
+  "f8e39902f216fd4d": ["Skopiowano z powrotem do ", ["master"]],
+  "fe5447fbfcc0e4aa": [["name"], " zmienił się od utworzenia tej kopii roboczej"],
+  "7f94c94667de2eb1": [
+    "Kopiowanie z powrotem zastępuje ",
+    ["name"],
+    " kopią roboczą, a zmiany wprowadzone w nim od tego czasu przepadną."
+  ],
+  "fbf914272f5242ba": ["Zastąp ", ["name"]],
+  "f403f10da44df991": ["Nie udało się zamknąć: ", ["program"]],
+  "ffd02c71306f0d1c": [
+    "Zmiany niezapisane w ",
+    ["program"],
+    " zostaną utracone, jeśli zamkniesz bez zapisywania."
+  ],
+  "5ddb2a81922744cf": [
+    "„Zamknij” zamyka ",
+    ["program"],
+    " tak jak jego ✕, a program zapyta o niezapisane zmiany."
+  ],
+  "08a7ed3559914bbc": ["Blender ma teraz otwarty plik ", ["name"], "."],
+  "5804247e7831d26e": [["program"], " ma teraz otwarty plik ", ["name"], "."],
+  "f0a4283faf8a9b3e": "Zamknij",
+  "933aaa950fc4922b": "Programy i profile",
+  "0fae187c501f0986": "Zaktualizuj T3 Code na tym serwerze, aby zobaczyć jego profile programów.",
+  "8db3a7a3697323bf": "Programy działają na ukrytym ekranie tego serwera, obok swojego wątku.",
+  "78cf323545b64618": "Ponów",
+  "c1686e1830394685": "Profile",
+  "f799f1dd8c7c7416": "Przegląd",
+  "063404cd5a667474": "Profil",
+  "75c57eb18006a63e": "Ten profil już nie istnieje.",
+  "039ab6cefa90e359": "Program",
+  "f7e96b2bada7af2a": "Zainstalowane",
+  "0920515e77ee0e37": "Potwierdzony",
+  "67b6378c2e9741f3": "Agenci",
+  "1576ca9943828f5c": "Tak",
+  "23cc5aaa9124554a": "Polecenie",
+  "29648cc79865fc8c": "Środowisko",
+  "341f1d2f62ef52b2": "Nic nie dodano",
+  "ffd773f2da462bea": "Brak zarejestrowanego",
+  "ac74882bc491df69": "Niepotwierdzony",
+  "d9a2639c1dff04d1": "Zmienione przez Ciebie",
+  "107867b709cef702": "Zezwól agentom",
+  "7f5a086b5b56bcc8": "Agenci mogą otwierać ten program i sterować nim narzędziami programów T3 Code.",
+  "13e998cdb3617b7d": "Agenci nie mogą otwierać tego programu ani nim sterować; T3 Code odrzuca jego narzędzia programów.",
+  "552da797918db1d7": "Program",
+  "67c7688cafa71e03": "Dźwięk",
+  "890eaa2815a77b26": "Włączone. Jego dźwięk trafia do twojego PipeWire, które daje mu też twój mikrofon. Wyłączenie dźwięku nie blokuje mikrofonu.",
+  "1f2edb4f23f27c84": "Wyłączone. T3 Code nie przekazuje mu twoich gniazd PipeWire ani PulseAudio, więc nie dostaje przez nie ani dźwięku, ani mikrofonu. Profil z włączonym dźwiękiem dostaje oba.",
+  "0aaa1645be342680": "Otwiera",
+  "4b5e312801055dd9": "Folder, edytowany na miejscu",
+  "2dbedc209cc63350": "Pusty, bez pliku",
+  "acca76b462994ec0": "Kopię roboczą pliku",
+  "a8980b9cdc53e6dc": "Sam plik",
+  "405ec956695a9033": "Z jego wtyczki sterującej",
+  "db8b3c254ad94d05": ["Z tytułu okna, który pokazuje ", ["marker"], ", gdy są niezapisane zmiany"],
+  "fe03ccdada3a7d95": "Nieznany: T3 Code nie może tego odczytać, więc nigdy nie zakłada, że plik jest zapisany",
+  "4388902a8ba62a8c": "Odzyskiwanie",
+  "16f7d48cb24828d3": "Zmienione od Twojego potwierdzenia",
+  "8e519a26f8375206": "Sprawdź, co uruchamia ten profil",
+  "503c71664d901bba": "Profil lub program, który znajduje, nie jest już tym, co potwierdziłeś. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki nie potwierdzisz ich ponownie, agenci otwierają go tylko w wątkach z pełnym dostępem.",
+  "cadf1c9510afa90e": "Nikt go nie potwierdził od utworzenia lub ostatniej zmiany. Poniższy program, polecenie i środowisko działają na tym serwerze jako Ty przy każdym otwarciu. Dopóki ich nie potwierdzisz, agenci otwierają go tylko w wątkach z pełnym dostępem.",
+  "482666eb154ed12e": "Potwierdź",
+  "12518be574350ca8": "Potwierdzenie wymaga dostępu do terminala na tym serwerze.",
+  "e34fa06223ea12f5": "T3 Code sam buduje uruchomienie tego programu, więc jego profilu nie można tu zmienić.",
+  "98b0ed2b671296ee": "Zmiana profili wymaga dostępu do ustawień i terminala na tym serwerze.",
+  "424b5274fe009b79": "To nie jest poprawny JSON.",
+  "9fe38ba45ff9c672": ["To nie jest poprawna zmiana: ", ["detail"]],
+  "3bc9efb0c0d9dcde": ["To nie jest poprawny profil: ", ["detail"]],
+  "86045bd6fe1d5bc7": ["Zachowaj jego identyfikator: ", ["id"], "."],
+  "76238a49b07090c5": "Serwer nie wysłał wersji do potwierdzenia. Zaktualizuj tam T3 Code.",
+  "e3c6bf8119fc787d": "Nie udało się zmienić profilu",
+  "8276213fe6849570": [
+    "Twoje zmiany w ",
+    ["program"],
+    " jako JSON. Pominięte pola podążają za aktualizacjami T3 Code."
+  ],
+  "5ba3dc8eb86fc2e9": "Cały profil jako JSON.",
+  "0e9d56e5efb19101": "JSON profilu",
+  "27f245926ee7b773": "Wyświetl podgląd, aby zobaczyć, co uruchamia. Zapisanie potwierdza dokładnie to.",
+  "f9f901f39ebb0442": "Zapisanie potwierdza, że to będzie uruchamiane jako ty na tym serwerze przy każdym otwarciu:",
+  "596dcde37ff0e0b8": "Podgląd",
+  "27bcdf05e6dde37b": "Zapisz",
+  "381e15c1ad0bb9c5": "Edytuj",
+  "078d4e914a82a713": "Resetuj",
+  "d5dd8a8ca0673c4b": "Wrócić do własnego profilu T3 Code?",
+  "fd71fd384f173baf": "Usuń",
+  "959cd4009c677554": "Usunąć ten profil? Potem ani Ty, ani agenci nie będziecie mogli go otworzyć.",
+  "8645a3b5589a0113": "Wbudowany",
+  "1ab36d42c3f37370": "Utworzony przez agenta",
+  "b4e7e7a3edd9a40f": "Utworzony przez ciebie",
+  "693ea2b78c273b2a": "Zainstalowane",
+  "371f005cf0a097e0": "Agenci włączeni",
+  "0a8c3f60f85d2786": "Agenci wyłączeni",
+  "6a2715446c24118e": ["Szuka ", ["programs"], "."],
+  "f919dc8b99588226": "Żadnego z nich nie ma teraz na tym serwerze.",
+  "beca1a61a61aaf50": ["Na tym serwerze to ", ["program"], "."]
 }
