@@ -19,6 +19,7 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   activeRailId,
   copyTargetFor,
+  masterOf,
   hookAnswers,
   railItems,
   railTap,
@@ -200,7 +201,7 @@ function ProgramsScreen(
           working={working.data}
           workingError={working.error}
           onRetry={working.refresh}
-          master={master}
+          master={masterOf(master, BLENDER_PROFILE_ID)}
           activeId={activeId}
           copies={active?.copies !== null && active?.copies !== undefined}
         />

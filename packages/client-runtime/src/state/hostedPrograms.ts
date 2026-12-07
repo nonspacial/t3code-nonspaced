@@ -121,12 +121,25 @@ function blenderRailItem(
 }
 
 /**
+ * The thread's master when it opens in `program`, else none: a server from before other programs
+ * had masters names no program, and its master is Blender's.
+ */
+export const masterOf = (
+  master: HostedBlenderMasterState | null,
+  program: string,
+): HostedBlenderMasterState | null =>
+  master === null || master.status === "none" || (master.profile ?? BLENDER_PROFILE_ID) === program
+    ? master
+    : { status: "none" };
+
+/**
  * Another of the thread's programs on the rail. With the thread's working copy it has a copies
  * menu, for copy-back: its master isn't shown, since only Blender opens one.
  */
 function otherRailItem(
   state: HostedProgramState,
   target: HostedProgramCopyTarget | undefined,
+  master: HostedBlenderMasterState | null,
 ): RailItem {
   const up = state.status === "running" || state.status === "starting";
   const showsCopy =
@@ -146,7 +159,7 @@ function otherRailItem(
             working: showsCopy ? state.relativePath : null,
             workingStatus: showsCopy ? state.status : "off",
             master: target.master,
-            masterStatus: "off",
+            masterStatus: copyStatus(master),
             copyBackTo: target.master,
             showsMaster: false,
           },
@@ -160,11 +173,15 @@ export function railItems(
   master: HostedBlenderMasterState | null,
   shown: HostedBlenderRole,
 ): ReadonlyArray<RailItem> {
-  const blender = blenderRailItem(working, master, shown);
+  const blender = blenderRailItem(working, masterOf(master, BLENDER_PROFILE_ID), shown);
   return [
     ...(blender === null ? [] : [blender]),
     ...otherPrograms(working).map((state) =>
-      otherRailItem(state, copyTargetFor(working, state.program.id)),
+      otherRailItem(
+        state,
+        copyTargetFor(working, state.program.id),
+        masterOf(master, state.program.id),
+      ),
     ),
   ];
 }

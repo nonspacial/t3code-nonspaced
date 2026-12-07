@@ -2157,6 +2157,14 @@ it("names the program it shows throughout its pane, with no Timeline, and copies
       },
     },
   );
+  // The thread's master is FakeCAD's: Blender's rail item has no copies menu for it.
+  stream.master = {
+    status: "notOpen",
+    relativePath: "drawings/part.fcad",
+    desktop: null,
+    desktopDirty: false,
+    profile: "fakecad",
+  };
   stream.copyBack = async () => ({ status: "copied" });
   const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
   const { Atom } = await import("effect/reactivity");
@@ -2168,6 +2176,9 @@ it("names the program it shows throughout its pane, with no Timeline, and copies
     .mockReturnValue(Atom.make(true) as never);
   await using screen = await render(programsPane());
   const rail = screen.getByRole("navigation", { name: "Hosted programs" });
+  await expect
+    .element(rail.getByRole("button", { name: "Blender", exact: true }))
+    .not.toHaveAttribute("aria-haspopup");
   await rail.getByRole("button", { name: "FakeCAD" }).click();
   await control({ canOperate: true, controller: "unclaimed" });
   const row = screen.getByRole("group", { name: "FakeCAD status" });

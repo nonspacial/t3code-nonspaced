@@ -361,6 +361,9 @@ export type HostedBlenderRole = typeof HostedBlenderRole.Type;
  * `notOpen`: no master Blender has it; `desktop` is what T3 last found in the user's desktop
  * Blender: `open` there (Move into T3 can take it), or `noAddon`, a desktop Blender T3 can't ask.
  */
+/** The program the thread's master opens in. Absent from a server before other programs had masters: Blender's. */
+const MasterProfile = Schema.optionalKey(HostedProgramProfileId);
+
 export const HostedBlenderMasterState = Schema.Union([
   Schema.Struct({ status: Schema.Literal("none") }),
   Schema.Struct({
@@ -369,18 +372,25 @@ export const HostedBlenderMasterState = Schema.Union([
     desktop: Schema.NullOr(Schema.Literals(["open", "noAddon"])),
     /** The desktop Blender has unsaved changes in it, which Move into T3 saves. */
     desktopDirty: Schema.Boolean,
+    profile: MasterProfile,
   }),
-  Schema.Struct({ status: Schema.Literal("failed"), relativePath: TrimmedNonEmptyString }),
+  Schema.Struct({
+    status: Schema.Literal("failed"),
+    relativePath: TrimmedNonEmptyString,
+    profile: MasterProfile,
+  }),
   /** No master Blender running, and the one copy the last one left of the master file. */
   Schema.Struct({
     status: Schema.Literals(["closed", "crashed"]),
     relativePath: TrimmedNonEmptyString,
     copies: Schema.NonEmptyArray(HostedBlenderKeptCopy),
+    profile: MasterProfile,
   }),
   Schema.Struct({
     ...HostedBlenderRunningState.fields,
     /** A desktop Blender T3 couldn't ask was running when it opened, and may have it open too. */
     desktopUnchecked: Schema.optionalKey(Schema.Boolean),
+    profile: MasterProfile,
   }),
 ]);
 export type HostedBlenderMasterState = typeof HostedBlenderMasterState.Type;

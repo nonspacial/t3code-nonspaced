@@ -4,7 +4,8 @@ import {
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { HostedBlenderError, type ScopedThreadRef } from "@t3tools/contracts";
+import { masterOf } from "@t3tools/client-runtime/state/hosted-programs";
+import { BLENDER_PROFILE_ID, HostedBlenderError, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 import { BoxIcon } from "lucide-react";
 import { T, useGT, useMessages, Var } from "gt-react";
@@ -73,7 +74,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
   const gt = useGT();
   const m = useMessages();
   const state = useHostedBlenderState(threadRef);
-  const master = useHostedBlenderMasterState(threadRef);
+  const master = masterOf(useHostedBlenderMasterState(threadRef), BLENDER_PROFILE_ID);
   const canOpen = useAtomValue(
     hostedBlenderEnvironment.open.permissionAtom(threadRef.environmentId),
   );

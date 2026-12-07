@@ -12576,7 +12576,11 @@ describe("Open modes and working copies for any program", () => {
           relativePath: copyName,
         },
       });
-      expect(yield* firstMaster(service, threadId)).toMatchObject({ relativePath: "drawing.fcad" });
+      // Named by its program, so clients never show it as Blender's.
+      expect(yield* firstMaster(service, threadId)).toMatchObject({
+        relativePath: "drawing.fcad",
+        profile: "fakecad",
+      });
     }).pipe(Effect.scoped),
   );
 

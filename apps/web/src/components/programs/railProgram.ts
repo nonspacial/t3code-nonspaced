@@ -3,7 +3,7 @@ import type {
   HostedBlenderRole,
   HostedBlenderThreadState,
 } from "@t3tools/contracts";
-import type { RailItem } from "@t3tools/client-runtime/state/hosted-programs";
+import { masterOf, type RailItem } from "@t3tools/client-runtime/state/hosted-programs";
 import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
 
 import { profileIconOf } from "./ProfileIcon";
@@ -32,7 +32,8 @@ export function quittableBlender(
   master: HostedBlenderMasterState | null,
   shown: HostedBlenderRole,
 ) {
-  const masterUp = isUp(master) ? master : null;
+  const blenderMaster = masterOf(master, BLENDER_PROFILE_ID);
+  const masterUp = isUp(blenderMaster) ? blenderMaster : null;
   const workingUp = isUp(working) ? working : null;
   if (shown === "master" && masterUp !== null) return { state: masterUp, role: "master" as const };
   if (workingUp !== null) return { state: workingUp, role: "working" as const };
@@ -43,7 +44,7 @@ export function quittableBlender(
 export const blenderRunning = (
   working: HostedBlenderThreadState | null,
   master: HostedBlenderMasterState | null,
-) => isUp(working) || isUp(master);
+) => isUp(working) || isUp(masterOf(master, BLENDER_PROFILE_ID));
 
 /** A rail program as web draws it: the shared model with its lucide icon. */
 export const railProgramOf = (item: RailItem): RailProgram => ({

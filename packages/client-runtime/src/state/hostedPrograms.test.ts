@@ -94,6 +94,21 @@ describe("railItems", () => {
       copyBackTo: "part.FCStd",
       showsMaster: false,
     });
+    // The thread's master is FreeCAD's: no Blender on the rail, and FreeCAD's copies name it.
+    const freecadMaster = {
+      status: "notOpen",
+      relativePath: "part.FCStd",
+      desktop: null,
+      desktopDirty: false,
+      profile: "freecad",
+    } as const satisfies HostedBlenderMasterState;
+    const alone = railItems(
+      { status: "stopped", copyTarget, others: [part] },
+      freecadMaster,
+      "working",
+    );
+    expect(alone.map((item) => item.id)).toEqual(["freecad"]);
+    expect(alone[0]?.copies).toMatchObject({ master: "part.FCStd", masterStatus: "off" });
   });
 
   it("leaves Blender off the rail while nothing of it runs, waits or has a master", () => {

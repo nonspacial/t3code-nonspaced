@@ -1947,6 +1947,15 @@ const make = Effect.gen(function* () {
     return byThread;
   };
 
+  /** The thread's master, naming its program when that isn't Blender, as clients route it. */
+  const masterStateWithProfile = (threadId: ThreadId): HostedBlenderMasterState => {
+    const state = masterStateOf(threadId);
+    const profile = threadMasters.get(threadId)?.profile.id;
+    return state.status === "none" || profile === undefined || profile === BLENDER_PROFILE_ID
+      ? state
+      : { ...state, profile };
+  };
+
   /** A program as clients show it, with the core messages its hook answers. */
   const programOf = (profileId: string): HostedProgram => {
     const profile = profileNamed(profileId);
@@ -1977,7 +1986,10 @@ const make = Effect.gen(function* () {
           SubscriptionRef.set(
             masterStates,
             new Map(
-              Array.from(threadMasters.keys(), (threadId) => [threadId, masterStateOf(threadId)]),
+              Array.from(threadMasters.keys(), (threadId) => [
+                threadId,
+                masterStateWithProfile(threadId),
+              ]),
             ),
           ),
         ),

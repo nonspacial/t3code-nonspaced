@@ -36,6 +36,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   copyTargetFor,
   hookAnswers,
+  masterOf,
   streamAccessState,
 } from "@t3tools/client-runtime/state/hosted-programs";
 import {
@@ -247,7 +248,8 @@ function BlenderSide(
   props: BlenderPanelProps & { readonly working: HostedBlenderThreadState | null },
 ) {
   const working = props.working;
-  const master = useHostedBlenderMasterState(props.threadRef);
+  // Another program's master is that program's, never Blender's.
+  const master = masterOf(useHostedBlenderMasterState(props.threadRef), BLENDER_PROFILE_ID);
   // A link to the master's file picks the Master side, so the choice lives outside the pane.
   const role = useBlenderRoleStore(
     (store) => store.roles[scopedThreadKey(props.threadRef)] ?? "working",
