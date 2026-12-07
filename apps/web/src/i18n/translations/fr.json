@@ -24126,6 +24126,21 @@
   "2404114e3108bd96": "Il s’exécute dans votre propre préfixe Wine : il partage donc les préférences, les fichiers récents, la licence et les composants de démarrage de votre TouchDesigner. Un serveur MCP qui s’y trouve, comme celui de twozero, est accessible à tout processus local, en dehors du verrou des agents de T3 Code et d’Autoriser les agents.",
   "6bb26e90131a0a0f": "Cette session ne peut pas regarder ce programme.",
   "0817755da60078ca": "Impossible d’atteindre le flux depuis ce réseau. Nouvelle tentative en cours.",
+  "c8b6f597e87c2351": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " proposera sa récupération à la réouverture."
+  ],
+  "32bd2f56b3e132f4": [
+    "le dossier temporaire propre à ce fil pour ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", conservé après un plantage pour que sa récupération le trouve"
+  ],
   "c8070d6cbff679ac": "Créer avec un agent",
   "d1b7775fe90528c6": "Indiquez un programme qu'aucun profil ne couvre encore, et un agent le configure dans un nouveau fil.",
   "ed9226e4c8b1f511": "Krita",

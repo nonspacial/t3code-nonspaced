@@ -4,11 +4,15 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { FREECAD_PROFILE } from "./freecadProfile.ts";
+import { revisionOf } from "./profileConfirmation.ts";
+import { profileListing } from "./profileRoute.ts";
 import {
   backupNamesOf,
   isProjectFile,
   programCommand,
   programHelperArguments,
+  profileVariables,
   titledName,
   workingCopyNameOf,
   workingCopySuffixOf,
@@ -59,6 +63,74 @@ describe("shipped profiles", () => {
       const encoded = encodeProfile(profile);
       expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(profile);
     }
+  });
+});
+
+describe("FreeCAD's profile", () => {
+  it("is a valid profile, the same after a round trip through its schema", () => {
+    const encoded = encodeProfile(FREECAD_PROFILE);
+    expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(FREECAD_PROFILE);
+  });
+
+  it("opens its file directly on Wayland, never handing it to a desktop FreeCAD", () => {
+    const args = programHelperArguments(FREECAD_PROFILE, {
+      stateDir: "/s",
+      privateTemp: "/s/tmp",
+      threadTemp: "/temp/thread",
+      program: "/usr/bin/freecad",
+      file: "/w/part.FCStd",
+      instanceId: "i1",
+      width: 1280,
+      height: 720,
+    });
+    expect(args).toEqual([
+      "--state-dir",
+      "/s",
+      "--window-title",
+      "- FreeCAD",
+      "--env",
+      "FREECAD_USER_TEMP=/temp/thread",
+      "--width",
+      "1280",
+      "--height",
+      "720",
+      "--",
+      "/usr/bin/freecad",
+      "/w/part.FCStd",
+    ]);
+    expect(args.some((arg) => arg.includes("single-instance"))).toBe(false);
+    expect(FREECAD_PROFILE.project.defaultOpen).toBe("direct");
+    expect(isProjectFile(FREECAD_PROFILE, "parts/Bracket.fcstd")).toBe(true);
+  });
+
+  it("points its temp folder at the thread's own, TMPDIR at the launch's, and nothing of Blender's", () => {
+    expect(
+      profileVariables(FREECAD_PROFILE, { privateTemp: "/launch/tmp", threadTemp: "/temp/thread" }),
+    ).toEqual([["FREECAD_USER_TEMP", "/temp/thread"]]);
+    const listing = (profile: HostedProgramProfile) =>
+      profileListing(
+        { profile, revision: revisionOf(profile), confirmed: true, changedSinceConfirmed: false },
+        null,
+        { pipewire: false, pulse: false },
+      ).launch?.env ?? [];
+    const env = listing(FREECAD_PROFILE);
+    const parts = (name: string) => env.find((variable) => variable.name === name)?.parts;
+    expect(parts("FREECAD_USER_TEMP")).toEqual([{ value: "threadTemp" }]);
+    expect(parts("TMPDIR")).toEqual([{ value: "privateTemp" }]);
+    expect(parts("BLENDER_USER_RESOURCES")).toBeUndefined();
+    expect(listing(BLENDER_PROFILE).some((v) => v.name === "BLENDER_USER_RESOURCES")).toBe(true);
+  });
+
+  it("reads the document and unsaved state from its real titles", () => {
+    expect(titledName(FREECAD_PROFILE, " part - FreeCAD 26.3.0")).toBe("part");
+    expect(titledName(FREECAD_PROFILE, "* part - FreeCAD 26.3.0")).toBe("part");
+    expect(titledName(FREECAD_PROFILE, " my - part - FreeCAD 26.3.0")).toBe("my - part");
+    expect(titledName(FREECAD_PROFILE, "FreeCAD 26.3.0")).toBeUndefined();
+    expect("* part - FreeCAD 26.3.0".includes(FREECAD_PROFILE.window.unsavedTitleMarker)).toBe(
+      true,
+    );
+    expect(FREECAD_PROFILE.quit.saveShortcut).toBe("Ctrl+S");
+    expect(comboKeys(FREECAD_PROFILE.quit.saveShortcut)).toEqual([29, 31]);
   });
 });
 

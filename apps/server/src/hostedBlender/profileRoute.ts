@@ -19,6 +19,7 @@ import * as SubscriptionRef from "effect/SubscriptionRef";
 import { launchPreview } from "./BlenderLaunch.ts";
 import { mcpPreview } from "./blenderMcpStdio.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { FREECAD_PROFILE } from "./freecadProfile.ts";
 import { CONTROL_SOCKET_ENV, hasBlenderExtension } from "./controlHook.ts";
 import type { HostedBlenderReadiness } from "./HostedBlenderSetup.ts";
 import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
@@ -66,6 +67,7 @@ const programLaunchPreview = (
   const launch = {
     stateDir: mark("privateRuntime"),
     privateTemp: mark("privateTemp"),
+    threadTemp: mark("threadTemp"),
     program: mark("program"),
     ...(profile.project.kind === "folder" ? { folder: mark("folder") } : { file: mark("file") }),
     instanceId: mark("instanceId"),
@@ -175,6 +177,7 @@ export const profileListing = (
 const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [
   BLENDER_PROFILE,
   TOUCHDESIGNER_PROFILE,
+  FREECAD_PROFILE,
 ];
 
 /**
@@ -247,10 +250,9 @@ export const hostedProgramInstructions = (generic: string): ReadonlyArray<string
 ];
 
 /**
- * Requests that start a program or use Blender's own features (opening, masters, views, hits,
- * the Timeline, held copies) take only Blender's profile: a client can't open another profile
- * yet. Quit, Reopen and Discard act on what a thread already runs or kept, so ws.ts passes any
- * profile to them.
+ * Requests that use Blender's own features (masters, views, hits, the Timeline, held copies)
+ * take only Blender's profile. Quit, Reopen and Discard act on what a thread already runs or
+ * kept, so ws.ts passes any profile to them.
  */
 export const forProfile = <A, E, R>(profile: string, effect: Effect.Effect<A, E, R>) =>
   profile === BLENDER_PROFILE_ID

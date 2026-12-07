@@ -1998,9 +1998,19 @@ function ProgramReopenCard(props: {
           : gt`${{ program: program.name }} was closed`
       }
       description={
-        <T>
-          It had <Var>{name}</Var> open.
-        </T>
+        <>
+          <T>
+            It had <Var>{name}</Var> open.
+          </T>
+          {copy.programRecovery === true ? (
+            <>
+              {" "}
+              <T>
+                <Var>{program.name}</Var> will offer its recovery when you reopen.
+              </T>
+            </>
+          ) : null}
+        </>
       }
       action={
         canOperate ? (

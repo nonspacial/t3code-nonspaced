@@ -23857,6 +23857,21 @@
   "2404114e3108bd96": "Det körs i ditt eget Wine-prefix, så det delar ditt TouchDesigners inställningar, senaste filer, licens och startkomponenter. En MCP-server i det, som twozeros, kan nås av alla lokala processer, utanför T3 Codes agentlås och Tillåt agenter.",
   "6bb26e90131a0a0f": "Den här sessionen får inte titta på det här programmet.",
   "0817755da60078ca": "Strömmen går inte att nå från det här nätverket. Försöker fortfarande.",
+  "c8b6f597e87c2351": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " erbjuder återställning när du öppnar det igen."
+  ],
+  "32bd2f56b3e132f4": [
+    "den här trådens egen tillfälliga mapp för ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", som behålls efter en krasch så att dess återställning hittar den"
+  ],
   "c8070d6cbff679ac": "Skapa med agent",
   "d1b7775fe90528c6": "Ange ett program som ännu saknar profil, så ställer en agent in det i en ny tråd.",
   "ed9226e4c8b1f511": "Krita",

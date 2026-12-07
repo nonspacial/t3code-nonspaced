@@ -146,7 +146,11 @@ const launchFields = {
   /** Sound reaches the person's PipeWire. */
   audio: Schema.Boolean,
   sessionBus: Schema.Literals(["private", "user"]),
-  /** Variables pointed at the instance's private temp folder, such as `FREECAD_USER_TEMP`. */
+  /**
+   * Variables pointed at a temp folder of the thread's own for this program, such as
+   * `FREECAD_USER_TEMP`. Kept across relaunches, so the program's own recovery finds it; gone
+   * after a clean close, a discard or the thread's deletion.
+   */
   tempDirEnv: Schema.optionalKey(Schema.Array(ProgramVariableName)),
 };
 
@@ -159,6 +163,16 @@ const windowFields = {
   hideFirstWindow: Schema.Boolean,
   /** Text in the main window's title while the file has unsaved changes, such as `*`. */
   unsavedTitleMarker: Schema.optionalKey(TrimmedNonEmptyString),
+  /**
+   * A program that shows the marker while it loads its file: unsaved is unknown until the
+   * title has named the file without it, or stayed the same this many milliseconds.
+   */
+  titleSettleMs: Schema.optionalKey(PositiveInt),
+  /**
+   * Names the title gives before the program has its file open, such as FreeCAD's `Unnamed`: a
+   * title naming one of these names no document yet.
+   */
+  placeholderTitles: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 };
 
 const projectFields = {
@@ -506,6 +520,7 @@ export const HostedProgramLaunchValue = Schema.Literals([
   "mcpSnapshot",
   "privateRuntime",
   "privateTemp",
+  "threadTemp",
   "userResources",
   "waylandDisplay",
   "x11Display",

@@ -25728,6 +25728,21 @@
   "2404114e3108bd96": "Działa w Twoim własnym prefiksie Wine, więc współdzieli ustawienia, ostatnie pliki, licencję i komponenty startowe Twojego TouchDesigner. Serwer MCP działający w nim, na przykład twozero, jest dostępny dla każdego lokalnego procesu, poza blokadą agentów T3 Code i ustawieniem Zezwalaj agentom.",
   "6bb26e90131a0a0f": "Ta sesja nie może oglądać tego programu.",
   "0817755da60078ca": "Nie można połączyć się ze strumieniem z tej sieci. Wciąż próbujemy.",
+  "c8b6f597e87c2351": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " zaproponuje odzyskanie po ponownym otwarciu."
+  ],
+  "32bd2f56b3e132f4": [
+    "własny folder tymczasowy tego wątku dla ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", zachowywany po awarii, aby jego odzyskiwanie go znalazło"
+  ],
   "c8070d6cbff679ac": "Utwórz z agentem",
   "d1b7775fe90528c6": "Podaj program, którego nie obejmuje jeszcze żaden profil, a agent skonfiguruje go w nowym wątku.",
   "ed9226e4c8b1f511": "Krita",
