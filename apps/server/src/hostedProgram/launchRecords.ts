@@ -64,6 +64,8 @@ const LaunchRecord = Schema.fromJsonString(
     stagedExtensions: Schema.optional(Schema.Array(Schema.String)),
     /** Its hook reloads, so what a reload staged is kept. */
     reloads: Schema.optional(Schema.Boolean),
+    /** The program's own temp folder it runs in, which salvage names on its file's card. */
+    programTemp: Schema.optional(Schema.String),
   }),
 );
 export const decodeLaunchRecord = Schema.decodeUnknownOption(LaunchRecord);

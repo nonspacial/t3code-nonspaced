@@ -30,6 +30,7 @@ import {
   type EndFile,
   type KeptFile,
   type RunFacts,
+  type Unsaved,
 } from "./Recovery.ts";
 
 const RELEASED_FINISH_TIMEOUT = Duration.hours(2);
@@ -93,6 +94,17 @@ export interface SalvageHost {
     run: EndedRun,
     cleanup: ReturnType<typeof cleanupOf>,
   ) => Effect.Effect<void, PlatformError>;
+  /** The one rule for a run's own temp folder, as a live run's end applies it. */
+  readonly settleProgramTemp: (
+    run: {
+      readonly owner: string;
+      readonly profile: string;
+      readonly file: KeptFile;
+      readonly launch: string;
+    },
+    folder: string,
+    left: "nothing" | { readonly kind: "closed" | "crashed"; readonly clean: Unsaved },
+  ) => Effect.Effect<boolean, PlatformError>;
   /** Keeps work a launch staged before reloading or restoring over it. */
   readonly keepStagedLeft: (input: {
     readonly owner: ThreadId;
@@ -117,6 +129,7 @@ export const makeSalvage = Effect.fn("ProgramSalvage.make")(function* (host: Sal
     copyId,
     profileNamed,
     applyCleanup,
+    settleProgramTemp,
     keepStagedLeft,
     publishNow,
     sweepRequests,
@@ -307,6 +320,16 @@ export const makeSalvage = Effect.fn("ProgramSalvage.make")(function* (host: Sal
           },
           cleanupOf({ ...facts, discarded, ending }),
         );
+        const folder = launch.value.programTemp;
+        if (folder !== undefined) {
+          yield* settleProgramTemp(
+            { owner: threadId, profile: profile.id, file: facts.endFile.file, launch: launchDir },
+            folder,
+            discarded
+              ? "nothing"
+              : { kind: ending === "crashed" ? "crashed" : "closed", clean: facts.clean },
+          );
+        }
       }
       yield* fileSystem.remove(launchDir, { recursive: true, force: true });
     },
@@ -320,7 +343,11 @@ export const makeSalvage = Effect.fn("ProgramSalvage.make")(function* (host: Sal
    */
   const releasedLaunches = new Map<
     string,
-    { readonly copy: string | null; readonly file: string | null }
+    {
+      readonly copy: string | null;
+      readonly file: string | null;
+      readonly programTemp: string | null;
+    }
   >();
 
   /** The copy a leftover launch's salvage keeps: whose, and of which file. */
@@ -367,6 +394,14 @@ export const makeSalvage = Effect.fn("ProgramSalvage.make")(function* (host: Sal
     releasedLaunches.set(launchDir, {
       copy: yield* leftoverCopyId(launchDir),
       file: yield* leftoverFile(launchDir),
+      programTemp:
+        Option.getOrUndefined(
+          decodeLaunchRecord(
+            yield* fileSystem
+              .readFileString(path.join(launchDir, "launch.json"))
+              .pipe(Effect.orElseSucceed(() => "")),
+          ),
+        )?.programTemp ?? null,
     });
     yield* Effect.gen(function* () {
       const gone = yield* releasedGone(helperPid, launchDir).pipe(
