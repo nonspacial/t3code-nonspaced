@@ -578,11 +578,6 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * Why the agent may not drive `profile`'s program in `role` now, or null when it may. A program
-   * with a registered MCP takes the agent's input only while the agent holds the same live grant
-   * for its session and role that its MCP needs.
-   */
-  /**
    * The server of `profile`'s registered MCP in `role` that this session was given, or none: its
    * MCP confirmed, Allow agents on and (for Blender) setup done when the session started.
    */
@@ -601,6 +596,11 @@ const make = Effect.gen(function* () {
     return role === "master" ? servers.master : servers.hosted;
   });
 
+  /**
+   * Why the agent may not drive `profile`'s program in `role` now, or null when it may. A program
+   * with a registered MCP takes the agent's input only while the agent holds the same live grant
+   * for its session and role that its MCP needs.
+   */
   const grantRefusal = Effect.fnUntraced(function* (
     threadId: ThreadId,
     session: string,
