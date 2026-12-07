@@ -9343,6 +9343,8 @@ const fakecad = Effect.fn(function* (
     | "programTested"
   > & {
     readonly timings?: Partial<HostedProgram.HooklessTimings>;
+    /** The thread's runtime mode, as its agent's tools read it. */
+    readonly runtimeMode?: RuntimeMode;
     /** The host has no Blender MCP: no session holds Blender's, whatever it holds besides. */
     readonly noBlenderMcp?: boolean;
     readonly beforeProgramMcpSession?: () => Effect.Effect<void>;
@@ -9435,6 +9437,7 @@ const fakecad = Effect.fn(function* (
                       worktreePath: dir,
                       projectId: "project",
                       interactionMode: "default",
+                      ...(host.runtimeMode === undefined ? {} : { runtimeMode: host.runtimeMode }),
                     } as never)
                   : null,
               ),
@@ -15607,6 +15610,30 @@ describe("Several programs in one thread", () => {
       expect(fakecadCommands().filter((command) => command.type === "key").length).toBeGreaterThan(
         0,
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a Full-access agent starts only its own thread's unconfirmed profiles", () =>
+    Effect.gen(function* () {
+      const { context, programs, allowAgents } = yield* fakecad(
+        "agent-own-unconfirmed",
+        {},
+        FAKECAD,
+        {
+          runtimeMode: "full-access",
+        },
+      );
+      const profiles = Context.get(context, HostedProgramProfiles.HostedProgramProfiles);
+      const { origin: _origin, ...draft } = FAKECAD;
+      yield* profiles.agentSave({ ...draft, id: "theirs", name: "Theirs" }, otherThreadId);
+      yield* profiles.agentSave({ ...draft, id: "mine", name: "Mine" }, threadId);
+      allowAgents("theirs", true);
+      allowAgents("mine", true);
+      const open = (profile: string) =>
+        programs.open({ threadId, session: "session-1", profile, path: "drawing.fcad" });
+      const refused = yield* open("theirs").pipe(Effect.flip);
+      expect(refused.reason).toContain("No one has confirmed");
+      expect(yield* open("mine")).toMatchObject({ profile: "mine" });
     }).pipe(Effect.scoped),
   );
 

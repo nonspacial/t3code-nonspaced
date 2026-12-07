@@ -557,13 +557,16 @@ const make = Effect.gen(function* () {
 
   /**
    * An unconfirmed profile is a command no person approved, so an agent starts it only where its
-   * own commands need no approval: a Full-access thread, as the project's own commands.
+   * own commands need no approval, a Full-access thread, and only one its own thread made.
    */
   const mayStart = Effect.fnUntraced(function* (
     threadId: ThreadId,
     resolved: HostedProgramProfiles.ResolvedProfile,
   ) {
     if (resolved.confirmed) return;
+    if (resolved.profile.madeBy?.threadId !== threadId) {
+      return yield* new HostedBlenderToolError({ reason: unconfirmed(resolved.profile) });
+    }
     const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
     const fullAccess =
       shell !== null &&

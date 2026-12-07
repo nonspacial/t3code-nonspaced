@@ -85,8 +85,8 @@ model.
   `HostedProgramProfileConfirmations` is provided to the WebSocket RPC layer alone, so code an
   agent reaches can't yield it without failing typecheck. An agent's `program_profile_save`
   always saves unconfirmed; it changes or deletes only an unconfirmed profile its own thread made,
-  and its `program_open` starts an unconfirmed profile only where `projectCommandsForAgent` says
-  `permitted`.
+  and its `program_open` starts an unconfirmed profile only one its own thread made, and only
+  where `projectCommandsForAgent` says `permitted`.
 - **`heavy_run` follows the same rule.** It runs an agent's command as the server's OS user with
   no approval prompt, so `projectCommandsForAgent` must say `permitted`: below Full access, in
   Plan mode, for work from a fenced link, or for an archived or deleted thread, it refuses and
