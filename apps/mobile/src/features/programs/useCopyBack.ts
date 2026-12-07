@@ -34,7 +34,7 @@ export function useCopyBack(thread: {
       environmentId: thread.environmentId,
       input: {
         threadId: thread.threadId,
-        profile: BLENDER_PROFILE_ID,
+        profile: target.profile ?? BLENDER_PROFILE_ID,
         copy: target.copy,
         ...(answer === null ? {} : { masterRevision: answer.masterRevision }),
       },
@@ -55,7 +55,15 @@ export function useCopyBack(thread: {
       message: gt`Copying back replaces ${{ name }} with the working copy, and what changed in it since is lost.`,
       confirmText: gt`Replace ${{ name }}`,
       destructive: true,
-      onConfirm: () => void attempt({ copy: asked.copy, master: asked.master }, asked),
+      onConfirm: () =>
+        void attempt(
+          {
+            copy: asked.copy,
+            master: asked.master,
+            ...(target.profile === undefined ? {} : { profile: target.profile }),
+          },
+          asked,
+        ),
     });
   };
 

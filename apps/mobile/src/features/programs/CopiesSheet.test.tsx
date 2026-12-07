@@ -48,6 +48,7 @@ const blender: RailItem = {
     master: "robot.blend",
     masterStatus: "off",
     copyBackTo: null,
+    showsMaster: true,
   },
 };
 

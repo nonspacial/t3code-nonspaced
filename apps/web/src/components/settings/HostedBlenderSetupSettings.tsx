@@ -350,7 +350,7 @@ function CheckDescription(props: {
   switch (check.item) {
     case "helper":
       return check.status === "ok" ? (
-        <T>Runs Blender on the hidden display and streams it.</T>
+        <T>Runs hosted programs on the hidden display and streams them.</T>
       ) : (
         <T>T3 Code's own helper is missing from this install. Update or reinstall T3 Code.</T>
       );
@@ -371,8 +371,8 @@ function CheckDescription(props: {
         <T>The compositor behind the hidden display.</T>
       ) : props.capture === "wlr-screencopy" ? (
         <T>
-          Version <Var>{found}</Var>, captured with wlr-screencopy. labwc 0.9 or later captures
-          Blender's window alone.
+          Version <Var>{found}</Var>, captured with wlr-screencopy. labwc 0.9 or later captures the
+          program's window alone.
         </T>
       ) : (
         <T>
@@ -386,7 +386,7 @@ function CheckDescription(props: {
         </T>
       ) : check.status === "outdated" ? (
         <T>
-          Version <Var>{found}</Var>. Hosted Blender needs GStreamer 1.24 or later.
+          Version <Var>{found}</Var>. Hosted programs need GStreamer 1.24 or later.
         </T>
       ) : (
         <T>GStreamer 1.24 or later encodes the stream.</T>
@@ -409,20 +409,20 @@ function CheckDescription(props: {
       );
     case "glupload":
       return check.status === "ok" ? (
-        <T>NVIDIA's encoder reads Blender's frames straight from the GPU.</T>
+        <T>NVIDIA's encoder reads each program's frames straight from the GPU.</T>
       ) : (
         <T>NVIDIA's encoder needs GStreamer's OpenGL plugin.</T>
       );
     case "gpu":
       return check.status === "ok" ? (
-        <T>Blender draws with the GPU.</T>
+        <T>Hosted programs draw with the GPU.</T>
       ) : check.status === "missing" ? (
         <T>
           This server has a GPU, but T3 Code can't open it. Add your user to the render and video
-          groups. Until then, Blender will be slow.
+          groups. Until then, hosted programs will be slow.
         </T>
       ) : (
-        <T>No GPU found. Hosted Blender still works, but Blender will be slow.</T>
+        <T>No GPU found. Hosted programs still work, but slowly.</T>
       );
     case "blenderMcp":
       return check.status === "ok" ? (

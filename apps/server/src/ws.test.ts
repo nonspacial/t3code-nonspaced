@@ -3007,3 +3007,61 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
     assert.deepEqual(calls, []);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
 );
+
+const copyBackRpcs = WsRpcGroup.omit(
+  ...[...WsRpcGroup.requests.keys()].filter(
+    (
+      tag,
+    ): tag is Exclude<
+      keyof typeof RpcAuthorization.RPC_REQUIRED_SCOPES,
+      "hostedProgram.copyBack"
+    > => tag !== WS_METHODS.hostedProgramCopyBack,
+  ),
+);
+
+it.effect("copy-back reaches the service for a program other than Blender", () =>
+  Effect.gen(function* () {
+    const calls: Array<unknown> = [];
+    const scopes = [AuthOrchestrationReadScope, AuthOrchestrationOperateScope];
+    const services = Layer.mergeAll(
+      layerUnusedConfigRpcServices,
+      Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+      Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+      Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+      Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+      Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+      Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+      Layer.mock(ThreadWorkspaceService.ThreadWorkspaceService)({}),
+      Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+      Layer.mock(EnvironmentAuth.EnvironmentAuth)({}),
+      Layer.mock(HostedBlender.HostedBlender)({
+        copyBack: (input) =>
+          Effect.sync(() => calls.push(input)).pipe(Effect.as({ status: "copied" as const })),
+      }),
+    );
+    const client = yield* RpcTest.makeClient(copyBackRpcs).pipe(
+      Effect.provide(
+        layerWsRpc(
+          {
+            sessionId: AuthSessionId.make("copy-back-test"),
+            subject: "copy-back-test",
+            method: "browser-session-cookie",
+            scopes,
+          },
+          {},
+          yield* ServerBrowser.ServerBrowser,
+          () => Effect.void,
+          { secretReferences: true },
+        ).pipe(Layer.provide(services), Layer.merge(RpcAuthorization.layer(scopes))),
+      ),
+    );
+    const threadId = ThreadId.make("thread:freecad");
+    const answer = yield* client[WS_METHODS.hostedProgramCopyBack]({
+      threadId,
+      profile: "freecad",
+      copy: "copy-1",
+    });
+    assert.deepEqual(answer, { status: "copied" });
+    assert.deepEqual(calls, [{ threadId, copy: "copy-1" }]);
+  }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);

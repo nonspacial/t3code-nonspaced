@@ -22016,9 +22016,7 @@
   "3530f8f9c35d9746": "Ta kontrollen",
   "43411429dcf45859": "Ta kontrollen",
   "34803d3b77414328": "Helskärm",
-  "32034d507bf201fd": "Blender-meny",
   "921084857192ecc5": "En annan enhet tog kontrollen över Blender",
-  "b43f18ef86381949": "Blender-vyport",
   "2151790bc5e65b31": "Inte tillgängligt på den här värden",
   "b94f5fc6d71bc852": "Konfiguration krävs",
   "61363df2a96b100b": "Öppna Filer",
@@ -22527,7 +22525,6 @@
   "a5fe3dee0a941705": "Inte Blender Labs",
   "8becfcfe3e575a76": "Testet misslyckades",
   "76b81a9f9a2687ed": "Startade inte",
-  "7174ef3cfccc7a54": "Kör Blender på den dolda skärmen och strömmar den.",
   "59e399ec181acb63": "T3 Codes eget hjälpprogram saknas i den här installationen. Uppdatera eller installera om T3 Code.",
   "bd9b31f3a3d3e99f": [
     "Version ",
@@ -22547,22 +22544,6 @@
   ],
   "2cf31d1c821751ac": "Installera Blender 4.5 eller senare, eller ange sökvägen under Inställningar › Allmänt › 3D-förhandsvisningar.",
   "5d52dcf7276c5199": "Kompositören bakom den dolda skärmen.",
-  "f5390a8da105988d": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", fångad med wlr-screencopy. labwc 0.9 eller senare fångar bara Blenders fönster."
-  ],
-  "8bea0756574da117": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Hosted Blender kräver GStreamer 1.24 eller senare."
-  ],
   "f400a2435a7c9972": "GStreamer 1.24 eller senare kodar strömmen.",
   "e75d4bc5ca4114c8": [
     "Testkodningen på en sekund använde ",
@@ -22574,11 +22555,7 @@
   ],
   "154b8f20f1645434": "En H.264-kodare är installerad, men ingen klarade testkodningen på en sekund. Om GPU:n var upptagen, kontrollera igen.",
   "ba5e2c560dd26d57": "Ingen H.264-kodare klarade testkodningen. Installera GStreamers insticksmoduler: någon av nvh264enc, vah264enc, x264enc eller openh264enc.",
-  "2ab5a1fabca22fd0": "NVIDIA:s kodare läser Blenders bildrutor direkt från GPU:n.",
   "fce6aa0c10874b0c": "NVIDIA:s kodare kräver GStreamers OpenGL-insticksmodul.",
-  "040d82d74fa9b290": "Blender ritar med GPU:n.",
-  "b1f3a29faa7594ff": "Den här servern har en GPU, men T3 Code kan inte öppna den. Lägg till din användare i grupperna render och video. Tills dess blir Blender långsam.",
-  "e4f914bd5e6899bf": "Ingen GPU hittades. Hosted Blender fungerar ändå, men Blender blir långsam.",
   "92a109e51e23881d": {
     "i": 1,
     "v": "v"
@@ -23570,7 +23547,6 @@
   "cefb0f560771dc8b": ["Avsluta ", ["program"]],
   "402ce4ed6f3a8b47": "Värdprogram är inte tillgängliga på den här värden.",
   "4b31d93e30e2b7f8": "Program",
-  "ffc86b764868bbd7": "Blender-status",
   "2c5102e714104f27": "Blender-detaljer",
   "80dfb3287e18cb1f": "Inget körs",
   "c54da0ae00065824": "Använd + längst ned i listen för att öppna ett program, eller öppna en .blend-fil i filförhandsvisningen och välj Öppna i Hosted Blender.",
@@ -23907,5 +23883,30 @@
       "v": "v"
     },
     " är inte installerat här. Slå på Hosted programs ovan, så kan en agent installera det i en ny tråd."
-  ]
+  ],
+  "42b2b9d39ca85525": "Öppnar en kopia bredvid filen, att kopiera tillbaka när den är klar",
+  "1309e9f0d9f09f96": ["Meny för ", ["program"]],
+  "9acbcc028772929f": ["Status för ", ["program"]],
+  "814948136b002ada": ["Vyport för ", ["program"]],
+  "ae77f454ef4cf912": "Kör hostade program på den dolda skärmen och strömmar dem.",
+  "56fc8e139ab92d05": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", fångad med wlr-screencopy. labwc 0.9 eller senare fångar bara programmets fönster."
+  ],
+  "e38e2f8dd5fecbd4": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Hostade program kräver GStreamer 1.24 eller senare."
+  ],
+  "2a1c1f489e6714b0": "NVIDIA:s kodare läser varje programs bildrutor direkt från GPU:n.",
+  "b6490beed2cb936a": "Hostade program ritar med GPU:n.",
+  "9165a8ccefc66d44": "Den här servern har en GPU, men T3 Code kan inte öppna den. Lägg till din användare i grupperna render och video. Tills dess blir hostade program långsamma.",
+  "6b6a59977bc6fafc": "Ingen GPU hittades. Hostade program fungerar ändå, men långsamt."
 }

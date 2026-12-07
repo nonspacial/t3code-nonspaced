@@ -24,7 +24,9 @@ import { useAtomCommand } from "~/state/use-atom-command";
 
 import { fileName } from "../blender/useQuitHostedBlender";
 
-type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChanged" }>;
+/** The question, with the program of the copy it is about. */
+type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChanged" }> &
+  Pick<HostedProgramCopyTarget, "profile">;
 
 /**
  * Copying the thread's copy-back target, as the server names it, back over its master, whole.
@@ -45,7 +47,7 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
       environmentId: threadRef.environmentId,
       input: {
         threadId: threadRef.threadId,
-        profile: BLENDER_PROFILE_ID,
+        profile: target.profile ?? BLENDER_PROFILE_ID,
         copy: target.copy,
         ...(answer === null ? {} : { masterRevision: answer.masterRevision }),
       },
@@ -63,7 +65,10 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
       return;
     }
     if (result.value.status === "masterChanged") {
-      setAsked(result.value);
+      setAsked({
+        ...result.value,
+        ...(target.profile === undefined ? {} : { profile: target.profile }),
+      });
       return;
     }
     toastManager.add(
@@ -98,7 +103,15 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
             size="sm"
             disabled={pending || asked === null}
             onClick={() =>
-              asked !== null && void attempt({ copy: asked.copy, master: asked.master }, asked)
+              asked !== null &&
+              void attempt(
+                {
+                  copy: asked.copy,
+                  master: asked.master,
+                  ...(asked.profile === undefined ? {} : { profile: asked.profile }),
+                },
+                asked,
+              )
             }
           >
             {gt`Replace ${{ name }}`}

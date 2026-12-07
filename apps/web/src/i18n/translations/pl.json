@@ -23786,9 +23786,7 @@
   "3530f8f9c35d9746": "Przejmij",
   "43411429dcf45859": "Przejmij kontrolę",
   "34803d3b77414328": "Pełny ekran",
-  "32034d507bf201fd": "Menu Blendera",
   "921084857192ecc5": "Inne urządzenie przejęło kontrolę nad Blenderem",
-  "b43f18ef86381949": "Rzutnia Blendera",
   "2151790bc5e65b31": "Niedostępne na tym hoście",
   "b94f5fc6d71bc852": "Wymagana konfiguracja",
   "61363df2a96b100b": "Otwórz pliki",
@@ -24363,7 +24361,6 @@
   "a5fe3dee0a941705": "Nie od Blender Lab",
   "8becfcfe3e575a76": "Test nie powiódł się",
   "76b81a9f9a2687ed": "Nie uruchomił się",
-  "7174ef3cfccc7a54": "Uruchamia Blendera na ukrytym ekranie i przesyła obraz strumieniowo.",
   "59e399ec181acb63": "W tej instalacji brakuje własnego pomocnika T3 Code. Zaktualizuj lub zainstaluj ponownie T3 Code.",
   "bd9b31f3a3d3e99f": [
     "Wersja ",
@@ -24383,22 +24380,6 @@
   ],
   "2cf31d1c821751ac": "Zainstaluj Blendera 4.5 lub nowszego albo ustaw jego ścieżkę w Ustawienia › Ogólne › Podglądy 3D.",
   "5d52dcf7276c5199": "Kompozytor obsługujący ukryty ekran.",
-  "f5390a8da105988d": [
-    "Wersja ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", przechwytywanie przez wlr-screencopy. labwc 0.9 lub nowszy przechwytuje samo okno Blendera."
-  ],
-  "8bea0756574da117": [
-    "Wersja ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Hostowany Blender wymaga GStreamera 1.24 lub nowszego."
-  ],
   "f400a2435a7c9972": "GStreamer 1.24 lub nowszy koduje strumień.",
   "e75d4bc5ca4114c8": [
     "Do jednosekundowego testowego kodowania użyto: ",
@@ -24410,11 +24391,7 @@
   ],
   "154b8f20f1645434": "Koder H.264 jest zainstalowany, ale żaden nie przeszedł jednosekundowego testowego kodowania. Jeśli GPU było zajęte, sprawdź ponownie.",
   "ba5e2c560dd26d57": "Żaden koder H.264 nie przeszedł testowego kodowania. Zainstaluj wtyczki GStreamera: jedną z nvh264enc, vah264enc, x264enc lub openh264enc.",
-  "2ab5a1fabca22fd0": "Koder NVIDIA odczytuje klatki Blendera bezpośrednio z GPU.",
   "fce6aa0c10874b0c": "Koder NVIDIA wymaga wtyczki OpenGL GStreamera.",
-  "040d82d74fa9b290": "Blender rysuje za pomocą GPU.",
-  "b1f3a29faa7594ff": "Ten serwer ma GPU, ale T3 Code nie może go otworzyć. Dodaj swojego użytkownika do grup render i video. Do tego czasu Blender będzie działał wolno.",
-  "e4f914bd5e6899bf": "Nie znaleziono GPU. Hostowany Blender nadal działa, ale Blender będzie działał wolno.",
   "92a109e51e23881d": {
     "i": 1,
     "v": "v"
@@ -25429,7 +25406,6 @@
   "cefb0f560771dc8b": ["Zamknij ", ["program"]],
   "402ce4ed6f3a8b47": "Hostowane programy nie są dostępne na tym hoście.",
   "4b31d93e30e2b7f8": "Programy",
-  "ffc86b764868bbd7": "Stan Blendera",
   "2c5102e714104f27": "Szczegóły Blendera",
   "80dfb3287e18cb1f": "Nic nie jest uruchomione",
   "c54da0ae00065824": "Użyj + u dołu paska, aby otworzyć program, albo otwórz plik .blend w podglądzie plików i wybierz Otwórz w hostowanym Blenderze.",
@@ -25778,5 +25754,30 @@
       "v": "v"
     },
     " nie jest tu zainstalowany. Włącz Hosted programs powyżej, a agent będzie mógł go zainstalować w nowym wątku."
-  ]
+  ],
+  "42b2b9d39ca85525": "Otwiera kopię obok pliku, do skopiowania z powrotem, gdy będzie gotowa",
+  "1309e9f0d9f09f96": ["Menu: ", ["program"]],
+  "9acbcc028772929f": ["Stan: ", ["program"]],
+  "814948136b002ada": ["Rzutnia: ", ["program"]],
+  "ae77f454ef4cf912": "Uruchamia hostowane programy na ukrytym ekranie i przesyła obraz strumieniowo.",
+  "56fc8e139ab92d05": [
+    "Wersja ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", przechwytywanie przez wlr-screencopy. labwc 0.9 lub nowszy przechwytuje samo okno programu."
+  ],
+  "e38e2f8dd5fecbd4": [
+    "Wersja ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Hostowane programy wymagają GStreamera 1.24 lub nowszego."
+  ],
+  "2a1c1f489e6714b0": "Koder NVIDIA odczytuje klatki każdego programu bezpośrednio z GPU.",
+  "b6490beed2cb936a": "Hostowane programy rysują za pomocą GPU.",
+  "9165a8ccefc66d44": "Ten serwer ma GPU, ale T3 Code nie może go otworzyć. Dodaj swojego użytkownika do grup render i video. Do tego czasu hostowane programy będą działać wolno.",
+  "6b6a59977bc6fafc": "Nie znaleziono GPU. Hostowane programy nadal działają, ale wolno."
 }

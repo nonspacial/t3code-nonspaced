@@ -22273,9 +22273,7 @@
   "3530f8f9c35d9746": "Prendre le contrôle",
   "43411429dcf45859": "Prendre le contrôle",
   "34803d3b77414328": "Plein écran",
-  "32034d507bf201fd": "Menu Blender",
   "921084857192ecc5": "Un autre appareil a pris le contrôle de Blender",
-  "b43f18ef86381949": "Vue Blender",
   "2151790bc5e65b31": "Non disponible sur cet hôte",
   "b94f5fc6d71bc852": "Configuration requise",
   "61363df2a96b100b": "Ouvrir Fichiers",
@@ -22787,7 +22785,6 @@
   "a5fe3dee0a941705": "Pas celui de Blender Lab",
   "8becfcfe3e575a76": "Échec du test",
   "76b81a9f9a2687ed": "Ne démarre pas",
-  "7174ef3cfccc7a54": "Exécute Blender sur l’écran masqué et le diffuse.",
   "59e399ec181acb63": "L’assistant propre à T3 Code manque dans cette installation. Mettez à jour ou réinstallez T3 Code.",
   "bd9b31f3a3d3e99f": [
     "Version ",
@@ -22807,22 +22804,6 @@
   ],
   "2cf31d1c821751ac": "Installez Blender 4.5 ou ultérieur, ou indiquez son chemin dans Paramètres › Général › Aperçus 3D.",
   "5d52dcf7276c5199": "Le compositeur derrière l’écran masqué.",
-  "f5390a8da105988d": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", capture avec wlr-screencopy. labwc 0.9 ou ultérieur capture uniquement la fenêtre de Blender."
-  ],
-  "8bea0756574da117": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Hosted Blender nécessite GStreamer 1.24 ou ultérieur."
-  ],
   "f400a2435a7c9972": "GStreamer 1.24 ou ultérieur encode le flux.",
   "e75d4bc5ca4114c8": [
     "L’encodage de test d’une seconde a utilisé ",
@@ -22834,11 +22815,7 @@
   ],
   "154b8f20f1645434": "Un encodeur H.264 est installé, mais aucun n’a réussi l’encodage de test d’une seconde. Si le GPU était occupé, vérifiez à nouveau.",
   "ba5e2c560dd26d57": "Aucun encodeur H.264 n’a réussi l’encodage de test. Installez les plugins GStreamer : nvh264enc, vah264enc, x264enc ou openh264enc.",
-  "2ab5a1fabca22fd0": "L’encodeur NVIDIA lit les images de Blender directement depuis le GPU.",
   "fce6aa0c10874b0c": "L’encodeur NVIDIA nécessite le plugin OpenGL de GStreamer.",
-  "040d82d74fa9b290": "Blender dessine avec le GPU.",
-  "b1f3a29faa7594ff": "Ce serveur a un GPU, mais T3 Code ne peut pas y accéder. Ajoutez votre utilisateur aux groupes render et video. D’ici là, Blender sera lent.",
-  "e4f914bd5e6899bf": "Aucun GPU trouvé. Hosted Blender fonctionne quand même, mais Blender sera lent.",
   "92a109e51e23881d": {
     "i": 1,
     "v": "v"
@@ -23832,7 +23809,6 @@
   "cefb0f560771dc8b": ["Quitter ", ["program"]],
   "402ce4ed6f3a8b47": "Les programmes hébergés ne sont pas disponibles sur cet hôte.",
   "4b31d93e30e2b7f8": "Programmes",
-  "ffc86b764868bbd7": "État de Blender",
   "2c5102e714104f27": "Détails de Blender",
   "80dfb3287e18cb1f": "Rien n'est en cours",
   "c54da0ae00065824": "Utilisez + en bas de la barre pour ouvrir un programme, ou ouvrez un fichier .blend dans l'aperçu des fichiers et choisissez Ouvrir dans Hosted Blender.",
@@ -24176,5 +24152,30 @@
       "v": "v"
     },
     " n'est pas installé ici. Activez Hosted programs ci-dessus, et un agent pourra l'installer dans un nouveau fil."
-  ]
+  ],
+  "42b2b9d39ca85525": "Ouvre une copie à côté du fichier, à recopier quand elle est prête",
+  "1309e9f0d9f09f96": ["Menu de ", ["program"]],
+  "9acbcc028772929f": ["État de ", ["program"]],
+  "814948136b002ada": ["Vue de ", ["program"]],
+  "ae77f454ef4cf912": "Exécute les programmes hébergés sur l’écran masqué et les diffuse.",
+  "56fc8e139ab92d05": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", capture avec wlr-screencopy. labwc 0.9 ou ultérieur capture uniquement la fenêtre du programme."
+  ],
+  "e38e2f8dd5fecbd4": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Les programmes hébergés nécessitent GStreamer 1.24 ou ultérieur."
+  ],
+  "2a1c1f489e6714b0": "L’encodeur NVIDIA lit les images de chaque programme directement depuis le GPU.",
+  "b6490beed2cb936a": "Les programmes hébergés dessinent avec le GPU.",
+  "9165a8ccefc66d44": "Ce serveur a un GPU, mais T3 Code ne peut pas y accéder. Ajoutez votre utilisateur aux groupes render et video. D’ici là, les programmes hébergés seront lents.",
+  "6b6a59977bc6fafc": "Aucun GPU trouvé. Les programmes hébergés fonctionnent quand même, mais lentement."
 }

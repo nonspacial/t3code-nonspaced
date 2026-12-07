@@ -42,6 +42,8 @@ export interface ProgramCopies {
   readonly masterStatus: CopyStatus;
   /** The master the thread's copy-back target goes to, as the server names it; null with none. */
   readonly copyBackTo: string | null;
+  /** The pane can show the master: only Blender opens one. */
+  readonly showsMaster: boolean;
 }
 
 /** One program on the Programs pane's rail, as every client shows it. */
@@ -110,16 +112,25 @@ function blenderRailItem(
           workingStatus: copyStatus(working),
           master: master.relativePath,
           masterStatus: copyStatus(master),
-          copyBackTo: copyTargetOf(working)?.master ?? null,
+          copyBackTo: copyTargetFor(working, BLENDER_PROFILE_ID)?.master ?? null,
+          showsMaster: true,
         }
       : null,
     ended: null,
   };
 }
 
-/** Another of the thread's programs on the rail: no copies menu, since it opens as it is. */
-function otherRailItem(state: HostedProgramState): RailItem {
+/**
+ * Another of the thread's programs on the rail. With the thread's working copy it has a copies
+ * menu, for copy-back: its master isn't shown, since only Blender opens one.
+ */
+function otherRailItem(
+  state: HostedProgramState,
+  target: HostedProgramCopyTarget | undefined,
+): RailItem {
   const up = state.status === "running" || state.status === "starting";
+  const showsCopy =
+    up && (target?.relativePath === undefined || target.relativePath === state.relativePath);
   return {
     id: state.program.id,
     name: state.program.name,
@@ -127,7 +138,18 @@ function otherRailItem(state: HostedProgramState): RailItem {
     running: up,
     unsaved: up ? blenderUnsaved(state) : null,
     agentWorking: up && state.agentActing === true,
-    copies: null,
+    copies:
+      target === undefined
+        ? null
+        : {
+            shown: "working",
+            working: showsCopy ? state.relativePath : null,
+            workingStatus: showsCopy ? state.status : "off",
+            master: target.master,
+            masterStatus: "off",
+            copyBackTo: target.master,
+            showsMaster: false,
+          },
     ended: up ? null : state.status,
   };
 }
@@ -139,7 +161,12 @@ export function railItems(
   shown: HostedBlenderRole,
 ): ReadonlyArray<RailItem> {
   const blender = blenderRailItem(working, master, shown);
-  return [...(blender === null ? [] : [blender]), ...otherPrograms(working).map(otherRailItem)];
+  return [
+    ...(blender === null ? [] : [blender]),
+    ...otherPrograms(working).map((state) =>
+      otherRailItem(state, copyTargetFor(working, state.program.id)),
+    ),
+  ];
 }
 
 /**
@@ -206,10 +233,22 @@ export const launchText = (launch: Pick<HostedProgramLaunchPreview, "command" | 
 });
 
 /** The thread's copy-back target, in any of its states; undefined without one. */
-export const copyTargetOf = (
+const copyTargetOf = (
   working: HostedBlenderThreadState | null,
 ): HostedProgramCopyTarget | undefined =>
   working !== null && "copyTarget" in working ? working.copyTarget : undefined;
+
+/**
+ * The thread's copy-back target when its copy opens in `program`; a server from before other
+ * programs had copies names no program, and its copies are Blender's.
+ */
+export const copyTargetFor = (
+  working: HostedBlenderThreadState | null,
+  program: string,
+): HostedProgramCopyTarget | undefined => {
+  const target = copyTargetOf(working);
+  return (target?.profile ?? BLENDER_PROFILE_ID) === program ? target : undefined;
+};
 
 /** Whether the program's control hook answers `message`; without a hook T3 uses its baseline. */
 export const hookAnswers = (program: HostedProgram, message: HostedProgramHookMessage) =>

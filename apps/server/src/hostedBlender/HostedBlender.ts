@@ -5727,7 +5727,12 @@ const make = Effect.gen(function* () {
     // Under the claim lock, which copy-back's last check before its rename takes too.
     yield* claimLock.withPermits(1)(Effect.sync(() => selectedCopies.set(threadId, id)));
     yield* SubscriptionRef.update(copyTargets, (targets) =>
-      new Map(targets).set(threadId, { copy: id, master }),
+      new Map(targets).set(threadId, {
+        copy: id,
+        master,
+        profile: record.profile,
+        relativePath: path.relative(root, record.path),
+      }),
     );
     yield* inThreadQueue(threadId)(
       Effect.gen(function* () {

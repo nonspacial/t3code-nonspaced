@@ -7,7 +7,7 @@ import {
 } from "@t3tools/client-runtime/state/hosted-blender";
 import {
   activeRailId,
-  copyTargetOf,
+  copyTargetFor,
   railItems,
 } from "@t3tools/client-runtime/state/hosted-programs";
 import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
@@ -73,7 +73,6 @@ export function ProgramsPanel(props: {
     hostedBlenderEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
   );
   const copyBack = useCopyBack(props.threadRef);
-  const target = copyTargetOf(working);
   return (
     <div className="flex h-full min-h-0">
       {copyBack.dialog}
@@ -81,9 +80,18 @@ export function ProgramsPanel(props: {
         programs={programs}
         activeId={activeId}
         onSwitch={(id) => useBlenderRoleStore.getState().setProgram(props.threadRef, id)}
-        onShowCopy={(_id, next) => useBlenderRoleStore.getState().setRole(props.threadRef, next)}
-        {...(serves && canCopyBack && target !== undefined
-          ? { onCopyBack: () => void copyBack.copyBack(target) }
+        // Only Blender has a master to show; another program shows its working copy alone.
+        onShowCopy={(id, next) => {
+          if (id === BLENDER_PROFILE_ID)
+            useBlenderRoleStore.getState().setRole(props.threadRef, next);
+        }}
+        {...(serves && canCopyBack
+          ? {
+              onCopyBack: (id: string) => {
+                const target = copyTargetFor(working, id);
+                if (target !== undefined) void copyBack.copyBack(target);
+              },
+            }
           : {})}
         foot={
           <OpenProgramMenu
@@ -172,7 +180,7 @@ function OpenProgramMenu(props: {
             // The mode the profile doesn't open in by default, offered beside it; only a host
             // that lists profiles has open modes, and only a file is ever copied.
             const other =
-              blender && "project" in profile && profile.project.kind === "file"
+              "project" in profile && profile.project.kind === "file"
                 ? profile.project.defaultOpen === "workingCopy"
                   ? { workingCopy: false, label: gt`Open ${{ program: profile.name }} directly…` }
                   : {
@@ -212,6 +220,7 @@ function OpenProgramMenu(props: {
                         open: "blend-files",
                         target: props.target,
                         workingCopy: other.workingCopy,
+                        ...(program === undefined ? {} : { program }),
                       })
                     }
                   >

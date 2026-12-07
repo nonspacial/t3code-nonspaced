@@ -18,7 +18,7 @@ import {
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   activeRailId,
-  copyTargetOf,
+  copyTargetFor,
   hookAnswers,
   railItems,
   railTap,
@@ -149,7 +149,7 @@ function ProgramsScreen(
     hostedBlenderEnvironment.copyBack.permissionAtom(props.environmentId),
   );
   const copyBack = useCopyBack(props);
-  const target = copyTargetOf(working.data);
+  const target = activeId === null ? undefined : copyTargetFor(working.data, activeId);
   const onTap = (item: RailItem) => {
     switch (railTap({ activeId, copiesOpen }, item)) {
       case "switch":
@@ -209,7 +209,8 @@ function ProgramsScreen(
         item={active}
         open={copiesOpen}
         onClose={() => setCopiesOpen(false)}
-        onShowCopy={(role) => props.onShow({ program: BLENDER_PROFILE_ID, role })}
+        // Only Blender has a master to show; another program's sheet offers its working copy alone.
+        onShowCopy={(role) => props.onShow({ program: activeId ?? BLENDER_PROFILE_ID, role })}
         {...(serves && canCopyBack && target !== undefined
           ? { onCopyBack: () => copyBack(target) }
           : {})}
@@ -260,7 +261,12 @@ function ProgramContent(
         state={working}
       />
     ) : (
-      <OtherProgram environmentId={props.environmentId} threadId={props.threadId} state={other} />
+      <OtherProgram
+        environmentId={props.environmentId}
+        threadId={props.threadId}
+        state={other}
+        thread={working}
+      />
     );
   }
   const copy = props.copies ? props.role : null;
@@ -444,18 +450,29 @@ const ended = (state: HostedProgramState): state is EndedProgram =>
   state.status === "closed" || state.status === "crashed";
 
 /** Another of the thread's programs: its stream, what its last run left, or a failed start. */
-function OtherProgram(props: Thread & { readonly state: HostedProgramState }) {
+function OtherProgram(
+  props: Thread & {
+    readonly state: HostedProgramState;
+    /** The thread's own state, which names its working copy. */
+    readonly thread: HostedBlenderThreadState;
+  },
+) {
   const gt = useGT();
   const { state } = props;
   const { program } = state;
   if (state.status === "running") {
+    // The thread's working copy, when this program has it open; it has no master to show.
+    const target = copyTargetFor(props.thread, program.id);
+    const showsCopy =
+      target !== undefined &&
+      (target.relativePath === undefined || target.relativePath === state.relativePath);
     return (
       <RunningProgram
         environmentId={props.environmentId}
         threadId={props.threadId}
         state={state}
         program={program}
-        copy={null}
+        copy={showsCopy ? "working" : null}
       />
     );
   }
@@ -864,6 +881,14 @@ function ProgramDetails(
   });
   const blender = props.program.id === BLENDER_PROFILE_ID;
   const program = props.program.name;
+  const canCopyBack = useAtomValue(
+    hostedBlenderEnvironment.copyBack.permissionAtom(props.environmentId),
+  );
+  const copyBack = useCopyBack(props);
+  const target = copyTargetFor(useHostedBlenderState(props).data, props.program.id);
+  // From the program's working copy, on a host with copy-back; the master is what it replaces.
+  const copyBackTarget =
+    servesHostedPrograms(config) && canCopyBack && props.copy !== "master" ? target : undefined;
   // Navigating or asking over a closing sheet races its dismissal: both wait until it has closed.
   const afterClose = useRef<(() => void) | null>(null);
   const choose = (action: () => void) => {
@@ -959,6 +984,15 @@ function ProgramDetails(
             />
           </View>
         </View>
+        {copyBackTarget === undefined ? null : (
+          <View className="items-start">
+            <Button
+              label={gt`Copy back to ${{ master: fileName(copyBackTarget.master) }}`}
+              tone="secondary"
+              onPress={() => choose(() => copyBack(copyBackTarget))}
+            />
+          </View>
+        )}
         {quit.canQuit ? (
           <View className="items-start">
             <Button

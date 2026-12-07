@@ -22178,9 +22178,7 @@
   "3530f8f9c35d9746": "Assumir o controle",
   "43411429dcf45859": "Assumir o controle",
   "34803d3b77414328": "Tela cheia",
-  "32034d507bf201fd": "Menu do Blender",
   "921084857192ecc5": "Outro dispositivo assumiu o controle do Blender",
-  "b43f18ef86381949": "Viewport do Blender",
   "2151790bc5e65b31": "Indisponível neste host",
   "b94f5fc6d71bc852": "Configuração necessária",
   "61363df2a96b100b": "Abrir Arquivos",
@@ -22686,7 +22684,6 @@
   "a5fe3dee0a941705": "Não é o do Blender Lab",
   "8becfcfe3e575a76": "Teste falhou",
   "76b81a9f9a2687ed": "Não iniciou",
-  "7174ef3cfccc7a54": "Executa o Blender na tela oculta e transmite a imagem.",
   "59e399ec181acb63": "O assistente do próprio T3 Code está ausente nesta instalação. Atualize ou reinstale o T3 Code.",
   "bd9b31f3a3d3e99f": [
     "Versão ",
@@ -22706,22 +22703,6 @@
   ],
   "2cf31d1c821751ac": "Instale o Blender 4.5 ou posterior, ou defina o caminho em Configurações › Geral › Pré-visualizações 3D.",
   "5d52dcf7276c5199": "O compositor por trás da tela oculta.",
-  "f5390a8da105988d": [
-    "Versão ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", capturada com wlr-screencopy. O labwc 0.9 ou posterior captura só a janela do Blender."
-  ],
-  "8bea0756574da117": [
-    "Versão ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". O Hosted Blender precisa do GStreamer 1.24 ou posterior."
-  ],
   "f400a2435a7c9972": "O GStreamer 1.24 ou posterior codifica o stream.",
   "e75d4bc5ca4114c8": [
     "A codificação de teste de um segundo usou ",
@@ -22733,11 +22714,7 @@
   ],
   "154b8f20f1645434": "Há um codificador H.264 instalado, mas nenhum passou na codificação de teste de um segundo. Se a GPU estava ocupada, verifique novamente.",
   "ba5e2c560dd26d57": "Nenhum codificador H.264 passou na codificação de teste. Instale os plugins do GStreamer: nvh264enc, vah264enc, x264enc ou openh264enc.",
-  "2ab5a1fabca22fd0": "O codificador da NVIDIA lê os quadros do Blender direto da GPU.",
   "fce6aa0c10874b0c": "O codificador da NVIDIA precisa do plugin OpenGL do GStreamer.",
-  "040d82d74fa9b290": "O Blender desenha com a GPU.",
-  "b1f3a29faa7594ff": "Este servidor tem uma GPU, mas o T3 Code não consegue abri-la. Adicione seu usuário aos grupos render e video. Até lá, o Blender ficará lento.",
-  "e4f914bd5e6899bf": "Nenhuma GPU encontrada. O Hosted Blender ainda funciona, mas o Blender ficará lento.",
   "92a109e51e23881d": {
     "i": 1,
     "v": "v"
@@ -23731,7 +23708,6 @@
   "cefb0f560771dc8b": ["Sair do ", ["program"]],
   "402ce4ed6f3a8b47": "Programas hospedados não estão disponíveis neste host.",
   "4b31d93e30e2b7f8": "Programas",
-  "ffc86b764868bbd7": "Status do Blender",
   "2c5102e714104f27": "Detalhes do Blender",
   "80dfb3287e18cb1f": "Nada em execução",
   "c54da0ae00065824": "Use + no pé da barra para abrir um programa, ou abra um arquivo .blend na pré-visualização de arquivos e escolha Abrir no Hosted Blender.",
@@ -24080,5 +24056,30 @@
       "v": "v"
     },
     " não está instalado aqui. Ative Hosted programs acima e um agente poderá instalá-lo em uma nova thread."
-  ]
+  ],
+  "42b2b9d39ca85525": "Abre uma cópia ao lado do arquivo, para copiar de volta quando estiver pronta",
+  "1309e9f0d9f09f96": ["Menu do ", ["program"]],
+  "9acbcc028772929f": ["Status do ", ["program"]],
+  "814948136b002ada": ["Viewport do ", ["program"]],
+  "ae77f454ef4cf912": "Executa os programas hospedados na tela oculta e transmite a imagem.",
+  "56fc8e139ab92d05": [
+    "Versão ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", capturada com wlr-screencopy. O labwc 0.9 ou posterior captura só a janela do programa."
+  ],
+  "e38e2f8dd5fecbd4": [
+    "Versão ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Os programas hospedados precisam do GStreamer 1.24 ou posterior."
+  ],
+  "2a1c1f489e6714b0": "O codificador da NVIDIA lê os quadros de cada programa direto da GPU.",
+  "b6490beed2cb936a": "Os programas hospedados desenham com a GPU.",
+  "9165a8ccefc66d44": "Este servidor tem uma GPU, mas o T3 Code não consegue abri-la. Adicione seu usuário aos grupos render e video. Até lá, os programas hospedados ficarão lentos.",
+  "6b6a59977bc6fafc": "Nenhuma GPU encontrada. Os programas hospedados ainda funcionam, mas lentos."
 }

@@ -12569,7 +12569,12 @@ describe("Open modes and working copies for any program", () => {
       expect(refused.reason).toBe("otherFileOpen");
       expect(yield* copyTargetOf(service, threadId)).toBe(first);
       expect(yield* firstStateOf(service, threadId)).toMatchObject({
-        copyTarget: { copy: first, master: "drawing.fcad" },
+        copyTarget: {
+          copy: first,
+          master: "drawing.fcad",
+          profile: "fakecad",
+          relativePath: copyName,
+        },
       });
       expect(yield* firstMaster(service, threadId)).toMatchObject({ relativePath: "drawing.fcad" });
     }).pipe(Effect.scoped),
@@ -13962,6 +13967,82 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           );
           yield* freecad.awaitState(knownClean);
           yield* freecad.frame("freecad-05-recovery-offered");
+        }).pipe(Effect.scoped),
+    );
+
+    it.live(
+      "a person's working copy, edited and saved, copies back over the part, asking first once the part changed",
+      () =>
+        Effect.gen(function* () {
+          const freecad = yield* realFreecad("real-freecad-copy-back");
+          const { service, target, awaitState } = freecad;
+          const objects = () =>
+            freecad.console(
+              [
+                "import FreeCAD as App",
+                `doc = App.openDocument(${JSON.stringify(freecad.part)})`,
+                'print("OBJECTS", " ".join(o.Name for o in doc.Objects))',
+              ].join("\n"),
+            );
+          yield* service.open(
+            { threadId, relativePath: "part.FCStd", workingCopy: true },
+            { profile: FREECAD_PROFILE },
+          );
+          const copyName = workingCopyName("part.FCStd", threadId, FREECAD_PROFILE);
+          const opened = yield* awaitState(knownClean);
+          expect(opened).toMatchObject({
+            relativePath: copyName,
+            copyTarget: { master: "part.FCStd", profile: "freecad", relativePath: copyName },
+          });
+          const copy = "copyTarget" in opened ? opened.copyTarget?.copy : undefined;
+          assert(copy !== undefined);
+          yield* freecad.frame("freecad-copy-01-working-copy");
+
+          // Its box deleted in the copy, then saved there with FreeCAD's own Ctrl+S.
+          yield* service
+            .input({
+              ...target,
+              actions: [
+                { type: "key", keys: "Ctrl+A" },
+                { type: "key", keys: "Delete" },
+              ],
+            })
+            .pipe(
+              Effect.andThen(
+                awaitState((state) => state.status === "running" && state.dirty).pipe(
+                  Effect.timeout("4 seconds"),
+                ),
+              ),
+              Effect.retry({ times: 4 }),
+            );
+          yield* service.input({ ...target, actions: [{ type: "key", keys: "Ctrl+S" }] });
+          yield* awaitState(knownClean);
+          yield* freecad.frame("freecad-copy-02-saved");
+          expect(objects()).toContain("OBJECTS Box");
+
+          expect(yield* service.copyBack({ threadId, copy })).toEqual({ status: "copied" });
+          expect(objects()).toMatch(/OBJECTS\s*$/m);
+
+          // The part changed meanwhile: copy-back asks, and replaces it only once agreed.
+          freecad.console(
+            [
+              "import FreeCAD as App",
+              `doc = App.openDocument(${JSON.stringify(freecad.part)})`,
+              'doc.addObject("Part::Cylinder", "Cylinder")',
+              "doc.recompute()",
+              "doc.save()",
+            ].join("\n"),
+          );
+          const asked = yield* service.copyBack({ threadId, copy });
+          assert(asked.status === "masterChanged");
+          expect(asked).toMatchObject({ copy, master: "part.FCStd" });
+          expect(objects()).toContain("OBJECTS Cylinder");
+          expect(
+            yield* service.copyBack({ threadId, copy, masterRevision: asked.masterRevision }),
+          ).toEqual({ status: "copied" });
+          expect(objects()).toMatch(/OBJECTS\s*$/m);
+          yield* freecad.frame("freecad-copy-03-copied-back");
+          yield* service.quit({ threadId, save: false }, { profile: "freecad" });
         }).pipe(Effect.scoped),
     );
 

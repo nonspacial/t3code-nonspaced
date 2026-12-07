@@ -632,7 +632,7 @@ function OpenCommandPaletteDialog(props: {
       : (store.roles[scopedThreadKey(blenderThreadRef)] ?? "working"),
   );
   // A host that serves hosted programs lists them: each that opens one kind of file gets its own
-  // "Open <program>…".
+  // "Open <program>…", and its other open mode beside it.
   const otherFilePrograms = (
     useHostedProgramProfiles(
       blenderThreadRef !== null && servesHostedPrograms(activeThreadServerConfig)
@@ -643,7 +643,16 @@ function OpenCommandPaletteDialog(props: {
     const extension = profile.project.kind === "file" ? profile.project.extensions[0] : undefined;
     return profile.id === BLENDER_PROFILE_ID || extension === undefined
       ? []
-      : [{ id: profile.id, name: profile.name, icon: profile.icon, extension }];
+      : [
+          {
+            id: profile.id,
+            name: profile.name,
+            icon: profile.icon,
+            extension,
+            workingCopyByDefault:
+              profile.project.kind === "file" && profile.project.defaultOpen === "workingCopy",
+          },
+        ];
   });
   const canOpenBlender = useAtomValue(
     hostedBlenderEnvironment.open.permissionAtom(
@@ -1796,6 +1805,7 @@ function OpenCommandPaletteDialog(props: {
     }
     // Every other program the host can open a file in, picked from that program's files.
     for (const program of otherFilePrograms) {
+      const toOpen = { id: program.id, name: program.name, extension: program.extension };
       actionItems.push({
         kind: "action",
         value: `action:open-program:${program.id}`,
@@ -1804,11 +1814,30 @@ function OpenCommandPaletteDialog(props: {
         icon: <ProfileIcon icon={program.icon} className={ITEM_ICON_CLASS} />,
         keepOpen: true,
         run: async () => {
-          openChildSearch("blend-files", { query, linkedThreadSearch }, undefined, {
-            id: program.id,
-            name: program.name,
-            extension: program.extension,
-          });
+          openChildSearch("blend-files", { query, linkedThreadSearch }, undefined, toOpen);
+        },
+      });
+      actionItems.push({
+        kind: "action",
+        value: `action:open-program-${program.workingCopyByDefault ? "directly" : "as-working-copy"}:${program.id}`,
+        searchTerms: program.workingCopyByDefault
+          ? [program.name, "hosted", "program", "open", "directly", "original", program.extension]
+          : [program.name, "hosted", "program", "open", "working copy", "copy", program.extension],
+        title: program.workingCopyByDefault
+          ? gt`Open ${{ program: program.name }} directly…`
+          : gt`Open ${{ program: program.name }} as working copy…`,
+        description: program.workingCopyByDefault
+          ? gt`Opens the file itself, not a working copy`
+          : gt`Opens a copy beside the file, to copy back when it's ready`,
+        icon: <ProfileIcon icon={program.icon} className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        run: async () => {
+          openChildSearch(
+            "blend-files",
+            { query, linkedThreadSearch },
+            !program.workingCopyByDefault,
+            toOpen,
+          );
         },
       });
     }

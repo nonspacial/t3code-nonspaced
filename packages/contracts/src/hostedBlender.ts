@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { HostedProgram } from "./hostedProgram.ts";
+import { HostedProgram, HostedProgramProfileId } from "./hostedProgram.ts";
 import {
   PreviewAnnotationCameraViewSchema,
   PreviewAnnotationHitSchema,
@@ -289,6 +289,10 @@ export type HostedBlenderHeldInput = typeof HostedBlenderHeldInput.Type;
 export const HostedProgramCopyTarget = Schema.Struct({
   copy: Schema.String,
   master: TrimmedNonEmptyString,
+  /** The program the copy opens in. Absent from a server before any program had copies: Blender's. */
+  profile: Schema.optionalKey(HostedProgramProfileId),
+  /** The copy, relative to the workspace, for a client to tell it is the file a program shows. */
+  relativePath: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type HostedProgramCopyTarget = typeof HostedProgramCopyTarget.Type;
 

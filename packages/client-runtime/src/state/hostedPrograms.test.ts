@@ -70,6 +70,32 @@ describe("railItems", () => {
     expect(items[2]).toMatchObject({ running: false, unsaved: null, ended: "crashed" });
   });
 
+  it("gives the program the thread's working copy opens in its copies and copy-back", () => {
+    const part: HostedProgramState = {
+      status: "running",
+      relativePath: "part.wip-1a2b.FCStd",
+      dirty: false,
+      program: { id: "freecad", name: "FreeCAD" },
+    };
+    const copyTarget = {
+      copy: "copy-1",
+      master: "part.FCStd",
+      profile: "freecad",
+      relativePath: "part.wip-1a2b.FCStd",
+    };
+    const items = railItems({ ...running, copyTarget, others: [part] }, master, "working");
+    expect(items[0]?.copies).toMatchObject({ copyBackTo: null, showsMaster: true });
+    expect(items[1]?.copies).toEqual({
+      shown: "working",
+      working: "part.wip-1a2b.FCStd",
+      workingStatus: "running",
+      master: "part.FCStd",
+      masterStatus: "off",
+      copyBackTo: "part.FCStd",
+      showsMaster: false,
+    });
+  });
+
   it("leaves Blender off the rail while nothing of it runs, waits or has a master", () => {
     expect(
       railItems({ status: "stopped", others: [freecad] }, { status: "none" }, "working"),
