@@ -401,6 +401,40 @@ export const namesUnwrittenPlugin = (profile: {
   profile.origin !== "shipped" &&
   profile.hook?.plugin.arguments.some((argument) => argument.includes("{plugin}")) === true;
 
+/**
+ * T3's own word that a profile works, never an agent's: a launch of this revision, running
+ * `program`, showed a window its rule matched, then answered a close by exiting or showing its
+ * prompt. Settings shows it only while the profile and its program are still these.
+ */
+export const HostedProgramTested = closed({
+  at: IsoDateTime,
+  revision: HostedProgramProfileRevision,
+  program: Schema.optionalKey(TrimmedNonEmptyString),
+  /** A built-in program's version, as its setup check found it: an upgrade is another test. */
+  version: Schema.optionalKey(TrimmedNonEmptyString),
+  /** The thread whose program it was. */
+  threadId: ThreadId,
+  /** T3 kept the last screenshot taken of that launch, read with `hostedProgram.testScreenshot`. */
+  screenshot: Schema.Boolean,
+  /** That screenshot's own file, so a mark never shows another launch's frame. */
+  frame: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9-]+$/))),
+});
+export type HostedProgramTested = typeof HostedProgramTested.Type;
+
+/**
+ * The setup thread T3 started for a profile, by Install with agent or Create with agent: one per
+ * profile, which a second request reopens while the thread lasts.
+ */
+export const HostedProgramSetupThread = closed({
+  threadId: ThreadId,
+  kind: Schema.Literals(["install", "create"]),
+  /** Create with agent's program, as the person named it, normalized: asking again reopens it. */
+  name: Schema.optionalKey(TrimmedNonEmptyString),
+  /** An install thread's program was found as one of its turns ended. */
+  found: Schema.optionalKey(Schema.Boolean),
+});
+export type HostedProgramSetupThread = typeof HostedProgramSetupThread.Type;
+
 /** A person's settings for one program, by its profile id. */
 export const HostedProgramSettings = Schema.Struct({
   /** Agents may start and drive it. Off until the person switches it on. */
@@ -445,6 +479,10 @@ export const HostedProgramsSettings = Schema.Struct({
   profiles: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramProfile)),
   /** People's overrides of shipped profiles, by id; written as `profiles` is. */
   overrides: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramStoredOverride)),
+  /** T3's tested marks, by profile id; only T3 writes them, and any change to a profile drops its. */
+  tested: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramTested)),
+  /** Setup threads T3 started, by the profile id each is for. */
+  setupThreads: Schema.optionalKey(Schema.Record(HostedProgramProfileId, HostedProgramSetupThread)),
 });
 export type HostedProgramsSettings = typeof HostedProgramsSettings.Type;
 
@@ -567,6 +605,10 @@ export const HostedProgramListing = Schema.Struct({
   changedSinceConfirmed: Schema.optionalKey(Schema.Boolean),
   /** A shipped profile's fields a person changed, which Reset removes. */
   override: Schema.optionalKey(HostedProgramProfileOverride),
+  /** T3 tested the profile as it is now, with the program it runs now. */
+  tested: Schema.optionalKey(HostedProgramTested),
+  /** The profile's setup thread, while it lasts. */
+  setupThread: Schema.optionalKey(HostedProgramSetupThread),
 });
 export type HostedProgramListing = typeof HostedProgramListing.Type;
 
@@ -625,6 +667,50 @@ export const HostedProgramConfirmProfileInput = Schema.Struct({
   program: Schema.optionalKey(TrimmedNonEmptyString),
 });
 export type HostedProgramConfirmProfileInput = typeof HostedProgramConfirmProfileInput.Type;
+
+export class HostedProgramSetupError extends Schema.TaggedError<HostedProgramSetupError>()(
+  "HostedProgramSetupError",
+  {
+    reason: Schema.Literals([
+      "hostingOff",
+      "programInstalled",
+      "noProject",
+      "noDefaultModel",
+      "launchFailed",
+    ]),
+    cause: Schema.optional(Schema.Defect()),
+  },
+) {
+  override get message(): string {
+    switch (this.reason) {
+      case "hostingOff":
+        return "Turn on Hosted programs in Settings first: a setup thread's agent needs its program tools.";
+      case "programInstalled":
+        return "This program is already installed. T3 Code finds it where its profile looks.";
+      case "noProject":
+        return "This server cannot start threads without a project.";
+      case "noDefaultModel":
+        return "Choose a default model for new threads first.";
+      case "launchFailed":
+        return "T3 Code could not start the setup thread.";
+    }
+  }
+}
+
+/** Create with agent: the program a person wants hosted, and anything the agent should know. */
+export const HostedProgramCreateWithAgentInput = Schema.Struct({
+  name: TrimmedNonEmptyString.check(Schema.isMaxLength(80)),
+  notes: TrimmedString.check(Schema.isMaxLength(2000)),
+});
+export type HostedProgramCreateWithAgentInput = typeof HostedProgramCreateWithAgentInput.Type;
+
+/** The screenshot T3 kept of a profile's test, or null when it kept none. */
+export const HostedProgramTestScreenshot = Schema.Struct({
+  screenshot: Schema.NullOr(
+    Schema.Struct({ mimeType: Schema.Literal("image/png"), data: Schema.String }),
+  ),
+});
+export type HostedProgramTestScreenshot = typeof HostedProgramTestScreenshot.Type;
 
 /** The profile's listing after the change; none once it is deleted. */
 export const HostedProgramProfileChangeResult = Schema.Struct({

@@ -453,21 +453,6 @@ describe("S1: Hosted Blender in the command palette", () => {
     expect(new Set(entities.blendSearches)).toEqual(new Set(["/work/pane-worktree"]));
   });
 
-  it("lists Create a program profile with an agent as coming with profile setup", async () => {
-    setup({ activeThread: blenderThread, hostedBlender: true, blenderState: unsaved });
-    await using _screen = await render(<CommandPalette>{null}</CommandPalette>);
-    openCommandPalette({ query: "program profile" });
-    const row = page.getByText("Create a program profile with an agent");
-    await expect.element(row).toBeVisible();
-    expect(row.element().parentElement?.closest("div")?.textContent).toContain(
-      "Coming with profile setup",
-    );
-    // Listed, but nothing to choose yet.
-    await expect
-      .element(page.getByRole("option", { name: /Create a program profile/ }))
-      .not.toBeInTheDocument();
-  });
-
   it.each([
     { label: "only the master runs", working: { status: "stopped" }, shown: "working" },
     {

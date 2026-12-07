@@ -5,13 +5,9 @@ import type {
 } from "@t3tools/contracts";
 import type { RailItem } from "@t3tools/client-runtime/state/hosted-programs";
 import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
-import { msg } from "gt-react";
 
 import { profileIconOf } from "./ProfileIcon";
 import { Box, type LucideIcon } from "lucide-react";
-
-/** Why Create with agent is off until profile setup lands. */
-export const CREATE_WITH_AGENT_COMING = msg("Coming with profile setup");
 
 export type { CopyStatus, ProgramCopies } from "@t3tools/client-runtime/state/hosted-programs";
 

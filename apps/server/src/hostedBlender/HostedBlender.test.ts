@@ -62,6 +62,7 @@ import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
 import { AgentProfiles, fixedProfiles, ShippedProfiles } from "./profileRoute.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
+import * as ProgramTestMarks from "./ProgramTestMarks.ts";
 import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
 import * as ProgramAgents from "./ProgramAgents.ts";
 import * as ProgramBudgets from "./ProgramBudgets.ts";
@@ -135,6 +136,8 @@ interface Host {
   readonly fileSystem?: (base: FileSystem.FileSystem) => FileSystem.FileSystem;
   /** How long a program without a hook gets to answer a close, and the rest; shortened. */
   readonly hooklessTimings?: HostedBlender.HooklessTimings;
+  /** Where passed tests go, as the server's tested marks take them. */
+  readonly programTested?: (test: HostedBlender.ProgramTest) => Effect.Effect<void>;
   /** Holds a launch before it writes the helper's pid into its launch record. */
   readonly launchRecordGate?: () => Effect.Effect<void>;
   /**
@@ -327,6 +330,9 @@ const layerFor = (host: Host) =>
         host.hooklessTimings === undefined
           ? Layer.empty
           : Layer.succeed(HostedBlender.HooklessTimings, host.hooklessTimings),
+        host.programTested === undefined
+          ? Layer.empty
+          : Layer.succeed(HostedBlender.ProgramTested, host.programTested),
         host.launchRecordGate === undefined
           ? Layer.empty
           : Layer.succeed(HostedBlender.LaunchRecordGate, host.launchRecordGate),
@@ -9603,6 +9609,7 @@ const fakecad = Effect.fn(function* (
     | "revocations"
     | "budgets"
     | "beforeThreadLookup"
+    | "programTested"
   > & {
     readonly timings?: Partial<HostedBlender.HooklessTimings>;
     /** The host has no Blender MCP: no session holds Blender's, whatever it holds besides. */
@@ -9662,6 +9669,7 @@ const fakecad = Effect.fn(function* (
     ...(host.beforeThreadLookup === undefined
       ? {}
       : { beforeThreadLookup: host.beforeThreadLookup }),
+    ...(host.programTested === undefined ? {} : { programTested: host.programTested }),
   });
   // Where `find` finds the program; moved, the profile runs another executable.
   let programDir = bin;
@@ -9852,6 +9860,58 @@ const waiting = (state: HostedBlenderThreadState) =>
   state.status === "running" && state.waitingAtPrompt !== undefined;
 
 describe("A program without a hook", () => {
+  it.live("passes a test only when a window its rule matched then answers a close", () =>
+    Effect.gen(function* () {
+      const tests = yield* Queue.unbounded<HostedBlender.ProgramTest>();
+      const programTested = (test: HostedBlender.ProgramTest) =>
+        Queue.offer(tests, test).pipe(Effect.asVoid);
+      // Its window matched, and it exits as a close asks: one test, with the last screenshot.
+      const exits = yield* fakecad("tested-exits", { close: "exits" }, FAKECAD, { programTested });
+      yield* exits.openRunning;
+      const frame = yield* exits.service.screenshot({ threadId, profile: FAKECAD.id });
+      yield* exits.service.quit({ threadId, save: false });
+      const passed = yield* Queue.take(tests);
+      expect(passed).toMatchObject({
+        threadId,
+        program: NodePath.join(exits.dir, "bin", "fakecad"),
+        profile: { id: FAKECAD.id },
+        // T3 saw it exit; no plugin's word.
+        evidence: "observed",
+      });
+      expect(passed.frame?.png).toEqual(frame.png);
+      // Showing its own prompt answers the close too, with no screenshot taken.
+      const prompts = yield* fakecad("tested-prompts", { close: "prompts", dirty: true }, FAKECAD, {
+        programTested,
+      });
+      yield* prompts.openRunning;
+      yield* prompts.service.closeOnSettle({ threadId });
+      yield* prompts.awaitState(waiting);
+      expect((yield* Queue.take(tests)).frame).toBeNull();
+      // A window its rule never matched: closed, but never a test.
+      const unmatched = yield* fakecad("tested-unmatched", { captured: false }, FAKECAD, {
+        programTested,
+      });
+      yield* unmatched.service.open(
+        { threadId, relativePath: "drawing.fcad" },
+        { profile: FAKECAD },
+      );
+      yield* unmatched.awaitState(
+        (state) => state.status === "starting" && state.unsavedUnknown === undefined,
+      );
+      yield* unmatched.service.quit({ threadId, save: false });
+      expect(unmatched.ended()).toBe("closed");
+      // A close it never answers: no test either.
+      const silent = yield* fakecad("tested-silent", { close: "ignores" }, FAKECAD, {
+        programTested,
+      });
+      yield* silent.openRunning;
+      expect((yield* silent.service.quit({ threadId, save: false }).pipe(Effect.flip)).reason).toBe(
+        "quitUnanswered",
+      );
+      expect(yield* Queue.size(tests)).toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
   it.live(
     "launches with its profile's window rule and no hook, and reads unsaved from its title",
     () =>
@@ -13218,6 +13278,79 @@ const KWRITE = {
 
 describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a hook", () => {
   it.live(
+    "a real KWrite launch whose window matched and that answered a close marks its profile tested",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* tempDir("real-kwrite-tested");
+        const workspace = NodePath.join(dir, "work");
+        NodeFS.mkdirSync(workspace, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(workspace, "note.txt"), "hello\n");
+        const xdg = Object.fromEntries(
+          ["CONFIG", "DATA", "CACHE", "STATE"].map((kind) => {
+            const folder = NodePath.join(dir, kind.toLowerCase());
+            NodeFS.mkdirSync(folder);
+            return [`XDG_${kind}_HOME`, folder];
+          }),
+        );
+        // T3's own tested marks, over a person's KWrite profile as settings hold it.
+        const marks = yield* Layer.build(
+          ProgramTestMarks.layer.pipe(
+            Layer.provideMerge(HostedProgramProfiles.layer),
+            Layer.provideMerge(
+              ServerSettings.ServerSettingsService.layerTest({
+                hostedPrograms: { profiles: { kwrite: KWRITE } },
+              }),
+            ),
+            Layer.provide(ServerConfig.layerTest(workspace, dir)),
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        );
+        const tested = yield* Deferred.make<void>();
+        const service = yield* serviceFor(
+          layerFor({
+            env: {
+              PATH: hostEnvironment.PATH,
+              XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR,
+              ...xdg,
+            },
+            helper: helperBuild,
+            workspaceRoot: workspace,
+            baseDir: dir,
+            programTested: (test) =>
+              Context.get(marks, ProgramTestMarks.ProgramTestMarks)
+                .mark(test)
+                .pipe(Effect.andThen(Deferred.succeed(tested, undefined)), Effect.asVoid),
+          }),
+        );
+        const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+        yield* service.threadState(threadId).pipe(
+          Stream.map(shownProgram),
+          Stream.runForEach((state) => Queue.offer(states, state)),
+          Effect.forkScoped,
+        );
+        yield* service.open({ threadId, relativePath: "note.txt" }, { profile: KWRITE });
+        yield* Queue.take(states).pipe(
+          Effect.repeat({ until: (state) => state.status === "running" }),
+        );
+        const frame = yield* service.screenshot({ threadId, profile: KWRITE.id });
+        // A clean KWrite closes as its ✕ asks: the close is answered.
+        yield* service.quit({ threadId, save: false });
+        yield* Deferred.await(tested);
+        const profile = yield* Context.get(marks, HostedProgramProfiles.HostedProgramProfiles)
+          .get(KWRITE.id)
+          .pipe(Effect.provideContext(marks));
+        expect(profile?.tested).toMatchObject({ threadId, screenshot: true });
+        const kept = yield* Context.get(marks, ProgramTestMarks.ProgramTestMarks)
+          .screenshot(KWRITE.id)
+          .pipe(Effect.provideContext(marks));
+        expect(kept.screenshot?.data).toBe(Buffer.from(frame.png).toString("base64"));
+        // Kept for the person who runs this proof: T3's own copy of what the test showed.
+        const proof = hostEnvironment.T3_TESTED_PROOF_PNG;
+        if (proof !== undefined) NodeFS.writeFileSync(proof, frame.png);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
     "KWrite stays open at its own prompt when its thread settles, then saves and closes",
     () =>
       Effect.gen(function* () {
@@ -13533,7 +13666,7 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
  * A real FreeCAD with every XDG folder in the test's own, so the person's FreeCAD settings and
  * folders are never touched. Its workspace holds `part.FCStd`, a box.
  */
-const realFreecad = Effect.fn(function* (prefix: string) {
+const realFreecad = Effect.fn(function* (prefix: string, host: Pick<Host, "programTested"> = {}) {
   const dir = yield* tempDir(prefix);
   const workspace = NodePath.join(dir, "work");
   NodeFS.mkdirSync(workspace, { recursive: true });
@@ -13575,6 +13708,7 @@ const realFreecad = Effect.fn(function* (prefix: string) {
       helper: helperBuild,
       workspaceRoot: workspace,
       baseDir: dir,
+      ...host,
     }),
   );
   const states = yield* Queue.unbounded<HostedBlenderThreadState>();
@@ -13712,6 +13846,41 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           Effect.retry({ times: 4 }),
         );
     });
+
+    it.live(
+      "a launch whose window matched and that closed cleanly marks FreeCAD's profile tested",
+      () =>
+        Effect.gen(function* () {
+          // T3's own tested marks, over the shipped profiles as settings hold them.
+          const marks = yield* Layer.build(
+            ProgramTestMarks.layer.pipe(
+              Layer.provideMerge(HostedProgramProfiles.layer),
+              Layer.provideMerge(ServerSettings.ServerSettingsService.layerTest()),
+              Layer.provide(
+                ServerConfig.layerTest(process.cwd(), { prefix: "t3-freecad-tested-" }),
+              ),
+              Layer.provideMerge(NodeServices.layer),
+            ),
+          );
+          const tested = yield* Deferred.make<void>();
+          const freecad = yield* realFreecad("real-freecad-tested", {
+            programTested: (test) =>
+              Context.get(marks, ProgramTestMarks.ProgramTestMarks)
+                .mark(test)
+                .pipe(Effect.andThen(Deferred.succeed(tested, undefined)), Effect.asVoid),
+          });
+          yield* openLoaded(freecad);
+          const frame = yield* freecad.service.screenshot(freecad.target);
+          yield* freecad.service.quit({ threadId, save: false }, { profile: "freecad" });
+          yield* Deferred.await(tested);
+          const resolved = yield* Context.get(marks, HostedProgramProfiles.HostedProgramProfiles)
+            .get("freecad")
+            .pipe(Effect.provideContext(marks));
+          expect(resolved?.tested).toMatchObject({ threadId, screenshot: true });
+          const proof = hostEnvironment.T3_TESTED_PROOF_PNG;
+          if (proof !== undefined) NodeFS.writeFileSync(proof, frame.png);
+        }).pipe(Effect.scoped),
+    );
 
     it.live(
       "shows unsaved from its title, its own prompt when closed, and saves on a quit with save",

@@ -23610,7 +23610,6 @@
   ],
   "1268bdc70c233005": "Startade inte",
   "5f14529bf58c5504": "Skapa med agent…",
-  "5ea28469ac6a211d": "Kommer med profilinställningen",
   "2ffa86fd5748d588": "Osparat: okänt",
   "8ed195c2190a21ae": "Okänt om något är osparat",
   "22efd30d8d0c7f3e": "Kommer med fler program",
@@ -23858,10 +23857,55 @@
   "2404114e3108bd96": "Det körs i ditt eget Wine-prefix, så det delar ditt TouchDesigners inställningar, senaste filer, licens och startkomponenter. En MCP-server i det, som twozeros, kan nås av alla lokala processer, utanför T3 Codes agentlås och Tillåt agenter.",
   "6bb26e90131a0a0f": "Den här sessionen får inte titta på det här programmet.",
   "0817755da60078ca": "Strömmen går inte att nå från det här nätverket. Försöker fortfarande.",
-  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " erbjuder återställning när du öppnar det igen."],
+  "c8b6f597e87c2351": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " erbjuder återställning när du öppnar det igen."
+  ],
   "32bd2f56b3e132f4": [
     "den här trådens egen tillfälliga mapp för ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", som behålls efter en krasch så att dess återställning hittar den"
+  ],
+  "c8070d6cbff679ac": "Skapa med agent",
+  "d1b7775fe90528c6": "Ange ett program som ännu saknar profil, så ställer en agent in det i en ny tråd.",
+  "ed9226e4c8b1f511": "Krita",
+  "cb3480fe78f8d8dc": "Flatpak-versionen, eller min startfil i ~/bin/krita",
+  "172c7da3688031b6": "Öppna tråden som testade det",
+  "0bcfef40855e4734": [["program"], ", som T3 Code testade det"],
+  "2597a483c1407420": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är inte installerat här. En agent kan installera det i en ny tråd. Den ber om ditt lösenord i ett privat kort, aldrig i chatten, och frågar dig innan den installerar annan kod. T3 Code kontrollerar igen när agentens tur är slut."
+  ],
+  "4beac7ea362826be": "Installera med agent",
+  "c1eb47899f84e6a5": "Öppna konfigurationstråden",
+  "b567168e4c676ca1": "Program",
+  "de6c80034f64b78b": "Anteckningar till agenten",
+  "d3aceceab789d137": "Agenten arbetar i en ny tråd med din standardmodell och ditt standardläge. Den skriver profilen, provstartar programmet, stänger det och rapporterar med en skärmbild. Den föreslår en befintlig MCP för programmet och frågar innan den installerar annan kod. Under Full åtkomst bekräftar du profilen här innan den kan testa den.",
+  "d7875dc0ff113211": "Starta konfigurationstråden",
+  "98399da1ccb922ae": "Inte testat än. T3 Code markerar det som testat när en start av den här versionen visar fönstret som profilen anger och svarar på en stängning.",
+  "84812cd3f5eaf115": [
+    "Testat ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": fönstret matchade och det svarade på en stängning."
+  ],
+  "0afda001f6c54c02": "Slå på Hosted programs först: agenten ställer in programmet med T3 Codes programverktyg, som agenter bara får medan det är påslaget.",
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är inte installerat här. Slå på Hosted programs ovan, så kan en agent installera det i en ny tråd."
   ]
 }

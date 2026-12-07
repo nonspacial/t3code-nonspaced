@@ -475,6 +475,7 @@ describe("HostedBlenderSetup", () => {
         blender: host.blender,
         blenderMcp: null,
         blenderMcpCapture: null,
+        blenderVersion: "5.0.1",
       });
 
       NodeFS.rmSync(NodePath.join(host.bin, "gst-inspect-1.0"));

@@ -13,6 +13,8 @@ import {
   type HostedProgramPreviewProfileInput,
   type HostedProgramsSettings,
   type HostedProgramStoredOverride,
+  type HostedProgramSetupThread,
+  type HostedProgramTested,
   HostedProgramUnknownProfileError,
   hostedProgramBuiltIn,
   ServerSettingsError,
@@ -58,7 +60,41 @@ export interface ResolvedProfile {
   readonly confirmedWithoutProgram: boolean;
   /** A shipped profile's fields a person changed. */
   readonly override?: HostedProgramProfileOverride;
+  /** What a T3 built-in program's setup found: its path and version. */
+  readonly build?: ProgramBuild;
+  /** T3's tested mark, while it is of this revision and this program. */
+  readonly tested?: HostedProgramTested;
+  /** The profile's setup thread, as T3 recorded it. */
+  readonly setupThread?: HostedProgramSetupThread;
 }
+
+/** A built-in program as its setup found it; another path or version is another program. */
+export interface ProgramBuild {
+  readonly program: string;
+  readonly version?: string;
+}
+
+/** The program a test of the profile must have run: setup's for built-ins, else the executable. */
+export const testedProgramOf = (
+  resolved: Pick<ResolvedProfile, "build" | "executable">,
+): Partial<ProgramBuild> =>
+  resolved.build ?? (resolved.executable === undefined ? {} : { program: resolved.executable });
+
+/**
+ * Whether T3's tested mark is of the profile as it resolves now: its revision, and the program it
+ * runs, with a built-in program's version.
+ */
+export const testedNow = (
+  resolved: Pick<ResolvedProfile, "revision" | "executable" | "build">,
+  tested: HostedProgramTested | undefined,
+): tested is HostedProgramTested => {
+  const program = testedProgramOf(resolved);
+  return (
+    tested?.revision === resolved.revision &&
+    tested.program === program.program &&
+    tested.version === program.version
+  );
+};
 
 const decodeProfile = Schema.decodeUnknownEffect(HostedProgramProfile);
 const decodeOption = Schema.decodeUnknownOption(HostedProgramProfile);
@@ -128,7 +164,10 @@ const resolveShipped = Effect.fnUntraced(function* (
  * Shipped profiles with any person's override laid over them, then the profiles people and agents
  * made; a made profile never takes a shipped profile's id.
  */
-const resolveProfiles = Effect.fnUntraced(function* (hostedPrograms: HostedProgramsSettings) {
+const resolveProfiles = Effect.fnUntraced(function* (
+  hostedPrograms: HostedProgramsSettings,
+  build: ProgramBuild | null,
+) {
   const shipped = yield* ShippedProfiles;
   const shippedIds = new Set(shipped.map((profile) => profile.id));
   const shippedResolved = yield* Effect.forEach(shipped, (base) =>
@@ -140,8 +179,54 @@ const resolveProfiles = Effect.fnUntraced(function* (hostedPrograms: HostedProgr
     ),
     resolveMade,
   );
-  return [...shippedResolved, ...made];
+  return [...shippedResolved, ...made].map((resolved) =>
+    withSetupState(resolved, hostedPrograms, build),
+  );
 });
+
+/** The profile with T3's tested mark, if it is still of it, and its setup thread. */
+const withSetupState = (
+  given: ResolvedProfile,
+  hostedPrograms: HostedProgramsSettings,
+  build: ProgramBuild | null,
+): ResolvedProfile => {
+  const id = given.profile.id;
+  const resolved =
+    build !== null && hostedProgramBuiltIn(given.profile) ? { ...given, build } : given;
+  const tested = hostedPrograms.tested?.[id];
+  const setupThread = hostedPrograms.setupThreads?.[id];
+  return {
+    ...resolved,
+    ...(testedNow(resolved, tested) ? { tested } : {}),
+    ...(setupThread === undefined ? {} : { setupThread }),
+  };
+};
+
+/** What a profile runs as settings hold it: its own fields, or a shipped one's override. */
+const storedShape = (hostedPrograms: HostedProgramsSettings, id: string) =>
+  JSON.stringify([
+    hostedPrograms.profiles?.[id] === undefined ? null : revisionOf(hostedPrograms.profiles[id]),
+    hostedPrograms.overrides?.[id]?.fields ?? null,
+  ]);
+
+/**
+ * Tested marks of profiles a write changes, or removes, go: a mark is of one version, and T3
+ * tests the new one again. A confirmation changes nothing the profile runs, so it keeps its mark.
+ */
+const withoutChangedTests = (
+  current: HostedProgramsSettings,
+  next: Partial<ServerSettings.StoredHostedProgramProfiles>,
+): Partial<ServerSettings.StoredHostedProgramProfiles> => {
+  const tested = next.tested ?? current.tested;
+  if (tested === undefined || (next.profiles === undefined && next.overrides === undefined)) {
+    return next;
+  }
+  const after = { ...current, ...next };
+  const kept = Object.fromEntries(
+    Object.entries(tested).filter(([id]) => storedShape(current, id) === storedShape(after, id)),
+  );
+  return Object.keys(kept).length === Object.keys(tested).length ? next : { ...next, tested: kept };
+};
 
 const isSettingsError = Schema.is(ServerSettingsError);
 
@@ -158,10 +243,14 @@ export const writeProfiles = <E>(
     current: HostedProgramsSettings,
   ) => Effect.Effect<Partial<ServerSettings.StoredHostedProgramProfiles>, E>,
 ) =>
-  settings.updateHostedProgramProfiles(update).pipe(
-    Effect.map((next) => next.hostedPrograms),
-    Effect.catchIf(isSettingsError, (error) => Effect.fail(notSaved(error))),
-  );
+  settings
+    .updateHostedProgramProfiles((current) =>
+      update(current).pipe(Effect.map((next) => withoutChangedTests(current, next))),
+    )
+    .pipe(
+      Effect.map((next) => next.hostedPrograms),
+      Effect.catchIf(isSettingsError, (error) => Effect.fail(notSaved(error))),
+    );
 
 /** The made profile `id` as it was just written. */
 export const writtenProfile = (
@@ -289,8 +378,28 @@ export class HostedProgramProfiles extends Context.Service<
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
 
-  const list = settings.getSettings.pipe(
-    Effect.flatMap((current) => resolveProfiles(current.hostedPrograms)),
+  /**
+   * Blender as its setup found it: the program agents and people run, and its version. Read from
+   * the caller's context, as `readiness` is; a caller without setup gets none.
+   */
+  const builtInBuild = Effect.serviceOption(HostedBlenderSetup.HostedBlenderSetup).pipe(
+    Effect.flatMap((setup) =>
+      Option.isNone(setup)
+        ? Effect.succeed(null)
+        : Stream.runHead(setup.value.readiness).pipe(
+            Effect.map((ready): ProgramBuild | null => {
+              const readiness = Option.getOrNull(ready);
+              if (readiness?.status !== "ok") return null;
+              return readiness.blenderVersion === undefined
+                ? { program: readiness.blender }
+                : { program: readiness.blender, version: readiness.blenderVersion };
+            }),
+          ),
+    ),
+  );
+
+  const list = Effect.all([settings.getSettings, builtInBuild]).pipe(
+    Effect.flatMap(([current, build]) => resolveProfiles(current.hostedPrograms, build)),
   );
 
   /** The shipped profiles alone, for when settings can't be read. */
@@ -306,7 +415,9 @@ const make = Effect.gen(function* () {
       const current = yield* list.pipe(Effect.catch(() => shippedOnly));
       return Stream.concat(
         Stream.succeed(current),
-        Stream.mapEffect(updates, (next) => resolveProfiles(next.hostedPrograms)),
+        Stream.mapEffect(updates, (next) =>
+          builtInBuild.pipe(Effect.flatMap((build) => resolveProfiles(next.hostedPrograms, build))),
+        ),
       );
     }),
   ).pipe(
@@ -350,10 +461,16 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  // A profile just written comes without T3's marks, which settings hold beside it.
   const listing = (resolved: ResolvedProfile) =>
-    Effect.all([readiness, sound]).pipe(
-      Effect.map(([ready, sockets]) => profileListing(resolved, ready, sockets)),
-    );
+    Effect.all([
+      readiness,
+      sound,
+      Effect.all([settings.getSettings, builtInBuild]).pipe(
+        Effect.map(([current, build]) => withSetupState(resolved, current.hostedPrograms, build)),
+        Effect.orElseSucceed(() => resolved),
+      ),
+    ]).pipe(Effect.map(([ready, sockets, marked]) => profileListing(marked, ready, sockets)));
 
   const listings = Effect.gen(function* () {
     const profiles = yield* list.pipe(

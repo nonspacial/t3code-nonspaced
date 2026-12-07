@@ -23464,7 +23464,6 @@
   ],
   "1268bdc70c233005": "Didn't start",
   "5f14529bf58c5504": "Create with agent…",
-  "5ea28469ac6a211d": "Coming with profile setup",
   "2ffa86fd5748d588": "Unsaved: can't tell",
   "8ed195c2190a21ae": "Can't tell if unsaved",
   "22efd30d8d0c7f3e": "Coming with more programs",
@@ -23712,10 +23711,55 @@
   "2404114e3108bd96": "It runs in your own Wine prefix, so it shares your TouchDesigner's preferences, recent files, licence and startup components. An MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents.",
   "6bb26e90131a0a0f": "This session can't watch this program.",
   "0817755da60078ca": "Can't reach the stream from this network. Still trying.",
-  "c8b6f597e87c2351": [{ "i": 1, "v": "v" }, " will offer its recovery when you reopen."],
+  "c8b6f597e87c2351": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " will offer its recovery when you reopen."
+  ],
   "32bd2f56b3e132f4": [
     "this thread's own temporary folder for ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", kept after a crash so its own recovery finds it"
+  ],
+  "c8070d6cbff679ac": "Create with agent",
+  "d1b7775fe90528c6": "Name a program no profile covers yet, and an agent sets it up in a new thread.",
+  "ed9226e4c8b1f511": "Krita",
+  "cb3480fe78f8d8dc": "The Flatpak, or my launcher at ~/bin/krita",
+  "172c7da3688031b6": "Open the thread that tested it",
+  "0bcfef40855e4734": [["program"], " as T3 Code tested it"],
+  "2597a483c1407420": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " isn't installed here. An agent can install it in a new thread, asking for your password in a private card, never in chat, and asking you before it installs any other code. T3 Code checks again when the agent's turn ends."
+  ],
+  "4beac7ea362826be": "Install with agent",
+  "c1eb47899f84e6a5": "Open setup thread",
+  "b567168e4c676ca1": "Program",
+  "de6c80034f64b78b": "Notes for the agent",
+  "d3aceceab789d137": "The agent works in a new thread with your default model and mode. It writes the profile, test-launches the program, closes it and reports back with a screenshot. It proposes an existing MCP for the program and asks before installing any other code. Below Full access you confirm the profile here before it can test it.",
+  "d7875dc0ff113211": "Start setup thread",
+  "98399da1ccb922ae": "Not tested yet. T3 Code marks it tested once a launch of this version shows the window its profile names and answers a close.",
+  "84812cd3f5eaf115": [
+    "Tested ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": its window matched and it answered a close."
+  ],
+  "0afda001f6c54c02": "Turn on Hosted programs first: the agent sets the program up with T3 Code's program tools, which agents only get while it is on.",
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " isn't installed here. Turn on Hosted programs above, and an agent can install it in a new thread."
   ]
 }

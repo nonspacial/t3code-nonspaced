@@ -107,6 +107,7 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.hostedProgramMoveIntoT3,
       WS_METHODS.hostedProgramCheckSetup,
       WS_METHODS.hostedProgramInstallWithAgent,
+      WS_METHODS.hostedProgramCreateWithAgent,
     ]) {
       expect(requiredScopeForRpcMethod(method), method).toBe(AuthOrchestrationOperateScope);
     }

@@ -19,7 +19,7 @@ import type * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react-native";
 import { type ReactNode, useState } from "react";
-import { View } from "react-native";
+import { Image, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppText as Text, AppTextInput } from "../../components/ui/AppText";
@@ -30,8 +30,12 @@ import { NavigationRow } from "../../components/ui/NavigationRow";
 import { Notice } from "../../components/ui/Notice";
 import { ScreenScrollView } from "../../components/ui/ScreenScrollView";
 import { SheetPane } from "../../components/ui/SheetPane";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { useThreadShell } from "../../state/entities";
+import { useOpenThread } from "../threads/thread-inspector-navigation";
 import {
   hostedBlenderEnvironment,
+  useHostedProgramTestScreenshot,
   useHostedProgramMemory,
   useHostedProgramProfiles,
   useHostedProgramsSetup,
@@ -177,6 +181,8 @@ export function SettingsHostedProgramsRouteScreen({
               )
             ) : (
               <SettingsSection title={gt`Profiles`}>
+                {/* Its agent works through the program tools, which only hosting on gives it. */}
+                {enabled ? <CreateWithAgent environmentId={environmentId} /> : null}
                 {listings.map((listing) => (
                   <NavigationRow
                     key={listing.profile.id}
@@ -313,7 +319,7 @@ const profileSummary = (
     originText(listing.profile.origin, gt),
     installedText(listing, setup, gt),
     hostedProgramListingConfirmed(listing) ? gt`Confirmed` : null,
-    gt`Not tested yet`,
+    listing.tested === undefined ? gt`Not tested yet` : gt`Tested`,
     agentsText(listing, settings, gt),
     memory,
   ]
@@ -408,6 +414,13 @@ function ProfileDetails(props: {
         <Text className="text-lg font-t3-bold">{profile.name}</Text>
         <Text className="text-xs text-foreground-muted">{badges.join(" · ")}</Text>
       </View>
+      {!builtIn && listing.program === undefined ? (
+        <InstallWithAgent
+          environmentId={props.environmentId}
+          listing={listing}
+          hostingOn={settings.config?.settings.hostedPrograms.enabled === true}
+        />
+      ) : null}
       <ProfileReview {...props} />
       <SettingsSection>
         <SettingsSwitchRow
@@ -468,9 +481,7 @@ function ProfileDetails(props: {
         <Text className="text-sm text-foreground-muted">{props.budget}</Text>
       </Fact>
       <Fact label={gt({ context: "T3 Code test-launched the program" })`Tested`}>
-        <Text className="text-sm">
-          {gt`Not tested yet. T3 Code marks a profile tested, with its test screenshot, once it has launched and closed it on this version.`}
-        </Text>
+        <TestedFact environmentId={props.environmentId} listing={listing} />
       </Fact>
       {profile.recovery.note.length === 0 ? null : (
         <Fact label={gt`Recovery`}>
@@ -479,6 +490,179 @@ function ProfileDetails(props: {
       )}
       <ProfileActions {...props} />
     </>
+  );
+}
+
+/**
+ * Create with agent: the program's name and anything the agent should know, starting a setup
+ * thread that writes its profile, tests it and reports with a screenshot.
+ */
+function CreateWithAgent(props: { readonly environmentId: EnvironmentId }) {
+  const gt = useGT();
+  const openThread = useOpenThread();
+  const canStart = useAtomValue(
+    hostedBlenderEnvironment.createWithAgent.permissionAtom(props.environmentId),
+  );
+  const create = useAtomCommand(hostedBlenderEnvironment.createWithAgent, {
+    reportFailure: false,
+  });
+  const [open, setOpen] = useState(false);
+  const [name, setName] = useState("");
+  const [notes, setNotes] = useState("");
+  const [starting, setStarting] = useState(false);
+  if (!canStart) return null;
+  if (!open) {
+    return (
+      <View className="items-start px-4 py-3">
+        <Button
+          label={gt({ context: "an agent makes a program profile" })`Create with agent`}
+          tone="secondary"
+          onPress={() => setOpen(true)}
+        />
+      </View>
+    );
+  }
+  const start = async () => {
+    setStarting(true);
+    const result = await create({
+      environmentId: props.environmentId,
+      input: { name: name.trim(), notes: notes.trim() },
+    });
+    setStarting(false);
+    if (result._tag === "Success") {
+      setOpen(false);
+      return openThread({ environmentId: props.environmentId, threadId: result.value.threadId });
+    }
+    Dialog.alert(gt`Couldn't start the setup thread`, formatEnvironmentQueryError(result.cause));
+  };
+  return (
+    <View className="gap-3 px-4 py-3">
+      <AppTextInput
+        accessibilityLabel={gt({ context: "the program's name" })`Program`}
+        placeholder={gt`Krita`}
+        value={name}
+        maxLength={80}
+        onChangeText={setName}
+        className="rounded-xl border border-border bg-grouped-card p-3 text-sm"
+      />
+      <AppTextInput
+        accessibilityLabel={gt`Notes for the agent`}
+        placeholder={gt`The Flatpak, or my launcher at ~/bin/krita`}
+        value={notes}
+        maxLength={2000}
+        onChangeText={setNotes}
+        multiline
+        className="min-h-20 rounded-xl border border-border bg-grouped-card p-3 text-sm"
+      />
+      <Text className="text-xs text-foreground-muted">
+        {gt`The agent works in a new thread with your default model and mode. It writes the profile, test-launches the program, closes it and reports back with a screenshot. It proposes an existing MCP for the program and asks before installing any other code.`}
+      </Text>
+      <View className="flex-row gap-2">
+        <Button
+          label={gt`Start setup thread`}
+          disabled={starting || name.trim() === ""}
+          onPress={() => void start()}
+        />
+        <Button label={gt`Cancel`} tone="text" onPress={() => setOpen(false)} />
+      </View>
+    </View>
+  );
+}
+
+/** T3's tested mark: when, the thread whose program it was, and the screenshot it kept. */
+function TestedFact(props: {
+  readonly environmentId: EnvironmentId;
+  readonly listing: HostedProgramListing;
+}) {
+  const gt = useGT();
+  const { tested, profile } = props.listing;
+  const openThread = useOpenThread();
+  const thread = useThreadShell(
+    tested === undefined ? null : scopeThreadRef(props.environmentId, tested.threadId),
+  );
+  const shot = useHostedProgramTestScreenshot(
+    props.environmentId,
+    tested?.screenshot === true ? profile.id : null,
+  ).data?.screenshot;
+  if (tested === undefined) {
+    return (
+      <Text className="text-sm">
+        {gt`Not tested yet. T3 Code marks it tested once a launch of this version shows the window its profile names and answers a close.`}
+      </Text>
+    );
+  }
+  return (
+    <View className="gap-2">
+      <Text className="text-sm">
+        {gt`Tested ${{ when: new Date(tested.at).toLocaleString() }}: its window matched and it answered a close.`}
+      </Text>
+      <Button
+        label={thread?.title ?? gt`Open the thread that tested it`}
+        tone="text"
+        onPress={() =>
+          openThread({ environmentId: props.environmentId, threadId: tested.threadId })
+        }
+      />
+      {shot === undefined || shot === null ? null : (
+        <Image
+          accessibilityLabel={gt`${{ program: profile.name }} as T3 Code tested it`}
+          source={{ uri: `data:${shot.mimeType};base64,${shot.data}` }}
+          resizeMode="contain"
+          style={{ width: "100%", aspectRatio: 16 / 10 }}
+        />
+      )}
+    </View>
+  );
+}
+
+/** Install with agent for a profile whose program isn't on this server, or its setup thread. */
+function InstallWithAgent(props: {
+  readonly environmentId: EnvironmentId;
+  readonly listing: HostedProgramListing;
+  /** Hosted programs is on: a setup thread's agent works through its program tools. */
+  readonly hostingOn: boolean;
+}) {
+  const gt = useGT();
+  const openThread = useOpenThread();
+  const canStart = useAtomValue(
+    hostedBlenderEnvironment.installProgramWithAgent.permissionAtom(props.environmentId),
+  );
+  const install = useAtomCommand(hostedBlenderEnvironment.installProgramWithAgent, {
+    reportFailure: false,
+  });
+  const [starting, setStarting] = useState(false);
+  const { profile, setupThread } = props.listing;
+  if (!canStart) return null;
+  if (!props.hostingOn) {
+    return (
+      <Text className="text-sm">
+        {gt`${{ program: profile.name }} isn't installed here. Turn on Hosted programs above, and an agent can install it in a new thread.`}
+      </Text>
+    );
+  }
+  const start = async () => {
+    setStarting(true);
+    const result = await install({
+      environmentId: props.environmentId,
+      input: { profile: profile.id },
+    });
+    setStarting(false);
+    if (result._tag === "Success") {
+      return openThread({ environmentId: props.environmentId, threadId: result.value.threadId });
+    }
+    Dialog.alert(gt`Couldn't start the setup thread`, formatEnvironmentQueryError(result.cause));
+  };
+  return (
+    <View className="gap-2">
+      <Text className="text-sm">
+        {gt`${{ program: profile.name }} isn't installed here. An agent can install it in a new thread, asking for your password in a private card, never in chat, and asking you before it installs any other code.`}
+      </Text>
+      <Button
+        label={setupThread === undefined ? gt`Install with agent` : gt`Open setup thread`}
+        disabled={starting}
+        onPress={() => void start()}
+      />
+    </View>
   );
 }
 

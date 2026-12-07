@@ -1,7 +1,5 @@
 import {
   BLENDER_PROFILE_ID,
-  CommandId,
-  DEFAULT_PROVIDER_INTERACTION_MODE,
   type HostedBlenderInstallResult,
   type HostedBlenderRequirement,
   HostedBlenderSetupError,
@@ -10,12 +8,10 @@ import {
   type HostedBlenderThreadState,
   type ProjectId,
   type ServerSettings as ServerSettingsValue,
-  ThreadId,
+  type ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { CommandResolutionCache, resolveCommandPath } from "@t3tools/shared/shell";
-import { resolveNewThreadModelSelection } from "@t3tools/shared/usageLimits";
 import * as Clock from "effect/Clock";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Context from "effect/Context";
@@ -50,6 +46,7 @@ import {
   usableCapture,
 } from "./blenderMcpStdio.ts";
 import * as HiddenDisplayBinary from "./HiddenDisplayBinary.ts";
+import { launchSetupThread } from "./setupThreadLaunch.ts";
 import { legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
 import {
   type CheckedSetup,
@@ -83,6 +80,8 @@ export type HostedBlenderReadiness =
       readonly blenderMcp: string | null;
       /** The official server's own answers, read from it when setup checked it. */
       readonly blenderMcpCapture: BlenderMcpCapture | null;
+      /** The version the check found `blender` to be, which a tested mark is of. */
+      readonly blenderVersion?: string;
     }
   | Extract<HostedBlenderThreadState, { status: "unavailable" | "notSetUp" }>;
 
@@ -125,6 +124,7 @@ interface Internal {
     readonly blender: string;
     readonly blenderMcp: string | null;
     readonly blenderMcpCapture: BlenderMcpCapture | null;
+    readonly blenderVersion?: string;
   } | null;
   /** From the last check, for the install prompt. */
   readonly osRelease: OsRelease | null;
@@ -172,13 +172,14 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
   const platform = yield* HostProcess.Platform;
   const environment = yield* HostProcess.Environment;
   const homeDirectory = yield* HostProcess.HomeDirectory;
-  const random = yield* SecureRandom.SecureRandom;
   const launchContext = yield* Effect.context<
     | ManagedProjectFolders.ManagedProjectFolders
     | ProjectService.ProjectService
     | ProviderRegistry.ProviderRegistry
     | ThreadLaunch.ThreadLaunchService
     | ThreadManagement.ThreadManagementService
+    | ServerSettings.ServerSettingsService
+    | SecureRandom.SecureRandom
   >();
   const lookupContext = yield* Effect.context<FileSystem.FileSystem | Path.Path>();
   const serviceScope = yield* Effect.scope;
@@ -496,6 +497,7 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
               blender: facts.blender.path,
               blenderMcp: blenderMcpCapture === null ? null : blenderMcpCapture.command,
               blenderMcpCapture,
+              blenderVersion: facts.blender.version,
             }
           : null,
       osRelease: facts.osRelease,
@@ -606,66 +608,25 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
     );
   }
 
-  const failLaunch = () => new HostedBlenderSetupError({ reason: "launchFailed" });
-
-  const launch = Effect.fn("HostedBlenderSetup.launch")(function* (
-    result: CheckedSetup,
-    release: OsRelease | null,
-  ) {
-    const folders = yield* ManagedProjectFolders.ManagedProjectFolders;
-    const { projectId } = yield* folders.ensureScratchProject.pipe(
-      Effect.mapError(() => new HostedBlenderSetupError({ reason: "noProject" })),
-    );
-    const project = yield* ProjectService.ProjectService.pipe(
-      Effect.flatMap((projects) => projects.getById(projectId)),
-      Effect.mapError(failLaunch),
-      Effect.flatMap(
-        Option.match({
-          onNone: () => Effect.fail(new HostedBlenderSetupError({ reason: "noProject" })),
-          onSome: Effect.succeed,
-        }),
+  // Blender's clients know its own errors' reasons; the cause stays in the server log.
+  const launch = (result: CheckedSetup, release: OsRelease | null) =>
+    launchSetupThread({
+      title: "Set up hosted Blender",
+      text: installPrompt(result, release),
+    }).pipe(
+      Effect.mapError(
+        (error) =>
+          new HostedBlenderSetupError({
+            // A launch never answers these two; they are the generic setup's own checks.
+            reason:
+              error.reason === "programInstalled"
+                ? "nothingToInstall"
+                : error.reason === "hostingOff"
+                  ? "unavailable"
+                  : error.reason,
+          }),
       ),
     );
-    const current = yield* settings.getSettings.pipe(Effect.mapError(failLaunch));
-    const defaults = resolveProjectSettings(current, projectId, project).settings;
-    // The user's default agent, as a new thread in the composer gets.
-    const modelSelection = resolveNewThreadModelSelection({
-      defaultSelection: defaults.defaultModelSelection,
-      fallbackSelection: defaults.fallbackModelSelection,
-      providers: yield* ProviderRegistry.ProviderRegistry.pipe(
-        Effect.flatMap((registry) => registry.getProviders),
-      ),
-      settings: defaults,
-      projectId,
-      now: yield* Clock.currentTimeMillis,
-    }).selection;
-    if (modelSelection === null) {
-      return yield* new HostedBlenderSetupError({ reason: "noDefaultModel" });
-    }
-    const commandId = CommandId.make(
-      `hosted-blender-setup:${yield* random.uuidV4().pipe(Effect.mapError(failLaunch))}`,
-    );
-    const launched = yield* ThreadLaunch.ThreadLaunchService.pipe(
-      Effect.flatMap((launches) =>
-        launches.launch({
-          commandId,
-          threadId: ThreadId.make(commandId),
-          projectId,
-          title: "Set up hosted Blender",
-          titleRenamed: true,
-          modelSelection,
-          runtimeMode: defaults.defaultRuntimeMode,
-          interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
-          workspaceStrategy: { type: "root" },
-          initialMessage: { text: installPrompt(result, release), attachments: [] },
-          createdBy: "user",
-          creationSource: "server",
-        }),
-      ),
-      Effect.mapError(failLaunch),
-    );
-    return { projectId, threadId: launched.threadId };
-  });
 
   // When the install agent's turn ends, however it ends, T3 checks again.
   const checkAfterInstall = Effect.fn("HostedBlenderSetup.checkAfterInstall")(function* (input: {

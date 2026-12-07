@@ -136,7 +136,14 @@ const profileMcpPreview = (
 export const profileListing = (
   resolved: Pick<
     ResolvedProfile,
-    "profile" | "revision" | "confirmed" | "program" | "changedSinceConfirmed" | "override"
+    | "profile"
+    | "revision"
+    | "confirmed"
+    | "program"
+    | "changedSinceConfirmed"
+    | "override"
+    | "tested"
+    | "setupThread"
   >,
   readiness: HostedBlenderReadiness | null,
   sound: SoundSockets,
@@ -149,6 +156,8 @@ export const profileListing = (
     ...(program === undefined ? {} : { program }),
     ...(changedSinceConfirmed ? { changedSinceConfirmed } : {}),
     ...(override === undefined ? {} : { override }),
+    ...(resolved.tested === undefined ? {} : { tested: resolved.tested }),
+    ...(resolved.setupThread === undefined ? {} : { setupThread: resolved.setupThread }),
     ...(hasBlenderExtension(profile)
       ? {
           launch: launchPreview(profile),

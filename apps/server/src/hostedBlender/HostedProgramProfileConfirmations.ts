@@ -15,6 +15,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
 import * as ServerSettings from "../serverSettings.ts";
+import { HostedProgramSetup } from "./HostedProgramSetup.ts";
 import {
   HostedProgramProfiles,
   overriddenProfile,
@@ -96,6 +97,8 @@ const withApproval = (profile: HostedProgramProfile, confirmed: HostedProgramCon
 const make = Effect.gen(function* () {
   const settings = yield* ServerSettings.ServerSettingsService;
   const profiles = yield* HostedProgramProfiles;
+  // A Create with agent thread waiting on this confirmation goes on to test the profile.
+  const setup = yield* HostedProgramSetup;
   const now = DateTime.now.pipe(Effect.map(DateTime.formatIso));
 
   /** The shipped profile `id` as it reads after a write. */
@@ -124,6 +127,7 @@ const make = Effect.gen(function* () {
         return { profiles: { ...current.profiles, [draft.id]: withApproval(profile, confirmed) } };
       }),
     );
+    yield* setup.confirmed(draft.id);
     return yield* writtenProfile(written, draft.id);
   });
 
@@ -173,6 +177,7 @@ const make = Effect.gen(function* () {
         return { profiles: { ...current.profiles, [id]: withApproval(existing, confirmed) } };
       }),
     );
+    yield* setup.confirmed(id);
     return yield* writtenProfile(written, id);
   });
 

@@ -23823,7 +23823,6 @@
   ],
   "1268bdc70c233005": "Nicht gestartet",
   "5f14529bf58c5504": "Mit Agent erstellen…",
-  "5ea28469ac6a211d": "Kommt mit der Profileinrichtung",
   "2ffa86fd5748d588": "Ungespeichert: unklar",
   "8ed195c2190a21ae": "Nicht erkennbar, ob ungespeichert",
   "22efd30d8d0c7f3e": "Kommt mit weiteren Programmen",
@@ -24082,12 +24081,54 @@
   "6bb26e90131a0a0f": "Diese Sitzung darf dieses Programm nicht ansehen.",
   "0817755da60078ca": "Der Stream ist aus diesem Netzwerk nicht erreichbar. Neuer Versuch läuft.",
   "c8b6f597e87c2351": [
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     " bietet beim erneuten Öffnen seine Wiederherstellung an."
   ],
   "32bd2f56b3e132f4": [
     "der eigene temporäre Ordner dieses Threads für ",
-    { "i": 1, "v": "v" },
+    {
+      "i": 1,
+      "v": "v"
+    },
     ", der nach einem Absturz erhalten bleibt, damit dessen Wiederherstellung ihn findet"
+  ],
+  "c8070d6cbff679ac": "Mit Agent erstellen",
+  "d1b7775fe90528c6": "Gib ein Programm an, für das es noch kein Profil gibt, und ein Agent richtet es in einem neuen Thread ein.",
+  "ed9226e4c8b1f511": "Krita",
+  "cb3480fe78f8d8dc": "Das Flatpak oder mein Starter unter ~/bin/krita",
+  "172c7da3688031b6": "Thread öffnen, der es getestet hat",
+  "0bcfef40855e4734": [["program"], ", wie T3 Code es getestet hat"],
+  "2597a483c1407420": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ist hier nicht installiert. Ein Agent kann es in einem neuen Thread installieren. Er fragt dein Passwort in einer privaten Karte ab, nie im Chat, und fragt dich, bevor er anderen Code installiert. T3 Code prüft erneut, wenn der Zug des Agenten endet."
+  ],
+  "4beac7ea362826be": "Mit Agent installieren",
+  "c1eb47899f84e6a5": "Einrichtungs-Thread öffnen",
+  "b567168e4c676ca1": "Programm",
+  "de6c80034f64b78b": "Hinweise für den Agenten",
+  "d3aceceab789d137": "Der Agent arbeitet in einem neuen Thread mit deinem Standardmodell und -modus. Er schreibt das Profil, startet das Programm testweise, schließt es und meldet sich mit einem Screenshot zurück. Er schlägt einen vorhandenen MCP für das Programm vor und fragt, bevor er anderen Code installiert. Unterhalb von Vollzugriff bestätigst du das Profil hier, bevor er es testen kann.",
+  "d7875dc0ff113211": "Einrichtungs-Thread starten",
+  "98399da1ccb922ae": "Noch nicht getestet. T3 Code markiert es als getestet, sobald ein Start dieser Version das im Profil genannte Fenster zeigt und auf ein Schließen antwortet.",
+  "84812cd3f5eaf115": [
+    "Getestet ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": Sein Fenster passte, und es hat auf ein Schließen geantwortet."
+  ],
+  "0afda001f6c54c02": "Schalte zuerst Hosted programs ein: Der Agent richtet das Programm mit den Programmwerkzeugen von T3 Code ein, die Agenten nur bekommen, solange es eingeschaltet ist.",
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ist hier nicht installiert. Schalte oben Hosted programs ein, dann kann ein Agent es in einem neuen Thread installieren."
   ]
 }

@@ -13996,7 +13996,6 @@
   "fe03ccdada3a7d95": "Unbekannt: T3 Code kann es nicht lesen und geht daher nie davon aus, dass die Datei gespeichert ist",
   "25936100ad4c20fa": "Arbeitsspeicher",
   "00178c135390228c": "Getestet",
-  "c4c5f9dfa8cc300f": "Noch nicht getestet. T3 Code markiert ein Profil mit seinem Test-Screenshot als getestet, sobald es das Programm in dieser Version gestartet und geschlossen hat.",
   "4388902a8ba62a8c": "Wiederherstellung",
   "16f7d48cb24828d3": "Seit deiner Bestätigung geändert",
   "8e519a26f8375206": "Prüfe, was dieses Profil ausführt",
@@ -14049,5 +14048,32 @@
   "beca1a61a61aaf50": ["Auf diesem Server ist das ", ["program"], "."],
   "371f005cf0a097e0": "Agents an",
   "0a8c3f60f85d2786": "Agents aus",
-  "2932c9e672c4761c": [["program"], " bietet beim erneuten Öffnen seine Wiederherstellung an."]
+  "2932c9e672c4761c": [["program"], " bietet beim erneuten Öffnen seine Wiederherstellung an."],
+  "5b307d75015026d3": "Noch nicht getestet. T3 Code markiert es als getestet, sobald ein Start dieser Version das im Profil genannte Fenster zeigt und auf ein Schließen antwortet.",
+  "12a749b5c956114d": [
+    "Getestet ",
+    ["when"],
+    ": Sein Fenster passte, und es hat auf ein Schließen geantwortet."
+  ],
+  "172c7da3688031b6": "Thread öffnen, der es getestet hat",
+  "0bcfef40855e4734": [["program"], ", wie T3 Code es getestet hat"],
+  "f178367e9b09783b": "Der Einrichtungs-Thread konnte nicht gestartet werden",
+  "fea9003c236b773f": [
+    ["program"],
+    " ist hier nicht installiert. Ein Agent kann es in einem neuen Thread installieren. Er fragt dein Passwort in einer privaten Karte ab, nie im Chat, und fragt dich, bevor er anderen Code installiert."
+  ],
+  "85f1f5dc0406cea7": "Mit Agent installieren",
+  "c17b828ef77837c8": "Einrichtungs-Thread öffnen",
+  "97340799ddada2af": "Getestet",
+  "8c6e66ba5ec72cdd": "Mit Agent erstellen",
+  "9fa7e61456c708ba": "Programm",
+  "ed9226e4c8b1f511": "Krita",
+  "52df3e56b72846a5": "Hinweise für den Agenten",
+  "cb3480fe78f8d8dc": "Das Flatpak oder mein Starter unter ~/bin/krita",
+  "59c6db6f1e5c5c00": "Der Agent arbeitet in einem neuen Thread mit deinem Standardmodell und -modus. Er schreibt das Profil, startet das Programm testweise, schließt es und meldet sich mit einem Screenshot zurück. Er schlägt einen vorhandenen MCP für das Programm vor und fragt, bevor er anderen Code installiert.",
+  "a2d4eb159dc8d8d0": "Einrichtungs-Thread starten",
+  "09948079f5f4440c": [
+    ["program"],
+    " ist hier nicht installiert. Schalte oben Hosted programs ein, dann kann ein Agent es in einem neuen Thread installieren."
+  ]
 }

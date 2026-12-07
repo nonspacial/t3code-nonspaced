@@ -7,7 +7,7 @@ import {
   type HostedBlenderRunningBlender,
 } from "@t3tools/contracts";
 import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
 
@@ -38,6 +38,9 @@ import { useSettingsScope } from "./SettingsScopeContext";
 
 export function HostedProgramsSettingsPanel() {
   const gt = useGT();
+  // Not strict: tests render the panel outside the route tree.
+  const search = useSearch({ strict: false });
+  const navigate = useNavigate();
   const { environment } = useSettingsScope();
   const connected = environment?.connection.phase === "connected" ? environment : null;
   const servesPrograms = servesHostedPrograms(connected?.serverConfig);
@@ -58,6 +61,14 @@ export function HostedProgramsSettingsPanel() {
       <HostedProgramProfiles
         environmentId={connected?.environmentId ?? null}
         servesHostedPrograms={servesPrograms}
+        creating={search.create === true}
+        onCreatingChange={(open) =>
+          void navigate({
+            to: "/settings/hosted-programs",
+            search: (previous) => ({ ...previous, create: open ? true : undefined }),
+            replace: true,
+          })
+        }
       />
       {setupEnvironmentId === null ? null : (
         <BlenderProgramSettings
