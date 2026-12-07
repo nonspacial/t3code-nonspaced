@@ -418,9 +418,17 @@ import {
 import {
   HostedProgramCopyBackInput,
   HostedProgramCopyBackResult,
+  HostedProgramConfirmProfileInput,
   HostedProgramListing,
+  HostedProgramOverrideProfileInput,
+  HostedProgramPreviewProfileInput,
+  HostedProgramProfileChangeResult,
+  HostedProgramProfileError,
   HostedProgramMemoryReport,
   HostedProgramProfileId,
+  HostedProgramProfileShippedError,
+  HostedProgramProfileTarget,
+  HostedProgramSaveProfileInput,
   HostedProgramUnknownProfileError,
 } from "./hostedProgram.ts";
 import {
@@ -700,6 +708,12 @@ export const WS_METHODS = {
   hostedProgramCheckSetup: "hostedProgram.checkSetup",
   hostedProgramInstallWithAgent: "hostedProgram.installWithAgent",
   hostedProgramListProfiles: "hostedProgram.listProfiles",
+  hostedProgramPreviewProfile: "hostedProgram.previewProfile",
+  hostedProgramSaveProfile: "hostedProgram.saveProfile",
+  hostedProgramOverrideProfile: "hostedProgram.overrideProfile",
+  hostedProgramResetProfile: "hostedProgram.resetProfile",
+  hostedProgramDeleteProfile: "hostedProgram.deleteProfile",
+  hostedProgramConfirmProfile: "hostedProgram.confirmProfile",
   hostedProgramMemory: "hostedProgram.memory",
   hostedProgramCopyBack: "hostedProgram.copyBack",
 
@@ -2719,6 +2733,51 @@ const WsHostedProgramListProfilesRpc = Rpc.make(WS_METHODS.hostedProgramListProf
   error: EnvironmentAuthorizationError,
 });
 
+const HostedProgramProfileFailure = Schema.Union([
+  HostedProgramProfileError,
+  HostedProgramProfileShippedError,
+  HostedProgramUnknownProfileError,
+  EnvironmentAuthorizationError,
+]);
+
+/** Changes nothing; gated as saving is, since it resolves programs on the host. */
+const WsHostedProgramPreviewProfileRpc = Rpc.make(WS_METHODS.hostedProgramPreviewProfile, {
+  payload: HostedProgramPreviewProfileInput,
+  success: HostedProgramListing,
+  error: HostedProgramProfileFailure,
+});
+
+const WsHostedProgramSaveProfileRpc = Rpc.make(WS_METHODS.hostedProgramSaveProfile, {
+  payload: HostedProgramSaveProfileInput,
+  success: HostedProgramProfileChangeResult,
+  error: HostedProgramProfileFailure,
+});
+
+const WsHostedProgramOverrideProfileRpc = Rpc.make(WS_METHODS.hostedProgramOverrideProfile, {
+  payload: HostedProgramOverrideProfileInput,
+  success: HostedProgramProfileChangeResult,
+  error: HostedProgramProfileFailure,
+});
+
+const WsHostedProgramResetProfileRpc = Rpc.make(WS_METHODS.hostedProgramResetProfile, {
+  payload: HostedProgramProfileTarget,
+  success: HostedProgramProfileChangeResult,
+  error: HostedProgramProfileFailure,
+});
+
+const WsHostedProgramDeleteProfileRpc = Rpc.make(WS_METHODS.hostedProgramDeleteProfile, {
+  payload: HostedProgramProfileTarget,
+  success: HostedProgramProfileChangeResult,
+  error: HostedProgramProfileFailure,
+});
+
+/** Client only: no MCP tool or agent records a confirmation. */
+const WsHostedProgramConfirmProfileRpc = Rpc.make(WS_METHODS.hostedProgramConfirmProfile, {
+  payload: HostedProgramConfirmProfileInput,
+  success: HostedProgramProfileChangeResult,
+  error: HostedProgramProfileFailure,
+});
+
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
   payload: OrchestrationV2RpcSchemas.dispatchCommand.input,
   success: OrchestrationV2RpcSchemas.dispatchCommand.output,
@@ -3386,6 +3445,12 @@ export const WsRpcGroup = RpcGroup.make(
   WsHostedProgramCheckSetupRpc,
   WsHostedProgramInstallWithAgentRpc,
   WsHostedProgramListProfilesRpc,
+  WsHostedProgramPreviewProfileRpc,
+  WsHostedProgramSaveProfileRpc,
+  WsHostedProgramOverrideProfileRpc,
+  WsHostedProgramResetProfileRpc,
+  WsHostedProgramDeleteProfileRpc,
+  WsHostedProgramConfirmProfileRpc,
   WsHostedProgramMemoryRpc,
   WsHostedProgramCopyBackRpc,
   WsSubscribeServerConfigRpc,

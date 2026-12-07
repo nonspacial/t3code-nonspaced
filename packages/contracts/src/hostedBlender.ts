@@ -628,6 +628,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "masterInOtherProgram",
       "hookPluginUnwritten",
       "quitInProgress",
+      "profileDeleted",
       "notEnoughMemory",
       "needsAdmission",
       "threadEnded",
@@ -646,6 +647,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
 ) {
   override get message(): string {
     switch (this.reason) {
+      case "profileDeleted":
+        return "This program's profile was deleted, so T3 Code can't reopen it. Its copy stays where it is.";
       case "unavailable":
         return "Hosted Blender is not available on this host.";
       case "notSetUp":

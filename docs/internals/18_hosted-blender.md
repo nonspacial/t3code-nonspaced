@@ -402,7 +402,10 @@ Blender's:
   when testing calls `captureProgramMcp`. On first use with none, or with the program it runs
   changed, it is taken then; a new capture ends the servers running the old one. It lives in
   memory, so a restart captures again on first use. An unconfirmed MCP never runs, capture
-  included; `mcpConfirmed` in `profileRoute.ts` is the one check, until #152's replaces it.
+  included. `AgentProfiles` is fed from `HostedProgramProfiles`, which gives a profile its MCP
+  there only while it is confirmed, program included (a `find` lookup, so done as it feeds);
+  `mcpConfirmed` in `profileRoute.ts` is the one check registration and capture make, of the
+  profile they hold: shipped, or a confirmation of this exact revision.
 - The program's launch fills `{port}` with a loopback port T3 reserves, and the MCP command gets
   the same port, folder, file and instance id. There is no relay: the grant is the program
   running for the thread (its owner for a working copy, any thread using a master), and it ends
@@ -429,6 +432,35 @@ Blender's aliases until evals show agents use `program_open` as reliably. Constr
 - Keys are sent as a plain US keyboard types them, so T3 switches the helper's keymap for the
   call and back after; input calls take turns so one never restores the layout under another.
 - With "Allow agents" off for a profile, status names its programs and nothing an agent could use.
+
+## Profiles people and agents make
+
+Shipped profiles are server constants; the profiles people and agents make, and people's
+overrides of shipped ones, live in settings under `hostedPrograms.profiles` and `.overrides`. No
+settings patch carries them: only [`HostedProgramProfiles`](../../apps/server/src/hostedBlender/HostedProgramProfiles.ts)
+and the person-only `HostedProgramProfileConfirmations` write them (see
+[Environment authentication](./04_environment-auth.md)). Constraints:
+
+- An override is merged one group deep (`launch`, `window`, …): the fields it names replace the
+  shipped ones and the rest follow T3's updates. One a T3 update leaves invalid falls back to the
+  shipped profile and stays listed for Reset. It never names the id or the hook, which T3's
+  extension code reads; neither may a made profile name T3's `{plugin}` file or an `extension`.
+- A profile's revision hashes everything but its confirmation, so a change to `find`, a hook's
+  arguments or its MCP command unconfirms it as surely as its argv or environment would. The
+  confirmation also records the program `find` resolved to (absolute, since the helper starts it
+  from its own folder), since the same `find` can name another binary later; launches of a
+  confirmed profile run that program. One confirmed while `find` found nothing runs nothing, in
+  any mode, until confirmed again. An override that changes nothing is refused: only Reset makes
+  a profile T3's again.
+- A profile's `launch.env` and `tempDirEnv` reach its program alone, through the helper's `--env`:
+  never labwc, and never in place of the names the helper and T3 set themselves (the contract
+  refuses those, `XDG_SESSION_TYPE` and `BLENDER_USER_RESOURCES` included, so Settings never shows
+  a value the program doesn't get). Only a Blender launch passes `--user-resources`, so no other
+  program gets Blender's settings copy.
+- Only shipped profiles' `agent.instructions` reach agents' instructions: a made profile's text is
+  never put in front of another agent.
+- A shipped profile with T3's own extension (Blender) takes no override: the extension builds its
+  launch, so an override would only misstate what runs. Blender's path stays its setup's.
 
 ## Programs are memory holders in the heavy-run queue
 

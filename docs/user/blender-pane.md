@@ -151,6 +151,12 @@ Choose **Done** to give control back. Closing Blender's screen gives it back too
 
 Setting up hosted Blender happens in **Settings › Hosted programs** on the web or desktop. If it's switched off, not yet checked or missing something, the phone says so.
 
+## Profiles for other programs
+
+A profile tells T3 Code how to find, start and show a program. **Settings › Hosted programs** lists them: **Add profile** writes one, and its row's details can edit, delete, or switch **Allow agents** on for it. An agent can write one too, when you ask it to open a program this server has none for.
+
+A profile is a command that runs as you, so nothing an agent writes runs on its own say. Before agents may start a profile someone else wrote, open its details: they show the program its search finds on this server, and the exact command, environment and MCP it runs. **Confirm** approves exactly those. When you add or edit a profile, **Preview** shows the same before **Save**, and saving confirms what the preview showed. If the profile changes later, or its search finds a different program, it shows **Changed since you confirmed it** and needs confirming again. Until then, agents start it only in a thread with Full access; in any other thread they ask you to confirm it.
+
 ## Its settings
 
 The first time a hosted Blender starts, T3 Code copies your newest Blender settings (from `~/.config/blender`) into a copy of its own, so your preferences and add-ons come along. Links in your settings folder aren't copied, and changes a hosted Blender makes stay in its copy. Each hosted Blender keeps its own temporary files (even if your settings name a temporary folder) and add-on ports, so it never clashes with a Blender you're running. Python scripts embedded in `.blend` files follow your **Auto Run Python Scripts** preference only in Full access threads; in every other mode they never run.

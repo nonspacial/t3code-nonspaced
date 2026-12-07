@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  type HostedProgramsSettings,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -286,6 +287,27 @@ export function applyProviderInstanceMutation(
 }
 
 /** `settings` with one server in a project's overrides set, or removed with `null`; the rest is kept. */
+/** The hosted program settings profile writes replace, each present. */
+export interface StoredHostedProgramProfiles {
+  readonly profiles: NonNullable<HostedProgramsSettings["profiles"]>;
+  readonly overrides: NonNullable<HostedProgramsSettings["overrides"]>;
+  readonly programs: HostedProgramsSettings["programs"];
+}
+
+/** Only what the update returns changes; the rest of `hostedPrograms` stays as it is. */
+const withHostedProgramProfiles = <E>(
+  current: ServerSettings,
+  update: (
+    current: HostedProgramsSettings,
+  ) => Effect.Effect<Partial<StoredHostedProgramProfiles>, E>,
+) =>
+  update(current.hostedPrograms).pipe(
+    Effect.map((next): ServerSettings => ({
+      ...current,
+      hostedPrograms: { ...current.hostedPrograms, ...next },
+    })),
+  );
+
 function setProjectMcpServer(
   settings: ServerSettings,
   projectId: ProjectId,
@@ -388,6 +410,16 @@ export class ServerSettingsService extends Context.Service<
       server: McpServerProjectOverride | null,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /**
+     * Hosted program profiles, overrides and per-program settings, set on the latest settings so
+     * no other change is lost. No settings patch carries profiles: only their services write them.
+     */
+    readonly updateHostedProgramProfiles: <E>(
+      update: (
+        current: HostedProgramsSettings,
+      ) => Effect.Effect<Partial<StoredHostedProgramProfiles>, E>,
+    ) => Effect.Effect<ServerSettings, E | ServerSettingsError>;
+
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | ServerSettingsError, R>;
@@ -431,9 +463,9 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   const writeSemaphore = yield* Semaphore.make(1);
   const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
 
-  const updateTestSettings = (
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
-  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
+  const updateTestSettings = <E = never>(
+    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError | E>,
+  ): Effect.Effect<ServerSettings, ServerSettingsError | E> =>
     writeSemaphore.withPermits(1)(
       Ref.get(currentSettingsRef).pipe(
         Effect.flatMap(update),
@@ -464,6 +496,8 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
       ),
+    updateHostedProgramProfiles: (update) =>
+      updateTestSettings((currentSettings) => withHostedProgramProfiles(currentSettings, update)),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
     streamChanges: Stream.empty,
@@ -1542,10 +1576,10 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const updateAndPersistSettings = (
+  const updateAndPersistSettings = <E = never>(
     patch: ServerSettingsPatch,
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
-  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
+    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError | E>,
+  ): Effect.Effect<ServerSettings, ServerSettingsError | E> =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
         const { settings: current, parseFailure } = yield* reloadSettings;
@@ -1802,6 +1836,8 @@ const make = Effect.gen(function* () {
       updateAndPersistSettings({}, (current) =>
         Effect.succeed(setProjectMcpServer(current, projectId, name, server)),
       ),
+    updateHostedProgramProfiles: (update) =>
+      updateAndPersistSettings({}, (current) => withHostedProgramProfiles(current, update)),
     withSettingsSnapshot,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);

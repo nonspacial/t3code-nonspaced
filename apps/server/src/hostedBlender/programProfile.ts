@@ -113,6 +113,35 @@ export const namePattern = (pattern: string, fills: Readonly<Record<string, stri
   );
 
 /**
+ * The variables a profile sets for its program, each name once with the value that takes effect:
+ * its own `launch.env`, filled as its argv is, then each `tempDirEnv` name pointed at the
+ * program's private temp folder. The profile's schema keeps out names T3 sets itself.
+ */
+export const profileVariables = (
+  profile: HostedProgramProfile,
+  launch: {
+    readonly privateTemp: string;
+    readonly file?: string;
+    readonly folder?: string;
+    readonly instanceId?: string;
+  },
+): ReadonlyArray<readonly [string, string]> => {
+  const values = {
+    ...(launch.file === undefined ? {} : { file: launch.file }),
+    ...(launch.folder === undefined ? {} : { folder: launch.folder }),
+    ...(launch.instanceId === undefined ? {} : { instanceId: launch.instanceId }),
+  };
+  // As the helper applies them, a later assignment of a name replaces an earlier one.
+  const effective = new Map<string, string>([
+    ...Object.entries(profile.launch.env ?? {}).map(
+      ([name, value]) => [name, fillPlaceholders(value, values)] as const,
+    ),
+    ...(profile.launch.tempDirEnv ?? []).map((name) => [name, launch.privateTemp] as const),
+  ]);
+  return [...effective];
+};
+
+/**
  * The hidden display helper's command line for a program without Blender's extension: the
  * profile's command, then the arguments that load its hook's plugin, if it has one.
  */
@@ -120,6 +149,8 @@ export const programHelperArguments = (
   profile: HostedProgramProfile,
   launch: {
     readonly stateDir: string;
+    /** The helper's private temp folder for the program, its `TMPDIR`: `<stateDir>/tmp`. */
+    readonly privateTemp: string;
     /** The executable the profile's `find` located. */
     readonly program: string;
     /** A file project's file, or a folder project's folder; neither for an empty start. */
@@ -143,6 +174,8 @@ export const programHelperArguments = (
     ...(matched && window.hideFirstWindow ? ["--hide-first-window"] : []),
     ...(profile.launch.display === "wayland" ? [] : ["--display", profile.launch.display]),
     ...(profile.launch.audio ? ["--audio"] : []),
+    // The profile's variables reach the program alone, never labwc or the helper.
+    ...profileVariables(profile, launch).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
     "--width",
     String(launch.width),
     "--height",

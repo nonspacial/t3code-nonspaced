@@ -9,6 +9,7 @@ import {
   type HostedProgramListing,
   type HostedProgramMemoryReport,
   type HostedProgramProfile,
+  HostedProgramProfileRevision,
   ThreadId,
 } from "@t3tools/contracts";
 import { DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
@@ -121,6 +122,12 @@ const state = vi.hoisted(() => ({
   settings: {} as Record<string, unknown>,
   capabilities: {} as Record<string, boolean>,
   commands: [] as Array<{ readonly label: string; readonly value: unknown }>,
+  /** What the server previews a draft as. */
+  previewed: null as HostedProgramListing | null,
+  patches: [] as Array<unknown>,
+  // Settings write plus terminal operate, and terminal operate: what the session holds.
+  canChangeProfiles: true,
+  canConfirmProfiles: true,
   // Told when `held` changes, as the server's list would tell the page.
   listeners: new Set<() => void>(),
 }));
@@ -138,6 +145,9 @@ vi.mock(import("./SettingsScopeContext"), async (original) => ({
 vi.mock(import("./useScopedSettings"), async (original) => ({
   ...(await original()),
   useScopedSettings: (() => ({ ...DEFAULT_UNIFIED_SETTINGS, ...state.settings })) as never,
+  useUpdateScopedSettings: (() => (patch: unknown) => {
+    state.patches.push(patch);
+  }) as never,
 }));
 vi.mock(import("~/state/hostedBlender"), async (original) => {
   const actual = await original();
@@ -168,6 +178,14 @@ vi.mock(import("~/state/hostedBlender"), async (original) => {
         ...actual.hostedBlenderEnvironment.deleteHeld,
         permissionAtom: () => Atom.make(true),
       },
+      saveProfile: {
+        ...actual.hostedBlenderEnvironment.saveProfile,
+        permissionAtom: () => Atom.make(state.canChangeProfiles),
+      },
+      confirmProfile: {
+        ...actual.hostedBlenderEnvironment.confirmProfile,
+        permissionAtom: () => Atom.make(state.canConfirmProfiles),
+      },
       quit: {
         ...actual.hostedBlenderEnvironment.quit,
         permissionAtom: () => Atom.make(true),
@@ -179,7 +197,10 @@ vi.mock(import("~/state/use-atom-command"), async (original) => ({
   ...(await original()),
   useAtomCommand: ((command: { readonly label: string }) => async (value: unknown) => {
     state.commands.push({ label: command.label, value });
-    return { _tag: "Success", value: undefined };
+    return {
+      _tag: "Success",
+      value: command.label.endsWith(":preview-profile") ? state.previewed : undefined,
+    };
   }) as never,
 }));
 
@@ -188,6 +209,11 @@ import { HostedProgramsSettingsPanel } from "./HostedProgramsSettings";
 
 const hostingBlender = (settings: Record<string, unknown> = {}) => {
   state.capabilities = { hostedPrograms: true };
+  state.commands = [];
+  state.previewed = null;
+  state.patches = [];
+  state.canChangeProfiles = true;
+  state.canConfirmProfiles = true;
   state.profiles = [LISTING];
   state.profilesError = null;
   state.held = [];
@@ -603,7 +629,10 @@ describe("Settings › Hosted programs", () => {
         id: "fakecad",
         name: "FakeCAD",
         origin: "user",
-        confirmed: { command: ["fakecad"], env: {}, at: "2026-12-01T00:00:00.000Z" },
+        confirmed: {
+          at: "2026-12-01T00:00:00.000Z",
+          revision: HostedProgramProfileRevision.make("rev-fakecad"),
+        },
         mcp: {
           command: ["fakecad-mcp", "--port={port}"],
           readOnlyTools: ["inspect"],
@@ -611,6 +640,7 @@ describe("Settings › Hosted programs", () => {
         },
       },
       launch: LISTING.launch,
+      confirmed: true,
     };
     state.profiles = [LISTING, fakecad];
     await using _screen = await render(<HostedProgramsSettingsPanel />);
@@ -723,6 +753,211 @@ describe("Settings › Hosted programs", () => {
     await expect.element(drawer()).not.toBeInTheDocument();
     await expect.element(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
     void screen;
+  });
+
+  const FAKECAD: HostedProgramProfile = {
+    schemaVersion: 1,
+    id: "fakecad",
+    name: "FakeCAD",
+    origin: "agent",
+    find: ["fakecad"],
+    launch: {
+      command: ["fakecad", "{file}"],
+      display: "wayland",
+      audio: false,
+      sessionBus: "user",
+    },
+    window: { fullscreen: "afterAppear", hideFirstWindow: false },
+    project: { kind: "file", extensions: [".fcad"], defaultOpen: "direct" },
+    recovery: { files: [], note: "FakeCAD keeps no autosave." },
+  };
+  // What the server's preview says a profile without Blender's extension runs.
+  const FAKECAD_LISTING: HostedProgramListing = {
+    profile: FAKECAD,
+    launch: {
+      command: [{ parts: [{ value: "program" }] }, { parts: [{ value: "file" }] }],
+      env: [
+        { name: "T3_PROGRAM_PROFILE", parts: ["fakecad"] },
+        { name: "TMPDIR", parts: [{ value: "privateTemp" }] },
+      ],
+    },
+    revision: HostedProgramProfileRevision.make("rev-1"),
+    confirmed: false,
+    program: "/usr/bin/fakecad",
+  };
+  const fakecadDrawer = () => page.getByRole("dialog", { name: "FakeCAD" });
+  const openSettings = () =>
+    render(
+      <RegistryProvider>
+        <AppRouteModal label="Settings">
+          <HostedProgramsSettingsPanel />
+        </AppRouteModal>
+      </RegistryProvider>,
+      { router: "/settings/hosted-programs" },
+    );
+  const sent = (label: string) =>
+    state.commands.filter(
+      (command) => command.label === `environment-data:hosted-program:${label}`,
+    );
+
+  it("confirms an agent's profile from its drawer, beside exactly what it runs", async () => {
+    hostingBlender();
+    state.profiles = [LISTING, FAKECAD_LISTING];
+    await using screen = await openSettings();
+    const row = screen.getByRole("row").filter({ hasText: "FakeCAD" });
+    await expect.element(row).toMatchTextContent("Review");
+    await page.getByRole("button", { name: "FakeCAD" }).click();
+    await expect.element(fakecadDrawer()).toBeVisible();
+    await expect
+      .element(fakecadDrawer().getByText("Review what this profile runs"))
+      .toBeInTheDocument();
+    // What it finds on this server, then the launch preview itself.
+    await expect
+      .element(
+        fakecadDrawer()
+          .getByText("Looks for fakecad. On this server that is /usr/bin/fakecad.")
+          .first(),
+      )
+      .toBeInTheDocument();
+    await expect
+      .element(fakecadDrawer().getByText("‹program› ‹file›", { exact: true }))
+      .toBeInTheDocument();
+    await expect
+      .element(fakecadDrawer().getByText("T3_PROGRAM_PROFILE=fakecad", { exact: true }))
+      .toBeInTheDocument();
+    await fakecadDrawer().getByRole("button", { name: "Confirm" }).click();
+    expect(sent("confirm-profile")).toEqual([
+      {
+        label: "environment-data:hosted-program:confirm-profile",
+        value: {
+          environmentId: "environment-1",
+          input: { profile: "fakecad", revision: "rev-1", program: "/usr/bin/fakecad" },
+        },
+      },
+    ]);
+    expect(state.refreshProfiles).toHaveBeenCalled();
+  });
+
+  it("offers a narrower session no way to confirm or change a profile, and says why", async () => {
+    hostingBlender();
+    state.profiles = [LISTING, FAKECAD_LISTING];
+    state.canChangeProfiles = false;
+    state.canConfirmProfiles = false;
+    await using screen = await openSettings();
+    await page.getByRole("button", { name: "FakeCAD" }).click();
+    await expect
+      .element(fakecadDrawer().getByText("Confirming needs terminal access on this server."))
+      .toBeInTheDocument();
+    await expect
+      .element(
+        fakecadDrawer().getByText(
+          "Changing profiles needs settings and terminal access on this server.",
+        ),
+      )
+      .toBeInTheDocument();
+    for (const name of ["Confirm", "Edit", "Delete"]) {
+      await expect.element(fakecadDrawer().getByRole("button", { name })).not.toBeInTheDocument();
+    }
+    void screen;
+  });
+
+  it("says a confirmed profile changed since, when it or the program it finds did", async () => {
+    hostingBlender();
+    state.profiles = [
+      LISTING,
+      {
+        ...FAKECAD_LISTING,
+        program: "/home/user/.local/bin/fakecad",
+        changedSinceConfirmed: true,
+      },
+    ];
+    await using screen = await openSettings();
+    await page.getByRole("button", { name: "FakeCAD" }).click();
+    await expect
+      .element(fakecadDrawer().getByText("Changed since you confirmed it"))
+      .toBeInTheDocument();
+    await fakecadDrawer().getByRole("button", { name: "Confirm" }).click();
+    expect(sent("confirm-profile").map((command) => command.value)).toEqual([
+      {
+        environmentId: "environment-1",
+        input: {
+          profile: "fakecad",
+          revision: "rev-1",
+          program: "/home/user/.local/bin/fakecad",
+        },
+      },
+    ]);
+    void screen;
+  });
+
+  it("switches agents on for a made profile, and shows it in the Agents column", async () => {
+    hostingBlender();
+    state.profiles = [LISTING, FAKECAD_LISTING];
+    await using screen = await openSettings();
+    const row = screen.getByRole("row").filter({ hasText: "FakeCAD" });
+    await expect.element(row.getByText("Off")).toBeInTheDocument();
+    await page.getByRole("button", { name: "FakeCAD" }).click();
+    await fakecadDrawer().getByRole("switch", { name: "Allow agents to use FakeCAD" }).click();
+    expect(state.patches).toEqual([
+      { hostedPrograms: { programs: { fakecad: { allowAgents: true } } } },
+    ]);
+    void screen;
+  });
+
+  it("adds a profile from a template once its preview shows what saving runs", async () => {
+    hostingBlender();
+    state.profiles = [LISTING, FAKECAD_LISTING];
+    await using screen = await openSettings();
+    await screen.getByRole("button", { name: "Add profile" }).click();
+    const sheet = page.getByRole("dialog", { name: "New profile" });
+    const editor = sheet.getByRole("textbox");
+    const save = sheet.getByRole("button", { name: "Save" });
+    const template = JSON.parse((editor.element() as HTMLTextAreaElement).value);
+    expect(template).toMatchObject({ schemaVersion: 1, id: "my-program" });
+    await expect.element(save).toBeDisabled();
+    await editor.fill(JSON.stringify({ ...template, id: "fakecad" }));
+    await sheet.getByRole("button", { name: "Preview" }).click();
+    await expect
+      .element(sheet.getByText("A profile already has the id fakecad: choose another."))
+      .toBeVisible();
+    expect(sent("preview-profile")).toEqual([]);
+    await expect.element(save).toBeDisabled();
+
+    const krita = { ...template, id: "krita", name: "Krita", find: ["krita"] };
+    state.previewed = {
+      profile: { ...krita, origin: "user" },
+      launch: {
+        command: [{ parts: [{ value: "program" }] }, { parts: [{ value: "file" }] }],
+        env: [{ name: "KRITA_PLUGINS", parts: ["/opt/krita-plugins"] }],
+      },
+      revision: HostedProgramProfileRevision.make("rev-krita"),
+      confirmed: false,
+      program: "/usr/bin/krita",
+    };
+    await editor.fill(JSON.stringify(krita));
+    await sheet.getByRole("button", { name: "Preview" }).click();
+    const preview = sheet.getByRole("region", { name: "What saving runs" });
+    await expect.element(preview).toBeVisible();
+    expect(preview.element().textContent).toContain("On this server that is /usr/bin/krita.");
+    await expect.element(preview.getByText("KRITA_PLUGINS=/opt/krita-plugins")).toBeVisible();
+    expect(sent("preview-profile").map((command) => command.value)).toEqual([
+      { environmentId: "environment-1", input: { profile: krita } },
+    ]);
+    await expect.element(save).toBeEnabled();
+
+    // A change after the preview needs another look before it can be saved.
+    await editor.fill(JSON.stringify({ ...krita, name: "Krita 6" }));
+    await expect.element(save).toBeDisabled();
+    await expect.element(preview).not.toBeInTheDocument();
+    await editor.fill(JSON.stringify(krita));
+    await save.click();
+    expect(sent("save-profile").map((command) => command.value)).toEqual([
+      {
+        environmentId: "environment-1",
+        input: { profile: krita, revision: "rev-krita", program: "/usr/bin/krita" },
+      },
+    ]);
+    await expect.element(sheet).not.toBeInTheDocument();
   });
 });
 
