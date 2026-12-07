@@ -23930,5 +23930,11 @@
     " ao lado do projeto, que abre em modo de segurança, e o T3 Code guarda uma cópia como cópia de recuperação da thread. Esse local vem da documentação do TouchDesigner e não foi verificado no Wine."
   ],
   "9b513d02f23c1de0": "Compartilhado",
-  "2404114e3108bd96": "Ele roda no seu próprio prefixo do Wine, então compartilha as preferências, os arquivos recentes, a licença e os componentes de inicialização do seu TouchDesigner. Um servidor MCP dentro dele, como o do twozero, pode ser acessado por qualquer processo local, fora do bloqueio de agentes do T3 Code e de Permitir agentes."
+  "2404114e3108bd96": "Ele roda no seu próprio prefixo do Wine, então compartilha as preferências, os arquivos recentes, a licença e os componentes de inicialização do seu TouchDesigner. Um servidor MCP dentro dele, como o do twozero, pode ser acessado por qualquer processo local, fora do bloqueio de agentes do T3 Code e de Permitir agentes.",
+  "0a92f0797df25fbe": [
+    "O ",
+    ["program"],
+    " ainda não respondeu. Confira o painel antes de tentar de novo."
+  ],
+  "89ad2d1e3395a5d9": "O Wine desenha o TouchDesigner 22 px menor que a janela, então aparece uma faixa fina na parte de baixo do painel."
 }

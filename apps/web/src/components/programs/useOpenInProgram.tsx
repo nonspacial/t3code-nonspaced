@@ -17,6 +17,7 @@ import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
 import { useBlenderRoleStore } from "../blender/blenderRole";
+import { useOpenAnyway } from "../blender/OpenAnyway";
 
 /** A profile's program the palette opens a file in, by the one kind of file it lists. */
 export interface ProgramToOpen {
@@ -52,9 +53,11 @@ export function useOpenInProgram(
   );
   const open = useAtomCommand(hostedBlenderEnvironment.openProgram, { reportFailure: false });
   const available = canOpen && state !== null && state.status !== "unavailable";
+  const memory = useOpenAnyway();
   const showPane = () => useRightPanelStore.getState().open(threadRef, "programs");
 
-  const openFile = async (relativePath: string, workingCopy?: boolean) => {
+  /** `openAnyway`: the person said yes to opening past the machine's memory. */
+  const openFile = async (relativePath: string, workingCopy?: boolean, openAnyway = false) => {
     const result = await open({
       environmentId: threadRef.environmentId,
       input: {
@@ -62,14 +65,18 @@ export function useOpenInProgram(
         profile: program.id,
         relativePath,
         ...(workingCopy === undefined ? {} : { workingCopy }),
+        ...(openAnyway ? { openAnyway } : {}),
       },
     });
-    onSettled?.();
     if (result._tag === "Success") {
+      onSettled?.();
       useBlenderRoleStore.getState().setProgram(threadRef, program.id);
       return showPane();
     }
     const error = squashAtomCommandFailure(result);
+    // Asked, never queued: the open stays the one waiting until the person answers.
+    if (memory.ask(error, () => void openFile(relativePath, workingCopy, true), onSettled)) return;
+    onSettled?.();
     // Switched off, or the hidden display is missing: the pane says what.
     if (
       isHostedBlenderError(error) &&
@@ -99,5 +106,5 @@ export function useOpenInProgram(
       }),
     );
   };
-  return { available, open: openFile };
+  return { available, open: openFile, dialog: memory.dialog };
 }

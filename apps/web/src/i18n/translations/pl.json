@@ -25628,5 +25628,11 @@
     " obok projektu; plik ten otwiera się w trybie awaryjnym, a T3 Code zachowuje jego kopię jako kopię odzyskiwania wątku. To położenie pochodzi z dokumentacji TouchDesigner i nie zostało sprawdzone pod Wine."
   ],
   "9b513d02f23c1de0": "Współdzielone",
-  "2404114e3108bd96": "Działa w Twoim własnym prefiksie Wine, więc współdzieli ustawienia, ostatnie pliki, licencję i komponenty startowe Twojego TouchDesigner. Serwer MCP działający w nim, na przykład twozero, jest dostępny dla każdego lokalnego procesu, poza blokadą agentów T3 Code i ustawieniem Zezwalaj agentom."
+  "2404114e3108bd96": "Działa w Twoim własnym prefiksie Wine, więc współdzieli ustawienia, ostatnie pliki, licencję i komponenty startowe Twojego TouchDesigner. Serwer MCP działający w nim, na przykład twozero, jest dostępny dla każdego lokalnego procesu, poza blokadą agentów T3 Code i ustawieniem Zezwalaj agentom.",
+  "0a92f0797df25fbe": [
+    "Program ",
+    ["program"],
+    " jeszcze nie odpowiedział. Sprawdź panel, zanim spróbujesz ponownie."
+  ],
+  "89ad2d1e3395a5d9": "Wine rysuje TouchDesigner o 22 px krótszy niż okno, więc na dole panelu widać wąski pasek."
 }

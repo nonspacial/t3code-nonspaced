@@ -23981,5 +23981,10 @@
     " neben das Projekt, das im abgesicherten Modus geöffnet wird, und T3 Code behält eine Kopie als Wiederherstellungskopie des Threads. Dieser Speicherort stammt aus der Dokumentation von TouchDesigner und wurde unter Wine nicht überprüft."
   ],
   "9b513d02f23c1de0": "Geteilt",
-  "2404114e3108bd96": "Es läuft in deinem eigenen Wine-Prefix und teilt daher die Einstellungen, zuletzt verwendeten Dateien, Lizenz und Start-Komponenten deines TouchDesigner. Ein MCP-Server darin, etwa der von twozero, ist für jeden lokalen Prozess erreichbar, außerhalb der Agentensperre von T3 Code und von „Agenten erlauben“."
+  "2404114e3108bd96": "Es läuft in deinem eigenen Wine-Prefix und teilt daher die Einstellungen, zuletzt verwendeten Dateien, Lizenz und Start-Komponenten deines TouchDesigner. Ein MCP-Server darin, etwa der von twozero, ist für jeden lokalen Prozess erreichbar, außerhalb der Agentensperre von T3 Code und von „Agenten erlauben“.",
+  "0a92f0797df25fbe": [
+    ["program"],
+    " hat noch nicht geantwortet. Sieh im Bereich nach, bevor du es erneut versuchst."
+  ],
+  "89ad2d1e3395a5d9": "Wine zeichnet TouchDesigner 22 px kürzer als das Fenster, daher ist unten im Bereich ein schmaler Streifen zu sehen."
 }

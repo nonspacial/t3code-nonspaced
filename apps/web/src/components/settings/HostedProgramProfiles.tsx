@@ -557,12 +557,18 @@ function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
         );
       case TOUCHDESIGNER_PROFILE_ID:
         return (
-          <T>
-            TouchDesigner has no timed autosave. If it crashes it writes{" "}
-            <Var>{"CrashAutoSave.<name>.toe"}</Var> beside the project, which opens in safe mode,
-            and T3 Code keeps a copy as the thread's recovery copy. That location is from
-            TouchDesigner's documentation and hasn't been checked under Wine.
-          </T>
+          <>
+            <T>
+              TouchDesigner has no timed autosave. If it crashes it writes{" "}
+              <Var>{"CrashAutoSave.<name>.toe"}</Var> beside the project, which opens in safe mode,
+              and T3 Code keeps a copy as the thread's recovery copy. That location is from
+              TouchDesigner's documentation and hasn't been checked under Wine.
+            </T>{" "}
+            <T>
+              Wine draws TouchDesigner 22 px short of the window, so a thin strip shows at the
+              bottom of the pane.
+            </T>
+          </>
         );
     }
   }

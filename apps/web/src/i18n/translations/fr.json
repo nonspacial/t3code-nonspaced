@@ -24027,5 +24027,10 @@
     " à côté du projet, qui s’ouvre en mode sans échec, et T3 Code en garde une copie comme copie de récupération du fil. Cet emplacement vient de la documentation de TouchDesigner et n’a pas été vérifié sous Wine."
   ],
   "9b513d02f23c1de0": "Partagé",
-  "2404114e3108bd96": "Il s’exécute dans votre propre préfixe Wine : il partage donc les préférences, les fichiers récents, la licence et les composants de démarrage de votre TouchDesigner. Un serveur MCP qui s’y trouve, comme celui de twozero, est accessible à tout processus local, en dehors du verrou des agents de T3 Code et d’Autoriser les agents."
+  "2404114e3108bd96": "Il s’exécute dans votre propre préfixe Wine : il partage donc les préférences, les fichiers récents, la licence et les composants de démarrage de votre TouchDesigner. Un serveur MCP qui s’y trouve, comme celui de twozero, est accessible à tout processus local, en dehors du verrou des agents de T3 Code et d’Autoriser les agents.",
+  "0a92f0797df25fbe": [
+    ["program"],
+    " n’a pas encore répondu. Regardez le panneau avant de réessayer."
+  ],
+  "89ad2d1e3395a5d9": "Wine dessine TouchDesigner 22 px plus court que la fenêtre : une fine bande apparaît en bas du panneau."
 }

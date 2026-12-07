@@ -113,11 +113,9 @@ function PaletteOpen(props: OpenRequest) {
 }
 
 function PaletteProgramOpen(props: OpenRequest & { readonly program: ProgramToOpen }) {
-  useStartWhenReady(
-    props,
-    useOpenInProgram(props.threadRef, props.program, () => settle(props.id)),
-  );
-  return null;
+  const opener = useOpenInProgram(props.threadRef, props.program, () => settle(props.id));
+  useStartWhenReady(props, opener);
+  return opener.dialog;
 }
 
 /** Starts the request once its opener can, while its thread is still the one on screen. */

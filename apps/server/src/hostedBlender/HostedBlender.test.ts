@@ -936,7 +936,8 @@ const recoveryOf = (hostedDir: string, key = CUBE, thread: string = threadId) =>
     const profile = record.profile ?? "blender";
     const recordKey = profile === "blender" ? fileKey : `${profile}|${fileKey}`;
     if (recordKey !== key) continue;
-    const session = NodePath.join(root, folder, "session.blend");
+    // Another program's copy keeps its snapshot's own name.
+    const session = NodePath.join(root, folder, record.copyName ?? "session.blend");
     return {
       record,
       session,
@@ -1906,6 +1907,71 @@ describe("Salvaging what a stopped server left", () => {
           "autosaved work",
         );
       }).pipe(Effect.scoped),
+  );
+
+  it.effect.each([
+    { crashFile: "written after it launched", stale: false },
+    { crashFile: "left from before it launched", stale: true },
+  ])("a leftover's crash file beside the project $crashFile is kept only if new", ({ stale }) =>
+    Effect.gen(function* () {
+      const dir = yield* tempDir("salvage-crash-beside");
+      const real = NodeFS.realpathSync(dir);
+      const launchDir = NodePath.join(
+        dir,
+        "userdata",
+        "hosted-programs",
+        "fakecad",
+        "launches",
+        "left",
+      );
+      NodeFS.mkdirSync(NodePath.join(launchDir, "tmp"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
+      const launchedAt = (EARLIER_RUN_SECONDS + 1000) * 1000;
+      NodeFS.writeFileSync(
+        NodePath.join(launchDir, "launch.json"),
+        JSON.stringify({
+          threadId,
+          relativePath: "drawing.fcad",
+          role: "working",
+          workspaceRoot: real,
+          profile: "fakecad",
+        }),
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(launchDir, "run.json"),
+        JSON.stringify({
+          restore: "none",
+          endFile: {
+            file: { kind: "workspace", relativePath: "drawing.fcad" },
+            path: NodePath.join(real, "drawing.fcad"),
+            since: launchedAt,
+          },
+          saved: false,
+          clean: false,
+        }),
+      );
+      const crashFile = NodePath.join(dir, "Crash.drawing.fcad");
+      NodeFS.writeFileSync(crashFile, "crash work");
+      const at = stale ? EARLIER_RUN_SECONDS : EARLIER_RUN_SECONDS + 2000;
+      NodeFS.utimesSync(crashFile, at, at);
+      const bin = fakeTools(dir);
+      const service = yield* serviceFor(
+        layerFor({
+          env: { PATH: bin },
+          helper: NodePath.join(bin, "helper"),
+          workspaceRoot: dir,
+          baseDir: dir,
+        }).pipe(Layer.provide(Layer.succeed(AgentProfiles, [BLENDER_PROFILE, CRASH_BESIDE]))),
+      );
+      const state = yield* service
+        .threadState(threadId)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      const [fakecad] = othersOf(state);
+      assert.strictEqual(fakecad?.status, "crashed");
+      if (fakecad?.status !== "crashed") return;
+      expect(fakecad.copies.map((copy) => copy.recovery)).toEqual([!stale]);
+      expect(NodeFS.readFileSync(crashFile, "utf8")).toBe("crash work");
+    }).pipe(Effect.scoped),
   );
 });
 
@@ -9248,6 +9314,17 @@ const FAKECAD = {
   quit: { saveShortcut: "Ctrl+S" },
 } satisfies HostedProgramProfile;
 
+/** FakeCAD writing a crash file beside its project, as TouchDesigner's CrashAutoSave. */
+const CRASH_BESIDE: HostedProgramProfile = {
+  ...FAKECAD,
+  recovery: {
+    files: [{ name: "{projectDir}/Crash.{stem}.fcad", sinceOpen: true }],
+    note: "FakeCAD writes a crash file beside its project.",
+  },
+};
+/** A time well before any test's launch, in seconds, for files an earlier run left. */
+const EARLIER_RUN_SECONDS = 1_000_000_000;
+
 /** FakeCAD as a profile with no title marker: T3 can't tell whether it is unsaved. */
 const UNMARKED: HostedProgramProfile = {
   ...FAKECAD,
@@ -10060,33 +10137,48 @@ describe("A program without a hook", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a crash file beside the project is kept, and left where the program finds it", () =>
-    Effect.gen(function* () {
-      // As TouchDesigner's CrashAutoSave.<name>.toe, written beside its project as it crashes.
-      const crashing: HostedProgramProfile = {
-        ...FAKECAD,
-        recovery: {
-          files: [{ name: "{projectDir}/Crash.{stem}.fcad", sinceOpen: true }],
-          note: "FakeCAD writes a crash file beside its project.",
-        },
-      };
-      const { dir, openRunning, awaitStatus, answer } = yield* fakecad(
-        "hookless-crash-file",
-        { dirty: true },
-        crashing,
-      );
-      yield* openRunning;
-      NodeFS.writeFileSync(NodePath.join(dir, "Crash.drawing.fcad"), "crash work");
-      answer("crash");
-      expect(yield* awaitStatus("crashed")).toEqual({
-        status: "crashed",
-        relativePath: "drawing.fcad",
-        recovery: true,
-      });
-      expect(NodeFS.readFileSync(NodePath.join(dir, "Crash.drawing.fcad"), "utf8")).toBe(
-        "crash work",
-      );
-    }).pipe(Effect.scoped),
+  it.live.each([
+    { crashFile: "written as it crashed", kind: "fresh" },
+    { crashFile: "left from an earlier run", kind: "stale" },
+    { crashFile: "that is a link to a file elsewhere", kind: "link" },
+  ] as const)(
+    "a crash file beside the project $crashFile is kept only if new and its own, and left in place",
+    ({ kind }) =>
+      Effect.gen(function* () {
+        const { dir, openRunning, awaitState, answer } = yield* fakecad(
+          "hookless-crash-file",
+          { dirty: true },
+          CRASH_BESIDE,
+        );
+        const crashFile = NodePath.join(dir, "Crash.drawing.fcad");
+        if (kind === "stale") {
+          NodeFS.writeFileSync(crashFile, "an earlier crash");
+          NodeFS.utimesSync(crashFile, EARLIER_RUN_SECONDS, EARLIER_RUN_SECONDS);
+        }
+        yield* openRunning;
+        if (kind === "fresh") NodeFS.writeFileSync(crashFile, "crash work");
+        if (kind === "link") {
+          const elsewhere = NodePath.join(dir, "elsewhere.bin");
+          NodeFS.writeFileSync(elsewhere, "not the program's");
+          NodeFS.symlinkSync(elsewhere, crashFile);
+        }
+        answer("crash");
+        const crashed = yield* awaitState((state) => state.status === "crashed");
+        expect(card(crashed)).toEqual({
+          status: "crashed",
+          relativePath: "drawing.fcad",
+          recovery: kind === "fresh",
+        });
+        expect(NodeFS.readFileSync(crashFile, "utf8")).toBe(
+          { fresh: "crash work", stale: "an earlier crash", link: "not the program's" }[kind],
+        );
+        if (kind !== "fresh") return;
+        // FakeCAD can't restore it in place, so the card says where the kept copy is: under the
+        // crash file's own name, which the program can open.
+        const copyPath = "copies" in crashed ? crashed.copies[0]?.copyPath : undefined;
+        expect(copyPath).toMatch(/\/Crash\.drawing\.fcad$/);
+        expect(NodeFS.readFileSync(copyPath!, "utf8")).toBe("crash work");
+      }).pipe(Effect.scoped),
   );
 
   it.live("a close has one answer window, however slowly the helper answers", () =>

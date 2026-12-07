@@ -146,6 +146,8 @@ export type CommandPaletteUiAction =
       readonly context: CommandPaletteReturnContext;
       /** With `blend-files`: how the picked file opens. */
       readonly workingCopy?: boolean;
+      /** With `blend-files`: the program it lists and opens files for; Blender without one. */
+      readonly program?: ProgramToOpen;
     }
   | { readonly _tag: "BackToCommand" };
 
@@ -193,6 +195,7 @@ export function reduceCommandPaletteUiState(
         session: state.open ? session : session + 1,
         parentSearch: action.context,
         ...(action.workingCopy === undefined ? {} : { blendWorkingCopy: action.workingCopy }),
+        ...(action.program === undefined ? {} : { blendProgram: action.program }),
       };
     case "BackToCommand":
       return state.open && state.mode !== "command"

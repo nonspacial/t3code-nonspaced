@@ -112,7 +112,10 @@ export function useQuitHostedBlender(
         title:
           program === undefined ? blenderTitle : gt`Couldn't quit ${{ program: program.name }}`,
         description: isQuitUnanswered(cause)
-          ? gt`${{ program: program?.name ?? BLENDER_NAME }} didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing.`
+          ? // Without a hook the close has gone to its window, which may still answer it.
+            program !== undefined && !discards
+            ? gt`${{ program: program.name }} hasn't answered yet. Check the pane before trying again.`
+            : gt`${{ program: program?.name ?? BLENDER_NAME }} didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing.`
           : program === undefined && isDiscardUnconfirmed(cause)
             ? gt`Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.`
             : formatEnvironmentQueryError(cause, m),

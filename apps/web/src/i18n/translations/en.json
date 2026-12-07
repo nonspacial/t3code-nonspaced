@@ -23615,5 +23615,7 @@
     " beside the project, which opens in safe mode, and T3 Code keeps a copy as the thread's recovery copy. That location is from TouchDesigner's documentation and hasn't been checked under Wine."
   ],
   "9b513d02f23c1de0": "Shared",
-  "2404114e3108bd96": "It runs in your own Wine prefix, so it shares your TouchDesigner's preferences, recent files, licence and startup components. An MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents."
+  "2404114e3108bd96": "It runs in your own Wine prefix, so it shares your TouchDesigner's preferences, recent files, licence and startup components. An MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents.",
+  "0a92f0797df25fbe": [["program"], " hasn't answered yet. Check the pane before trying again."],
+  "89ad2d1e3395a5d9": "Wine draws TouchDesigner 22 px short of the window, so a thin strip shows at the bottom of the pane."
 }
