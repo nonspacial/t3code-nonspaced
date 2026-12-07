@@ -613,7 +613,13 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
       Effect.mapError(
         (error) =>
           new HostedBlenderSetupError({
-            reason: error.reason === "programInstalled" ? "nothingToInstall" : error.reason,
+            // A launch never answers these two; they are the generic setup's own checks.
+            reason:
+              error.reason === "programInstalled"
+                ? "nothingToInstall"
+                : error.reason === "hostingOff"
+                  ? "unavailable"
+                  : error.reason,
           }),
       ),
     );

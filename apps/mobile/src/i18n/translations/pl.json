@@ -15143,5 +15143,9 @@
   "52df3e56b72846a5": "Uwagi dla agenta",
   "cb3480fe78f8d8dc": "Flatpak albo mój program uruchamiający w ~/bin/krita",
   "59c6db6f1e5c5c00": "Agent pracuje w nowym wątku z twoim domyślnym modelem i trybem. Zapisuje profil, testowo uruchamia program, zamyka go i wraca ze zrzutem ekranu. Proponuje istniejący MCP dla programu i pyta przed zainstalowaniem jakiegokolwiek innego kodu.",
-  "a2d4eb159dc8d8d0": "Uruchom wątek konfiguracji"
+  "a2d4eb159dc8d8d0": "Uruchom wątek konfiguracji",
+  "09948079f5f4440c": [
+    ["program"],
+    " nie jest tu zainstalowany. Włącz Hosted programs powyżej, a agent będzie mógł go zainstalować w nowym wątku."
+  ]
 }

@@ -1,3 +1,6 @@
+// @effect-diagnostics nodeBuiltinImport:off - each kept frame gets its own random name.
+import * as NodeCrypto from "node:crypto";
+
 import type {
   HostedProgramProfileId,
   HostedProgramTestScreenshot,
@@ -10,8 +13,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import { forkParked } from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import type { ProgramTest } from "./HostedBlender.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
@@ -49,25 +55,43 @@ const make = Effect.gen(function* () {
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const screenshotPath = (id: string) =>
-    path.join(stateRootOf(path, config.stateDir, id), "tested.png");
+  const dirOf = (id: string) => stateRootOf(path, config.stateDir, id);
+  const framePath = (id: string, frame: string) => path.join(dirOf(id), `tested-${frame}.png`);
+  // One mark at a time: a frame is written, referenced and the others removed in one turn.
+  const lock = yield* Semaphore.make(1);
 
-  const keepScreenshot = Effect.fn("ProgramTestMarks.keepScreenshot")(
-    function* (id: string, png: Uint8Array | null) {
-      const file = screenshotPath(id);
-      if (png === null) {
-        yield* fileSystem.remove(file, { force: true });
-        return false;
-      }
-      yield* fileSystem.makeDirectory(path.dirname(file), { recursive: true });
-      const staging = `${file}.${process.pid}.tmp`;
-      yield* fileSystem.writeFile(staging, png);
-      yield* fileSystem.rename(staging, file);
-      return true;
+  /** Removes the profile's frames but `keep`, the one its mark references now. */
+  const dropFramesBut = (id: string, keep: string | undefined) =>
+    fileSystem.readDirectory(dirOf(id)).pipe(
+      Effect.orElseSucceed((): ReadonlyArray<string> => []),
+      Effect.flatMap((names) =>
+        Effect.forEach(
+          names.filter(
+            (name) =>
+              name.startsWith("tested") &&
+              name.endsWith(".png") &&
+              name !== (keep === undefined ? "" : `tested-${keep}.png`),
+          ),
+          (name) => fileSystem.remove(path.join(dirOf(id), name), { force: true }),
+          { discard: true },
+        ),
+      ),
+      Effect.ignore,
+    );
+
+  /** The frame under its own name, which only this test's mark references; none if not kept. */
+  const keepFrame = Effect.fn("ProgramTestMarks.keepFrame")(
+    function* (id: string, png: Uint8Array) {
+      const frame = NodeCrypto.randomUUID();
+      const file = framePath(id, frame);
+      yield* fileSystem.makeDirectory(dirOf(id), { recursive: true });
+      yield* fileSystem.writeFile(`${file}.tmp`, png);
+      yield* fileSystem.rename(`${file}.tmp`, file);
+      return frame;
     },
     Effect.catch((cause) =>
       Effect.logWarning("couldn't keep a tested profile's screenshot", { cause }).pipe(
-        Effect.as(false),
+        Effect.as(undefined),
       ),
     ),
   );
@@ -82,22 +106,27 @@ const make = Effect.gen(function* () {
       if (test.evidence === "hook" && !resolved.confirmed) return;
       const revision = revisionOf(test.profile);
       // A test of an earlier version, or of another program than the profile runs now, marks
-      // nothing: the profile, or the program it runs, changed while it ran.
+      // nothing: the profile, or the program it runs (a built-in's version as the launch found
+      // it), changed while it ran.
       if (revision !== resolved.revision) return;
       const program = testedProgramOf(resolved);
       if (program.program === undefined || program.program !== test.program) return;
-      const screenshot = yield* keepScreenshot(id, test.frame?.png ?? null);
+      if (program.version !== test.version) return;
+      const frame = test.frame === null ? undefined : yield* keepFrame(id, test.frame.png);
       const tested: HostedProgramTested = {
         at: DateTime.formatIso(yield* DateTime.now),
         revision,
         ...program,
         threadId: test.threadId,
-        screenshot,
+        screenshot: frame !== undefined,
+        ...(frame === undefined ? {} : { frame }),
       };
       yield* settings.updateHostedProgramProfiles((current) =>
         Effect.succeed({ tested: { ...current.tested, [id]: tested } }),
       );
+      yield* dropFramesBut(id, frame);
     },
+    (effect) => lock.withPermits(1)(effect),
     Effect.catchCause((cause) =>
       Effect.logWarning("couldn't mark a hosted program profile tested", { cause }),
     ),
@@ -110,10 +139,13 @@ const make = Effect.gen(function* () {
       const current = yield* settings.getSettings;
       const resolved = yield* resolve(id);
       const tested = current.hostedPrograms.tested?.[id];
-      if (resolved === undefined || tested?.screenshot !== true || !testedNow(resolved, tested)) {
+      if (resolved === undefined || tested === undefined || !testedNow(resolved, tested)) {
+        // A mark no longer of the profile keeps no frame either.
+        yield* lock.withPermits(1)(dropFramesBut(id, undefined));
         return { screenshot: null };
       }
-      const png = yield* fileSystem.readFile(screenshotPath(id));
+      if (tested.frame === undefined) return { screenshot: null };
+      const png = yield* fileSystem.readFile(framePath(id, tested.frame));
       return {
         screenshot: {
           mimeType: "image/png" as const,
@@ -122,6 +154,27 @@ const make = Effect.gen(function* () {
       };
     },
     Effect.orElseSucceed((): HostedProgramTestScreenshot => ({ screenshot: null })),
+  );
+
+  // A mark a profile's change cleared, or one replaced, takes its frame with it.
+  yield* forkParked(
+    Stream.unwrap(settings.subscribeChanges).pipe(
+      Stream.map((next) => next.hostedPrograms.tested ?? {}),
+      Stream.changesWith((a, b) => JSON.stringify(a) === JSON.stringify(b)),
+      Stream.runForEach((tested) =>
+        fileSystem.readDirectory(path.join(config.stateDir, "hosted-programs")).pipe(
+          Effect.orElseSucceed((): ReadonlyArray<string> => []),
+          Effect.flatMap((ids) =>
+            Effect.forEach(ids, (id) => lock.withPermits(1)(dropFramesBut(id, tested[id]?.frame)), {
+              discard: true,
+            }),
+          ),
+        ),
+      ),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("tested marks stopped following settings", { cause }),
+      ),
+    ),
   );
 
   return ProgramTestMarks.of({ mark, screenshot });

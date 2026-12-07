@@ -24122,5 +24122,13 @@
       "v": "v"
     },
     ": Sein Fenster passte, und es hat auf ein Schließen geantwortet."
+  ],
+  "0afda001f6c54c02": "Schalte zuerst Hosted programs ein: Der Agent richtet das Programm mit den Programmwerkzeugen von T3 Code ein, die Agenten nur bekommen, solange es eingeschaltet ist.",
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ist hier nicht installiert. Schalte oben Hosted programs ein, dann kann ein Agent es in einem neuen Thread installieren."
   ]
 }

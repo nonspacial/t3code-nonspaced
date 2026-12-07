@@ -181,7 +181,8 @@ export function SettingsHostedProgramsRouteScreen({
               )
             ) : (
               <SettingsSection title={gt`Profiles`}>
-                <CreateWithAgent environmentId={environmentId} />
+                {/* Its agent works through the program tools, which only hosting on gives it. */}
+                {enabled ? <CreateWithAgent environmentId={environmentId} /> : null}
                 {listings.map((listing) => (
                   <NavigationRow
                     key={listing.profile.id}
@@ -414,7 +415,11 @@ function ProfileDetails(props: {
         <Text className="text-xs text-foreground-muted">{badges.join(" · ")}</Text>
       </View>
       {!builtIn && listing.program === undefined ? (
-        <InstallWithAgent environmentId={props.environmentId} listing={listing} />
+        <InstallWithAgent
+          environmentId={props.environmentId}
+          listing={listing}
+          hostingOn={settings.config?.settings.hostedPrograms.enabled === true}
+        />
       ) : null}
       <ProfileReview {...props} />
       <SettingsSection>
@@ -614,6 +619,8 @@ function TestedFact(props: {
 function InstallWithAgent(props: {
   readonly environmentId: EnvironmentId;
   readonly listing: HostedProgramListing;
+  /** Hosted programs is on: a setup thread's agent works through its program tools. */
+  readonly hostingOn: boolean;
 }) {
   const gt = useGT();
   const openThread = useOpenThread();
@@ -626,6 +633,13 @@ function InstallWithAgent(props: {
   const [starting, setStarting] = useState(false);
   const { profile, setupThread } = props.listing;
   if (!canStart) return null;
+  if (!props.hostingOn) {
+    return (
+      <Text className="text-sm">
+        {gt`${{ program: profile.name }} isn't installed here. Turn on Hosted programs above, and an agent can install it in a new thread.`}
+      </Text>
+    );
+  }
   const start = async () => {
     setStarting(true);
     const result = await install({

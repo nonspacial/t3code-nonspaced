@@ -24072,5 +24072,13 @@
       "v": "v"
     },
     ": a janela correspondeu e respondeu a um fechamento."
+  ],
+  "0afda001f6c54c02": "Ative Hosted programs primeiro: o agente configura o programa com as ferramentas de programas do T3 Code, que os agentes só recebem enquanto ele está ativado.",
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " não está instalado aqui. Ative Hosted programs acima e um agente poderá instalá-lo em uma nova thread."
   ]
 }

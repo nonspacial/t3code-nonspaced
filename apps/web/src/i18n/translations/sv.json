@@ -23899,5 +23899,13 @@
       "v": "v"
     },
     ": fönstret matchade och det svarade på en stängning."
+  ],
+  "0afda001f6c54c02": "Slå på Hosted programs först: agenten ställer in programmet med T3 Codes programverktyg, som agenter bara får medan det är påslaget.",
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är inte installerat här. Slå på Hosted programs ovan, så kan en agent installera det i en ny tråd."
   ]
 }

@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  BLENDER_NAME,
+  hostedProgramSetupAvailable,
+  servesHostedPrograms,
+} from "@t3tools/client-runtime/state/hosted-blender";
 import {
   activeRailId,
   copyTargetOf,
@@ -131,7 +135,9 @@ function OpenProgramMenu(props: {
   const state = useHostedBlenderState(props.threadRef);
   // Asked only while the menu is open, and only of a host that serves hosted programs; one from
   // before them has only Blender.
-  const serves = servesHostedPrograms(useServerConfigs().get(props.threadRef.environmentId));
+  const config = useServerConfigs().get(props.threadRef.environmentId);
+  const serves = servesHostedPrograms(config);
+  const setupAvailable = hostedProgramSetupAvailable(config);
   const listings = useHostedProgramProfiles(
     open && serves ? props.threadRef.environmentId : null,
   ).listings;
@@ -218,7 +224,7 @@ function OpenProgramMenu(props: {
           })}
         </MenuGroup>
         <MenuSeparator />
-        {canCreate ? (
+        {canCreate && setupAvailable ? (
           <MenuItem
             onClick={() =>
               void navigate({

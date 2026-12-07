@@ -166,7 +166,7 @@ export function HostedProgramProfiles(props: {
     <SettingsSection id="hosted-program-profiles" title={gt`Profiles`} variant="plain">
       {canAdd || canCreate ? (
         <div className="mb-2 flex justify-end gap-2">
-          {canCreate ? (
+          {canCreate && hostingOn ? (
             <Button size="sm" variant="outline" onClick={() => setCreating(true)}>
               <BotIcon />
               <T context="an agent makes a program profile">Create with agent</T>
@@ -254,12 +254,19 @@ export function HostedProgramProfiles(props: {
               <T>Name a program no profile covers yet, and an agent sets it up in a new thread.</T>
             </SheetDescription>
           </SheetHeader>
-          {creating && canCreate ? (
+          {!creating || !canCreate ? null : hostingOn ? (
             <CreateWithAgentForm
               environmentId={props.environmentId}
               onCancel={() => setCreating(false)}
             />
-          ) : null}
+          ) : (
+            <p className="px-6 pb-6 text-sm">
+              <T>
+                Turn on Hosted programs first: the agent sets the program up with T3 Code's program
+                tools, which agents only get while it is on.
+              </T>
+            </p>
+          )}
         </SheetPopup>
       </Sheet>
       <Sheet open={adding} onOpenChange={(open) => !open && setAdding(false)}>
@@ -829,7 +836,11 @@ function ProfileDetails(props: {
         </SheetDescription>
       </SheetHeader>
       {installOffer(props.listing) === null ? null : (
-        <InstallWithAgent environmentId={props.environmentId} listing={props.listing} />
+        <InstallWithAgent
+          environmentId={props.environmentId}
+          listing={props.listing}
+          hostingOn={props.hostingOn}
+        />
       )}
       <ProfileReview
         environmentId={props.environmentId}

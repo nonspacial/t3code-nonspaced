@@ -14025,5 +14025,9 @@
   "52df3e56b72846a5": "Notas para el agente",
   "cb3480fe78f8d8dc": "El Flatpak, o mi lanzador en ~/bin/krita",
   "59c6db6f1e5c5c00": "El agente trabaja en un hilo nuevo con tu modelo y modo predeterminados. Escribe el perfil, abre el programa de prueba, lo cierra e informa con una captura de pantalla. Propone un MCP existente para el programa y pregunta antes de instalar cualquier otro código.",
-  "a2d4eb159dc8d8d0": "Iniciar hilo de configuración"
+  "a2d4eb159dc8d8d0": "Iniciar hilo de configuración",
+  "09948079f5f4440c": [
+    ["program"],
+    " no está instalado aquí. Activa Hosted programs arriba y un agente podrá instalarlo en un hilo nuevo."
+  ]
 }

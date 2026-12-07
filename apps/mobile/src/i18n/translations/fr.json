@@ -14079,5 +14079,9 @@
   "52df3e56b72846a5": "Notes pour l'agent",
   "cb3480fe78f8d8dc": "Le Flatpak, ou mon lanceur dans ~/bin/krita",
   "59c6db6f1e5c5c00": "L'agent travaille dans un nouveau fil avec votre modèle et votre mode par défaut. Il écrit le profil, lance le programme pour le tester, le ferme et revient avec une capture d'écran. Il propose un MCP existant pour le programme et demande avant d'installer tout autre code.",
-  "a2d4eb159dc8d8d0": "Démarrer le fil de configuration"
+  "a2d4eb159dc8d8d0": "Démarrer le fil de configuration",
+  "09948079f5f4440c": [
+    ["program"],
+    " n'est pas installé ici. Activez Hosted programs ci-dessus, et un agent pourra l'installer dans un nouveau fil."
+  ]
 }

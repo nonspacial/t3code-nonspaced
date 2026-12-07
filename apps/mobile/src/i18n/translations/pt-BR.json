@@ -14016,5 +14016,9 @@
   "52df3e56b72846a5": "Notas para o agente",
   "cb3480fe78f8d8dc": "O Flatpak, ou meu inicializador em ~/bin/krita",
   "59c6db6f1e5c5c00": "O agente trabalha em uma nova thread com seu modelo e modo padrão. Ele escreve o perfil, abre o programa para testar, fecha-o e responde com uma captura de tela. Ele propõe um MCP existente para o programa e pergunta antes de instalar qualquer outro código.",
-  "a2d4eb159dc8d8d0": "Iniciar thread de configuração"
+  "a2d4eb159dc8d8d0": "Iniciar thread de configuração",
+  "09948079f5f4440c": [
+    ["program"],
+    " não está instalado aqui. Ative Hosted programs acima e um agente poderá instalá-lo em uma nova thread."
+  ]
 }

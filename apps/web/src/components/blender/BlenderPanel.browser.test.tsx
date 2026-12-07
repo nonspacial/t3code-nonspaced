@@ -198,7 +198,11 @@ vi.mock(import("~/state/entities"), async (original) => ({
     new Map([
       [
         "environment-1",
-        { environment: { capabilities: stream.servesPrograms ? { hostedPrograms: true } : {} } },
+        {
+          environment: { capabilities: stream.servesPrograms ? { hostedPrograms: true } : {} },
+          // Hosted programs on, as a thread using the pane has them.
+          settings: { hostedPrograms: { enabled: true } },
+        },
       ],
     ])) as never,
 }));

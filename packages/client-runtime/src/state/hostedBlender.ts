@@ -168,6 +168,19 @@ export const programOfThread = (
   otherPrograms(state).find((other) => other.program.id === profile) ?? null;
 
 /** Whether the connected server serves `hostedProgram.*`; the older names until it is known. */
+/**
+ * Install and Create with agent can start a setup thread: the host serves hosted programs and has
+ * them on, since a setup thread's agent works through the program tools that off withholds.
+ */
+export const hostedProgramSetupAvailable = (
+  config:
+    | (Parameters<typeof servesHostedPrograms>[0] & {
+        readonly settings?: { readonly hostedPrograms: { readonly enabled: boolean } };
+      })
+    | null
+    | undefined,
+) => servesHostedPrograms(config) && config?.settings?.hostedPrograms.enabled === true;
+
 export const servesHostedProgramsNow = currentSession().pipe(
   Effect.flatMap((session) => session.initialConfig),
   Effect.map(servesHostedPrograms),

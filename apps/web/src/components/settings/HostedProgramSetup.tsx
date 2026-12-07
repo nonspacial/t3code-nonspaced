@@ -65,6 +65,8 @@ function useStartSetupThread(environmentId: EnvironmentId) {
 export function InstallWithAgent(props: {
   readonly environmentId: EnvironmentId;
   readonly listing: HostedProgramListing;
+  /** Hosted programs is on: a setup thread's agent works through its program tools. */
+  readonly hostingOn: boolean;
 }) {
   const canStart = useAtomValue(
     hostedBlenderEnvironment.installProgramWithAgent.permissionAtom(props.environmentId),
@@ -75,6 +77,16 @@ export function InstallWithAgent(props: {
   const { starting, start } = useStartSetupThread(props.environmentId);
   const { profile } = props.listing;
   if (!canStart) return null;
+  if (!props.hostingOn) {
+    return (
+      <p className="mx-6 mb-4 rounded-lg border p-3 text-sm">
+        <T>
+          <Var>{profile.name}</Var> isn't installed here. Turn on Hosted programs above, and an
+          agent can install it in a new thread.
+        </T>
+      </p>
+    );
+  }
   return (
     <div className="mx-6 mb-4 flex flex-col gap-2 rounded-lg border p-3 text-sm">
       <p>

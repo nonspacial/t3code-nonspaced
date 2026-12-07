@@ -13879,5 +13879,9 @@
   "52df3e56b72846a5": "Anteckningar till agenten",
   "cb3480fe78f8d8dc": "Flatpak-versionen, eller min startfil i ~/bin/krita",
   "59c6db6f1e5c5c00": "Agenten arbetar i en ny tråd med din standardmodell och ditt standardläge. Den skriver profilen, provstartar programmet, stänger det och rapporterar med en skärmbild. Den föreslår en befintlig MCP för programmet och frågar innan den installerar annan kod.",
-  "a2d4eb159dc8d8d0": "Starta konfigurationstråden"
+  "a2d4eb159dc8d8d0": "Starta konfigurationstråden",
+  "09948079f5f4440c": [
+    ["program"],
+    " är inte installerat här. Slå på Hosted programs ovan, så kan en agent installera det i en ny tråd."
+  ]
 }

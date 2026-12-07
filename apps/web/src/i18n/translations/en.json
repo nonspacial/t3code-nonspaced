@@ -23753,5 +23753,13 @@
       "v": "v"
     },
     ": its window matched and it answered a close."
+  ],
+  "0afda001f6c54c02": "Turn on Hosted programs first: the agent sets the program up with T3 Code's program tools, which agents only get while it is on.",
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " isn't installed here. Turn on Hosted programs above, and an agent can install it in a new thread."
   ]
 }

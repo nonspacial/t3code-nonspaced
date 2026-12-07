@@ -416,6 +416,8 @@ export const HostedProgramTested = closed({
   threadId: ThreadId,
   /** T3 kept the last screenshot taken of that launch, read with `hostedProgram.testScreenshot`. */
   screenshot: Schema.Boolean,
+  /** That screenshot's own file, so a mark never shows another launch's frame. */
+  frame: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9-]+$/))),
 });
 export type HostedProgramTested = typeof HostedProgramTested.Type;
 
@@ -426,6 +428,10 @@ export type HostedProgramTested = typeof HostedProgramTested.Type;
 export const HostedProgramSetupThread = closed({
   threadId: ThreadId,
   kind: Schema.Literals(["install", "create"]),
+  /** Create with agent's program, as the person named it, normalized: asking again reopens it. */
+  name: Schema.optionalKey(TrimmedNonEmptyString),
+  /** An install thread's program was found as one of its turns ended. */
+  found: Schema.optionalKey(Schema.Boolean),
 });
 export type HostedProgramSetupThread = typeof HostedProgramSetupThread.Type;
 
@@ -665,12 +671,20 @@ export type HostedProgramConfirmProfileInput = typeof HostedProgramConfirmProfil
 export class HostedProgramSetupError extends Schema.TaggedError<HostedProgramSetupError>()(
   "HostedProgramSetupError",
   {
-    reason: Schema.Literals(["programInstalled", "noProject", "noDefaultModel", "launchFailed"]),
+    reason: Schema.Literals([
+      "hostingOff",
+      "programInstalled",
+      "noProject",
+      "noDefaultModel",
+      "launchFailed",
+    ]),
     cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
     switch (this.reason) {
+      case "hostingOff":
+        return "Turn on Hosted programs in Settings first: a setup thread's agent needs its program tools.";
       case "programInstalled":
         return "This program is already installed. T3 Code finds it where its profile looks.";
       case "noProject":

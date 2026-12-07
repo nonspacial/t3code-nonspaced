@@ -48,12 +48,14 @@ const allowAgentsRule = (name: string) =>
   `- If \`program_open\` refuses because agents aren't allowed for ${name}, ask the person to switch on "Allow agents" for it in Settings › Hosted programs.`;
 
 const confirmRule = (name: string) =>
-  `- If \`program_open\` refuses because no one has confirmed the profile, don't work around it (no other profile, no launching ${name} yourself). Report what you saved and your MCP proposal, end with "Confirm ${name} in Settings › Hosted programs and I'll test it", and end your turn. T3 Code messages you here once they confirm it.`;
+  `- If \`program_open\` refuses because no one has confirmed the profile, or because agents aren't allowed for ${name}, don't work around it (no other profile, no launching ${name} yourself). Report what you saved and your MCP proposal, end with "Confirm ${name} and switch on Allow agents for it in Settings › Hosted programs, and I'll test it", and end your turn. T3 Code messages you here once both are done.`;
 
 /** Install with agent: a shipped profile's program is missing, and the agent installs it. */
 export const programInstallPrompt = (
   profile: HostedProgramProfile,
   release: OsRelease | null,
+  /** T3's own profile as it ships, whose steps run as they are; any other's are a proposal. */
+  options: { readonly shipped: boolean },
 ): string => {
   const steps = installStepsFor(profile, release);
   return [
@@ -67,14 +69,21 @@ export const programInstallPrompt = (
     "",
     ...(steps === null
       ? [
-          `${profile.name}'s profile has no install steps for this distro: find the right way to install it here, and say what you chose before you install it.`,
+          `${profile.name}'s profile has no install steps for this distro: find the right way to install it here, tell the person what you would run, and run it only once they say yes.`,
         ]
-      : [
-          `${profile.name}'s profile ships these install steps, and the person asked for them by choosing Install with agent. Run them unless something on this machine says they won't work here; if one fails, find what this machine needs instead:`,
-          "```sh",
-          ...steps,
-          "```",
-        ]),
+      : options.shipped
+        ? [
+            `${profile.name}'s profile ships these install steps, and the person asked for them by choosing Install with agent. Run them unless something on this machine says they won't work here; if one fails, find what this machine needs instead:`,
+            "```sh",
+            ...steps,
+            "```",
+          ]
+        : [
+            `${profile.name}'s profile names these install steps, but a person or an agent wrote or changed them, not T3 Code: they are a proposal. Show them to the person, say what each does, and run them only once the person says yes to them; until then, install nothing:`,
+            "```sh",
+            ...steps,
+            "```",
+          ]),
     "",
     "Rules:",
     SUDO_RULE,
@@ -108,7 +117,6 @@ export const programCreatePrompt = (input: {
     "Rules:",
     SUDO_RULE,
     confirmRule(input.name),
-    allowAgentsRule(input.name),
     mcpRule(input.name),
     "",
     testSteps(input.id, input.name),

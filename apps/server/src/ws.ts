@@ -1,5 +1,6 @@
 import {
   BLENDER_PROFILE_ID,
+  HostedBlenderSetupError,
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
@@ -3858,7 +3859,16 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderMoveIntoT3]: (input) => hostedBlender.moveIntoT3(input),
         [WS_METHODS.hostedBlenderSubscribeSetup]: (_input) => hostedBlenderSetup.state,
         [WS_METHODS.hostedBlenderCheckSetup]: (_input) => hostedBlenderSetup.check,
-        [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) => hostedBlenderSetup.installWithAgent,
+        // Through the profile's setup thread record, so either name reopens the one thread.
+        [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) =>
+          hostedProgramSetup.installWithAgent(BLENDER_PROFILE_ID).pipe(
+            Effect.catchTags({
+              HostedProgramSetupError: () =>
+                Effect.fail(new HostedBlenderSetupError({ reason: "launchFailed" })),
+              HostedProgramUnknownProfileError: () =>
+                Effect.fail(new HostedBlenderSetupError({ reason: "unavailable" })),
+            }),
+          ),
         [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
           HostedProgramProfiles.openableProfile(hostedProgramProfiles, profile).pipe(
             Effect.andThen(HostedProgramProfiles.personLaunch(hostedProgramProfiles, profile)),

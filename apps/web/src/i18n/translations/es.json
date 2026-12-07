@@ -24055,5 +24055,13 @@
       "v": "v"
     },
     ": su ventana coincidió y respondió a un cierre."
+  ],
+  "0afda001f6c54c02": "Activa primero Hosted programs: el agente configura el programa con las herramientas de programas de T3 Code, que los agentes solo reciben mientras está activado.",
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " no está instalado aquí. Activa Hosted programs arriba y un agente podrá instalarlo en un hilo nuevo."
   ]
 }

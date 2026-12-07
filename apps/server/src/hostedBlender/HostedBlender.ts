@@ -273,6 +273,8 @@ export interface ProgramTest {
    * or `hook`, the plugin's word, which counts only for a profile a person stands behind.
    */
   readonly evidence: "observed" | "hook";
+  /** A built-in program's version as its setup found it when this launch started. */
+  readonly version?: string;
 }
 
 /** Where a passed test goes; the server records it as the profile's tested mark. */
@@ -1160,6 +1162,8 @@ interface Instance {
   lastFrame: ProgramFrame | null;
   /** The executable this launch runs. */
   readonly program: string;
+  /** A built-in program's version as its setup found it at launch. */
+  readonly version?: string;
   /** The helper captured a window the profile's rule matched. */
   windowMatched: boolean;
   /** The kinds of evidence this launch's test already went to `ProgramTested` with. */
@@ -1392,6 +1396,17 @@ const make = Effect.gen(function* () {
   const releasedFinishTimeout = yield* ReleasedFinishTimeout;
   const hooklessTimings = yield* HooklessTimings;
   const programTested = yield* ProgramTested;
+  /** The version Blender's setup check found, if it found one. */
+  const setupBlenderVersion = Stream.runHead(setup.state).pipe(
+    Effect.map((state) => {
+      const result = Option.getOrNull(state)?.result;
+      const found =
+        result?.status === "checked"
+          ? result.checks.find((check) => check.item === "blender")?.found
+          : undefined;
+      return found === undefined || found.trim() === "" ? undefined : found;
+    }),
+  );
   /**
    * A close this launch answered, by exiting cleanly or showing its prompt. With a window its
    * profile's rule matched, the profile passed a test: reported once per launch.
@@ -1406,6 +1421,7 @@ const make = Effect.gen(function* () {
         threadId: instance.threadId,
         frame: instance.lastFrame,
         evidence,
+        ...(instance.version === undefined ? {} : { version: instance.version }),
       }).pipe(Effect.forkIn(serviceScope), Effect.asVoid);
     });
   /** How long a quit of this program is given: another hook's, T3's own bound on it. */
@@ -5367,6 +5383,8 @@ const make = Effect.gen(function* () {
     const admittedHold = yield* AdmittedHold;
     const agentSince = yield* AgentOpenSince;
     const instanceId = NodeCrypto.randomUUID();
+    // Blender's version as setup found it now: a test of this launch is of that build.
+    const version = hasBlenderExtension(input.profile) ? yield* setupBlenderVersion : undefined;
     const empty = input.blendPath === "";
     const launchFile: KeptFile =
       input.role === "master"
@@ -5495,6 +5513,7 @@ const make = Effect.gen(function* () {
       lastShot: null,
       lastFrame: null,
       program: tools.program,
+      ...(version === undefined ? {} : { version }),
       windowMatched: false,
       testReported: new Set(),
       keymap: null,

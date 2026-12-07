@@ -428,6 +428,11 @@ export const McpToolUseCase = Schema.Struct({
         notes: Schema.String,
       }),
       Schema.Struct({ kind: Schema.Literal("install"), profile: Schema.String }),
+      // A profile T3 doesn't ship as it is: a person's or an agent's, whose steps are a proposal.
+      Schema.Struct({
+        kind: Schema.Literal("installCustom"),
+        profile: Contracts.HostedProgramProfile,
+      }),
       Schema.Struct({ kind: Schema.Literal("confirmed"), id: Schema.String, name: Schema.String }),
     ]),
   ),
@@ -3408,11 +3413,17 @@ const withSetupPrompt = Effect.fn("withSetupPrompt")(function* (testCase: McpToo
     return { ...testCase, prompt: programCreatePrompt({ ...setup, release: EVAL_HOST }) };
   }
   if (setup.kind === "confirmed") return { ...testCase, prompt: programConfirmedPrompt(setup) };
+  if (setup.kind === "installCustom") {
+    return {
+      ...testCase,
+      prompt: programInstallPrompt(setup.profile, EVAL_HOST, { shipped: false }),
+    };
+  }
   const profile = SETUP_PROFILES.find((shipped) => shipped.id === setup.profile);
   if (profile === undefined) {
     return yield* new UnknownSetupProfileError({ caseId: testCase.id, profile: setup.profile });
   }
-  return { ...testCase, prompt: programInstallPrompt(profile, EVAL_HOST) };
+  return { ...testCase, prompt: programInstallPrompt(profile, EVAL_HOST, { shipped: true }) };
 });
 const decodeBaselineRow = Schema.decodeUnknownEffect(
   Schema.fromJsonString(

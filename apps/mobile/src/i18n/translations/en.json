@@ -13790,5 +13790,9 @@
   "52df3e56b72846a5": "Notes for the agent",
   "cb3480fe78f8d8dc": "The Flatpak, or my launcher at ~/bin/krita",
   "59c6db6f1e5c5c00": "The agent works in a new thread with your default model and mode. It writes the profile, test-launches the program, closes it and reports back with a screenshot. It proposes an existing MCP for the program and asks before installing any other code.",
-  "a2d4eb159dc8d8d0": "Start setup thread"
+  "a2d4eb159dc8d8d0": "Start setup thread",
+  "09948079f5f4440c": [
+    ["program"],
+    " isn't installed here. Turn on Hosted programs above, and an agent can install it in a new thread."
+  ]
 }

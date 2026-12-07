@@ -25770,5 +25770,13 @@
       "v": "v"
     },
     ": jego okno pasowało i odpowiedział na zamknięcie."
+  ],
+  "0afda001f6c54c02": "Najpierw włącz Hosted programs: agent konfiguruje program narzędziami programów T3 Code, które agenci dostają tylko wtedy, gdy jest włączone.",
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " nie jest tu zainstalowany. Włącz Hosted programs powyżej, a agent będzie mógł go zainstalować w nowym wątku."
   ]
 }

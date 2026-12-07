@@ -16,6 +16,7 @@ import {
   hostedBlenderStreamPath,
   otherPrograms,
   programOfThread,
+  hostedProgramSetupAvailable,
   servesHostedProgramsNow,
   setupResultKey,
 } from "./hostedBlender.ts";
@@ -26,6 +27,20 @@ const kept = {
   file: { kind: "workspace", relativePath: "part.FCStd" },
   recovery: false,
 } as const;
+
+describe("hostedProgramSetupAvailable", () => {
+  it("offers setup threads only from a host that serves hosted programs and has them on", () => {
+    const host = (enabled: boolean, serves = true) => ({
+      environment: { capabilities: { hostedPrograms: serves } },
+      settings: { hostedPrograms: { enabled } },
+    });
+    expect(hostedProgramSetupAvailable(host(true))).toBe(true);
+    // Off, a setup thread's agent would have no program tools to save or test a profile with.
+    expect(hostedProgramSetupAvailable(host(false))).toBe(false);
+    expect(hostedProgramSetupAvailable(host(true, false))).toBe(false);
+    expect(hostedProgramSetupAvailable(undefined)).toBe(false);
+  });
+});
 
 describe("setupResultKey", () => {
   const checked = (checkedAt: number) => ({
