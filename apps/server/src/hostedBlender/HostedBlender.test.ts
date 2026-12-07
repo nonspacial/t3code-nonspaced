@@ -60,6 +60,7 @@ import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
 import * as HostedBlenderMcpProxy from "./HostedBlenderMcpProxy.ts";
 import { AgentProfiles, fixedProfiles, ShippedProfiles } from "./profileRoute.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
+import * as ProgramTestMarks from "./ProgramTestMarks.ts";
 import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
 import * as ProgramAgents from "./ProgramAgents.ts";
 import * as ProgramBudgets from "./ProgramBudgets.ts";
@@ -12784,6 +12785,79 @@ const KWRITE = {
 } satisfies HostedProgramProfile;
 
 describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a hook", () => {
+  it.live(
+    "a real KWrite launch whose window matched and that answered a close marks its profile tested",
+    () =>
+      Effect.gen(function* () {
+        const dir = yield* tempDir("real-kwrite-tested");
+        const workspace = NodePath.join(dir, "work");
+        NodeFS.mkdirSync(workspace, { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(workspace, "note.txt"), "hello\n");
+        const xdg = Object.fromEntries(
+          ["CONFIG", "DATA", "CACHE", "STATE"].map((kind) => {
+            const folder = NodePath.join(dir, kind.toLowerCase());
+            NodeFS.mkdirSync(folder);
+            return [`XDG_${kind}_HOME`, folder];
+          }),
+        );
+        // T3's own tested marks, over a person's KWrite profile as settings hold it.
+        const marks = yield* Layer.build(
+          ProgramTestMarks.layer.pipe(
+            Layer.provideMerge(HostedProgramProfiles.layer),
+            Layer.provideMerge(
+              ServerSettings.ServerSettingsService.layerTest({
+                hostedPrograms: { profiles: { kwrite: KWRITE } },
+              }),
+            ),
+            Layer.provide(ServerConfig.layerTest(workspace, dir)),
+            Layer.provideMerge(NodeServices.layer),
+          ),
+        );
+        const tested = yield* Deferred.make<void>();
+        const service = yield* serviceFor(
+          layerFor({
+            env: {
+              PATH: hostEnvironment.PATH,
+              XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR,
+              ...xdg,
+            },
+            helper: helperBuild,
+            workspaceRoot: workspace,
+            baseDir: dir,
+            programTested: (test) =>
+              Context.get(marks, ProgramTestMarks.ProgramTestMarks)
+                .mark(test)
+                .pipe(Effect.andThen(Deferred.succeed(tested, undefined)), Effect.asVoid),
+          }),
+        );
+        const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+        yield* service.threadState(threadId).pipe(
+          Stream.map(shownProgram),
+          Stream.runForEach((state) => Queue.offer(states, state)),
+          Effect.forkScoped,
+        );
+        yield* service.open({ threadId, relativePath: "note.txt" }, { profile: KWRITE });
+        yield* Queue.take(states).pipe(
+          Effect.repeat({ until: (state) => state.status === "running" }),
+        );
+        const frame = yield* service.screenshot({ threadId, profile: KWRITE.id });
+        // A clean KWrite closes as its ✕ asks: the close is answered.
+        yield* service.quit({ threadId, save: false });
+        yield* Deferred.await(tested);
+        const profile = yield* Context.get(marks, HostedProgramProfiles.HostedProgramProfiles)
+          .get(KWRITE.id)
+          .pipe(Effect.provideContext(marks));
+        expect(profile?.tested).toMatchObject({ threadId, screenshot: true });
+        const kept = yield* Context.get(marks, ProgramTestMarks.ProgramTestMarks)
+          .screenshot(KWRITE.id)
+          .pipe(Effect.provideContext(marks));
+        expect(kept.screenshot?.data).toBe(Buffer.from(frame.png).toString("base64"));
+        // Kept for the person who runs this proof: T3's own copy of what the test showed.
+        const proof = process.env.T3_TESTED_PROOF_PNG;
+        if (proof !== undefined) NodeFS.writeFileSync(proof, frame.png);
+      }).pipe(Effect.scoped),
+  );
+
   it.live(
     "KWrite stays open at its own prompt when its thread settles, then saves and closes",
     () =>

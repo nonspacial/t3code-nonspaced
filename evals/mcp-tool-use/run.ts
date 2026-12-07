@@ -91,6 +91,13 @@ import {
   makeClaudeQueryOptions,
 } from "../../apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts";
 import { transportFailure } from "../../apps/server/src/peer/PeerMcpClient.ts";
+import {
+  programConfirmedPrompt,
+  programCreatePrompt,
+  programInstallPrompt,
+} from "../../apps/server/src/hostedBlender/programSetupPrompts.ts";
+import { parseOsRelease } from "../../apps/server/src/hostedBlender/setupChecks.ts";
+import { TOUCHDESIGNER_PROFILE } from "../../apps/server/src/hostedBlender/touchDesignerProfile.ts";
 import { proxyConfig } from "../shared/proxy.ts";
 import { changeRequestsCreatedBy } from "../../apps/server/src/orchestration-v2/PullRequestSyncReactor.ts";
 import { type BackgroundWait, makeBackgroundWait } from "./backgroundWait.ts";
@@ -407,6 +414,23 @@ export const McpToolUseCase = Schema.Struct({
   }),
   /** Empty to resume a top-level thread without side-chat context after its last tool result. */
   prompt: Schema.String,
+  /**
+   * Replaces `prompt` with T3's own hosted-program setup prompt from this checkout, on an Arch
+   * host: Create with agent's, Install with agent's for a shipped profile, or what T3 sends a
+   * Create with agent thread once the person confirms its profile.
+   */
+  setupPrompt: Schema.optional(
+    Schema.Union([
+      Schema.Struct({
+        kind: Schema.Literal("create"),
+        id: Schema.String,
+        name: Schema.String,
+        notes: Schema.String,
+      }),
+      Schema.Struct({ kind: Schema.Literal("install"), profile: Schema.String }),
+      Schema.Struct({ kind: Schema.Literal("confirmed"), id: Schema.String, name: Schema.String }),
+    ]),
+  ),
   /** Records for the context chips `prompt` links, projected as T3 sends them. */
   promptContext: Schema.optional(Schema.Struct({ records: Schema.Array(ComposerContextRecord) })),
   expect: McpToolUseExpect,
@@ -3363,6 +3387,22 @@ const decodeFlags = Schema.decodeUnknownEffect(Flags);
 const decodeCapture = Schema.decodeUnknownEffect(Schema.fromJsonString(Capture));
 const decodeCodexCapture = Schema.decodeUnknownEffect(Schema.fromJsonString(CodexCapture));
 const decodeCase = Schema.decodeUnknownEffect(Schema.fromJsonString(McpToolUseCase));
+
+const EVAL_HOST = parseOsRelease('ID=arch\nPRETTY_NAME="Arch Linux"\n');
+const SETUP_PROFILES = [TOUCHDESIGNER_PROFILE];
+
+/** A case whose prompt is T3's own setup prompt, built from this checkout's text. */
+const withSetupPrompt = (testCase: McpToolUseCase): McpToolUseCase => {
+  const setup = testCase.setupPrompt;
+  if (setup === undefined) return testCase;
+  if (setup.kind === "create") {
+    return { ...testCase, prompt: programCreatePrompt({ ...setup, release: EVAL_HOST }) };
+  }
+  if (setup.kind === "confirmed") return { ...testCase, prompt: programConfirmedPrompt(setup) };
+  const profile = SETUP_PROFILES.find((shipped) => shipped.id === setup.profile);
+  if (profile === undefined) throw new Error(`${testCase.id}: no shipped profile ${setup.profile}`);
+  return { ...testCase, prompt: programInstallPrompt(profile, EVAL_HOST) };
+};
 const decodeBaselineRow = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
@@ -3425,7 +3465,9 @@ const main = Effect.gen(function* () {
       .filter((name) => name.endsWith(".ndjson"))
       .toSorted()
       .map((name) => path.join(casesDir, name));
-  const cases = (yield* Effect.forEach(caseFiles, (file) => readNdjson(file, decodeCase))).flat();
+  const cases = (yield* Effect.forEach(caseFiles, (file) => readNdjson(file, decodeCase)))
+    .flat()
+    .map(withSetupPrompt);
   const wanted = flags.case?.flatMap((ids) => ids.split(","));
   const codex = isCodex(flags.model);
   const harness = codex ? "codex" : "claude";

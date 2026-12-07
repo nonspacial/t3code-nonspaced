@@ -110,7 +110,9 @@ export const programCreatePrompt = (input: {
   ].join("\n");
 
 /** Sent to a Create with agent thread once the person confirms its profile. */
-export const programConfirmedPrompt = (profile: HostedProgramProfile): string =>
+export const programConfirmedPrompt = (
+  profile: Pick<HostedProgramProfile, "id" | "name">,
+): string =>
   [
     `The person confirmed the \`${profile.id}\` profile (${profile.name}) in Settings › Hosted programs.`,
     "",
