@@ -812,6 +812,13 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
   }
 }
 
+/**
+ * Any hosted program's error, Blender's included. Its wire tag stays `HostedBlenderError`, which
+ * older clients match.
+ */
+export const HostedProgramError = HostedBlenderError;
+export type HostedProgramError = HostedBlenderError;
+
 export const HostedBlenderController = Schema.Literals(["unclaimed", "you", "another-viewer"]);
 export type HostedBlenderController = typeof HostedBlenderController.Type;
 

@@ -47,7 +47,7 @@ const serve = (
       forgetThread: () => Effect.void,
       agentListener: () => Effect.succeed(null),
       threadState: () => Stream.empty,
-      runningBlenders: Stream.empty,
+      runningPrograms: Stream.empty,
       attachViewer,
       captureView: () => Effect.die("unused"),
       screenshot: () => Effect.die("unused"),

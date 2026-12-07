@@ -7493,7 +7493,7 @@ describe("Agent access at launch", () => {
         );
         expect(notice).toMatchObject({ status: "running", quitHeld: "images" });
         // Settings' Running Blenders says so too, so its Quit asks first.
-        const [listed] = yield* service.runningBlenders.pipe(
+        const [listed] = yield* service.runningPrograms.pipe(
           Stream.filter((list) => list[0]?.quitHeld !== undefined),
           Stream.runHead,
           Effect.map(Option.getOrThrow),
@@ -8446,7 +8446,7 @@ describe("Master Blenders' endings", () => {
       const host = yield* masterHost({ stayOnStop: true, dirty: true });
       const { service } = host;
       yield* openRunning(service, threadId);
-      const [listed] = yield* service.runningBlenders.pipe(
+      const [listed] = yield* service.runningPrograms.pipe(
         Stream.filter((list) => list.length === 1),
         Stream.runHead,
         Effect.map(Option.getOrThrow),
@@ -11777,7 +11777,7 @@ describe("Open modes and working copies for any program", () => {
       );
       expect(yield* awaitOther(isRunning)).toMatchObject({ relativePath: "drawing.fcad" });
       expect(launches()).toHaveLength(1);
-      const running = yield* service.runningBlenders.pipe(
+      const running = yield* service.runningPrograms.pipe(
         Stream.runHead,
         Effect.map(Option.getOrThrow),
       );
@@ -15336,7 +15336,7 @@ describe("Several programs in one thread", () => {
       yield* awaitState(bothRunning);
       const rows = (list: HostedBlenderRunningList) =>
         list.map((row) => [row.program?.id ?? "blender", row.relativePath]);
-      const every = yield* service.runningBlenders.pipe(
+      const every = yield* service.runningPrograms.pipe(
         Stream.filter((list) => list.length === 2),
         Stream.runHead,
         Effect.map(Option.getOrThrow),
@@ -15345,7 +15345,7 @@ describe("Several programs in one thread", () => {
         ["blender", "cube.blend"],
         ["fakecad", "drawing.fcad"],
       ]);
-      const blenderOnly = yield* runningOf(service.runningBlenders, "blender").pipe(
+      const blenderOnly = yield* runningOf(service.runningPrograms, "blender").pipe(
         Stream.runHead,
         Effect.map(Option.getOrThrow),
       );
@@ -16058,7 +16058,7 @@ describe("Memory budgets", () => {
       expect(tracked?.holder()).toBe(threadId);
       // Counted by its whole process tree, from the helper down.
       expect(tracked?.root()).toEqual(expect.any(Number));
-      const running = yield* service.runningBlenders.pipe(
+      const running = yield* service.runningPrograms.pipe(
         Stream.filter((list) => list.some((entry) => entry.gpuMemoryBytes !== undefined)),
         Stream.runHead,
       );

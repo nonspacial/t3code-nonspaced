@@ -4448,7 +4448,7 @@ export const layerWsRpc = (
         [WS_METHODS.hostedBlenderDismiss]: (input) =>
           hostedBlender.dismiss({ ...input, profile: BLENDER_PROFILE_ID }),
         [WS_METHODS.hostedBlenderSubscribeRunning]: () =>
-          runningOf(hostedBlender.runningBlenders, BLENDER_PROFILE_ID),
+          runningOf(hostedBlender.runningPrograms, BLENDER_PROFILE_ID),
         [WS_METHODS.hostedBlenderSubscribeHeld]: () => hostedBlender.heldCopies,
         [WS_METHODS.hostedBlenderDeleteHeld]: (input) => hostedBlender.deleteHeld(input.copies),
         [WS_METHODS.hostedBlenderKeepHeld]: (input) => hostedBlender.keepHeld(input.copies),
@@ -4493,8 +4493,8 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramDismiss]: (input) => hostedBlender.dismiss(input),
         [WS_METHODS.hostedProgramSubscribeRunning]: (input) =>
           input.every === true
-            ? hostedBlender.runningBlenders
-            : runningOf(hostedBlender.runningBlenders, input.profile),
+            ? hostedBlender.runningPrograms
+            : runningOf(hostedBlender.runningPrograms, input.profile),
         [WS_METHODS.hostedProgramSubscribeHeld]: (input) =>
           streamForProfile(input.profile, hostedBlender.heldCopies),
         [WS_METHODS.hostedProgramDeleteHeld]: (input) =>
