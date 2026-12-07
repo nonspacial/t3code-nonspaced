@@ -10,6 +10,7 @@ import {
   type HostedProgramListing,
   type HostedProgramProfile,
   hostedProgramBuiltIn,
+  hostedProgramListingConfirmed,
   type HostedBlenderRole,
   type HostedBlenderThreadState,
   type HostedProgram,
@@ -326,18 +327,34 @@ export const profileInstalled = (
       : "ok";
 
 /**
- * The confirmed profile a workspace file opens in from the file viewer: one whose files it is,
- * whatever the extension's case. None for a file no confirmed profile names its own.
+ * Whether a client offers to open the profile: confirmed, and its program found here. Blender is
+ * offered until its setup check says it isn't there, since opening it runs that check.
+ */
+export const profileOpenable = (
+  listing: HostedProgramListing,
+  setup: HostedBlenderSetupState | null,
+): boolean => {
+  if (!hostedProgramListingConfirmed(listing)) return false;
+  const installed = profileInstalled(listing, setup);
+  return installed === null || installed === "ok";
+};
+
+/**
+ * The openable profile a workspace file opens in from the file viewer: one whose files it is,
+ * whatever the extension's case. None for a file no such profile names its own.
  */
 export const fileProgramOf = (
   listings: ReadonlyArray<HostedProgramListing>,
+  setup: HostedBlenderSetupState | null,
   relativePath: string,
 ): HostedProgramProfile | undefined => {
   const lower = relativePath.toLowerCase();
   return listings.find(
-    ({ profile, confirmed }) =>
-      confirmed === true &&
-      profile.project.kind === "file" &&
-      profile.project.extensions.some((extension) => lower.endsWith(extension.toLowerCase())),
+    (listing) =>
+      profileOpenable(listing, setup) &&
+      listing.profile.project.kind === "file" &&
+      listing.profile.project.extensions.some((extension) =>
+        lower.endsWith(extension.toLowerCase()),
+      ),
   )?.profile;
 };

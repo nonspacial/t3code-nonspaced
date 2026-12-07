@@ -8,6 +8,7 @@ import {
 import {
   activeRailId,
   copyTargetFor,
+  profileOpenable,
   railItems,
 } from "@t3tools/client-runtime/state/hosted-programs";
 import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
@@ -34,6 +35,7 @@ import { useServerConfigs } from "~/state/entities";
 import {
   hostedProgramEnvironment,
   useHostedBlenderMasterState,
+  useHostedBlenderSetupState,
   useHostedProgramState,
   useHostedProgramProfiles,
 } from "~/state/hostedProgram";
@@ -153,9 +155,13 @@ function OpenProgramMenu(props: {
   const listings = useHostedProgramProfiles(
     open && serves ? props.threadRef.environmentId : null,
   ).listings;
+  const setup = useHostedBlenderSetupState(open && serves ? props.threadRef.environmentId : null);
   if (!canOpen) return null;
   const unavailable = state?.status === "unavailable";
-  const profiles = listings?.map((listing) => listing.profile) ?? [
+  // Only what would open: the server refuses any other only after a file is picked.
+  const profiles = listings
+    ?.filter((listing) => profileOpenable(listing, setup))
+    .map((listing) => listing.profile) ?? [
     { id: BLENDER_PROFILE_ID, name: BLENDER_NAME, icon: "box" },
   ];
   return (

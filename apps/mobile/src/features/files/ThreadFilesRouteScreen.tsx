@@ -788,7 +788,8 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const fileProgram =
     programProfiles === null || relativePath === null
       ? undefined
-      : fileProgramOf(programProfiles, relativePath);
+      : // Blender opens from its own pane, never here, so its setup doesn't decide.
+        fileProgramOf(programProfiles, null, relativePath);
   const openInProgram = useOpenInProgram(
     fileProgram !== undefined &&
       fileProgram.id !== BLENDER_PROFILE_ID &&

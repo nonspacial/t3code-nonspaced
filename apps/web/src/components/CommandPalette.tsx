@@ -170,6 +170,7 @@ import {
   useVisibleThreadShells,
   waitForProject,
 } from "../state/entities";
+import { profileOpenable } from "@t3tools/client-runtime/state/hosted-programs";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import {
@@ -286,6 +287,7 @@ import {
 import {
   hostedProgramEnvironment,
   useHostedBlenderMasterState,
+  useHostedBlenderSetupState,
   useHostedProgramState,
   useHostedProgramProfiles,
 } from "~/state/hostedProgram";
@@ -639,18 +641,19 @@ function OpenCommandPaletteDialog(props: {
   );
   // A host that serves hosted programs lists them: each gets its own "Open <program>…", and a file
   // program its other open mode beside it.
-  const otherFilePrograms = (
-    useHostedProgramProfiles(
-      blenderThreadRef !== null && servesHostedPrograms(activeThreadServerConfig)
-        ? blenderThreadRef.environmentId
-        : null,
-    ).listings ?? []
-  ).flatMap(({ profile }) => {
-    const opens = programOpenOf(profile);
-    return opens?.program === undefined
-      ? []
-      : [{ toOpen: opens.program, icon: profile.icon, otherWorkingCopy: opens.otherWorkingCopy }];
-  });
+  const programsHost =
+    blenderThreadRef !== null && servesHostedPrograms(activeThreadServerConfig)
+      ? blenderThreadRef.environmentId
+      : null;
+  const programsSetup = useHostedBlenderSetupState(programsHost);
+  const otherFilePrograms = (useHostedProgramProfiles(programsHost).listings ?? [])
+    .filter((listing) => profileOpenable(listing, programsSetup))
+    .flatMap(({ profile }) => {
+      const opens = programOpenOf(profile);
+      return opens?.program === undefined
+        ? []
+        : [{ toOpen: opens.program, icon: profile.icon, otherWorkingCopy: opens.otherWorkingCopy }];
+    });
   const canOpenBlender = useAtomValue(
     hostedProgramEnvironment.open.permissionAtom(
       activeThread?.environmentId ?? ("" as EnvironmentId),
