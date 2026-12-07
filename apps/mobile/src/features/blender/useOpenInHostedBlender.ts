@@ -1,9 +1,13 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import { stillSavingText } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  notEnoughMemoryQuestion,
+  stillSavingText,
+} from "@t3tools/client-runtime/state/hosted-blender";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { type EnvironmentId, HostedBlenderError, type ThreadId } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
+import { formatBytes } from "@t3tools/shared/formatBytes";
 import * as Schema from "effect/Schema";
 import { msg, useGT } from "gt-react-native";
 import { useState } from "react";
@@ -51,8 +55,15 @@ export function useOpenInHostedBlender(
       threadId: String(target.threadId),
     });
   const name = target.relativePath.slice(target.relativePath.lastIndexOf("/") + 1);
-  /** `desktopDirty`: the desktop Blender had unsaved changes when the person chose. */
-  const openFile = async (desktop?: "openHere" | "move", desktopDirty = false) => {
+  /**
+   * `desktopDirty`: the desktop Blender had unsaved changes when the person chose. `openAnyway`:
+   * the person answered yes to opening though memory is short.
+   */
+  const openFile = async (
+    desktop?: "openHere" | "move",
+    desktopDirty = false,
+    openAnyway = false,
+  ): Promise<void> => {
     // Switched off, Blender says so. Otherwise opening checks the server, the first time or
     // again once when it wasn't ready, as on web.
     if (alreadyOpen || (state.status === "notSetUp" && state.missing.includes("enabled"))) {
@@ -65,6 +76,7 @@ export function useOpenInHostedBlender(
         threadId: target.threadId,
         relativePath: target.relativePath,
         ...(desktop === undefined ? {} : { desktop }),
+        ...(openAnyway ? { openAnyway } : {}),
       },
     }).finally(() => setPending(false));
     // Moved, the file is open in the thread's master Blender, which only web and desktop show.
@@ -85,6 +97,17 @@ export function useOpenInHostedBlender(
     }
     if (result._tag === "Success") return showBlender();
     const error = squashAtomCommandFailure(result);
+    // The machine can't fit it: asked, never queued, as on web.
+    const short = notEnoughMemoryQuestion(error, formatBytes, m);
+    if (short !== null) {
+      return Dialog.alert(m(msg("Open anyway?")), short, [
+        { text: m(msg("Cancel")), style: "cancel" },
+        {
+          text: m(msg("Open anyway")),
+          onPress: () => void openFile(desktop, desktopDirty, true),
+        },
+      ]);
+    }
     // The desktop Blender has the file open: the person chooses, as on web.
     if (
       isHostedBlenderError(error) &&

@@ -13840,5 +13840,12 @@
   ],
   "dde09928785b0105": "Hosted Blender ist ausgeschaltet. Schalte in T3 Code im Web oder auf dem Desktop Gehostete Programme unter Einstellungen › Gehostete Programme ein.",
   "38455f5aa03c44de": "T3 Code hat diesen Server noch nicht geprüft. Prüfe ihn in T3 Code im Web oder auf dem Desktop unter Einstellungen › Gehostete Programme.",
-  "ba85d801732e90c2": [["program"], " wartet darauf, dass du speicherst oder verwirfst."]
+  "ba85d801732e90c2": [["program"], " wartet darauf, dass du speicherst oder verwirfst."],
+  "11de6c63caf4db34": [["name"], " belegt ", ["size"], " GPU-Speicher"],
+  "d5536e98e28776fb": [["name"], " belegt ", ["size"]],
+  "4b671857d16e9b4c": "andere Programme",
+  "49413c98411cc711": ["Nicht genug GPU-Speicher: ", ["holders"], ". Trotzdem öffnen?"],
+  "7ed7658fb45e1d05": ["Nicht genug Arbeitsspeicher: ", ["holders"], ". Trotzdem öffnen?"],
+  "e52ee429378519eb": "Trotzdem öffnen?",
+  "6a0dfd9f2ccbc4bc": "Trotzdem öffnen"
 }

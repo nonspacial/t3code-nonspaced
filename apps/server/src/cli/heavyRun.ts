@@ -57,6 +57,12 @@ const printStatus = Effect.gen(function* () {
   for (const run of status.waiting) {
     yield* Console.log(`  ${run.id}  ${HeavyRunQueue.describeRun(run, now, { precise: true })}`);
   }
+  // Heavy runs wait for these; nothing stops them for memory, so quit one to free it.
+  const programs = status.programs ?? [];
+  if (programs.length > 0) yield* Console.log("Hosted programs (never stopped for memory):");
+  for (const program of programs) {
+    yield* Console.log(`  ${program.id}  ${HeavyRunQueue.describeProgram(program, now)}`);
+  }
 });
 
 const importStopgap = Effect.fn("heavyRun.importStopgap")(function* (dir: string) {

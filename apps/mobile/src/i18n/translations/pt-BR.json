@@ -13787,5 +13787,12 @@
   ],
   "dde09928785b0105": "O Hosted Blender está desativado. Ative Programas hospedados em Configurações › Programas hospedados no T3 Code para web ou desktop.",
   "38455f5aa03c44de": "O T3 Code ainda não verificou este servidor. Verifique-o em Configurações › Programas hospedados no T3 Code para web ou desktop.",
-  "ba85d801732e90c2": [["program"], " está esperando você salvar ou descartar."]
+  "ba85d801732e90c2": [["program"], " está esperando você salvar ou descartar."],
+  "11de6c63caf4db34": [["name"], " ocupa ", ["size"], " de memória de GPU"],
+  "d5536e98e28776fb": [["name"], " ocupa ", ["size"]],
+  "4b671857d16e9b4c": "outros programas",
+  "49413c98411cc711": ["Memória de GPU insuficiente: ", ["holders"], ". Abrir mesmo assim?"],
+  "7ed7658fb45e1d05": ["Memória insuficiente: ", ["holders"], ". Abrir mesmo assim?"],
+  "e52ee429378519eb": "Abrir mesmo assim?",
+  "6a0dfd9f2ccbc4bc": "Abrir mesmo assim"
 }

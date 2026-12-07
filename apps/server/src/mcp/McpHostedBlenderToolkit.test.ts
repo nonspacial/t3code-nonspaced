@@ -92,6 +92,8 @@ const runningBlender = (
   instanceId: `instance-${role}`,
   softwareEncode: false,
   port: null,
+  memoryBytes: null,
+  gpuMemoryBytes: null,
 });
 
 /** The fixture's running Blenders, as the service lists them. */
@@ -222,6 +224,8 @@ const layerFor = (input: {
         }),
         Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
           agentsAllowed: Effect.succeed(input.allowed ?? true),
+          // blender_start and blender_master_open go through the program tools' checks.
+          programAllowsAgents: () => Effect.succeed(input.allowed ?? true),
           revocations: Stream.never,
         }),
         Layer.mock(HostedBlenderMcpProxy.HostedBlenderMcpProxy)({
@@ -1013,6 +1017,8 @@ describe("program_* tools", () => {
               waitingAtPrompt: false,
               instanceId: "instance-1",
               port: 41234,
+              memoryBytes: null,
+              gpuMemoryBytes: null,
               softwareEncode: false,
             },
           ],
