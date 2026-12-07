@@ -50,6 +50,39 @@ describe("acpMcpContext", () => {
       url: `${endpoint}/up/notes`,
     });
   });
+
+  it("bridges each hosted program's registered MCP over stdio, Blender's included", () => {
+    const endpoint = "http://127.0.0.1:3773/mcp";
+    const context = acpMcpContext(
+      {
+        environmentId: EnvironmentId.make("environment"),
+        threadId: ThreadId.make("thread"),
+        providerSessionId: "session",
+        providerInstanceId: ProviderInstanceId.make("kiro"),
+        endpoint,
+        authorizationHeader: "Bearer session",
+        browserToolsAvailable: false,
+        programMcps: [
+          { profile: "blender", readOnlyTools: ["get_objects_summary"] },
+          { profile: "fakecad", readOnlyTools: [] },
+        ],
+      },
+      { command: "/usr/bin/t3", entrypoint: undefined },
+      undefined,
+      undefined,
+      undefined,
+    );
+    const names = ["blender-hosted", "blender-master", "fakecad-hosted", "fakecad-master"];
+    expect(context.servers.map((server) => server.name)).toEqual(["t3-code", ...names]);
+    expect(context.acpServers.map((server) => server.name)).toEqual(["t3-code", ...names]);
+    expect(context.servers.find((server) => server.name === "fakecad-master")).toMatchObject({
+      command: "/usr/bin/t3",
+      env: expect.arrayContaining([
+        { name: "T3_ACP_MCP_ENDPOINT", value: `${endpoint}/fakecad-master` },
+        { name: "T3_ACP_MCP_AUTHORIZATION", value: "Bearer session" },
+      ]),
+    });
+  });
 });
 
 describe("acpUnnamedTextEndsInsideCode", () => {

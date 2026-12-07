@@ -3,6 +3,7 @@ import { EnvironmentId, ProviderInstanceId, ThreadId } from "@t3tools/contracts"
 
 import {
   T3_MCP_BEARER_ENV,
+  T3_MCP_PROGRAM_SERVERS_ENV,
   T3_MCP_URL_ENV,
   T3_PI_RUNTIME_MODE_ENV,
   T3_PI_MCP_EXTENSION_PATH_ENV,
@@ -66,6 +67,25 @@ describe("pi T3 MCP injection", () => {
     ]);
     assert.notInclude(launch.args, "--no-extensions");
     assert.equal(launch.env[T3_MCP_URL_ENV], "http://127.0.0.1:43123/mcp");
+    assert.deepEqual(
+      JSON.parse(
+        buildPiRpcLaunch({
+          launchArgs: [],
+          environment: {},
+          mcpSession: {
+            ...mcpSession,
+            programMcps: [{ profile: "fakecad", readOnlyTools: ["a"] }],
+          },
+          extensionPath: "/tmp/cache/pi-t3-mcp-extension.ts",
+        }).env[T3_MCP_PROGRAM_SERVERS_ENV] ?? "",
+      ),
+      ["hosted", "master"].map((role) => ({
+        name: `fakecad-${role}`,
+        url: `http://127.0.0.1:43123/mcp/fakecad-${role}`,
+        readOnlyTools: ["a"],
+      })),
+      "a hosted program's registered MCPs, for the extension to list",
+    );
     assert.equal(launch.env[T3_MCP_BEARER_ENV], "secret-pi-token");
     assert.equal(launch.env[T3_PI_RUNTIME_MODE_ENV], "approval-required");
     assert.equal(launch.env[T3_PI_MCP_EXTENSION_PATH_ENV], "/tmp/cache/pi-t3-mcp-extension.ts");

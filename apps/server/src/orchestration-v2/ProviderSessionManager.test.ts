@@ -5180,11 +5180,13 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
     };
     const asked: Array<string> = [];
     const ended: Array<string> = [];
-    const agentsLayer = (given: typeof launch | undefined) =>
+    const agentsLayer = (given: typeof launch | undefined, hosting = true) =>
       Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-        sessionLaunch: ({ driver }) =>
+        programMcps: Effect.succeed([]),
+        hostedProgramsEnabled: Effect.succeed(hosting),
+        sessionLaunch: (threadId) =>
           Effect.sync(() => {
-            asked.push(driver);
+            asked.push(threadId);
             return given;
           }),
         sessionEnded: (threadId) =>
@@ -5198,12 +5200,16 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
       hostedBlenderAgentsLayer: agentsLayer(launch),
     });
     assert.deepEqual(withBlender?.hostedBlender, launch);
+    assert.deepEqual(
+      withBlender?.programMcps?.map((registration) => registration.profile),
+      ["blender"],
+    );
     // One name is granted; checks still accept the name it had before hosted programs.
     assert.deepEqual(
       [...(withBlender?.capabilities ?? [])].filter((name) => name.startsWith("hosted-")),
       ["hosted-programs"],
     );
-    assert.deepEqual(asked, ["codex"]);
+    assert.deepEqual(asked, ["thread-provider-session-manager-browser-access"]);
     // Releasing the session takes its hosted Blender's agent listener back.
     assert.deepEqual(ended, ["thread-provider-session-manager-browser-access"]);
 
@@ -5214,7 +5220,15 @@ it.effect("ProviderSessionManagerV2 gives the session its hosted Blender MCP whe
     });
     assert.isUndefined(without?.hostedBlender);
     assert.isFalse(without?.capabilities?.has("hosted-blender"));
-    assert.isFalse(without?.capabilities?.has("hosted-programs"));
+    // No Blender, but hosting is on: the program tools are there to make and use profiles.
+    assert.isTrue(without?.capabilities?.has("hosted-programs"));
+
+    const off = yield* runBrowserAccessScenario({
+      enableAgentBrowserAccess: true,
+      projectOverride: true,
+      hostedBlenderAgentsLayer: agentsLayer(undefined, false),
+    });
+    assert.isFalse(off?.capabilities?.has("hosted-programs"));
   }),
 );
 
@@ -5334,6 +5348,8 @@ it.effect(
       let readCredential: Effect.Effect<string | undefined> = Effect.succeed("unread");
       let launches = 0;
       const agentsLayer = Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+        programMcps: Effect.succeed([]),
+        hostedProgramsEnabled: Effect.succeed(true),
         // Each session start offers a different launch, so the credential is replaced.
         sessionLaunch: () =>
           Effect.sync(() => {
@@ -5424,6 +5440,8 @@ it.effect(
         tmpDir: "/tmp/t3hb-mcp",
       };
       const agentsLayer = Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+        programMcps: Effect.succeed([]),
+        hostedProgramsEnabled: Effect.succeed(true),
         sessionLaunch: () => Effect.succeed(launch),
         sessionEnded: (threadId) =>
           Effect.sync(() => {

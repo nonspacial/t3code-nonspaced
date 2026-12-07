@@ -18,7 +18,7 @@ import { threadTag } from "./workingCopies.ts";
 import * as HostedBlender from "./HostedBlender.ts";
 
 /** The user's own MCP entry for their desktop Blender, which T3 never changes. */
-const DESKTOP_MCP_SERVER = "blender";
+export const DESKTOP_MCP_SERVER = "blender";
 
 /** A master this thread can't reach: a session joins it through `blender_master_open`. */
 export const masterAccessHelp = (

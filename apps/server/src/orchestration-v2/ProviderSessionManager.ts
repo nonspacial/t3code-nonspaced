@@ -57,11 +57,13 @@ import { ProviderWorkspaceMissingError } from "../provider/Errors.ts";
 import * as ProviderInstallationGate from "../provider/ProviderInstallationGate.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as HostedBlenderAgents from "../hostedBlender/HostedBlenderAgents.ts";
+import { BLENDER_PROGRAM_MCP } from "../provider/hostedBlenderMcp.ts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import {
   EMPTY_MCP_PROVIDER_SESSION_TOOLS,
   type HostedBlenderMcpLaunch,
   type McpProviderSessionTools,
+  type ProgramMcpRegistration,
 } from "@t3tools/provider-core/server/mcpSession";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as McpGateway from "../mcp/McpGateway.ts";
@@ -479,6 +481,11 @@ function providerThreadLoadKey(input: {
   });
 }
 
+const sameProgramMcps = (
+  a: ReadonlyArray<ProgramMcpRegistration>,
+  b: ReadonlyArray<ProgramMcpRegistration>,
+) => JSON.stringify(a) === JSON.stringify(b);
+
 const sameHostedBlenderLaunch = (
   a: HostedBlenderMcpLaunch | undefined,
   b: HostedBlenderMcpLaunch | undefined,
@@ -790,16 +797,22 @@ export const layerWithOptions = (
                 // Ports for the thread's hosted Blenders are assigned now, before any exists.
                 const hostedBlender = Option.isNone(hostedBlenderAgents)
                   ? undefined
-                  : yield* registry.get(providerInstanceId).pipe(
-                      Effect.flatMap((adapter) =>
-                        hostedBlenderAgents.value.sessionLaunch({
-                          threadId,
-                          driver: adapter.driver,
-                        }),
-                      ),
-                      Effect.orElseSucceed(() => undefined),
-                    );
-                if (hostedBlender !== undefined) capabilities.add("hosted-programs");
+                  : yield* hostedBlenderAgents.value.sessionLaunch(threadId);
+                const otherProgramMcps = Option.isNone(hostedBlenderAgents)
+                  ? []
+                  : yield* hostedBlenderAgents.value.programMcps;
+                const programMcps: ReadonlyArray<ProgramMcpRegistration> = [
+                  ...(hostedBlender === undefined ? [] : [BLENDER_PROGRAM_MCP]),
+                  ...otherProgramMcps,
+                ];
+                // The program_* tools follow hosted programs being on, not Blender's setup or any
+                // profile's switch: each call checks its own profile.
+                if (
+                  Option.isSome(hostedBlenderAgents) &&
+                  (yield* hostedBlenderAgents.value.hostedProgramsEnabled)
+                ) {
+                  capabilities.add("hosted-programs");
+                }
                 const subagent = yield* projectionStore.getThread(threadId).pipe(
                   Effect.map((thread) => thread.lineage.relationshipToParent === "subagent"),
                   Effect.orElseSucceed(() => false),
@@ -826,8 +839,9 @@ export const layerWithOptions = (
                     resolved.capabilities.has("preview") === browserToolsAvailable &&
                     resolved.capabilities.has("device") === deviceToolsAvailable &&
                     resolved.capabilities.has("hosted-programs") ===
-                      (hostedBlender !== undefined) &&
+                      capabilities.has("hosted-programs") &&
                     sameHostedBlenderLaunch(existing.hostedBlender, hostedBlender) &&
+                    sameProgramMcps(existing.programMcps ?? [], programMcps) &&
                     // A failed capability read cannot tell that the live credential is wrong.
                     (Option.isNone(backgroundWait) ||
                       resolved.capabilities.has("background-wait") === backgroundWait.value) &&
@@ -888,6 +902,7 @@ export const layerWithOptions = (
                 yield* mcpSessions.set({
                   ...credential.config,
                   ...(hostedBlender === undefined ? {} : { hostedBlender }),
+                  ...(programMcps.length === 0 ? {} : { programMcps }),
                   ...gatewaySignInRequiredFor(threadId),
                   tools: yield* routeThroughGateway(
                     threadId,

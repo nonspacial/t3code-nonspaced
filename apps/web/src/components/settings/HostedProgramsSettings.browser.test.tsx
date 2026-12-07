@@ -594,6 +594,42 @@ describe("Settings › Hosted programs", () => {
     expect(state.refreshProfiles).toHaveBeenCalledOnce();
   });
 
+  it("says what Allow agents cuts off, and what stays open without a hook", async () => {
+    hostingBlender();
+    const { hook: _hook, ...hookless } = BLENDER;
+    const fakecad: HostedProgramListing = {
+      profile: {
+        ...hookless,
+        id: "fakecad",
+        name: "FakeCAD",
+        origin: "user",
+        confirmed: { command: ["fakecad"], env: {}, at: "2026-12-01T00:00:00.000Z" },
+        mcp: {
+          command: ["fakecad-mcp", "--port={port}"],
+          readOnlyTools: ["inspect"],
+          portStaysOpenWarning: true,
+        },
+      },
+      launch: LISTING.launch,
+    };
+    state.profiles = [LISTING, fakecad];
+    await using _screen = await render(<HostedProgramsSettingsPanel />);
+    await page.getByRole("button", { name: "Blender" }).click();
+    await expect
+      .element(drawer().getByText("Its plugin also stops listening for agents", { exact: false }))
+      .toBeInTheDocument();
+    await userEvent.keyboard("{Escape}");
+    await page.getByRole("button", { name: "FakeCAD" }).click();
+    const fakecadDrawer = page.getByRole("dialog", { name: "FakeCAD" });
+    for (const text of [
+      "fakecad-hosted",
+      "The program's own port stays open while it runs",
+      "Other accounts on this computer could reach that port too.",
+    ]) {
+      await expect.element(fakecadDrawer.getByText(text, { exact: false })).toBeInTheDocument();
+    }
+  });
+
   it("opens a row's details above the Settings dialog, with exactly what runs", async () => {
     hostingBlender();
     await using screen = await render(

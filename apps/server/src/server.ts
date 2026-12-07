@@ -134,6 +134,7 @@ import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
 import * as GpuMemory from "./hostedBlender/gpuMemory.ts";
 import * as ProgramBudgets from "./hostedBlender/ProgramBudgets.ts";
 import * as HostedBlenderAgents from "./hostedBlender/HostedBlenderAgents.ts";
+import { layerAgentProfiles } from "./hostedBlender/profileRoute.ts";
 import * as HostedBlenderMcpProxy from "./hostedBlender/HostedBlenderMcpProxy.ts";
 import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
 import * as HostedBlenderStream from "./hostedBlender/HostedBlenderStream.ts";
@@ -637,6 +638,8 @@ const layerHostedBlender = HostedBlender.layer.pipe(
 
 // Below provider sessions, which give threads its MCP; setup's readiness is fed in from above.
 const layerHostedBlenderAgents = HostedBlenderAgents.layer.pipe(
+  // The profiles agents may use, shared with the MCP routes and agent tools above.
+  Layer.provideMerge(layerAgentProfiles()),
   Layer.provide(layerServerSettings),
   Layer.provide(NetService.layer),
 );

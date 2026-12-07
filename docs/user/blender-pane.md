@@ -34,7 +34,7 @@ Once a file is open, a link to that `.blend` in the chat opens the Blender pane,
 
 ## Agents in a hosted Blender
 
-With **Allow agents to start hosted Blenders** on, Claude and Codex threads can work in a hosted Blender. Other providers aren't supported yet. A thread picks it up when its agent session next starts, such as in a new thread.
+With **Allow agents to start hosted Blenders** on, agents in any provider's threads can work in a hosted Blender. A thread picks it up when its agent session next starts, such as in a new thread.
 
 Ask the agent to change a `.blend`, say `models/hero.blend`. It doesn't edit that file: T3 Code copies it to `models/hero.wip-<id>.blend` beside it, where links to other files still work, and opens the copy in the thread's hosted Blender. The agent edits the copy, and posts a link to it when it's done or when you ask to watch; the link opens the Blender pane, and a link with a view moves your viewport window to what it points at. To have the agent work in your own Blender instead, say so.
 
