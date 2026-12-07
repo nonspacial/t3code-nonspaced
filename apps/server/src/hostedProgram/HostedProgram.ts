@@ -181,6 +181,7 @@ import {
 import * as ProgramAgentAccess from "./ProgramAgentAccess.ts";
 import * as ProgramSalvage from "./ProgramSalvage.ts";
 import * as ProgramViewers from "./ProgramViewers.ts";
+import { type Deadline, deadlineIn, within } from "./ProgramQuits.ts";
 import * as ProgramWorkingCopies from "./ProgramWorkingCopies.ts";
 import * as WorkingCopies from "./workingCopies.ts";
 import { HELD_FOLDER, type WorkingCopyRecord } from "./workingCopies.ts";
@@ -4467,25 +4468,6 @@ const make = Effect.gen(function* () {
     if (quitLive(request)) request.phase = "stopping";
     if (instance.fiber) yield* Fiber.interrupt(instance.fiber);
   });
-
-  /**
-   * How an ending waits: until `until` (epoch ms). Settling never stops a Blender that said it is
-   * saving or writing its quit copy; a shutdown has one deadline for everything, then stops it.
-   */
-  interface Deadline {
-    readonly until: number;
-    readonly shutdown: boolean;
-  }
-
-  const deadlineIn = (timeout: Duration.Input, shutdown: boolean) =>
-    Clock.currentTimeMillis.pipe(
-      Effect.map((now): Deadline => ({ until: now + Duration.toMillis(timeout), shutdown })),
-    );
-
-  const within = <A, E>(effect: Effect.Effect<A, E>, deadline: Deadline) =>
-    Clock.currentTimeMillis.pipe(
-      Effect.flatMap((now) => effect.pipe(Effect.timeoutOption(Math.max(0, deadline.until - now)))),
-    );
 
   const pastDeadline = Effect.fnUntraced(function* (
     instance: Instance,
