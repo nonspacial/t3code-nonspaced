@@ -1,4 +1,4 @@
-import { createCanvasFrameSink } from "@t3tools/client-runtime/device/frame";
+import { createCanvasFrameSink, type DeviceFrameSink } from "@t3tools/client-runtime/device/frame";
 import { keymapForLayout } from "@t3tools/client-runtime/hosted-blender/input";
 import {
   createHostedBlenderStreamClient,
@@ -124,7 +124,16 @@ export function start(configuration: BlenderStreamConfiguration) {
       top: `${(viewerHeight - height) / 2}px`,
     });
   };
-  const sink = createCanvasFrameSink(canvas, fit);
+  // Until a frame is drawn the canvas holds nothing, whatever its size says.
+  let framed = false;
+  const canvasSink = createCanvasFrameSink(canvas, fit);
+  const sink: DeviceFrameSink = {
+    present: (source, width, height) => {
+      const shown = canvasSink.present(source, width, height);
+      if (shown) framed = true;
+      return shown;
+    },
+  };
   const client = createHostedBlenderStreamClient(
     {
       access: configuration.access,
@@ -206,7 +215,7 @@ export function start(configuration: BlenderStreamConfiguration) {
   active = {
     stream: client,
     snapshot: () =>
-      canvas.width > 0 && canvas.height > 0
+      framed
         ? { dataUrl: canvas.toDataURL("image/png"), width: canvas.width, height: canvas.height }
         : null,
     control: () => control,

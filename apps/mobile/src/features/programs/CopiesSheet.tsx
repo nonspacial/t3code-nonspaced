@@ -1,7 +1,7 @@
 import type { CopyStatus, RailItem } from "@t3tools/client-runtime/state/hosted-programs";
 import type { HostedBlenderRole } from "@t3tools/contracts";
 import { useGT } from "gt-react-native";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -48,16 +48,26 @@ export function CopiesSheet(props: {
   const gt = useGT();
   const insets = useSafeAreaInsets();
   const afterClose = useRef<(() => void) | null>(null);
-  const copies = props.item?.copies ?? null;
+  // The program as last shown, kept while the sheet closes: a live update that removes it
+  // mustn't unmount the native sheet mid-dismissal.
+  const [held, setHeld] = useState<RailItem | null>(props.item);
+  const [mounted, setMounted] = useState(props.open);
+  const present = props.item !== null && props.item.copies !== null;
+  if (present && props.item !== held) setHeld(props.item);
+  if (props.open && present && !mounted) setMounted(true);
+  const item = present ? props.item : held;
+  const copies = item?.copies ?? null;
   const choose = (action: () => void) => {
     afterClose.current = action;
     props.onClose();
   };
   const closed = () => {
+    setMounted(false);
     props.onClose();
     const action = afterClose.current;
     afterClose.current = null;
-    action?.();
+    // A choice for a program that has gone since is dropped.
+    if (present) action?.();
   };
   const statusText = (status: CopyStatus) =>
     status === "running"
@@ -67,17 +77,17 @@ export function CopiesSheet(props: {
         : status === "failed"
           ? gt`Didn't start`
           : gt`Not running`;
-  if (props.item === null || copies === null) return null;
+  if (!mounted || item === null || copies === null) return null;
   return (
     <PaneSheet
-      isOpen={props.open}
+      isOpen={props.open && present}
       detents={formSheetDetents(0.42, 0.6)}
       onDismiss={closed}
       onNativeDismiss={closed}
     >
       <View className="gap-4 px-4 pt-5" style={{ paddingBottom: Math.max(insets.bottom, 16) }}>
         <AppText className="px-2 font-t3-bold text-lg">
-          {gt`${{ program: props.item.name }} copies`}
+          {gt`${{ program: item.name }} copies`}
         </AppText>
         <ListSection>
           <ListChoiceRow

@@ -4,24 +4,7 @@ import { Pressable, View } from "react-native";
 
 import { SymbolView } from "../../components/ui/AppSymbol";
 import { cn } from "../../lib/cn";
-
-/** A profile's `icon` as the app draws it, or a window for any other, as web's rail does. */
-const symbolOf = (icon: string | undefined) => {
-  switch (icon) {
-    case "box":
-      return "cube";
-    case "workflow":
-      return "flowchart";
-    case "ruler":
-      return "ruler";
-    case "brush":
-      return "paintbrush";
-    case "music":
-      return "music.note";
-    default:
-      return "macwindow";
-  }
-};
+import { programSymbol } from "./programSymbol";
 
 /**
  * The thread's programs with web's marks: running, how the last run ended, unsaved (filled for
@@ -79,7 +62,7 @@ export function ProgramRail(props: {
           >
             <View className="h-9 w-9 items-center justify-center">
               <SymbolView
-                name={symbolOf(item.icon)}
+                name={programSymbol(item.icon)}
                 size={20}
                 tintColorClassName={active ? "accent-foreground" : "accent-icon"}
               />

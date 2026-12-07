@@ -8,7 +8,13 @@ import { describe, expect, it } from "vite-plus/test";
 import { EnvironmentScopeRequiredError } from "@t3tools/contracts";
 
 import { RemoteEnvironmentAuthFetchError } from "../rpc/http.ts";
-import { isStreamAccessDenied, launchText, railItems } from "./hostedPrograms.ts";
+import {
+  launchText,
+  profileInstalled,
+  programsEntry,
+  railItems,
+  streamAccessState,
+} from "./hostedPrograms.ts";
 
 const running = {
   status: "running",
@@ -90,24 +96,84 @@ describe("launchText", () => {
   });
 });
 
-describe("isStreamAccessDenied", () => {
-  it("stops for a session that may not watch, and keeps trying through a network failure", () => {
+describe("programsEntry", () => {
+  it("offers the thread's programs whenever its rail has one, naming one that runs", () => {
+    // Only another program, and no turn running: still a way in.
     expect(
-      isStreamAccessDenied(
-        new EnvironmentScopeRequiredError({
-          code: "insufficient_scope",
-          requiredScope: "orchestration:read",
-          traceId: "trace-1",
-        }),
+      programsEntry(
+        railItems({ status: "stopped", others: [freecad, touchdesigner] }, null, "working"),
       ),
-    ).toBe(true);
+    ).toEqual({ name: "TouchDesigner", icon: "workflow", count: 2 });
+    // A copy left to reopen is something to show too.
     expect(
-      isStreamAccessDenied(
-        new RemoteEnvironmentAuthFetchError({
-          message: "fetch failed",
-          cause: new Error("offline"),
-        }),
-      ),
-    ).toBe(false);
+      programsEntry(railItems({ status: "stopped", others: [freecad] }, null, "working")),
+    ).toEqual({
+      name: "FreeCAD",
+      icon: "ruler",
+      count: 1,
+    });
+    expect(
+      programsEntry(railItems({ status: "stopped" }, { status: "none" }, "working")),
+    ).toBeNull();
+  });
+});
+
+describe("streamAccessState", () => {
+  const offline = new RemoteEnvironmentAuthFetchError({
+    message: "fetch failed",
+    cause: new Error("offline"),
+  });
+  const refused = new EnvironmentScopeRequiredError({
+    code: "insufficient_scope",
+    requiredScope: "orchestration:read",
+    traceId: "trace-1",
+  });
+
+  it("stops once the host has said this session may not watch, whatever the ticket did", () => {
+    expect(streamAccessState({ watchDenied: true, failure: null })).toBe("denied");
+    expect(streamAccessState({ watchDenied: false, failure: refused })).toBe("denied");
+  });
+
+  it("retries a ticket the network couldn't fetch, and is ready otherwise", () => {
+    expect(streamAccessState({ watchDenied: false, failure: offline })).toBe("retry");
+    expect(streamAccessState({ watchDenied: false, failure: null })).toBe("ready");
+  });
+});
+
+describe("profileInstalled", () => {
+  const listing = (origin: "shipped" | "user", program?: string) =>
+    ({
+      profile: {
+        id: origin === "shipped" ? "blender" : "krita",
+        origin,
+        ...(origin === "shipped" ? { hook: { extension: "blender" } } : {}),
+      },
+      ...(program === undefined ? {} : { program }),
+    }) as unknown as Parameters<typeof profileInstalled>[0];
+  const checked = (status: "ok" | "missing" | "outdated") => ({
+    result: {
+      status: "checked" as const,
+      ready: status === "ok",
+      checks: [{ item: "blender" as const, status, found: "5.3" }],
+      distro: "Arch Linux",
+      packageManager: "pacman" as const,
+      capture: "wlr-screencopy" as const,
+      commands: [],
+      checkedAt: 1,
+    },
+    checking: false,
+    installThreadId: null,
+  });
+
+  it("reads Blender from its setup check, and says when it hasn't been checked", () => {
+    expect(profileInstalled(listing("shipped"), checked("ok"))).toBe("ok");
+    expect(profileInstalled(listing("shipped"), checked("outdated"))).toBe("outdated");
+    expect(profileInstalled(listing("shipped"), checked("missing"))).toBe("missing");
+    expect(profileInstalled(listing("shipped"), null)).toBeNull();
+  });
+
+  it("reads any other program from whether its find resolves here", () => {
+    expect(profileInstalled(listing("user", "/usr/bin/krita"), null)).toBe("ok");
+    expect(profileInstalled(listing("user"), null)).toBe("missing");
   });
 });

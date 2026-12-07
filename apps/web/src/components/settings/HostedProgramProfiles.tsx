@@ -1,8 +1,10 @@
 import { blenderHosting } from "@t3tools/client-runtime/state/hosted-blender";
 import {
+  blenderInstallCheck,
   launchArgs,
   launchPartsText,
   launchValueToken,
+  profileInstalled,
 } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_PROFILE_ID,
@@ -64,26 +66,6 @@ const agentsAllowed = (profile: HostedProgramProfile, settings: UnifiedSettings)
   hostedProgramBuiltIn(profile)
     ? blenderHosting(settings, true).allowAgents
     : hostedProgramAllowsAgents(settings, profile.id);
-
-/** Blender by its setup check; any other program by whether its `find` resolves here. */
-const installedStatus = (
-  listing: HostedProgramListing,
-  setup: HostedBlenderSetupState | null,
-): HostedBlenderSetupCheck["status"] | null =>
-  hostedProgramBuiltIn(listing.profile)
-    ? (installedCheck(listing.profile, setup)?.status ?? null)
-    : listing.program === undefined
-      ? "missing"
-      : "ok";
-
-/** Only Blender has a setup check; for it, what the check found. */
-const installedCheck = (
-  profile: HostedProgramProfile,
-  setup: HostedBlenderSetupState | null,
-): HostedBlenderSetupCheck | null => {
-  if (profile.id !== BLENDER_PROFILE_ID || setup?.result?.status !== "checked") return null;
-  return setup.result.checks.find((check) => check.item === "blender") ?? null;
-};
 
 const sum = (values: ReadonlyArray<number>) =>
   values.length === 0 ? null : values.reduce((total, bytes) => total + bytes, 0);
@@ -214,7 +196,7 @@ export function HostedProgramProfiles(props: {
                   key={profile.id}
                   profile={profile}
                   confirmed={hostedProgramListingConfirmed(listing)}
-                  installed={installedStatus(listing, setup)}
+                  installed={profileInstalled(listing, setup)}
                   agents={hostingOn && agentsAllowed(profile, settings)}
                   running={own.length > 0}
                   use={runningUse(own)}
@@ -233,7 +215,7 @@ export function HostedProgramProfiles(props: {
             <ProfileDetails
               environmentId={props.environmentId}
               listing={shown}
-              installed={installedCheck(shown.profile, setup)}
+              installed={blenderInstallCheck(shown.profile, setup)}
               hostingOn={hostingOn}
               setup={setup}
               onChanged={profiles.refresh}

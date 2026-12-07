@@ -70,6 +70,10 @@ export interface HostedBlenderStreamClient {
 
 const REFUSALS_BEFORE_UNREACHABLE = 3;
 
+/** How long to wait before the `attempt`th retry of a stream that can't be reached. */
+export const unreachableRetryDelay = (attempt: number) =>
+  Math.min(500 * 2 ** Math.max(0, attempt - 1), 10_000);
+
 /**
  * What a viewer does once its upgrade has been refused before the socket opened, `refusals` times
  * in a row. A ticket may have expired, so the first few fetch a fresh one at once; a fresh ticket
@@ -83,7 +87,7 @@ export const refusedStreamRetry = (
     ? { status: "connecting", delayMs: 0 }
     : {
         status: "unreachable",
-        delayMs: Math.min(500 * 2 ** (refusals - REFUSALS_BEFORE_UNREACHABLE - 1), 10_000),
+        delayMs: unreachableRetryDelay(refusals - REFUSALS_BEFORE_UNREACHABLE),
       };
 
 const ACK = JSON.stringify({ type: "ack" });
@@ -229,8 +233,10 @@ export function createHostedBlenderStreamClient(
   let stopped = false;
   let socket: WebSocket | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
-  // Runs until a socket opens; firing says the stream can't be reached from here.
-  let unreachableTimer: ReturnType<typeof setTimeout> | null = null;
+  // The current attempt's deadline to open: past it the attempt is abandoned and the stream
+  // can't be reached from here; `stalls` counts attempts abandoned since one last opened.
+  let openDeadline: ReturnType<typeof setTimeout> | null = null;
+  let stalls = 0;
   let unreachable = false;
   let failures = 0;
   let decoder: VideoDecoder | null = null;
@@ -399,21 +405,33 @@ export function createHostedBlenderStreamClient(
     }
     live = false;
     if (!unreachable) events.onStatus("connecting");
-    unreachableTimer ??= setTimeout(() => {
-      unreachableTimer = null;
-      if (stopped || unreachable) return;
-      unreachable = true;
-      events.onStatus("unreachable");
-    }, UNREACHABLE_AFTER_MS);
     const askedVisible = visible;
     const ws = new WebSocket(urlFor(askedVisible));
     ws.binaryType = "arraybuffer";
     socket = ws;
     let opened = false;
+    clearOpenDeadline();
+    openDeadline = setTimeout(() => {
+      openDeadline = null;
+      if (stopped || socket !== ws || opened) return;
+      // A socket stuck connecting never says so on some networks: give it up and try afresh.
+      socket = null;
+      ws.close();
+      if (!unreachable) {
+        unreachable = true;
+        events.onStatus("unreachable");
+      }
+      retryTimer = setTimeout(connect, unreachableRetryDelay(++stalls));
+    }, UNREACHABLE_AFTER_MS);
     ws.addEventListener("open", () => {
       if (socket !== ws) return;
       opened = true;
-      clearUnreachable();
+      clearOpenDeadline();
+      stalls = 0;
+      if (unreachable) {
+        unreachable = false;
+        events.onStatus("connecting");
+      }
       if (visible !== askedVisible) sendVisibility();
       sendSize();
     });
@@ -449,6 +467,7 @@ export function createHostedBlenderStreamClient(
     ws.addEventListener("close", (event) => {
       if (socket !== ws) return;
       socket = null;
+      clearOpenDeadline();
       closeDecoder();
       controlling = false;
       events.onControl?.(VIEW_ONLY);
@@ -476,13 +495,10 @@ export function createHostedBlenderStreamClient(
     ws.addEventListener("error", () => ws.close());
   };
 
-  const clearUnreachable = () => {
-    if (unreachableTimer !== null) clearTimeout(unreachableTimer);
-    unreachableTimer = null;
-    if (!unreachable) return;
-    unreachable = false;
-    if (!stopped) events.onStatus("connecting");
-  };
+  function clearOpenDeadline() {
+    if (openDeadline !== null) clearTimeout(openDeadline);
+    openDeadline = null;
+  }
 
   const reconnect = () => {
     const ws = socket;
@@ -516,7 +532,7 @@ export function createHostedBlenderStreamClient(
     stop: () => {
       stopped = true;
       if (retryTimer !== null) clearTimeout(retryTimer);
-      if (unreachableTimer !== null) clearTimeout(unreachableTimer);
+      clearOpenDeadline();
       const ws = socket;
       socket = null;
       closeDecoder();

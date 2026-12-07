@@ -5,6 +5,11 @@ import {
   EnvironmentOperationForbiddenError,
   EnvironmentScopeRequiredError,
   type HostedBlenderMasterState,
+  type HostedBlenderSetupCheck,
+  type HostedBlenderSetupState,
+  type HostedProgramListing,
+  type HostedProgramProfile,
+  hostedProgramBuiltIn,
   type HostedBlenderRole,
   type HostedBlenderThreadState,
   type HostedProgram,
@@ -137,6 +142,17 @@ export function railItems(
   return [...(blender === null ? [] : [blender]), ...otherPrograms(working).map(otherRailItem)];
 }
 
+/**
+ * The way into the thread's programs from its chat: whenever the rail has anything (a program
+ * running, or one left to reopen), naming a running one before the others.
+ */
+export const programsEntry = (
+  items: ReadonlyArray<RailItem>,
+): { readonly name: string; readonly icon: string | undefined; readonly count: number } | null => {
+  const lead = items.find((item) => item.running) ?? items[0];
+  return lead === undefined ? null : { name: lead.name, icon: lead.icon, count: items.length };
+};
+
 /** The program shown: the one chosen while it is on the rail, else the first. */
 export const activeRailId = (
   items: ReadonlyArray<RailItem>,
@@ -201,7 +217,40 @@ const isAccessRefusal = Schema.is(
 );
 
 /**
- * Whether minting a stream's ticket failed because this session may not watch, as opposed to the
- * network: such a stream stops and says so, where a network failure keeps trying.
+ * What a viewer does with its stream's access: `denied` once the host has said this session may
+ * not watch (its session lacks the scope, or the ticket was refused for it), which stops; `retry`
+ * when the ticket couldn't be fetched, which backs off and tries again; else `ready`.
  */
-export const isStreamAccessDenied = (failure: unknown) => isAccessRefusal(failure);
+export const streamAccessState = (input: {
+  /** The host's session answer lacks `orchestration:read`, which watching needs. */
+  readonly watchDenied: boolean;
+  readonly failure: unknown;
+}): "denied" | "retry" | "ready" =>
+  input.watchDenied || isAccessRefusal(input.failure)
+    ? "denied"
+    : input.failure === null || input.failure === undefined
+      ? "ready"
+      : "retry";
+
+/** Blender's setup check, which is how T3 knows its Blender is installed; null until checked. */
+export const blenderInstallCheck = (
+  profile: HostedProgramProfile,
+  setup: HostedBlenderSetupState | null,
+): HostedBlenderSetupCheck | null => {
+  if (profile.id !== BLENDER_PROFILE_ID || setup?.result?.status !== "checked") return null;
+  return setup.result.checks.find((check) => check.item === "blender") ?? null;
+};
+
+/**
+ * Whether the profile's program is installed: Blender by its setup check (null until checked),
+ * any other by whether its `find` resolves on the host.
+ */
+export const profileInstalled = (
+  listing: HostedProgramListing,
+  setup: HostedBlenderSetupState | null,
+): HostedBlenderSetupCheck["status"] | null =>
+  hostedProgramBuiltIn(listing.profile)
+    ? (blenderInstallCheck(listing.profile, setup)?.status ?? null)
+    : listing.program === undefined
+      ? "missing"
+      : "ok";

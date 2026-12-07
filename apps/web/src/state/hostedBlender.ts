@@ -210,12 +210,16 @@ export function useProgramAgentsAllowed(
   return profile === BLENDER_PROFILE_ID ? blender : other;
 }
 
+/** The stream's access, and why fetching it failed: a refusal, or the network. */
 export function useHostedBlenderStreamAccess(
   environmentId: EnvironmentId,
   profile: HostedProgramProfileId = BLENDER_PROFILE_ID,
-): DeviceHubAccess | null {
+): { readonly access: DeviceHubAccess | null; readonly failure: unknown } {
   const result = useAtomValue(streamAccessAtom({ environmentId, profile }));
-  return AsyncResult.isSuccess(result) ? result.value : null;
+  return {
+    access: AsyncResult.isSuccess(result) ? result.value : null,
+    failure: AsyncResult.isFailure(result) ? Cause.squash(result.cause) : null,
+  };
 }
 
 /** A refused upgrade means the ticket expired; this mints a fresh one. */

@@ -1,7 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { StaticScreenProps } from "@react-navigation/native";
 import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
-import { launchText } from "@t3tools/client-runtime/state/hosted-programs";
+import { launchText, profileInstalled } from "@t3tools/client-runtime/state/hosted-programs";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import {
   BLENDER_PROFILE_ID,
@@ -34,6 +34,7 @@ import {
   hostedBlenderEnvironment,
   useHostedProgramMemory,
   useHostedProgramProfiles,
+  useHostedProgramsSetup,
   useRunningHostedPrograms,
 } from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
@@ -94,6 +95,8 @@ export function SettingsHostedProgramsRouteScreen({
   const profiles = useHostedProgramProfiles(serves ? environmentId : null);
   const running = useRunningHostedPrograms(serves ? environmentId : null).data ?? [];
   const memory = useHostedProgramMemory(serves ? environmentId : null).data;
+  // Watching never runs a check, so the last result shows even while hosting is off.
+  const setup = useHostedProgramsSetup(serves ? environmentId : null).data;
   const [shownId, setShownId] = useState<string | null>(null);
   const listings = profiles.data ?? [];
   const shown = listings.find((listing) => listing.profile.id === shownId) ?? null;
@@ -124,6 +127,7 @@ export function SettingsHostedProgramsRouteScreen({
                         listing={shown}
                         memory={memoryOf(shown)}
                         budget={budgetText(shown, memory ?? null, gt)}
+                        installed={installedText(shown, setup ?? null, gt)}
                         onChanged={profiles.refresh}
                         onDeleted={() => setShownId(null)}
                       />
@@ -181,6 +185,7 @@ export function SettingsHostedProgramsRouteScreen({
                       listing,
                       settings.config?.settings,
                       memoryOf(listing),
+                      setup ?? null,
                       gt,
                     )}
                     trailing={
@@ -211,6 +216,7 @@ type GT = ReturnType<typeof useGT>;
 type Settings = NonNullable<ReturnType<typeof useHostedProgramsSettings>["config"]>["settings"];
 type RunningPrograms = NonNullable<ReturnType<typeof useRunningHostedPrograms>["data"]>;
 type MemoryReport = NonNullable<ReturnType<typeof useHostedProgramMemory>["data"]>;
+type SetupState = NonNullable<ReturnType<typeof useHostedProgramsSetup>["data"]>;
 
 const originText = (origin: HostedProgramProfile["origin"], gt: GT) =>
   origin === "shipped"
@@ -219,12 +225,20 @@ const originText = (origin: HostedProgramProfile["origin"], gt: GT) =>
       ? gt({ context: "a program profile an agent made" })`Made by an agent`
       : gt({ context: "a program profile the person made" })`Made by you`;
 
-const installedText = (listing: HostedProgramListing, gt: GT) =>
-  hostedProgramBuiltIn(listing.profile)
-    ? null
-    : listing.program === undefined
-      ? gt`Not installed`
-      : gt`Installed`;
+/** Blender by its setup check, as web's table reads it; any other by its `find`. */
+const installedText = (listing: HostedProgramListing, setup: SetupState | null, gt: GT) => {
+  switch (profileInstalled(listing, setup)) {
+    case null:
+      return gt({ context: "a server's setup has not been checked" })`Not checked`;
+    case "ok":
+    case "warning":
+      return gt`Installed`;
+    case "outdated":
+      return gt`Too old`;
+    default:
+      return gt`Not installed`;
+  }
+};
 
 const agentsText = (listing: HostedProgramListing, settings: Settings | undefined, gt: GT) =>
   settings !== undefined && hostedProgramAllowsAgents(settings, listing.profile.id)
@@ -292,11 +306,12 @@ const profileSummary = (
   listing: HostedProgramListing,
   settings: Settings | undefined,
   memory: string,
+  setup: SetupState | null,
   gt: GT,
 ) =>
   [
     originText(listing.profile.origin, gt),
-    installedText(listing, gt),
+    installedText(listing, setup, gt),
     hostedProgramListingConfirmed(listing) ? gt`Confirmed` : null,
     gt`Not tested yet`,
     agentsText(listing, settings, gt),
@@ -369,6 +384,7 @@ function ProfileDetails(props: {
   readonly memory: string;
   /** What opening it budgets. */
   readonly budget: string;
+  readonly installed: string;
   readonly onChanged: () => void;
   readonly onDeleted: () => void;
 }) {
@@ -416,6 +432,9 @@ function ProfileDetails(props: {
           <Text className="text-sm">{foundText(listing, gt)}</Text>
         </Fact>
       )}
+      <Fact label={gt({ context: "a program is installed on this server" })`Installed`}>
+        <Text className="text-sm">{props.installed}</Text>
+      </Fact>
       <LaunchFacts listing={listing} />
       <Fact label={gt({ context: "sound" })`Audio`}>
         <Text className="text-sm">

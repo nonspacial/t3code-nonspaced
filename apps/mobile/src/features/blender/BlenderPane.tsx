@@ -10,10 +10,12 @@ import {
   quitFileOf,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
-import { isStreamAccessDenied } from "@t3tools/client-runtime/state/hosted-programs";
+import { unreachableRetryDelay } from "@t3tools/client-runtime/hosted-blender/stream";
+import { streamAccessState } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_PROFILE_ID,
   type EnvironmentId,
+  AuthOrchestrationReadScope,
   type HostedBlenderHeldBehind,
   type HostedBlenderKeptCopy,
   type HostedBlenderRunningState,
@@ -24,7 +26,7 @@ import {
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg, part, plural, useGT, useMessages } from "gt-react-native";
-import { type ReactNode, type RefObject, useEffect, useReducer, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useReducer, useRef, useState } from "react";
 import { Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -36,6 +38,7 @@ import { uuidv4 } from "../../lib/uuid";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { m } from "../../i18n/messages";
 import { hostedBlenderEnvironment, useHostedBlenderStreamAccess } from "../../state/hostedBlender";
+import { useEnvironmentScopeDenied } from "../../state/session";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
@@ -515,11 +518,25 @@ export function ProgramStream({
     const timer = setTimeout(() => dispatch({ type: "retry", viewer: uuidv4() }), retryInMs);
     return () => clearTimeout(timer);
   }, [retryInMs]);
-  const { access, error, failure, refresh } = useHostedBlenderStreamAccess(
+  const { access, failure, refresh } = useHostedBlenderStreamAccess(
     props.environmentId,
     viewer,
     props.program.id,
   );
+  const accessState = streamAccessState({
+    watchDenied: useEnvironmentScopeDenied(props.environmentId, AuthOrchestrationReadScope),
+    failure,
+  });
+  // Ticket fetches the network failed since the stream was last live.
+  const fetchFailures = useRef(0);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the ticket again after a backoff once the network failed it, as a refused socket retries
+  useEffect(() => {
+    if (accessState !== "retry") return;
+    fetchFailures.current += 1;
+    const timer = setTimeout(refresh, unreachableRetryDelay(fetchFailures.current));
+    return () => clearTimeout(timer);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each new failure waits out the next backoff, though the state still says retry
+  }, [accessState, failure, refresh]);
   const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
   const [rate, setRate] = useState<HostedBlenderFrameRate | null>(null);
   const [frameSize, setFrameSize] = useState<{
@@ -533,8 +550,6 @@ export function ProgramStream({
     changeControl(VIEW_ONLY);
     dispatch({ type: cause, viewer: uuidv4() });
   };
-  // Minting a ticket was refused: this session may not watch, so nothing retries.
-  const denied = isStreamAccessDenied(failure);
   const changeControl = (next: HostedBlenderControl) => {
     if (control.controller === "you" && next.controller === "another-viewer") setTakenOver(true);
     if (next.controller === "you") setTakenOver(false);
@@ -544,6 +559,7 @@ export function ProgramStream({
   const onMessage = (message: BlenderStreamMessage) => {
     switch (message.type) {
       case "status":
+        if (message.status === "live") fetchFailures.current = 0;
         return dispatch({ type: "status", status: message.status });
       case "control":
         return changeControl({ canOperate: message.canOperate, controller: message.controller });
@@ -598,7 +614,7 @@ export function ProgramStream({
   return (
     <View className="flex-1">
       <View className="m-2 flex-1 overflow-hidden rounded-xl">
-        {access ? (
+        {access && accessState !== "denied" ? (
           <BlenderStreamWebView
             key={viewer}
             ref={streamRef}
@@ -618,16 +634,17 @@ export function ProgramStream({
         ) : null}
         {status !== "live" ? (
           <View className="absolute inset-0 items-center justify-center gap-4 bg-black px-6">
-            {denied ? (
+            {accessState === "denied" ? (
               <AppText accessibilityRole="alert" className="text-center text-sm text-white/80">
                 {gt`This session can't watch this program.`}
               </AppText>
-            ) : error ? (
+            ) : accessState === "retry" ? (
+              // Retried on its own after a backoff; Reconnect tries at once.
               <>
-                <AppText selectable className="text-center text-sm text-white/80">
-                  {error}
+                <AppText accessibilityRole="alert" className="text-center text-sm text-white/80">
+                  {gt`Can't reach the stream from this network. Still trying.`}
                 </AppText>
-                <Button label={gt`Retry`} tone="secondary" onPress={refresh} />
+                <Button label={gt`Reconnect`} tone="secondary" onPress={refresh} />
               </>
             ) : overlay === null ? (
               <AppActivityIndicator color="#ffffff" />

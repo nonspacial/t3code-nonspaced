@@ -11,12 +11,14 @@ import {
 import {
   createHostedBlenderStreamClient,
   refusedStreamRetry,
+  unreachableRetryDelay,
   type HostedBlenderControl,
   type HostedBlenderStreamClient,
   type HostedBlenderStreamStatus,
   VIEW_ONLY,
 } from "@t3tools/client-runtime/hosted-blender/stream";
 import {
+  AuthOrchestrationReadScope,
   BLENDER_PROFILE_ID,
   type EnvironmentId,
   type HostedBlenderKeptCopy,
@@ -31,6 +33,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { streamAccessState } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_NAME,
   blenderUnsaved,
@@ -42,6 +45,7 @@ import {
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import { useNavigate } from "@tanstack/react-router";
+import { useEnvironmentScopeDenied } from "~/state/session";
 import * as Schema from "effect/Schema";
 import { CameraIcon, HandIcon, LockIcon, MaximizeIcon, MoreVertical } from "lucide-react";
 import { msg, T, useGT, useMessages, Var } from "gt-react";
@@ -1411,7 +1415,13 @@ function BlenderStream(props: {
 }) {
   const gt = useGT();
   const program = props.program ?? BLENDER_PROFILE_ID;
-  const access = useHostedBlenderStreamAccess(props.environmentId, program);
+  const { access, failure } = useHostedBlenderStreamAccess(props.environmentId, program);
+  const accessState = streamAccessState({
+    watchDenied: useEnvironmentScopeDenied(props.environmentId, AuthOrchestrationReadScope),
+    failure,
+  });
+  // Ticket fetches the network failed since the stream was last live.
+  const fetchFailuresRef = useRef(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const boundaryRef = useRef<HTMLDivElement>(null);
   const ownCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -1485,7 +1495,10 @@ function BlenderStream(props: {
       sink,
       {
         onStatus: (next) => {
-          if (next === "live") refusalsRef.current = 0;
+          if (next === "live") {
+            refusalsRef.current = 0;
+            fetchFailuresRef.current = 0;
+          }
           // Still unreachable until a fresh ticket's socket opens.
           setStatus((current) =>
             current === "unreachable" && next === "connecting" ? current : next,
@@ -1546,6 +1559,18 @@ function BlenderStream(props: {
       changeControl(VIEW_ONLY);
     };
   }, [access, environmentId, threadId, master, onStats, handleRef, floating, canvasRef, program]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the ticket again after a backoff once the network failed it, as a refused socket retries
+  useEffect(() => {
+    if (accessState !== "retry") return;
+    fetchFailuresRef.current += 1;
+    const timer = setTimeout(
+      () => refreshHostedBlenderStreamAccess(environmentId, program),
+      unreachableRetryDelay(fetchFailuresRef.current),
+    );
+    return () => clearTimeout(timer);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each new failure waits out the next backoff, though the state still says retry
+  }, [accessState, failure, environmentId, program]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the server when Settings or Usage cover or uncover the thread, without reconnecting
   useEffect(() => {
@@ -1700,7 +1725,15 @@ function BlenderStream(props: {
           ref={canvasRef}
           className={status === "live" ? "max-h-full max-w-full" : "hidden"}
         />
-        {status === "live" ? null : <StreamStatus status={status} />}
+        {accessState === "denied" ? (
+          <p role="alert" className="px-4 text-center text-sm text-white/80">
+            <T>This session can't watch this program.</T>
+          </p>
+        ) : accessState === "retry" ? (
+          <StreamStatus status="unreachable" />
+        ) : status === "live" ? null : (
+          <StreamStatus status={status} />
+        )}
       </div>
       {blocked && !floating && !paused ? <AgentBlockedLayer /> : null}
       {props.overlay}

@@ -3,7 +3,12 @@ import { HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 
 import { ViewerFlow } from "../../../../apps/server/src/hostedBlender/ViewerFlow.ts";
-import { avcFrameSize, createHostedBlenderStreamClient, refusedStreamRetry } from "./stream.ts";
+import {
+  avcFrameSize,
+  createHostedBlenderStreamClient,
+  refusedStreamRetry,
+  unreachableRetryDelay,
+} from "./stream.ts";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -13,6 +18,7 @@ class FakeSocket extends EventTarget {
   readyState = 0;
   binaryType = "blob";
   sent: string[] = [];
+  closed = false;
   readonly url: string;
   constructor(url: string) {
     super();
@@ -22,7 +28,9 @@ class FakeSocket extends EventTarget {
   send(data: string) {
     this.sent.push(data);
   }
-  close() {}
+  close() {
+    this.closed = true;
+  }
   open() {
     this.readyState = FakeSocket.OPEN;
     this.dispatchEvent(new Event("open"));
@@ -218,14 +226,31 @@ it("says the stream can't be reached when no connection opens in time, and keeps
   expect(statuses).toEqual(["connecting"]);
   vi.advanceTimersByTime(1_000);
   expect(statuses).toEqual(["connecting", "unreachable"]);
-
-  // An open socket that dropped is a retry, and once one opens it is connecting again.
-  FakeSocket.instances[0]!.open();
-  expect(statuses.at(-1)).toBe("connecting");
-  FakeSocket.instances[0]!.closeWith(1006);
-  vi.advanceTimersByTime(500);
+  // The stalled attempt is closed, and a fresh one starts after the backoff.
+  expect(FakeSocket.instances[0]!.closed).toBe(true);
+  vi.advanceTimersByTime(499);
+  expect(FakeSocket.instances).toHaveLength(1);
+  vi.advanceTimersByTime(1);
   expect(FakeSocket.instances).toHaveLength(2);
-  FakeSocket.instances[1]!.open();
+  // A late open of the abandoned socket changes nothing.
+  FakeSocket.instances[0]!.open();
+  expect(statuses.at(-1)).toBe("unreachable");
+
+  // The next one stalls too, and waits longer before the third.
+  vi.advanceTimersByTime(10_000);
+  expect(FakeSocket.instances[1]!.closed).toBe(true);
+  vi.advanceTimersByTime(999);
+  expect(FakeSocket.instances).toHaveLength(2);
+  vi.advanceTimersByTime(1);
+  expect(FakeSocket.instances).toHaveLength(3);
+
+  // Once a socket opens it is connecting again, and a later drop is a plain retry.
+  FakeSocket.instances[2]!.open();
+  expect(statuses.at(-1)).toBe("connecting");
+  FakeSocket.instances[2]!.closeWith(1006);
+  vi.advanceTimersByTime(500);
+  expect(FakeSocket.instances).toHaveLength(4);
+  FakeSocket.instances[3]!.open();
   vi.advanceTimersByTime(20_000);
   expect(statuses.filter((status) => status === "unreachable")).toHaveLength(1);
   client.stop();
@@ -286,14 +311,15 @@ it("tells the server when the pane leaves the screen and comes back, across reco
   // nothing starts capturing or reloading for it; it says nothing more once open.
   client.setVisible(false);
   first.closeWith(1012);
-  vi.runAllTimers();
+  // Only the reconnect: a socket left connecting would retry for ever.
+  vi.advanceTimersByTime(500);
   const second = FakeSocket.instances[2]!;
   expect(second.url).toBe("wss://t3/blender/ws?threadId=thread-1&hidden=1");
   second.open();
   expect(second.sent).toEqual([]);
   // Shown again before the next connection opens, it says so once open.
   second.closeWith(1012);
-  vi.runAllTimers();
+  vi.advanceTimersByTime(1_000);
   const third = FakeSocket.instances[3]!;
   client.setVisible(true);
   third.open();
@@ -637,6 +663,12 @@ describe("the stream client against the server's ViewerFlow", () => {
     expectWhole(run);
     expect(fps(run.presentedAt, steadyFrom, 10_000)).toBeGreaterThanOrEqual(59);
     expect(run.presentedAt.at(-1)).toBeGreaterThanOrEqual(10_000 - 100 + roundTripMs / 2);
+  });
+});
+
+describe("unreachableRetryDelay", () => {
+  it("waits longer after each failed attempt, up to ten seconds", () => {
+    expect([1, 2, 3, 4, 10].map(unreachableRetryDelay)).toEqual([500, 1000, 2000, 4000, 10_000]);
   });
 });
 

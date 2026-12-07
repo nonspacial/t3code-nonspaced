@@ -503,8 +503,6 @@
   "79be67c8885af022": "Neu verbinden",
   "446c6729a8da3853": "Agent arbeitet: Eingabe blockiert",
   "b43f18ef86381949": "Blender-Viewport",
-  "4349cfedecf10352": "Blender ansehen",
-  "217ef77d94f58e64": [["name"], " im Hosted Blender dieses Threads ansehen und steuern"],
   "b8e4a26fd72629b3": "Hilfsprogramm von T3 Code für das verborgene Display",
   "1ba662d397dbbc79": "einen H.264-Encoder",
   "ec03ad8212265586": "das OpenGL-Plugin von GStreamer",
@@ -13926,6 +13924,11 @@
   "fb49b668680c6727": "In den Einstellungen ändern",
   "cefb0f560771dc8b": [["program"], " beenden"],
   "e4d7b23aba918caf": "Das kann den Computer verlangsamen. T3 Code beendet nie ein laufendes Programm, um Speicher freizugeben: Beende eines, um Platz zu schaffen.",
+  "add67486ff992025": [
+    "Sieh dir ",
+    ["program"],
+    " und die anderen Programme des Threads an und steuere sie"
+  ],
   "e3bbf8cfc388e3fb": ["Zurückkopieren nach ", ["master"], " fehlgeschlagen"],
   "f8e39902f216fd4d": ["Nach ", ["master"], " zurückkopiert"],
   "fe5447fbfcc0e4aa": [["name"], " hat sich geändert, seit diese Arbeitskopie erstellt wurde"],
@@ -13968,6 +13971,7 @@
   "7f5a086b5b56bcc8": "Agenten dürfen dieses Programm mit den Programmwerkzeugen von T3 Code öffnen und steuern.",
   "13e998cdb3617b7d": "Agenten können dieses Programm nicht öffnen oder steuern; T3 Code verweigert seine Programmwerkzeuge.",
   "552da797918db1d7": "Programm",
+  "f7e96b2bada7af2a": "Installiert",
   "67c7688cafa71e03": "Audio",
   "890eaa2815a77b26": "An. Sein Ton erreicht dein PipeWire, das ihm auch dein Mikrofon gibt. Audio auszuschalten ist keine Sperre für das Mikrofon.",
   "1f2edb4f23f27c84": "Aus. T3 Code gibt deine PipeWire- und PulseAudio-Sockets nicht an das Programm weiter, also bekommt es darüber weder deinen Ton noch dein Mikrofon. Ein Profil mit eingeschaltetem Audio bekommt beides.",
@@ -14025,6 +14029,9 @@
   "9f29ea145225c505": ["Erwartet etwa ", ["size"], " RAM"],
   "df32a8dc0cf48cfc": ["Plant ", ["size"], " GPU-Speicher ein, gelernt aus seinen Läufen"],
   "5bb62356eee26b31": ["Erwartet etwa ", ["size"], " GPU-Speicher"],
+  "b58a59448921ffe2": "Nicht geprüft",
+  "693ea2b78c273b2a": "Installiert",
+  "422484200eafc3e7": "Zu alt",
   "0d71b46167ed165d": "Bestätigt",
   "127d84ecc9c802d2": "Noch nicht getestet",
   "8645a3b5589a0113": "Mitgeliefert",
@@ -14033,7 +14040,6 @@
   "6a2715446c24118e": ["Sucht nach ", ["programs"], "."],
   "f919dc8b99588226": "Keines davon ist gerade auf diesem Server.",
   "beca1a61a61aaf50": ["Auf diesem Server ist das ", ["program"], "."],
-  "693ea2b78c273b2a": "Installiert",
   "371f005cf0a097e0": "Agents an",
   "0a8c3f60f85d2786": "Agents aus"
 }

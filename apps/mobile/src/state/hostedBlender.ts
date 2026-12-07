@@ -119,3 +119,12 @@ export function useHostedProgramMemory(environmentId: EnvironmentId | null) {
     environmentId === null ? null : hostedBlenderEnvironment.memory({ environmentId, input: {} }),
   );
 }
+
+/** The environment's last hosted-program setup check, which says whether Blender is installed. */
+export function useHostedProgramsSetup(environmentId: EnvironmentId | null) {
+  return useEnvironmentQuery(
+    environmentId === null
+      ? null
+      : hostedBlenderEnvironment.setupState({ environmentId, input: {} }),
+  );
+}

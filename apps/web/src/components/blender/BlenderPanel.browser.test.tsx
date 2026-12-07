@@ -166,12 +166,12 @@ vi.mock(import("~/state/hostedBlender"), async (original) => ({
   useHostedBlenderSetupState: (() => stream.setup) as never,
   // Each program streams under its own profile's route; one access per program, as the atom keeps.
   useHostedBlenderStreamAccess: ((_environmentId: unknown, profile = "blender") => {
-    if (profile === "blender") return stream.access;
+    if (profile === "blender") return { access: stream.access, failure: null };
     const access = (stream.programAccess[String(profile)] ??= {
       ...stream.access,
       wsBase: `wss://t3/${String(profile)}`,
     });
-    return access;
+    return { access, failure: null };
   }) as never,
   useHostedProgramProfiles: ((environmentId: unknown) => {
     if (environmentId !== null) stream.profilesAsked += 1;

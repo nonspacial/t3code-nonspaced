@@ -571,12 +571,6 @@
   "79be67c8885af022": "Połącz ponownie",
   "446c6729a8da3853": "Agent pracuje: interakcja zablokowana",
   "b43f18ef86381949": "Rzutnia Blendera",
-  "4349cfedecf10352": "Oglądaj Blendera",
-  "217ef77d94f58e64": [
-    "Oglądaj plik ",
-    ["name"],
-    " i steruj nim w hostowanym Blenderze tego wątku"
-  ],
   "b8e4a26fd72629b3": "pomocnik ukrytego ekranu T3 Code",
   "1ba662d397dbbc79": "koder H.264",
   "ec03ad8212265586": "wtyczka OpenGL GStreamera",
@@ -15008,6 +15002,7 @@
   "fb49b668680c6727": "Zmień w ustawieniach",
   "cefb0f560771dc8b": ["Zamknij ", ["program"]],
   "e4d7b23aba918caf": "Może to spowolnić komputer. T3 Code nigdy nie zatrzymuje działającego programu, by zwolnić pamięć: zamknij któryś, aby zrobić miejsce.",
+  "add67486ff992025": ["Oglądaj i steruj ", ["program"], " oraz innymi programami wątku"],
   "e3bbf8cfc388e3fb": ["Nie udało się skopiować z powrotem do ", ["master"]],
   "f8e39902f216fd4d": ["Skopiowano z powrotem do ", ["master"]],
   "fe5447fbfcc0e4aa": [["name"], " zmienił się od utworzenia tej kopii roboczej"],
@@ -15050,6 +15045,7 @@
   "7f5a086b5b56bcc8": "Agenci mogą otwierać ten program i sterować nim narzędziami programów T3 Code.",
   "13e998cdb3617b7d": "Agenci nie mogą otwierać tego programu ani nim sterować; T3 Code odrzuca jego narzędzia programów.",
   "552da797918db1d7": "Program",
+  "f7e96b2bada7af2a": "Zainstalowane",
   "67c7688cafa71e03": "Dźwięk",
   "890eaa2815a77b26": "Włączone. Jego dźwięk trafia do twojego PipeWire, które daje mu też twój mikrofon. Wyłączenie dźwięku nie blokuje mikrofonu.",
   "1f2edb4f23f27c84": "Wyłączone. T3 Code nie przekazuje mu twoich gniazd PipeWire ani PulseAudio, więc nie dostaje przez nie ani dźwięku, ani mikrofonu. Profil z włączonym dźwiękiem dostaje oba.",
@@ -15103,6 +15099,9 @@
   "9f29ea145225c505": ["Oczekuje około ", ["size"], " RAM"],
   "df32a8dc0cf48cfc": ["Rezerwuje ", ["size"], " pamięci GPU, na podstawie swoich uruchomień"],
   "5bb62356eee26b31": ["Oczekuje około ", ["size"], " pamięci GPU"],
+  "b58a59448921ffe2": "Nie sprawdzono",
+  "693ea2b78c273b2a": "Zainstalowane",
+  "422484200eafc3e7": "Za stare",
   "0d71b46167ed165d": "Potwierdzony",
   "127d84ecc9c802d2": "Jeszcze nie przetestowano",
   "8645a3b5589a0113": "Wbudowany",
@@ -15111,7 +15110,6 @@
   "6a2715446c24118e": ["Szuka ", ["programs"], "."],
   "f919dc8b99588226": "Żadnego z nich nie ma teraz na tym serwerze.",
   "beca1a61a61aaf50": ["Na tym serwerze to ", ["program"], "."],
-  "693ea2b78c273b2a": "Zainstalowane",
   "371f005cf0a097e0": "Agenci włączeni",
   "0a8c3f60f85d2786": "Agenci wyłączeni"
 }

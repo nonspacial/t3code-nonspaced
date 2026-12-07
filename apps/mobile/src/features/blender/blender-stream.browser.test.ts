@@ -140,6 +140,13 @@ describe("mobile Blender stream", () => {
     });
   });
 
+  it("answers a snapshot with no picture until a frame has been shown", () => {
+    using fixture = viewer();
+    // The canvas has a size before any frame, as a new canvas's 300×150 would be.
+    command({ type: "snapshot" });
+    expect(fixture.posted).toContainEqual({ type: "snapshot", frame: null });
+  });
+
   it("resizes the canvas to each new frame size and fits it again, while watching", async () => {
     using fixture = viewer();
     const size = { width: 1280, height: 720 };
@@ -235,6 +242,15 @@ describe("mobile Blender stream", () => {
     expect(Number.parseFloat(canvas.style.width)).toBeCloseTo(400);
     expect(Number.parseFloat(canvas.style.height)).toBeCloseTo((2004 * 400) / 1046);
     expect(Number.parseFloat(canvas.style.top)).toBeCloseTo((800 - (2004 * 400) / 1046) / 2);
+    // With a frame shown, a snapshot is that frame.
+    vi.spyOn(HTMLCanvasElement.prototype, "toDataURL").mockReturnValue(
+      "data:image/png;base64,AAAA",
+    );
+    command({ type: "snapshot" });
+    expect(fixture.posted).toContainEqual({
+      type: "snapshot",
+      frame: { dataUrl: "data:image/png;base64,AAAA", width: 1046, height: 2004 },
+    });
   });
 
   it("takes control on the first tap without clicking in Blender, then orbits in stream pixels", () => {

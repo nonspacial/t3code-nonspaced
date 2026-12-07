@@ -3,10 +3,13 @@ import { Pressable } from "react-native";
 
 import { AppText } from "../../components/ui/AppText";
 import { SymbolView } from "../../components/ui/AppSymbol";
+import { programSymbol } from "./programSymbol";
 
-/** Watches the thread's hosted Blender, beside the thread's device and browser previews. */
-export function BlenderPreviewButton(props: {
-  readonly fileName: string;
+/** Opens the thread's programs, beside its device and browser previews. */
+export function ProgramsPreviewButton(props: {
+  /** A running program's name, else the first the thread has. */
+  readonly name: string;
+  readonly icon: string | undefined;
   readonly onPress: () => void;
   readonly compact?: boolean;
 }) {
@@ -15,8 +18,8 @@ export function BlenderPreviewButton(props: {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={gt`Watch Blender`}
-      accessibilityHint={gt`Watch and control ${{ name: props.fileName }} in this thread's hosted Blender`}
+      accessibilityLabel={gt`Hosted programs`}
+      accessibilityHint={gt`Watch and control ${{ program: props.name }} and the thread's other programs`}
       onPress={props.onPress}
       className={
         compact
@@ -24,10 +27,15 @@ export function BlenderPreviewButton(props: {
           : "h-11 shrink-0 flex-row items-center justify-center gap-2 rounded-full px-4 active:bg-subtle"
       }
     >
-      <SymbolView name="cube" size={20} tintColorClassName="accent-icon" type="monochrome" />
+      <SymbolView
+        name={programSymbol(props.icon)}
+        size={20}
+        tintColorClassName="accent-icon"
+        type="monochrome"
+      />
       {!compact ? (
         <AppText numberOfLines={1} className="font-t3-medium text-xs text-foreground">
-          {props.fileName}
+          {props.name}
         </AppText>
       ) : null}
     </Pressable>
