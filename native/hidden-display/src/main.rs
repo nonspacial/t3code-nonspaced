@@ -45,6 +45,8 @@ const USAGE: &str = "usage:
       --env NAME=VALUE       set NAME for the program only (repeatable); never one the
                              helper sets itself, such as DISPLAY or TMPDIR
       --audio                point the program at the user's PipeWire and PulseAudio
+      --user-runtime DIR     where --audio looks for those sockets (default the
+                             helper's own XDG_RUNTIME_DIR)
       --width PX --height PX initial display size (default 1280x720)
       --encoder NAME         auto, nvh264enc, vah264enc, x264enc or openh264enc (default auto)
       --bitrate KBPS         initial bitrate (default 8000)
