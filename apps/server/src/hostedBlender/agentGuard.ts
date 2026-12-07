@@ -70,7 +70,7 @@ def unregister():
 // Part of the control add-on. It replaces Blender Lab's `_accept_clients`, to drop clients another
 // OS account owns (loopback TCP has no peer credentials), and `_execute_code`, to push an undo step
 // after the agent's own code (`strict_json` false): data edits alone leave the file clean.
-// The peer rules match loopbackPeer.ts; see docs/internals/18_hosted-blender.md.
+// The peer rules match loopbackPeer.ts; see docs/internals/18_hosted-programs.md.
 export const AGENT_GUARD_SOURCE = String.raw`
 TESTED_MCP_VERSIONS = ${JSON.stringify(TESTED_BLENDER_LAB_MCP_VERSIONS)}
 SNAPSHOT_REPO_MODULE = "${SNAPSHOT_REPO_MODULE}"

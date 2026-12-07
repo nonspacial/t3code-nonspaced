@@ -40,3 +40,23 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 | Runtime mode      | The thread's permission policy. See [permission modes](../user/permission-modes.md).                         |
 | Interaction mode  | How the agent approaches the task, such as planning. Separate from permission policy.                        |
 | Checkpoint        | A saved workspace state used for diffs and restore, stored as a hidden Git ref.                              |
+
+## Hosted programs
+
+See [hosted programs](./18_hosted-programs.md).
+
+| Term                 | Meaning                                                                                                                               |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| Hosted program       | A desktop program the environment runs on a hidden display for one thread, shown in the Programs pane. "Hosted Blender" is Blender's. |
+| Profile              | Everything T3 knows about one program: how to find, install, launch, show, close and reach it.                                        |
+| Shipped profile      | A profile T3 ships (Blender, TouchDesigner, FreeCAD). Trusted until a person overrides it.                                            |
+| User / agent profile | A profile a person or an agent made. An agent's is always saved unconfirmed.                                                          |
+| Confirmation         | A person's approval of exactly what a profile runs: its revision and the program its search found. Any change undoes it.              |
+| Tested mark          | T3's record that a launch of a profile's current revision showed its window and answered a close. Never an agent's word.              |
+| Setup thread         | The thread Install with agent or Create with agent starts for one profile, with the person's default model and mode.                  |
+| Working copy         | A copy of a file a program opens in its place, beside it, so the original changes only by copy-back.                                  |
+| Master               | The file a working copy was made from.                                                                                                |
+| Copy-back            | Replacing a master with its working copy's saved changes, refused if the master changed unseen.                                       |
+| Hook                 | A plugin inside a program that speaks T3's control protocol: unsaved state, save, quit, reload, restore.                              |
+| Close baseline       | What T3 does for whatever a program's hook can't: closes the main window as its ✕ does and reads unsaved from its title.              |
+| Holder               | Something holding the machine's memory in the heavy-run queue: a heavy run or a running hosted program.                               |

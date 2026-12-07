@@ -45,7 +45,7 @@ A run that fails counts only when it used more than the job's recent runs, as on
 
 Other commands, such as a program run by name or inline code, are budgeted at about half of memory every time. Give `t3 heavy-run` a `--mem`, or the `heavy_run` tool a `mem`; an agent's own `blender -b` can't take a size, so run it with `--python` and a script file, or through `heavy_run`. A `heavy_run` line with pipes, `&&`, redirects or variables is never measured either: pass `mem`, or run the script itself (`./x.sh`, `blender -b … --python x.py`).
 
-A run starts when, after its budget and what the runs already going might still grow into, free memory stays above a floor. The floor keeps T3 Code, hosted Blenders and your desktop responsive. It's about a sixth of the computer's memory (around 20 GB on a 128 GB computer), and at least 8 GB. A run also starts when nothing else is running, even if it's larger than the free memory.
+A run starts when, after its budget and what the runs already going might still grow into, free memory stays above a floor. The floor keeps T3 Code, hosted programs and your desktop responsive. It's about a sixth of the computer's memory (around 20 GB on a 128 GB computer), and at least 8 GB. A run also starts when nothing else is running, even if it's larger than the free memory.
 
 A run that has waited more than about 20 minutes goes first: newer runs wait behind it even if they would fit, so a large run isn't held up by a stream of small ones.
 
@@ -53,7 +53,7 @@ A run keeps its place until all of its processes have ended, including ones its 
 
 ## Hosted programs hold memory too
 
-A program open in the Programs pane, such as a hosted Blender, counts as a holder: heavy runs wait for the room it may still grow into, beside what it already uses. A program several threads share counts once. T3 Code never stops a hosted program to free memory, since it may hold unsaved work. Quit one yourself to make room.
+A program open in the [Programs pane](./hosted-programs.md), such as a hosted Blender, counts as a holder: heavy runs wait for the room it may still grow into, beside what it already uses. A program several threads share counts once. T3 Code never stops a hosted program to free memory, since it may hold unsaved work. Quit one yourself to make room.
 
 Each program's room is learned from its profile's recent runs, about 10% above the most it used. Before its first run, the profile's expected size is used, if it gives one.
 

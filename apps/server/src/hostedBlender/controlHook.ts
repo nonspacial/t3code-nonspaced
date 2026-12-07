@@ -75,7 +75,7 @@ const StateMessage = Schema.Struct({
 
 /**
  * What a hook says, as JSON lines on the socket it listens on: the core protocol any profile's
- * plugin can speak, and Blender's extension. See docs/internals/18_hosted-blender.md.
+ * plugin can speak, and Blender's extension. See docs/internals/18_hosted-programs.md.
  */
 export const ControlMessage = Schema.Union([
   /** The first line on every connection. */
