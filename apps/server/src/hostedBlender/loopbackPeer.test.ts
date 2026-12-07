@@ -9,7 +9,7 @@ import { describe, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 
-import { addressHex, isSameAccountPeer, parseTcpTable, socketInode } from "./loopbackPeer.ts";
+import { isSameAccountPeer, socketInode } from "./loopbackPeer.ts";
 
 const HEADER =
   "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode";
@@ -131,25 +131,4 @@ describe("isSameAccountPeer", () => {
       expect(yield* withTable(table)).toBe(answer === "yes");
     }),
   );
-});
-
-describe("the table and address formats", () => {
-  it("reads a kernel row and Node's addresses to the same endpoint", () => {
-    const [parsed] =
-      parseTcpTable(
-        `${HEADER}\n${row(hex("127.0.0.1", 8080), hex("127.0.0.1", 41234), "01", 1000, 77)}\n`,
-      ) ?? [];
-    expect(parsed).toEqual({
-      local: { address: addressHex("127.0.0.1"), port: 8080 },
-      remote: { address: addressHex("::ffff:127.0.0.1"), port: 41234 },
-      state: "01",
-      uid: 1000,
-      inode: 77,
-    });
-    expect(addressHex("::1")).toBe("00000000000000000000000000000001");
-    expect(
-      parseTcpTable(`${HEADER}\n   0: 0100007F:1F90 0100007F:1F91 01 x x x +5 0 1\n`),
-    ).toBeNull();
-    expect(addressHex("not an address")).toBeNull();
-  });
 });

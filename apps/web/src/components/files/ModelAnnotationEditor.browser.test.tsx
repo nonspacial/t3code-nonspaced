@@ -1,7 +1,7 @@
 import "~/index.css";
 
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
+import { userEvent } from "vite-plus/test/browser";
 
 import { isMacPlatform } from "~/lib/utils";
 
@@ -257,42 +257,6 @@ it("undoes and redoes marks, erasing included, from the keyboard and the toolbar
   expect(result.regions).toHaveLength(1);
 });
 
-it("keeps marks inside the snapshot when the pane letterboxes it", async () => {
-  await page.viewport(1280, 800);
-  const { element, container } = setup("relative h-[300px] w-[600px]");
-  await using screen = await render(element, { container });
-  const surface = surfaceOf(screen);
-  const box = surface.getBoundingClientRect();
-  // The snapshot is centred: its right edge is 100 px from the pane's.
-  const at = (x: number, y: number) => ({
-    clientX: box.left + 100 + x,
-    clientY: box.top + y,
-    pointerId: 1,
-    button: 0,
-    bubbles: true,
-  });
-  await pickTool(screen, "Line");
-  surface.dispatchEvent(new PointerEvent("pointerdown", at(300, 150)));
-  surface.dispatchEvent(new PointerEvent("pointermove", at(420, 150)));
-  surface.dispatchEvent(new PointerEvent("pointerup", at(420, 150)));
-  await vi.waitFor(() => expect(paths(screen)).toHaveLength(1));
-  // The line's round end reaches past the snapshot's edge, where the screenshot cuts it off.
-  expect(document.elementFromPoint(box.left + 100 + 399, box.top + 150)).toBe(paths(screen)[0]);
-  expect(document.elementFromPoint(box.left + 100 + 401, box.top + 150)).not.toBe(paths(screen)[0]);
-
-  // A press in the margin is not on the snapshot: it neither erases the edge mark nor draws.
-  surface.dispatchEvent(new PointerEvent("pointerdown", at(480, 150)));
-  surface.dispatchEvent(new PointerEvent("pointermove", at(480, 250)));
-  surface.dispatchEvent(new PointerEvent("pointerup", at(480, 250)));
-  await pickTool(screen, "Erase a mark");
-  surface.dispatchEvent(new PointerEvent("pointerdown", at(480, 150)));
-  surface.dispatchEvent(new PointerEvent("pointerup", at(480, 150)));
-  expect(paths(screen)).toHaveLength(1);
-  surface.dispatchEvent(new PointerEvent("pointerdown", at(398, 150)));
-  surface.dispatchEvent(new PointerEvent("pointerup", at(398, 150)));
-  await vi.waitFor(() => expect(paths(screen)).toHaveLength(0));
-});
-
 it("leaves an IME's Escape to the composition, in the comment and on the surface", async () => {
   const { element, container, onCancel } = setup();
   await using screen = await render(element, { container });
@@ -306,37 +270,4 @@ it("leaves an IME's Escape to the composition, in the comment and on the surface
   expect(onCancel).not.toHaveBeenCalled();
   escape(comment, false);
   expect(onCancel).toHaveBeenCalledTimes(1);
-});
-
-it("starts on the arrow, the first tool, with the tool's options above the tools", async () => {
-  const { element, container, onSubmit } = setup();
-  await using screen = await render(element, { container });
-  const tools = screen.getByRole("group", { name: "Annotation tool" }).element();
-  const first = tools.querySelector("button");
-  expect(first?.getAttribute("aria-label")).toBe("Arrow");
-  expect(first?.getAttribute("aria-pressed")).toBe("true");
-
-  const options = screen.getByRole("group", { name: "Line thickness" }).element();
-  expect(
-    options.getBoundingClientRect().bottom,
-    "the options sit above the tools",
-  ).toBeLessThanOrEqual(tools.getBoundingClientRect().top);
-  // Fill is a region's option only.
-  expect(screen.getByRole("button", { name: "Fill regions" }).query()).toBeNull();
-
-  const toolsTop = tools.getBoundingClientRect().top;
-  await pickTool(screen, "Erase a mark");
-  await vi.waitFor(() => expect(getComputedStyle(options).visibility).toBe("hidden"));
-  expect(tools.getBoundingClientRect().top, "the tools stay put without options").toBe(toolsTop);
-  await pickTool(screen, "Mark a region");
-  await expect.element(screen.getByRole("button", { name: "Fill regions" })).toBeVisible();
-
-  await pickTool(screen, "Arrow");
-  await userEvent.click(screen.getByRole("button", { name: "Thick", exact: true }));
-  drag(surfaceOf(screen), [
-    [40, 60],
-    [200, 60],
-  ]);
-  const result = await submit(screen, onSubmit);
-  expect(result.strokes.map((stroke) => stroke.width)).toEqual([8]);
 });

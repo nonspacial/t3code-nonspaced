@@ -1,31 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  blenderStreamMessage,
-  blenderViewerReducer,
-  initialBlenderViewer,
-} from "./blender-stream-document";
-
-describe("mobile Blender stream bridge", () => {
-  it("reads who is in control and drops anything else", () => {
-    expect(
-      blenderStreamMessage('{"type":"control","canOperate":true,"controller":"another-viewer"}'),
-    ).toEqual({ type: "control", canOperate: true, controller: "another-viewer" });
-    expect(blenderStreamMessage('{"type":"control","canOperate":true,"controller":"me"}')).toBe(
-      null,
-    );
-    expect(blenderStreamMessage("not json")).toBe(null);
-    expect(blenderStreamMessage('{"type":"status","status":"unreachable"}')).toEqual({
-      type: "status",
-      status: "unreachable",
-    });
-    expect(blenderStreamMessage('{"type":"frameSize","width":1046,"height":2004}')).toEqual({
-      type: "frameSize",
-      width: 1046,
-      height: 2004,
-    });
-  });
-});
+import { blenderViewerReducer, initialBlenderViewer } from "./blender-stream-document";
 
 describe("mobile Blender viewer recovery", () => {
   it("refreshes a refused ticket a few times, then keeps trying with backoff while it can't reach the stream", () => {

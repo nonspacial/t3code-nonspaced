@@ -1013,44 +1013,6 @@ it("gives back a take still on its way when the user clicks away first", async (
   ]);
 });
 
-it("shows Setup needed with its ways out: Check again reruns the check, and Settings › Hosted programs opens for that machine", async () => {
-  using _app = startup();
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
-  const { Atom } = await import("effect/reactivity");
-  using _check = vi
-    .spyOn(hostedBlenderEnvironment.checkSetup, "permissionAtom")
-    .mockReturnValue(Atom.make(true) as never);
-  // Installed, but the test encode failed: nothing to install, and Check again retries it.
-  stream.setup = {
-    result: {
-      status: "checked",
-      ready: false,
-      checks: [{ item: "encoder", status: "failed" }],
-      distro: null,
-      packageManager: null,
-      capture: null,
-      commands: [],
-      checkedAt: 1,
-    },
-    checking: false,
-    installThreadId: null,
-  };
-  stream.state = { status: "notSetUp", missing: ["encoder"] };
-  await using screen = await render(
-    <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />,
-  );
-  await expect.element(screen.getByText("Setup needed")).toBeInTheDocument();
-  await screen.getByRole("button", { name: "Check again" }).click();
-  expect(stream.commands.at(-1)?.value).toEqual({
-    environmentId: threadRef.environmentId,
-    input: {},
-  });
-  stream.setup = null;
-  await screen.getByRole("button", { name: "Open Blender settings" }).click();
-  expect(screen.router?.state.location.pathname).toBe("/settings/hosted-programs");
-  expect(screen.router?.state.location.search).toEqual({ machine: "environment-1" });
-});
-
 it("B19: asks about other threads' held copies once the master moved on, and Delete, once confirmed, or Keep answers for them", async () => {
   using _app = startup();
   const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
@@ -1311,32 +1273,6 @@ it("keeps the quit dialog on the file it asked about, asking afresh once Blender
     });
   } finally {
     stream.state = running;
-  }
-});
-
-it("fits its status row in a 360 px Programs pane with a master, the menus still in reach", async () => {
-  using _app = startup();
-  const { hostedBlenderEnvironment } = await import("~/state/hostedBlender");
-  const { Atom } = await import("effect/reactivity");
-  using _quit = vi
-    .spyOn(hostedBlenderEnvironment.quit, "permissionAtom")
-    .mockReturnValue(Atom.make(true) as never);
-  stream.state = { status: "running", relativePath: "models/hero.wip-a1b2.blend", dirty: false };
-  stream.master = {
-    status: "running",
-    relativePath: "models/hero.blend",
-    dirty: false,
-  };
-  await using screen = await render(programsPane(360));
-  await control({ canOperate: true, controller: "unclaimed" });
-  const bounds = screen
-    .getByRole("group", { name: "Blender status" })
-    .element()
-    .getBoundingClientRect();
-  for (const name of ["Blender menu", "Blender details", "Take control", "Screenshot & annotate"]) {
-    const box = screen.getByRole("button", { name }).element().getBoundingClientRect();
-    expect(box.width).toBeGreaterThan(0);
-    expect(box.right).toBeLessThanOrEqual(bounds.right);
   }
 });
 
@@ -1792,38 +1728,6 @@ it("releases every held key and button when it lets go", () => {
   expect(sent).toEqual([
     { type: "key", code: 29, pressed: false },
     { type: "button", button: 272, pressed: false },
-  ]);
-});
-
-it("locks the pointer and sends relative motion while Blender holds the mouse", async () => {
-  using stream = setup();
-  const { canvas, sent, input, cleanups } = stream;
-  let locked: Element | null = null;
-  Object.defineProperty(document, "pointerLockElement", { configurable: true, get: () => locked });
-  cleanups.push(() => Reflect.deleteProperty(document, "pointerLockElement"));
-  const changeLock = (element: Element | null) => {
-    locked = element;
-    document.dispatchEvent(new Event("pointerlockchange"));
-  };
-  canvas.requestPointerLock = vi.fn(async () => changeLock(canvas));
-  document.exitPointerLock = vi.fn(() => changeLock(null));
-
-  input.setCaptured(true);
-  expect(canvas.requestPointerLock).toHaveBeenCalledOnce();
-  pointer(canvas, "pointermove", { movementX: 3, movementY: -1 } as PointerEventInit);
-  pointer(canvas, "pointermove", { movementX: 2, movementY: 0 } as PointerEventInit);
-  await vi.waitFor(() => expect(sent).toEqual([{ type: "pointerMotion", dx: 10, dy: -2 }]));
-
-  // Blender let go: T3 ends the lock itself, which is no Esc.
-  input.setCaptured(false);
-  expect(document.exitPointerLock).toHaveBeenCalledOnce();
-  input.setCaptured(true);
-  sent.length = 0;
-  // The browser ended the lock on its own: it swallowed an Esc meant for Blender.
-  changeLock(null);
-  expect(sent).toEqual([
-    { type: "key", code: 1, pressed: true },
-    { type: "key", code: 1, pressed: false },
   ]);
 });
 

@@ -29,6 +29,7 @@ import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as BlendConversion from "./BlendConversion.ts";
+import { BLENDER_SHIM_MARKER } from "./BlenderDetection.ts";
 import { blendCacheDir } from "./blendCache.ts";
 import * as BlendFileWatcher from "./BlendFileWatcher.ts";
 import * as BlenderDetection from "./BlenderDetection.ts";
@@ -544,7 +545,15 @@ const blenderOnPath = (process.env.PATH ?? "")
   .split(NodePath.delimiter)
   .filter(Boolean)
   .map((dir) => NodePath.join(dir, "blender"))
-  .find((candidate) => NodeFS.existsSync(candidate));
+  // An agent shell's PATH starts with T3's shim, which would queue `-b` behind the machine's heavy runs.
+  .find(
+    (candidate) =>
+      NodeFS.existsSync(candidate) &&
+      !(
+        NodeFS.statSync(candidate).size <= 4096 &&
+        NodeFS.readFileSync(candidate, "utf8").includes(BLENDER_SHIM_MARKER)
+      ),
+  );
 
 /** Runs `script` in background Blender, which uses no GPU, with `bpy` imported. */
 const inBlender = (script: string) =>

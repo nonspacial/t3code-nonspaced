@@ -5,11 +5,11 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 
+import { renderBlenderShim } from "../heavyRun/BlenderShim.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as BlenderDetection from "./BlenderDetection.ts";
@@ -32,8 +32,6 @@ const find = (input: {
   readonly blenderPath?: string;
   readonly platform?: NodeJS.Platform;
   readonly env?: Record<string, string>;
-  /** T3's agent command folder, which holds its `blender` shim. */
-  readonly agentBin?: string;
 }) =>
   Effect.gen(function* () {
     const detection = yield* BlenderDetection.BlenderDetection;
@@ -56,10 +54,6 @@ const find = (input: {
         Layer.provideMerge(NodeServices.layer),
       ),
     ),
-    Effect.provideService(AgentScope, {
-      ...AgentScope.defaultValue(),
-      agentBin: Effect.succeed(input.agentBin),
-    }),
   );
 
 describe("BlenderDetection", () => {
@@ -137,18 +131,24 @@ describe("BlenderDetection", () => {
     }),
   );
 
-  it.live("skips T3's own blender shim on PATH, however its folder is spelled", () =>
+  it.live("skips every T3's blender shim on PATH, so a server never runs Blender through one", () =>
     Effect.gen(function* () {
       const dir = yield* tempDir;
-      const agentBin = NodePath.join(dir, "agent-bin");
       const real = NodePath.join(dir, "real");
-      // The shim answers `--version` as the Blender it runs.
-      standIn(agentBin, "blender", 'echo "Blender 4.5.3 LTS"');
-      standIn(real, "blender", 'echo "Blender 4.5.3 LTS"');
-      const linked = NodePath.join(dir, "linked");
-      NodeFS.symlinkSync(agentBin, linked);
-      expect(yield* find({ path: `${linked}:${real}`, home: dir, agentBin })).toEqual({
-        path: NodePath.join(real, "blender"),
+      const realBlender = standIn(real, "blender", 'echo "Blender 4.5.3 LTS"');
+      // This server's own shim, and another T3's on the PATH of an agent shell it was started from.
+      const shim = renderBlenderShim({
+        blender: realBlender,
+        t3: { command: "/opt/t3", entrypoint: undefined },
+      });
+      const own = NodePath.join(dir, "agent-bin");
+      const other = NodePath.join(dir, "other-t3-bin");
+      for (const folder of [own, other]) {
+        NodeFS.mkdirSync(folder);
+        NodeFS.writeFileSync(NodePath.join(folder, "blender"), shim, { mode: 0o755 });
+      }
+      expect(yield* find({ path: `${own}:${other}:${real}`, home: dir })).toEqual({
+        path: realBlender,
         version: "4.5.3",
       });
     }),

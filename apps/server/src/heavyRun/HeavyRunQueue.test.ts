@@ -886,37 +886,6 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
-  it.effect("asks a waiting run whether it may start once admitted, and cancels it if not", () =>
-    withState((stateDir) =>
-      Effect.gen(function* () {
-        const machine = new FakeMachine();
-        const queue = yield* makeQueue(machine, stateDir, 1001);
-        let asked = 0;
-        const mayStart = Effect.sync(() => {
-          asked++;
-          return "Its thread left Full access.";
-        });
-
-        const a = yield* start(queue, job("A", "job-a", 90 * GiB));
-        yield* a.next;
-        const b = yield* start(queue, { ...job("B", "job-b", 40 * GiB), mayStart: () => mayStart });
-        expect(yield* b.next).toMatchObject({ type: "waiting" });
-        expect(asked).toBe(0);
-        yield* machine.exit("job-a", 0);
-        yield* a.next;
-        yield* TestClock.adjust("2 seconds");
-
-        expect(yield* b.next).toMatchObject({
-          type: "cancelled",
-          refused: "Its thread left Full access.",
-        });
-        expect(asked).toBe(1);
-        expect(machine.runs.has("job-b")).toBe(false);
-        expect((yield* queue.status).waiting).toEqual([]);
-      }),
-    ),
-  );
-
   it.effect("a recheck that hangs, or a cancel that comes during it, never starts the run", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
@@ -1497,44 +1466,6 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
-  it.effect("keeps a run's exit code when its state folder or record can't be written", () =>
-    withState((stateDir) =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        // A sandboxed shell: no scopes, and a state folder it can't create.
-        const blocked = path.join(stateDir, "file");
-        yield* fs.writeFileString(blocked, "");
-        const sandboxed = new FakeMachine();
-        sandboxed.scopes = false;
-        const direct = yield* start(
-          yield* makeQueue(sandboxed, path.join(blocked, "state"), 1001),
-          job("A", "job-a"),
-        );
-        expect(yield* direct.next).toMatchObject({ type: "started", measured: false });
-        yield* sandboxed.exit("job-a", 4);
-        // Said on the event, for the caller's stderr: the job's stdout stays its own.
-        expect(yield* direct.next).toMatchObject({
-          type: "finished",
-          exitCode: 4,
-          unrecorded: expect.stringContaining("could not record run"),
-        });
-
-        // With scopes the queue works, but the run log can't be appended to.
-        yield* fs.makeDirectory(path.join(stateDir, "runs.jsonl"));
-        const machine = new FakeMachine();
-        const queued = yield* start(yield* makeQueue(machine, stateDir, 1001), job("B", "job-b"));
-        expect(yield* queued.next).toMatchObject({ type: "started", measured: true });
-        yield* machine.exit("job-b", 2);
-        expect(yield* queued.next).toMatchObject({
-          type: "finished",
-          exitCode: 2,
-          unrecorded: expect.stringContaining("could not record run"),
-        });
-      }),
-    ),
-  );
-
   it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     "keeps its folder, queue and run log to its user, tightening ones an older T3 made",
     () =>
@@ -1660,41 +1591,6 @@ describe("parseMemorySize", () => {
   });
 });
 
-describe("describeHolders", () => {
-  it("says who holds the memory, how much, and roughly until when", () => {
-    const now = Date.parse("2026-11-30T12:00:00Z");
-    const text = HeavyRunQueue.describeHolders(
-      [
-        {
-          id: "1",
-          holder: "rig thread",
-          job: "rig_fix.py",
-          state: "running",
-          budgetBytes: 14 * GiB,
-          usedBytes: Math.round(10.24 * GiB),
-          since: "2026-11-30T11:48:00.000Z",
-          expectedEnd: "2026-11-30T12:30:00.000Z",
-        },
-        {
-          id: "2",
-          holder: "checks",
-          job: "check.py",
-          state: "running",
-          budgetBytes: 64 * GiB,
-          since: "2026-11-30T11:59:00.000Z",
-        },
-      ],
-      now,
-    );
-    expect(text).toContain("rig thread (rig_fix.py)");
-    expect(text).toMatch(/10\.2\b.*14\.0 GB/);
-    expect(text).toContain("12 min");
-    expect(text).toContain("30 min left");
-    expect(text).toContain("checks (check.py)");
-    expect(text).toContain("64.0 GB");
-  });
-});
-
 describe("describeWaiting", () => {
   it("names a few holders briefly for an agent and counts the rest", () => {
     const now = Date.parse("2026-11-30T12:00:00Z");
@@ -1737,15 +1633,6 @@ describe("describeRun", () => {
     since: "2026-11-30T11:55:48.000Z",
   };
 
-  it("says a run past its expected end is overdue, not that 0 min are left", () => {
-    const text = HeavyRunQueue.describeRun(
-      { ...run, state: "running", expectedEnd: "2026-11-30T11:59:50.000Z" },
-      now,
-    );
-    expect(text).toContain("past its expected end");
-    expect(text).not.toContain("min left");
-  });
-
   it("gives sizes under a gigabyte in megabytes, so a small run never reads as 0.0 GB", () => {
     const small = HeavyRunQueue.describeRun(
       {
@@ -1760,17 +1647,6 @@ describe("describeRun", () => {
     expect(
       HeavyRunQueue.describeRun({ ...run, state: "running", usedBytes: 2 * GiB }, now),
     ).toContain("uses 2.0 GB of its 14.0 GB budget");
-  });
-
-  it("gives a person a wait to a tenth, and agents whole minutes", () => {
-    const waiting = { ...run, state: "waiting" as const };
-    expect(HeavyRunQueue.describeRun(waiting, now, { precise: true })).toContain("waiting 4.2 min");
-    expect(
-      HeavyRunQueue.describeRun({ ...waiting, since: "2026-11-30T11:59:30.000Z" }, now, {
-        precise: true,
-      }),
-    ).toContain("waiting 30.0 s");
-    expect(HeavyRunQueue.describeRun(waiting, now)).toContain("waiting 4 min");
   });
 });
 

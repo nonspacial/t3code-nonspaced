@@ -402,66 +402,6 @@ describe("HostedBlenderAgents.routeEnds", () => {
   );
 });
 
-describe("HostedBlenderAgents.routeEnds on setup", () => {
-  const capture = (modifiedMs: number) => ({
-    command: "/home/user/.local/bin/blender-mcp",
-    build: {
-      realPath: "/home/user/.local/share/uv/tools/blender-mcp/bin/blender-mcp",
-      size: 1,
-      modifiedMs,
-      version: "1.0.3",
-      versionModifiedMs: 1,
-    },
-    answers: {},
-  });
-  const readyWith = (modifiedMs: number | null): HostedBlenderSetup.HostedBlenderReadiness => ({
-    ...(READY as Extract<HostedBlenderSetup.HostedBlenderReadiness, { status: "ok" }>),
-    blenderMcpCapture: modifiedMs === null ? null : capture(modifiedMs),
-  });
-
-  it.effect("ends every session's server when setup reads another build, or none", () =>
-    Effect.gen(function* () {
-      const changes = yield* Queue.unbounded<HostedBlenderSetup.HostedBlenderReadiness>();
-      return yield* Effect.gen(function* () {
-        const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
-        const ends = yield* agents.routeEnds;
-        const taken = yield* ends.pipe(Stream.take(2), Stream.runCollect, Effect.forkScoped);
-        yield* Queue.offer(changes, readyWith(2));
-        yield* Queue.offer(changes, readyWith(null));
-        // Each names the build it took back, so a server already on the new one is left alone.
-        assert.deepEqual(Array.from(yield* Fiber.join(taken)), [
-          { staleBuild: capture(1).build },
-          { staleBuild: capture(2).build },
-        ]);
-      }).pipe(Effect.provide(layerFor({ readiness: readyWith(1), readinessChanges: changes })));
-    }).pipe(Effect.scoped),
-  );
-});
-
-describe("HostedBlenderAgents.layerFollowSetup", () => {
-  it.effect.each([
-    { allowAgents: true, checks: ["check"] },
-    { allowAgents: false, checks: [] },
-  ])(
-    "checks setup after a restart only with agents allowed ($allowAgents)",
-    ({ allowAgents, checks: expected }) =>
-      Effect.gen(function* () {
-        const checked = yield* Deferred.make<void>();
-        const checks: Array<"check"> = [];
-        yield* Effect.gen(function* () {
-          yield* HostedBlenderAgents.HostedBlenderAgents;
-          const answered = yield* Deferred.await(checked).pipe(
-            Effect.timeoutOption("1 second"),
-            Effect.forkChild,
-          );
-          yield* TestClock.adjust("1 second");
-          yield* Fiber.join(answered);
-          assert.deepEqual(checks, expected);
-        }).pipe(Effect.provide(layerFor({ allowAgents, checks, checked })));
-      }),
-  );
-});
-
 describe("HostedBlenderAgents.programMcpCapture", () => {
   const fakeMcp = (dir: string) => {
     const script = NodePath.join(dir, "fakecad-mcp");

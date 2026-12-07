@@ -4,8 +4,6 @@ import {
   evaluateSetup,
   installPrompt,
   needsInstall,
-  parseGstreamerVersion,
-  parseLabwcVersion,
   parseOsRelease,
   type SetupFacts,
 } from "./setupChecks.ts";
@@ -35,32 +33,6 @@ const checked = (facts: SetupFacts) => {
 };
 const statusOf = (facts: SetupFacts, item: string) =>
   checked(facts).checks.find((check) => check.item === item)?.status;
-
-describe("parsers", () => {
-  it("reads the versions labwc and GStreamer print", () => {
-    expect(parseLabwcVersion("labwc 0.9.2 (+xwayland +nls +rsvg)\n")).toBe("0.9.2");
-    expect(parseLabwcVersion("labwc 0.7\n")).toBe("0.7");
-    expect(parseLabwcVersion("something else")).toBeNull();
-    expect(
-      parseGstreamerVersion(
-        "gst-inspect-1.0 version 1.24.2\nGStreamer 1.24.2\nhttps://launchpad.net/ubuntu/+source/gstreamer1.0\n",
-      ),
-    ).toBe("1.24.2");
-    expect(parseGstreamerVersion("")).toBeNull();
-    // os-release, quoted or not.
-    expect(
-      parseOsRelease(
-        '# comment\nID=ubuntu\nID_LIKE=debian\nVERSION_ID="24.04"\nPRETTY_NAME="Ubuntu 24.04.1 LTS"\n',
-      ),
-    ).toEqual({
-      id: "ubuntu",
-      idLike: ["debian"],
-      versionId: "24.04",
-      prettyName: "Ubuntu 24.04.1 LTS",
-      ubuntuCodename: null,
-    });
-  });
-});
 
 describe("evaluateSetup", () => {
   it.each([

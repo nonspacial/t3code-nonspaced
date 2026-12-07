@@ -1,4 +1,3 @@
-import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
@@ -24,6 +23,9 @@ export class BlenderDetection extends Context.Service<
   BlenderDetection,
   { readonly find: Effect.Effect<DetectedBlender | null> }
 >()("t3/blend/BlenderDetection") {}
+
+/** The line that marks a `blender` shim written by any T3 Code (see `BlenderShim.ts`). */
+export const BLENDER_SHIM_MARKER = "# Written by T3 Code: queues background Blender runs";
 
 /** `blender --version` starts with a line such as "Blender 4.5.3 LTS". */
 export const parseBlenderVersion = (stdout: string): string | null =>
@@ -109,19 +111,24 @@ const make = Effect.gen(function* () {
   const environment = yield* HostProcess.Environment;
   const homeDirectory = yield* HostProcess.HomeDirectory;
   const lookupContext = yield* Effect.context<Path.Path | FileSystem.FileSystem>();
-  const agentBin = yield* (yield* AgentScope).agentBin;
-  const realPath = (file: string) =>
-    fileSystem.realPath(file).pipe(Effect.orElseSucceed(() => path.resolve(file)));
-  // T3's own `blender` shim answers `--version` as the real Blender, so PATH is searched without
-  // the folder it lives in, however that folder is spelled. That folder exists only on Linux.
+  // A T3 `blender` shim answers `--version` as the real Blender. A server started from an agent's
+  // shell also has another T3's shim on PATH, so every folder holding one is left out.
+  const holdsShim = Effect.fnUntraced(
+    function* (folder: string) {
+      const file = path.join(folder, "blender");
+      const info = yield* fileSystem.stat(file);
+      // A shim is a few hundred bytes; never read a Blender binary to find out.
+      if (info.type !== "File" || Number(info.size) > 4096) return false;
+      return (yield* fileSystem.readFileString(file)).includes(BLENDER_SHIM_MARKER);
+    },
+    Effect.orElseSucceed(() => false),
+  );
   const searchEnvironment = Effect.gen(function* () {
-    if (agentBin === undefined) return environment;
-    const own = yield* realPath(agentBin);
     const entries = (environment.PATH ?? "").split(":");
     const kept = yield* Effect.forEach(entries, (entry) =>
       entry === ""
         ? Effect.succeed([entry])
-        : realPath(entry).pipe(Effect.map((real) => (real === own ? [] : [entry]))),
+        : holdsShim(entry).pipe(Effect.map((shim) => (shim ? [] : [entry]))),
     );
     return { ...environment, PATH: kept.flat().join(":") };
   });

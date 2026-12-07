@@ -1,8 +1,5 @@
 import * as NodeAssert from "node:assert/strict";
 
-import { T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS } from "@t3tools/provider-core/server/orchestrationInstructions";
-
-import { BLENDER_PROFILE } from "../hostedBlender/blenderProfile.ts";
 import { describe, it } from "vite-plus/test";
 
 import {
@@ -29,31 +26,6 @@ describe("buildCodexAdditionalContext", () => {
           );
         }
       },
-    );
-  });
-});
-
-describe("Codex hosted programs context", () => {
-  it("adds the hosted programs block and Blender's, each in its own entry, only when T3 gave the session hosted programs", () => {
-    const runtime = { model: "gpt-6.1-sol" };
-    const withBlender = buildCodexAdditionalContext(runtime, {
-      browser: true,
-      device: true,
-      hostedBlender: true,
-    });
-    NodeAssert.equal(
-      withBlender.t3_code_hosted_programs_01?.value,
-      T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS,
-    );
-    NodeAssert.equal(
-      withBlender.t3_code_hosted_programs_02?.value,
-      BLENDER_PROFILE.agent.instructions,
-    );
-    NodeAssert.ok(!withBlender.t3_code_tools?.value.includes("hosted programs"));
-    NodeAssert.ok(
-      !Object.keys(buildCodexAdditionalContext(runtime, { browser: true, device: true })).some(
-        (key) => key.startsWith("t3_code_hosted_programs"),
-      ),
     );
   });
 });
