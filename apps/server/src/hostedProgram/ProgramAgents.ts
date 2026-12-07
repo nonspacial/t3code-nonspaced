@@ -1,9 +1,9 @@
 import {
   BLENDER_PROFILE_ID,
-  HostedBlenderError,
+  HostedProgramError,
   type HostedBlenderKeptFile,
   type HostedBlenderRole,
-  HostedBlenderToolError,
+  HostedProgramToolError,
   HostedProgramHookMessage,
   type HostedProgramInputAction,
   type HostedBlenderToolMasterOpenResult,
@@ -74,12 +74,12 @@ export const refuseInPlanMode = Effect.fnUntraced(function* (
   // A mode that can't be read counts as Plan: refusing is the safe answer.
   const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
   if (shell === null) {
-    return yield* new HostedBlenderToolError({
+    return yield* new HostedProgramToolError({
       reason: `${tool} needs this thread's mode, which T3 could not read. Try again.`,
     });
   }
   if (shell.interactionMode === "plan") {
-    return yield* new HostedBlenderToolError({
+    return yield* new HostedProgramToolError({
       reason: `${tool} changes ${what}, and Plan mode is read-only. ${stillWorks}; ask the user to leave Plan mode first.`,
     });
   }
@@ -111,9 +111,9 @@ const leftEntry = (
 const isBlender = (profile: HostedProgramProfileId) => profile === BLENDER_PROFILE_ID;
 
 const workingStatus = Effect.fnUntraced(function* (threadId: ThreadId, unavailable: string | null) {
-  const hostedBlender = yield* HostedProgram.HostedProgram;
+  const hostedPrograms = yield* HostedProgram.HostedProgram;
   const path = yield* Path.Path;
-  const left = (yield* hostedBlender.keptPrograms(threadId)).filter(
+  const left = (yield* hostedPrograms.keptPrograms(threadId)).filter(
     (copy) => copy.role === "working" && isBlender(copy.profile),
   );
   const root = yield* threadWorkspaceRoot(threadId);
@@ -131,12 +131,12 @@ const workingStatus = Effect.fnUntraced(function* (threadId: ThreadId, unavailab
           )
         : Effect.succeed(leftEntry(copy, inWorkspace)),
   );
-  const running = (yield* hostedBlender.programs(threadId)).some(
+  const running = (yield* hostedPrograms.programs(threadId)).some(
     (program) => program.role === "working" && isBlender(program.profile.id),
   );
-  const state = Option.getOrUndefined(yield* Stream.runHead(hostedBlender.threadState(threadId)));
+  const state = Option.getOrUndefined(yield* Stream.runHead(hostedPrograms.threadState(threadId)));
   if (!running || (state?.status !== "starting" && state?.status !== "running")) return kept;
-  const listener = yield* hostedBlender.agentListener(threadId, { wait: false });
+  const listener = yield* hostedPrograms.agentListener(threadId, { wait: false });
   const reported = listener?.openFile;
   // The file Blender has open now, which may no longer be the one it started with, under
   // the workspace as configured, as chat links are matched against it. None if untitled.
@@ -181,9 +181,9 @@ export const blenderStatuses = Effect.fnUntraced(function* (
   threadId: ThreadId,
   unavailable: string | null,
 ) {
-  const hostedBlender = yield* HostedProgram.HostedProgram;
+  const hostedPrograms = yield* HostedProgram.HostedProgram;
   const working = yield* workingStatus(threadId, unavailable);
-  const masterLeft = (yield* hostedBlender.keptPrograms(threadId)).filter(
+  const masterLeft = (yield* hostedPrograms.keptPrograms(threadId)).filter(
     (copy) => copy.role === "master" && isBlender(copy.profile),
   );
   if (masterLeft.some((copy) => copy.status === "failed")) {
@@ -194,14 +194,14 @@ export const blenderStatuses = Effect.fnUntraced(function* (
     const inWorkspace = yield* inThreadWorkspace(threadId);
     return [...working, ...masterLeft.map((copy) => leftEntry(copy, inWorkspace))];
   }
-  const running = (yield* hostedBlender.programs(threadId)).some(
+  const running = (yield* hostedPrograms.programs(threadId)).some(
     (program) => program.role === "master" && isBlender(program.profile.id),
   );
-  const master = Option.getOrUndefined(yield* Stream.runHead(hostedBlender.masterState(threadId)));
+  const master = Option.getOrUndefined(yield* Stream.runHead(hostedPrograms.masterState(threadId)));
   if (!running || (master?.status !== "starting" && master?.status !== "running")) return working;
   const inWorkspace = yield* inThreadWorkspace(threadId);
   const path = yield* Path.Path;
-  const listener = yield* hostedBlender.agentListener(threadId, { wait: false, role: "master" });
+  const listener = yield* hostedPrograms.agentListener(threadId, { wait: false, role: "master" });
   return [
     ...working,
     {
@@ -263,7 +263,7 @@ export const machineHeavyRuns = Effect.fnUntraced(function* (threadId: ThreadId)
 
 /** Blender's quit refusals, in the agent's words; only the person can discard. */
 export const quitRefusal = (
-  error: HostedBlenderError,
+  error: HostedProgramError,
   tool = "blender_quit",
   program = "Blender",
 ) => {
@@ -316,7 +316,7 @@ const sameAsAllowed = (
   (now.revision === allowed.revision && now.executable === allowed.executable)
     ? Effect.void
     : Effect.fail(
-        new HostedBlenderToolError({
+        new HostedProgramToolError({
           reason: `"${now.profile.id}" changed while it was opening, so T3 started nothing. Call program_profiles, then ${tool} again.`,
         }),
       );
@@ -350,10 +350,10 @@ export class ProgramAgents extends Context.Service<
   {
     readonly open: (
       call: AgentCall & { readonly path?: string; readonly workingCopy?: boolean },
-    ) => Effect.Effect<HostedProgramToolOpenResult, HostedBlenderToolError>;
+    ) => Effect.Effect<HostedProgramToolOpenResult, HostedProgramToolError>;
     readonly masterOpen: (
       call: AgentCall & { readonly path: string },
-    ) => Effect.Effect<HostedProgramToolMasterOpenResult, HostedBlenderToolError>;
+    ) => Effect.Effect<HostedProgramToolMasterOpenResult, HostedProgramToolError>;
     /** Every program the thread runs or kept, and who holds the machine's memory. */
     readonly status: (call: {
       readonly threadId: ThreadId;
@@ -361,31 +361,31 @@ export class ProgramAgents extends Context.Service<
     }) => Effect.Effect<HostedProgramToolStatusResult>;
     readonly quit: (
       call: AgentCall & { readonly save: boolean },
-    ) => Effect.Effect<HostedProgramToolQuitResult, HostedBlenderToolError>;
+    ) => Effect.Effect<HostedProgramToolQuitResult, HostedProgramToolError>;
     readonly screenshot: (
       call: AgentCall & { readonly role?: HostedBlenderRole | undefined },
-    ) => Effect.Effect<HostedProgramToolScreenshotResult, HostedBlenderToolError>;
+    ) => Effect.Effect<HostedProgramToolScreenshotResult, HostedProgramToolError>;
     readonly input: (
       call: AgentCall & {
         readonly role?: HostedBlenderRole | undefined;
         readonly actions: ReadonlyArray<HostedProgramInputAction>;
       },
-    ) => Effect.Effect<HostedProgramToolScreenshotResult, HostedBlenderToolError>;
+    ) => Effect.Effect<HostedProgramToolScreenshotResult, HostedProgramToolError>;
     /** Every profile this host has, and the one named in full. */
     readonly profiles: (call: {
       readonly threadId: ThreadId;
       readonly profile?: HostedProgramProfileId;
-    }) => Effect.Effect<HostedProgramToolProfilesResult, HostedBlenderToolError>;
+    }) => Effect.Effect<HostedProgramToolProfilesResult, HostedProgramToolError>;
     /** A profile of the agent's own thread, saved unconfirmed. */
     readonly saveProfile: (call: {
       readonly threadId: ThreadId;
       readonly profile: HostedProgramProfileDraft;
-    }) => Effect.Effect<HostedProgramToolProfileSaveResult, HostedBlenderToolError>;
+    }) => Effect.Effect<HostedProgramToolProfileSaveResult, HostedProgramToolError>;
     /** Only an unconfirmed profile the agent's own thread made. */
     readonly deleteProfile: (call: {
       readonly threadId: ThreadId;
       readonly profile: HostedProgramProfileId;
-    }) => Effect.Effect<HostedProgramToolProfileDeleteResult, HostedBlenderToolError>;
+    }) => Effect.Effect<HostedProgramToolProfileDeleteResult, HostedProgramToolError>;
     /** The thread's opens still waiting for memory, and who holds what they wait for. */
     readonly waitingOpens: (threadId: ThreadId) => ReadonlyArray<{
       readonly profile: HostedProgramProfileId;
@@ -402,13 +402,13 @@ export class ProgramAgents extends Context.Service<
       readonly threadId: ThreadId;
       readonly session: string;
       readonly path: string;
-    }) => Effect.Effect<Opening<HostedBlenderToolStartResult>, HostedBlenderToolError>;
+    }) => Effect.Effect<Opening<HostedBlenderToolStartResult>, HostedProgramToolError>;
     /** `blender_master_open`: the thread's master, once the machine has room for it. */
     readonly openBlenderMaster: (call: {
       readonly threadId: ThreadId;
       readonly session: string;
       readonly path: string;
-    }) => Effect.Effect<Opening<HostedBlenderToolMasterOpenResult>, HostedBlenderToolError>;
+    }) => Effect.Effect<Opening<HostedBlenderToolMasterOpenResult>, HostedProgramToolError>;
   }
 >()("t3/hostedProgram/ProgramAgents") {}
 
@@ -433,7 +433,7 @@ const withValuesHidden = (profile: HostedProgramProfile): HostedProgramProfile =
 
 /** A refusal whose own message says what the agent can do. */
 const refusal = (error: { readonly message: string }) =>
-  new HostedBlenderToolError({ reason: error.message });
+  new HostedProgramToolError({ reason: error.message });
 
 const unconfirmed = (profile: HostedProgramProfile) =>
   `No one has confirmed the "${profile.id}" profile (${profile.name}) yet: confirm this profile in Settings first. Ask the user to review and confirm it in Settings › Hosted programs, then call program_open again.`;
@@ -445,8 +445,8 @@ const notRunning = (profile: HostedProgramProfile) =>
   `No ${profile.name} is open in this thread. Call program_open with profile "${profile.id}" first, or program_status to see what is.`;
 
 /** A service refusal in the agent's words. */
-const programError = (profile: HostedProgramProfile, tool: string) => (error: HostedBlenderError) =>
-  new HostedBlenderToolError({
+const programError = (profile: HostedProgramProfile, tool: string) => (error: HostedProgramError) =>
+  new HostedProgramToolError({
     reason:
       error.reason === "notRunning"
         ? notRunning(profile)
@@ -462,7 +462,7 @@ const programError = (profile: HostedProgramProfile, tool: string) => (error: Ho
   });
 
 /** How a launch refuses an open let through to join a program, once it would start one. */
-const NEEDS_ADMISSION = new HostedBlenderError({ reason: "needsAdmission" }).message;
+const NEEDS_ADMISSION = new HostedProgramError({ reason: "needsAdmission" }).message;
 
 /** An open still waiting in the queue: what it will open, and who holds the memory. */
 const waitingOpen = (
@@ -500,7 +500,7 @@ const screenshotResult = (profile: HostedProgramProfile, frame: HostedProgram.Pr
 });
 
 const make = Effect.gen(function* () {
-  const hostedBlender = yield* HostedProgram.HostedProgram;
+  const hostedPrograms = yield* HostedProgram.HostedProgram;
   const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
   const proxy = yield* ProgramMcpProxy.ProgramMcpProxy;
   const profileService = yield* HostedProgramProfiles.HostedProgramProfiles;
@@ -508,7 +508,7 @@ const make = Effect.gen(function* () {
   const threads = yield* ThreadManagementService.ThreadManagementService;
   const path = yield* Path.Path;
   const unreadable = () =>
-    new HostedBlenderToolError({
+    new HostedProgramToolError({
       reason: "T3 couldn't read this host's hosted program profiles. Try again in a moment.",
     });
   const profiles = profileService.list.pipe(Effect.mapError(unreadable));
@@ -545,12 +545,12 @@ const make = Effect.gen(function* () {
     const resolved = yield* profileService.get(id).pipe(Effect.mapError(unreadable));
     if (resolved === undefined) {
       const known = yield* profiles;
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: `This host has no hosted program profile "${id}". It has: ${known.map(({ profile }) => `"${profile.id}"`).join(", ")}. Call program_profiles to see them, and program_profile_save to add one for the program.`,
       });
     }
     if (!(yield* agents.programAllowsAgents(resolved.profile.id))) {
-      return yield* new HostedBlenderToolError({ reason: agentsOff(resolved.profile) });
+      return yield* new HostedProgramToolError({ reason: agentsOff(resolved.profile) });
     }
     return resolved;
   });
@@ -565,7 +565,7 @@ const make = Effect.gen(function* () {
   ) {
     if (resolved.confirmed) return;
     if (resolved.profile.madeBy?.threadId !== threadId) {
-      return yield* new HostedBlenderToolError({ reason: unconfirmed(resolved.profile) });
+      return yield* new HostedProgramToolError({ reason: unconfirmed(resolved.profile) });
     }
     const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
     const fullAccess =
@@ -576,7 +576,7 @@ const make = Effect.gen(function* () {
         settings.managedPolicy?.limits?.maxRuntimeMode,
       ) === "permitted";
     if (!fullAccess) {
-      return yield* new HostedBlenderToolError({ reason: unconfirmed(resolved.profile) });
+      return yield* new HostedProgramToolError({ reason: unconfirmed(resolved.profile) });
     }
   });
 
@@ -613,8 +613,8 @@ const make = Effect.gen(function* () {
     if (profile.mcp === undefined) return null;
     const blender = hasBlenderExtension(profile);
     const grant = blender
-      ? yield* hostedBlender.agentGrant({ threadId, role, session, profile: profile.id })
-      : yield* hostedBlender.programGrant({ threadId, role, profile: profile.id, session });
+      ? yield* hostedPrograms.agentGrant({ threadId, role, session, profile: profile.id })
+      : yield* hostedPrograms.programGrant({ threadId, role, profile: profile.id, session });
     const current = blender
       ? yield* agents.currentSession(threadId)
       : yield* agents.programMcpSession(threadId, profile.id);
@@ -652,7 +652,7 @@ const make = Effect.gen(function* () {
     const resolved = yield* changing(call, tool).pipe(Effect.tapError(() => gated));
     yield* mayStart(call.threadId, resolved).pipe(Effect.tapError(() => gated));
     if (!hasBlenderExtension(resolved.profile) && resolved.executable === undefined) {
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: !resolved.confirmedWithoutProgram
           ? `"${resolved.profile.id}"'s find names no program on this host. Install ${resolved.profile.name}, or fix the profile's find if your thread made it.`
           : resolved.program === undefined
@@ -671,13 +671,13 @@ const make = Effect.gen(function* () {
   const starting = Effect.fnUntraced(function* (call: AgentCall, tool: string) {
     const allowed = yield* startable(call, tool);
     const pinned = { revision: allowed.revision, executable: allowed.executable };
-    let refusedAtLaunch: HostedBlenderToolError | undefined;
+    let refusedAtLaunch: HostedProgramToolError | undefined;
     const authorize = startable(call, tool).pipe(
       Effect.flatMap((now) => sameAsAllowed(pinned, now, tool)),
       Effect.catchTags({
         HostedBlenderToolError: (refusal) => {
           refusedAtLaunch = refusal;
-          return Effect.fail(new HostedBlenderError({ reason: "unavailable" }));
+          return Effect.fail(new HostedProgramError({ reason: "unavailable" }));
         },
       }),
       Effect.provideContext(context),
@@ -691,7 +691,7 @@ const make = Effect.gen(function* () {
         authorize,
       },
       /** The open's refusal in the agent's words: the launch-time check's own, if it refused. */
-      refusal: (error: HostedBlenderError) =>
+      refusal: (error: HostedProgramError) =>
         refusedAtLaunch ?? programError(allowed.profile, tool)(error),
     };
   });
@@ -700,7 +700,7 @@ const make = Effect.gen(function* () {
   const inWorkspace = Effect.fnUntraced(function* (threadId: ThreadId, requested: string) {
     const root = yield* threadWorkspaceRoot(threadId);
     if (root === undefined) {
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: "This thread has no workspace to open files from.",
       });
     }
@@ -724,7 +724,7 @@ const make = Effect.gen(function* () {
       .getThreadShell(target.threadId)
       .pipe(Effect.orElseSucceed(() => null));
     if (shell === null || shell.archivedAt != null || shell.deletedAt != null) {
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: "This thread is archived or deleted, so it opens no programs.",
       });
     }
@@ -736,14 +736,14 @@ const make = Effect.gen(function* () {
         (shell.unsettledAt == null ||
           DateTime.toEpochMillis(shell.unsettledAt) < DateTime.toEpochMillis(shell.settledAt)));
     if (settled) {
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: "This thread has settled, so it opens no programs.",
       });
     }
     // The thread's MCP credential, whatever it registered: a host without Blender has no
     // Blender session, and its agents still open other programs.
     if ((yield* agents.threadMcpSession(target.threadId)) !== target.session) {
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: `The agent session that asked for ${target.profile.name} has ended, so T3 opens nothing for it.`,
       });
     }
@@ -757,7 +757,7 @@ const make = Effect.gen(function* () {
    */
   const whenRoom = Effect.fn("ProgramAgents.whenRoom")(function* <A>(
     target: OpenTarget,
-    open: Effect.Effect<A, HostedBlenderToolError>,
+    open: Effect.Effect<A, HostedProgramToolError>,
   ) {
     if (Option.isNone(budgets)) return { _tag: "opened" as const, value: yield* open };
     const key = waitKey(target.threadId, target.profile.id, target.role);
@@ -770,13 +770,13 @@ const make = Effect.gen(function* () {
     }
     // Likely to start nothing: the thread's own program, or one it joins. Tried as such, the
     // launch itself refuses to start one (`needsAdmission`), which then waits as any open.
-    const own = (yield* hostedBlender.programs(target.threadId)).some(
+    const own = (yield* hostedPrograms.programs(target.threadId)).some(
       (program) => program.role === target.role && program.profile.id === target.profile.id,
     );
     const joins =
       own ||
       (target.relativePath !== undefined &&
-        (yield* hostedBlender.joinsRunning({
+        (yield* hostedPrograms.joinsRunning({
           threadId: target.threadId,
           profile: target.profile,
           role: target.role,
@@ -796,8 +796,8 @@ const make = Effect.gen(function* () {
     // Unique in the machine's queue: this server's process, and its count of opens.
     const id = `open-${process.pid}-${++opens}`;
     // The thread's endings so far: one after this, as it settles, means nothing starts for it.
-    const since = yield* hostedBlender.endedMark;
-    const opened = yield* Deferred.make<A, HostedBlenderToolError>();
+    const since = yield* hostedPrograms.endedMark;
+    const opened = yield* Deferred.make<A, HostedProgramToolError>();
     const waited = yield* Deferred.make<string>();
     const admitted = Effect.scoped(
       Effect.gen(function* () {
@@ -838,7 +838,7 @@ const make = Effect.gen(function* () {
       Effect.ensuring(
         Deferred.fail(
           opened,
-          new HostedBlenderToolError({
+          new HostedProgramToolError({
             reason: `The open of ${target.profile.name} waiting for memory was cancelled.`,
           }),
         ).pipe(Effect.andThen(Effect.sync(() => waits.delete(key)))),
@@ -887,7 +887,7 @@ const make = Effect.gen(function* () {
   });
 
   // A thread settled, archived or deleted: its opens waiting for memory go with it.
-  yield* hostedBlender.endedThreads.pipe(
+  yield* hostedPrograms.endedThreads.pipe(
     Stream.runForEach((threadId) =>
       cancelWaits([...waits.values()].filter((wait) => wait.threadId === threadId)),
     ),
@@ -953,14 +953,14 @@ const make = Effect.gen(function* () {
     const start = yield* starting(call, "program_open");
     const { profile } = start;
     if (profile.project.kind === "file" && call.path === undefined) {
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: `${profile.name} opens a file: pass it as \`path\`.`,
       });
     }
     // Blender's agent works in a working copy its MCP reaches, as `blender_start` opens it.
     if (profile.id === BLENDER_PROFILE_ID) {
       if (call.workingCopy === false) {
-        return yield* new HostedBlenderToolError({
+        return yield* new HostedProgramToolError({
           reason:
             "An agent's Blender always opens a working copy of the .blend. To change the master itself, copy proven changes back with program_master_open.",
         });
@@ -1011,7 +1011,7 @@ const make = Effect.gen(function* () {
         tool: "program_open",
         allowed: start.allowed,
       },
-      hostedBlender
+      hostedPrograms
         .open(
           {
             threadId: call.threadId,
@@ -1031,7 +1031,7 @@ const make = Effect.gen(function* () {
       );
     }
     const thread = Option.getOrUndefined(
-      yield* Stream.runHead(hostedBlender.threadState(call.threadId)),
+      yield* Stream.runHead(hostedPrograms.threadState(call.threadId)),
     );
     // The program it opened: Blender's is the thread's own state, any other is among its others.
     const state =
@@ -1064,7 +1064,7 @@ const make = Effect.gen(function* () {
       // No client shows another program's master or quits it, and Copy back waits while one
       // runs: only Blender's object-by-object copy-back needs one.
       if (call.profile !== BLENDER_PROFILE_ID) {
-        return yield* new HostedBlenderToolError({
+        return yield* new HostedProgramToolError({
           reason:
             "Only Blender opens a master. For any other program, quit it with its working copy saved, and ask the user to use Copy back in the Programs pane.",
         });
@@ -1123,7 +1123,7 @@ const make = Effect.gen(function* () {
     const blenderAccess = (yield* blenderStatuses(threadId, unavailable)).filter(
       (entry) => entry.status === "starting" || entry.status === "running",
     );
-    const running = yield* Effect.forEach(yield* hostedBlender.programs(threadId), (program) =>
+    const running = yield* Effect.forEach(yield* hostedPrograms.programs(threadId), (program) =>
       Effect.gen(function* () {
         const { profile } = program;
         if (!(yield* allows(profile.id))) return cutOff(profile.id, program.role, program.status);
@@ -1184,7 +1184,7 @@ const make = Effect.gen(function* () {
         };
       }),
     );
-    const kept = yield* Effect.forEach(yield* hostedBlender.keptPrograms(threadId), (copy) =>
+    const kept = yield* Effect.forEach(yield* hostedPrograms.keptPrograms(threadId), (copy) =>
       Effect.gen(function* () {
         if (!(yield* allows(copy.profile))) return cutOff(copy.profile, copy.role, copy.status);
         const file =
@@ -1219,19 +1219,19 @@ const make = Effect.gen(function* () {
     const { profile } = yield* changing(call, "program_quit");
     // An open still waiting for memory is the one way out of it: it never starts.
     if (yield* cancelWaiting(call.threadId, profile.id)) return {};
-    yield* hostedBlender
+    yield* hostedPrograms
       .quit({ threadId: call.threadId, save: call.save }, { profile: profile.id, agent: true })
       .pipe(
         Effect.mapError((error) =>
           hasBlenderExtension(profile) && error.reason !== "notRunning"
-            ? new HostedBlenderToolError({
+            ? new HostedProgramToolError({
                 reason: quitRefusal(error, "program_quit", profile.name),
               })
             : programError(profile, "program_quit")(error),
         ),
       );
     // Without a hook, its own save prompt may be up in the pane, waiting for the person.
-    const after = (yield* hostedBlender.programs(call.threadId)).find(
+    const after = (yield* hostedPrograms.programs(call.threadId)).find(
       (program) => program.role === "working" && program.profile.id === profile.id,
     );
     return after?.waitingAtPrompt === true ? { waitingAtPrompt: true } : {};
@@ -1240,7 +1240,7 @@ const make = Effect.gen(function* () {
   const screenshot: ProgramAgents["Service"]["screenshot"] = Effect.fn("ProgramAgents.screenshot")(
     function* (call) {
       const { profile } = yield* allowedProfile(call.profile);
-      const frame = yield* hostedBlender
+      const frame = yield* hostedPrograms
         .screenshot({ threadId: call.threadId, profile: profile.id, role: call.role })
         .pipe(Effect.mapError(programError(profile, "program_screenshot")));
       return screenshotResult(profile, frame);
@@ -1262,7 +1262,7 @@ const make = Effect.gen(function* () {
       profile,
       call.role ?? "working",
     );
-    if (refused !== null) return yield* new HostedBlenderToolError({ reason: refused });
+    if (refused !== null) return yield* new HostedProgramToolError({ reason: refused });
     return profile;
   });
 
@@ -1270,7 +1270,7 @@ const make = Effect.gen(function* () {
     call,
   ) {
     const profile = yield* mayDrive(call);
-    const frame = yield* hostedBlender
+    const frame = yield* hostedPrograms
       .input({
         threadId: call.threadId,
         profile: profile.id,

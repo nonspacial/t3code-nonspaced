@@ -37,6 +37,7 @@ import {
   type HostedProgramCopyTarget,
   type HostedProgramProfile,
   namesUnwrittenPlugin,
+  NOT_PROGRAM_FILE,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -3027,7 +3028,7 @@ const make = Effect.gen(function* () {
           yield* fileSystem.remove(stateDir, { recursive: true, force: true });
         }).pipe(
           Effect.catch((cause) =>
-            Effect.logWarning("couldn't keep a hosted Blender's recovery copy", { cause }),
+            Effect.logWarning("couldn't keep a hosted program's recovery copy", { cause }),
           ),
         ),
       );
@@ -3364,7 +3365,7 @@ const make = Effect.gen(function* () {
       (relativePath === undefined ||
         (extensions.length > 0 && !isProjectFile(profile, relativePath)))
     ) {
-      return yield* new HostedProgramError({ reason: "notBlendFile" });
+      return yield* new HostedProgramError({ reason: NOT_PROGRAM_FILE });
     }
     const root = yield* threadRoot(threadId);
     if (root === undefined) return yield* new HostedProgramError({ reason: "threadNotFound" });
@@ -3723,7 +3724,7 @@ const make = Effect.gen(function* () {
     // Blender's Move into T3, for a file the thread hasn't made its master yet.
     if (choice === "move") {
       if (relativePath === undefined) {
-        return yield* new HostedProgramError({ reason: "notBlendFile" });
+        return yield* new HostedProgramError({ reason: NOT_PROGRAM_FILE });
       }
       return yield* blender.openByMove(threadId, relativePath);
     }

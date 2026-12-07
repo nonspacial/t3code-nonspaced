@@ -12011,7 +12011,7 @@ describe("Open modes and working copies for any program", () => {
         // A private master stays private, with its group and, where the drive keeps them, the
         // ACL that shares it.
         NodeFS.chmodSync(NodePath.join(dir, "drawing.fcad"), 0o600);
-        const group = process.getgroups().find((gid) => gid !== process.getegid());
+        const group = (process.getgroups?.() ?? []).find((gid) => gid !== process.getegid?.());
         if (group !== undefined) NodeFS.chownSync(NodePath.join(dir, "drawing.fcad"), -1, group);
         const aclOf = (file: string) =>
           NodeChildProcess.execFileSync("getfacl", ["-p", "--omit-header", "--skip-base", file], {

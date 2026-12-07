@@ -38,7 +38,7 @@ import {
   useHostedProgramProfiles,
 } from "~/state/hostedBlender";
 
-import { BlenderPanel } from "../blender/BlenderPanel";
+import { BlenderPanel } from "./ProgramPane";
 import { useBlenderRoleStore } from "../blender/blenderRole";
 import { ProfileIcon } from "./ProfileIcon";
 import { ProgramRail } from "./ProgramRail";

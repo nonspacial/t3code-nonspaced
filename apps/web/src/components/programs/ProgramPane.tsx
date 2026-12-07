@@ -119,31 +119,31 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 import { useServerConfigs } from "~/state/entities";
 
-import { useCopyBack } from "../programs/useCopyBack";
+import { useCopyBack } from "./useCopyBack";
 
 import { HiddenThreadContext } from "../chat/backgroundThread";
 
-import { useBlenderAnnotation } from "./BlenderAnnotationEditor";
+import { useBlenderAnnotation } from "../blender/BlenderAnnotationEditor";
 import {
   DesktopUncheckedNotice,
   MasterCard,
   ReloadBlockedNotice,
   ReloadedNotice,
-} from "./BlenderMaster";
-import { useOpenAnyway } from "./OpenAnyway";
-import { useBlenderRoleStore } from "./blenderRole";
+} from "../blender/BlenderMaster";
+import { useOpenAnyway } from "../blender/OpenAnyway";
+import { useBlenderRoleStore } from "../blender/blenderRole";
 import {
   attachBlenderInput,
   type BlenderInput,
   type TakePress,
   type TakeScroll,
   wheelScroll,
-} from "./blenderInput";
-import { BlenderDetails, type ShownCopy, WaitingAtPrompt } from "./BlenderDetails";
-import { HeldCopiesNotice } from "./HeldCopiesNotice";
-import { createStatsFeed, type StatsFeed, type StatsUpdate } from "./streamStats";
-import { reloadKey, selectionKey, useKeptCopySelection } from "./keptCopies";
-import { fileName, useQuitHostedBlender } from "./useQuitHostedBlender";
+} from "../blender/blenderInput";
+import { BlenderDetails, type ShownCopy, WaitingAtPrompt } from "../blender/BlenderDetails";
+import { HeldCopiesNotice } from "../blender/HeldCopiesNotice";
+import { createStatsFeed, type StatsFeed, type StatsUpdate } from "../blender/streamStats";
+import { reloadKey, selectionKey, useKeptCopySelection } from "../blender/keptCopies";
+import { fileName, useQuitHostedBlender } from "../blender/useQuitHostedBlender";
 
 // Per device: the keyboard and mouse belong to the device, not the account.
 const KEYBOARD_LAYOUT_KEY = "t3code:hosted-blender:keyboard-layout";

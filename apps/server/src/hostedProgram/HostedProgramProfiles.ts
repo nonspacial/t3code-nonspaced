@@ -1,5 +1,5 @@
 import {
-  HostedBlenderError,
+  HostedProgramError,
   type HostedProgramConfirmation,
   HostedProgramProfile,
   HostedProgramProfileAgentMayNotError,
@@ -632,7 +632,7 @@ export const openableProfile = Effect.fn("HostedProgramProfiles.openableProfile"
 ) {
   const resolved = yield* profiles.get(id).pipe(Effect.orDie);
   if (resolved === undefined) return yield* new HostedProgramUnknownProfileError({ profile: id });
-  if (!resolved.confirmed) return yield* new HostedBlenderError({ reason: "profileUnconfirmed" });
+  if (!resolved.confirmed) return yield* new HostedProgramError({ reason: "profileUnconfirmed" });
   return resolved.profile;
 });
 
@@ -652,7 +652,7 @@ export const personLaunch = Effect.fn("HostedProgramProfiles.personLaunch")(func
   // nothing, never what another resolver finds at launch.
   const authorize =
     !hasBlenderExtension(resolved.profile) && pinned.executable === undefined
-      ? Effect.fail(new HostedBlenderError({ reason: "notSetUp" }))
+      ? Effect.fail(new HostedProgramError({ reason: "notSetUp" }))
       : profiles.get(id).pipe(
           Effect.orDie,
           Effect.flatMap((now) =>
@@ -661,7 +661,7 @@ export const personLaunch = Effect.fn("HostedProgramProfiles.personLaunch")(func
             now.revision === pinned.revision &&
             now.executable === pinned.executable
               ? Effect.void
-              : Effect.fail(new HostedBlenderError({ reason: "profileUnconfirmed" })),
+              : Effect.fail(new HostedProgramError({ reason: "profileUnconfirmed" })),
           ),
         );
   return {

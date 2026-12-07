@@ -1,6 +1,6 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
-  HostedBlenderError,
+  HostedProgramError,
   type HostedProgramCopyBackResult,
   type HostedProgramCopyTarget,
   type ScopedThreadRef,
@@ -28,7 +28,7 @@ import { fileName } from "../blender/useQuitHostedBlender";
 
 type CopyToCopyBack = Pick<HostedProgramCopyTarget, "copy" | "master" | "profile">;
 
-const isHostedBlenderError = Schema.is(HostedBlenderError);
+const isHostedProgramError = Schema.is(HostedProgramError);
 
 /** The question, with the program of the copy it is about. */
 type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChanged" }> &
@@ -64,7 +64,7 @@ export function useCopyBack(threadRef: ScopedThreadRef) {
       const error = squashAtomCommandFailure(result);
       // A program without a hook may have anything open: it has to be closed first.
       const open =
-        isHostedBlenderError(error) && error.reason === "programOpen" ? error.program : undefined;
+        isHostedProgramError(error) && error.reason === "programOpen" ? error.program : undefined;
       toastManager.add(
         stackedThreadToast({
           type: "error",

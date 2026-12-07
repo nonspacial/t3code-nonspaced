@@ -2,7 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   type EnvironmentId,
-  HostedBlenderError,
+  HostedProgramError,
   type HostedProgramProfile,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -20,7 +20,7 @@ import { useAtomCommand } from "../../state/use-atom-command";
 import { askOpenAnyway } from "./openAnyway";
 
 const noPermission = Atom.make(false);
-const isHostedBlenderError = Schema.is(HostedBlenderError);
+const isHostedProgramError = Schema.is(HostedProgramError);
 
 /**
  * "Open in <program>" for a workspace file another program's profile names its own: opens it in
@@ -70,7 +70,7 @@ export function useOpenInProgram(
     if (askOpenAnyway(error, locale, () => void openFile(true))) return;
     // Switched off, or the hidden display is missing: the Programs screen says what.
     if (
-      isHostedBlenderError(error) &&
+      isHostedProgramError(error) &&
       (error.reason === "notSetUp" || error.reason === "unavailable")
     ) {
       return showProgram();

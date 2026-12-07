@@ -1,7 +1,7 @@
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   type EnvironmentId,
-  HostedBlenderError,
+  HostedProgramError,
   type HostedProgramCopyBackResult,
   type HostedProgramCopyTarget,
   type ThreadId,
@@ -19,7 +19,7 @@ type Asked = Extract<HostedProgramCopyBackResult, { readonly status: "masterChan
 
 const baseName = (relativePath: string) => relativePath.split("/").at(-1) ?? relativePath;
 
-const isHostedBlenderError = Schema.is(HostedBlenderError);
+const isHostedProgramError = Schema.is(HostedProgramError);
 
 /**
  * Copies the thread's working copy back over its master, whole, as web does. Once the master has
@@ -48,7 +48,7 @@ export function useCopyBack(thread: {
       const error = squashAtomCommandFailure(result);
       // A program without a hook may have anything open: it has to be closed first.
       const open =
-        isHostedBlenderError(error) && error.reason === "programOpen" ? error.program : undefined;
+        isHostedProgramError(error) && error.reason === "programOpen" ? error.program : undefined;
       return Dialog.alert(
         gt`Couldn't copy back to ${{ master }}`,
         open === undefined

@@ -1,5 +1,5 @@
 import {
-  type HostedBlenderError,
+  type HostedProgramError,
   HostedBlenderFindHitsInput,
   HostedBlenderReloadBlocker,
   HostedBlenderSetViewInput,
@@ -127,7 +127,7 @@ export interface HookExtension {
   /** The helper and program its launches run, from its own setup check. */
   readonly tools: Effect.Effect<
     { readonly helper: string; readonly program: string },
-    HostedBlenderError
+    HostedProgramError
   >;
   /** The program's version as its setup found it, which a test of this launch is of. */
   readonly version: Effect.Effect<string | undefined>;
@@ -162,9 +162,9 @@ export interface HookExtension {
   readonly refuseOnDesktop: (
     threadId: ThreadId,
     blendPath: string,
-  ) => Effect.Effect<void, HostedBlenderError>;
+  ) => Effect.Effect<void, HostedProgramError>;
   /** Refuses a copy-back over `master` while the desktop copy has it open. */
-  readonly refuseDesktopMaster: (master: string) => Effect.Effect<void, HostedBlenderError>;
+  readonly refuseDesktopMaster: (master: string) => Effect.Effect<void, HostedProgramError>;
 }
 
 const QuitHeldEdits = Schema.Literals(["images", "catalogs"]);

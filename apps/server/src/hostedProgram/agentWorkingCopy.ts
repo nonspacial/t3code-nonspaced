@@ -1,5 +1,5 @@
 import {
-  HostedBlenderToolError,
+  HostedProgramToolError,
   type HostedBlenderToolStartResult,
   type ThreadId,
 } from "@t3tools/contracts";
@@ -23,7 +23,7 @@ import { HELD_FOLDER, threadTag, workingCopyName } from "./workingCopies.ts";
 const toolError =
   (workingCopy: string, requested: string) =>
   (reason: WorkingCopies.WorkingCopyFailure["reason"]) =>
-    new HostedBlenderToolError({
+    new HostedProgramToolError({
       reason:
         reason === "notSeparate"
           ? `${workingCopy} exists but is not a separate copy of ${requested}. Ask the user to move it aside.`
@@ -69,24 +69,24 @@ export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingC
 
     const root = yield* threadWorkspaceRoot(input.threadId);
     if (root === undefined)
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: "This thread has no workspace to open files from.",
       });
     const realRoot = yield* fileSystem
       .realPath(root)
       .pipe(
         Effect.mapError(
-          () => new HostedBlenderToolError({ reason: "This thread's workspace was not found." }),
+          () => new HostedProgramToolError({ reason: "This thread's workspace was not found." }),
         ),
       );
     const requested = path.resolve(root, input.path);
     if (!isWithinRoot(path, requested, root) && !isWithinRoot(path, requested, realRoot)) {
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: `T3 opens only files in this thread's workspace, ${root}.`,
       });
     }
     if (!isProjectFile(BLENDER_PROFILE, requested)) {
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: "Only .blend files can be opened in a hosted Blender.",
       });
     }
@@ -95,7 +95,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingC
       hostedBlender.putBackHeld({ threadId: input.threadId, path: copy }).pipe(
         Effect.mapError(
           (error) =>
-            new HostedBlenderToolError({
+            new HostedProgramToolError({
               reason:
                 error.reason === "heldCopyInTheWay"
                   ? `T3 held this thread's working copy outside the project since the thread finished, but another file is at ${copy} now, so T3 didn't put the copy back. Ask the user to move that file aside, then call blender_start again.`
@@ -115,7 +115,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingC
         .pipe(Effect.orElseSucceed(() => path.dirname(requested)));
       heldBack = yield* putBack(path.join(folder, path.basename(requested)));
       if (Option.isNone(yield* fileSystem.lstat(requested).pipe(Effect.option))) {
-        return yield* new HostedBlenderToolError({ reason: `${input.path} was not found.` });
+        return yield* new HostedProgramToolError({ reason: `${input.path} was not found.` });
       }
       yield* WorkingCopies.assertSeparateCopy(
         requested,
@@ -131,16 +131,16 @@ export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingC
       .realPath(requested)
       .pipe(
         Effect.mapError(
-          () => new HostedBlenderToolError({ reason: `${input.path} was not found.` }),
+          () => new HostedProgramToolError({ reason: `${input.path} was not found.` }),
         ),
       );
     if (!isWithinRoot(path, master, realRoot)) {
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: `T3 opens only files in this thread's workspace, ${root}.`,
       });
     }
     if (isWithinRoot(path, master, path.join(realRoot, HELD_FOLDER))) {
-      return yield* new HostedBlenderToolError({
+      return yield* new HostedProgramToolError({
         reason: `${input.path} is a working copy T3 holds for a finished thread, not a project file. Don't open it; the user manages held working copies in Settings › Hosted programs.`,
       });
     }
@@ -148,11 +148,11 @@ export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingC
       .stat(master)
       .pipe(
         Effect.mapError(
-          () => new HostedBlenderToolError({ reason: `${input.path} was not found.` }),
+          () => new HostedProgramToolError({ reason: `${input.path} was not found.` }),
         ),
       );
     if (info.type !== "File")
-      return yield* new HostedBlenderToolError({ reason: `${input.path} was not found.` });
+      return yield* new HostedProgramToolError({ reason: `${input.path} was not found.` });
 
     const name = workingCopyName(path.basename(master), input.threadId, BLENDER_PROFILE);
     const workingCopy = isCopy ? master : path.join(path.dirname(master), name);
@@ -174,7 +174,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingC
                 ? toolError(workingCopy, input.path)("notSeparate")
                 : error.reason === "copyFailed"
                   ? toolError(workingCopy, input.path)("couldNotCopy")
-                  : new HostedBlenderToolError({ reason: error.message }),
+                  : new HostedProgramToolError({ reason: error.message }),
             ),
           );
     // Paths under the workspace as configured, as the client matches file links against it.
@@ -217,7 +217,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingC
       ).pipe(
         Effect.mapError(
           (error) =>
-            new HostedBlenderToolError({
+            new HostedProgramToolError({
               reason:
                 error.reason === "stillSaving"
                   ? `A Blender from before T3 Code restarted is still saving its last copy of ${name}. Wait a moment, then call blender_start again.`
@@ -238,7 +238,7 @@ export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingC
     // Answered only once Blender Lab's listener has come up on the thread's port.
     const listener = yield* hostedBlender.agentListener(input.threadId);
     if (listener?.state !== "ready") {
-      return yield* new HostedBlenderToolError({ reason: workingAccessHelp(name, listener) });
+      return yield* new HostedProgramToolError({ reason: workingAccessHelp(name, listener) });
     }
     const status = Option.getOrUndefined(
       yield* Stream.runHead(hostedBlender.threadState(input.threadId)),

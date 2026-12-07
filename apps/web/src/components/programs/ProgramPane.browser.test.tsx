@@ -209,14 +209,14 @@ vi.mock(import("~/state/entities"), async (original) => ({
     ])) as never,
 }));
 
-import { attachBlenderInput } from "./blenderInput";
-import { ProgramsPanel } from "../programs/ProgramsPanel";
-import { BlenderDetails } from "./BlenderDetails";
-import { BlenderPanel, FloatingBlender } from "./BlenderPanel";
-import { createStatsFeed } from "./streamStats";
-import { useBlenderRoleStore } from "./blenderRole";
+import { attachBlenderInput } from "../blender/blenderInput";
+import { ProgramsPanel } from "./ProgramsPanel";
+import { BlenderDetails } from "../blender/BlenderDetails";
+import { BlenderPanel, FloatingBlender } from "./ProgramPane";
+import { createStatsFeed } from "../blender/streamStats";
+import { useBlenderRoleStore } from "../blender/blenderRole";
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
-import { useKeptCopySelection } from "./keptCopies";
+import { useKeptCopySelection } from "../blender/keptCopies";
 
 const threadRef = {
   environmentId: EnvironmentId.make("environment-1"),
@@ -505,7 +505,7 @@ it("+ at the rail's foot opens a folder program's folder picker, and starts one 
   using _app = startup();
   palette.opened = [];
   const { hostedProgramEnvironment } = await import("~/state/hostedBlender");
-  const { HostedBlenderOpenRequests } = await import("./paletteOpen");
+  const { HostedBlenderOpenRequests } = await import("../blender/paletteOpen");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
     .spyOn(hostedProgramEnvironment.open, "permissionAtom")

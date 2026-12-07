@@ -586,6 +586,12 @@ export const HostedBlenderSetViewInput = Schema.Struct({
 });
 export type HostedBlenderSetViewInput = typeof HostedBlenderSetViewInput.Type;
 
+/**
+ * A file the program doesn't open. Its wire value is from when only Blender opened files, and
+ * older clients match it.
+ */
+export const NOT_PROGRAM_FILE = "notBlendFile";
+
 export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()(
   "HostedBlenderError",
   {
@@ -594,7 +600,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "notSetUp",
       "threadNotFound",
       "notInWorkspace",
-      "notBlendFile",
+      NOT_PROGRAM_FILE,
       "fileNotFound",
       "otherFileOpen",
       "openInAnotherThread",
@@ -682,8 +688,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "The thread was not found.";
       case "notInWorkspace":
         return "Only files in the thread's workspace can be opened in a hosted Blender.";
-      case "notBlendFile":
-        return "Only .blend files can be opened in a hosted Blender.";
+      case NOT_PROGRAM_FILE:
+        return "The program can't open this kind of file.";
       case "fileNotFound":
         return "The file was not found.";
       case "otherFileOpen":
@@ -1056,3 +1062,7 @@ export class HostedBlenderToolError extends Schema.TaggedError<HostedBlenderTool
     return this.reason;
   }
 }
+
+/** Why any hosted program's tool could not act. Its wire tag stays `HostedBlenderToolError`. */
+export const HostedProgramToolError = HostedBlenderToolError;
+export type HostedProgramToolError = HostedBlenderToolError;

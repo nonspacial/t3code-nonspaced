@@ -2097,7 +2097,7 @@ export const layerWsRpc = (
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
-      const hostedBlender = yield* HostedProgram.HostedProgram;
+      const hostedPrograms = yield* HostedProgram.HostedProgram;
       const hostedBlenderSetup = yield* HostedBlenderSetup.HostedBlenderSetup;
       const hostedProgramProfiles = yield* HostedProgramProfiles.HostedProgramProfiles;
       const profileConfirmations =
@@ -4437,31 +4437,31 @@ export const layerWsRpc = (
         [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
-        [WS_METHODS.hostedBlenderOpen]: (input) => personOpens(input, hostedBlender.open(input)),
+        [WS_METHODS.hostedBlenderOpen]: (input) => personOpens(input, hostedPrograms.open(input)),
         // Apps from before hosted programs know only Blender, so these name it.
         [WS_METHODS.hostedBlenderQuit]: (input) =>
-          hostedBlender.quit(input, { profile: BLENDER_PROFILE_ID }),
+          hostedPrograms.quit(input, { profile: BLENDER_PROFILE_ID }),
         [WS_METHODS.hostedBlenderSubscribeThread]: (input) =>
-          hostedBlender.threadState(input.threadId),
+          hostedPrograms.threadState(input.threadId),
         [WS_METHODS.hostedBlenderReopen]: (input) =>
-          hostedBlender.reopen({ ...input, profile: BLENDER_PROFILE_ID }),
+          hostedPrograms.reopen({ ...input, profile: BLENDER_PROFILE_ID }),
         [WS_METHODS.hostedBlenderDismiss]: (input) =>
-          hostedBlender.dismiss({ ...input, profile: BLENDER_PROFILE_ID }),
+          hostedPrograms.dismiss({ ...input, profile: BLENDER_PROFILE_ID }),
         [WS_METHODS.hostedBlenderSubscribeRunning]: () =>
-          runningOf(hostedBlender.runningPrograms, BLENDER_PROFILE_ID),
-        [WS_METHODS.hostedBlenderSubscribeHeld]: () => hostedBlender.heldCopies,
-        [WS_METHODS.hostedBlenderDeleteHeld]: (input) => hostedBlender.deleteHeld(input.copies),
-        [WS_METHODS.hostedBlenderKeepHeld]: (input) => hostedBlender.keepHeld(input.copies),
+          runningOf(hostedPrograms.runningPrograms, BLENDER_PROFILE_ID),
+        [WS_METHODS.hostedBlenderSubscribeHeld]: () => hostedPrograms.heldCopies,
+        [WS_METHODS.hostedBlenderDeleteHeld]: (input) => hostedPrograms.deleteHeld(input.copies),
+        [WS_METHODS.hostedBlenderKeepHeld]: (input) => hostedPrograms.keepHeld(input.copies),
         [WS_METHODS.hostedBlenderCaptureView]: (input) =>
-          hostedBlender.captureView(input.threadId, input.role),
-        [WS_METHODS.hostedBlenderFindHits]: (input) => hostedBlender.findHits(input),
-        [WS_METHODS.hostedBlenderSetView]: (input) => hostedBlender.setView(input),
-        [WS_METHODS.hostedBlenderSetTimeline]: (input) => hostedBlender.setTimeline(input.shown),
+          hostedPrograms.captureView(input.threadId, input.role),
+        [WS_METHODS.hostedBlenderFindHits]: (input) => hostedPrograms.findHits(input),
+        [WS_METHODS.hostedBlenderSetView]: (input) => hostedPrograms.setView(input),
+        [WS_METHODS.hostedBlenderSetTimeline]: (input) => hostedPrograms.setTimeline(input.shown),
         [WS_METHODS.hostedBlenderSubscribeMaster]: (input) =>
-          hostedBlender.masterState(input.threadId),
+          hostedPrograms.masterState(input.threadId),
         [WS_METHODS.hostedBlenderOpenMaster]: (input) =>
-          personOpens(input, hostedBlender.reopenMaster(input.threadId)),
-        [WS_METHODS.hostedBlenderMoveIntoT3]: (input) => hostedBlender.moveIntoT3(input),
+          personOpens(input, hostedPrograms.reopenMaster(input.threadId)),
+        [WS_METHODS.hostedBlenderMoveIntoT3]: (input) => hostedPrograms.moveIntoT3(input),
         [WS_METHODS.hostedBlenderSubscribeSetup]: (_input) => hostedBlenderSetup.state,
         [WS_METHODS.hostedBlenderCheckSetup]: (_input) => hostedBlenderSetup.check,
         // Through the profile's setup thread record, so either name reopens the one thread.
@@ -4477,44 +4477,47 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
           HostedProgramProfiles.openableProfile(hostedProgramProfiles, profile).pipe(
             Effect.andThen(HostedProgramProfiles.personLaunch(hostedProgramProfiles, profile)),
-            Effect.flatMap((launch) => personOpens(input, hostedBlender.open(input, launch))),
+            Effect.flatMap((launch) => personOpens(input, hostedPrograms.open(input, launch))),
           ),
         // Quit, Reopen and Discard act on what a thread already runs or kept, so they take any
         // profile, as the thread's state names its programs; one it has nothing of is a no-op.
         [WS_METHODS.hostedProgramQuit]: ({ profile, ...input }) =>
-          hostedBlender.quit(input, { profile }),
+          hostedPrograms.quit(input, { profile }),
         [WS_METHODS.hostedProgramSubscribeThread]: (input) =>
-          streamForProfile(input.profile, hostedBlender.threadState(input.threadId)),
+          streamForProfile(input.profile, hostedPrograms.threadState(input.threadId)),
         // A Reopen that starts its program runs what the person approved, checked as it launches.
         [WS_METHODS.hostedProgramReopen]: (input) =>
           HostedProgramProfiles.personLaunch(hostedProgramProfiles, input.profile).pipe(
-            Effect.flatMap((launch) => hostedBlender.reopen(input, launch)),
+            Effect.flatMap((launch) => hostedPrograms.reopen(input, launch)),
           ),
-        [WS_METHODS.hostedProgramDismiss]: (input) => hostedBlender.dismiss(input),
+        [WS_METHODS.hostedProgramDismiss]: (input) => hostedPrograms.dismiss(input),
         [WS_METHODS.hostedProgramSubscribeRunning]: (input) =>
           input.every === true
-            ? hostedBlender.runningPrograms
-            : runningOf(hostedBlender.runningPrograms, input.profile),
+            ? hostedPrograms.runningPrograms
+            : runningOf(hostedPrograms.runningPrograms, input.profile),
         [WS_METHODS.hostedProgramSubscribeHeld]: (input) =>
-          streamForProfile(input.profile, hostedBlender.heldCopies),
+          streamForProfile(input.profile, hostedPrograms.heldCopies),
         [WS_METHODS.hostedProgramDeleteHeld]: (input) =>
-          forProfile(input.profile, hostedBlender.deleteHeld(input.copies)),
+          forProfile(input.profile, hostedPrograms.deleteHeld(input.copies)),
         [WS_METHODS.hostedProgramKeepHeld]: (input) =>
-          forProfile(input.profile, hostedBlender.keepHeld(input.copies)),
+          forProfile(input.profile, hostedPrograms.keepHeld(input.copies)),
         [WS_METHODS.hostedProgramCaptureView]: (input) =>
-          forProfile(input.profile, hostedBlender.captureView(input.threadId, input.role)),
+          forProfile(input.profile, hostedPrograms.captureView(input.threadId, input.role)),
         [WS_METHODS.hostedProgramFindHits]: ({ profile, ...input }) =>
-          forProfile(profile, hostedBlender.findHits(input)),
+          forProfile(profile, hostedPrograms.findHits(input)),
         [WS_METHODS.hostedProgramSetView]: ({ profile, ...input }) =>
-          forProfile(profile, hostedBlender.setView(input)),
+          forProfile(profile, hostedPrograms.setView(input)),
         [WS_METHODS.hostedProgramSetTimeline]: (input) =>
-          forProfile(input.profile, hostedBlender.setTimeline(input.shown)),
+          forProfile(input.profile, hostedPrograms.setTimeline(input.shown)),
         [WS_METHODS.hostedProgramSubscribeMaster]: (input) =>
-          streamForProfile(input.profile, hostedBlender.masterState(input.threadId)),
+          streamForProfile(input.profile, hostedPrograms.masterState(input.threadId)),
         [WS_METHODS.hostedProgramOpenMaster]: (input) =>
-          forProfile(input.profile, personOpens(input, hostedBlender.reopenMaster(input.threadId))),
+          forProfile(
+            input.profile,
+            personOpens(input, hostedPrograms.reopenMaster(input.threadId)),
+          ),
         [WS_METHODS.hostedProgramMoveIntoT3]: ({ profile, ...input }) =>
-          forProfile(profile, hostedBlender.moveIntoT3(input)),
+          forProfile(profile, hostedPrograms.moveIntoT3(input)),
         [WS_METHODS.hostedProgramSubscribeSetup]: (input) =>
           streamForProfile(input.profile, hostedBlenderSetup.state),
         [WS_METHODS.hostedProgramCheckSetup]: (input) =>
@@ -4526,7 +4529,7 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramTestScreenshot]: (input) =>
           programTestMarks.screenshot(input.profile),
         // Any program's working copy, checked against the program the request names.
-        [WS_METHODS.hostedProgramCopyBack]: (input) => hostedBlender.copyBack(input),
+        [WS_METHODS.hostedProgramCopyBack]: (input) => hostedPrograms.copyBack(input),
         [WS_METHODS.hostedProgramListProfiles]: (_input) => hostedProgramProfiles.listings,
         // A person's session, behind settings:write plus terminal:operate. A preview shows what
         // saving would run; saving confirms exactly what was previewed.
