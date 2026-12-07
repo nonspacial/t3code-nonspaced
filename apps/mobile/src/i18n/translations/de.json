@@ -14080,5 +14080,14 @@
     "Beende zuerst ",
     ["program"],
     ": T3 Code kann nicht erkennen, was dort geöffnet ist."
-  ]
+  ],
+  "0c8c6c563f09aa00": "Blender schreibt beim Beenden quit.blend und speichert alle paar Minuten automatisch. T3 Code behält die neueste Datei als Wiederherstellungskopie des Threads.",
+  "b4c2f56f8abd15a7": [
+    "TouchDesigner hat keine zeitgesteuerte automatische Speicherung. Wenn es abstürzt, schreibt es ",
+    ["file"],
+    " neben das Projekt, das im abgesicherten Modus geöffnet wird, und T3 Code behält eine Kopie als Wiederherstellungskopie des Threads. Dieser Speicherort stammt aus der Dokumentation von TouchDesigner und wurde unter Wine nicht überprüft."
+  ],
+  "a918a817532faf51": "Es läuft in deinem eigenen Wine-Prefix und teilt daher die Einstellungen, zuletzt verwendeten Dateien, Lizenz und Start-Komponenten deines TouchDesigner. Ein MCP-Server darin, etwa der von twozero, ist für jeden lokalen Prozess erreichbar, außerhalb der Agentensperre von T3 Code und von „Agenten erlauben“.",
+  "ec41e592c0541e12": "Wine zeichnet TouchDesigner 22 px kürzer als das Fenster, daher ist unten im Bereich ein schmaler Streifen zu sehen.",
+  "ff8a239ef06e3d2c": "FreeCAD speichert Wiederherstellungsdateien automatisch in einem eigenen temporären Ordner dieses Threads, getrennt von denen deines Desktop-FreeCAD. Nach einem Absturz oder Stopp bietet FreeCAD an, sie wiederherzustellen, wenn du es in diesem Thread erneut öffnest; ein sauberes Schließen oder Verwerfen entfernt sie."
 }

@@ -24197,5 +24197,6 @@
     "Quittez d’abord ",
     ["program"],
     " : T3 Code ne peut pas savoir ce qui y est ouvert."
-  ]
+  ],
+  "c093113f5576866d": "FreeCAD enregistre automatiquement ses fichiers de récupération dans un dossier temporaire propre à ce fil, à part de ceux de votre FreeCAD de bureau. Après un plantage ou un arrêt, FreeCAD propose de les récupérer quand vous le rouvrez dans ce fil ; une fermeture normale ou un abandon les supprime."
 }

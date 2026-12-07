@@ -24101,5 +24101,6 @@
     "Feche o ",
     ["program"],
     " primeiro: o T3 Code não consegue saber o que está aberto nele."
-  ]
+  ],
+  "c093113f5576866d": "O FreeCAD salva automaticamente arquivos de recuperação em uma pasta temporária própria desta thread, separada dos arquivos do seu FreeCAD de desktop. Após uma falha ou parada, o FreeCAD oferece recuperá-los quando você o abre de novo nesta thread; um fechamento normal ou descartar os remove."
 }

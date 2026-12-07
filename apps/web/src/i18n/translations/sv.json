@@ -23924,5 +23924,10 @@
     "."
   ],
   "b8d091bf70ddf1bc": ["Öppna en arbetskopia i ", ["program"]],
-  "5ed7b67466a88197": ["Avsluta ", ["program"], " först: T3 Code kan inte se vad som är öppet där."]
+  "5ed7b67466a88197": [
+    "Avsluta ",
+    ["program"],
+    " först: T3 Code kan inte se vad som är öppet där."
+  ],
+  "c093113f5576866d": "FreeCAD sparar återställningsfiler automatiskt i en egen tillfällig mapp för den här tråden, skild från din skrivbords-FreeCADs. Efter en krasch eller ett stopp erbjuder FreeCAD att återställa dem när du öppnar det igen i den här tråden; en vanlig stängning eller ett förkastande tar bort dem."
 }

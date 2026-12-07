@@ -14025,5 +14025,14 @@
     "Feche o ",
     ["program"],
     " primeiro: o T3 Code não consegue saber o que está aberto nele."
-  ]
+  ],
+  "0c8c6c563f09aa00": "O Blender grava quit.blend ao sair e salva automaticamente a cada poucos minutos. O T3 Code guarda o mais recente como cópia de recuperação da thread.",
+  "b4c2f56f8abd15a7": [
+    "O TouchDesigner não tem salvamento automático periódico. Se ele travar, grava ",
+    ["file"],
+    " ao lado do projeto, que abre em modo de segurança, e o T3 Code guarda uma cópia como cópia de recuperação da thread. Esse local vem da documentação do TouchDesigner e não foi verificado no Wine."
+  ],
+  "a918a817532faf51": "Ele roda no seu próprio prefixo do Wine, então compartilha as preferências, os arquivos recentes, a licença e os componentes de inicialização do seu TouchDesigner. Um servidor MCP dentro dele, como o do twozero, pode ser acessado por qualquer processo local, fora do bloqueio de agentes do T3 Code e de Permitir agentes.",
+  "ec41e592c0541e12": "O Wine desenha o TouchDesigner 22 px menor que a janela, então aparece uma faixa fina na parte de baixo do painel.",
+  "ff8a239ef06e3d2c": "O FreeCAD salva automaticamente arquivos de recuperação em uma pasta temporária própria desta thread, separada dos arquivos do seu FreeCAD de desktop. Após uma falha ou parada, o FreeCAD oferece recuperá-los quando você o abre de novo nesta thread; um fechamento normal ou descartar os remove."
 }

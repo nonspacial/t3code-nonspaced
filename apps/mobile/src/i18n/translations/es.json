@@ -14034,5 +14034,14 @@
     "Cierra ",
     ["program"],
     " primero: T3 Code no puede saber qué tiene abierto."
-  ]
+  ],
+  "0c8c6c563f09aa00": "Blender escribe quit.blend al salir y guarda automáticamente cada pocos minutos. T3 Code conserva la más reciente como copia de recuperación del hilo.",
+  "b4c2f56f8abd15a7": [
+    "TouchDesigner no tiene guardado automático periódico. Si se bloquea, escribe ",
+    ["file"],
+    " junto al proyecto, que se abre en modo seguro, y T3 Code guarda una copia como copia de recuperación del hilo. Esa ubicación procede de la documentación de TouchDesigner y no se ha comprobado con Wine."
+  ],
+  "a918a817532faf51": "Se ejecuta en tu propio prefijo de Wine, así que comparte las preferencias, los archivos recientes, la licencia y los componentes de inicio de tu TouchDesigner. Cualquier proceso local puede acceder a un servidor MCP que haya dentro, como el de twozero, fuera del bloqueo de agentes de T3 Code y de Permitir agentes.",
+  "ec41e592c0541e12": "Wine dibuja TouchDesigner 22 px más corto que la ventana, así que se ve una franja fina en la parte inferior del panel.",
+  "ff8a239ef06e3d2c": "FreeCAD guarda automáticamente archivos de recuperación en una carpeta temporal propia de este hilo, aparte de los de tu FreeCAD de escritorio. Tras un fallo o una detención, FreeCAD ofrece recuperarlos cuando lo vuelves a abrir en este hilo; un cierre limpio o descartar los elimina."
 }

@@ -24084,5 +24084,6 @@
     "Cierra ",
     ["program"],
     " primero: T3 Code no puede saber qué tiene abierto."
-  ]
+  ],
+  "c093113f5576866d": "FreeCAD guarda automáticamente archivos de recuperación en una carpeta temporal propia de este hilo, aparte de los de tu FreeCAD de escritorio. Tras un fallo o una detención, FreeCAD ofrece recuperarlos cuando lo vuelves a abrir en este hilo; un cierre limpio o descartar los elimina."
 }

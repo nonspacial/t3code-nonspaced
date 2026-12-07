@@ -15152,5 +15152,14 @@
     "Najpierw zamknij program ",
     ["program"],
     ": T3 Code nie wie, co jest w nim otwarte."
-  ]
+  ],
+  "0c8c6c563f09aa00": "Blender zapisuje quit.blend przy zamykaniu i co kilka minut zapisuje automatycznie. T3 Code zachowuje najnowszy plik jako kopię odzyskiwania wątku.",
+  "b4c2f56f8abd15a7": [
+    "TouchDesigner nie ma okresowego autozapisu. Gdy ulegnie awarii, zapisuje ",
+    ["file"],
+    " obok projektu; plik ten otwiera się w trybie awaryjnym, a T3 Code zachowuje jego kopię jako kopię odzyskiwania wątku. To położenie pochodzi z dokumentacji TouchDesigner i nie zostało sprawdzone pod Wine."
+  ],
+  "a918a817532faf51": "Działa w Twoim własnym prefiksie Wine, więc współdzieli ustawienia, ostatnie pliki, licencję i komponenty startowe Twojego TouchDesigner. Serwer MCP działający w nim, na przykład twozero, jest dostępny dla każdego lokalnego procesu, poza blokadą agentów T3 Code i ustawieniem Zezwalaj agentom.",
+  "ec41e592c0541e12": "Wine rysuje TouchDesigner o 22 px krótszy niż okno, więc na dole panelu widać wąski pasek.",
+  "ff8a239ef06e3d2c": "FreeCAD automatycznie zapisuje pliki odzyskiwania we własnym folderze tymczasowym tego wątku, oddzielnie od plików Twojego FreeCAD na pulpicie. Po awarii lub zatrzymaniu FreeCAD zaproponuje ich odzyskanie, gdy otworzysz go ponownie w tym wątku; zwykłe zamknięcie lub odrzucenie je usuwa."
 }

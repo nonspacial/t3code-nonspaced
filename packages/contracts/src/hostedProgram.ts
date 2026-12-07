@@ -38,6 +38,9 @@ export const BLENDER_PROFILE_ID = "blender";
 /** TouchDesigner's shipped profile, which shares the person's own Wine prefix. */
 export const TOUCHDESIGNER_PROFILE_ID = "touchdesigner";
 
+/** FreeCAD's shipped profile. */
+export const FREECAD_PROFILE_ID = "freecad";
+
 /** Viewers of every profile's program, under `<profile>/`. */
 export const HOSTED_PROGRAM_STREAM_PATH = "/api/hosted-program-stream";
 export const hostedProgramStreamPath = (profile: HostedProgramProfileId) =>
