@@ -30,6 +30,12 @@ const HelperEvent = Schema.Union([
     width: Schema.Number,
     height: Schema.Number,
   }),
+  /** The encoder changed: `software` once the hardware one refused a session. */
+  Schema.Struct({
+    type: Schema.Literal("encoder"),
+    encoder: Schema.String,
+    software: Schema.Boolean,
+  }),
   Schema.Struct({ type: Schema.Literal("frameSize"), width: Schema.Number, height: Schema.Number }),
   Schema.Struct({ type: Schema.Literal("windowCaptured"), title: Schema.String }),
   Schema.Struct({ type: Schema.Literal("windowClosed") }),

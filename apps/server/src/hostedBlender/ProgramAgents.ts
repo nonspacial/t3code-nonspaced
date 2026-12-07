@@ -485,7 +485,7 @@ const make = Effect.gen(function* () {
     role: HostedBlenderRole,
   ) {
     if (profile.mcp === undefined) return null;
-    const grant = yield* hostedBlender.agentGrant({ threadId, role, session });
+    const grant = yield* hostedBlender.agentGrant({ threadId, role, session, profile: profile.id });
     const current = yield* agents.currentSession(threadId);
     return grant._tag === "granted" && current === session
       ? null
@@ -829,9 +829,26 @@ const make = Effect.gen(function* () {
         room.waiting,
       );
     }
-    const state = Option.getOrUndefined(
+    yield* hostedBlender
+      .open(
+        {
+          threadId: call.threadId,
+          ...(at === undefined ? {} : { relativePath: at.relativePath }),
+          ...(call.workingCopy === undefined ? {} : { workingCopy: call.workingCopy }),
+        },
+        { profile },
+      )
+      .pipe(Effect.mapError(programError(profile, "program_open")));
+    const thread = Option.getOrUndefined(
       yield* Stream.runHead(hostedBlender.threadState(call.threadId)),
     );
+    // The program it opened: Blender's is the thread's own state, any other is among its others.
+    const state =
+      thread === undefined || thread.status === "unavailable"
+        ? undefined
+        : profile.id === BLENDER_PROFILE_ID
+          ? thread
+          : thread.others?.find((other) => other.program.id === profile.id);
     const opened =
       state?.status === "starting" || state?.status === "running" ? state.relativePath : undefined;
     return {
@@ -950,6 +967,7 @@ const make = Effect.gen(function* () {
           ...(folder === undefined ? {} : { folder }),
           unsaved: program.unsaved,
           ...(program.waitingAtPrompt ? { waitingAtPrompt: true } : {}),
+          ...(program.softwareEncode ? { softwareEncode: true } : {}),
           hook: HostedProgramHookMessage.literals.filter((message) =>
             hookSupports(profile, message),
           ),

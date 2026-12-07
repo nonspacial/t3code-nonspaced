@@ -1,4 +1,8 @@
-import { type HostedProgramProfile, HostedBlenderKeptFile } from "@t3tools/contracts";
+import {
+  BLENDER_PROFILE_ID,
+  type HostedProgramProfile,
+  HostedBlenderKeptFile,
+} from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
@@ -66,6 +70,14 @@ export const fileKeyOf = (file: KeptFile): string =>
     : file.kind === "outside"
       ? `outside:${file.path}`
       : "untitled";
+
+/**
+ * A recovery copy's key in its thread: Blender's is its file's alone, as every record before
+ * hosted programs was; another program's names its profile too, so two programs' untitled
+ * documents (or two files of one name) never share a card, a copy or a folder.
+ */
+export const copyKeyOf = (profile: string, file: KeptFile): string =>
+  profile === BLENDER_PROFILE_ID ? fileKeyOf(file) : `${profile}|${fileKeyOf(file)}`;
 
 /** The file a path Blender reports is, under the workspace's real root. */
 export const keptFileOf = (

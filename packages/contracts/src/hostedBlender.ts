@@ -1,12 +1,13 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { HostedProgram } from "./hostedProgram.ts";
 import {
   PreviewAnnotationCameraViewSchema,
   PreviewAnnotationHitSchema,
   PreviewAnnotationVectorSchema,
 } from "./ipc.ts";
-import { HostedProgramMemoryHolder, HostedProgramProfileId } from "./hostedProgram.ts";
+import { HostedProgramMemoryHolder } from "./hostedProgram.ts";
 
 export const HOSTED_BLENDER_STREAM_PATH = "/api/hosted-blender-stream";
 /** The thread has no hosted Blender running, or it stopped while being watched. */
@@ -185,6 +186,8 @@ export const HostedBlenderRunningState = Schema.Struct({
   reloadBlocked: Schema.optionalKey(HostedBlenderReloadBlocker),
   /** A quit was held by these unsaved edits outside the .blend, which are still unsaved. */
   quitHeld: Schema.optionalKey(Schema.Literals(["images", "catalogs"])),
+  /** The hardware encoder refused its stream a session, so it encodes on the CPU. */
+  softwareEncode: Schema.optionalKey(Schema.Boolean),
 });
 export type HostedBlenderRunningState = typeof HostedBlenderRunningState.Type;
 
@@ -287,9 +290,29 @@ export const HostedProgramCopyTarget = Schema.Struct({
 });
 export type HostedProgramCopyTarget = typeof HostedProgramCopyTarget.Type;
 
+/**
+ * One of a thread's programs other than Blender, as Blender's own state would say it: running,
+ * what its last run left to reopen, or a start that failed.
+ */
+export const HostedProgramState = Schema.Union([
+  Schema.Struct({ ...HostedBlenderRunningState.fields, program: HostedProgram }),
+  Schema.Struct({ status: Schema.Literal("failed"), program: HostedProgram }),
+  Schema.Struct({
+    status: Schema.Literals(["closed", "crashed"]),
+    copies: Schema.NonEmptyArray(HostedBlenderKeptCopy),
+    program: HostedProgram,
+  }),
+]);
+export type HostedProgramState = typeof HostedProgramState.Type;
+
 const heldBehind = {
   heldBehind: Schema.optionalKey(HostedBlenderHeldBehind),
   copyTarget: Schema.optionalKey(HostedProgramCopyTarget),
+  /**
+   * The thread's other programs, one per profile, each with its own state. The state itself is
+   * always Blender's, so a client from before them never shows another program as Blender.
+   */
+  others: Schema.optionalKey(Schema.NonEmptyArray(HostedProgramState)),
 };
 
 /**
@@ -458,12 +481,14 @@ export const HostedBlenderRunningBlender = Schema.Struct({
   memoryBytes: Schema.NullOr(Schema.Number),
   /** GPU memory it uses, where the GPU can be read. */
   gpuMemoryBytes: Schema.optionalKey(Schema.Number),
-  /** The program; Blender's on servers from before hosted programs. */
-  profile: Schema.optionalKey(HostedProgramProfileId),
   /** A quit was held by these unsaved edits outside the .blend, which are still unsaved. */
   quitHeld: Schema.optionalKey(Schema.Literals(["images", "catalogs"])),
   /** A master Blender's own key, which Quit takes: it may have no thread left. */
   master: Schema.optionalKey(Schema.String),
+  /** The program, when it isn't Blender, which Quit names by its profile. */
+  program: Schema.optionalKey(HostedProgram),
+  /** The hardware encoder refused its stream a session, so it encodes on the CPU. */
+  softwareEncode: Schema.optionalKey(Schema.Boolean),
 });
 export type HostedBlenderRunningBlender = typeof HostedBlenderRunningBlender.Type;
 
@@ -831,6 +856,8 @@ export const HostedBlenderStreamServerMessage = Schema.Union([
     target: Schema.Literals(["window", "output"]),
     memoryBytes: Schema.NullOr(Schema.Number),
     gpuMemoryBytes: Schema.optionalKey(Schema.Number),
+    /** The hardware encoder refused a session, so this stream encodes on the CPU. */
+    softwareEncode: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 export type HostedBlenderStreamServerMessage = typeof HostedBlenderStreamServerMessage.Type;

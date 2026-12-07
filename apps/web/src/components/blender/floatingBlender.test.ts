@@ -27,6 +27,35 @@ const device = {
 } as const;
 const floated = { ...working, floating: BLENDER_MINI_PLAYER_SOURCE, decidedTurnId: "turn-1" };
 
+const fakecadRunning = {
+  status: "running",
+  relativePath: "part.fcad",
+  dirty: false,
+  program: { id: "fakecad", name: "FakeCAD" },
+} as const;
+const floatingFakecad = { kind: "blender", program: "fakecad" } as const;
+
+describe("a floating program other than Blender", () => {
+  it("stays while it runs though Blender quit, and closes once it stops though Blender runs", () => {
+    const watching = { ...working, runningTurnId: null, floating: floatingFakecad };
+    expect(
+      floatingBlenderAction({
+        ...watching,
+        state: { status: "stopped", others: [fakecadRunning] },
+      }).action,
+    ).toBe("none");
+    expect(floatingBlenderAction({ ...watching, state: running }).action).toBe("close");
+    // Blender's own float still follows Blender alone.
+    expect(
+      floatingBlenderAction({
+        ...watching,
+        floating: BLENDER_MINI_PLAYER_SOURCE,
+        state: { status: "stopped", others: [fakecadRunning] },
+      }).action,
+    ).toBe("close");
+  });
+});
+
 describe("floatingBlenderAction", () => {
   it.each([
     {

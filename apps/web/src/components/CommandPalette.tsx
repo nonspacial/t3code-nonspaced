@@ -112,6 +112,7 @@ import {
   servesHostedPrograms,
   blendFileName,
   chatHostedBlenderThread,
+  otherPrograms,
   quitFileOf,
 } from "@t3tools/client-runtime/state/hosted-blender";
 
@@ -1808,6 +1809,24 @@ function OpenCommandPaletteDialog(props: {
         requestHostedBlenderQuit(threadRef, quitFile, dirty, role);
       },
     });
+  }
+  // Each other program the thread runs, quit by its profile.
+  if (blenderThreadRef !== null && canQuitBlender) {
+    const threadRef = blenderThreadRef;
+    for (const other of otherPrograms(blenderState)) {
+      if (other.status !== "running" && other.status !== "starting") continue;
+      actionItems.push({
+        kind: "action",
+        value: `action:quit-program:${other.program.id}`,
+        searchTerms: [other.program.name.toLowerCase(), "hosted", "program", "quit", "close"],
+        title: gt`Quit ${{ program: other.program.name }}`,
+        description: blendFileName(quitFileOf(other), gt`Untitled scene`),
+        icon: <PowerIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          requestHostedBlenderQuit(threadRef, other, other.dirty, "working", other.program);
+        },
+      });
+    }
   }
 
   if (activeThread !== null && canShareActiveThreadWithGuest) {

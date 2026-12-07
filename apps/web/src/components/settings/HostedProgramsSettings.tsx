@@ -1,11 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type {
-  EnvironmentId,
-  HostedBlenderHeldCopy,
-  HostedBlenderRunningBlender,
+import {
+  BLENDER_PROFILE_ID,
+  type EnvironmentId,
+  type HostedBlenderHeldCopy,
+  type HostedBlenderRunningBlender,
 } from "@t3tools/contracts";
-import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
+import { BLENDER_NAME, servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
 import { Link } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
@@ -16,6 +17,7 @@ import {
   heldExpiryDate,
 } from "~/components/blender/HeldCopiesNotice";
 import { fileName, useQuitHostedBlender } from "~/components/blender/useQuitHostedBlender";
+import { ProfileIcon } from "~/components/programs/ProfileIcon";
 import { Button } from "~/components/ui/button";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { formatBytes } from "~/lib/formatBytes";
@@ -87,7 +89,10 @@ function RunningPrograms(props: { readonly environmentId: EnvironmentId | null }
       ) : (
         blenders.map((blender) => (
           <RunningBlenderRow
-            key={blender.master ?? blender.threadId}
+            // A master by its key; a working program by its thread and profile.
+            key={
+              blender.master ?? `${blender.threadId}:${blender.program?.id ?? BLENDER_PROFILE_ID}`
+            }
             environmentId={environmentId}
             blender={blender}
           />
@@ -105,14 +110,19 @@ function RunningBlenderRow(props: {
   const threadRef = scopeThreadRef(props.environmentId, props.blender.threadId);
   const thread = useThreadShell(threadRef);
   const canQuit = useAtomValue(hostedBlenderEnvironment.quit.permissionAtom(props.environmentId));
-  // A master is quit by its own key: it may be kept open with no thread left.
+  // A master is quit by its own key: it may be kept open with no thread left. Another program is
+  // quit by its profile, master or not.
+  const { program } = props.blender;
+  const byProgram = program === undefined ? {} : { program };
   const quit = useQuitHostedBlender(
     threadRef,
     props.blender,
-    props.blender.master === undefined ? {} : { role: "master", master: props.blender.master },
+    props.blender.master !== undefined
+      ? { role: "master", master: props.blender.master, ...byProgram }
+      : byProgram,
   );
   const details = [
-    "Blender",
+    program?.name ?? BLENDER_NAME,
     props.blender.relativePath,
     props.blender.memoryBytes === null ? null : formatBytes(props.blender.memoryBytes),
     props.blender.gpuMemoryBytes === undefined
@@ -122,11 +132,14 @@ function RunningBlenderRow(props: {
   return (
     <SettingsRow
       title={
-        props.blender.master !== undefined ? (
-          <T context="the master .blend file">Master</T>
-        ) : (
-          (thread?.title ?? <T>Unknown thread</T>)
-        )
+        <span className="flex min-w-0 items-center gap-1.5">
+          <ProfileIcon icon={program?.icon ?? "box"} className="size-3.5 shrink-0" />
+          {props.blender.master !== undefined ? (
+            <T context="the master .blend file">Master</T>
+          ) : (
+            (thread?.title ?? <T>Unknown thread</T>)
+          )}
+        </span>
       }
       description={<span className="font-mono">{details.join(" · ")}</span>}
       control={

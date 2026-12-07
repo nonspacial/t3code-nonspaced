@@ -51,6 +51,21 @@ Core wire invariants:
   rows, idle subagents, and older settled threads), and resumes send deltas rather than full
   snapshots.
 
+## Hosted program streams
+
+A hosted program captures and encodes only while some client shows it: the Programs pane's
+shown program, the mini-player, or a phone. Each is a viewer the server counts; a viewer leaves on
+unmount or disconnect, and a hidden one counts as gone. With none left the helper pauses, and a
+paused helper lets its encoder go, so a program nobody watches holds no hardware encode session
+(consumer NVIDIA cards cap them). The case is "streams only the program a pane shows, one keyframe
+per switch" in
+[`HostedBlender.test.ts`](../../apps/server/src/hostedBlender/HostedBlender.test.ts): two programs
+in one thread, a pane switching between them, only the shown one resumed and streaming, and one
+keyframe per switch. A change that streams a program in the background, or asks for more than one
+keyframe when the pane switches, fails it. It is a service test rather than a `report:client` case
+for now: a client can open only Blender's profile, so a seeded server has no way to run a second
+program, and `report:client` would also need stand-ins for every hosted-program setup check.
+
 ## Server process metrics
 
 `report:server` measures server CPU, wakeups, RSS, heap, and first-request latency against a fake

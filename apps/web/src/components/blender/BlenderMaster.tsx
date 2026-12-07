@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  HostedBlenderMasterState,
-  HostedBlenderReloadBlocker,
-  ScopedThreadRef,
+import {
+  BLENDER_PROFILE_ID,
+  type HostedBlenderMasterState,
+  type HostedBlenderReloadBlocker,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
@@ -75,6 +76,7 @@ export function ReloadedNotice(props: {
       input: {
         threadId,
         key: props.copyKey,
+        profile: BLENDER_PROFILE_ID,
         restore: true,
         ...(replaceUnsaved ? { replaceUnsaved: true } : {}),
         ...(props.master ? { role: "master" as const } : {}),

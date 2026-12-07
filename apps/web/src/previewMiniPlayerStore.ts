@@ -1,5 +1,5 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { DevicePlatform, ScopedThreadRef } from "@t3tools/contracts";
+import type { DevicePlatform, HostedProgramProfileId, ScopedThreadRef } from "@t3tools/contracts";
 import { create } from "zustand";
 
 export interface PreviewMiniPlayerPosition {
@@ -21,8 +21,11 @@ export type PreviewMiniPlayerSource =
       readonly platform: DevicePlatform;
       readonly name: string;
     }
-  /** The thread's hosted Blender, watch-only. */
-  | { readonly kind: "blender" };
+  /**
+   * One of the thread's hosted programs, watch-only: `program`'s, else the one its state shows
+   * (Blender while it runs).
+   */
+  | { readonly kind: "blender"; readonly program?: HostedProgramProfileId };
 
 export interface PreviewMiniPlayerState {
   readonly source: PreviewMiniPlayerSource;
@@ -56,7 +59,7 @@ export function previewMiniPlayerSourceKey(source: PreviewMiniPlayerSource): str
     case "device":
       return `device:${encodeURIComponent(source.hostId)}:${encodeURIComponent(source.deviceId)}`;
     case "blender":
-      return "blender";
+      return source.program === undefined ? "blender" : `blender:${source.program}`;
   }
 }
 

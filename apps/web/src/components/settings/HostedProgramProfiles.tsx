@@ -147,9 +147,8 @@ export function HostedProgramProfiles(props: {
           </TableHeader>
           <TableBody>
             {profiles.listings.map(({ profile }) => {
-              // A server from before hosted programs runs only Blender.
               const own = running.filter(
-                (entry) => (entry.profile ?? BLENDER_PROFILE_ID) === profile.id,
+                (row) => (row.program?.id ?? BLENDER_PROFILE_ID) === profile.id,
               );
               return (
                 <ProfileRow

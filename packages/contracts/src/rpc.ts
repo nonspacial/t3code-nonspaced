@@ -2568,8 +2568,17 @@ const WsHostedProgramDismissRpc = Rpc.make(WS_METHODS.hostedProgramDismiss, {
   ]),
 });
 
+/**
+ * `profile`'s running programs; with `every`, every program's, each row naming its own. Clients
+ * from before several programs ask without it, so they never list another program as Blender.
+ */
+const HostedProgramRunningInput = Schema.Struct({
+  profile: HostedProgramProfileId,
+  every: Schema.optionalKey(Schema.Boolean),
+});
+
 const WsHostedProgramSubscribeRunningRpc = Rpc.make(WS_METHODS.hostedProgramSubscribeRunning, {
-  payload: HostedProgramProfileInput,
+  payload: HostedProgramRunningInput,
   success: HostedBlenderRunningList,
   error: Schema.Union([HostedProgramUnknownProfileError, EnvironmentAuthorizationError]),
   stream: true,

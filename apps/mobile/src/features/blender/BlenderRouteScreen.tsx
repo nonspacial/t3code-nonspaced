@@ -16,6 +16,7 @@ import {
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import {
+  BLENDER_PROFILE_ID,
   EnvironmentId,
   type HostedBlenderHeldBehind,
   type HostedBlenderKeptCopy,
@@ -132,6 +133,7 @@ function BlenderScreen(props: {
       environmentId: props.environmentId,
       input: {
         threadId: props.threadId,
+        profile: BLENDER_PROFILE_ID,
         save,
         ...(discard ? { discard } : {}),
         ...((save || discard) && openFile !== undefined ? { openFile } : {}),
@@ -326,6 +328,7 @@ function ReloadNotices(props: {
       environmentId: props.environmentId,
       input: {
         threadId: props.threadId,
+        profile: BLENDER_PROFILE_ID,
         key,
         restore: true,
         ...(replaceUnsaved ? { replaceUnsaved: true } : {}),
@@ -568,7 +571,7 @@ function KeptCopyCard(props: {
   const missing = copy.missing === true;
   const run = async (action: "restore" | "fresh" | "dismiss") => {
     setPending(true);
-    const input = { threadId: props.threadId, key: copy.key };
+    const input = { threadId: props.threadId, key: copy.key, profile: BLENDER_PROFILE_ID };
     const result = await (
       action === "dismiss"
         ? // `copy` is the one the confirmation showed: a copy kept since is left alone.

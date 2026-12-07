@@ -866,4 +866,19 @@ describe("shouldRenderPreviewMiniPlayer for the hosted Blender", () => {
       false,
     );
   });
+
+  it("floats a second program beside the one the Programs pane shows", () => {
+    const programs = { id: "programs", kind: "programs" } as const;
+    const fakecad = { kind: "blender", program: "fakecad" } as const;
+    expect(shouldRenderPreviewMiniPlayer(fakecad, programs, "blender")).toBe(true);
+    expect(shouldRenderPreviewMiniPlayer(fakecad, programs, "fakecad")).toBe(false);
+    // Blender by name, while the pane shows Blender by default: one view of it is enough.
+    const blender = { kind: "blender", program: "blender" } as const;
+    expect(shouldRenderPreviewMiniPlayer(blender, programs)).toBe(false);
+    expect(shouldRenderPreviewMiniPlayer(blender, programs, "fakecad")).toBe(true);
+    // Blender with no id named is still Blender: it floats while the pane shows another program.
+    const unnamed = { kind: "blender" } as const;
+    expect(shouldRenderPreviewMiniPlayer(unnamed, programs, "fakecad")).toBe(true);
+    expect(shouldRenderPreviewMiniPlayer(unnamed, programs, "blender")).toBe(false);
+  });
 });
