@@ -114,6 +114,9 @@ const machine = Effect.fnUntraced(function* (options?: {
       yield* fs.symlink("/dev/dri/renderD128", path.join(procRoot, String(pid), "fd", String(fd)));
       yield* write(path.join(procRoot, String(pid), "fdinfo", String(fd)), fdinfo);
     }),
+    /** The fdinfo of `pid`'s open file `fd` can't be read, as when the kernel refuses it. */
+    unreadableFdinfo: (pid: number, fd: number) =>
+      fs.remove(path.join(procRoot, String(pid), "fdinfo", String(fd))),
     /** An open file that isn't a GPU's. */
     otherFile: Effect.fnUntraced(function* (pid: number, fd: number) {
       yield* fs.makeDirectory(path.join(procRoot, String(pid), "fd"), { recursive: true });
@@ -310,12 +313,16 @@ describe("GpuMemory", () => {
           yield* fake.drmClient(601, 5, `${amd}drm-client-id:\t2\ndrm-resident-vram:\tlots\n`);
           // An explicit zero is measured.
           yield* fake.drmClient(602, 5, `${amd}drm-client-id:\t3\ndrm-resident-vram:\t0 KiB\n`);
+          // A live process whose DRM file's fdinfo can't be read.
+          yield* fake.drmClient(603, 5, `${amd}drm-client-id:\t4\ndrm-resident-vram:\t1024 KiB\n`);
+          yield* fake.unreadableFdinfo(603, 5);
           const gpus = yield* fake.gpus();
-          expect(yield* gpus.processes([600, 601, 602])).toEqual(
+          expect(yield* gpus.processes([600, 601, 602, 603])).toEqual(
             new Map([
               [600, null],
               [601, null],
               [602, 0],
+              [603, null],
             ]),
           );
         }),
