@@ -13650,6 +13650,153 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
       }).pipe(Effect.scoped),
   );
 
+  /** A real KWrite's service over a workspace holding note.txt, its settings in the test's folder. */
+  const realKWrite = Effect.fn(function* (prefix: string) {
+    const dir = yield* tempDir(prefix);
+    const workspace = NodePath.join(dir, "work");
+    NodeFS.mkdirSync(workspace, { recursive: true });
+    NodeFS.writeFileSync(NodePath.join(workspace, "note.txt"), "hello\n");
+    const xdg = Object.fromEntries(
+      ["CONFIG", "DATA", "CACHE", "STATE"].map((kind) => {
+        const folder = NodePath.join(dir, kind.toLowerCase());
+        NodeFS.mkdirSync(folder);
+        return [`XDG_${kind}_HOME`, folder];
+      }),
+    );
+    const service = yield* serviceFor(
+      layerFor({
+        env: {
+          PATH: hostEnvironment.PATH,
+          XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR,
+          // The person's own bus, which a private one must never hand on.
+          ...(hostEnvironment.DBUS_SESSION_BUS_ADDRESS === undefined
+            ? {}
+            : { DBUS_SESSION_BUS_ADDRESS: hostEnvironment.DBUS_SESSION_BUS_ADDRESS }),
+          ...xdg,
+        },
+        helper: helperBuild,
+        workspaceRoot: workspace,
+        baseDir: dir,
+        // The thread goes on working, so a quit leaves its copy in the project.
+        threadSettled: () => false,
+      }),
+    );
+    const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+    yield* service.threadState(threadId).pipe(
+      Stream.map(shownProgram),
+      Stream.runForEach((state) => Queue.offer(states, state)),
+      Effect.forkScoped,
+    );
+    const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
+      Queue.take(states).pipe(Effect.repeat({ until }));
+    /** Kept for whoever runs this proof: a frame of the run, under `T3_REAL_RUN_FRAMES`. */
+    const keepFrame = (name: string, png: Uint8Array) => {
+      const frames = hostEnvironment.T3_REAL_RUN_FRAMES;
+      if (frames !== undefined) NodeFS.writeFileSync(NodePath.join(frames, `${name}.png`), png);
+    };
+    return { dir, workspace, service, awaitState, keepFrame };
+  });
+
+  it.live("a real KWrite asking for a private session bus gets its own, for its lifetime", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, keepFrame } = yield* realKWrite("real-kwrite-bus");
+      // KWrite started through a launcher that records the bus it was given.
+      const seen = NodePath.join(dir, "bus");
+      const launcher = NodePath.join(dir, "kwrite-launcher");
+      NodeFS.writeFileSync(
+        launcher,
+        `#!/bin/sh\nprintf '%s\\n' "$DBUS_SESSION_BUS_ADDRESS" > "$BUS_SEEN"\nexec kwrite "$@"\n`,
+        { mode: 0o755 },
+      );
+      const PRIVATE: HostedProgramProfile = {
+        ...KWRITE,
+        find: [launcher],
+        launch: { ...KWRITE.launch, env: { BUS_SEEN: seen }, sessionBus: "private" },
+      };
+      yield* service.open({ threadId, relativePath: "note.txt" }, { profile: PRIVATE });
+      yield* awaitState(
+        (state) => state.status === "running" && state.unsavedUnknown === undefined,
+      );
+      const address = NodeFS.readFileSync(seen, "utf8").trim();
+      expect(address).toMatch(/^unix:path=/);
+      expect(address).not.toBe(hostEnvironment.DBUS_SESSION_BUS_ADDRESS ?? "");
+      const listNames = () =>
+        NodeChildProcess.spawnSync("dbus-send", [
+          `--bus=${address}`,
+          "--print-reply",
+          "--dest=org.freedesktop.DBus",
+          "/org/freedesktop/DBus",
+          "org.freedesktop.DBus.ListNames",
+        ]).status;
+      // KWrite is on it, and no one else's program is.
+      expect(listNames()).toBe(0);
+      keepFrame(
+        "private-bus-running",
+        (yield* service.screenshot({ threadId, profile: "kwrite" })).png,
+      );
+      yield* service.quit({ threadId, save: false }, { profile: "kwrite" });
+      yield* awaitState((state) => state.status === "stopped");
+      // Gone with the program.
+      expect(listNames()).not.toBe(0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a real KWrite's copy-back never follows a link, and an escaping copy name writes nothing",
+    () =>
+      Effect.gen(function* () {
+        const { dir, workspace, service, awaitState, keepFrame } =
+          yield* realKWrite("real-kwrite-copies");
+        const COPIES: HostedProgramProfile = {
+          ...KWRITE,
+          project: { ...KWRITE.project, defaultOpen: "workingCopy" },
+        };
+        const copy = NodePath.join(workspace, workingCopyName("note.txt", threadId, COPIES));
+        const master = NodePath.join(workspace, "note.txt");
+        yield* service.open({ threadId, relativePath: "note.txt" }, { profile: COPIES });
+        yield* awaitState(
+          (state) => state.status === "running" && state.unsavedUnknown === undefined,
+        );
+        keepFrame(
+          "working-copy-running",
+          (yield* service.screenshot({ threadId, profile: "kwrite" })).png,
+        );
+        yield* service.quit({ threadId, save: false }, { profile: "kwrite" });
+        yield* awaitState((state) => state.status === "stopped");
+        const target = yield* copyTargetOf(service, threadId, "kwrite");
+        // The copy has become a link to another file: copy-back refuses, the master stays.
+        NodeFS.writeFileSync(NodePath.join(workspace, "elsewhere.txt"), "someone else's\n");
+        NodeFS.rmSync(copy);
+        NodeFS.symlinkSync(NodePath.join(workspace, "elsewhere.txt"), copy);
+        const refused = yield* service
+          .copyBack({ profile: "kwrite", threadId, copy: target })
+          .pipe(Effect.flip);
+        expect(refused.reason).toBe("copyNotSeparate");
+        expect(NodeFS.readFileSync(master, "utf8")).toBe("hello\n");
+        // A file of its own there again copies back.
+        NodeFS.rmSync(copy);
+        NodeFS.writeFileSync(copy, "edited\n");
+        expect(yield* service.copyBack({ profile: "kwrite", threadId, copy: target })).toEqual({
+          status: "copied",
+        });
+        expect(NodeFS.readFileSync(master, "utf8")).toBe("edited\n");
+        // A stored profile naming its copy outside the master's folder is refused before any write.
+        const ESCAPING: HostedProgramProfile = {
+          ...COPIES,
+          id: "kwrite-escaping",
+          project: {
+            ...COPIES.project,
+            workingCopyName: "{stem}.wip-{tag}/../../escaped-{tag}.txt",
+          },
+        };
+        const refusedName = yield* service
+          .open({ threadId, relativePath: "note.txt" }, { profile: ESCAPING })
+          .pipe(Effect.flip);
+        expect(refusedName.reason).toBe("notInWorkspace");
+        expect(NodeFS.readdirSync(dir).filter((name) => name.startsWith("escaped-"))).toEqual([]);
+      }).pipe(Effect.scoped),
+  );
+
   it.live(
     "KWrite stays open at its own prompt when its thread settles, then saves and closes",
     () =>
