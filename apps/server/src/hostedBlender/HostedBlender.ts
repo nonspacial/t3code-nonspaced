@@ -400,6 +400,11 @@ const RecoveryRecord = Schema.Struct({
    * Master side offers this copy.
    */
   master: Schema.optional(Schema.String),
+  /**
+   * The program's own temp folder its unsaved work is in (FreeCAD's recovery), kept for Reopen to
+   * launch it on again. Unset once that folder is removed.
+   */
+  programTemp: Schema.optional(Schema.String),
 });
 type RecoveryRecord = typeof RecoveryRecord.Type;
 const RecoveryRecordJson = Schema.fromJsonString(RecoveryRecord);
@@ -619,11 +624,11 @@ export class HostedBlender extends Context.Service<
      */
     readonly reopen: (
       input: HostedBlenderReopenInput & { readonly profile?: HostedProgramProfileId },
-      options?: {
-        readonly agentWorkingCopy?: boolean;
-        /** The program it reopens in, when its record names one this server hasn't seen yet. */
-        readonly profile?: HostedProgramProfile;
-      },
+      /**
+       * `profile`: the program it reopens in, when its record names one this server hasn't seen
+       * yet. A launch it starts runs `program` and passes `authorize`, as an open's does.
+       */
+      options?: LaunchOptions & { readonly agentWorkingCopy?: boolean },
     ) => Effect.Effect<void, HostedBlenderError>;
     /**
      * Discards one kept copy, or clears a failed start. Nothing changes while the thread's
@@ -955,9 +960,9 @@ interface Instance {
   /** It has shown a window: it started, whether or not one matched the profile's rule. */
   windowSeen: boolean;
   /**
-   * Its main window's title has spoken: it named the launch file, or, once settled, any document
-   * (a file that failed to load). Until then, and for `TITLE_SPEAKS_WITHIN` at most, it is still
-   * loading its launch file, which another thread may join it on: FreeCAD says ` Unnamed` first.
+   * Its main window's title has spoken: it named the launch file, or any other document but a
+   * placeholder (FreeCAD's ` Unnamed` while it loads). Until then, and for `TITLE_SPEAKS_WITHIN`
+   * at most, it is still loading its launch file, which another thread may join it on.
    */
   titleSpoke: boolean;
   /** When its main window was first listed. */
@@ -1679,6 +1684,7 @@ const make = Effect.gen(function* () {
           ...(record.reloaded === true ? { reloaded: true } : {}),
           ...(failedRestores.has(copyId(threadId, key)) ? { restoreFailed: true } : {}),
           ...(missingOriginals.has(copyId(threadId, key)) ? { missing: true } : {}),
+          ...(record.programTemp === undefined ? {} : { programRecovery: true }),
           // T3 reopens only workspace files it still finds, and restores only through a hook that
           // can; the person can find any other copy here.
           ...(record.recovery &&
@@ -1891,7 +1897,6 @@ const make = Effect.gen(function* () {
       name: profile.name,
       ...(profile.icon === undefined ? {} : { icon: profile.icon }),
       ...(hook.length === 0 ? {} : { hook }),
-      ...((profile.launch.tempDirEnv?.length ?? 0) > 0 ? { recoversItself: true } : {}),
     };
   };
 
@@ -1946,6 +1951,41 @@ const make = Effect.gen(function* () {
   const writeRecord = Effect.fnUntraced(function* (record: RecoveryRecord) {
     yield* writeRecordFile(record);
     rememberRecord(record);
+  });
+
+  /**
+   * Removes a program's own temp folder, unless a running program other than `except` still uses
+   * it, and every record naming it stops offering its recovery. Under `recordLock`.
+   */
+  const dropProgramTemp = Effect.fnUntraced(function* (folder: string, except?: Instance) {
+    if ([...instances.values()].some((other) => other !== except && other.programTemp === folder)) {
+      return false;
+    }
+    yield* fileSystem
+      .remove(folder, { recursive: true, force: true })
+      .pipe(
+        Effect.catch((cause) =>
+          Effect.logWarning("couldn't remove a hosted program's temp folder", { cause }),
+        ),
+      );
+    let changed = false;
+    for (const kept of records.values()) {
+      for (const record of kept.values()) {
+        if (record.programTemp !== folder) continue;
+        const { programTemp: _gone, ...rest } = record;
+        yield* writeRecord(rest).pipe(Effect.ignore);
+        changed = true;
+      }
+    }
+    return changed;
+  });
+
+  /** The record of the file a run ended on names the temp folder it left. Under `recordLock`. */
+  const nameProgramTemp = Effect.fnUntraced(function* (owner: string, key: string, folder: string) {
+    const record = records.get(owner)?.get(key);
+    if (record === undefined || record.programTemp === folder) return false;
+    yield* writeRecord({ ...record, programTemp: folder });
+    return true;
   });
 
   /**
@@ -2116,8 +2156,11 @@ const make = Effect.gen(function* () {
         if (keptAt !== undefined && kept?.get(key)?.keptAt !== keptAt) return false;
         failedRestores.delete(copyId(threadId, key));
         missingOriginals.delete(copyId(threadId, key));
+        const programTemp = kept?.get(key)?.programTemp;
         if (!kept?.delete(key)) return false;
         if (kept.size === 0) records.delete(threadId);
+        // The program's own recovery of that file goes with the copy that offered it.
+        if (programTemp !== undefined) yield* dropProgramTemp(programTemp);
         // Both folders' copies of the file go, so one left by another build isn't offered again.
         yield* Effect.forEach(
           [...new Set([rootDir, legacyRootDir])],
@@ -3140,9 +3183,12 @@ const make = Effect.gen(function* () {
         );
       }
     }
+    // Any document but a placeholder the program shows while it loads (FreeCAD's `Unnamed`).
+    const named = titledName(instance.profile, main.title);
     if (
       !instance.titleSpoke &&
-      (namesLaunch || (instance.settled && titledName(instance.profile, main.title) !== undefined))
+      (namesLaunch ||
+        (named !== undefined && !(instance.profile.window.placeholderTitles ?? []).includes(named)))
     ) {
       instance.titleSpoke = true;
     }
@@ -4498,12 +4544,15 @@ const make = Effect.gen(function* () {
       const stateDir = yield* fileSystem.makeTempDirectory({ directory: launchesDir });
       instance.stateDir = stateDir;
       if ((instance.profile.launch.tempDirEnv?.length ?? 0) > 0) {
-        const programTemp = threadTempOf(
-          instance.profile,
-          instance.role === "master"
-            ? `master-${NodeCrypto.createHash("sha256").update(instance.blendPath).digest("hex")}`
-            : threadTempName(instance.threadId),
-        );
+        // A Reopen launches on the folder its record names; otherwise the thread's own.
+        const programTemp =
+          instance.programTemp ??
+          threadTempOf(
+            instance.profile,
+            instance.role === "master"
+              ? `master-${NodeCrypto.createHash("sha256").update(instance.blendPath).digest("hex")}`
+              : threadTempName(instance.threadId),
+          );
         yield* fileSystem.makeDirectory(programTemp, { recursive: true });
         yield* fileSystem.chmod(programTemp, 0o700);
         instance.programTemp = programTemp;
@@ -4565,13 +4614,24 @@ const make = Effect.gen(function* () {
               ending,
             }),
           );
-          // Kept after a crash or a stop, where the program's own recovery finds it on the next
-          // open; a clean close or a discard leaves nothing to recover.
-          if (
-            instance.programTemp !== null &&
-            (intent.discarded || (ending === "closed" && (clean === true || instance.saved)))
-          ) {
-            yield* fileSystem.remove(instance.programTemp, { recursive: true, force: true });
+          // Kept after a crash or a forced stop, named by the file's record for Reopen to launch
+          // on; a normal exit (the program's own quit, or its close) or a discard leaves nothing
+          // the program would recover.
+          if (instance.programTemp !== null) {
+            const exit = instance.blenderExit;
+            const exitedNormally =
+              exit !== null && exit.signal === null && exit.code === 0 && intent.stoppedBy === null;
+            const folder = instance.programTemp;
+            const changed = yield* recordLock.withPermits(1)(
+              intent.discarded || exitedNormally
+                ? dropProgramTemp(folder, instance)
+                : nameProgramTemp(
+                    ownerOf(instance),
+                    copyKeyOf(instance.profile.id, instance.endFile.file),
+                    folder,
+                  ),
+            );
+            if (changed) yield* publishNow();
           }
           yield* fileSystem.remove(stateDir, { recursive: true, force: true });
         }).pipe(
@@ -5145,6 +5205,7 @@ const make = Effect.gen(function* () {
       readonly workspaceRoot: string;
       readonly recover: string | null;
       readonly shareable?: boolean;
+      readonly programTemp?: string;
     },
     tools: { readonly helper: string; readonly program: string },
   ) => Effect.Effect<Instance, HostedBlenderError> = Effect.fnUntraced(function* (
@@ -5161,6 +5222,8 @@ const make = Effect.gen(function* () {
       readonly recover: string | null;
       /** Other threads opening the same file directly join it. */
       readonly shareable?: boolean;
+      /** The program's own temp folder a kept record names, for its recovery to find again. */
+      readonly programTemp?: string;
     },
     tools: { readonly helper: string; readonly program: string },
   ) {
@@ -5218,7 +5281,7 @@ const make = Effect.gen(function* () {
       settledSignal: yield* Deferred.make<void>(),
       settleTimer: null,
       settleTitle: null,
-      programTemp: null,
+      programTemp: input.programTemp ?? null,
       windowless: false,
       ended: yield* Deferred.make<void>(),
       viewers: [],
@@ -5717,6 +5780,8 @@ const make = Effect.gen(function* () {
     agentWorkingCopy: boolean,
     /** Opened as it is, not as a working copy: other threads opening it so share it. */
     direct: boolean,
+    /** The program's own temp folder its file's record names, for a Reopen. */
+    programTemp?: string,
   ) {
     // Checked together, with no wait before the launch is reserved. One program of each profile
     // per thread; other profiles run beside it.
@@ -5777,6 +5842,7 @@ const make = Effect.gen(function* () {
         workspaceRoot: file.root,
         recover,
         shareable,
+        ...(programTemp === undefined ? {} : { programTemp }),
       },
       file.tools,
     );
@@ -5825,7 +5891,11 @@ const make = Effect.gen(function* () {
       // Restored in the master Blender, which this thread joins; others then join it as usual.
       return yield* openMasterFile(
         { threadId, relativePath: copy.known.relativePath },
-        { profile: masterProfile },
+        {
+          profile: masterProfile,
+          ...(options?.program === undefined ? {} : { program: options.program }),
+          ...(options?.authorize === undefined ? {} : { authorize: options.authorize }),
+        },
         restore && copy.record.recovery ? sessionPath(MASTER_OWNER, key) : null,
       ).pipe(
         Effect.tap(() => Effect.sync(() => missingOriginals.delete(copyId(MASTER_OWNER, key)))),
@@ -5863,23 +5933,32 @@ const make = Effect.gen(function* () {
       threadId,
       file.relativePath,
       Effect.gen(function* () {
-        const checked = yield* checkedBlend(threadId, file.relativePath, profile).pipe(
+        const found = yield* checkedBlend(threadId, file.relativePath, profile).pipe(
           Effect.tapError((error) => noteMissing(error, threadId, key)),
         );
+        // The exact executable its person approved, never one `find` resolves now.
+        const checked =
+          options?.program === undefined
+            ? found
+            : { ...found, tools: { ...found.tools, program: options.program } };
         failedRestores.delete(copyId(threadId, key));
         if (missingOriginals.delete(copyId(threadId, key))) yield* publishNow();
         const selecting = yield* copyToSelect(threadId, checked, true);
         // The record stays until this Blender ends too, so a restore that fails keeps its copy.
         yield* claimLock.withPermits(1)(
-          startWorking(
-            threadId,
-            checked,
-            restore && record?.recovery === true ? sessionPath(threadId, key) : null,
-            true,
-            // Reopening from the pane is the person's: like any file they open, it never listens
-            // for the agent, which calls blender_start again to get its copy back.
-            options?.agentWorkingCopy === true,
-            true,
+          Effect.andThen(
+            authorizeOf(options),
+            startWorking(
+              threadId,
+              checked,
+              restore && record?.recovery === true ? sessionPath(threadId, key) : null,
+              true,
+              // Reopening from the pane is the person's: like any file they open, it never
+              // listens for the agent, which calls blender_start again to get its copy back.
+              options?.agentWorkingCopy === true,
+              true,
+              record?.programTemp,
+            ),
           ),
         );
         if (selecting !== undefined) yield* commitCopy(threadId, selecting, checked.root);
@@ -6455,10 +6534,14 @@ const make = Effect.gen(function* () {
     const keys = shortcut === undefined ? null : comboKeys(shortcut);
     if (keys === null) return yield* new HostedBlenderError({ reason: "saveUnsupported" });
     const marker = instance.profile.window.unsavedTitleMarker;
-    // A title still loading its file may lose its marker as the load ends, never by a save.
-    yield* Deferred.await(instance.settledSignal).pipe(
-      Effect.timeoutOption(hooklessTimings.saveConfirm),
-    );
+    // A title still loading its file may lose its marker as the load ends, never by a save: no
+    // keys go until it has settled, and one that never does confirms nothing.
+    if (!instance.settled) {
+      const settled = yield* Deferred.await(instance.settledSignal).pipe(
+        Effect.timeoutOption(hooklessTimings.saveConfirm),
+      );
+      if (Option.isNone(settled)) return false;
+    }
     const titleSaysClean = Effect.map(SubscriptionRef.get(instance.windows), (windows) => {
       const main = namedMainWindowOf(instance.profile, windows);
       return marker !== undefined && main !== undefined && !main.title.includes(marker);
@@ -6709,24 +6792,31 @@ const make = Effect.gen(function* () {
       );
       yield* afterSalvage;
       failedStarts.delete(threadId);
-      // Nothing it could recover from would show again.
-      yield* Effect.forEach(
-        knownProfiles.values(),
-        (profile) =>
-          fileSystem.remove(threadTempOf(profile, threadTempName(threadId)), {
-            recursive: true,
-            force: true,
-          }),
-        { discard: true },
-      ).pipe(Effect.ignore);
       yield* recordLock.withPermits(1)(
-        Effect.suspend(() => {
+        Effect.gen(function* () {
+          // Its programs' own recovery folders go too: the thread's own, and those its cards named,
+          // but never one a running program (a shared one it handed on) or another thread's card
+          // still uses.
+          const temps = new Set([
+            ...[...(records.get(threadId)?.values() ?? [])].flatMap((record) =>
+              record.programTemp === undefined ? [] : [record.programTemp],
+            ),
+            ...[...knownProfiles.values()].map((profile) =>
+              threadTempOf(profile, threadTempName(threadId)),
+            ),
+          ]);
           records.delete(threadId);
+          for (const temp of temps) {
+            const namedElsewhere = [...records.values()].some((kept) =>
+              [...kept.values()].some((record) => record.programTemp === temp),
+            );
+            if (!namedElsewhere) yield* dropProgramTemp(temp);
+          }
           const folder = recoveryFolder(threadId);
           for (const legacy of legacyFolders) {
             if (legacy.startsWith(`${folder}${path.sep}`)) legacyFolders.delete(legacy);
           }
-          return Effect.forEach(
+          yield* Effect.forEach(
             [...new Set([rootDir, legacyRootDir])],
             (root) => fileSystem.remove(path.join(root, folder), { recursive: true, force: true }),
             { discard: true },

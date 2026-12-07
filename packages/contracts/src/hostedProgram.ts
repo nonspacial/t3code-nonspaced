@@ -79,8 +79,6 @@ export const HostedProgram = Schema.Struct({
   name: TrimmedNonEmptyString,
   icon: Schema.optionalKey(TrimmedNonEmptyString),
   hook: Schema.optionalKey(Schema.Array(HostedProgramHookMessage)),
-  /** It offers its own recovery when opened again after a crash, from a folder T3 keeps. */
-  recoversItself: Schema.optionalKey(Schema.Boolean),
 });
 export type HostedProgram = typeof HostedProgram.Type;
 
@@ -170,6 +168,11 @@ const windowFields = {
    * title has named the file without it, or stayed the same this many milliseconds.
    */
   titleSettleMs: Schema.optionalKey(PositiveInt),
+  /**
+   * Names the title gives before the program has its file open, such as FreeCAD's `Unnamed`: a
+   * title naming one of these names no document yet.
+   */
+  placeholderTitles: Schema.optionalKey(Schema.Array(TrimmedNonEmptyString)),
 };
 
 const projectFields = {

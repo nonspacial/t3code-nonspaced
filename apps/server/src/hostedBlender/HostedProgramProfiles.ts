@@ -501,6 +501,36 @@ export const openableProfile = Effect.fn("HostedProgramProfiles.openableProfile"
 });
 
 /**
+ * A person's open or Reopen of `id`: its profile as Settings resolves it now, the program its
+ * person approved (never what `find` resolves at launch), and the same check again under the
+ * launch reservation, so nothing starts once it has lost its confirmation or changed since.
+ */
+export const personLaunch = Effect.fn("HostedProgramProfiles.personLaunch")(function* (
+  profiles: HostedProgramProfiles["Service"],
+  id: string,
+) {
+  const resolved = yield* profiles.get(id).pipe(Effect.orDie);
+  if (resolved === undefined) return yield* new HostedProgramUnknownProfileError({ profile: id });
+  const pinned = { revision: resolved.revision, executable: resolved.executable };
+  const authorize = profiles.get(id).pipe(
+    Effect.orDie,
+    Effect.flatMap((now) =>
+      now !== undefined &&
+      now.confirmed &&
+      now.revision === pinned.revision &&
+      now.executable === pinned.executable
+        ? Effect.void
+        : Effect.fail(new HostedBlenderError({ reason: "profileUnconfirmed" })),
+    ),
+  );
+  return {
+    profile: resolved.profile,
+    ...(resolved.executable === undefined ? {} : { program: resolved.executable }),
+    authorize,
+  };
+});
+
+/**
  * Keeps `AgentProfiles` the profiles as settings hold them now: each save, delete, override,
  * reset and confirmation reaches agents, and their MCP routes come and go without a restart.
  */

@@ -37,8 +37,9 @@ export const FREECAD_PROFILE = {
     fullscreen: "onAppear",
     hideFirstWindow: false,
     unsavedTitleMarker: "*",
-    // Its title shows `*` for about a second while it loads the file.
+    // Its title says `Unnamed`, then shows `*` for about a second, while it loads the file.
     titleSettleMs: 2000,
+    placeholderTitles: ["Unnamed"],
   },
   project: { kind: "file", extensions: [".FCStd"], defaultOpen: "direct" },
   recovery: {

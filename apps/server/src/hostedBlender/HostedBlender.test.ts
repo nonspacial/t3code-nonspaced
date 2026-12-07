@@ -11,6 +11,7 @@ import * as NodeZlib from "node:zlib";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
+  HostedBlenderError,
   type HostedBlenderHeldList,
   type HostedBlenderRunningList,
   type HostedBlenderThreadState,
@@ -8993,7 +8994,7 @@ def title():
         return "Start Page"
     if state["loading"]:
         # Still loading its file, as FreeCAD says " Unnamed - FreeCAD" first.
-        return "Unnamed - FakeCAD"
+        return behaviour.get("loadingTitle", "Unnamed") + " - FakeCAD"
     name = os.path.basename(opened) if opened else "Untitled"
     if name.endswith(".fcad"):
         name = name[:-5]
@@ -9398,7 +9399,12 @@ const NO_SHORTCUT: HostedProgramProfile = { ...FAKECAD, quit: {} };
 /** FakeCAD whose title shows unsaved while it loads, as FreeCAD's does: it settles first. */
 const SETTLING: HostedProgramProfile = {
   ...FAKECAD,
-  window: { ...FAKECAD.window, titleSettleMs: 60_000 },
+  window: { ...FAKECAD.window, titleSettleMs: 60_000, placeholderTitles: ["Unnamed"] },
+};
+/** FakeCAD with a temp folder of the thread's own, as FreeCAD's recovery needs. */
+const RECOVERING: HostedProgramProfile = {
+  ...FAKECAD,
+  launch: { ...FAKECAD.launch, tempDirEnv: ["FAKECAD_TEMP"] },
 };
 /**
  * FakeCAD with a plugin that speaks only `state` and `save` of the core protocol, and no title
@@ -9508,6 +9514,8 @@ const fakecad = Effect.fn(function* (
     readonly captured?: boolean;
     /** Its title names no file until it is answered `loaded`. */
     readonly loading?: boolean;
+    /** What its title names while it loads: `Unnamed` by default. */
+    readonly loadingTitle?: string;
     /** Seconds it writes its file after its prompt is answered, before it exits. */
     readonly saveFor?: number;
     /** Seconds after it starts that it writes `marked`. */
@@ -9877,6 +9885,134 @@ describe("A program without a hook", () => {
         yield* service.forgetThread({ threadId });
         yield* fileAppears(NodePath.dirname(temp), temp, () => !NodeFS.existsSync(temp));
       }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a program's own recovery folder goes when it quits normally on its own, never with its process still in it",
+    () =>
+      Effect.gen(function* () {
+        const { service, awaitState, answer, launches } = yield* fakecad(
+          "temp-own-quit",
+          {},
+          RECOVERING,
+        );
+        yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
+        yield* awaitState((state) => state.status === "running");
+        const temp = launches()[0]?.temp;
+        assert(typeof temp === "string");
+        // File › Quit in the program: exit 0, no close of T3's.
+        answer("discard");
+        yield* awaitState((state) => state.status !== "running");
+        expect(NodeFS.existsSync(temp)).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a crash card offers the program's own recovery while its folder holds it, and Discard removes both",
+    () =>
+      Effect.gen(function* () {
+        const { service, awaitState, answer, launches } = yield* fakecad(
+          "temp-dismiss",
+          {},
+          RECOVERING,
+        );
+        yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
+        yield* awaitState((state) => state.status === "running");
+        const temp = launches()[0]?.temp;
+        assert(typeof temp === "string");
+        answer("crash");
+        const crashed = yield* awaitState((state) => state.status === "crashed");
+        assert(crashed.status === "crashed");
+        const [copy] = crashed.copies;
+        expect(copy).toMatchObject({ programRecovery: true });
+        yield* service.dismiss({
+          threadId,
+          key: copy.key,
+          profile: "fakecad",
+          ...(copy.keptAt === undefined ? {} : { keptAt: copy.keptAt }),
+        });
+        yield* awaitState((state) => state.status === "stopped");
+        expect(NodeFS.existsSync(temp)).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a shared program's folder outlives its first thread's deletion, and its card's Reopen and clean close follow it",
+    () =>
+      Effect.gen(function* () {
+        const { service, answer, launches } = yield* fakecad("temp-handoff", {}, RECOVERING);
+        const other = yield* Queue.unbounded<HostedBlenderThreadState>();
+        yield* service.threadState(otherThreadId).pipe(
+          Stream.map((state) => programEntry(state, "fakecad")),
+          Stream.runForEach((state) => Queue.offer(other, state)),
+          Effect.forkScoped,
+        );
+        const awaitOther = (until: (state: HostedBlenderThreadState) => boolean) =>
+          Queue.take(other).pipe(Effect.repeat({ until }));
+        yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
+        yield* service.open(
+          { threadId: otherThreadId, relativePath: "drawing.fcad" },
+          { profile: RECOVERING },
+        );
+        yield* awaitOther((state) => state.status === "running");
+        const temp = launches()[0]?.temp;
+        assert(typeof temp === "string");
+        // The first thread goes; its program, still running in that folder, is the other's now.
+        yield* service.forgetThread({ threadId });
+        answer("crash");
+        const crashed = yield* awaitOther((state) => state.status === "crashed");
+        assert(crashed.status === "crashed");
+        expect(NodeFS.existsSync(temp)).toBe(true);
+        const [copy] = crashed.copies;
+        expect(copy).toMatchObject({ programRecovery: true });
+        // Reopened from its card, it finds its recovery where it left it.
+        yield* service.reopen({
+          threadId: otherThreadId,
+          key: copy.key,
+          restore: false,
+          profile: "fakecad",
+        });
+        yield* awaitOther((state) => state.status === "running");
+        expect(launches().at(-1)?.temp).toBe(temp);
+        // Closed clean, nothing is left to recover, and the card no longer says so.
+        yield* service.quit({ threadId: otherThreadId, save: false }, { profile: "fakecad" });
+        const after = yield* awaitOther((state) => state.status === "crashed");
+        assert(after.status === "crashed");
+        expect(after.copies[0]?.programRecovery).toBeUndefined();
+        expect(NodeFS.existsSync(temp)).toBe(false);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("Reopen starts only what the person's launch authorizes, with its approved program", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, answer, launches } = yield* fakecad("reopen-gate", {});
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* awaitState((state) => state.status === "running");
+      answer("crash");
+      const crashed = yield* awaitState((state) => state.status === "crashed");
+      assert(crashed.status === "crashed");
+      const input = {
+        threadId,
+        key: crashed.copies[0]!.key,
+        restore: false,
+        profile: "fakecad",
+      } as const;
+      // Unconfirmed since: nothing starts.
+      const refused = yield* service
+        .reopen(input, {
+          profile: FAKECAD,
+          authorize: Effect.fail(new HostedBlenderError({ reason: "profileUnconfirmed" })),
+        })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("profileUnconfirmed");
+      expect(launches()).toHaveLength(1);
+      // Confirmed, it runs the program the person approved, never what `find` says now.
+      const approved = NodePath.join(dir, "approved-fakecad");
+      NodeFS.copyFileSync(NodePath.join(dir, "bin", "fakecad"), approved);
+      yield* service.reopen(input, { profile: FAKECAD, program: approved });
+      yield* awaitState((state) => state.status === "running");
+      expect(launches().at(-1)?.program[0]).toBe(approved);
+    }).pipe(Effect.scoped),
   );
 
   it.live(
@@ -12526,6 +12662,23 @@ describe("Open modes and working copies for any program", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.live("a title naming another document ends the join grace, settled or not", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, launches } = yield* fakecad(
+        "shared-other-doc",
+        { loading: true, loadingTitle: "elsewhere" },
+        SETTLING,
+      );
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: SETTLING });
+      yield* awaitState((state) => state.status === "running");
+      const refused = yield* service
+        .open({ threadId: otherThreadId, relativePath: "drawing.fcad" }, { profile: SETTLING })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("openInAnotherThread");
+      expect(launches()).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("a launch file that never loads is no join once its title has settled on another", () =>
     Effect.gen(function* () {
       const profile: HostedProgramProfile = {
@@ -12545,6 +12698,39 @@ describe("Open modes and working copies for any program", () => {
         .pipe(Effect.flip);
       expect(refused.reason).toBe("openInAnotherThread");
       expect(launches()).toHaveLength(1);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a save by shortcut never waits on a title that has nothing to settle", () =>
+    Effect.gen(function* () {
+      const { service, awaitState } = yield* fakecad("save-no-settle", {
+        close: "exits",
+        dirty: true,
+        save: "marker",
+      });
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* awaitState((state) => state.status === "running" && state.dirty);
+      const started = yield* Clock.currentTimeMillis;
+      yield* service.quit({ threadId, save: true }, { profile: "fakecad" });
+      // Well inside the save's own confirmation window, which a wait for a settle would use up.
+      expect((yield* Clock.currentTimeMillis) - started).toBeLessThan(1500);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a save while the title never settles is not confirmed, and sends no keys", () =>
+    Effect.gen(function* () {
+      const { service, awaitState, commands } = yield* fakecad(
+        "save-never-settles",
+        { loading: true },
+        SETTLING,
+      );
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: SETTLING });
+      yield* awaitState((state) => state.status === "running");
+      const refused = yield* service
+        .quit({ threadId, save: true }, { profile: "fakecad" })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("saveNotConfirmed");
+      expect(commands().filter((command) => command.type === "key")).toEqual([]);
     }).pipe(Effect.scoped),
   );
 
@@ -13143,10 +13329,23 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         const kwrite = launched.find(({ comm }) => comm === "kwrite");
         expect(kwrite, launched.map(({ comm }) => comm).join(", ")).toBeDefined();
         expect(kwrite!.env.get("T3_TEST_PROFILE_VAR")).toBe(`from-profile-${instanceId}`);
-        // The helper's own private TMPDIR, which a profile never replaces.
+        // The helper's own private TMPDIR for this launch, which a profile never replaces, and
+        // the thread's own temp folder for the program, kept across its launches.
+        const tmpdir = kwrite!.env.get("TMPDIR");
+        expect(tmpdir).not.toBe("/not/its/tmp");
+        expect(tmpdir).toMatch(/\/launches\/[^/]+\/tmp$/);
+        expect(NodeFS.statSync(tmpdir!).isDirectory()).toBe(true);
         const temp = kwrite!.env.get("T3_TEST_PROFILE_TEMP");
-        expect(temp).toBe(kwrite!.env.get("TMPDIR"));
-        expect(temp).not.toBe("/not/its/tmp");
+        expect(temp).toBe(
+          NodePath.join(
+            dir,
+            "userdata",
+            "hosted-programs",
+            "kwrite",
+            "temp",
+            Buffer.from(threadId).toString("base64url"),
+          ),
+        );
         expect(NodeFS.statSync(temp!).isDirectory()).toBe(true);
         // Blender's settings copy is Blender's alone.
         expect(kwrite!.env.has("BLENDER_USER_RESOURCES")).toBe(false);
@@ -13156,6 +13355,8 @@ describe.skipIf(!canHostBlender || !onPath("kwrite"))("a real program without a 
         }
         yield* service.quit({ threadId, save: false });
         yield* awaitState((state) => state.status === "stopped");
+        // Closed clean, it has nothing to recover from.
+        expect(NodeFS.existsSync(temp!)).toBe(false);
       }).pipe(Effect.scoped),
   );
 });
@@ -13412,16 +13613,14 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           }
           // Killed: the thread's folder stays, and the card says FreeCAD offers its recovery.
           process.kill(freecad.freecadPid(temp), "SIGKILL");
-          yield* freecad.awaitState((state) => state.status === "crashed");
-          const thread = yield* freecad.service.threadState(threadId).pipe(Stream.runHead);
-          const program = othersOf(Option.getOrThrow(thread)).find(
-            (other) => other.program.id === "freecad",
-          )?.program;
-          expect(program).toMatchObject({ recoversItself: true });
+          const crashed = yield* freecad.awaitState((state) => state.status === "crashed");
+          assert(crashed.status === "crashed");
+          const [copy] = crashed.copies;
+          expect(copy).toMatchObject({ programRecovery: true });
           expect(recovery()).toHaveLength(1);
-          // Opened again in the thread, FreeCAD finds its files and asks about them in the pane.
-          yield* freecad.service.open(
-            { threadId, relativePath: "part.FCStd" },
+          // Reopened from its card, FreeCAD finds its files and asks about them in the pane.
+          yield* freecad.service.reopen(
+            { threadId, key: copy.key, restore: false, profile: "freecad" },
             { profile: FREECAD_PROFILE },
           );
           yield* freecad.awaitState(knownClean);

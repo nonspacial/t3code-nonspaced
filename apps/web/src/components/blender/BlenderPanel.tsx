@@ -2002,7 +2002,7 @@ function ProgramReopenCard(props: {
           <T>
             It had <Var>{name}</Var> open.
           </T>
-          {props.state.status === "crashed" && program.recoversItself === true ? (
+          {copy.programRecovery === true ? (
             <>
               {" "}
               <T>

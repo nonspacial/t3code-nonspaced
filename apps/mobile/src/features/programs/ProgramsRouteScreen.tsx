@@ -540,7 +540,7 @@ function OtherReopenCard(
       <AppText className="text-center text-sm text-foreground-muted">
         {gt`It had ${{ name }} open.`}
       </AppText>
-      {props.state.status === "crashed" && program.recoversItself === true ? (
+      {copy.programRecovery === true ? (
         <AppText className="text-center text-sm text-foreground-muted">
           {gt`${{ program: program.name }} will offer its recovery when you reopen.`}
         </AppText>
