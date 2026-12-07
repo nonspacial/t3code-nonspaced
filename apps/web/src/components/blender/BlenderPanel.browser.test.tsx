@@ -2235,6 +2235,16 @@ it("quits a program without a hook by asking its window to close, with no Save o
   await expect.element(page.getByRole("button", { name: "Save and quit" })).not.toBeInTheDocument();
 });
 
+it("names another program's file with no name Untitled, keeping Blender's word scene", async () => {
+  using _app = startup();
+  twoPrograms({ relativePath: "", openFile: { kind: "untitled" } });
+  await using screen = await render(programsPane());
+  await screen.getByRole("button", { name: "FakeCAD" }).click();
+  await screen.getByRole("button", { name: "FakeCAD details" }).click();
+  await expect.element(page.getByText("Untitled", { exact: true }).first()).toBeVisible();
+  expect(document.body.textContent).not.toContain("Untitled scene");
+});
+
 it("shows a crashed program's card on the rail beside a running Blender, and reopens it by its profile", async () => {
   using _app = startup();
   await canReopen();

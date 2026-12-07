@@ -437,9 +437,6 @@ describe("HostedBlenderAgents.programMcpCapture", () => {
           hostedPrograms: { programs: { fakecad: { allowAgents: true } } },
         });
         const settings = yield* ServerSettings.ServerSettingsService;
-        const ends = yield* (yield* agents.routeEnds).pipe(
-          Stream.toQueue({ capacity: "unbounded" }),
-        );
         const first = yield* agents.programMcpCapture(profile);
         const versions = startsIn(dir).length;
         assert.isAbove(versions, 1, "one discovery run per protocol version");
@@ -452,7 +449,8 @@ describe("HostedBlenderAgents.programMcpCapture", () => {
         assert.strictEqual((yield* agents.programMcpCapture(profile)).key, first.key);
         assert.strictEqual(startsIn(dir).length, versions);
 
-        // A new MCP path for it is a new command: captured again, and servers on the old one end.
+        // Only Blender's MCP takes a person's path: one stored for another profile changes
+        // nothing its confirmed command runs.
         const moved = NodePath.join(dir, "moved-mcp");
         NodeFS.copyFileSync(script, moved);
         NodeFS.chmodSync(moved, 0o755);
@@ -460,19 +458,12 @@ describe("HostedBlenderAgents.programMcpCapture", () => {
           hostedPrograms: { programs: { fakecad: { mcpPath: moved } } },
         });
         const second = yield* agents.programMcpCapture(profile);
-        assert.notStrictEqual(second.key, first.key);
-        assert.strictEqual(second.command.program, moved);
-        // Agents are off for FakeCAD here, so the settings change says so first.
-        const ended = yield* Queue.take(ends).pipe(
-          Effect.repeat({
-            until: (end) => end !== null && "profileEnded" in end && end.why === "mcpChanged",
-          }),
-        );
-        assert.deepEqual(ended, { profileEnded: "fakecad", why: "mcpChanged" });
+        assert.strictEqual(second.key, first.key);
+        assert.strictEqual(second.command.program, script);
 
         // Testing or confirming the profile takes it again whatever it had.
         yield* agents.captureProgramMcp(profile);
-        assert.strictEqual(startsIn(dir).length, versions * 3);
+        assert.strictEqual(startsIn(dir).length, versions * 2);
 
         const broken: HostedProgramProfile = {
           ...profile,

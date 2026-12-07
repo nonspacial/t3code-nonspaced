@@ -9,13 +9,13 @@ import { revisionOf } from "./profileConfirmation.ts";
 import { profileListing } from "./profileRoute.ts";
 import {
   backupNamesOf,
+  copyStemOf,
   isProjectFile,
   programCommand,
   programHelperArguments,
   profileVariables,
   titledName,
   workingCopyNameOf,
-  workingCopySuffixOf,
 } from "./programProfile.ts";
 import { comboKeys } from "./programInput.ts";
 import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
@@ -200,6 +200,9 @@ describe("profile rules", () => {
       "--display",
       "x11",
       "--audio",
+      // Its own session bus for its lifetime, never the person's.
+      "--session-bus",
+      "private",
       "--env",
       "SKETCH_HOME=/opt/sketch",
       "--env",
@@ -243,7 +246,6 @@ describe("profile rules", () => {
 
   it("names a working copy and its backups by the profile's patterns", () => {
     expect(workingCopyNameOf(HOOKLESS, "Floor.SKT", "3c4d5e6f")).toBe("Floor-copy-3c4d5e6f.skt");
-    expect(workingCopySuffixOf(HOOKLESS, "3c4d5e6f")).toBe("-copy-3c4d5e6f.skt");
     expect(backupNamesOf(HOOKLESS, "f.skt")).toEqual(["f.skt.bak"]);
     // Blender's save versions, `.blend1` to `.blend32`, and nothing past them.
     expect(backupNamesOf(BLENDER_PROFILE, "f$&#.blend")).toEqual(
@@ -257,6 +259,49 @@ describe("profile rules", () => {
       project: { ...HOOKLESS.project, backups: ["../{name}.bak", "sub/{name}", "..", "{name}~"] },
     };
     expect(backupNamesOf(escaping, "f.skt")).toEqual(["f.skt~"]);
+  });
+
+  it("names a backup only from the copy's whole name, never the copy itself or another file", () => {
+    // As a stored profile may still hold them: a literal name, the copy's own, a bare number.
+    const stored: HostedProgramProfile = {
+      ...HOOKLESS,
+      project: { ...HOOKLESS.project, backups: ["f.skt", "{name}", "#.bak", "{name}.bak"] },
+    };
+    expect(backupNamesOf(stored, "f-copy-3c4d5e6f.skt")).toEqual(["f-copy-3c4d5e6f.skt.bak"]);
+  });
+
+  it("keeps the master's own extension in the default copy name, and knows the older name", () => {
+    const twoKinds: HostedProgramProfile = {
+      ...HOOKLESS,
+      project: { kind: "file", extensions: [".skt", ".sketch"], defaultOpen: "workingCopy" },
+    };
+    expect(workingCopyNameOf(twoKinds, "Floor.skt", "3c4d5e6f")).toBe(
+      "Floor.wip-3c4d5e6f-sketcher.skt",
+    );
+    expect(workingCopyNameOf(twoKinds, "Floor.SKETCH", "3c4d5e6f")).toBe(
+      "Floor.wip-3c4d5e6f-sketcher.SKETCH",
+    );
+    // Copies this version named with the first extension are still the thread's copies.
+    for (const name of [
+      "Floor.wip-3c4d5e6f-sketcher.SKETCH",
+      "Floor.wip-3c4d5e6f-sketcher.skt",
+      "Floor.wip-3c4d5e6f-sketcher.sketch",
+    ]) {
+      expect(copyStemOf(twoKinds, name, "3c4d5e6f")).toBe("Floor");
+    }
+    expect(copyStemOf(twoKinds, "Floor.sketch", "3c4d5e6f")).toBeUndefined();
+    expect(copyStemOf(twoKinds, "Floor.wip-00000000-sketcher.skt", "3c4d5e6f")).toBeUndefined();
+    expect(copyStemOf(HOOKLESS, "Floor-copy-3c4d5e6f.skt", "3c4d5e6f")).toBe("Floor");
+    expect(copyStemOf(BLENDER_PROFILE, "cube.wip-3c4d5e6f.blend", "3c4d5e6f")).toBe("cube");
+    // A profile that takes any file keeps that file's own extension.
+    const anyFile: HostedProgramProfile = {
+      ...twoKinds,
+      project: { ...twoKinds.project, extensions: [] },
+    };
+    expect(workingCopyNameOf(anyFile, "notes.txt", "3c4d5e6f")).toBe(
+      "notes.wip-3c4d5e6f-sketcher.txt",
+    );
+    expect(copyStemOf(anyFile, "notes.wip-3c4d5e6f-sketcher.txt", "3c4d5e6f")).toBe("notes");
   });
 
   it("fills only the placeholders a launch gives, never inherited names", () => {

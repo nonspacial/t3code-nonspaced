@@ -55,7 +55,7 @@ import { startAgentWorkingCopy } from "./agentWorkingCopy.ts";
 import { runningOf } from "./profileRoute.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { FREECAD_PROFILE } from "./freecadProfile.ts";
-import { WorkingCopyRecord, workingCopyName } from "./workingCopies.ts";
+import { threadTag, WorkingCopyRecord, workingCopyName } from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
 import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
@@ -12071,6 +12071,123 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("a held copy's cleanup takes only backups named from the copy, never its master", () =>
+    Effect.gen(function* () {
+      // As a profile saved before T3 checked its backups may still name them.
+      const STORED: HostedProgramProfile = {
+        ...FAKECAD,
+        project: { ...FAKECAD.project, backups: ["drawing.fcad", "{name}", "{name}.bak"] },
+      };
+      const { dir, service, awaitState } = yield* fakecad(
+        "held-backups",
+        { close: "exits" },
+        STORED,
+      );
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: STORED },
+      );
+      yield* awaitState(isRunning);
+      NodeFS.writeFileSync(NodePath.join(dir, `${copyName}.bak`), "backup");
+      yield* service.closeOnSettle({ threadId });
+      yield* service.heldCopies.pipe(
+        Stream.filter((list) => list.length > 0),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+      );
+      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe("drawing\n");
+      expect(NodeFS.existsSync(NodePath.join(dir, `${copyName}.bak`))).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("copy-back never follows a copy that has become a link", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState } = yield* fakecad("copy-back-link", {}, FAKECAD, {
+        threadSettled: () => false,
+      });
+      yield* service.open(
+        { threadId, relativePath: "drawing.fcad", workingCopy: true },
+        { profile: FAKECAD },
+      );
+      yield* awaitState(knownClean);
+      yield* service.quit({ threadId, save: false }, { profile: "fakecad" });
+      yield* awaitState((state) => state.status !== "running");
+      const copy = NodePath.join(dir, copyName);
+      NodeFS.writeFileSync(NodePath.join(dir, "elsewhere.fcad"), "someone else's\n");
+      NodeFS.rmSync(copy);
+      NodeFS.symlinkSync(NodePath.join(dir, "elsewhere.fcad"), copy);
+      const refused = yield* service
+        .copyBack({ profile: "fakecad", threadId, copy: yield* copyTargetOf(service, threadId) })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("copyNotSeparate");
+      expect(NodeFS.readFileSync(NodePath.join(dir, "drawing.fcad"), "utf8")).toBe("drawing\n");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a copy name reaching out of the master's folder writes nothing there", () =>
+    Effect.gen(function* () {
+      // As a profile saved before T3 took only a plain name may still hold it.
+      const ESCAPING: HostedProgramProfile = {
+        ...FAKECAD,
+        project: {
+          ...FAKECAD.project,
+          workingCopyName: "{stem}.wip-{tag}/../../escaped-{tag}.fcad",
+        },
+      };
+      const { dir, service } = yield* fakecad("copy-escapes", {}, ESCAPING);
+      const outside = NodePath.join(NodePath.dirname(dir), `escaped-${threadTag(threadId)}.fcad`);
+      yield* Effect.addFinalizer(() => Effect.sync(() => NodeFS.rmSync(outside, { force: true })));
+      const refused = yield* service
+        .open({ threadId, relativePath: "drawing.fcad", workingCopy: true }, { profile: ESCAPING })
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("notInWorkspace");
+      expect(NodeFS.existsSync(outside)).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("masters alike but for their extension each get their own copy", () =>
+    Effect.gen(function* () {
+      const TWO_KINDS: HostedProgramProfile = {
+        ...FAKECAD,
+        project: { ...FAKECAD.project, extensions: [".fcad", ".fcd"] },
+      };
+      const otherCopy = `drawing.wip-${threadTag(threadId)}-fakecad.fcd`;
+      const { dir, service, awaitState } = yield* fakecad("copy-extension", {}, TWO_KINDS, {
+        threadSettled: () => false,
+      });
+      NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcd"), "other kind\n");
+      const openCopy = (relativePath: string) =>
+        service.open({ threadId, relativePath, workingCopy: true }, { profile: TWO_KINDS });
+      yield* openCopy("drawing.fcad");
+      expect(yield* awaitState(isRunning)).toMatchObject({ relativePath: copyName });
+      yield* service.quit({ threadId, save: false }, { profile: "fakecad" });
+      yield* awaitState((state) => state.status !== "running");
+      yield* openCopy("drawing.fcd");
+      expect(yield* awaitState(isRunning)).toMatchObject({ relativePath: otherCopy });
+      expect(NodeFS.readFileSync(NodePath.join(dir, otherCopy), "utf8")).toBe("other kind\n");
+      expect(NodeFS.readFileSync(NodePath.join(dir, copyName), "utf8")).toBe("drawing\n");
+
+      // A copy this version recorded under the first extension is still the one that opens.
+      const earlier = yield* fakecad("copy-extension-earlier", {}, TWO_KINDS);
+      const real = NodeFS.realpathSync(earlier.dir);
+      NodeFS.writeFileSync(NodePath.join(earlier.dir, "drawing.fcd"), "other kind\n");
+      yield* earlier.service.makeWorkingCopy({
+        threadId,
+        master: NodePath.join(real, "drawing.fcd"),
+        path: NodePath.join(real, copyName),
+        relativePath: copyName,
+        profile: TWO_KINDS,
+      });
+      NodeFS.writeFileSync(NodePath.join(earlier.dir, copyName), "earlier work\n");
+      yield* earlier.service.open(
+        { threadId, relativePath: "drawing.fcd", workingCopy: true },
+        { profile: TWO_KINDS },
+      );
+      expect(yield* earlier.awaitState(isRunning)).toMatchObject({ relativePath: copyName });
+      expect(NodeFS.existsSync(NodePath.join(earlier.dir, otherCopy))).toBe(false);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("Blender's plain open makes a working copy, with its master known", () =>
     Effect.gen(function* () {
       const { dir, service, awaitStatus } = yield* standIn("person-copy", "");
@@ -12555,13 +12672,14 @@ describe("Open modes and working copies for any program", () => {
         { hook: {} },
         HOOKED,
         {
+          // The copy is saved once copy-back has opened it, as its staging folder is made.
           fileSystem: (base) => ({
             ...base,
-            copyFile: (from, to) =>
-              base.copyFile(from, to).pipe(
+            makeTempDirectoryScoped: (options) =>
+              base.makeTempDirectoryScoped(options).pipe(
                 Effect.tap(() =>
                   Effect.sync(() => {
-                    if (from === copy && to.includes(".t3-copy-back-")) {
+                    if (options?.prefix === ".t3-copy-back-" && copy !== "") {
                       NodeFS.appendFileSync(copy, "saved meanwhile\n");
                     }
                   }),
@@ -12971,19 +13089,16 @@ describe("Open modes and working copies for any program", () => {
           threadSettled: () => false,
           fileSystem: (base) => ({
             ...base,
-            // Staged, it gives the thread a while to move on to another copy before going on.
-            copyFile: (from, to) =>
-              to.includes(".t3-copy-back-")
-                ? base
-                    .copyFile(from, to)
-                    .pipe(
-                      Effect.andThen(Deferred.succeed(staging, undefined)),
-                      Effect.andThen(
-                        Deferred.await(movedOn).pipe(Effect.timeoutOption(Duration.seconds(3))),
-                      ),
-                      Effect.asVoid,
-                    )
-                : base.copyFile(from, to),
+            // Staging, it gives the thread a while to move on to another copy before going on.
+            makeTempDirectoryScoped: (options) =>
+              options?.prefix === ".t3-copy-back-"
+                ? base.makeTempDirectoryScoped(options).pipe(
+                    Effect.tap(() => Deferred.succeed(staging, undefined)),
+                    Effect.tap(() =>
+                      Deferred.await(movedOn).pipe(Effect.timeoutOption(Duration.seconds(3))),
+                    ),
+                  )
+                : base.makeTempDirectoryScoped(options),
             rename: (from, to) =>
               base
                 .rename(from, to)

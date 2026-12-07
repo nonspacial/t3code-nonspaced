@@ -1921,7 +1921,7 @@ function OpenCommandPaletteDialog(props: {
         value: `action:quit-program:${other.program.id}`,
         searchTerms: [other.program.name.toLowerCase(), "hosted", "program", "quit", "close"],
         title: gt`Quit ${{ program: other.program.name }}`,
-        description: blendFileName(quitFileOf(other), gt`Untitled scene`),
+        description: blendFileName(quitFileOf(other), gt`Untitled`),
         icon: <PowerIcon className={ITEM_ICON_CLASS} />,
         run: async () => {
           requestHostedBlenderQuit(threadRef, other, other.dirty, "working", other.program);

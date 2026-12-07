@@ -541,9 +541,9 @@ const make = Effect.gen(function* () {
 
   /** The profile named as it stands, while the person allows agents to use it. */
   const allowedProfile = Effect.fnUntraced(function* (id: HostedProgramProfileId) {
-    const known = yield* profiles;
-    const resolved = known.find((candidate) => candidate.profile.id === id);
+    const resolved = yield* profileService.get(id).pipe(Effect.mapError(unreadable));
     if (resolved === undefined) {
+      const known = yield* profiles;
       return yield* new HostedBlenderToolError({
         reason: `This host has no hosted program profile "${id}". It has: ${known.map(({ profile }) => `"${profile.id}"`).join(", ")}. Call program_profiles to see them, and program_profile_save to add one for the program.`,
       });

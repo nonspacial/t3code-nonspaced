@@ -44,6 +44,8 @@ const USAGE: &str = "usage:
                              (default wayland)
       --env NAME=VALUE       set NAME for the program only (repeatable); never one the
                              helper sets itself, such as DISPLAY or TMPDIR
+      --session-bus KIND     user (the person's own, the default) or private: a
+                             dbus-daemon of the program's own for its lifetime
       --audio                point the program at the user's PipeWire and PulseAudio
       --user-runtime DIR     where --audio looks for those sockets (default the
                              helper's own XDG_RUNTIME_DIR)
@@ -58,6 +60,13 @@ const USAGE: &str = "usage:
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Which session bus the program is given: the person's own, or one only it uses.
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum SessionBus {
+    User,
+    Private,
+}
 
 #[derive(Debug, PartialEq)]
 struct RunArgs {
@@ -77,6 +86,7 @@ struct RunArgs {
     labwc: OsString,
     /// A profile's own variables, for the program alone.
     env: Vec<(OsString, OsString)>,
+    session_bus: SessionBus,
     command: Vec<OsString>,
 }
 
@@ -150,6 +160,7 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
         force_screencopy: false,
         labwc: "labwc".into(),
         env: Vec::new(),
+        session_bus: SessionBus::User,
         command: Vec::new(),
     };
     while let Some(arg) = first.take().or_else(|| args.next()) {
@@ -188,6 +199,13 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
                     Some("after-appear") => Fullscreen::AfterAppear,
                     _ => return Err("--fullscreen is on-appear or after-appear".into()),
                 })
+            }
+            "--session-bus" => {
+                run.session_bus = match value()?.to_str() {
+                    Some("user") => SessionBus::User,
+                    Some("private") => SessionBus::Private,
+                    _ => return Err("--session-bus is user or private".into()),
+                }
             }
             "--display" => {
                 run.display = match value()?.to_str() {
@@ -368,6 +386,7 @@ fn run(args: RunArgs) -> ExitCode {
         blender: None,
         labwc_process: labwc,
         blender_process: None,
+        bus_process: None,
     };
     if children.labwc.is_none() {
         let error = io::Error::last_os_error();
@@ -417,6 +436,24 @@ fn run(args: RunArgs) -> ExitCode {
                 .into(),
         });
     }
+    // Its own bus or none: never the person's in its place.
+    let session_bus = match args.session_bus {
+        SessionBus::User => None,
+        SessionBus::Private => match display::start_private_bus(
+            "dbus-daemon".as_ref(),
+            &paths.runtime,
+            display::bus_env(parent_env.clone(), &paths),
+        ) {
+            Ok((daemon, address)) => {
+                children.bus_process = Some(daemon);
+                Some(address)
+            }
+            Err(error) => {
+                children.shutdown();
+                return fail(error.to_string());
+            }
+        },
+    };
     let program_display = display::ProgramDisplay {
         wayland: (args.display != DisplayMode::X11).then_some(socket.as_path()),
         x11: x11.as_deref(),
@@ -426,6 +463,7 @@ fn run(args: RunArgs) -> ExitCode {
             .user_resources
             .is_some()
             .then_some(paths.user_resources.as_path()),
+        session_bus: session_bus.as_deref(),
     };
     // A profile's variables pass the same isolation as the user's; T3's own are set after them.
     let program_env = display::program_env(
@@ -452,6 +490,8 @@ fn run(args: RunArgs) -> ExitCode {
 struct Children {
     labwc_process: Child,
     blender_process: Option<Child>,
+    /// The program's private session bus, stopped after the program.
+    bus_process: Option<Child>,
     labwc: Option<OwnedFd>,
     blender: Option<OwnedFd>,
 }
@@ -464,6 +504,9 @@ impl Children {
     fn shutdown(&mut self) {
         if let Some(mut blender) = self.blender_process.take() {
             stop(&mut blender);
+        }
+        if let Some(mut bus) = self.bus_process.take() {
+            stop(&mut bus);
         }
         stop(&mut self.labwc_process);
     }
@@ -829,6 +872,7 @@ mod tests {
                 force_screencopy: true,
                 labwc: "labwc".into(),
                 env: Vec::new(),
+                session_bus: SessionBus::User,
                 command: args(&["blender", "--factory-startup", "--", "--extra"]),
             })
         );
@@ -940,6 +984,21 @@ mod tests {
         ] {
             assert!(parse_args(args(&["--state-dir", "/s", "--env", bad, "--", "p"])).is_err());
         }
+    }
+
+    #[test]
+    fn parses_which_session_bus_the_program_gets() {
+        let bus = |rest: &[&str]| match parse_args(args(
+            &[&["--state-dir", "/s"][..], rest, &["--", "p"][..]].concat(),
+        )) {
+            Ok(Cli::Run(run)) => Ok(run.session_bus),
+            Ok(_) => panic!(),
+            Err(error) => Err(error),
+        };
+        assert_eq!(bus(&[]), Ok(SessionBus::User));
+        assert_eq!(bus(&["--session-bus", "user"]), Ok(SessionBus::User));
+        assert_eq!(bus(&["--session-bus", "private"]), Ok(SessionBus::Private));
+        assert!(bus(&["--session-bus", "system"]).is_err());
     }
 
     #[test]

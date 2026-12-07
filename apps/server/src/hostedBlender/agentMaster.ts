@@ -13,7 +13,7 @@ import { threadWorkspaceRoot } from "../project/threadWorkspaceRoot.ts";
 import { BLENDER_MASTER_MCP_SERVER } from "../provider/hostedBlenderMcp.ts";
 import { untestedBlenderLabReason } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { workingCopySuffixOf } from "./programProfile.ts";
+import { copyStemOf } from "./programProfile.ts";
 import { threadTag } from "./workingCopies.ts";
 import * as HostedBlender from "./HostedBlender.ts";
 
@@ -57,8 +57,12 @@ export const openAgentMaster = Effect.fn("HostedBlender.openAgentMaster")(functi
   const resolved = yield* fileSystem
     .realPath(requested)
     .pipe(Effect.orElseSucceed(() => requested));
-  const copySuffix = workingCopySuffixOf(BLENDER_PROFILE, threadTag(input.threadId));
-  if ([requested, resolved].some((file) => path.basename(file).endsWith(copySuffix))) {
+  const tag = threadTag(input.threadId);
+  if (
+    [requested, resolved].some(
+      (file) => copyStemOf(BLENDER_PROFILE, path.basename(file), tag) !== undefined,
+    )
+  ) {
     return yield* new HostedBlenderToolError({
       reason: `${input.path} is your working copy. Pass the master it was copied from.`,
     });

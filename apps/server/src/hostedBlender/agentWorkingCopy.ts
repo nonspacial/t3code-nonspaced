@@ -15,7 +15,7 @@ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as HostedBlender from "./HostedBlender.ts";
 import { untestedBlenderLabReason } from "./agentGuard.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { isProjectFile, workingCopySuffixOf } from "./programProfile.ts";
+import { copyStemOf, isProjectFile } from "./programProfile.ts";
 import * as WorkingCopies from "./workingCopies.ts";
 import { HELD_FOLDER, threadTag, workingCopyName } from "./workingCopies.ts";
 
@@ -105,8 +105,9 @@ export const startAgentWorkingCopy = Effect.fn("HostedBlender.startAgentWorkingC
       );
     // Named directly, the working copy is opened as it is: classified and checked as named,
     // before any link is followed, against its master whatever that one's extension casing.
-    const copySuffix = workingCopySuffixOf(BLENDER_PROFILE, threadTag(input.threadId));
-    const isCopy = path.basename(requested).endsWith(copySuffix);
+    const isCopy =
+      copyStemOf(BLENDER_PROFILE, path.basename(requested), threadTag(input.threadId)) !==
+      undefined;
     let heldBack: { readonly masterChanged: boolean } | null = null;
     if (isCopy) {
       const folder = yield* fileSystem

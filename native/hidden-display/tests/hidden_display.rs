@@ -525,6 +525,64 @@ fn reports_when_blender_exits() {
     );
 }
 
+/// The program's exit code under `--session-bus`, where it exits 7 only if its bus is what that
+/// mode promises: a bus of its own it can talk to, or the person's own.
+fn session_bus_exit(mode: &str, check: &str) -> Option<i64> {
+    let state = tempfile::Builder::new()
+        .prefix("t3hd")
+        .tempdir_in("/tmp")
+        .unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_t3-hidden-display"))
+        .args(["--state-dir", state.path().to_str().unwrap()])
+        .args([
+            "--session-bus",
+            mode,
+            "--encoder",
+            "x264enc",
+            "--",
+            "sh",
+            "-c",
+            check,
+        ])
+        .env("WLR_RENDERER", "pixman")
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            "unix:path=/nonexistent/users-own-bus",
+        )
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let _stdin = child.stdin.take().unwrap();
+    let mut stream = child.stdout.take().unwrap();
+    let mut events = Vec::new();
+    while let Some(packet) = read_packet(&mut stream) {
+        if let Packet::Event(event) = packet {
+            events.push(event);
+        }
+    }
+    let _ = child.wait();
+    events
+        .iter()
+        .rev()
+        .find(|event| event["type"] == "exited")
+        .and_then(|event| event["code"].as_i64())
+}
+
+#[test]
+fn a_private_session_bus_is_the_programs_own_for_its_life() {
+    if skip_without_labwc_and_x264() || !which("dbus-daemon") || !which("dbus-send") {
+        return;
+    }
+    let private = "test \"$DBUS_SESSION_BUS_ADDRESS\" != unix:path=/nonexistent/users-own-bus \
+        && dbus-send --session --print-reply --dest=org.freedesktop.DBus \
+           /org/freedesktop/DBus org.freedesktop.DBus.ListNames >/dev/null && exit 7";
+    assert_eq!(session_bus_exit("private", private), Some(7));
+    let user =
+        "test \"$DBUS_SESSION_BUS_ADDRESS\" = unix:path=/nonexistent/users-own-bus && exit 7";
+    assert_eq!(session_bus_exit("user", user), Some(7));
+}
+
 /// labwc usually has `cap_sys_nice`, which clears a parent-death signal, so it must still go
 /// away when the helper is killed outright.
 #[test]

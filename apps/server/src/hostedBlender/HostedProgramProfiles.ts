@@ -9,6 +9,7 @@ import {
   type HostedProgramProfileOverride,
   type HostedProgramProfileRevision,
   HostedProgramProfileShippedError,
+  HostedProgramProfileToSave,
   type HostedProgramListing,
   type HostedProgramPreviewProfileInput,
   type HostedProgramsSettings,
@@ -96,7 +97,7 @@ export const testedNow = (
   );
 };
 
-const decodeProfile = Schema.decodeUnknownEffect(HostedProgramProfile);
+const decodeProfile = Schema.decodeUnknownEffect(HostedProgramProfileToSave);
 const decodeOption = Schema.decodeUnknownOption(HostedProgramProfile);
 
 /** The shipped profile with this id, if T3 ships one. */
@@ -433,8 +434,25 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  // One profile's program alone: an agent's every screenshot and input reads it.
   const get = (id: HostedProgramProfileId) =>
-    list.pipe(Effect.map((profiles) => profiles.find((resolved) => resolved.profile.id === id)));
+    Effect.all([settings.getSettings, builtInBuild, shippedProfile(id)]).pipe(
+      Effect.flatMap(([current, build, shipped]) => {
+        const { hostedPrograms } = current;
+        const made = hostedPrograms.profiles?.[id];
+        const resolving =
+          shipped !== undefined
+            ? resolveShipped(shipped, hostedPrograms.overrides?.[id])
+            : made !== undefined && made.origin !== "shipped"
+              ? resolveMade(made)
+              : undefined;
+        return resolving === undefined
+          ? Effect.succeed(undefined)
+          : resolving.pipe(
+              Effect.map((resolved) => withSetupState(resolved, hostedPrograms, build)),
+            );
+      }),
+    );
 
   /**
    * Blender's MCP is the one setup resolved, as sessions launch it. Read from the caller's

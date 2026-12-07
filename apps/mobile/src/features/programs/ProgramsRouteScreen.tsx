@@ -703,7 +703,7 @@ function RunningProgram(
   const blender = props.program.id === BLENDER_PROFILE_ID;
   const { canOperate, controller } = streamLive && focused && foreground ? control : VIEW_ONLY;
   const locked = props.state.agentActing === true;
-  const name = blendFileName(quitFileOf(props.state), gt`Untitled scene`);
+  const name = blendFileName(quitFileOf(props.state), blender ? gt`Untitled scene` : gt`Untitled`);
   const screenshot = useProgramScreenshot({
     environmentId: props.environmentId,
     threadId: props.threadId,
@@ -921,7 +921,9 @@ function ProgramDetails(
       ? file.relativePath
       : file.kind === "outside"
         ? file.path
-        : gt`Untitled scene`;
+        : blender
+          ? gt`Untitled scene`
+          : gt`Untitled`;
   const unsaved = blenderUnsaved(props.state);
   return (
     <PaneSheet

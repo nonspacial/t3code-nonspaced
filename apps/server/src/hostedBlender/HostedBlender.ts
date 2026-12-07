@@ -44,7 +44,6 @@ import {
   namesUnwrittenPlugin,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as NetService from "@t3tools/shared/Net";
 import * as Cause from "effect/Cause";
@@ -71,7 +70,12 @@ import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { readFileRevision } from "../assets/MediaFile.ts";
+import {
+  mediaFileRevision,
+  openMediaFile,
+  readFileRevision,
+  readOwnFileRevision,
+} from "../assets/MediaFile.ts";
 import * as BlendFileWatcher from "../blend/BlendFileWatcher.ts";
 import * as ServerConfig from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -93,6 +97,7 @@ import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
 import { worthReporting } from "../heavyRun/HeavyRunQueue.ts";
 import * as ProgramBudgets from "./ProgramBudgets.ts";
+import { findProgram as findProfileProgram } from "./profileConfirmation.ts";
 import { AgentProfiles } from "./profileRoute.ts";
 import { heldRecordsRootOf, legacyStateRootOf, stateRootOf } from "./stateDirs.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
@@ -144,8 +149,9 @@ import {
   programHelperArguments,
   recoveryStemOf,
   titledName,
+  copyStemOf,
+  earlierWorkingCopyNameOf,
   workingCopyNameOf,
-  workingCopySuffixOf,
 } from "./programProfile.ts";
 import {
   type BlenderExit,
@@ -1634,7 +1640,11 @@ const make = Effect.gen(function* () {
   // Only after `notOwnCopy` passed, which only a known profile does.
   const removeBackups = (record: WorkingCopyRecord) =>
     withFiles(
-      WorkingCopies.removeBackups(record.path, profileNamed(record.profile) ?? BLENDER_PROFILE),
+      WorkingCopies.removeBackups(
+        record.path,
+        record.master,
+        profileNamed(record.profile) ?? BLENDER_PROFILE,
+      ),
     );
   const workingCopyId = (threadId: string, copyPath: string) =>
     NodeCrypto.createHash("sha256").update(`${threadId}\n${copyPath}`).digest("hex");
@@ -5177,24 +5187,14 @@ const make = Effect.gen(function* () {
     return tools;
   });
 
-  /** A `find` entry with a leading `~/` in the person's home; null where there is none. */
-  const homePath = (entry: string) => {
-    if (!entry.startsWith("~/")) return entry;
-    const home = environment.HOME;
-    return home === undefined || home === "" ? null : path.join(home, entry.slice(2));
-  };
-  /** The first of a profile's `find` entries that is a file, by path (`~/` is home) or on PATH. */
-  const findProgram = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
-    const resolve = yield* SpawnExecutableResolution;
-    const platform = yield* HostProcess.Platform;
-    for (const entry of profile.find) {
-      const candidate = homePath(entry);
-      if (candidate === null) continue;
-      const found = yield* Effect.promise(async () => resolve(candidate, platform, environment));
-      if (found !== undefined) return found;
-    }
-    return yield* new HostedBlenderError({ reason: "programNotFound" });
-  });
+  /** The program the profile's `find` resolves to, as Settings and confirmation find it. */
+  const findProgram = (profile: HostedProgramProfile) =>
+    findProfileProgram(profile, environment).pipe(
+      Effect.filterOrFail(
+        (found): found is string => found !== undefined,
+        () => new HostedBlenderError({ reason: "programNotFound" }),
+      ),
+    );
 
   /**
    * The helper and the program a launch runs. Blender needs its own setup; another program needs
@@ -5865,10 +5865,7 @@ const make = Effect.gen(function* () {
       if (recorded !== undefined && recorded.profile !== profile.id) {
         return yield* new HostedBlenderError({ reason: "copyNotSeparate" });
       }
-      if (
-        recorded !== undefined ||
-        path.basename(named).endsWith(workingCopySuffixOf(profile, tag))
-      ) {
+      if (recorded !== undefined || copyStemOf(profile, path.basename(named), tag) !== undefined) {
         if (recorded?.threadId === threadId) yield* putBackHeld({ threadId, path: named });
         const masters = yield* withFiles(WorkingCopies.namedCopyMasters(named, profile, tag));
         yield* withFiles(
@@ -5881,10 +5878,19 @@ const make = Effect.gen(function* () {
       }
     }
     const master = yield* checkedBlend(threadId, relativePath, profile);
-    const copyPath = path.join(
-      path.dirname(master.blendPath),
-      workingCopyNameOf(profile, path.basename(master.blendPath), tag),
-    );
+    const folder = path.dirname(master.blendPath);
+    const masterName = path.basename(master.blendPath);
+    // A copy recorded under the name an earlier build gave it is still the thread's copy.
+    const earlierName = earlierWorkingCopyNameOf(profile, masterName, tag);
+    const earlier = earlierName === undefined ? undefined : path.join(folder, earlierName);
+    const earlierRecord =
+      earlier === undefined ? undefined : workingCopies.get(workingCopyId(threadId, earlier));
+    const copyPath =
+      earlier !== undefined &&
+      earlierRecord?.master === master.blendPath &&
+      earlierRecord.profile === profile.id
+        ? earlier
+        : path.join(folder, workingCopyNameOf(profile, masterName, tag));
     const copyRelative = path.relative(master.root, copyPath);
     yield* putBackOwned(threadId, copyPath, { profile: profile.id, master: master.blendPath });
     yield* makeWorkingCopy({
@@ -9051,6 +9057,7 @@ const make = Effect.gen(function* () {
     "HostedBlender.makeWorkingCopy",
   )(function* ({ threadId, master, path: copyPath, relativePath, profile }) {
     yield* afterSalvage;
+    yield* besideMaster(copyPath, master);
     knownProfiles.set(profile.id, profile);
     const id = workingCopyId(threadId, copyPath);
     return yield* copyLocks.withLock(
@@ -9099,11 +9106,21 @@ const make = Effect.gen(function* () {
     );
   });
 
+  /**
+   * A copy is only ever made or put back in its master's own folder: a profile stored before T3
+   * took only a plain name for its copies may still name another.
+   */
+  const besideMaster = (copyPath: string, master: string) =>
+    path.dirname(copyPath) === path.dirname(master)
+      ? Effect.void
+      : Effect.fail(new HostedBlenderError({ reason: "notInWorkspace" }));
+
   /** Puts a held copy back; runs under its copy's lock. Null when it isn't held. */
   const putBack = Effect.fnUntraced(
     function* (id: string, found: WorkingCopyRecord) {
       const record = yield* settleMove(id, found);
       if (record?.state !== "held") return null;
+      yield* besideMaster(record.path, record.master);
       if (Option.isSome(yield* fileSystem.lstat(record.path).pipe(Effect.option))) {
         return yield* new HostedBlenderError({ reason: "heldCopyInTheWay" });
       }
@@ -9356,12 +9373,16 @@ const make = Effect.gen(function* () {
               yield* refuseOpenMaster(record);
               const before = changed(yield* masterRevisionOf(record.master));
               if (before !== null) return before;
-              // A save of the copy while it is staged would install its previous version.
-              const source = yield* readFileRevision(record.path);
-              const staged = yield* WorkingCopies.stageBesideMaster(
-                record.path,
-                record.master,
-              ).pipe(
+              // Read through the copy itself, never a link it has become, and a save of it while
+              // it is staged would install its previous version.
+              const opened = yield* openMediaFile(record.path).pipe(
+                Effect.mapError(() => new HostedBlenderError({ reason: "copyFailed" })),
+              );
+              if (opened === null) {
+                return yield* new HostedBlenderError({ reason: "copyNotSeparate" });
+              }
+              const source = mediaFileRevision(opened.info);
+              const staged = yield* WorkingCopies.stageBesideMaster(opened, record.master).pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.provideService(Path.Path, path),
                 Effect.mapError(() => new HostedBlenderError({ reason: "copyFailed" })),
@@ -9374,7 +9395,7 @@ const make = Effect.gen(function* () {
                     return yield* new HostedBlenderError({ reason: "copyNotCurrent" });
                   }
                   yield* refuseUnsavedCopy(record);
-                  if (source === null || (yield* readFileRevision(record.path)) !== source) {
+                  if ((yield* readOwnFileRevision(record.path)) !== source) {
                     return yield* new HostedBlenderError({ reason: "copyChanged" });
                   }
                   if ((yield* claimedBy(record.master)) !== undefined) {

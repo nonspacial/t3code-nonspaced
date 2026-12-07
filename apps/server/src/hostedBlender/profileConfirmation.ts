@@ -38,17 +38,30 @@ export const revisionOf = (profile: HostedProgramProfile): HostedProgramProfileR
   );
 };
 
+/** A `find` entry with a leading `~/` in the person's home; null where there is none. */
+const homePath = (entry: string, environment: NodeJS.ProcessEnv) => {
+  if (!entry.startsWith("~/")) return entry;
+  const home = environment.HOME;
+  return home === undefined || home === "" ? null : NodePath.join(home, entry.slice(2));
+};
+
 /**
- * The program the profile's `find` resolves to on this host now, as a launch finds it: the first
- * entry that is an executable, by path or on PATH. Undefined when none is. Always absolute, as
- * this server found it: the helper starts it from its own private folder.
+ * The program the profile's `find` resolves to on this host now, as Settings, confirmation and a
+ * launch all find it: the first entry that is an executable, by path (`~/` is the person's home)
+ * or on PATH. Undefined when none is. Always absolute, as this server found it: the helper starts
+ * it from its own private folder.
  */
-export const findProgram = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
+export const findProgram = Effect.fnUntraced(function* (
+  profile: HostedProgramProfile,
+  environment?: NodeJS.ProcessEnv,
+) {
   const resolve = yield* SpawnExecutableResolution;
   const platform = yield* HostProcess.Platform;
-  const environment = yield* HostProcess.Environment;
+  const env = environment ?? (yield* HostProcess.Environment);
   for (const entry of profile.find) {
-    const found = yield* Effect.promise(async () => resolve(entry, platform, environment));
+    const candidate = homePath(entry, env);
+    if (candidate === null) continue;
+    const found = yield* Effect.promise(async () => resolve(candidate, platform, env));
     if (found !== undefined) return NodePath.resolve(found);
   }
   return undefined;

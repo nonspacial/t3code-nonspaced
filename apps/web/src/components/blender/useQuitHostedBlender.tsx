@@ -100,8 +100,11 @@ export function useQuitHostedBlender(
   const [discarding, setDiscarding] = useState(false);
   // Chosen while a Save and quit waited in a busy Blender, which the discard then ended.
   const discarded = useRef(false);
-  const name = blendFileName(quitFileOf(asked ?? live), gt`Untitled scene`);
   const program = target.program;
+  const name = blendFileName(
+    quitFileOf(asked ?? live),
+    program === undefined || program.id === BLENDER_PROFILE_ID ? gt`Untitled scene` : gt`Untitled`,
+  );
   // Another program offers what its hook does; without one, Quit asks its window to close as
   // its ✕ does, and its own save prompt shows in the stream.
   const saves = program === undefined || hookAnswers(program, "save");

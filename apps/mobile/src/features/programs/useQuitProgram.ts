@@ -103,7 +103,7 @@ export function useQuitProgram(props: {
     if ((!state.dirty && held === null) || (!saves && !discards)) {
       return void run(state, { save: false });
     }
-    const name = blendFileName(quitFileOf(state), gt`Untitled scene`);
+    const name = blendFileName(quitFileOf(state), blender ? gt`Untitled scene` : gt`Untitled`);
     const detail = !blender
       ? discards
         ? gt`Changes ${{ program: program.name }} hasn't saved are lost if you quit without saving.`
