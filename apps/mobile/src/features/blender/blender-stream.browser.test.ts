@@ -51,6 +51,7 @@ function viewer() {
   });
   start({
     threadId: "thread-1",
+    drag: "orbit",
     access: {
       httpBase: "https://environment.test/api/hosted-blender-stream",
       wsBase: "wss://environment.test/api/hosted-blender-stream",

@@ -1,3 +1,4 @@
+import { railTap } from "@t3tools/client-runtime/state/hosted-programs";
 import type { HostedBlenderRole } from "@t3tools/contracts";
 import { BotIcon, ChevronRightIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
@@ -84,15 +85,18 @@ export function ProgramRail(props: {
                   }
                 : { "aria-pressed": active })}
               onClick={(event) => {
-                if (!active) {
+                const tap = railTap(
+                  { activeId: props.activeId, copiesOpen: menu?.id === program.id },
+                  { id: program.id, copies: program.copies },
+                );
+                if (tap === "switch") {
                   setMenu(null);
                   props.onSwitch(program.id);
-                  return;
+                } else if (tap === "openCopies") {
+                  setMenu({ id: program.id, anchor: event.currentTarget });
+                } else if (tap === "closeCopies") {
+                  setMenu(null);
                 }
-                if (!program.copies) return;
-                setMenu(
-                  menu?.id === program.id ? null : { id: program.id, anchor: event.currentTarget },
-                );
               }}
               className={cn(
                 "relative flex size-9 cursor-pointer items-center justify-center rounded-md",

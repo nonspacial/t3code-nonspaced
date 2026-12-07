@@ -190,6 +190,47 @@ it("reports who controls Blender and whether it holds the mouse, and sends input
   client.stop();
 });
 
+it("says the stream can't be reached when no connection opens in time, and keeps trying", () => {
+  FakeSocket.instances = [];
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.stubGlobal("EncodedVideoChunk", vi.fn());
+  vi.stubGlobal("VideoDecoder", vi.fn());
+  const statuses: string[] = [];
+  const client = createHostedBlenderStreamClient(
+    {
+      access: { httpBase: "https://t3", wsBase: "wss://t3/blender", credentials: false, query: {} },
+      threadId: "thread-1",
+    },
+    { present: vi.fn(() => true) },
+    {
+      onStatus: (status) => statuses.push(status),
+      onStats: vi.fn(),
+      onFrameRate: vi.fn(),
+      onUnauthorized: vi.fn(),
+    },
+  );
+  // A socket that hangs, as one to an address this network can't reach does.
+  vi.advanceTimersByTime(9_000);
+  expect(statuses).toEqual(["connecting"]);
+  vi.advanceTimersByTime(1_000);
+  expect(statuses).toEqual(["connecting", "unreachable"]);
+
+  // An open socket that dropped is a retry, and once one opens it is connecting again.
+  FakeSocket.instances[0]!.open();
+  expect(statuses.at(-1)).toBe("connecting");
+  FakeSocket.instances[0]!.closeWith(1006);
+  vi.advanceTimersByTime(500);
+  expect(FakeSocket.instances).toHaveLength(2);
+  FakeSocket.instances[1]!.open();
+  vi.advanceTimersByTime(20_000);
+  expect(statuses.filter((status) => status === "unreachable")).toHaveLength(1);
+  client.stop();
+});
+
 it("tells the server when the pane leaves the screen and comes back, across reconnects", () => {
   FakeSocket.instances = [];
   vi.useFakeTimers();

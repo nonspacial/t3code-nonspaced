@@ -6,6 +6,10 @@ import * as Schema from "effect/Schema";
 export interface BlenderStreamConfiguration {
   readonly access: DeviceHubAccess;
   readonly threadId: string;
+  /** The thread's master Blender instead of its working one. */
+  readonly master?: boolean;
+  /** Blender's touch orbits on a one-finger drag; another program's drags with the left button. */
+  readonly drag: "orbit" | "select";
   readonly colors: { readonly background: string; readonly muted: string };
   /** Translated in React Native: the WebView cannot load the catalogs. */
   readonly labels: { readonly viewport: string };
@@ -22,7 +26,15 @@ const BlenderStreamMessage = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("status"),
     // `error` is the document's own bootstrap failure.
-    status: Schema.Literals(["connecting", "live", "stopped", "full", "unsupported", "error"]),
+    status: Schema.Literals([
+      "connecting",
+      "live",
+      "stopped",
+      "full",
+      "unsupported",
+      "unreachable",
+      "error",
+    ]),
   }),
   Schema.Struct({
     type: Schema.Literal("rate"),
@@ -71,7 +83,8 @@ export type BlenderViewerEvent =
   | { readonly type: "unauthorized"; readonly viewer: string }
   | { readonly type: "reconnect"; readonly viewer: string };
 
-// A refusal that keeps coming back is not an expired ticket; stop and offer Reconnect.
+// A refusal that keeps coming back is not an expired ticket: a fresh one fails before the socket
+// opens, as on a network that can't reach the stream. Stop and offer Reconnect.
 const MAX_TICKET_REFRESHES = 3;
 
 export const initialBlenderViewer = (viewer: string): BlenderViewer => ({
@@ -93,7 +106,7 @@ export function blenderViewerReducer(
       };
     case "unauthorized":
       return state.refreshes >= MAX_TICKET_REFRESHES
-        ? { ...state, status: "error" }
+        ? { ...state, status: "unreachable" }
         : { viewer: event.viewer, status: "connecting", refreshes: state.refreshes + 1 };
     case "reconnect":
       return initialBlenderViewer(event.viewer);

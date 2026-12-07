@@ -1743,6 +1743,12 @@ function StreamStatus(props: { readonly status: Exclude<HostedBlenderStreamStatu
           <T>This browser can't play the Blender stream.</T>
         </p>
       );
+    case "unreachable":
+      return (
+        <p role="status" className="px-4 text-center text-sm text-white/80">
+          <T>Can't reach the stream from this network. Still trying.</T>
+        </p>
+      );
   }
 }
 

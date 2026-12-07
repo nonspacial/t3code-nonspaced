@@ -12,7 +12,17 @@ import type { DeviceFrameSink } from "../device/frame.ts";
 import { type DeviceHubAccess, withDeviceHubQuery } from "../device/hubAccess.ts";
 import { avcCodecString, parseSemuPacket, scanAccessUnit } from "../device/stream.ts";
 
-export type HostedBlenderStreamStatus = "connecting" | "live" | "stopped" | "full" | "unsupported";
+/**
+ * `unreachable`: no connection to the stream has opened for a while, as on a network that can't
+ * reach the server's stream; the client keeps trying, and says `connecting` once one opens.
+ */
+export type HostedBlenderStreamStatus =
+  | "connecting"
+  | "live"
+  | "stopped"
+  | "full"
+  | "unsupported"
+  | "unreachable";
 
 export type HostedBlenderStreamStats = Extract<
   HostedBlenderStreamServerMessage,
@@ -59,6 +69,8 @@ export interface HostedBlenderStreamClient {
 }
 
 const ACK = JSON.stringify({ type: "ack" });
+// Long enough for a slow mobile network's TLS and upgrade, short enough not to look stuck.
+const UNREACHABLE_AFTER_MS = 10_000;
 // As the device stream's decoder: past this many queued chunks the decoder has fallen behind.
 const SOFT_DECODE_QUEUE = 8;
 const decodeServerMessage = Schema.decodeUnknownOption(
@@ -199,6 +211,9 @@ export function createHostedBlenderStreamClient(
   let stopped = false;
   let socket: WebSocket | null = null;
   let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  // Runs until a socket opens; firing says the stream can't be reached from here.
+  let unreachableTimer: ReturnType<typeof setTimeout> | null = null;
+  let unreachable = false;
   let failures = 0;
   let decoder: VideoDecoder | null = null;
   // The SPS the decoder was configured with; a keyframe with another one is a new frame size.
@@ -365,7 +380,13 @@ export function createHostedBlenderStreamClient(
       return;
     }
     live = false;
-    events.onStatus("connecting");
+    if (!unreachable) events.onStatus("connecting");
+    unreachableTimer ??= setTimeout(() => {
+      unreachableTimer = null;
+      if (stopped || unreachable) return;
+      unreachable = true;
+      events.onStatus("unreachable");
+    }, UNREACHABLE_AFTER_MS);
     const askedVisible = visible;
     const ws = new WebSocket(urlFor(askedVisible));
     ws.binaryType = "arraybuffer";
@@ -374,6 +395,7 @@ export function createHostedBlenderStreamClient(
     ws.addEventListener("open", () => {
       if (socket !== ws) return;
       opened = true;
+      clearUnreachable();
       if (visible !== askedVisible) sendVisibility();
       sendSize();
     });
@@ -430,10 +452,18 @@ export function createHostedBlenderStreamClient(
         events.onUnauthorized();
         return;
       }
-      events.onStatus("connecting");
+      if (!unreachable) events.onStatus("connecting");
       retryTimer = setTimeout(connect, Math.min(500 * 2 ** failures++, 10_000));
     });
     ws.addEventListener("error", () => ws.close());
+  };
+
+  const clearUnreachable = () => {
+    if (unreachableTimer !== null) clearTimeout(unreachableTimer);
+    unreachableTimer = null;
+    if (!unreachable) return;
+    unreachable = false;
+    if (!stopped) events.onStatus("connecting");
   };
 
   const reconnect = () => {
@@ -468,6 +498,7 @@ export function createHostedBlenderStreamClient(
     stop: () => {
       stopped = true;
       if (retryTimer !== null) clearTimeout(retryTimer);
+      if (unreachableTimer !== null) clearTimeout(unreachableTimer);
       const ws = socket;
       socket = null;
       closeDecoder();

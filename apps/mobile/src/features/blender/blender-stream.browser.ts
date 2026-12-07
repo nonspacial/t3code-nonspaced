@@ -115,7 +115,11 @@ export function start(configuration: BlenderStreamConfiguration) {
   };
   const sink = createCanvasFrameSink(canvas, fit);
   const client = createHostedBlenderStreamClient(
-    { access: configuration.access, threadId: configuration.threadId },
+    {
+      access: configuration.access,
+      threadId: configuration.threadId,
+      ...(configuration.master === true ? { master: true } : {}),
+    },
     sink,
     {
       onStatus: (status) => {
@@ -135,6 +139,7 @@ export function start(configuration: BlenderStreamConfiguration) {
           touch = createHostedBlenderTouch({
             send: client.send,
             slop: () => SLOP_CSS_PIXELS * scale(),
+            drag: configuration.drag,
           });
           touch.setCaptured(captured);
         } else if (next.controller !== "you" && touch !== null) {

@@ -517,7 +517,7 @@ function ThreadDetailBody(
   );
   const openBlender = () => {
     Keyboard.dismiss();
-    navigation.navigate("ThreadBlender", {
+    navigation.navigate("ThreadPrograms", {
       environmentId: props.environmentId,
       threadId: props.selectedThread.id,
     });

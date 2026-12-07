@@ -1,6 +1,4 @@
 {
-  "20bcb51b72f81d18": "Trotzdem laden",
-  "ff043b6f11a3c75e": "Diese Datei ist zu groß für die Vorschau.",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull Requests",
   "fa6d4078ba835d1f": "Issues",
@@ -325,237 +323,11 @@
   "245ec097b84c62eb": "Option auswählen",
   "4ab67f7efdaa0f68": "Browser-Stream fehlgeschlagen.",
   "43411429dcf45859": "Steuerung übernehmen",
-  "ff8939d10f7d8f92": "Blender beenden",
-  "9b22c27e2c2c75b4": "Blender-Optionen",
-  "ab03f1ebb486c2b5": ["Die nicht gespeicherten Änderungen an ", ["name"], " ersetzen?"],
-  "1850c99e81f8674c": "Blender hat Änderungen seit dem Neuladen der Datei. Beim Wiederherstellen kommen die aufbewahrten Änderungen zurück, und diese werden stattdessen als Wiederherstellungskopie aufbewahrt, sodass du sie wieder herstellen kannst.",
-  "bb3694a645c2279c": "Änderungen wiederherstellen",
-  "72ddc52b46740eb7": [
-    ["name"],
-    " wurde auf dem Datenträger geändert. Blender lädt die Datei, sobald die laufende Arbeit des Agenten darin beendet ist."
-  ],
-  "89eeeae242844327": [
-    ["name"],
-    " wurde auf dem Datenträger geändert. Blender lädt die Datei, sobald die nicht gespeicherten Bildänderungen gespeichert oder verworfen sind, da eine Wiederherstellungskopie sie nicht aufbewahren kann."
-  ],
-  "97636f77958313e5": [
-    ["name"],
-    " wurde auf dem Datenträger geändert. Blender lädt die Datei, sobald die nicht gespeicherten Änderungen an Asset-Katalogen gespeichert oder verworfen sind, da eine Wiederherstellungskopie sie nicht aufbewahren kann."
-  ],
-  "a526c2d66bb0f04f": [
-    ["name"],
-    " wurde auf dem Datenträger geändert, aber Blender konnte die nicht gespeicherten Änderungen nicht zuerst aufbewahren und hat die neue Version daher nicht geladen."
-  ],
-  "1e70c0ff8441a2f5": [
-    ["name"],
-    " wurde auf dem Datenträger geändert, aber Blender konnte die neue Version nicht laden. Es versucht es erneut, wenn sich die Datei ändert."
-  ],
-  "ddc55069f603b0b8": "Blender bleibt geöffnet: Beim Beenden gingen die nicht gespeicherten Bildänderungen verloren, die eine Wiederherstellungskopie nicht aufbewahren kann. Speichere oder packe sie in Blender (Image › Save All Images oder Image › Pack) oder beende ohne Speichern.",
-  "6e026fc30c458fca": "Blender bleibt geöffnet: Beim Beenden gingen die nicht gespeicherten Änderungen an Asset-Katalogen verloren, die eine Wiederherstellungskopie nicht aufbewahren kann. Speichere sie im Asset-Browser von Blender oder beende ohne Speichern.",
-  "423a1bb48ac92f15": [
-    ["name"],
-    " wurde auf dem Datenträger geändert, deshalb hat Blender die Datei neu geladen. Die nicht gespeicherten Änderungen sind als Wiederherstellungskopie aufbewahrt."
-  ],
-  "0d2a85d48239cedd": "Unbekannter Thread",
-  "62e0bce35c89c7f2": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": ["Die Arbeitskopie aus ", ["threads"], " löschen?"],
-        "other": [["count"], " Arbeitskopien aus ", ["threads"], " löschen?"]
-      }
-    ]
-  ],
-  "1c0a92f00e75d938": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          ["master"],
-          " hat sich geändert, seit T3 Code diese Kopie aufbewahrt, aber T3 Code kann nicht erkennen, ob die Arbeit dieses Threads dort angekommen ist. Das Löschen der Kopie lässt sich nicht rückgängig machen."
-        ],
-        "other": [
-          ["master"],
-          " hat sich geändert, seit T3 Code diese Kopien aufbewahrt, aber T3 Code kann nicht erkennen, ob die Arbeit dieser Threads dort angekommen ist. Das Löschen lässt sich nicht rückgängig machen."
-        ]
-      }
-    ]
-  ],
-  "e34cd1d6c5fce42b": "Löschen",
-  "637de598b02665b5": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          ["master"],
-          " hat sich geändert, seit T3 Code die Arbeitskopie davon aus ",
-          ["threads"],
-          " aufbewahrt (",
-          ["size"],
-          "). T3 Code kann nicht erkennen, ob die Arbeit dieses Threads im Master angekommen ist. Lösche sie oder behalte sie bis ",
-          ["date"],
-          "."
-        ],
-        "other": [
-          ["master"],
-          " hat sich geändert, seit T3 Code ",
-          ["count"],
-          " Arbeitskopien davon aus ",
-          ["threads"],
-          " aufbewahrt (",
-          ["size"],
-          "). T3 Code kann nicht erkennen, ob die Arbeit dieser Threads im Master angekommen ist. Lösche sie oder behalte sie bis ",
-          ["date"],
-          "."
-        ]
-      }
-    ]
-  ],
-  "bd7d1f05c7a1f56d": "Behalten",
-  "c87a5bc601eccec8": "Auf diesem Host nicht verfügbar",
-  "2f53eb8a79f8e1a8": "Hosted Blender benötigt einen Linux-Server. 3D-Dateien kannst du weiterhin in der Dateivorschau öffnen.",
-  "a1451e4da88142cd": "Hosted Blender ist nicht eingerichtet",
-  "32dadb04cbc8f039": "Kein Hosted Blender aktiv",
-  "b77f3e086fdf5cc1": "Öffne eine .blend-Datei in der Dateivorschau und wähle „In Hosted Blender öffnen“.",
-  "f5282f03a106aa47": "Blender ist nicht gestartet",
-  "1a707dab53951a60": "Blender konnte die Datei auf dem verborgenen Display nicht öffnen. Prüfe, ob Blender sie öffnet, und öffne sie dann erneut in Hosted Blender.",
-  "03e9697d26ec06a3": "Blender wird gestartet…",
-  "b97a9826865b0ce5": [["name"], " wird auf dem verborgenen Display geöffnet."],
-  "d3093300a1c9f831": ["Die automatische Sicherung von ", ["name"], " verwerfen?"],
-  "06febef227292de6": ["Die nicht gespeicherten Änderungen an ", ["name"], " verwerfen?"],
-  "bc895527f78c3e43": "Die zuletzt gespeicherte Datei bleibt erhalten. Das kann nicht rückgängig gemacht werden.",
-  "8da2cb2319c96a81": "Verwerfen",
-  "f86bcc6bd16aebc8": [
-    ["name"],
-    " liegt außerhalb dieses Projekts, daher kann T3 Code sie nicht erneut öffnen. Ihre ungespeicherten Änderungen liegen unter ",
-    ["path"],
-    "."
-  ],
-  "c6f73f2c2de980b3": [
-    ["name"],
-    " liegt außerhalb dieses Projekts, daher kann T3 Code sie nicht erneut öffnen."
-  ],
-  "b6e6de0c6a988fcd": [
-    "T3 Code hat die ungespeicherten Änderungen an einer unbenannten Szene unter ",
-    ["path"],
-    " aufbewahrt."
-  ],
-  "fad9b9abf81fae7a": "Blender hatte eine unbenannte Szene geöffnet, die T3 Code nicht erneut öffnen kann.",
-  "130f8e0b53401650": [
-    ["name"],
-    " ist nicht mehr in diesem Projekt, daher kann T3 Code sie nicht erneut öffnen. Ihre ungespeicherten Änderungen liegen unter ",
-    ["path"],
-    "."
-  ],
-  "859612460c163428": [
-    ["name"],
-    " ist nicht mehr in diesem Projekt, daher kann T3 Code sie nicht erneut öffnen."
-  ],
-  "dcafb428ed2ac569": [
-    "Blender konnte die Kopie von ",
-    ["name"],
-    " nicht wiederherstellen. Die Kopie bleibt erhalten: Versuche es erneut, öffne die zuletzt gespeicherte Datei oder verwirf die Kopie."
-  ],
-  "43ea2401c4e226a7": [
-    ["name"],
-    " wurde unerwartet beendet. „Neu starten“ öffnet die zuletzt gespeicherte Datei, oder stelle die neueste automatische Sicherung wieder her."
-  ],
-  "2a0609a9a10951ef": [
-    ["name"],
-    " wurde unerwartet beendet. „Neu starten“ öffnet die zuletzt gespeicherte Datei."
-  ],
-  "f34d8221c7296e29": [
-    "T3 Code hat diese ungespeicherten Änderungen an ",
-    ["name"],
-    " behalten, als Blender die Datei nach einer Änderung auf der Festplatte neu geladen hat. Die Datei auf der Festplatte ist neuer als sie."
-  ],
-  "2f8365ca32151694": [
-    "T3 Code hat ",
-    ["name"],
-    " geschlossen, als dieser Thread abgeschlossen wurde oder T3 Code beendet wurde, und die nicht gespeicherten Änderungen behalten. „Erneut öffnen“ stellt sie wieder her."
-  ],
-  "574ddbe5a324e642": [
-    "T3 Code hat ",
-    ["name"],
-    " beim Abschluss des Threads aus diesem Projekt verschoben und bewahrt es bis zu 30 Tage auf. „Erneut öffnen“ legt es zurück und öffnet es."
-  ],
-  "d5d2184055605b65": [
-    "T3 Code hat ",
-    ["name"],
-    " geschlossen, als dieser Thread abgeschlossen wurde oder T3 Code beendet wurde."
-  ],
-  "a64eb5874ed11a24": "Automatische Sicherung wiederherstellen",
-  "9f25feb90583ab95": "Wieder öffnen",
-  "a1adbdf6da7d71f2": "Zuletzt gespeicherte Version öffnen",
-  "9f7e11e10f43ec0f": "Neu starten",
-  "c70cba5f77f7abbd": "Blender ist abgestürzt",
-  "83116beaeed50f15": "Blender wurde geschlossen",
-  "cb163f83cbb5dc5f": "Ebenfalls aufbewahrt:",
-  "33910cc9a4a3f4c1": "Du hast die Steuerung",
-  "a2634beeb459f568": "Ein anderes Gerät hat die Steuerung",
-  "6efe72702e918bfb": "Zuschauen. Tippe, um die Steuerung zu übernehmen.",
-  "659bb4b6d90bb71c": "Zuschauen",
-  "e5190cc4661009f3": "Zu viele Personen sehen diesem Blender gerade zu. Versuche es später erneut.",
-  "ec948326d4e54150": "Dieses Gerät kann den Blender-Stream nicht abspielen.",
-  "ee19406cbe61df11": "Der Blender-Viewer wurde unerwartet beendet.",
   "83deabb11b24d127": "Browser-Viewer konnte nicht geladen werden. Verbinde dich erneut, um es noch einmal zu versuchen.",
   "70ea96f13745580c": "Kopieren",
   "79be67c8885af022": "Neu verbinden",
-  "921084857192ecc5": "Ein anderes Gerät hat die Steuerung von Blender übernommen",
-  "446c6729a8da3853": "Agent arbeitet: Eingabe blockiert",
-  "b43f18ef86381949": "Blender-Viewport",
-  "4349cfedecf10352": "Blender ansehen",
-  "217ef77d94f58e64": [["name"], " im Hosted Blender dieses Threads ansehen und steuern"],
-  "b8e4a26fd72629b3": "Hilfsprogramm von T3 Code für das verborgene Display",
-  "1ba662d397dbbc79": "einen H.264-Encoder",
-  "ec03ad8212265586": "das OpenGL-Plugin von GStreamer",
-  "72cc80bbc13a8390": [
-    "Auf diesem Server fehlt: ",
-    ["list"],
-    ". Installiere es auf dem Server und öffne dies dann erneut."
-  ],
-  "b20eadd933e0951d": "Nach T3 Code verschoben",
-  "c8aa7e430f30b977": [
-    ["name"],
-    " ist im Master-Blender dieses Threads geöffnet. Der Blender-Bereich in T3 Code im Web oder auf dem Desktop zeigt ihn."
-  ],
-  "ceebfbc74f89ff33": ["Dein Desktop-Blender hat noch ungespeicherte Änderungen an ", ["name"]],
-  "5eb3a796c464da79": "Welches Blender als Zweites speichert, überschreibt die Arbeit des anderen.",
-  "208242a967273119": "Verschieben nach T3 Code fehlgeschlagen",
-  "03e7c50e85c4d878": "Konnte nicht in Hosted Blender geöffnet werden",
-  "528cc8cb184f89ea": ["Dein Desktop-Blender hat ungespeicherte Änderungen an ", ["name"]],
-  "a79ea23a4dc80065": ["Dein Desktop-Blender hat ", ["name"], " geöffnet"],
-  "ff5c1496383a2617": [
-    "„Nach T3 Code verschieben“ speichert ",
-    ["name"],
-    " in deinem Desktop-Blender samt ungespeicherten Änderungen, beendet dieses Blender und öffnet die Datei hier. Der Rückgängig-Verlauf geht verloren. Öffnest du die gespeicherte Datei hier, bleiben diese Änderungen dort ungespeichert, und welches Blender als Zweites speichert, überschreibt die Arbeit des anderen."
-  ],
-  "37e25925baf5d5ff": [
-    "„Nach T3 Code verschieben“ speichert ",
-    ["name"],
-    " in deinem Desktop-Blender, beendet dieses Blender und öffnet die Datei hier. Der Rückgängig-Verlauf geht verloren. Öffnest du sie auch hier, arbeiten zwei Blender an einer Datei, und welches als Zweites speichert, überschreibt die Arbeit des anderen."
-  ],
-  "d275f939ae53a5c9": "Gespeicherte Datei hier öffnen",
-  "7921f099b612834b": "Auch hier öffnen",
-  "521ef0c62dcde37e": "Nach T3 Code verschieben",
-  "f59073367366b6ae": "In Hosted Blender öffnen",
   "d3525873a1d4f72a": "Neuer Tab",
   "25ac3bfd75b701a9": ["Neues Gerät bei ", ["environment"], " angemeldet"],
-  "eafabd7f251f7a5b": [
-    "Neues Gerät bei ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Umgebung"],
-        "other": [["count"], " Umgebungen"]
-      }
-    ],
-    " angemeldet"
-  ],
   "dc169b011b0738a6": [
     ["device"],
     " hat sich über ",
@@ -574,25 +346,6 @@
     " sich über ",
     ["product"],
     " verbunden. Warst du das nicht, entferne sie in T3 Code auf diesem Computer unter Einstellungen → Zugriff."
-  ],
-  "264a434905bff2fe": [
-    ["device"],
-    " hat sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne es in T3 Code auf jedem Computer unter Einstellungen → Zugriff."
-  ],
-  "6d9f3fb9c7f97392": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " Gerät hat"],
-        "other": [["count"], " Geräte haben"]
-      }
-    ],
-    " sich über ",
-    ["product"],
-    " verbunden. Warst du das nicht, entferne sie in T3 Code auf jedem Computer unter Einstellungen → Zugriff."
   ],
   "1b724aa461039271": "Ablehnen",
   "24cb27df6ff1c9fc": "Genehmigen",
@@ -698,12 +451,13 @@
     " Speichere die ZIP-Datei, um sie in einer anderen App zu öffnen."
   ],
   "7fcd2323ff2d0db8": "Sie ist möglicherweise unvollständig oder beschädigt. Speichere die ZIP-Datei, um sie in einer anderen App zu öffnen.",
-  "c93f1b3dfbe58a92": "Zu groß zum Durchsuchen",
+  "ff043b6f11a3c75e": "Diese Datei ist zu groß für die Vorschau.",
   "b401dc3c2f7e61bb": "Diese ZIP-Datei konnte nicht heruntergeladen werden",
   "8c18fd07bd45995d": "Prüfe die Verbindung zu dieser Umgebung und versuch es erneut.",
   "da7046455e7d4ecb": "ZIP-Datei wird geöffnet...",
   "ea130b171ebcb8cd": "Download abgebrochen",
   "bde787813659d239": "Die ZIP-Datei wurde nicht heruntergeladen. Versuch es erneut, um ihre Dateien aufzulisten.",
+  "20bcb51b72f81d18": "Trotzdem laden",
   "fecb660d5f347ef9": "ZIP speichern",
   "1b3dad9b33723237": [
     [
@@ -730,6 +484,7 @@
     ]
   ],
   "dacf5e91681c0bf1": "Zurück",
+  "c93f1b3dfbe58a92": "Zu groß zum Durchsuchen",
   "e484739922d1e141": [
     "Vorschauen enden bei ",
     ["size"],
@@ -1135,14 +890,14 @@
   "c64ab020a8d1c210": "Modell",
   "aaefb2f83f151149": "Standard",
   "0487e070e5500e83": "Veraltet",
+  "7c8d8879807f87f4": "Weniger anzeigen",
+  "31339673e5f0d894": "Mehr anzeigen",
   "9102cb0042528fe0": "Laufzeit",
   "7ea4418c69b344ce": "Optionen",
   "3affeaee1763fbcb": "Favoriten",
   "64f1aeaf473ec492": "Keine passenden Modelle",
   "7aad45683a1c4096": "Keine Lieblingsmodelle",
   "d6fc8b1c41dc890e": "Keine verfügbaren Modelle",
-  "056a7d2d40da10d3": "Nur Favoriten",
-  "3810eda57e4cf9bb": "Veraltete Modelle anzeigen",
   "c5d0d5f1f2266b17": "Modell suchen",
   "8c56b3d0091c0616": "aktuell",
   "7b40332712128cb9": "Worktree",
@@ -1714,8 +1469,6 @@
   "aab252b6f21fd9e3": "Bearbeiten",
   "a23adc330fb9a3a3": "Weniger anzeigen",
   "c269e209043238c5": "Mehr anzeigen",
-  "7c8d8879807f87f4": "Weniger anzeigen",
-  "31339673e5f0d894": "Mehr anzeigen",
   "9ff8fea51677383d": "Checks abgeschlossen",
   "157fff4c984665e4": "Checks fehlgeschlagen",
   "e4069c27c3532b77": "Checks laufen",
@@ -2839,7 +2592,6 @@
   "54a91ff60df73f67": "Läuft auf",
   "d4edf5fdae30568c": "Aufgabe",
   "1381f649a54865d2": "Name",
-  "c9ddf61ff9c24f80": "Öffne diese Datei in T3 Code auf dem Desktop oder im Web, um sie in 3D zu sehen.",
   "fcfef3208e148d3c": "Nach Problemen suchen",
   "86d681e02962bb29": "Prompt",
   "386970de589b9a12": "Was soll der Agent jedes Mal tun?",
@@ -3762,6 +3514,13 @@
   "46537f0d9f731ba8": "Die Anmeldeseite konnte nicht geöffnet werden.",
   "26b95e1b582381ed": "Erlaube den Zugriff in deinem Browser. Danach öffnet er eine Seite, die vielleicht nicht lädt: Kopiere die Adresse dieser Seite und füge sie hier ein.",
   "08ace06c89b1257e": "Anmeldung abschließen",
+  "59663bc2895bd020": "Thread nicht gefunden",
+  "c7e754bdace59255": ["Er wurde vielleicht gelöscht oder ist nicht auf ", ["environment"], "."],
+  "9950fe1527269349": "Umgebung nicht hinzugefügt",
+  "1ff116090cdf42cb": "Füge sie hinzu, um diesen Thread zu öffnen.",
+  "3751256d2cd6d469": "Vollständigen Pfad kopieren",
+  "a8d56811af708de0": "Relativen Pfad kopieren",
+  "dc739255cb39d311": "Im Dateibetrachter öffnen",
   "9fe86c1eda93d28b": ["Bild nicht verfügbar. ", ["detail"]],
   "b0869ddd3f0cf8c2": "Diese Verbindung kann keine Dateien des Hosts lesen. Kopple erneut mit einem neuen Link, um sie anzuzeigen.",
   "bd07c6957afd1119": "Arbeit des Subagenten konnte nicht geladen werden.",
@@ -4041,6 +3800,7 @@
   "2a114c4f5385d50d": "Ausgabe wird geladen…",
   "6c7a46304d5a10a9": ["Nutzungslimit erreicht. Versuche es nach ", ["resetTime"], " erneut."],
   "1879b8ed43369156": "Nutzungslimit erreicht.",
+  "8657b4fbc05cc08e": "Google-Konto bestätigen",
   "6000c9d9d237a5f1": "Gib einen Arbeitsbereichspfad ein",
   "0cd7bc65f49511c7": "Plan im Arbeitsbereich gespeichert",
   "63dd1b5421a581ed": "Plan konnte nicht gespeichert werden",
@@ -4137,6 +3897,7 @@
   "9740d4ee4eb5763d": "Abgebrochen",
   "efb476970bebe324": "Unterbrochen",
   "9e54267112d61252": "Sonstige",
+  "47405be6479f2642": "Thread",
   "4c363d865e9f082e": "Projekt auswählen",
   "5d3ec9d6b326fe06": "Einordnung konnte nicht gestartet werden",
   "38f9abb166d8185b": [
@@ -6286,6 +6047,66 @@
       }
     ]
   ],
+  "aef5df95b3f3c660": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["MCP-Server ", ["count"], "-mal geprüft"],
+        "other": ["MCP-Server ", ["count"], "-mal geprüft"]
+      }
+    ]
+  ],
+  "888e374f90f72c5c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, MCP-Server ", ["count"], "-mal zu prüfen"],
+        "other": ["Versucht, MCP-Server ", ["count"], "-mal zu prüfen"]
+      }
+    ]
+  ],
+  "e9b9f9db57cc859f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " MCP-Server eingerichtet"],
+        "other": ["", ["count"], " MCP-Server eingerichtet"]
+      }
+    ]
+  ],
+  "f80b4b6d124f8863": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " MCP-Server einzurichten"],
+        "other": ["Versucht, ", ["count"], " MCP-Server einzurichten"]
+      }
+    ]
+  ],
+  "b4bd920198f2446f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " MCP-Server entfernt"],
+        "other": ["", ["count"], " MCP-Server entfernt"]
+      }
+    ]
+  ],
+  "b9a1b086b2f18ed6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Versucht, ", ["count"], " MCP-Server zu entfernen"],
+        "other": ["Versucht, ", ["count"], " MCP-Server zu entfernen"]
+      }
+    ]
+  ],
   "615176df27d7c853": [
     [
       "count",
@@ -7904,6 +7725,11 @@
     ["name"],
     " aus der Zeit vor dem Neustart von T3 Code. Versuche es gleich noch einmal."
   ],
+  "11de6c63caf4db34": [["name"], " belegt ", ["size"], " GPU-Speicher"],
+  "d5536e98e28776fb": [["name"], " belegt ", ["size"]],
+  "4b671857d16e9b4c": "andere Programme",
+  "49413c98411cc711": ["Nicht genug GPU-Speicher: ", ["holders"], ". Trotzdem öffnen?"],
+  "7ed7658fb45e1d05": ["Nicht genug Arbeitsspeicher: ", ["holders"], ". Trotzdem öffnen?"],
   "12ebc88b678d7a97": "Issues dieses Hosts können noch nicht angezeigt werden.",
   "bee6095ec0820dd2": "Nicht verbunden. Füge deinen persönlichen API-Schlüssel hinzu, um die Issues aufzulisten.",
   "6c9e9697e0097edd": "Nicht verbunden. Füge dein API-Token hinzu, um die Issues aufzulisten.",
@@ -9921,6 +9747,48 @@
       }
     ]
   ],
+  "51963f5d0bd9ccdf": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "MCP-Server aufgelistet",
+        "declined": "Auflisten der MCP-Server abgelehnt",
+        "failed": "MCP-Server konnten nicht aufgelistet werden",
+        "inProgress": "MCP-Server werden aufgelistet",
+        "other": "MCP-Server werden aufgelistet",
+        "stopped": "Auflisten der MCP-Server abgebrochen"
+      }
+    ]
+  ],
+  "e6cda34a73899236": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "MCP-Server eingerichtet",
+        "declined": "Einrichten des MCP-Servers abgelehnt",
+        "failed": "MCP-Server konnte nicht eingerichtet werden",
+        "inProgress": "MCP-Server wird eingerichtet",
+        "other": "MCP-Server wird eingerichtet",
+        "stopped": "Einrichten des MCP-Servers abgebrochen"
+      }
+    ]
+  ],
+  "5ab61492f25b40ff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "MCP-Server entfernt",
+        "declined": "Entfernen des MCP-Servers abgelehnt",
+        "failed": "MCP-Server konnte nicht entfernt werden",
+        "inProgress": "MCP-Server wird entfernt",
+        "other": "MCP-Server wird entfernt",
+        "stopped": "Entfernen des MCP-Servers abgebrochen"
+      }
+    ]
+  ],
   "18b653ce619754d2": [
     [
       "status",
@@ -10331,6 +10199,9 @@
   "4dd1e2dd1d52ded5": "Umgebungseinstellungen aktualisieren",
   "ed540e076c53684e": "Designs lesen",
   "d2adc348f98c2ee6": "Design festlegen",
+  "97c5edf5963a188d": "MCP-Server auflisten",
+  "eb9a5eca00ab1289": "MCP-Server einrichten",
+  "8c543c73a3b7c3f5": "MCP-Server entfernen",
   "5d0073f8f89c6872": "Projekt-Thread starten",
   "4409a4deca3eda41": "Projekte auflisten",
   "f9e808763f69d497": "Projekt lesen",
@@ -10693,12 +10564,8 @@
   ],
   "aa738d5fa6a52e05": "Diese Verbindung kann keine Anhänge ändern.",
   "887ada5ce3e05577": "Entferne Anhänge aus dem Eingabefeld, bevor du diese Nachricht bearbeitest.",
-  "47405be6479f2642": "Thread",
   "3326a14ee3ac5341": "Zum Chat hinzufügen",
-  "3751256d2cd6d469": "Vollständigen Pfad kopieren",
-  "a8d56811af708de0": "Relativen Pfad kopieren",
   "e3c66e03f487e479": "URL kopieren",
-  "dc739255cb39d311": "Im Dateibetrachter öffnen",
   "bfea4e1c08096661": "Video wird gespeichert…",
   "185e40f146327a75": "Bild wird gespeichert…",
   "4a9289e77a1b2b26": "Teilen-Menü wird geöffnet…",
@@ -11037,6 +10904,7 @@
   "25ea9413fd563724": "Kopplung mit der Umgebung fehlgeschlagen.",
   "ba2b444c4aebc6ec": "Diese Verbindung kann den Branch des Threads nicht aktualisieren.",
   "9ca21d8f7622f31a": "Anhänge sind nicht bereit",
+  "42e35a6d1296e101": "Zu viele Anhänge",
   "e8e508394f9ae7ab": "Warte, bis die Uploads abgeschlossen sind, oder wiederhole fehlgeschlagene Uploads.",
   "7f900c33fec31cf9": [
     [
@@ -11061,7 +10929,6 @@
   "ee73f305272c8fa9": "Die eingereihte Nachricht konnte nicht gespeichert werden",
   "023ea5007bca3f66": "Warte, bis die Änderungen am Entwurf abgeschlossen sind, bevor du speicherst.",
   "452f59906fb9d03b": "Nachricht hinzufügen",
-  "42e35a6d1296e101": "Zu viele Anhänge",
   "84c79b5ed7054100": "Nachricht in der Warteschlange nicht aktualisiert",
   "d73ffe0a484114e2": [
     "Eine eingereihte Nachricht kann nicht in einen Nebenchat verschoben werden. Entferne ",
@@ -11123,31 +10990,232 @@
   "28c0be74dd5fad3b": "Archivierte Threads aktualisieren",
   "ef5fd3138f95f318": "Nicht alle Archive konnten geladen werden",
   "26a8e439cedbce61": "Archiv wird geladen...",
-  "9fb42df7c6181ae9": "Blender konnte nicht beendet werden",
-  "a505fa8cd85bdc88": "Blender hat nicht geantwortet und bleibt deshalb mit seinen Änderungen geöffnet. Antwortet es weiterhin nicht, beendet ein erneutes „Ohne Speichern beenden“ Blender und behält, was Blender zuletzt automatisch gespeichert hat.",
-  "6e3405b92f1c0411": "Blender hat nicht geantwortet, bleibt also geöffnet, und das Beenden wird später nicht von selbst ausgeführt. Versuche es erneut, sobald Blender fertig ist mit dem, was es gerade tut.",
   "7ba8b4e91b621320": "Die Änderungen konnten nicht wiederhergestellt werden",
   "6217e818860df33a": "Die aufbewahrten Arbeitskopien konnten nicht geändert werden",
   "566283d0af0b78e1": "Blender konnte nicht neu gestartet werden",
   "e0c9c8f3cc45b18c": "Blender konnte nicht erneut geöffnet werden",
-  "1975bdf66ced8acb": ["Änderungen an ", ["name"], " vor dem Beenden speichern?"],
   "abd383c64e3bffbc": "Unbenannte Szene",
-  "3729dbb371511bc5": "Nicht gespeicherte Änderungen in Blender gehen verloren, wenn du ohne Speichern beendest.",
-  "2541a08ca2d0785f": "Blender hat nicht gespeicherte Änderungen an Asset-Katalogen, die verworfen werden, wenn du ohne Speichern beendest.",
-  "0110e029908031b5": [
-    "Blender konnte ",
-    ["images"],
-    " nicht speichern, daher werden deren Änderungen verworfen, wenn du ohne Speichern beendest."
+  "ab03f1ebb486c2b5": ["Die nicht gespeicherten Änderungen an ", ["name"], " ersetzen?"],
+  "1850c99e81f8674c": "Blender hat Änderungen seit dem Neuladen der Datei. Beim Wiederherstellen kommen die aufbewahrten Änderungen zurück, und diese werden stattdessen als Wiederherstellungskopie aufbewahrt, sodass du sie wieder herstellen kannst.",
+  "bb3694a645c2279c": "Änderungen wiederherstellen",
+  "72ddc52b46740eb7": [
+    ["name"],
+    " wurde auf dem Datenträger geändert. Blender lädt die Datei, sobald die laufende Arbeit des Agenten darin beendet ist."
   ],
-  "99a189ada0dec8d6": "Blender hat nicht gespeicherte Bildänderungen, die verworfen werden, wenn du ohne Speichern beendest.",
-  "987f14c12622936d": "Ohne Speichern beenden",
-  "e8c7d1ce2b0af442": "Speichern und beenden",
-  "6622f61e4d1e8269": "Blender schließen",
-  "65ae389036e6cdc7": "Agent bearbeitet",
-  "518ac3ff2aa6ef15": "Shading-Kreismenü",
-  "3c4fc9997c212075": "Fertig",
-  "62e7167b9f1aeba1": "Steuerung zurückgeben",
-  "3530f8f9c35d9746": "Steuerung übernehmen",
+  "89eeeae242844327": [
+    ["name"],
+    " wurde auf dem Datenträger geändert. Blender lädt die Datei, sobald die nicht gespeicherten Bildänderungen gespeichert oder verworfen sind, da eine Wiederherstellungskopie sie nicht aufbewahren kann."
+  ],
+  "97636f77958313e5": [
+    ["name"],
+    " wurde auf dem Datenträger geändert. Blender lädt die Datei, sobald die nicht gespeicherten Änderungen an Asset-Katalogen gespeichert oder verworfen sind, da eine Wiederherstellungskopie sie nicht aufbewahren kann."
+  ],
+  "a526c2d66bb0f04f": [
+    ["name"],
+    " wurde auf dem Datenträger geändert, aber Blender konnte die nicht gespeicherten Änderungen nicht zuerst aufbewahren und hat die neue Version daher nicht geladen."
+  ],
+  "1e70c0ff8441a2f5": [
+    ["name"],
+    " wurde auf dem Datenträger geändert, aber Blender konnte die neue Version nicht laden. Es versucht es erneut, wenn sich die Datei ändert."
+  ],
+  "ddc55069f603b0b8": "Blender bleibt geöffnet: Beim Beenden gingen die nicht gespeicherten Bildänderungen verloren, die eine Wiederherstellungskopie nicht aufbewahren kann. Speichere oder packe sie in Blender (Image › Save All Images oder Image › Pack) oder beende ohne Speichern.",
+  "6e026fc30c458fca": "Blender bleibt geöffnet: Beim Beenden gingen die nicht gespeicherten Änderungen an Asset-Katalogen verloren, die eine Wiederherstellungskopie nicht aufbewahren kann. Speichere sie im Asset-Browser von Blender oder beende ohne Speichern.",
+  "ba85d801732e90c2": [["program"], " wartet darauf, dass du speicherst oder verwirfst."],
+  "423a1bb48ac92f15": [
+    ["name"],
+    " wurde auf dem Datenträger geändert, deshalb hat Blender die Datei neu geladen. Die nicht gespeicherten Änderungen sind als Wiederherstellungskopie aufbewahrt."
+  ],
+  "0d2a85d48239cedd": "Unbekannter Thread",
+  "62e0bce35c89c7f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Die Arbeitskopie aus ", ["threads"], " löschen?"],
+        "other": [["count"], " Arbeitskopien aus ", ["threads"], " löschen?"]
+      }
+    ]
+  ],
+  "1c0a92f00e75d938": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["master"],
+          " hat sich geändert, seit T3 Code diese Kopie aufbewahrt, aber T3 Code kann nicht erkennen, ob die Arbeit dieses Threads dort angekommen ist. Das Löschen der Kopie lässt sich nicht rückgängig machen."
+        ],
+        "other": [
+          ["master"],
+          " hat sich geändert, seit T3 Code diese Kopien aufbewahrt, aber T3 Code kann nicht erkennen, ob die Arbeit dieser Threads dort angekommen ist. Das Löschen lässt sich nicht rückgängig machen."
+        ]
+      }
+    ]
+  ],
+  "e34cd1d6c5fce42b": "Löschen",
+  "637de598b02665b5": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["master"],
+          " hat sich geändert, seit T3 Code die Arbeitskopie davon aus ",
+          ["threads"],
+          " aufbewahrt (",
+          ["size"],
+          "). T3 Code kann nicht erkennen, ob die Arbeit dieses Threads im Master angekommen ist. Lösche sie oder behalte sie bis ",
+          ["date"],
+          "."
+        ],
+        "other": [
+          ["master"],
+          " hat sich geändert, seit T3 Code ",
+          ["count"],
+          " Arbeitskopien davon aus ",
+          ["threads"],
+          " aufbewahrt (",
+          ["size"],
+          "). T3 Code kann nicht erkennen, ob die Arbeit dieser Threads im Master angekommen ist. Lösche sie oder behalte sie bis ",
+          ["date"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "bd7d1f05c7a1f56d": "Behalten",
+  "c87a5bc601eccec8": "Auf diesem Host nicht verfügbar",
+  "2f53eb8a79f8e1a8": "Hosted Blender benötigt einen Linux-Server. 3D-Dateien kannst du weiterhin in der Dateivorschau öffnen.",
+  "a1451e4da88142cd": "Hosted Blender ist nicht eingerichtet",
+  "32dadb04cbc8f039": "Kein Hosted Blender aktiv",
+  "b77f3e086fdf5cc1": "Öffne eine .blend-Datei in der Dateivorschau und wähle „In Hosted Blender öffnen“.",
+  "f5282f03a106aa47": "Blender ist nicht gestartet",
+  "1a707dab53951a60": "Blender konnte die Datei auf dem verborgenen Display nicht öffnen. Prüfe, ob Blender sie öffnet, und öffne sie dann erneut in Hosted Blender.",
+  "03e9697d26ec06a3": "Blender wird gestartet…",
+  "b97a9826865b0ce5": [["name"], " wird auf dem verborgenen Display geöffnet."],
+  "d3093300a1c9f831": ["Die automatische Sicherung von ", ["name"], " verwerfen?"],
+  "06febef227292de6": ["Die nicht gespeicherten Änderungen an ", ["name"], " verwerfen?"],
+  "bc895527f78c3e43": "Die zuletzt gespeicherte Datei bleibt erhalten. Das kann nicht rückgängig gemacht werden.",
+  "8da2cb2319c96a81": "Verwerfen",
+  "f86bcc6bd16aebc8": [
+    ["name"],
+    " liegt außerhalb dieses Projekts, daher kann T3 Code sie nicht erneut öffnen. Ihre ungespeicherten Änderungen liegen unter ",
+    ["path"],
+    "."
+  ],
+  "c6f73f2c2de980b3": [
+    ["name"],
+    " liegt außerhalb dieses Projekts, daher kann T3 Code sie nicht erneut öffnen."
+  ],
+  "b6e6de0c6a988fcd": [
+    "T3 Code hat die ungespeicherten Änderungen an einer unbenannten Szene unter ",
+    ["path"],
+    " aufbewahrt."
+  ],
+  "fad9b9abf81fae7a": "Blender hatte eine unbenannte Szene geöffnet, die T3 Code nicht erneut öffnen kann.",
+  "130f8e0b53401650": [
+    ["name"],
+    " ist nicht mehr in diesem Projekt, daher kann T3 Code sie nicht erneut öffnen. Ihre ungespeicherten Änderungen liegen unter ",
+    ["path"],
+    "."
+  ],
+  "859612460c163428": [
+    ["name"],
+    " ist nicht mehr in diesem Projekt, daher kann T3 Code sie nicht erneut öffnen."
+  ],
+  "dcafb428ed2ac569": [
+    "Blender konnte die Kopie von ",
+    ["name"],
+    " nicht wiederherstellen. Die Kopie bleibt erhalten: Versuche es erneut, öffne die zuletzt gespeicherte Datei oder verwirf die Kopie."
+  ],
+  "43ea2401c4e226a7": [
+    ["name"],
+    " wurde unerwartet beendet. „Neu starten“ öffnet die zuletzt gespeicherte Datei, oder stelle die neueste automatische Sicherung wieder her."
+  ],
+  "2a0609a9a10951ef": [
+    ["name"],
+    " wurde unerwartet beendet. „Neu starten“ öffnet die zuletzt gespeicherte Datei."
+  ],
+  "f34d8221c7296e29": [
+    "T3 Code hat diese ungespeicherten Änderungen an ",
+    ["name"],
+    " behalten, als Blender die Datei nach einer Änderung auf der Festplatte neu geladen hat. Die Datei auf der Festplatte ist neuer als sie."
+  ],
+  "2f8365ca32151694": [
+    "T3 Code hat ",
+    ["name"],
+    " geschlossen, als dieser Thread abgeschlossen wurde oder T3 Code beendet wurde, und die nicht gespeicherten Änderungen behalten. „Erneut öffnen“ stellt sie wieder her."
+  ],
+  "574ddbe5a324e642": [
+    "T3 Code hat ",
+    ["name"],
+    " beim Abschluss des Threads aus diesem Projekt verschoben und bewahrt es bis zu 30 Tage auf. „Erneut öffnen“ legt es zurück und öffnet es."
+  ],
+  "d5d2184055605b65": [
+    "T3 Code hat ",
+    ["name"],
+    " geschlossen, als dieser Thread abgeschlossen wurde oder T3 Code beendet wurde."
+  ],
+  "a64eb5874ed11a24": "Automatische Sicherung wiederherstellen",
+  "9f25feb90583ab95": "Wieder öffnen",
+  "a1adbdf6da7d71f2": "Zuletzt gespeicherte Version öffnen",
+  "9f7e11e10f43ec0f": "Neu starten",
+  "c70cba5f77f7abbd": "Blender ist abgestürzt",
+  "83116beaeed50f15": "Blender wurde geschlossen",
+  "cb163f83cbb5dc5f": "Ebenfalls aufbewahrt:",
+  "33910cc9a4a3f4c1": "Du hast die Steuerung",
+  "a2634beeb459f568": "Ein anderes Gerät hat die Steuerung",
+  "6efe72702e918bfb": "Zuschauen. Tippe, um die Steuerung zu übernehmen.",
+  "659bb4b6d90bb71c": "Zuschauen",
+  "e5190cc4661009f3": "Zu viele Personen sehen diesem Blender gerade zu. Versuche es später erneut.",
+  "cd62e757c78559ab": [
+    "Zu viele Personen sehen ",
+    ["program"],
+    " gerade zu. Versuche es später erneut."
+  ],
+  "ec948326d4e54150": "Dieses Gerät kann den Blender-Stream nicht abspielen.",
+  "b8cfc3f96cb058da": ["Dieses Gerät kann den ", ["program"], "-Stream nicht abspielen."],
+  "555d9adc86e055b8": "Der Stream ist aus diesem Netzwerk nicht erreichbar. Neuer Versuch läuft.",
+  "ee19406cbe61df11": "Der Blender-Viewer wurde unerwartet beendet.",
+  "3b79dd88171046b7": ["Der ", ["program"], "-Viewer wurde unerwartet beendet."],
+  "b43f18ef86381949": "Blender-Viewport",
+  "af16a3ba429d7532": [["program"], "-Fenster"],
+  "921084857192ecc5": "Ein anderes Gerät hat die Steuerung von Blender übernommen",
+  "5716bc5d74bb044a": ["Ein anderes Gerät hat die Steuerung von ", ["program"], " übernommen"],
+  "446c6729a8da3853": "Agent arbeitet: Eingabe blockiert",
+  "cbe0bc8e8cc3f4aa": "Der Viewer wurde unerwartet beendet.",
+  "4349cfedecf10352": "Blender ansehen",
+  "217ef77d94f58e64": [["name"], " im Hosted Blender dieses Threads ansehen und steuern"],
+  "dde09928785b0105": "Hosted Blender ist ausgeschaltet. Schalte in T3 Code im Web oder auf dem Desktop Gehostete Programme unter Einstellungen › Gehostete Programme ein.",
+  "38455f5aa03c44de": "T3 Code hat diesen Server noch nicht geprüft. Prüfe ihn in T3 Code im Web oder auf dem Desktop unter Einstellungen › Gehostete Programme.",
+  "b8e4a26fd72629b3": "Hilfsprogramm von T3 Code für das verborgene Display",
+  "1ba662d397dbbc79": "einen H.264-Encoder",
+  "ec03ad8212265586": "das OpenGL-Plugin von GStreamer",
+  "72cc80bbc13a8390": [
+    "Auf diesem Server fehlt: ",
+    ["list"],
+    ". Installiere es auf dem Server und öffne dies dann erneut."
+  ],
+  "ceebfbc74f89ff33": ["Dein Desktop-Blender hat noch ungespeicherte Änderungen an ", ["name"]],
+  "5eb3a796c464da79": "Welches Blender als Zweites speichert, überschreibt die Arbeit des anderen.",
+  "208242a967273119": "Verschieben nach T3 Code fehlgeschlagen",
+  "03e7c50e85c4d878": "Konnte nicht in Hosted Blender geöffnet werden",
+  "528cc8cb184f89ea": ["Dein Desktop-Blender hat ungespeicherte Änderungen an ", ["name"]],
+  "a79ea23a4dc80065": ["Dein Desktop-Blender hat ", ["name"], " geöffnet"],
+  "ff5c1496383a2617": [
+    "„Nach T3 Code verschieben“ speichert ",
+    ["name"],
+    " in deinem Desktop-Blender samt ungespeicherten Änderungen, beendet dieses Blender und öffnet die Datei hier. Der Rückgängig-Verlauf geht verloren. Öffnest du die gespeicherte Datei hier, bleiben diese Änderungen dort ungespeichert, und welches Blender als Zweites speichert, überschreibt die Arbeit des anderen."
+  ],
+  "37e25925baf5d5ff": [
+    "„Nach T3 Code verschieben“ speichert ",
+    ["name"],
+    " in deinem Desktop-Blender, beendet dieses Blender und öffnet die Datei hier. Der Rückgängig-Verlauf geht verloren. Öffnest du sie auch hier, arbeiten zwei Blender an einer Datei, und welches als Zweites speichert, überschreibt die Arbeit des anderen."
+  ],
+  "d275f939ae53a5c9": "Gespeicherte Datei hier öffnen",
+  "7921f099b612834b": "Auch hier öffnen",
+  "521ef0c62dcde37e": "Nach T3 Code verschieben",
+  "f59073367366b6ae": "In Hosted Blender öffnen",
   "b95d1b796e53bf8f": "Browser schließen",
   "08155183d8929aa3": "Zurück",
   "31e04598b19a2d2d": "Adresse",
@@ -11225,6 +11293,37 @@
   "607d719bf7cd6933": [["environment"], " aktivieren"],
   "a35685d9ad9de747": "Verknüpfte Cloud-Umgebungen werden geladen.",
   "91ca3ba7b2f9d6b6": "Keine weiteren verknüpften Cloud-Umgebungen.",
+  "eafabd7f251f7a5b": [
+    "Neues Gerät bei ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Umgebung"],
+        "other": [["count"], " Umgebungen"]
+      }
+    ],
+    " angemeldet"
+  ],
+  "264a434905bff2fe": [
+    ["device"],
+    " hat sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, entferne es in T3 Code auf jedem Computer unter Einstellungen → Zugriff."
+  ],
+  "6d9f3fb9c7f97392": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " Gerät hat"],
+        "other": [["count"], " Geräte haben"]
+      }
+    ],
+    " sich über ",
+    ["product"],
+    " verbunden. Warst du das nicht, entferne sie in T3 Code auf jedem Computer unter Einstellungen → Zugriff."
+  ],
   "30da3cd3e5597bc9": "Was du versuchen kannst",
   "561f8e3097bf9636": ["Details für ", ["environment"], " einklappen"],
   "e3bd74271920fc48": ["Details für ", ["environment"], " ausklappen"],
@@ -11383,6 +11482,7 @@
   "fada2f9bd282f967": ["Gespeicherte Miniatur von ", ["name"]],
   "6dee4e738153ea4b": "In dieser Datei ist keine Miniatur gespeichert",
   "6401211cefd5c06d": "Blender speichert dieses Bild mit der Datei. Hat ein Skript die Datei gespeichert, kann es veraltet sein.",
+  "c9ddf61ff9c24f80": "Öffne diese Datei in T3 Code auf dem Desktop oder im Web, um sie in 3D zu sehen.",
   "bbb646ab4aec078f": "Text auswählen",
   "0894d32c42fe7e31": "Nur Text",
   "f6709876b351298a": "Dateisuche schließen",
@@ -11533,6 +11633,126 @@
   "94085cbbb38a0351": "Bereich verbreitern",
   "d80ba0b64baf79e6": "Bereich verschmälern",
   "8451b629b604f32b": [["width"], " Punkte breit"],
+  "8e87a705b94895b2": "Läuft",
+  "1268bdc70c233005": "Nicht gestartet",
+  "5ed9495418623c58": "Läuft nicht",
+  "3bc5519665b8498a": ["Kopien von ", ["program"]],
+  "3084fd3b8658047f": "Arbeitskopie",
+  "4fcb0b52495d93a4": "Nicht geöffnet",
+  "810e9c0cff6ecf25": "Master",
+  "be520d93150d76c5": "Geteilt mit den Threads, die daran arbeiten",
+  "f3efd55d5f2aa383": ["Zurückkopieren nach ", ["master"]],
+  "f6483d82e88034c7": "Gehostete Programme",
+  "9954c1c910b45117": "ungespeicherte Änderungen",
+  "d64484531a5bf4d1": "nicht erkennbar, ob ungespeichert",
+  "7d9ae5f8b20b842a": "Agent arbeitet",
+  "0c6e0932901b0505": "abgestürzt",
+  "7b63495f8c115dc2": "nicht gestartet",
+  "4598c88ce585c67f": "geschlossen",
+  "c9695db6d0798a42": "hat eine Arbeitskopie und einen Master",
+  "4ee8d31c6228e8c5": "Programme schließen",
+  "4b31d93e30e2b7f8": "Programme",
+  "f3424581bef13657": "Ein Desktop-Blender, den T3 Code nicht fragen konnte, lief, als der Master geöffnet wurde, und hat ihn vielleicht auch geöffnet. Wer als Zweites speichert, überschreibt die Arbeit des anderen.",
+  "13b826832e3d2943": "Die Masterdatei konnte nicht geöffnet werden",
+  "34390d281c7b2c37": "Im Desktop-Blender geöffnet",
+  "cec6864d4dde0e8d": "Masterdatei nicht in T3 Code geöffnet",
+  "676103d12010540c": [
+    "Blender konnte ",
+    ["name"],
+    " auf dem versteckten Bildschirm nicht öffnen. Prüfe, ob Blender die Datei öffnet, und öffne sie dann erneut."
+  ],
+  "0f948255d518548d": [
+    "„In T3 Code verschieben“ speichert ",
+    ["name"],
+    " samt ungespeicherter Änderungen in deinem Desktop-Blender, beendet diesen Blender und öffnet die Datei hier. Der Rückgängig-Verlauf geht verloren."
+  ],
+  "9c4dc5e0bb8ee577": [
+    "„In T3 Code verschieben“ speichert ",
+    ["name"],
+    " in deinem Desktop-Blender, beendet diesen Blender und öffnet die Datei hier. Der Rückgängig-Verlauf geht verloren."
+  ],
+  "09627b55d06c43ad": [
+    "Ein Desktop-Blender läuft, aber T3 Code erreicht sein MCP-Add-on nicht und kann nicht sehen, ob ",
+    ["name"],
+    " dort geöffnet ist. Speichere und schließe die Datei dort, bevor du sie hier öffnest."
+  ],
+  "0f0bb5828602285d": [
+    ["name"],
+    " ist in keinem Master-Blender geöffnet. Agents übernehmen ihre geprüften Änderungen dort hinein."
+  ],
+  "329d38419390cf5b": "In T3 Code öffnen",
+  "17059b364a3f0d84": [["program"], " wird gestartet…"],
+  "9c774c025c34022c": "Ohne Titel",
+  "570542000af2d870": [["program"], " konnte nicht erneut geöffnet werden"],
+  "c6b6b783ac727e95": [["program"], " ist abgestürzt"],
+  "927c81eb5825bd63": [["program"], " wurde geschlossen"],
+  "7e0b7369fce834cc": ["Es hatte ", ["name"], " geöffnet."],
+  "66a4b3aec42cc2d4": [["program"], " ist nicht gestartet"],
+  "9acbcc028772929f": [["program"], "-Status"],
+  "b2b0196ed100a298": "Ungespeicherte Änderungen",
+  "8ed195c2190a21ae": "Nicht erkennbar, ob ungespeichert",
+  "518ac3ff2aa6ef15": "Shading-Kreismenü",
+  "3c4fc9997c212075": "Fertig",
+  "62e7167b9f1aeba1": "Steuerung zurückgeben",
+  "3530f8f9c35d9746": "Steuerung übernehmen",
+  "2c5102e714104f27": "Blender-Details",
+  "62f022aa4f95a2d6": ["Details zu ", ["program"]],
+  "2129c4ba4ee03667": "Agent arbeitet: Eingaben abgelehnt",
+  "87129236b3fdb9d4": "Arbeitet am Original",
+  "177877e493bbb790": "Der Master, geteilt mit den Threads, die daran arbeiten",
+  "a88a5f313dac798f": "Gespeichert",
+  "2ffa86fd5748d588": "Ungespeichert: unklar",
+  "7d0fd0bf8ce51b3b": [["program"], "-Speicher ", ["size"]],
+  "bd6a58395e1d19d4": ["Agenten können ", ["program"], " nutzen"],
+  "20e9f5a5845c66cd": ["Agenten können ", ["program"], " nicht nutzen"],
+  "19115238378aaf50": [
+    "„Agenten erlauben“ gilt für die ",
+    ["program"],
+    "-Werkzeuge von T3 Code. Ein MCP, das ein Agent selbst eingerichtet hat, ist nicht abgedeckt."
+  ],
+  "fb49b668680c6727": "In den Einstellungen ändern",
+  "ff8939d10f7d8f92": "Blender beenden",
+  "cefb0f560771dc8b": [["program"], " beenden"],
+  "e52ee429378519eb": "Trotzdem öffnen?",
+  "e4d7b23aba918caf": "Das kann den Computer verlangsamen. T3 Code beendet nie ein laufendes Programm, um Speicher freizugeben: Beende eines, um Platz zu schaffen.",
+  "6a0dfd9f2ccbc4bc": "Trotzdem öffnen",
+  "e3bbf8cfc388e3fb": ["Zurückkopieren nach ", ["master"], " fehlgeschlagen"],
+  "f8e39902f216fd4d": ["Nach ", ["master"], " zurückkopiert"],
+  "fe5447fbfcc0e4aa": [["name"], " hat sich geändert, seit diese Arbeitskopie erstellt wurde"],
+  "7f94c94667de2eb1": [
+    "Beim Zurückkopieren wird ",
+    ["name"],
+    " durch die Arbeitskopie ersetzt; was sich seitdem darin geändert hat, geht verloren."
+  ],
+  "fbf914272f5242ba": [["name"], " ersetzen"],
+  "9fb42df7c6181ae9": "Blender konnte nicht beendet werden",
+  "a505fa8cd85bdc88": "Blender hat nicht geantwortet und bleibt deshalb mit seinen Änderungen geöffnet. Antwortet es weiterhin nicht, beendet ein erneutes „Ohne Speichern beenden“ Blender und behält, was Blender zuletzt automatisch gespeichert hat.",
+  "6e3405b92f1c0411": "Blender hat nicht geantwortet, bleibt also geöffnet, und das Beenden wird später nicht von selbst ausgeführt. Versuche es erneut, sobald Blender fertig ist mit dem, was es gerade tut.",
+  "f403f10da44df991": [["program"], " konnte nicht beendet werden"],
+  "ffd02c71306f0d1c": [
+    "Änderungen, die ",
+    ["program"],
+    " nicht gespeichert hat, gehen verloren, wenn du ohne Speichern beendest."
+  ],
+  "5ddb2a81922744cf": [
+    "„Beenden“ schließt ",
+    ["program"],
+    " wie sein ✕, und es fragt nach Änderungen, die es nicht gespeichert hat."
+  ],
+  "3729dbb371511bc5": "Nicht gespeicherte Änderungen in Blender gehen verloren, wenn du ohne Speichern beendest.",
+  "2541a08ca2d0785f": "Blender hat nicht gespeicherte Änderungen an Asset-Katalogen, die verworfen werden, wenn du ohne Speichern beendest.",
+  "0110e029908031b5": [
+    "Blender konnte ",
+    ["images"],
+    " nicht speichern, daher werden deren Änderungen verworfen, wenn du ohne Speichern beendest."
+  ],
+  "99a189ada0dec8d6": "Blender hat nicht gespeicherte Bildänderungen, die verworfen werden, wenn du ohne Speichern beendest.",
+  "08a7ed3559914bbc": ["Blender hat jetzt ", ["name"], " geöffnet."],
+  "5804247e7831d26e": [["program"], " hat jetzt ", ["name"], " geöffnet."],
+  "1975bdf66ced8acb": ["Änderungen an ", ["name"], " vor dem Beenden speichern?"],
+  "987f14c12622936d": "Ohne Speichern beenden",
+  "f0a4283faf8a9b3e": "Beenden",
+  "e8c7d1ce2b0af442": "Speichern und beenden",
   "f5e7433b460e2114": "Projekt nicht hinzugefügt",
   "3b89afbe41e33667": "Ordnerpfad",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],
@@ -12098,6 +12318,7 @@
     ["version"],
     " installieren. Der Server startet neu und verbindet sich wieder. Laufende Threads können unterbrochen werden."
   ],
+  "933aaa950fc4922b": "Programme und Profile",
   "cc6d88f9820517a8": "Aktualisiere die Desktop-App auf diesem Rechner.",
   "41b67c1c5549c994": [["product"], " auf diesem Rechner aktualisieren und neu starten."],
   "3ca016f9b59fd6a9": "Anbieterstatus aktualisiert.",
@@ -12126,6 +12347,83 @@
     },
     " gedrückt."
   ],
+  "0fae187c501f0986": "Aktualisiere T3 Code auf diesem Server, um seine Programmprofile zu sehen.",
+  "8db3a7a3697323bf": "Programme laufen auf einem versteckten Bildschirm auf diesem Server, neben ihrem Thread.",
+  "78cf323545b64618": "Wiederholen",
+  "c1686e1830394685": "Profile",
+  "f799f1dd8c7c7416": "Prüfen",
+  "063404cd5a667474": "Profil",
+  "75c57eb18006a63e": "Dieses Profil gibt es nicht mehr.",
+  "039ab6cefa90e359": "Programm",
+  "f7e96b2bada7af2a": "Installiert",
+  "0920515e77ee0e37": "Bestätigt",
+  "67b6378c2e9741f3": "Agents",
+  "1576ca9943828f5c": "Ja",
+  "23cc5aaa9124554a": "Befehl",
+  "29648cc79865fc8c": "Umgebung",
+  "341f1d2f62ef52b2": "Nichts hinzugefügt",
+  "ffd773f2da462bea": "Keiner registriert",
+  "ac74882bc491df69": "Unbestätigt",
+  "d9a2639c1dff04d1": "Von dir geändert",
+  "107867b709cef702": "Agenten erlauben",
+  "7f5a086b5b56bcc8": "Agenten dürfen dieses Programm mit den Programmwerkzeugen von T3 Code öffnen und steuern.",
+  "13e998cdb3617b7d": "Agenten können dieses Programm nicht öffnen oder steuern; T3 Code verweigert seine Programmwerkzeuge.",
+  "552da797918db1d7": "Programm",
+  "67c7688cafa71e03": "Audio",
+  "890eaa2815a77b26": "An. Sein Ton erreicht dein PipeWire, das ihm auch dein Mikrofon gibt. Audio auszuschalten ist keine Sperre für das Mikrofon.",
+  "1f2edb4f23f27c84": "Aus. T3 Code gibt deine PipeWire- und PulseAudio-Sockets nicht an das Programm weiter, also bekommt es darüber weder deinen Ton noch dein Mikrofon. Ein Profil mit eingeschaltetem Audio bekommt beides.",
+  "0aaa1645be342680": "Öffnet",
+  "4b5e312801055dd9": "Einen Ordner, direkt bearbeitet",
+  "2dbedc209cc63350": "Leer, ohne Datei",
+  "acca76b462994ec0": "Eine Arbeitskopie der Datei",
+  "a8980b9cdc53e6dc": "Die Datei selbst",
+  "405ec956695a9033": "Über sein Steuer-Plug-in",
+  "db8b3c254ad94d05": [
+    "Aus dem Fenstertitel, der ",
+    ["marker"],
+    " zeigt, solange es ungespeicherte Änderungen gibt"
+  ],
+  "fe03ccdada3a7d95": "Unbekannt: T3 Code kann es nicht lesen und geht daher nie davon aus, dass die Datei gespeichert ist",
+  "4388902a8ba62a8c": "Wiederherstellung",
+  "16f7d48cb24828d3": "Seit deiner Bestätigung geändert",
+  "8e519a26f8375206": "Prüfe, was dieses Profil ausführt",
+  "503c71664d901bba": "Das Profil oder das Programm, das es findet, ist nicht mehr das, was du bestätigt hast. Programm, Befehl und Umgebung unten laufen auf diesem Server unter deinem Benutzer, sobald es geöffnet wird. Bis du sie erneut bestätigst, öffnen Agenten es nur in Threads mit Vollzugriff.",
+  "cadf1c9510afa90e": "Seit es erstellt oder zuletzt geändert wurde, hat es niemand bestätigt. Programm, Befehl und Umgebung unten laufen auf diesem Server unter deinem Benutzer, sobald es geöffnet wird. Bis du sie bestätigst, öffnen Agenten es nur in Threads mit Vollzugriff.",
+  "482666eb154ed12e": "Bestätigen",
+  "12518be574350ca8": "Zum Bestätigen brauchst du Terminalzugriff auf diesem Server.",
+  "e34fa06223ea12f5": "T3 Code erstellt den Start dieses Programms selbst, daher lässt sich sein Profil hier nicht ändern.",
+  "98b0ed2b671296ee": "Zum Ändern von Profilen brauchst du Zugriff auf Einstellungen und Terminal auf diesem Server.",
+  "424b5274fe009b79": "Das ist kein gültiges JSON.",
+  "9fe38ba45ff9c672": ["Das ist keine gültige Änderung: ", ["detail"]],
+  "3bc9efb0c0d9dcde": ["Das ist kein gültiges Profil: ", ["detail"]],
+  "86045bd6fe1d5bc7": ["Behalte die ID ", ["id"], " bei."],
+  "76238a49b07090c5": "Der Server hat keine Revision zum Bestätigen gesendet. Aktualisiere dort T3 Code.",
+  "e3c6bf8119fc787d": "Profil konnte nicht geändert werden",
+  "8276213fe6849570": [
+    "Deine Änderungen an ",
+    ["program"],
+    " als JSON. Felder, die du weglässt, folgen den Updates von T3 Code."
+  ],
+  "5ba3dc8eb86fc2e9": "Das ganze Profil als JSON.",
+  "0e9d56e5efb19101": "Profil-JSON",
+  "27f245926ee7b773": "Zeige eine Vorschau an, um zu sehen, was es ausführt. Speichern bestätigt genau das.",
+  "f9f901f39ebb0442": "Speichern bestätigt, dass dies bei jedem Öffnen als du auf diesem Server ausgeführt wird:",
+  "596dcde37ff0e0b8": "Vorschau",
+  "27bcdf05e6dde37b": "Speichern",
+  "381e15c1ad0bb9c5": "Bearbeiten",
+  "078d4e914a82a713": "Zurücksetzen",
+  "d5dd8a8ca0673c4b": "Zum eigenen Profil von T3 Code zurückkehren?",
+  "fd71fd384f173baf": "Löschen",
+  "959cd4009c677554": "Dieses Profil löschen? Danach können weder du noch Agenten es öffnen.",
+  "8645a3b5589a0113": "Mitgeliefert",
+  "1ab36d42c3f37370": "Von einem Agent erstellt",
+  "b4e7e7a3edd9a40f": "Von dir erstellt",
+  "693ea2b78c273b2a": "Installiert",
+  "371f005cf0a097e0": "Agents an",
+  "0a8c3f60f85d2786": "Agents aus",
+  "6a2715446c24118e": ["Sucht nach ", ["programs"], "."],
+  "f919dc8b99588226": "Keines davon ist gerade auf diesem Server.",
+  "beca1a61a61aaf50": ["Auf diesem Server ist das ", ["program"], "."],
   "06cd6b2977eca575": "Gilt für das Eingabefeld, wenn eine Hardware-Tastatur verbunden ist.",
   "594e7e2af13a8e52": "Smartphones zeigen die ersten vier aktivierten Bereiche; Android-Tablet-Leisten zeigen alle aktivierten Bereiche. Übrige Bereiche erscheinen oben in den Einstellungen. Ausgeblendete Bereiche erscheinen nur hier. Einstellungen bleibt immer zuletzt. Auf diesem Gerät gespeichert.",
   "e4ae57e5f7524e2b": "Wähle die Links für die Navigation. Einstellungen bleibt immer sichtbar. Auf diesem Gerät gespeichert.",
@@ -12946,12 +13244,8 @@
   "62180f6d3648fd2f": "Keine wartenden Nachrichten in dieser Warteschlange.",
   "d506b798402041ab": "Jetzt senden",
   "93588122692ad0be": "Thread wird geöffnet…",
-  "9950fe1527269349": "Umgebung nicht hinzugefügt",
-  "1ff116090cdf42cb": "Füge sie hinzu, um diesen Thread zu öffnen.",
   "8f8642c009bcb299": [["environment"], " ist ausgeschaltet"],
-  "59663bc2895bd020": "Thread nicht gefunden",
   "25d88defe97b83fd": "Schalte sie ein, um diesen Thread zu öffnen.",
-  "c7e754bdace59255": ["Er wurde vielleicht gelöscht oder ist nicht auf ", ["environment"], "."],
   "3736b4f57bef5d72": "Einschalten",
   "867fcf71df86d4e0": ["Verbindung zu ", ["environment"], " wird hergestellt"],
   "004a7c346792b455": [["environment"], " nicht erreichbar"],
@@ -12990,7 +13284,9 @@
   "fd0e3dabf28f6c06": "Thread-Einstellungen",
   "92482884b20a2264": "Thread-Einstellungen abbrechen",
   "686ff5c5493e3e5b": "Modellfilter",
+  "056a7d2d40da10d3": "Nur Favoriten",
   "c1899370994a56c8": "Anbieter",
+  "3810eda57e4cf9bb": "Veraltete Modelle anzeigen",
   "6981a79a41fb2188": "Speichern",
   "58ca2fa0558f5710": "Fertig",
   "44e006e05711cd76": "Option",
@@ -13187,7 +13483,6 @@
   "dcdf040dcbb09692": "Vorbereitung des Arbeitsbereichs wiederholen",
   "63023e9894d35df8": [["summary"], ": ", ["message"]],
   "7d74a624fd65f8a2": "Lange drücken zum Kopieren.",
-  "8657b4fbc05cc08e": "Google-Konto bestätigen",
   "5bc8a1e94c73fec7": [["preview"], ", Tool-Aufruf fehlgeschlagen"],
   "8c619cae0c6c6a08": [["preview"], ", angemeldet"],
   "366f45c9a43941f7": "Öffnet den Thread dieses Agenten. Lange drücken zum Kopieren.",
@@ -13732,120 +14027,5 @@
   "1ab119761e56e578": "Legt helle und dunkle Darstellung fest",
   "24acaf6376f08666": ["Design ", ["theme"]],
   "fc81bc22e1922b68": ["Darstellung ", ["mode"]],
-  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt.",
-  "8c543c73a3b7c3f5": "MCP-Server entfernen",
-  "97c5edf5963a188d": "MCP-Server auflisten",
-  "aef5df95b3f3c660": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["MCP-Server ", ["count"], "-mal geprüft"],
-        "other": ["MCP-Server ", ["count"], "-mal geprüft"]
-      }
-    ]
-  ],
-  "51963f5d0bd9ccdf": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "MCP-Server aufgelistet",
-        "declined": "Auflisten der MCP-Server abgelehnt",
-        "failed": "MCP-Server konnten nicht aufgelistet werden",
-        "inProgress": "MCP-Server werden aufgelistet",
-        "other": "MCP-Server werden aufgelistet",
-        "stopped": "Auflisten der MCP-Server abgebrochen"
-      }
-    ]
-  ],
-  "b4bd920198f2446f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["", ["count"], " MCP-Server entfernt"],
-        "other": ["", ["count"], " MCP-Server entfernt"]
-      }
-    ]
-  ],
-  "eb9a5eca00ab1289": "MCP-Server einrichten",
-  "e6cda34a73899236": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "MCP-Server eingerichtet",
-        "declined": "Einrichten des MCP-Servers abgelehnt",
-        "failed": "MCP-Server konnte nicht eingerichtet werden",
-        "inProgress": "MCP-Server wird eingerichtet",
-        "other": "MCP-Server wird eingerichtet",
-        "stopped": "Einrichten des MCP-Servers abgebrochen"
-      }
-    ]
-  ],
-  "e9b9f9db57cc859f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["", ["count"], " MCP-Server eingerichtet"],
-        "other": ["", ["count"], " MCP-Server eingerichtet"]
-      }
-    ]
-  ],
-  "5ab61492f25b40ff": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "MCP-Server entfernt",
-        "declined": "Entfernen des MCP-Servers abgelehnt",
-        "failed": "MCP-Server konnte nicht entfernt werden",
-        "inProgress": "MCP-Server wird entfernt",
-        "other": "MCP-Server wird entfernt",
-        "stopped": "Entfernen des MCP-Servers abgebrochen"
-      }
-    ]
-  ],
-  "f80b4b6d124f8863": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, ", ["count"], " MCP-Server einzurichten"],
-        "other": ["Versucht, ", ["count"], " MCP-Server einzurichten"]
-      }
-    ]
-  ],
-  "b9a1b086b2f18ed6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, ", ["count"], " MCP-Server zu entfernen"],
-        "other": ["Versucht, ", ["count"], " MCP-Server zu entfernen"]
-      }
-    ]
-  ],
-  "888e374f90f72c5c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Versucht, MCP-Server ", ["count"], "-mal zu prüfen"],
-        "other": ["Versucht, MCP-Server ", ["count"], "-mal zu prüfen"]
-      }
-    ]
-  ],
-  "dde09928785b0105": "Hosted Blender ist ausgeschaltet. Schalte in T3 Code im Web oder auf dem Desktop Gehostete Programme unter Einstellungen › Gehostete Programme ein.",
-  "38455f5aa03c44de": "T3 Code hat diesen Server noch nicht geprüft. Prüfe ihn in T3 Code im Web oder auf dem Desktop unter Einstellungen › Gehostete Programme.",
-  "ba85d801732e90c2": [["program"], " wartet darauf, dass du speicherst oder verwirfst."],
-  "11de6c63caf4db34": [["name"], " belegt ", ["size"], " GPU-Speicher"],
-  "d5536e98e28776fb": [["name"], " belegt ", ["size"]],
-  "4b671857d16e9b4c": "andere Programme",
-  "49413c98411cc711": ["Nicht genug GPU-Speicher: ", ["holders"], ". Trotzdem öffnen?"],
-  "7ed7658fb45e1d05": ["Nicht genug Arbeitsspeicher: ", ["holders"], ". Trotzdem öffnen?"],
-  "e52ee429378519eb": "Trotzdem öffnen?",
-  "6a0dfd9f2ccbc4bc": "Trotzdem öffnen"
+  "8d545d54c0a9e950": "Die Befehle, Bearbeitungen und Suchen ausblenden, die Agenten ausführen. „Erfolgreiche ausblenden“ behält Fehler. „Zen“ zeigt nur endgültige Antworten. Genehmigungen, Fragen und Fehler werden immer angezeigt."
 }

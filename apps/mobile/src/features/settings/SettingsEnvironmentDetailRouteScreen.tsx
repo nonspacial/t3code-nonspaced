@@ -1,5 +1,6 @@
 import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
 import { serverUpdateFailureText } from "@t3tools/client-runtime/state/server";
+import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
 import { T, useGT, useMessages, Var } from "gt-react-native";
 import * as Dialog from "../../components/ui/Dialog";
 import { useAtom, useAtomValue } from "@effect/atom-react";
@@ -268,6 +269,19 @@ function EnvironmentDetail({ environmentId }: { readonly environmentId: Environm
               </Text>
             ) : null}
             {notice ? <Text className="px-2 text-sm text-foreground-muted">{notice}</Text> : null}
+            {config && !outdated && servesHostedPrograms(config) ? (
+              <SettingsSection title={gt`Hosted programs`}>
+                <SettingsActionRow
+                  icon="macwindow"
+                  label={gt`Programs and profiles`}
+                  onPress={() =>
+                    navigation.navigate("SettingsHostedPrograms", {
+                      environmentId: String(environmentId),
+                    })
+                  }
+                />
+              </SettingsSection>
+            ) : null}
             {config && !outdated ? (
               <>
                 <SettingsSection title="T3 Code">

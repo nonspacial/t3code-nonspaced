@@ -1,4 +1,3 @@
-import { useIsFocused, useNavigation, type StaticScreenProps } from "@react-navigation/native";
 import {
   type HostedBlenderControl,
   type HostedBlenderFrameRate,
@@ -7,52 +6,37 @@ import {
 import { formatAttachmentSize } from "@t3tools/client-runtime/state/attachments";
 import {
   blendFileName,
-  type HeldQuit,
-  heldQuitOf,
-  isDiscardUnconfirmed,
-  isQuitUnanswered,
   isRestoreReplacingUnsaved,
   quitFileOf,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-blender";
 import {
   BLENDER_PROFILE_ID,
-  EnvironmentId,
+  type EnvironmentId,
   type HostedBlenderHeldBehind,
   type HostedBlenderKeptCopy,
   type HostedBlenderRunningState,
   type HostedBlenderThreadState,
-  ThreadId,
+  type HostedProgram,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg, part, plural, useGT, useMessages } from "gt-react-native";
-import { type ReactNode, type RefObject, useEffect, useReducer, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useReducer, useState } from "react";
 import { Pressable, View } from "react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { StatusPill } from "../../components/StatusPill";
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { Button } from "../../components/ui/Button";
-import { ControlPill } from "../../components/ui/ControlPill";
-import { GlassSurface } from "../../components/ui/GlassSurface";
-import { Menu } from "../../components/ui/Menu";
 import { Notice } from "../../components/ui/Notice";
-import { SheetCloseButton } from "../../components/ui/SheetHeader";
-import { useAppForeground } from "../../lib/appState";
 import { uuidv4 } from "../../lib/uuid";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { m } from "../../i18n/messages";
-import {
-  hostedBlenderEnvironment,
-  useHostedBlenderState,
-  useHostedBlenderStreamAccess,
-} from "../../state/hostedBlender";
+import { hostedBlenderEnvironment, useHostedBlenderStreamAccess } from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
-import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import {
   type BlenderStreamMessage,
   blenderViewerReducer,
@@ -60,11 +44,6 @@ import {
 } from "./blender-stream-document";
 import { BlenderStreamWebView, type BlenderStreamRef } from "./BlenderStreamWebView";
 import { notSetUpDetail } from "./hostedBlenderSetupText";
-
-type BlenderRouteScreenProps = StaticScreenProps<{
-  readonly environmentId: string;
-  readonly threadId: string;
-}>;
 
 const fileName = (relativePath: string) => relativePath.slice(relativePath.lastIndexOf("/") + 1);
 
@@ -80,230 +59,8 @@ const keptName = (copy: HostedBlenderKeptCopy, untitled: string) =>
       ? fileName(copy.file.path)
       : untitled;
 
-/** The thread's hosted Blender: watched live, and controlled by touch once taken. */
-export function BlenderRouteScreen({ route }: BlenderRouteScreenProps) {
-  const navigation = useNavigation();
-  const onClose = () => navigation.goBack();
-  const { environmentId, threadId } = route.params;
-  const isBlankLink = environmentId.trim().length === 0 || threadId.trim().length === 0;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pops a deep-linked route with a blank environment or thread off the navigator
-  useEffect(() => {
-    if (isBlankLink) onClose();
-  }, [isBlankLink, onClose]);
-  if (isBlankLink) return null;
-  return (
-    <BlenderScreen
-      environmentId={EnvironmentId.make(environmentId)}
-      threadId={ThreadId.make(threadId)}
-      onClose={onClose}
-    />
-  );
-}
-
-function BlenderScreen(props: {
-  readonly environmentId: EnvironmentId;
-  readonly threadId: ThreadId;
-  readonly onClose: () => void;
-}) {
-  const gt = useGT();
-  const insets = useSafeAreaInsets();
-  const { themeVariables } = useAppearancePreferences();
-  const focused = useIsFocused();
-  const foreground = useAppForeground();
-  const state = useHostedBlenderState(props);
-  const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
-  const streamRef = useRef<BlenderStreamRef>(null);
-  const blender = state.data;
-  const running = blender?.status === "running" ? blender : null;
-  const background = themeVariables["--color-sheet-solid"];
-  const { canOperate, controller } = running ? control : VIEW_ONLY;
-  const canQuit = useAtomValue(hostedBlenderEnvironment.quit.permissionAtom(props.environmentId));
-  const quit = useAtomCommand(hostedBlenderEnvironment.quit, { reportFailure: false });
-  const [quitting, setQuitting] = useState(false);
-  // `discard` only from the dialog's Quit without saving. Both choices name the file it showed;
-  // see useQuitHostedBlender on web. Refused once Blender has another file open, which the next
-  // Quit Blender names.
-  const quitBlender = async (save: boolean, discard = false) => {
-    setQuitting(true);
-    const openFile =
-      blender?.status === "running" || blender?.status === "starting"
-        ? blender.openFile
-        : undefined;
-    const result = await quit({
-      environmentId: props.environmentId,
-      input: {
-        threadId: props.threadId,
-        profile: BLENDER_PROFILE_ID,
-        save,
-        ...(discard ? { discard } : {}),
-        ...((save || discard) && openFile !== undefined ? { openFile } : {}),
-      },
-    }).finally(() => setQuitting(false));
-    // Held for edits a recovery copy can't keep: the same choice again, saying which.
-    const held = result._tag === "Failure" && !discard ? heldQuitOf(result.cause) : null;
-    if (held !== null) return askToQuit(held);
-    if (result._tag === "Failure") {
-      Dialog.alert(
-        m(msg("Couldn't quit Blender")),
-        isDiscardUnconfirmed(result.cause)
-          ? m(
-              msg(
-                "Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.",
-              ),
-            )
-          : isQuitUnanswered(result.cause)
-            ? m(
-                msg(
-                  "Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.",
-                ),
-              )
-            : formatEnvironmentQueryError(result.cause),
-      );
-    }
-  };
-  const askToQuit = (heldBy?: HeldQuit) => {
-    if (blender?.status !== "running" && blender?.status !== "starting") return;
-    const held =
-      heldBy ?? (blender.quitHeld === undefined ? null : { edits: blender.quitHeld, images: [] });
-    if (!blender.dirty && held === null) return void quitBlender(false);
-    Dialog.alert(
-      gt`Save changes to ${{ name: blendFileName(quitFileOf(blender), gt`Untitled scene`) }} before quitting?`,
-      held === null
-        ? gt`Changes Blender hasn't saved are lost if you quit without saving.`
-        : held.edits === "catalogs"
-          ? gt`Blender has unsaved asset catalog edits, which quitting without saving discards.`
-          : held.images.length > 0
-            ? gt`Blender couldn't save ${{ images: held.images.join(", ") }}, so quitting without saving discards their edits.`
-            : gt`Blender has unsaved image edits, which quitting without saving discards.`,
-      [
-        { text: gt`Cancel`, style: "cancel" },
-        {
-          text: gt`Quit without saving`,
-          style: "destructive",
-          onPress: () => void quitBlender(false, true),
-        },
-        { text: gt`Save and quit`, onPress: () => void quitBlender(true) },
-      ],
-    );
-  };
-  return (
-    <View className="flex-1" style={{ backgroundColor: background }}>
-      <View className="px-3" style={{ paddingTop: Math.max(insets.top, 12) }}>
-        <GlassSurface className="flex-row items-center gap-1 p-1">
-          <SheetCloseButton accessibilityLabel={gt`Close Blender`} onClose={props.onClose} />
-          <AppText numberOfLines={1} className="flex-1 px-1 font-t3-medium text-base">
-            {blender?.status === "running" || blender?.status === "starting"
-              ? blendFileName(quitFileOf(blender), gt`Untitled scene`)
-              : // oxlint-disable-next-line t3code/no-untranslated-copy -- a product name
-                "Blender"}
-          </AppText>
-          {running?.agentActing === true ? (
-            <StatusPill
-              label={gt({ context: "hosted Blender pane status badge" })`Agent editing`}
-              pillClassName="bg-primary"
-              textClassName="text-primary-foreground"
-            />
-          ) : null}
-          {controller === "you" ? (
-            <>
-              <ControlPill
-                variant="pill"
-                label="Z"
-                accessibilityLabel={gt`Shading pie`}
-                onPress={() => streamRef.current?.command({ type: "shadingPie" })}
-              />
-              <ControlPill
-                variant="pill"
-                label={gt({ context: "stops controlling hosted Blender" })`Done`}
-                accessibilityLabel={gt`Give back control`}
-                onPress={() => streamRef.current?.command({ type: "releaseControl" })}
-              />
-            </>
-          ) : canOperate ? (
-            <ControlPill
-              variant="pill"
-              label={controller === "another-viewer" ? gt`Take over` : gt`Take control`}
-              onPress={() =>
-                streamRef.current?.command({
-                  type: "takeControl",
-                  takeOver: controller === "another-viewer",
-                })
-              }
-            />
-          ) : null}
-          {canQuit && (blender?.status === "running" || blender?.status === "starting") ? (
-            <Menu
-              actions={[
-                {
-                  id: "quit",
-                  title: gt`Quit Blender`,
-                  image: "power",
-                  attributes: quitting ? { disabled: true } : { destructive: true },
-                },
-              ]}
-              isAnchoredToRight
-              title={gt`Blender options`}
-              onPressAction={({ nativeEvent }) => {
-                if (nativeEvent.event === "quit" && !quitting) askToQuit();
-              }}
-            >
-              <ControlPill icon="ellipsis" accessibilityLabel={gt`Blender options`} />
-            </Menu>
-          ) : null}
-        </GlassSurface>
-      </View>
-      {blender !== null && "heldBehind" in blender && blender.heldBehind !== undefined ? (
-        <HeldCopiesNotice environmentId={props.environmentId} behind={blender.heldBehind} />
-      ) : null}
-      {running ? (
-        <ReloadNotices
-          environmentId={props.environmentId}
-          threadId={props.threadId}
-          state={running}
-        />
-      ) : null}
-      {blender === null ? (
-        <StateMessage>
-          {state.error ? (
-            <>
-              <AppText selectable className="text-center text-sm text-foreground-muted">
-                {state.error}
-              </AppText>
-              <View className="items-center">
-                <Button label={gt`Retry`} tone="secondary" onPress={state.refresh} />
-              </View>
-            </>
-          ) : (
-            <AppActivityIndicator color={themeVariables["--color-icon"]} />
-          )}
-        </StateMessage>
-      ) : running && focused && foreground ? (
-        // With nobody watching, the server stops capturing, so a hidden screen disconnects.
-        <BlenderStream
-          key={`${props.environmentId}:${props.threadId}`}
-          environmentId={props.environmentId}
-          threadId={props.threadId}
-          muted={themeVariables["--color-foreground-muted"]}
-          bottomInset={insets.bottom}
-          streamRef={streamRef}
-          onControl={setControl}
-          agentActing={running.agentActing === true}
-        />
-      ) : running ? (
-        <View className="flex-1" />
-      ) : (
-        <BlenderStateCard
-          environmentId={props.environmentId}
-          threadId={props.threadId}
-          state={blender}
-        />
-      )}
-    </View>
-  );
-}
-
 /** A reload that kept Blender's unsaved changes, which Restore changes puts back, or one held. */
-function ReloadNotices(props: {
+export function ReloadNotices(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly state: HostedBlenderRunningState;
@@ -404,7 +161,7 @@ function ReloadNotices(props: {
  * Asked once the master has changed since other threads' working copies of it were held: T3 Code
  * can't tell whether their work reached the master. As on web: Delete asks first; Keep stops it.
  */
-function HeldCopiesNotice(props: {
+export function HeldCopiesNotice(props: {
   readonly environmentId: EnvironmentId;
   readonly behind: HostedBlenderHeldBehind;
 }) {
@@ -483,11 +240,11 @@ function HeldCopiesNotice(props: {
   );
 }
 
-function StateMessage(props: { readonly children: ReactNode }) {
+export function StateMessage(props: { readonly children: ReactNode }) {
   return <View className="flex-1 items-center justify-center gap-4 px-6">{props.children}</View>;
 }
 
-function BlenderStateCard(props: {
+export function BlenderStateCard(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly state: HostedBlenderThreadState;
@@ -545,10 +302,12 @@ function BlenderStateCard(props: {
  * What a closed or crashed Blender left, newest first, with the Blender pane's choices for the
  * copy shown: the newest, until another listed under it is picked.
  */
-function KeptCopyCard(props: {
+export function KeptCopyCard(props: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   readonly copies: Extract<HostedBlenderThreadState, { status: "closed" | "crashed" }>["copies"];
+  /** The master's copy, shared by every thread whose master is that file. */
+  readonly role?: "master";
 }) {
   const gt = useGT();
   const canOperate = useAtomValue(
@@ -571,7 +330,12 @@ function KeptCopyCard(props: {
   const missing = copy.missing === true;
   const run = async (action: "restore" | "fresh" | "dismiss") => {
     setPending(true);
-    const input = { threadId: props.threadId, key: copy.key, profile: BLENDER_PROFILE_ID };
+    const input = {
+      threadId: props.threadId,
+      key: copy.key,
+      profile: BLENDER_PROFILE_ID,
+      ...(props.role === undefined ? {} : { role: props.role }),
+    };
     const result = await (
       action === "dismiss"
         ? // `copy` is the one the confirmation showed: a copy kept since is left alone.
@@ -707,27 +471,43 @@ function KeptCopyCard(props: {
   );
 }
 
-function BlenderStream({
+/**
+ * A thread's program, watched live and controlled by touch once taken: its working Blender, its
+ * master Blender, or another of its programs, each on its own route.
+ */
+export function ProgramStream({
   streamRef,
   onControl,
+  onMemory,
   ...props
 }: {
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
+  readonly program: HostedProgram;
+  /** The thread's master Blender instead of its working one. */
+  readonly master?: boolean;
   readonly muted: string;
   readonly bottomInset: number;
   readonly streamRef: RefObject<BlenderStreamRef | null>;
   readonly onControl: (control: HostedBlenderControl) => void;
-  /** An agent is acting in this Blender: touches wait until it lets go. */
+  /** What the program uses, as the server last measured it, for its details. */
+  readonly onMemory?: (bytes: number | null) => void;
+  /** An agent is acting in the program: touches wait until it lets go. */
   readonly agentActing: boolean;
 }) {
   const gt = useGT();
   const messages = useMessages();
   const locale = useFormattingLocale();
+  const blender = props.program.id === BLENDER_PROFILE_ID;
+  const programName = props.program.name;
   const [{ viewer, status }, dispatch] = useReducer(blenderViewerReducer, null, () =>
     initialBlenderViewer(uuidv4()),
   );
-  const { access, error, refresh } = useHostedBlenderStreamAccess(props.environmentId, viewer);
+  const { access, error, refresh } = useHostedBlenderStreamAccess(
+    props.environmentId,
+    viewer,
+    props.program.id,
+  );
   const [control, setControl] = useState<HostedBlenderControl>(VIEW_ONLY);
   const [rate, setRate] = useState<HostedBlenderFrameRate | null>(null);
   const [frameSize, setFrameSize] = useState<{
@@ -758,6 +538,7 @@ function BlenderStream({
       case "frameSize":
         return setFrameSize({ width: message.width, height: message.height });
       case "stats":
+        onMemory?.(message.memoryBytes);
         return setMemoryBytes(message.memoryBytes);
       case "unauthorized":
         return restart("unauthorized");
@@ -784,14 +565,22 @@ function BlenderStream({
     status === "live"
       ? null
       : status === "full"
-        ? gt`Too many people are watching this Blender. Try again later.`
+        ? blender
+          ? gt`Too many people are watching this Blender. Try again later.`
+          : gt`Too many people are watching ${{ program: programName }}. Try again later.`
         : status === "unsupported"
-          ? gt`This device can't play the Blender stream.`
-          : status === "error"
-            ? gt`Blender viewer stopped unexpectedly.`
-            : status === "stopped"
-              ? ""
-              : null;
+          ? blender
+            ? gt`This device can't play the Blender stream.`
+            : gt`This device can't play the ${{ program: programName }} stream.`
+          : status === "unreachable"
+            ? gt`Can't reach the stream from this network. Still trying.`
+            : status === "error"
+              ? blender
+                ? gt`Blender viewer stopped unexpectedly.`
+                : gt`The ${{ program: programName }} viewer stopped unexpectedly.`
+              : status === "stopped"
+                ? ""
+                : null;
   return (
     <View className="flex-1">
       <View className="m-2 flex-1 overflow-hidden rounded-xl">
@@ -801,6 +590,9 @@ function BlenderStream({
             ref={streamRef}
             access={access}
             threadId={props.threadId}
+            {...(props.master === true ? { master: true } : {})}
+            drag={blender ? "orbit" : "select"}
+            viewportLabel={blender ? gt`Blender viewport` : gt`${{ program: programName }} window`}
             colors={{ background: "#000000", muted: props.muted }}
             onMessage={onMessage}
             onFailed={() => {
@@ -823,8 +615,13 @@ function BlenderStream({
               <AppActivityIndicator color="#ffffff" />
             ) : (
               <>
-                <AppText className="text-center text-sm text-white/80">{overlay}</AppText>
-                {status === "error" || status === "full" ? (
+                <AppText
+                  accessibilityRole={status === "unreachable" ? "alert" : undefined}
+                  className="text-center text-sm text-white/80"
+                >
+                  {overlay}
+                </AppText>
+                {status === "error" || status === "full" || status === "unreachable" ? (
                   <Button
                     label={gt`Reconnect`}
                     tone="secondary"
@@ -840,7 +637,11 @@ function BlenderStream({
       {takenOver ? (
         <View className="px-3">
           <Notice
-            message={gt`Another device took control of Blender`}
+            message={
+              blender
+                ? gt`Another device took control of Blender`
+                : gt`Another device took control of ${{ program: programName }}`
+            }
             onDismiss={() => setTakenOver(false)}
             dismissLabel={gt`Dismiss`}
           />

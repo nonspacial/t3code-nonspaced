@@ -1,6 +1,4 @@
 {
-  "20bcb51b72f81d18": "Cargar de todos modos",
-  "ff043b6f11a3c75e": "Este archivo es demasiado grande para la vista previa.",
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Issues",
@@ -314,236 +312,11 @@
   "245ec097b84c62eb": "Elige una opción",
   "4ab67f7efdaa0f68": "Falló la transmisión del navegador.",
   "43411429dcf45859": "Tomar el control",
-  "ff8939d10f7d8f92": "Salir de Blender",
-  "9b22c27e2c2c75b4": "Opciones de Blender",
-  "ab03f1ebb486c2b5": ["¿Reemplazar los cambios sin guardar de ", ["name"], "?"],
-  "1850c99e81f8674c": "Blender tiene cambios desde que volvió a cargar el archivo. Al restaurar, vuelven los cambios conservados y estos se conservan en su lugar como copia de recuperación, para que puedas restaurarlos de nuevo.",
-  "bb3694a645c2279c": "Restaurar cambios",
-  "72ddc52b46740eb7": [
-    ["name"],
-    " cambió en el disco. Blender lo cargará cuando termine el trabajo del agente que se está ejecutando en él."
-  ],
-  "89eeeae242844327": [
-    ["name"],
-    " cambió en el disco. Blender lo cargará cuando se guarden o descarten sus ediciones de imagen sin guardar, ya que una copia de recuperación no puede conservarlas."
-  ],
-  "97636f77958313e5": [
-    ["name"],
-    " cambió en el disco. Blender lo cargará cuando se guarden o descarten sus ediciones de catálogos de recursos sin guardar, ya que una copia de recuperación no puede conservarlas."
-  ],
-  "a526c2d66bb0f04f": [
-    ["name"],
-    " cambió en el disco, pero Blender no pudo conservar antes sus cambios sin guardar, así que no ha cargado la nueva versión."
-  ],
-  "1e70c0ff8441a2f5": [
-    ["name"],
-    " cambió en el disco, pero Blender no pudo cargar la nueva versión. Lo intentará de nuevo cuando el archivo cambie."
-  ],
-  "ddc55069f603b0b8": "Blender sigue abierto: al salir se perderían sus ediciones de imagen sin guardar, que una copia de recuperación no puede conservar. Guárdalas o empaquétalas en Blender (Image › Save All Images o Image › Pack) o sal sin guardar.",
-  "6e026fc30c458fca": "Blender sigue abierto: al salir se perderían sus ediciones de catálogos de recursos sin guardar, que una copia de recuperación no puede conservar. Guárdalas en el explorador de recursos de Blender o sal sin guardar.",
-  "423a1bb48ac92f15": [
-    ["name"],
-    " cambió en el disco, así que Blender lo volvió a cargar. Sus cambios sin guardar se conservan como copia de recuperación."
-  ],
-  "0d2a85d48239cedd": "Hilo desconocido",
-  "62e0bce35c89c7f2": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": ["¿Eliminar la copia de trabajo de ", ["threads"], "?"],
-        "other": ["¿Eliminar ", ["count"], " copias de trabajo de ", ["threads"], "?"]
-      }
-    ]
-  ],
-  "1c0a92f00e75d938": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          ["master"],
-          " ha cambiado desde que T3 Code guardó esta copia, pero T3 Code no puede saber si el trabajo de ese hilo llegó a él. Eliminar la copia no se puede deshacer."
-        ],
-        "other": [
-          ["master"],
-          " ha cambiado desde que T3 Code guardó estas copias, pero T3 Code no puede saber si el trabajo de esos hilos llegó a él. Eliminarlas no se puede deshacer."
-        ]
-      }
-    ]
-  ],
-  "e34cd1d6c5fce42b": "Eliminar",
-  "637de598b02665b5": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          ["master"],
-          " ha cambiado desde que T3 Code guardó su copia de trabajo de ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code no puede saber si el trabajo de ese hilo llegó al original. Elimínala o consérvala hasta el ",
-          ["date"],
-          "."
-        ],
-        "other": [
-          ["master"],
-          " ha cambiado desde que T3 Code guardó ",
-          ["count"],
-          " copias de trabajo suyas de ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code no puede saber si el trabajo de esos hilos llegó al original. Elimínalas o consérvalas hasta el ",
-          ["date"],
-          "."
-        ]
-      }
-    ]
-  ],
-  "bd7d1f05c7a1f56d": "Conservar",
-  "c87a5bc601eccec8": "No disponible en este host",
-  "2f53eb8a79f8e1a8": "Hosted Blender necesita un servidor Linux. Aún puedes abrir archivos 3D en la vista previa de archivos.",
-  "a1451e4da88142cd": "Hosted Blender no está configurado",
-  "32dadb04cbc8f039": "No hay ningún Hosted Blender en ejecución",
-  "b77f3e086fdf5cc1": "Abre un archivo .blend en la vista previa de archivos y elige Abrir en Hosted Blender.",
-  "f5282f03a106aa47": "Blender no se inició",
-  "1a707dab53951a60": "Blender no pudo abrir el archivo en la pantalla oculta. Comprueba que Blender lo abre y vuelve a abrirlo en Hosted Blender.",
-  "03e9697d26ec06a3": "Iniciando Blender…",
-  "b97a9826865b0ce5": ["Abriendo ", ["name"], " en la pantalla oculta."],
-  "d3093300a1c9f831": ["¿Descartar el guardado automático de ", ["name"], "?"],
-  "06febef227292de6": ["¿Descartar los cambios sin guardar de ", ["name"], "?"],
-  "bc895527f78c3e43": "Se conserva el archivo tal como se guardó por última vez. Esto no se puede deshacer.",
-  "8da2cb2319c96a81": "Descartar",
-  "f86bcc6bd16aebc8": [
-    ["name"],
-    " está fuera de este proyecto, así que T3 Code no puede volver a abrirlo. Sus cambios sin guardar se conservan en ",
-    ["path"],
-    "."
-  ],
-  "c6f73f2c2de980b3": [
-    ["name"],
-    " está fuera de este proyecto, así que T3 Code no puede volver a abrirlo."
-  ],
-  "b6e6de0c6a988fcd": [
-    "T3 Code conservó los cambios sin guardar de una escena sin título en ",
-    ["path"],
-    "."
-  ],
-  "fad9b9abf81fae7a": "Blender tenía abierta una escena sin título, que T3 Code no puede volver a abrir.",
-  "130f8e0b53401650": [
-    ["name"],
-    " ya no está en este proyecto, así que T3 Code no puede volver a abrirlo. Sus cambios sin guardar se conservan en ",
-    ["path"],
-    "."
-  ],
-  "859612460c163428": [
-    ["name"],
-    " ya no está en este proyecto, así que T3 Code no puede volver a abrirlo."
-  ],
-  "dcafb428ed2ac569": [
-    "Blender no pudo restaurar la copia de ",
-    ["name"],
-    ". La copia se conserva: vuelve a intentarlo, abre el archivo tal como se guardó por última vez o descarta la copia."
-  ],
-  "43ea2401c4e226a7": [
-    ["name"],
-    " se detuvo inesperadamente. Reiniciar abre el archivo tal como se guardó por última vez, o restaura su guardado automático más reciente."
-  ],
-  "2a0609a9a10951ef": [
-    ["name"],
-    " se detuvo inesperadamente. Reiniciar abre el archivo tal como se guardó por última vez."
-  ],
-  "f34d8221c7296e29": [
-    "T3 Code conservó estos cambios sin guardar de ",
-    ["name"],
-    " cuando Blender volvió a cargar el archivo tras cambiar en el disco. El archivo en el disco es más reciente que ellos."
-  ],
-  "2f8365ca32151694": [
-    "T3 Code cerró ",
-    ["name"],
-    " cuando este hilo se resolvió o T3 Code se detuvo, y conservó sus cambios sin guardar. Volver a abrir los restaura."
-  ],
-  "574ddbe5a324e642": [
-    "T3 Code sacó ",
-    ["name"],
-    " de este proyecto cuando terminó el hilo y lo guarda hasta 30 días. Reabrir lo devuelve y lo abre."
-  ],
-  "d5d2184055605b65": [
-    "T3 Code cerró ",
-    ["name"],
-    " cuando este hilo se resolvió o T3 Code se detuvo."
-  ],
-  "a64eb5874ed11a24": "Restaurar guardado automático",
-  "9f25feb90583ab95": "Reabrir",
-  "a1adbdf6da7d71f2": "Abrir lo último guardado",
-  "9f7e11e10f43ec0f": "Reiniciar",
-  "c70cba5f77f7abbd": "Blender se cerró inesperadamente",
-  "83116beaeed50f15": "Blender se cerró",
-  "cb163f83cbb5dc5f": "También se conservan:",
-  "33910cc9a4a3f4c1": "Tienes el control",
-  "a2634beeb459f568": "Otro dispositivo tiene el control",
-  "6efe72702e918bfb": "Viendo. Toca para tomar el control.",
-  "659bb4b6d90bb71c": "Viendo",
-  "e5190cc4661009f3": "Hay demasiadas personas viendo este Blender. Inténtalo más tarde.",
-  "ec948326d4e54150": "Este dispositivo no puede reproducir la transmisión de Blender.",
-  "ee19406cbe61df11": "El visor de Blender se detuvo inesperadamente.",
   "83deabb11b24d127": "No se pudo cargar el visor del navegador. Vuelve a conectarte para intentarlo de nuevo.",
   "70ea96f13745580c": "Copiar",
   "79be67c8885af022": "Volver a conectar",
-  "921084857192ecc5": "Otro dispositivo tomó el control de Blender",
-  "446c6729a8da3853": "Agente trabajando: interacción bloqueada",
-  "b43f18ef86381949": "Viewport de Blender",
-  "4349cfedecf10352": "Ver Blender",
-  "217ef77d94f58e64": ["Ver y controlar ", ["name"], " en el Hosted Blender de este hilo"],
-  "b8e4a26fd72629b3": "el asistente de pantalla oculta de T3 Code",
-  "1ba662d397dbbc79": "un codificador H.264",
-  "ec03ad8212265586": "el plugin OpenGL de GStreamer",
-  "72cc80bbc13a8390": [
-    "A este servidor le falta: ",
-    ["list"],
-    ". Instálalo en el servidor y vuelve a abrir esto."
-  ],
-  "b20eadd933e0951d": "Movido a T3 Code",
-  "c8aa7e430f30b977": [
-    ["name"],
-    " está abierto en el Blender maestro de este hilo. El panel de Blender de T3 Code en la web o en el escritorio lo muestra."
-  ],
-  "ceebfbc74f89ff33": ["Tu Blender de escritorio aún tiene cambios sin guardar en ", ["name"]],
-  "5eb3a796c464da79": "El Blender que guarde en segundo lugar sobrescribe el trabajo del otro.",
-  "208242a967273119": "No se pudo mover a T3 Code",
-  "03e7c50e85c4d878": "No se pudo abrir en Hosted Blender",
-  "528cc8cb184f89ea": ["Tu Blender de escritorio tiene cambios sin guardar en ", ["name"]],
-  "a79ea23a4dc80065": ["Tu Blender de escritorio tiene ", ["name"], " abierto"],
-  "ff5c1496383a2617": [
-    "Mover a T3 Code guarda ",
-    ["name"],
-    " en tu Blender de escritorio, con sus cambios sin guardar, cierra ese Blender y abre el archivo aquí. Su historial de deshacer se pierde. Abrir aquí el archivo guardado deja esos cambios sin guardar allí, y el Blender que guarde en segundo lugar sobrescribe el trabajo del otro."
-  ],
-  "37e25925baf5d5ff": [
-    "Mover a T3 Code guarda ",
-    ["name"],
-    " en tu Blender de escritorio, cierra ese Blender y abre el archivo aquí. Su historial de deshacer se pierde. Abrirlo también aquí deja dos Blender con un mismo archivo, y el que guarde en segundo lugar sobrescribe el trabajo del otro."
-  ],
-  "d275f939ae53a5c9": "Abrir aquí el archivo guardado",
-  "7921f099b612834b": "Abrir también aquí",
-  "521ef0c62dcde37e": "Mover a T3 Code",
-  "f59073367366b6ae": "Abrir en Hosted Blender",
   "d3525873a1d4f72a": "Nueva pestaña",
   "25ac3bfd75b701a9": ["Nuevo dispositivo conectado a ", ["environment"]],
-  "eafabd7f251f7a5b": [
-    "Nuevo dispositivo conectado a ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " entorno"],
-        "other": [["count"], " entornos"]
-      }
-    ]
-  ],
   "dc169b011b0738a6": [
     ["device"],
     " se conectó a través de ",
@@ -562,25 +335,6 @@
     " a través de ",
     ["product"],
     ". Si no fuiste tú, quítalos en Ajustes → Acceso en T3 Code en ese ordenador."
-  ],
-  "264a434905bff2fe": [
-    ["device"],
-    " se conectó a través de ",
-    ["product"],
-    ". Si no fuiste tú, quítalo en Ajustes → Acceso en T3 Code en cada ordenador."
-  ],
-  "6d9f3fb9c7f97392": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " dispositivo se conectó"],
-        "other": [["count"], " dispositivos se conectaron"]
-      }
-    ],
-    " a través de ",
-    ["product"],
-    ". Si no fuiste tú, quítalos en Ajustes → Acceso en T3 Code en cada ordenador."
   ],
   "1b724aa461039271": "Denegar",
   "24cb27df6ff1c9fc": "Aprobar",
@@ -683,12 +437,13 @@
   "0510d67033913b3f": "No se pudo explorar este ZIP",
   "af8f2a96e9672196": [["error"], " Guarda el ZIP para abrirlo en otra app."],
   "7fcd2323ff2d0db8": "Puede estar incompleto o dañado. Guarda el ZIP para abrirlo en otra app.",
-  "c93f1b3dfbe58a92": "Demasiado grande para explorarlo aquí",
+  "ff043b6f11a3c75e": "Este archivo es demasiado grande para la vista previa.",
   "b401dc3c2f7e61bb": "No se pudo descargar este ZIP",
   "8c18fd07bd45995d": "Revisa la conexión con este entorno e inténtalo de nuevo.",
   "da7046455e7d4ecb": "Abriendo ZIP...",
   "ea130b171ebcb8cd": "Descarga cancelada",
   "bde787813659d239": "No se descargó el ZIP. Inténtalo de nuevo para listar sus archivos.",
+  "20bcb51b72f81d18": "Cargar de todos modos",
   "fecb660d5f347ef9": "Guardar ZIP",
   "1b3dad9b33723237": [
     [
@@ -715,6 +470,7 @@
     ]
   ],
   "dacf5e91681c0bf1": "Atrás",
+  "c93f1b3dfbe58a92": "Demasiado grande para explorarlo aquí",
   "e484739922d1e141": [
     "Las vistas previas llegan hasta ",
     ["size"],
@@ -1120,14 +876,14 @@
   "c64ab020a8d1c210": "Modelo",
   "aaefb2f83f151149": "Predeterminado",
   "0487e070e5500e83": "Antiguo",
+  "7c8d8879807f87f4": "Mostrar menos",
+  "31339673e5f0d894": "Mostrar más",
   "9102cb0042528fe0": "Modo de ejecución",
   "7ea4418c69b344ce": "Opciones",
   "3affeaee1763fbcb": "Favoritos",
   "64f1aeaf473ec492": "No hay modelos coincidentes",
   "7aad45683a1c4096": "No hay modelos favoritos",
   "d6fc8b1c41dc890e": "No hay modelos disponibles",
-  "056a7d2d40da10d3": "Solo favoritos",
-  "3810eda57e4cf9bb": "Mostrar modelos antiguos",
   "c5d0d5f1f2266b17": "Buscar un modelo",
   "8c56b3d0091c0616": "actual",
   "7b40332712128cb9": "worktree",
@@ -1712,8 +1468,6 @@
   "aab252b6f21fd9e3": "Editar",
   "a23adc330fb9a3a3": "Mostrar menos",
   "c269e209043238c5": "Mostrar más",
-  "7c8d8879807f87f4": "Mostrar menos",
-  "31339673e5f0d894": "Mostrar más",
   "9ff8fea51677383d": "Comprobaciones completadas",
   "157fff4c984665e4": "Comprobaciones con fallos",
   "e4069c27c3532b77": "Comprobaciones en curso",
@@ -2869,7 +2623,6 @@
   "54a91ff60df73f67": "Se ejecuta en",
   "d4edf5fdae30568c": "Tarea",
   "1381f649a54865d2": "Nombre",
-  "c9ddf61ff9c24f80": "Abre este archivo en T3 Code para escritorio o web para verlo en 3D.",
   "fcfef3208e148d3c": "Revisar incidencias",
   "86d681e02962bb29": "Prompt",
   "386970de589b9a12": "¿Qué debe hacer el agente cada vez?",
@@ -3787,6 +3540,13 @@
   "46537f0d9f731ba8": "No se pudo abrir la página de inicio de sesión.",
   "26b95e1b582381ed": "Aprueba el acceso en tu navegador. Después abrirá una página que puede no cargar: copia la dirección de esa página y pégala aquí.",
   "08ace06c89b1257e": "Terminar de iniciar sesión",
+  "59663bc2895bd020": "Hilo no encontrado",
+  "c7e754bdace59255": ["Puede estar eliminado o no estar en ", ["environment"], "."],
+  "9950fe1527269349": "Entorno no añadido",
+  "1ff116090cdf42cb": "Añádelo para abrir este hilo.",
+  "3751256d2cd6d469": "Copiar ruta completa",
+  "a8d56811af708de0": "Copiar ruta relativa",
+  "dc739255cb39d311": "Abrir en el visor de archivos",
   "9fe86c1eda93d28b": ["Imagen no disponible. ", ["detail"]],
   "b0869ddd3f0cf8c2": "Esta conexión no puede leer archivos del host. Vuelve a emparejar con un enlace nuevo para verlo.",
   "bd07c6957afd1119": "No se pudo cargar el trabajo del subagente.",
@@ -4072,6 +3832,7 @@
     "."
   ],
   "1879b8ed43369156": "Se alcanzó el límite de uso.",
+  "8657b4fbc05cc08e": "Verificar cuenta de Google",
   "6000c9d9d237a5f1": "Introduce una ruta del espacio de trabajo",
   "0cd7bc65f49511c7": "Plan guardado en el espacio de trabajo",
   "63dd1b5421a581ed": "No se pudo guardar el plan",
@@ -4168,6 +3929,7 @@
   "9740d4ee4eb5763d": "Cancelado",
   "efb476970bebe324": "Interrumpido",
   "9e54267112d61252": "Otros",
+  "47405be6479f2642": "Hilo",
   "4c363d865e9f082e": "Elige un proyecto",
   "5d3ec9d6b326fe06": "No se pudo iniciar el análisis",
   "38f9abb166d8185b": [["message"], " Ejecuta ", ["command"], " en una terminal de esa máquina."],
@@ -6307,6 +6069,66 @@
       }
     ]
   ],
+  "aef5df95b3f3c660": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Revisó los servidores MCP ", ["count"], " vez"],
+        "other": ["Revisó los servidores MCP ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "888e374f90f72c5c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó revisar los servidores MCP ", ["count"], " vez"],
+        "other": ["Intentó revisar los servidores MCP ", ["count"], " veces"]
+      }
+    ]
+  ],
+  "e9b9f9db57cc859f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Configuró ", ["count"], " servidor MCP"],
+        "other": ["Configuró ", ["count"], " servidores MCP"]
+      }
+    ]
+  ],
+  "f80b4b6d124f8863": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó configurar ", ["count"], " servidor MCP"],
+        "other": ["Intentó configurar ", ["count"], " servidores MCP"]
+      }
+    ]
+  ],
+  "b4bd920198f2446f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Quitó ", ["count"], " servidor MCP"],
+        "other": ["Quitó ", ["count"], " servidores MCP"]
+      }
+    ]
+  ],
+  "b9a1b086b2f18ed6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Intentó quitar ", ["count"], " servidor MCP"],
+        "other": ["Intentó quitar ", ["count"], " servidores MCP"]
+      }
+    ]
+  ],
   "615176df27d7c853": [
     [
       "count",
@@ -7889,6 +7711,15 @@
     ["name"],
     " de antes de que T3 Code se reiniciara. Inténtalo de nuevo en un momento."
   ],
+  "11de6c63caf4db34": [["name"], " ocupa ", ["size"], " de memoria de GPU"],
+  "d5536e98e28776fb": [["name"], " ocupa ", ["size"]],
+  "4b671857d16e9b4c": "otros programas",
+  "49413c98411cc711": [
+    "No hay suficiente memoria de GPU: ",
+    ["holders"],
+    ". ¿Abrir de todos modos?"
+  ],
+  "7ed7658fb45e1d05": ["No hay suficiente memoria: ", ["holders"], ". ¿Abrir de todos modos?"],
   "12ebc88b678d7a97": "Todavía no se pueden explorar las issues de este host.",
   "bee6095ec0820dd2": "Sin conexión. Añade tu clave de API personal para listar sus issues.",
   "6c9e9697e0097edd": "Sin conexión. Añade tu token de API para listar sus issues.",
@@ -9886,6 +9717,48 @@
       }
     ]
   ],
+  "51963f5d0bd9ccdf": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Listó los servidores MCP",
+        "declined": "Se rechazó listar los servidores MCP",
+        "failed": "No se pudieron listar los servidores MCP",
+        "inProgress": "Listando servidores MCP",
+        "other": "Listando servidores MCP",
+        "stopped": "Se detuvo el listado de servidores MCP"
+      }
+    ]
+  ],
+  "e6cda34a73899236": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Configuró un servidor MCP",
+        "declined": "Se rechazó configurar un servidor MCP",
+        "failed": "No se pudo configurar un servidor MCP",
+        "inProgress": "Configurando un servidor MCP",
+        "other": "Configurando un servidor MCP",
+        "stopped": "Se detuvo la configuración de un servidor MCP"
+      }
+    ]
+  ],
+  "5ab61492f25b40ff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Quitó un servidor MCP",
+        "declined": "Se rechazó quitar un servidor MCP",
+        "failed": "No se pudo quitar un servidor MCP",
+        "inProgress": "Quitando un servidor MCP",
+        "other": "Quitando un servidor MCP",
+        "stopped": "Se detuvo la eliminación de un servidor MCP"
+      }
+    ]
+  ],
   "18b653ce619754d2": [
     [
       "status",
@@ -10296,6 +10169,9 @@
   "4dd1e2dd1d52ded5": "Actualizar las preferencias del entorno",
   "ed540e076c53684e": "Leer los temas",
   "d2adc348f98c2ee6": "Cambiar el tema",
+  "97c5edf5963a188d": "Listar servidores MCP",
+  "eb9a5eca00ab1289": "Configurar un servidor MCP",
+  "8c543c73a3b7c3f5": "Quitar un servidor MCP",
   "5d0073f8f89c6872": "Abrir un hilo de proyecto",
   "4409a4deca3eda41": "Listar proyectos",
   "f9e808763f69d497": "Leer un proyecto",
@@ -10664,12 +10540,8 @@
   ],
   "aa738d5fa6a52e05": "Esta conexión no puede cambiar los adjuntos.",
   "887ada5ce3e05577": "Quita los adjuntos del cuadro de mensaje antes de editar este mensaje.",
-  "47405be6479f2642": "Hilo",
   "3326a14ee3ac5341": "Añadir al chat",
-  "3751256d2cd6d469": "Copiar ruta completa",
-  "a8d56811af708de0": "Copiar ruta relativa",
   "e3c66e03f487e479": "Copiar URL",
-  "dc739255cb39d311": "Abrir en el visor de archivos",
   "bfea4e1c08096661": "Guardando vídeo…",
   "185e40f146327a75": "Guardando imagen…",
   "4a9289e77a1b2b26": "Abriendo la hoja para compartir…",
@@ -11008,6 +10880,7 @@
   "25ea9413fd563724": "No se pudo emparejar con el entorno.",
   "ba2b444c4aebc6ec": "Esta conexión no puede actualizar la rama del hilo.",
   "9ca21d8f7622f31a": "Los adjuntos no están listos",
+  "42e35a6d1296e101": "Demasiados adjuntos",
   "e8e508394f9ae7ab": "Espera a que terminen las subidas o reintenta las fallidas.",
   "7f900c33fec31cf9": [
     [
@@ -11034,7 +10907,6 @@
   "ee73f305272c8fa9": "No se pudo guardar el mensaje en cola",
   "023ea5007bca3f66": "Espera a que terminen los cambios del borrador antes de guardar.",
   "452f59906fb9d03b": "Añade un mensaje",
-  "42e35a6d1296e101": "Demasiados adjuntos",
   "84c79b5ed7054100": "Mensaje en cola no actualizado",
   "d73ffe0a484114e2": [
     "Un mensaje en cola no puede pasar a un chat lateral. Quita ",
@@ -11096,31 +10968,228 @@
   "28c0be74dd5fad3b": "Actualizar hilos archivados",
   "ef5fd3138f95f318": "No se pudieron cargar todos los archivados",
   "26a8e439cedbce61": "Cargando archivados...",
-  "9fb42df7c6181ae9": "No se pudo cerrar Blender",
-  "a505fa8cd85bdc88": "Blender no respondió, así que sigue abierto con sus cambios. Si sigue sin responder, volver a elegir «Salir sin guardar» lo detiene y conserva lo último que Blender guardó automáticamente.",
-  "6e3405b92f1c0411": "Blender no respondió, así que sigue abierto y la salida no se hará más tarde por sí sola. Vuelve a intentarlo cuando Blender termine lo que está haciendo.",
   "7ba8b4e91b621320": "No se pudieron restaurar los cambios",
   "6217e818860df33a": "No se pudieron cambiar las copias de trabajo guardadas",
   "566283d0af0b78e1": "No se pudo reiniciar Blender",
   "e0c9c8f3cc45b18c": "No se pudo volver a abrir Blender",
-  "1975bdf66ced8acb": ["¿Guardar los cambios de ", ["name"], " antes de salir?"],
   "abd383c64e3bffbc": "Escena sin título",
-  "3729dbb371511bc5": "Los cambios que Blender no haya guardado se pierden si sales sin guardar.",
-  "2541a08ca2d0785f": "Blender tiene ediciones de catálogos de recursos sin guardar, que se descartan si sales sin guardar.",
-  "0110e029908031b5": [
-    "Blender no pudo guardar ",
-    ["images"],
-    ", así que sus ediciones se descartan si sales sin guardar."
+  "ab03f1ebb486c2b5": ["¿Reemplazar los cambios sin guardar de ", ["name"], "?"],
+  "1850c99e81f8674c": "Blender tiene cambios desde que volvió a cargar el archivo. Al restaurar, vuelven los cambios conservados y estos se conservan en su lugar como copia de recuperación, para que puedas restaurarlos de nuevo.",
+  "bb3694a645c2279c": "Restaurar cambios",
+  "72ddc52b46740eb7": [
+    ["name"],
+    " cambió en el disco. Blender lo cargará cuando termine el trabajo del agente que se está ejecutando en él."
   ],
-  "99a189ada0dec8d6": "Blender tiene ediciones de imagen sin guardar, que se descartan si sales sin guardar.",
-  "987f14c12622936d": "Salir sin guardar",
-  "e8c7d1ce2b0af442": "Guardar y salir",
-  "6622f61e4d1e8269": "Cerrar Blender",
-  "65ae389036e6cdc7": "Agente editando",
-  "518ac3ff2aa6ef15": "Menú circular de sombreado",
-  "3c4fc9997c212075": "Listo",
-  "62e7167b9f1aeba1": "Devolver el control",
-  "3530f8f9c35d9746": "Tomar el control",
+  "89eeeae242844327": [
+    ["name"],
+    " cambió en el disco. Blender lo cargará cuando se guarden o descarten sus ediciones de imagen sin guardar, ya que una copia de recuperación no puede conservarlas."
+  ],
+  "97636f77958313e5": [
+    ["name"],
+    " cambió en el disco. Blender lo cargará cuando se guarden o descarten sus ediciones de catálogos de recursos sin guardar, ya que una copia de recuperación no puede conservarlas."
+  ],
+  "a526c2d66bb0f04f": [
+    ["name"],
+    " cambió en el disco, pero Blender no pudo conservar antes sus cambios sin guardar, así que no ha cargado la nueva versión."
+  ],
+  "1e70c0ff8441a2f5": [
+    ["name"],
+    " cambió en el disco, pero Blender no pudo cargar la nueva versión. Lo intentará de nuevo cuando el archivo cambie."
+  ],
+  "ddc55069f603b0b8": "Blender sigue abierto: al salir se perderían sus ediciones de imagen sin guardar, que una copia de recuperación no puede conservar. Guárdalas o empaquétalas en Blender (Image › Save All Images o Image › Pack) o sal sin guardar.",
+  "6e026fc30c458fca": "Blender sigue abierto: al salir se perderían sus ediciones de catálogos de recursos sin guardar, que una copia de recuperación no puede conservar. Guárdalas en el explorador de recursos de Blender o sal sin guardar.",
+  "ba85d801732e90c2": [["program"], " está esperando a que guardes o descartes."],
+  "423a1bb48ac92f15": [
+    ["name"],
+    " cambió en el disco, así que Blender lo volvió a cargar. Sus cambios sin guardar se conservan como copia de recuperación."
+  ],
+  "0d2a85d48239cedd": "Hilo desconocido",
+  "62e0bce35c89c7f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["¿Eliminar la copia de trabajo de ", ["threads"], "?"],
+        "other": ["¿Eliminar ", ["count"], " copias de trabajo de ", ["threads"], "?"]
+      }
+    ]
+  ],
+  "1c0a92f00e75d938": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["master"],
+          " ha cambiado desde que T3 Code guardó esta copia, pero T3 Code no puede saber si el trabajo de ese hilo llegó a él. Eliminar la copia no se puede deshacer."
+        ],
+        "other": [
+          ["master"],
+          " ha cambiado desde que T3 Code guardó estas copias, pero T3 Code no puede saber si el trabajo de esos hilos llegó a él. Eliminarlas no se puede deshacer."
+        ]
+      }
+    ]
+  ],
+  "e34cd1d6c5fce42b": "Eliminar",
+  "637de598b02665b5": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["master"],
+          " ha cambiado desde que T3 Code guardó su copia de trabajo de ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code no puede saber si el trabajo de ese hilo llegó al original. Elimínala o consérvala hasta el ",
+          ["date"],
+          "."
+        ],
+        "other": [
+          ["master"],
+          " ha cambiado desde que T3 Code guardó ",
+          ["count"],
+          " copias de trabajo suyas de ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code no puede saber si el trabajo de esos hilos llegó al original. Elimínalas o consérvalas hasta el ",
+          ["date"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "bd7d1f05c7a1f56d": "Conservar",
+  "c87a5bc601eccec8": "No disponible en este host",
+  "2f53eb8a79f8e1a8": "Hosted Blender necesita un servidor Linux. Aún puedes abrir archivos 3D en la vista previa de archivos.",
+  "a1451e4da88142cd": "Hosted Blender no está configurado",
+  "32dadb04cbc8f039": "No hay ningún Hosted Blender en ejecución",
+  "b77f3e086fdf5cc1": "Abre un archivo .blend en la vista previa de archivos y elige Abrir en Hosted Blender.",
+  "f5282f03a106aa47": "Blender no se inició",
+  "1a707dab53951a60": "Blender no pudo abrir el archivo en la pantalla oculta. Comprueba que Blender lo abre y vuelve a abrirlo en Hosted Blender.",
+  "03e9697d26ec06a3": "Iniciando Blender…",
+  "b97a9826865b0ce5": ["Abriendo ", ["name"], " en la pantalla oculta."],
+  "d3093300a1c9f831": ["¿Descartar el guardado automático de ", ["name"], "?"],
+  "06febef227292de6": ["¿Descartar los cambios sin guardar de ", ["name"], "?"],
+  "bc895527f78c3e43": "Se conserva el archivo tal como se guardó por última vez. Esto no se puede deshacer.",
+  "8da2cb2319c96a81": "Descartar",
+  "f86bcc6bd16aebc8": [
+    ["name"],
+    " está fuera de este proyecto, así que T3 Code no puede volver a abrirlo. Sus cambios sin guardar se conservan en ",
+    ["path"],
+    "."
+  ],
+  "c6f73f2c2de980b3": [
+    ["name"],
+    " está fuera de este proyecto, así que T3 Code no puede volver a abrirlo."
+  ],
+  "b6e6de0c6a988fcd": [
+    "T3 Code conservó los cambios sin guardar de una escena sin título en ",
+    ["path"],
+    "."
+  ],
+  "fad9b9abf81fae7a": "Blender tenía abierta una escena sin título, que T3 Code no puede volver a abrir.",
+  "130f8e0b53401650": [
+    ["name"],
+    " ya no está en este proyecto, así que T3 Code no puede volver a abrirlo. Sus cambios sin guardar se conservan en ",
+    ["path"],
+    "."
+  ],
+  "859612460c163428": [
+    ["name"],
+    " ya no está en este proyecto, así que T3 Code no puede volver a abrirlo."
+  ],
+  "dcafb428ed2ac569": [
+    "Blender no pudo restaurar la copia de ",
+    ["name"],
+    ". La copia se conserva: vuelve a intentarlo, abre el archivo tal como se guardó por última vez o descarta la copia."
+  ],
+  "43ea2401c4e226a7": [
+    ["name"],
+    " se detuvo inesperadamente. Reiniciar abre el archivo tal como se guardó por última vez, o restaura su guardado automático más reciente."
+  ],
+  "2a0609a9a10951ef": [
+    ["name"],
+    " se detuvo inesperadamente. Reiniciar abre el archivo tal como se guardó por última vez."
+  ],
+  "f34d8221c7296e29": [
+    "T3 Code conservó estos cambios sin guardar de ",
+    ["name"],
+    " cuando Blender volvió a cargar el archivo tras cambiar en el disco. El archivo en el disco es más reciente que ellos."
+  ],
+  "2f8365ca32151694": [
+    "T3 Code cerró ",
+    ["name"],
+    " cuando este hilo se resolvió o T3 Code se detuvo, y conservó sus cambios sin guardar. Volver a abrir los restaura."
+  ],
+  "574ddbe5a324e642": [
+    "T3 Code sacó ",
+    ["name"],
+    " de este proyecto cuando terminó el hilo y lo guarda hasta 30 días. Reabrir lo devuelve y lo abre."
+  ],
+  "d5d2184055605b65": [
+    "T3 Code cerró ",
+    ["name"],
+    " cuando este hilo se resolvió o T3 Code se detuvo."
+  ],
+  "a64eb5874ed11a24": "Restaurar guardado automático",
+  "9f25feb90583ab95": "Reabrir",
+  "a1adbdf6da7d71f2": "Abrir lo último guardado",
+  "9f7e11e10f43ec0f": "Reiniciar",
+  "c70cba5f77f7abbd": "Blender se cerró inesperadamente",
+  "83116beaeed50f15": "Blender se cerró",
+  "cb163f83cbb5dc5f": "También se conservan:",
+  "33910cc9a4a3f4c1": "Tienes el control",
+  "a2634beeb459f568": "Otro dispositivo tiene el control",
+  "6efe72702e918bfb": "Viendo. Toca para tomar el control.",
+  "659bb4b6d90bb71c": "Viendo",
+  "e5190cc4661009f3": "Hay demasiadas personas viendo este Blender. Inténtalo más tarde.",
+  "cd62e757c78559ab": ["Hay demasiadas personas viendo ", ["program"], ". Inténtalo más tarde."],
+  "ec948326d4e54150": "Este dispositivo no puede reproducir la transmisión de Blender.",
+  "b8cfc3f96cb058da": ["Este dispositivo no puede reproducir la transmisión de ", ["program"], "."],
+  "555d9adc86e055b8": "No se puede acceder a la transmisión desde esta red. Seguimos intentándolo.",
+  "ee19406cbe61df11": "El visor de Blender se detuvo inesperadamente.",
+  "3b79dd88171046b7": ["El visor de ", ["program"], " se detuvo inesperadamente."],
+  "b43f18ef86381949": "Viewport de Blender",
+  "af16a3ba429d7532": ["Ventana de ", ["program"]],
+  "921084857192ecc5": "Otro dispositivo tomó el control de Blender",
+  "5716bc5d74bb044a": ["Otro dispositivo tomó el control de ", ["program"]],
+  "446c6729a8da3853": "Agente trabajando: interacción bloqueada",
+  "cbe0bc8e8cc3f4aa": "El visor se detuvo inesperadamente.",
+  "4349cfedecf10352": "Ver Blender",
+  "217ef77d94f58e64": ["Ver y controlar ", ["name"], " en el Hosted Blender de este hilo"],
+  "dde09928785b0105": "Hosted Blender está desactivado. Activa Programas alojados en Ajustes › Programas alojados en T3 Code para web o escritorio.",
+  "38455f5aa03c44de": "T3 Code aún no ha comprobado este servidor. Compruébalo en Ajustes › Programas alojados en T3 Code para web o escritorio.",
+  "b8e4a26fd72629b3": "el asistente de pantalla oculta de T3 Code",
+  "1ba662d397dbbc79": "un codificador H.264",
+  "ec03ad8212265586": "el plugin OpenGL de GStreamer",
+  "72cc80bbc13a8390": [
+    "A este servidor le falta: ",
+    ["list"],
+    ". Instálalo en el servidor y vuelve a abrir esto."
+  ],
+  "ceebfbc74f89ff33": ["Tu Blender de escritorio aún tiene cambios sin guardar en ", ["name"]],
+  "5eb3a796c464da79": "El Blender que guarde en segundo lugar sobrescribe el trabajo del otro.",
+  "208242a967273119": "No se pudo mover a T3 Code",
+  "03e7c50e85c4d878": "No se pudo abrir en Hosted Blender",
+  "528cc8cb184f89ea": ["Tu Blender de escritorio tiene cambios sin guardar en ", ["name"]],
+  "a79ea23a4dc80065": ["Tu Blender de escritorio tiene ", ["name"], " abierto"],
+  "ff5c1496383a2617": [
+    "Mover a T3 Code guarda ",
+    ["name"],
+    " en tu Blender de escritorio, con sus cambios sin guardar, cierra ese Blender y abre el archivo aquí. Su historial de deshacer se pierde. Abrir aquí el archivo guardado deja esos cambios sin guardar allí, y el Blender que guarde en segundo lugar sobrescribe el trabajo del otro."
+  ],
+  "37e25925baf5d5ff": [
+    "Mover a T3 Code guarda ",
+    ["name"],
+    " en tu Blender de escritorio, cierra ese Blender y abre el archivo aquí. Su historial de deshacer se pierde. Abrirlo también aquí deja dos Blender con un mismo archivo, y el que guarde en segundo lugar sobrescribe el trabajo del otro."
+  ],
+  "d275f939ae53a5c9": "Abrir aquí el archivo guardado",
+  "7921f099b612834b": "Abrir también aquí",
+  "521ef0c62dcde37e": "Mover a T3 Code",
+  "f59073367366b6ae": "Abrir en Hosted Blender",
   "b95d1b796e53bf8f": "Cerrar navegador",
   "08155183d8929aa3": "Atrás",
   "31e04598b19a2d2d": "Dirección",
@@ -11198,6 +11267,36 @@
   "607d719bf7cd6933": ["Activar ", ["environment"]],
   "a35685d9ad9de747": "Cargando entornos en la nube vinculados.",
   "91ca3ba7b2f9d6b6": "No hay más entornos en la nube vinculados.",
+  "eafabd7f251f7a5b": [
+    "Nuevo dispositivo conectado a ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " entorno"],
+        "other": [["count"], " entornos"]
+      }
+    ]
+  ],
+  "264a434905bff2fe": [
+    ["device"],
+    " se conectó a través de ",
+    ["product"],
+    ". Si no fuiste tú, quítalo en Ajustes → Acceso en T3 Code en cada ordenador."
+  ],
+  "6d9f3fb9c7f97392": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " dispositivo se conectó"],
+        "other": [["count"], " dispositivos se conectaron"]
+      }
+    ],
+    " a través de ",
+    ["product"],
+    ". Si no fuiste tú, quítalos en Ajustes → Acceso en T3 Code en cada ordenador."
+  ],
   "30da3cd3e5597bc9": "Qué probar",
   "561f8e3097bf9636": ["Contraer los detalles de ", ["environment"]],
   "e3bd74271920fc48": ["Expandir los detalles de ", ["environment"]],
@@ -11357,6 +11456,7 @@
   "fada2f9bd282f967": ["Miniatura guardada de ", ["name"]],
   "6dee4e738153ea4b": "Este archivo no tiene una miniatura guardada",
   "6401211cefd5c06d": "Blender guarda esta imagen con el archivo, así que puede estar desactualizada si un script guardó el archivo.",
+  "c9ddf61ff9c24f80": "Abre este archivo en T3 Code para escritorio o web para verlo en 3D.",
   "bbb646ab4aec078f": "Seleccionar texto",
   "0894d32c42fe7e31": "Texto sin formato",
   "f6709876b351298a": "Cerrar búsqueda de archivos",
@@ -11503,6 +11603,126 @@
   "94085cbbb38a0351": "Ensanchar panel",
   "d80ba0b64baf79e6": "Estrechar panel",
   "8451b629b604f32b": [["width"], " puntos de ancho"],
+  "8e87a705b94895b2": "En ejecución",
+  "1268bdc70c233005": "No se inició",
+  "5ed9495418623c58": "No se está ejecutando",
+  "3bc5519665b8498a": ["Copias de ", ["program"]],
+  "3084fd3b8658047f": "Copia de trabajo",
+  "4fcb0b52495d93a4": "No abierto",
+  "810e9c0cff6ecf25": "Maestro",
+  "be520d93150d76c5": "Compartido con los hilos que trabajan en él",
+  "f3efd55d5f2aa383": ["Copiar de vuelta a ", ["master"]],
+  "f6483d82e88034c7": "Programas alojados",
+  "9954c1c910b45117": "cambios sin guardar",
+  "d64484531a5bf4d1": "no se sabe si hay cambios sin guardar",
+  "7d9ae5f8b20b842a": "agente trabajando",
+  "0c6e0932901b0505": "se cerró inesperadamente",
+  "7b63495f8c115dc2": "no se inició",
+  "4598c88ce585c67f": "cerrado",
+  "c9695db6d0798a42": "tiene una copia de trabajo y un maestro",
+  "4ee8d31c6228e8c5": "Cerrar programas",
+  "4b31d93e30e2b7f8": "Programas",
+  "f3424581bef13657": "Un Blender de escritorio al que T3 Code no pudo consultar estaba abierto cuando se abrió el maestro, y puede que también lo tenga abierto. El que guarde en segundo lugar sobrescribe el trabajo del otro.",
+  "13b826832e3d2943": "No se pudo abrir el archivo maestro",
+  "34390d281c7b2c37": "Abierto en tu Blender de escritorio",
+  "cec6864d4dde0e8d": "El archivo maestro no está abierto en T3 Code",
+  "676103d12010540c": [
+    "Blender no pudo abrir ",
+    ["name"],
+    " en la pantalla oculta. Comprueba que Blender lo abre y vuelve a abrirlo."
+  ],
+  "0f948255d518548d": [
+    "Mover a T3 Code guarda ",
+    ["name"],
+    " en tu Blender de escritorio, con sus cambios sin guardar, cierra ese Blender y abre el archivo aquí. Se pierde su historial de deshacer."
+  ],
+  "9c4dc5e0bb8ee577": [
+    "Mover a T3 Code guarda ",
+    ["name"],
+    " en tu Blender de escritorio, cierra ese Blender y abre el archivo aquí. Se pierde su historial de deshacer."
+  ],
+  "09627b55d06c43ad": [
+    "Hay un Blender de escritorio abierto, pero T3 Code no puede acceder a su complemento MCP para ver si tiene ",
+    ["name"],
+    " abierto. Guarda y cierra el archivo allí antes de abrirlo aquí."
+  ],
+  "0f0bb5828602285d": [
+    ["name"],
+    " no está abierto en un Blender maestro. Los agentes copian ahí sus cambios comprobados."
+  ],
+  "329d38419390cf5b": "Abrir en T3 Code",
+  "17059b364a3f0d84": ["Iniciando ", ["program"], "…"],
+  "9c774c025c34022c": "Sin título",
+  "570542000af2d870": ["No se pudo volver a abrir ", ["program"]],
+  "c6b6b783ac727e95": [["program"], " se cerró inesperadamente"],
+  "927c81eb5825bd63": [["program"], " se cerró"],
+  "7e0b7369fce834cc": ["Tenía ", ["name"], " abierto."],
+  "66a4b3aec42cc2d4": [["program"], " no se inició"],
+  "9acbcc028772929f": ["Estado de ", ["program"]],
+  "b2b0196ed100a298": "Cambios sin guardar",
+  "8ed195c2190a21ae": "No se sabe si hay cambios sin guardar",
+  "518ac3ff2aa6ef15": "Menú circular de sombreado",
+  "3c4fc9997c212075": "Listo",
+  "62e7167b9f1aeba1": "Devolver el control",
+  "3530f8f9c35d9746": "Tomar el control",
+  "2c5102e714104f27": "Detalles de Blender",
+  "62f022aa4f95a2d6": ["Detalles de ", ["program"]],
+  "2129c4ba4ee03667": "El agente está trabajando: entrada rechazada",
+  "87129236b3fdb9d4": "Trabajando en el original",
+  "177877e493bbb790": "El maestro, compartido con los hilos que trabajan en él",
+  "a88a5f313dac798f": "Guardado",
+  "2ffa86fd5748d588": "Sin guardar: no se sabe",
+  "7d0fd0bf8ce51b3b": ["Memoria de ", ["program"], " ", ["size"]],
+  "bd6a58395e1d19d4": ["Los agentes pueden usar ", ["program"]],
+  "20e9f5a5845c66cd": ["Los agentes no pueden usar ", ["program"]],
+  "19115238378aaf50": [
+    "Permitir agentes cubre las herramientas de ",
+    ["program"],
+    " de T3 Code. Un MCP que un agente haya conectado por su cuenta no está cubierto."
+  ],
+  "fb49b668680c6727": "Cambiar en Ajustes",
+  "ff8939d10f7d8f92": "Salir de Blender",
+  "cefb0f560771dc8b": ["Salir de ", ["program"]],
+  "e52ee429378519eb": "¿Abrir de todos modos?",
+  "e4d7b23aba918caf": "Abrirlo puede ralentizar el equipo. T3 Code nunca detiene un programa en ejecución para liberar memoria: cierra uno para hacer sitio.",
+  "6a0dfd9f2ccbc4bc": "Abrir de todos modos",
+  "e3bbf8cfc388e3fb": ["No se pudo copiar de vuelta a ", ["master"]],
+  "f8e39902f216fd4d": ["Copiado de vuelta a ", ["master"]],
+  "fe5447fbfcc0e4aa": [["name"], " cambió desde que se hizo esta copia de trabajo"],
+  "7f94c94667de2eb1": [
+    "Copiar de vuelta reemplaza ",
+    ["name"],
+    " con la copia de trabajo, y lo que cambió en él desde entonces se pierde."
+  ],
+  "fbf914272f5242ba": ["Reemplazar ", ["name"]],
+  "9fb42df7c6181ae9": "No se pudo cerrar Blender",
+  "a505fa8cd85bdc88": "Blender no respondió, así que sigue abierto con sus cambios. Si sigue sin responder, volver a elegir «Salir sin guardar» lo detiene y conserva lo último que Blender guardó automáticamente.",
+  "6e3405b92f1c0411": "Blender no respondió, así que sigue abierto y la salida no se hará más tarde por sí sola. Vuelve a intentarlo cuando Blender termine lo que está haciendo.",
+  "f403f10da44df991": ["No se pudo cerrar ", ["program"]],
+  "ffd02c71306f0d1c": [
+    "Los cambios que ",
+    ["program"],
+    " no ha guardado se pierden si cierras sin guardar."
+  ],
+  "5ddb2a81922744cf": [
+    "«Salir» cierra ",
+    ["program"],
+    " como su ✕, y te pregunta por los cambios que no ha guardado."
+  ],
+  "3729dbb371511bc5": "Los cambios que Blender no haya guardado se pierden si sales sin guardar.",
+  "2541a08ca2d0785f": "Blender tiene ediciones de catálogos de recursos sin guardar, que se descartan si sales sin guardar.",
+  "0110e029908031b5": [
+    "Blender no pudo guardar ",
+    ["images"],
+    ", así que sus ediciones se descartan si sales sin guardar."
+  ],
+  "99a189ada0dec8d6": "Blender tiene ediciones de imagen sin guardar, que se descartan si sales sin guardar.",
+  "08a7ed3559914bbc": ["Blender tiene ahora ", ["name"], " abierto."],
+  "5804247e7831d26e": [["program"], " tiene ", ["name"], " abierto ahora."],
+  "1975bdf66ced8acb": ["¿Guardar los cambios de ", ["name"], " antes de salir?"],
+  "987f14c12622936d": "Salir sin guardar",
+  "f0a4283faf8a9b3e": "Salir",
+  "e8c7d1ce2b0af442": "Guardar y salir",
   "f5e7433b460e2114": "No se añadió el proyecto",
   "3b89afbe41e33667": "Ruta de la carpeta",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],
@@ -12077,6 +12297,7 @@
     ["version"],
     ". El servidor se reiniciará y se volverá a conectar. Los hilos en ejecución pueden interrumpirse."
   ],
+  "933aaa950fc4922b": "Programas y perfiles",
   "cc6d88f9820517a8": "Actualiza la app de escritorio en esta máquina.",
   "41b67c1c5549c994": ["Actualiza y reinicia ", ["product"], " en esta máquina."],
   "3ca016f9b59fd6a9": "Estado de los proveedores actualizado.",
@@ -12105,6 +12326,83 @@
     },
     " al enviar."
   ],
+  "0fae187c501f0986": "Actualiza T3 Code en este servidor para ver sus perfiles de programas.",
+  "8db3a7a3697323bf": "Los programas se ejecutan en una pantalla oculta de este servidor, junto a su hilo.",
+  "78cf323545b64618": "Reintentar",
+  "c1686e1830394685": "Perfiles",
+  "f799f1dd8c7c7416": "Revisar",
+  "063404cd5a667474": "Perfil",
+  "75c57eb18006a63e": "Este perfil ya no existe.",
+  "039ab6cefa90e359": "Programa",
+  "f7e96b2bada7af2a": "Instaladas",
+  "0920515e77ee0e37": "Confirmado",
+  "67b6378c2e9741f3": "Agentes",
+  "1576ca9943828f5c": "Sí",
+  "23cc5aaa9124554a": "Comando",
+  "29648cc79865fc8c": "Entorno",
+  "341f1d2f62ef52b2": "Nada añadido",
+  "ffd773f2da462bea": "Ninguno registrado",
+  "ac74882bc491df69": "Sin confirmar",
+  "d9a2639c1dff04d1": "Cambiado por ti",
+  "107867b709cef702": "Permitir agentes",
+  "7f5a086b5b56bcc8": "Los agentes pueden abrir y manejar este programa con las herramientas de programas de T3 Code.",
+  "13e998cdb3617b7d": "Los agentes no pueden abrir ni manejar este programa; T3 Code rechaza sus herramientas de programas.",
+  "552da797918db1d7": "Programa",
+  "67c7688cafa71e03": "Audio",
+  "890eaa2815a77b26": "Activado. Su sonido llega a tu PipeWire, que también le da tu micrófono. Desactivar el audio no bloquea el micrófono.",
+  "1f2edb4f23f27c84": "Desactivado. T3 Code no le pasa tus sockets de PipeWire ni PulseAudio, así que no obtiene por ellos ni tu sonido ni tu micrófono. Un perfil con el audio activado obtiene ambos.",
+  "0aaa1645be342680": "Abre",
+  "4b5e312801055dd9": "Una carpeta, trabajada en su sitio",
+  "2dbedc209cc63350": "Vacío, sin archivo",
+  "acca76b462994ec0": "Una copia de trabajo del archivo",
+  "a8980b9cdc53e6dc": "El propio archivo",
+  "405ec956695a9033": "Desde su complemento de control",
+  "db8b3c254ad94d05": [
+    "Del título de la ventana, que muestra ",
+    ["marker"],
+    " mientras haya cambios sin guardar"
+  ],
+  "fe03ccdada3a7d95": "Desconocido: T3 Code no puede leerlo, así que nunca da por guardado el archivo",
+  "4388902a8ba62a8c": "Recuperación",
+  "16f7d48cb24828d3": "Ha cambiado desde que lo confirmaste",
+  "8e519a26f8375206": "Revisa lo que ejecuta este perfil",
+  "503c71664d901bba": "El perfil, o el programa que encuentra, ya no es lo que confirmaste. El programa, el comando y el entorno de abajo se ejecutan como tú en este servidor cada vez que se abre. Hasta que los vuelvas a confirmar, los agentes solo lo abren en hilos con acceso total.",
+  "cadf1c9510afa90e": "Nadie lo ha confirmado desde que se creó o se cambió por última vez. El programa, el comando y el entorno de abajo se ejecutan como tú en este servidor cada vez que se abre. Hasta que los confirmes, los agentes solo lo abren en hilos con acceso total.",
+  "482666eb154ed12e": "Confirmar",
+  "12518be574350ca8": "Para confirmar necesitas acceso a la terminal en este servidor.",
+  "e34fa06223ea12f5": "T3 Code construye el arranque de este programa por sí mismo, así que su perfil no se puede cambiar aquí.",
+  "98b0ed2b671296ee": "Para cambiar perfiles necesitas acceso a los ajustes y a la terminal en este servidor.",
+  "424b5274fe009b79": "Eso no es un JSON válido.",
+  "9fe38ba45ff9c672": ["Eso no es un cambio válido: ", ["detail"]],
+  "3bc9efb0c0d9dcde": ["Eso no es un perfil válido: ", ["detail"]],
+  "86045bd6fe1d5bc7": ["Mantén su id, ", ["id"], "."],
+  "76238a49b07090c5": "El servidor no envió ninguna revisión que confirmar. Actualiza T3 Code allí.",
+  "e3c6bf8119fc787d": "No se pudo cambiar el perfil",
+  "8276213fe6849570": [
+    "Tus cambios a ",
+    ["program"],
+    ", en JSON. Los campos que omitas siguen las actualizaciones de T3 Code."
+  ],
+  "5ba3dc8eb86fc2e9": "El perfil completo, en JSON.",
+  "0e9d56e5efb19101": "JSON del perfil",
+  "27f245926ee7b773": "Previsualízalo para ver qué ejecuta. Guardar confirma exactamente eso.",
+  "f9f901f39ebb0442": "Guardar confirma que esto se ejecuta como tú en este servidor cada vez que se abre:",
+  "596dcde37ff0e0b8": "Vista previa",
+  "27bcdf05e6dde37b": "Guardar",
+  "381e15c1ad0bb9c5": "Editar",
+  "078d4e914a82a713": "Restablecer",
+  "d5dd8a8ca0673c4b": "¿Volver al perfil propio de T3 Code?",
+  "fd71fd384f173baf": "Eliminar",
+  "959cd4009c677554": "¿Eliminar este perfil? Después, ni tú ni los agentes podréis abrirlo.",
+  "8645a3b5589a0113": "Incluido",
+  "1ab36d42c3f37370": "Creado por un agente",
+  "b4e7e7a3edd9a40f": "Creado por ti",
+  "693ea2b78c273b2a": "Instaladas",
+  "371f005cf0a097e0": "Agentes activados",
+  "0a8c3f60f85d2786": "Agentes desactivados",
+  "6a2715446c24118e": ["Busca ", ["programs"], "."],
+  "f919dc8b99588226": "Ninguno está ahora en este servidor.",
+  "beca1a61a61aaf50": ["En este servidor es ", ["program"], "."],
   "06cd6b2977eca575": "Se aplica al cuadro de mensaje cuando hay un teclado físico conectado.",
   "594e7e2af13a8e52": "Los teléfonos muestran las cuatro primeras secciones activadas; las barras de las tabletas Android muestran todas las activadas. Las secciones restantes aparecen arriba en Ajustes. Las secciones ocultas solo aparecen aquí. Ajustes siempre queda al final. Se guarda en este dispositivo.",
   "e4ae57e5f7524e2b": "Elige qué enlaces aparecen en la navegación. Ajustes siempre permanece visible. Se guarda en este dispositivo.",
@@ -12905,12 +13203,8 @@
   "62180f6d3648fd2f": "No hay mensajes esperando en esta cola.",
   "d506b798402041ab": "Enviar ahora",
   "93588122692ad0be": "Abriendo hilo…",
-  "9950fe1527269349": "Entorno no añadido",
-  "1ff116090cdf42cb": "Añádelo para abrir este hilo.",
   "8f8642c009bcb299": [["environment"], " está desactivado"],
-  "59663bc2895bd020": "Hilo no encontrado",
   "25d88defe97b83fd": "Actívalo para abrir este hilo.",
-  "c7e754bdace59255": ["Puede estar eliminado o no estar en ", ["environment"], "."],
   "3736b4f57bef5d72": "Activar",
   "867fcf71df86d4e0": ["Conectando con ", ["environment"]],
   "004a7c346792b455": ["No se puede acceder a ", ["environment"]],
@@ -12949,7 +13243,9 @@
   "fd0e3dabf28f6c06": "Ajustes del hilo",
   "92482884b20a2264": "Cancelar ajustes del hilo",
   "686ff5c5493e3e5b": "Filtros de modelos",
+  "056a7d2d40da10d3": "Solo favoritos",
   "c1899370994a56c8": "Proveedor",
+  "3810eda57e4cf9bb": "Mostrar modelos antiguos",
   "6981a79a41fb2188": "Guardar",
   "58ca2fa0558f5710": "Hecho",
   "44e006e05711cd76": "Opción",
@@ -13143,7 +13439,6 @@
   "dcdf040dcbb09692": "Reintentar la preparación del espacio de trabajo",
   "63023e9894d35df8": [["summary"], ": ", ["message"]],
   "7d74a624fd65f8a2": "Mantén pulsado para copiar.",
-  "8657b4fbc05cc08e": "Verificar cuenta de Google",
   "5bc8a1e94c73fec7": [["preview"], ", falló la llamada a la herramienta"],
   "8c619cae0c6c6a08": [["preview"], ", sesión iniciada"],
   "366f45c9a43941f7": "Abre el hilo de este agente. Mantén pulsado para copiar.",
@@ -13694,124 +13989,5 @@
   "1ab119761e56e578": "Define las apariencias clara y oscura",
   "24acaf6376f08666": ["Tema ", ["theme"]],
   "fc81bc22e1922b68": ["Apariencia ", ["mode"]],
-  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran.",
-  "8c543c73a3b7c3f5": "Quitar un servidor MCP",
-  "97c5edf5963a188d": "Listar servidores MCP",
-  "aef5df95b3f3c660": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Revisó los servidores MCP ", ["count"], " vez"],
-        "other": ["Revisó los servidores MCP ", ["count"], " veces"]
-      }
-    ]
-  ],
-  "51963f5d0bd9ccdf": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Listó los servidores MCP",
-        "declined": "Se rechazó listar los servidores MCP",
-        "failed": "No se pudieron listar los servidores MCP",
-        "inProgress": "Listando servidores MCP",
-        "other": "Listando servidores MCP",
-        "stopped": "Se detuvo el listado de servidores MCP"
-      }
-    ]
-  ],
-  "b4bd920198f2446f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Quitó ", ["count"], " servidor MCP"],
-        "other": ["Quitó ", ["count"], " servidores MCP"]
-      }
-    ]
-  ],
-  "eb9a5eca00ab1289": "Configurar un servidor MCP",
-  "e6cda34a73899236": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Configuró un servidor MCP",
-        "declined": "Se rechazó configurar un servidor MCP",
-        "failed": "No se pudo configurar un servidor MCP",
-        "inProgress": "Configurando un servidor MCP",
-        "other": "Configurando un servidor MCP",
-        "stopped": "Se detuvo la configuración de un servidor MCP"
-      }
-    ]
-  ],
-  "e9b9f9db57cc859f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Configuró ", ["count"], " servidor MCP"],
-        "other": ["Configuró ", ["count"], " servidores MCP"]
-      }
-    ]
-  ],
-  "5ab61492f25b40ff": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Quitó un servidor MCP",
-        "declined": "Se rechazó quitar un servidor MCP",
-        "failed": "No se pudo quitar un servidor MCP",
-        "inProgress": "Quitando un servidor MCP",
-        "other": "Quitando un servidor MCP",
-        "stopped": "Se detuvo la eliminación de un servidor MCP"
-      }
-    ]
-  ],
-  "f80b4b6d124f8863": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Intentó configurar ", ["count"], " servidor MCP"],
-        "other": ["Intentó configurar ", ["count"], " servidores MCP"]
-      }
-    ]
-  ],
-  "b9a1b086b2f18ed6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Intentó quitar ", ["count"], " servidor MCP"],
-        "other": ["Intentó quitar ", ["count"], " servidores MCP"]
-      }
-    ]
-  ],
-  "888e374f90f72c5c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Intentó revisar los servidores MCP ", ["count"], " vez"],
-        "other": ["Intentó revisar los servidores MCP ", ["count"], " veces"]
-      }
-    ]
-  ],
-  "dde09928785b0105": "Hosted Blender está desactivado. Activa Programas alojados en Ajustes › Programas alojados en T3 Code para web o escritorio.",
-  "38455f5aa03c44de": "T3 Code aún no ha comprobado este servidor. Compruébalo en Ajustes › Programas alojados en T3 Code para web o escritorio.",
-  "ba85d801732e90c2": [["program"], " está esperando a que guardes o descartes."],
-  "11de6c63caf4db34": [["name"], " ocupa ", ["size"], " de memoria de GPU"],
-  "d5536e98e28776fb": [["name"], " ocupa ", ["size"]],
-  "4b671857d16e9b4c": "otros programas",
-  "49413c98411cc711": [
-    "No hay suficiente memoria de GPU: ",
-    ["holders"],
-    ". ¿Abrir de todos modos?"
-  ],
-  "7ed7658fb45e1d05": ["No hay suficiente memoria: ", ["holders"], ". ¿Abrir de todos modos?"],
-  "e52ee429378519eb": "¿Abrir de todos modos?",
-  "6a0dfd9f2ccbc4bc": "Abrir de todos modos"
+  "8d545d54c0a9e950": "Oculta los comandos, ediciones y búsquedas que ejecutan los agentes. Ocultar las correctas mantiene los fallos. Zen solo muestra las respuestas finales. Las aprobaciones, preguntas y errores siempre se muestran."
 }
