@@ -5,8 +5,10 @@ to the Programs pane and reachable by that thread's agent. Everything T3 knows a
 (how to find, install, launch, show, close and reach it) is its profile, checked by
 `HostedProgramProfile` in [contracts](../../packages/contracts/src/hostedProgram.ts); the shipped
 ones sit beside [`blenderProfile.ts`](../../apps/server/src/hostedProgram/blenderProfile.ts). A
-fact about one program goes in its profile, never as a branch in the service. The service, the
-helper and the client code live under their hosted Blender names.
+fact about one program goes in its profile, never as a branch in the service
+([`HostedProgram.ts`](../../apps/server/src/hostedProgram/HostedProgram.ts)), and what only Blender
+does goes in Blender's hook (see The control hook). The helper and much of the client code keep
+their hosted Blender names.
 
 ## Upgrading never moves a file
 
@@ -163,8 +165,8 @@ the agent's, through its MCP and its profile's instructions.
 
 ### One record per quit
 
-Every quit T3 asks of a program is one `QuitRequest` in
-[`HostedProgram.ts`](../../apps/server/src/hostedProgram/HostedProgram.ts), so an answer is matched
+Every quit T3 asks of a program is one `QuitRequest` on its instance
+([`programInstance.ts`](../../apps/server/src/hostedProgram/programInstance.ts)), so an answer is matched
 to the quit it answers and a late one to a quit T3 gave up on. Whether the program stays open, a
 close is owed, a discard counts, and whether the run ended closed or stopped are read from those
 records, in one place each. Do not add flags beside them. An answer to a quit nothing still
@@ -208,8 +210,17 @@ plugin sends; the encoders below it are what T3 sends) over the Unix socket name
 `T3_CONTROL_SOCKET`. The profile lists what the hook supports; T3 sends it nothing else and falls
 back to the ✕ close above for the rest, so a hook with only state and save is saved through the hook
 and closed by its window's ✕. Blender's add-on is the first hook, and its viewport handshake,
-Timeline, view links, agent grant and Move into T3 are its extension, which only shipped profiles
+Timeline, view links, desktop checks and Move into T3 are its extension, which only shipped profiles
 have.
+
+The service never asks which extension a profile names. Where an extension's rules differ from
+every other hook's, it reads them from the hook (`ProgramHook`: `CORE_HOOK` for any profile without
+an extension), and it calls the extension (`HookExtension`) to launch the program and at each point
+the program's display or connection changes. Blender's is
+[`blenderHook.ts`](../../apps/server/src/hostedProgram/blenderHook.ts); a new rule for Blender goes
+there or in a fact of the hook, never in a branch of the service. The agent listener a hook opens on
+`agentAccess`, and a master's relays to it, stay in the service: any hook that `ownsAgentListener`
+uses them.
 
 What a plugin author must honour:
 
