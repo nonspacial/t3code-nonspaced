@@ -13,6 +13,7 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import {
   HostedBlenderError,
   type HostedBlenderHeldList,
+  type HostedBlenderKeptCopy,
   type HostedBlenderRunningList,
   type HostedBlenderThreadState,
   type HostedProgramProfile,
@@ -15109,6 +15110,7 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           NodeFS.chmodSync(freecad.part, 0o640);
           NodeChildProcess.execFileSync("setfacl", ["-m", "u:nobody:r", freecad.part]);
           const access = () => ({
+            uid: NodeFS.statSync(freecad.part).uid,
             gid: NodeFS.statSync(freecad.part).gid,
             mode: NodeFS.statSync(freecad.part).mode & 0o7777,
             acl: NodeChildProcess.execFileSync("getfacl", ["-p", "--omit-header", freecad.part], {
@@ -15199,6 +15201,181 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
             }),
           ).toEqual({ status: "copied" });
           expect(objects()).toMatch(/OBJECTS\s*$/m);
+        }).pipe(Effect.scoped),
+    );
+
+    /**
+     * FreeCAD as a profile whose program autosaves where its recovery rules look: a macro run at
+     * launch saves a copy of the open document as `name` into the launch's own TMPDIR, once,
+     * a few seconds in, and `rule` names it. FreeCAD's own recovery is in a folder of its own,
+     * which no rule names.
+     */
+    const autosavingFreecad = (
+      dir: string,
+      name: string,
+      rule: string = name,
+    ): HostedProgramProfile => {
+      const macro = NodePath.join(dir, "autosave.py");
+      NodeFS.writeFileSync(
+        macro,
+        [
+          "import os",
+          "import FreeCAD as App",
+          "from PySide import QtCore",
+          "def autosave():",
+          "    doc = App.ActiveDocument",
+          "    if doc is None:",
+          "        QtCore.QTimer.singleShot(500, autosave)",
+          "        return",
+          `    target = os.path.join(os.environ["TMPDIR"], ${JSON.stringify(name)})`,
+          // saveCopy adds .FCStd to a name without it.
+          '    doc.saveCopy(target + ".partial.FCStd")',
+          '    os.replace(target + ".partial.FCStd", target)',
+          "QtCore.QTimer.singleShot(3000, autosave)",
+        ].join("\n"),
+      );
+      return {
+        ...FREECAD_PROFILE,
+        launch: { ...FREECAD_PROFILE.launch, command: ["freecad", "{file}", macro] },
+        recovery: { files: [{ name: rule }], note: "FreeCAD autosaves through a macro." },
+      };
+    };
+
+    /** The launch's own TMPDIR once the autosave named `name` is in it, and its bytes. */
+    const autosaveOf = Effect.fn(function* (
+      freecad: Effect.Success<ReturnType<typeof realFreecad>>,
+      name: string,
+    ) {
+      const launches = NodePath.join(freecad.dir, "userdata", "hosted-programs", "freecad");
+      yield* appearsUnder(launches, () =>
+        freecad.launchTemps().some((tmp) => NodeFS.existsSync(NodePath.join(tmp, name))),
+      );
+      const tmp = freecad.launchTemps().find((dir) => NodeFS.existsSync(NodePath.join(dir, name)))!;
+      return { tmp, bytes: NodeFS.readFileSync(NodePath.join(tmp, name)) };
+    });
+
+    it.live(
+      "#195: a profile edited while FreeCAD runs, then T3 dies: salvage keeps the run's autosave by the rules it launched with",
+      () =>
+        Effect.gen(function* () {
+          const freecad = yield* realFreecad("real-freecad-195-edited");
+          const launched = autosavingFreecad(
+            freecad.dir,
+            "part_autosave.FCStd",
+            "{stem}_autosave.FCStd",
+          );
+          const launches = NodePath.join(
+            freecad.dir,
+            "userdata",
+            "hosted-programs",
+            "freecad",
+            "launches",
+          );
+          const left = NodePath.join(freecad.dir, "left-launch");
+          let launchName = "";
+          let autosaved = Buffer.alloc(0);
+          yield* Effect.gen(function* () {
+            const first = yield* serviceFor(freecad.layer);
+            const awaitState = yield* freecad.watch(first);
+            yield* first.open({ threadId, relativePath: "part.FCStd" }, { profile: launched });
+            yield* awaitState(knownClean);
+            const saved = yield* autosaveOf(freecad, "part_autosave.FCStd");
+            autosaved = saved.bytes;
+            yield* first.screenshot(freecad.target).pipe(
+              Effect.tap((frame) =>
+                Effect.sync(() => {
+                  const proof = hostEnvironment["T3_PROGRAM_PROOF_DIR"];
+                  if (proof !== undefined)
+                    NodeFS.writeFileSync(
+                      NodePath.join(proof, "freecad-195-01-autosaved-before-edit.png"),
+                      frame.png,
+                    );
+                }),
+              ),
+            );
+            // T3 dies here: its launch folder is what it leaves, and no card.
+            launchName = NodePath.basename(NodePath.dirname(saved.tmp));
+            NodeFS.cpSync(NodePath.join(launches, launchName), left, { recursive: true });
+            process.kill(freecad.freecadPid(freecad.threadTemp()), "SIGKILL");
+          }).pipe(Effect.scoped);
+          NodeFS.rmSync(
+            NodePath.join(freecad.dir, "userdata", "hosted-programs", "blender", "recovery"),
+            { recursive: true, force: true },
+          );
+          NodeFS.cpSync(left, NodePath.join(launches, launchName), { recursive: true });
+          // The person edited the profile meanwhile: its autosaves have another name now.
+          const edited: HostedProgramProfile = {
+            ...launched,
+            recovery: { files: [{ name: "{stem}.recover" }], note: "Edited." },
+          };
+          const second = yield* serviceFor(
+            freecad.layer.pipe(
+              Layer.provide(Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, edited]))),
+            ),
+          );
+          // Salvage runs beside the starting service: its card is published once it has run.
+          const isPart = (kept: HostedBlenderKeptCopy) =>
+            kept.file.kind === "workspace" && kept.file.relativePath === "part.FCStd";
+          yield* second.threadState(threadId).pipe(
+            Stream.filter((state) =>
+              othersOf(state).some((other) => "copies" in other && other.copies.some(isPart)),
+            ),
+            Stream.runHead,
+          );
+          const card = (yield* second.keptCopies(threadId)).find(isPart);
+          expect(card).toMatchObject({ recovery: true });
+          assert(card?.copyPath !== undefined);
+          expect(NodeFS.readFileSync(card.copyPath).equals(autosaved)).toBe(true);
+          expect(
+            freecad.console(
+              [
+                "import FreeCAD as App",
+                `doc = App.openDocument(${JSON.stringify(card.copyPath)})`,
+                'print("OBJECTS", " ".join(o.Name for o in doc.Objects))',
+              ].join("\n"),
+            ),
+          ).toContain("OBJECTS Box");
+          const proof = hostEnvironment["T3_PROGRAM_PROOF_DIR"];
+          if (proof !== undefined) {
+            NodeFS.writeFileSync(
+              NodePath.join(proof, "freecad-195-01-salvaged.json"),
+              JSON.stringify({ card, bytes: autosaved.length }, null, 2),
+            );
+          }
+        }).pipe(Effect.scoped),
+    );
+
+    it.live(
+      "#195: FreeCAD's autosave named record.json survives its crash and two starts byte for byte",
+      () =>
+        Effect.gen(function* () {
+          const freecad = yield* realFreecad("real-freecad-195-record-json");
+          const profile = autosavingFreecad(freecad.dir, "record.json");
+          yield* freecad.service.open({ threadId, relativePath: "part.FCStd" }, { profile });
+          yield* freecad.awaitState(knownClean);
+          const { bytes } = yield* autosaveOf(freecad, "record.json");
+          yield* freecad.frame("freecad-195-02-autosaved-as-record-json");
+          process.kill(freecad.freecadPid(freecad.threadTemp()), "SIGKILL");
+          yield* freecad.awaitState((state) => state.status === "crashed");
+          const copies: Array<unknown> = [];
+          for (const start of [1, 2]) {
+            const kept = yield* Effect.scoped(
+              serviceFor(freecad.layer).pipe(
+                Effect.flatMap((service) => service.keptCopies(threadId)),
+              ),
+            );
+            const card = kept.find((copy) => copy.recovery);
+            assert(card?.copyPath !== undefined, `start ${start}`);
+            expect(NodeFS.readFileSync(card.copyPath).equals(bytes), `start ${start}`).toBe(true);
+            copies.push({ start, card });
+          }
+          const proof = hostEnvironment["T3_PROGRAM_PROOF_DIR"];
+          if (proof !== undefined) {
+            NodeFS.writeFileSync(
+              NodePath.join(proof, "freecad-195-02-record-json.json"),
+              JSON.stringify({ bytes: bytes.length, copies }, null, 2),
+            );
+          }
         }).pipe(Effect.scoped),
     );
 
