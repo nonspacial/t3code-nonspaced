@@ -34,6 +34,9 @@ export type HostedProgramProfileId = typeof HostedProgramProfileId.Type;
 /** Blender's shipped profile: what `hostedBlender.*`, the old stream route and old records mean. */
 export const BLENDER_PROFILE_ID = "blender";
 
+/** TouchDesigner's shipped profile, which shares the person's own Wine prefix. */
+export const TOUCHDESIGNER_PROFILE_ID = "touchdesigner";
+
 /** Viewers of every profile's program, under `<profile>/`. */
 export const HOSTED_PROGRAM_STREAM_PATH = "/api/hosted-program-stream";
 export const hostedProgramStreamPath = (profile: HostedProgramProfileId) =>
@@ -202,7 +205,8 @@ export const HostedProgramProfile = closed({
   recovery: closed({
     /**
      * Names in the instance's private temp folder, the newest kept: `{stem}` is the open file's
-     * name without its extension, `#` one or more digits. `untitled` stands in for a `{stem}`
+     * name without its extension, `#` one or more digits. A name starting `{projectDir}/` is in
+     * the open file's own folder instead, and is copied, never moved. `untitled` stands in for a `{stem}`
      * name while no file is open; `sinceOpen` takes only files newer than the open file.
      */
     files: Schema.Array(
@@ -215,6 +219,16 @@ export const HostedProgramProfile = closed({
     note: Schema.String,
   }),
   quit: Schema.optionalKey(closed({ saveShortcut: Schema.optionalKey(TrimmedNonEmptyString) })),
+  /** How T3 asks its window to close, as its ✕ does. */
+  close: Schema.optionalKey(
+    closed({
+      /**
+       * How long the program has to answer a close, by closing or showing its prompt, before T3
+       * says it gave none: 3000 without it. A busy program under Wine can take longer.
+       */
+      answerTimeoutMs: Schema.optionalKey(PositiveInt),
+    }),
+  ),
   /** A plugin inside the program that tells T3 its state and saves, quits and reloads for it. */
   hook: Schema.optionalKey(
     closed({

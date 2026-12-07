@@ -1,87 +1,48 @@
 import {
   BLENDER_PROFILE_ID,
   type HostedBlenderRunningList,
-  type HostedProgramLaunchPreview,
-  type HostedProgramLaunchValue,
   type HostedProgramProfile,
   HostedProgramUnknownProfileError,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
-import { launchPreview } from "./BlenderLaunch.ts";
+import { launchPreview, type SoundSockets } from "./BlenderLaunch.ts";
 import { mcpPreview } from "./blenderMcpStdio.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { CONTROL_SOCKET_ENV } from "./controlHook.ts";
 import type { HostedBlenderReadiness } from "./HostedBlenderSetup.ts";
-import {
-  fillPlaceholders,
-  hookArguments,
-  launchParts,
-  markLaunchValue as mark,
-  programCommand,
-} from "./programProfile.ts";
 import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
 
-const launchValue = (value: HostedProgramLaunchValue) => ({ value });
-
-/**
- * What a launch of a profile without Blender's extension runs, as `programHelperArguments`
- * builds it after the helper's own options, and the variables the server and the helper set.
- */
-const programLaunchPreview = (profile: HostedProgramProfile): HostedProgramLaunchPreview => {
-  const opened =
-    profile.project.kind === "folder" ? { folder: mark("folder") } : { file: mark("file") };
-  const argv = [
-    ...programCommand(profile, mark("program"), { ...opened, instanceId: mark("instanceId") }),
-    ...hookArguments(profile, {}),
-  ];
-  const display = profile.launch.display;
-  return {
-    command: argv.map((arg) => ({ parts: launchParts(arg) })),
-    env: [
-      ...Object.entries(profile.launch.env ?? {}).map(([name, value]) => ({
-        name,
-        parts: launchParts(fillPlaceholders(value, { instanceId: mark("instanceId") })),
-      })),
-      { name: "T3_PROGRAM_PROFILE", parts: [profile.id] },
-      { name: "T3_PROGRAM_INSTANCE_ID", parts: [launchValue("instanceId")] },
-      ...(profile.hook === undefined
-        ? []
-        : [{ name: CONTROL_SOCKET_ENV, parts: [launchValue("controlSocket")] }]),
-      { name: "XDG_RUNTIME_DIR", parts: [launchValue("privateRuntime")] },
-      { name: "TMPDIR", parts: [launchValue("privateTemp")] },
-      ...(display === "x11"
-        ? [{ name: "XDG_SESSION_TYPE", parts: ["x11"] }]
-        : [{ name: "WAYLAND_DISPLAY", parts: [launchValue("waylandDisplay")] }]),
-      ...(display === "wayland" ? [] : [{ name: "DISPLAY", parts: [launchValue("x11Display")] }]),
-      ...(profile.launch.audio
-        ? [
-            { name: "PIPEWIRE_REMOTE", parts: [launchValue("pipewire")] },
-            { name: "PULSE_SERVER", parts: [launchValue("pulse")] },
-          ]
-        : []),
-      { name: "LABWC_UPDATE_ACTIVATION_ENV", parts: ["0"] },
-    ],
-  };
-};
+/** Which of the person's sound sockets the helper would find now, as it looks for them. */
+export const soundSockets = Effect.fn("profileRoute.soundSockets")(function* () {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const runtime = (yield* HostProcess.Environment).XDG_RUNTIME_DIR;
+  if (runtime === undefined || runtime === "") return { pipewire: false, pulse: false };
+  const exists = (name: string) =>
+    fileSystem.exists(path.join(runtime, name)).pipe(Effect.orElseSucceed(() => false));
+  return { pipewire: yield* exists("pipewire-0"), pulse: yield* exists("pulse/native") };
+});
 
 /**
  * The profiles this build ships, in the order Settings lists them, with what each runs. Blender's
  * MCP is the one setup's `readiness` resolved, as sessions launch it.
  */
-export const shippedProfiles = (readiness: HostedBlenderReadiness | null) => [
+export const shippedProfiles = (readiness: HostedBlenderReadiness | null, sound: SoundSockets) => [
   {
     profile: BLENDER_PROFILE,
-    launch: launchPreview(BLENDER_PROFILE),
+    launch: launchPreview(BLENDER_PROFILE, sound),
     mcp: mcpPreview(
       readiness?.status === "ok" && readiness.blenderMcp !== null
         ? { command: readiness.blenderMcp, blenderPath: readiness.blender }
         : null,
     ),
   },
-  { profile: TOUCHDESIGNER_PROFILE, launch: programLaunchPreview(TOUCHDESIGNER_PROFILE) },
+  { profile: TOUCHDESIGNER_PROFILE, launch: launchPreview(TOUCHDESIGNER_PROFILE, sound) },
 ];
 
 const SHIPPED_PROFILES: ReadonlyArray<HostedProgramProfile> = [
@@ -107,13 +68,11 @@ export const hostedProgramInstructions = (generic: string): ReadonlyArray<string
 ];
 
 /** A profile a person may open from a client: one of those agents may open by id. */
-export const openableProfile = (id: string) =>
-  Effect.flatMap(AgentProfiles, (profiles) => {
-    const profile = profiles.find((candidate) => candidate.id === id);
-    return profile === undefined
-      ? Effect.fail(new HostedProgramUnknownProfileError({ profile: id }))
-      : Effect.succeed(profile);
-  });
+export const openableProfile = Effect.fn("profileRoute.openableProfile")(function* (id: string) {
+  const profile = (yield* AgentProfiles).find((candidate) => candidate.id === id);
+  if (profile === undefined) return yield* new HostedProgramUnknownProfileError({ profile: id });
+  return profile;
+});
 
 /**
  * Requests that use Blender's own features (masters, views, hits, the Timeline, held copies)

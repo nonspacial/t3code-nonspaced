@@ -721,7 +721,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       case "sceneChanged":
         return "The scene changed since the picture was taken, so its marks can't name objects.";
       case "quitUnanswered":
-        return "Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.";
+        return "The program didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing.";
       case "stillSaving":
         return "Blender is still saving its last copy of this file from before T3 Code restarted. Try again in a moment.";
       case "heldCopyNotDeleted":
@@ -735,7 +735,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       case "hookPluginUnwritten":
         return "This program's hook names {plugin}, a file T3 Code writes only for the programs it ships. Name your plugin's own path in the hook's arguments.";
       case "programNotFound":
-        return "The program this profile runs isn't installed on this host, or isn't where its profile looks. Install it, or point its profile at it in Settings › Hosted programs.";
+        return "The program this profile runs isn't installed on this host, or isn't where its profile looks.";
       case "quitInProgress":
         return "The program said it is quitting but hasn't finished, so T3 Code leaves it running. Check it in the pane.";
       case "threadEnded":

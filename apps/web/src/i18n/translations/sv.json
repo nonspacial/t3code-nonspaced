@@ -22262,7 +22262,6 @@
   "01f341e237c574d7": "Öppna här också",
   "9fb42df7c6181ae9": "Det gick inte att avsluta Blender",
   "a505fa8cd85bdc88": "Blender svarade inte, så det förblir öppet med sina ändringar. Om det fortfarande inte svarar stoppar ett nytt val av ”Avsluta utan att spara” det och behåller det Blender senast sparade automatiskt.",
-  "6e3405b92f1c0411": "Blender svarade inte, så det förblir öppet, och avslutet sker inte senare av sig självt. Försök igen när Blender är klart med det det håller på med.",
   "1975bdf66ced8acb": ["Spara ändringarna i ", ["name"], " innan du avslutar?"],
   "08a7ed3559914bbc": ["Blender har ", ["name"], " öppen nu."],
   "0110e029908031b5": [
@@ -23547,7 +23546,6 @@
     },
     " väntar på att du sparar eller förkastar."
   ],
-  "b184a19a85d3f181": "Öppna i Blender",
   "e8a5faf95f2c080a": ["Öppna ", ["program"], "…"],
   "abb7a84a908b76ad": "Visa program",
   "cefb0f560771dc8b": ["Avsluta ", ["program"]],
@@ -23570,9 +23568,6 @@
   ],
   "27f3cda02607c690": "Använder GPU:n",
   "443f5bebd629aa63": "Ändra i inställningarna",
-  "c37f829c3d80a3fa": "Inga matchande .blend-filer.",
-  "419e2eb9277fd73c": "Inga .blend-filer i det här projektet.",
-  "2de7c2ddafb96fd6": "Sök .blend-filer…",
   "9954c1c910b45117": "osparade ändringar",
   "d64484531a5bf4d1": "okänt om något är osparat",
   "7d9ae5f8b20b842a": "agenten arbetar",
@@ -23739,5 +23734,32 @@
   "1492dd20f1caafbb": ["Inga matchande ", ["extension"], "-filer."],
   "65f1e100324050be": ["Inga ", ["extension"], "-filer i det här projektet."],
   "ef9ba5e6fa4002fe": ["Sök ", ["extension"], "-filer…"],
-  "4ee13c6ab684f809": ["Det gick inte att öppna i ", ["program"]]
+  "4ee13c6ab684f809": ["Det gick inte att öppna i ", ["program"]],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " svarade inte, så det förblir öppet, och avslutet körs inte senare av sig självt. Försök igen när det är klart med det det gör."
+  ],
+  "04c4a6e6f2566efd": [
+    "Trådens ",
+    ["program"],
+    " har redan en annan fil öppen. Avsluta det först."
+  ],
+  "25c0d0601257771a": ["Den här filen är redan öppen i en annan tråds ", ["program"], "."],
+  "08fa29934d5a2211": ["Bara filer i trådens arbetsyta kan öppnas i ", ["program"], "."],
+  "64a1960fdfcbfa4d": [["program"], " kan inte öppna den här sortens fil."],
+  "751362f7f26edbb9": [
+    ["program"],
+    " är inte installerat på den här värden, eller finns inte där profilen letar."
+  ],
+  "ebf8596a7df168df": [
+    "TouchDesigner har ingen tidsstyrd autosparning. Om det kraschar skriver det",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " bredvid projektet, som öppnas i felsäkert läge, och T3 Code behåller en kopia som trådens återställningskopia. Den platsen kommer från TouchDesigners dokumentation och har inte kontrollerats under Wine."
+  ],
+  "9b513d02f23c1de0": "Delat",
+  "2404114e3108bd96": "Det körs i ditt eget Wine-prefix, så det delar ditt TouchDesigners inställningar, senaste filer, licens och startkomponenter. En MCP-server i det, som twozeros, kan nås av alla lokala processer, utanför T3 Codes agentlås och Tillåt agenter."
 }

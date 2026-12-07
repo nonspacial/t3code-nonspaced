@@ -232,6 +232,7 @@ import {
   openableProfile,
   runningOf,
   shippedProfiles,
+  soundSockets,
   streamForProfile,
 } from "./hostedBlender/profileRoute.ts";
 import * as ProgramBudgets from "./hostedBlender/ProgramBudgets.ts";
@@ -3856,12 +3857,7 @@ export const layerWsRpc = (
         [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
           openableProfile(profile).pipe(
             Effect.flatMap((opened) =>
-              personOpens(
-                input,
-                opened.id === BLENDER_PROFILE_ID
-                  ? hostedBlender.open(input)
-                  : hostedBlender.open(input, { profile: opened }),
-              ),
+              personOpens(input, hostedBlender.open(input, { profile: opened })),
             ),
           ),
         // Quit, Reopen and Discard act on what a thread already runs or kept, so they take any
@@ -3906,12 +3902,15 @@ export const layerWsRpc = (
           forProfile(profile, hostedBlender.copyBack(input)),
         [WS_METHODS.hostedProgramMemory]: (_input) =>
           Option.isSome(programBudgets)
-            ? programBudgets.value.report(shippedProfiles(null).map((listing) => listing.profile))
+            ? programBudgets.value.report(
+                shippedProfiles(null, { pipewire: false, pulse: false }).map(
+                  (listing) => listing.profile,
+                ),
+              )
             : Effect.succeed({ budgets: false, gpus: [], profiles: [] }),
         [WS_METHODS.hostedProgramListProfiles]: (_input) =>
-          hostedBlenderSetup.readiness.pipe(
-            Stream.runHead,
-            Effect.map((readiness) => shippedProfiles(Option.getOrNull(readiness))),
+          Effect.all([Stream.runHead(hostedBlenderSetup.readiness), soundSockets()]).pipe(
+            Effect.map(([readiness, sound]) => shippedProfiles(Option.getOrNull(readiness), sound)),
           ),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>

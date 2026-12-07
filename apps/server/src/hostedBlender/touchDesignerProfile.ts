@@ -1,4 +1,4 @@
-import type { HostedProgramProfile } from "@t3tools/contracts";
+import { type HostedProgramProfile, TOUCHDESIGNER_PROFILE_ID } from "@t3tools/contracts";
 
 /**
  * TouchDesigner under Wine, through the TouchDesigner-Linux launcher, which picks the Wine runner
@@ -7,7 +7,7 @@ import type { HostedProgramProfile } from "@t3tools/contracts";
  */
 export const TOUCHDESIGNER_PROFILE = {
   schemaVersion: 1,
-  id: "touchdesigner",
+  id: TOUCHDESIGNER_PROFILE_ID,
   name: "TouchDesigner",
   icon: "workflow",
   origin: "shipped",
@@ -41,9 +41,11 @@ export const TOUCHDESIGNER_PROFILE = {
     unsavedTitleMarker: "*",
   },
   project: { kind: "file", extensions: [".toe"], defaultOpen: "direct" },
+  // Playing sound, it showed its save prompt about 3 s after a close.
+  close: { answerTimeoutMs: 8000 },
   recovery: {
-    files: [],
-    note: "TouchDesigner has no timed autosave. If it crashes it writes CrashAutoSave.<name>.toe beside the project, which opens in safe mode.",
+    files: [{ name: "{projectDir}/CrashAutoSave.{stem}.toe", sinceOpen: true }],
+    note: "TouchDesigner has no timed autosave. If it crashes it writes CrashAutoSave.<name>.toe beside the project, which opens in safe mode, and T3 Code keeps a copy as the thread's recovery copy. That location is from TouchDesigner's documentation and hasn't been checked under Wine. The hosted TouchDesigner runs in your own Wine prefix, so it shares your preferences, recent files, licence and startup components; an MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents.",
   },
   resources: { expectedMemory: 3_000_000_000, expectedGpuMemory: 400_000_000 },
 } satisfies HostedProgramProfile;

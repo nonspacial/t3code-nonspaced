@@ -47,6 +47,34 @@ export const programEnvironment = (profile: HostedProgramProfile, values: Placeh
     ]),
   );
 
+/**
+ * The document a main window's title names, without the unsaved marker the title read looks for:
+ * the project file ending it, after its path or a `: ` (TouchDesigner's `TouchDesigner <build>:
+ * <path>`), else what comes before its `titleMatch` (`<doc> - FreeCAD`). None without either.
+ */
+export const titledName = (profile: HostedProgramProfile, title: string) => {
+  const { titleMatch, unsavedTitleMarker: marker } = profile.window;
+  if (titleMatch === undefined) return undefined;
+  const unmarked = (text: string) => {
+    let named = text.trim();
+    if (marker !== undefined && named.startsWith(marker)) named = named.slice(marker.length).trim();
+    if (marker !== undefined && named.endsWith(marker))
+      named = named.slice(0, -marker.length).trim();
+    return named;
+  };
+  // A Windows program under Wine names it by its Windows path.
+  const last = (
+    unmarked(title)
+      .split(/[\\/:]/)
+      .at(-1) ?? ""
+  ).trim();
+  if (isProjectFile(profile, last)) return last;
+  const end = title.lastIndexOf(titleMatch);
+  if (end < 0) return undefined;
+  const named = unmarked(title.slice(0, end));
+  return named === "" ? undefined : named;
+};
+
 /** The arguments that load the profile's hook plugin, if it has one. */
 export const hookArguments = (profile: HostedProgramProfile, values: Placeholders) =>
   profile.hook === undefined ? [] : fill(profile.hook.plugin.arguments, values);

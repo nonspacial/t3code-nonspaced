@@ -22421,7 +22421,6 @@
   "01f341e237c574d7": "Abrir aqui também",
   "9fb42df7c6181ae9": "Não foi possível fechar o Blender",
   "a505fa8cd85bdc88": "O Blender não respondeu, então continua aberto com suas alterações. Se ele continuar sem responder, escolher “Sair sem salvar” de novo o interrompe e mantém o que o Blender salvou automaticamente por último.",
-  "6e3405b92f1c0411": "O Blender não respondeu, então continua aberto, e a saída não vai acontecer depois por conta própria. Tente de novo quando o Blender terminar o que está fazendo.",
   "1975bdf66ced8acb": ["Salvar as alterações em ", ["name"], " antes de sair?"],
   "08a7ed3559914bbc": ["O Blender está com ", ["name"], " aberto agora."],
   "0110e029908031b5": [
@@ -23708,7 +23707,6 @@
     },
     " está esperando você salvar ou descartar."
   ],
-  "b184a19a85d3f181": "Abrir no Blender",
   "e8a5faf95f2c080a": ["Abrir ", ["program"], "…"],
   "abb7a84a908b76ad": "Mostrar programas",
   "cefb0f560771dc8b": ["Sair do ", ["program"]],
@@ -23731,9 +23729,6 @@
   ],
   "27f3cda02607c690": "Usa a GPU",
   "443f5bebd629aa63": "Alterar nas configurações",
-  "c37f829c3d80a3fa": "Nenhum arquivo .blend correspondente.",
-  "419e2eb9277fd73c": "Nenhum arquivo .blend neste projeto.",
-  "2de7c2ddafb96fd6": "Pesquisar arquivos .blend…",
   "9954c1c910b45117": "alterações não salvas",
   "d64484531a5bf4d1": "não é possível saber se há alterações não salvas",
   "7d9ae5f8b20b842a": "agente trabalhando",
@@ -23902,5 +23897,38 @@
   "1492dd20f1caafbb": ["Nenhum arquivo ", ["extension"], " correspondente."],
   "65f1e100324050be": ["Nenhum arquivo ", ["extension"], " neste projeto."],
   "ef9ba5e6fa4002fe": ["Pesquisar arquivos ", ["extension"], "…"],
-  "4ee13c6ab684f809": ["Não foi possível abrir no ", ["program"]]
+  "4ee13c6ab684f809": ["Não foi possível abrir no ", ["program"]],
+  "90b1c42d991f78b2": [
+    "O ",
+    ["program"],
+    " não respondeu, então continua aberto, e o encerramento não vai acontecer depois sozinho. Tente de novo quando ele terminar o que está fazendo."
+  ],
+  "04c4a6e6f2566efd": [
+    "O ",
+    ["program"],
+    " desta thread já tem outro arquivo aberto. Feche-o primeiro."
+  ],
+  "25c0d0601257771a": ["Este arquivo já está aberto no ", ["program"], " de outra thread."],
+  "08fa29934d5a2211": [
+    "Só arquivos do workspace da thread podem ser abertos no ",
+    ["program"],
+    "."
+  ],
+  "64a1960fdfcbfa4d": ["O ", ["program"], " não consegue abrir este tipo de arquivo."],
+  "751362f7f26edbb9": [
+    "O ",
+    ["program"],
+    " não está instalado neste host ou não está onde o perfil procura."
+  ],
+  "ebf8596a7df168df": [
+    "O TouchDesigner não tem salvamento automático periódico. Se ele travar, grava",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ao lado do projeto, que abre em modo de segurança, e o T3 Code guarda uma cópia como cópia de recuperação da thread. Esse local vem da documentação do TouchDesigner e não foi verificado no Wine."
+  ],
+  "9b513d02f23c1de0": "Compartilhado",
+  "2404114e3108bd96": "Ele roda no seu próprio prefixo do Wine, então compartilha as preferências, os arquivos recentes, a licença e os componentes de inicialização do seu TouchDesigner. Um servidor MCP dentro dele, como o do twozero, pode ser acessado por qualquer processo local, fora do bloqueio de agentes do T3 Code e de Permitir agentes."
 }

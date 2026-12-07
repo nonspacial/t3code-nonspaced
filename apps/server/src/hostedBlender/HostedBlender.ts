@@ -139,6 +139,7 @@ import {
 import {
   isProjectFile,
   programEnvironment,
+  titledName,
   programHelperArguments,
   recoveryStemOf,
   workingCopyNameOf,
@@ -1198,6 +1199,9 @@ const waitingAtPrompt = (instance: Instance) =>
   instance.clean !== true &&
   (instance.closing?.shown === "prompt" || instance.closing?.shown === "noAnswer");
 
+/** Starts a profile's recovery file name that sits beside the project, not in its temp folder. */
+const PROJECT_DIR = "{projectDir}/";
+
 const masterKey = (blendPath: string) => `master:${blendPath}`;
 
 /**
@@ -1376,7 +1380,9 @@ const make = Effect.gen(function* () {
   const legacyFolders = new Set<string>();
   const placed = (folder: string) =>
     path.join(legacyFolders.has(folder) ? legacyRootDir : rootDir, folder);
-  const launchesDir = path.join(rootDir, "launches");
+  // Each profile's launches are its own: `hosted-programs/<profile>/launches`.
+  const launchesDirOf = (profile: HostedProgramProfile) =>
+    path.join(stateRootOf(path, config.stateDir, profile.id), "launches");
   // Thread ids are opaque, so each gets a folder name that can't leave `recovery/`.
   const recoveryFolder = (threadId: string) =>
     path.join("recovery", Buffer.from(threadId).toString("base64url"));
@@ -1902,9 +1908,25 @@ const make = Effect.gen(function* () {
       input.master !== undefined && fileKeyOf(file) !== fileKeyOf(masterFileOf(input.master))
         ? { master: input.master }
         : {};
-    const names = yield* fileSystem
-      .readDirectory(input.tmpDir)
-      .pipe(Effect.orElseSucceed(() => []));
+    // A profile may name files beside the project (TouchDesigner's crash file), as
+    // `{projectDir}/<name>`; those are copied, so the program still finds its own.
+    const projectDir =
+      input.endFile.path !== null &&
+      input.profile.recovery.files.some((source) => source.name.startsWith(PROJECT_DIR))
+        ? path.dirname(input.endFile.path)
+        : null;
+    const names = [
+      ...(yield* fileSystem.readDirectory(input.tmpDir).pipe(Effect.orElseSucceed(() => []))),
+      ...(projectDir === null
+        ? []
+        : (yield* fileSystem.readDirectory(projectDir).pipe(Effect.orElseSucceed(() => []))).map(
+            (name) => `${PROJECT_DIR}${name}`,
+          )),
+    ];
+    const sourceOf = (name: string) =>
+      projectDir !== null && name.startsWith(PROJECT_DIR)
+        ? path.join(projectDir, name.slice(PROJECT_DIR.length))
+        : path.join(input.tmpDir, name);
     const mtimeOf = (target: string) =>
       fileSystem.stat(target).pipe(
         Effect.map((info) =>
@@ -1915,7 +1937,7 @@ const make = Effect.gen(function* () {
         Effect.orElseSucceed(() => -1),
       );
     const files = yield* Effect.forEach(names, (name) =>
-      mtimeOf(path.join(input.tmpDir, name)).pipe(Effect.map((mtimeMs) => ({ name, mtimeMs }))),
+      mtimeOf(sourceOf(name)).pipe(Effect.map((mtimeMs) => ({ name, mtimeMs }))),
     );
     const snapshot = snapshotOf(
       files,
@@ -1938,6 +1960,14 @@ const make = Effect.gen(function* () {
     const captured = files.find((entry) => entry.name === snapshot)?.mtimeMs ?? 0;
     if (existing?.recovery === true && existing.keptAt > captured) return;
     if (snapshot !== undefined) {
+      // One beside the project is copied into the launch's folder first, and moved from there.
+      let from = sourceOf(snapshot);
+      if (projectDir !== null && snapshot.startsWith(PROJECT_DIR)) {
+        const staged = path.join(input.tmpDir, path.basename(from));
+        yield* fileSystem.makeDirectory(input.tmpDir, { recursive: true });
+        yield* fileSystem.copyFile(from, staged);
+        from = staged;
+      }
       // Record, move, as a staged copy is: a crash at either step leaves salvage the snapshot to
       // finish with, and a record without its copy is never offered. Kept as of its capture,
       // so salvage's second try isn't taken for an older copy.
@@ -1953,7 +1983,7 @@ const make = Effect.gen(function* () {
           keptAt: captured,
           ...master,
         },
-        path.join(input.tmpDir, snapshot),
+        from,
         null,
       );
       return;
@@ -2581,7 +2611,19 @@ const make = Effect.gen(function* () {
   // The launch folders of Blenders a stopped server didn't finish ending. Stopping them can take
   // seconds, so it runs beside the service; whatever reads or changes copies waits for it.
   const salvageLeftovers = Effect.gen(function* () {
-    const leftovers = (yield* stateEntries("launches")).map((leftover) => leftover.dir);
+    // Every profile's folder, and the one builds before hosted programs used for Blender's.
+    const programsDir = path.dirname(rootDir);
+    const profileRoots = (yield* fileSystem
+      .readDirectory(programsDir)
+      .pipe(Effect.orElseSucceed(() => []))).map((profile) => path.join(programsDir, profile));
+    const leftovers = (yield* Effect.forEach(
+      [...new Set([...profileRoots, legacyRootDir])],
+      (root) =>
+        fileSystem.readDirectory(path.join(root, "launches")).pipe(
+          Effect.map((entries) => entries.map((entry) => path.join(root, "launches", entry))),
+          Effect.orElseSucceed(() => []),
+        ),
+    )).flat();
     // Every leftover's Blender is stopped at once, so several cost one grace period.
     const quiet = yield* Effect.forEach(
       leftovers,
@@ -4222,6 +4264,7 @@ const make = Effect.gen(function* () {
       }
       // Everything a launch writes (labwc config, Blender's TMPDIR) goes when it ends, once
       // what it leaves to reopen is kept. Until then, the next start can still salvage it.
+      const launchesDir = launchesDirOf(instance.profile);
       yield* fileSystem.makeDirectory(launchesDir, { recursive: true });
       const stateDir = yield* fileSystem.makeTempDirectory({ directory: launchesDir });
       instance.stateDir = stateDir;
@@ -4606,15 +4649,19 @@ const make = Effect.gen(function* () {
     return tools;
   });
 
+  /** A `find` entry with a leading `~/` in the person's home; null where there is none. */
+  const homePath = (entry: string) => {
+    if (!entry.startsWith("~/")) return entry;
+    const home = environment.HOME;
+    return home === undefined || home === "" ? null : path.join(home, entry.slice(2));
+  };
   /** The first of a profile's `find` entries that is a file, by path (`~/` is home) or on PATH. */
   const findProgram = Effect.fnUntraced(function* (profile: HostedProgramProfile) {
     const resolve = yield* SpawnExecutableResolution;
     const platform = yield* HostProcess.Platform;
     for (const entry of profile.find) {
-      if (entry.startsWith("~/") && !environment.HOME) continue;
-      const candidate = entry.startsWith("~/")
-        ? path.join(environment.HOME!, entry.slice(2))
-        : entry;
+      const candidate = homePath(entry);
+      if (candidate === null) continue;
       const found = yield* Effect.promise(async () => resolve(candidate, platform, environment));
       if (found !== undefined) return found;
     }
@@ -5340,31 +5387,6 @@ const make = Effect.gen(function* () {
     );
   });
 
-  /**
-   * The document a main window's title names, without the unsaved marker the title read looks
-   * for: the project file whose path ends it (TouchDesigner's `TouchDesigner <build>: <path>`),
-   * else what comes before its `titleMatch` (`<doc> - FreeCAD`). None without either format.
-   */
-  const titledName = (profile: HostedProgramProfile, title: string) => {
-    const { titleMatch, unsavedTitleMarker: marker } = profile.window;
-    if (titleMatch === undefined) return undefined;
-    const unmarked = (text: string) => {
-      let named = text.trim();
-      if (marker !== undefined && named.startsWith(marker))
-        named = named.slice(marker.length).trim();
-      if (marker !== undefined && named.endsWith(marker))
-        named = named.slice(0, -marker.length).trim();
-      return named;
-    };
-    // A Windows program under Wine names it by its Windows path.
-    const last = unmarked(title).split(/[\\/]/).at(-1) ?? "";
-    if (isProjectFile(profile, last)) return last;
-    const end = title.lastIndexOf(titleMatch);
-    if (end < 0) return undefined;
-    const named = unmarked(title.slice(0, end));
-    return named === "" ? undefined : named;
-  };
-
   const startWorking = Effect.fnUntraced(function* (
     threadId: ThreadId,
     file: Effect.Success<ReturnType<typeof checkedBlend>>,
@@ -6049,8 +6071,15 @@ const make = Effect.gen(function* () {
     );
     // One answer window for the helper's word and the program's, from the close going out.
     const now = yield* Clock.currentTimeMillis;
+    const answerTimeoutMs = instance.profile.close?.answerTimeoutMs;
     const deadline = {
-      until: Math.min(now + Duration.toMillis(hooklessTimings.answer), given.until),
+      until: Math.min(
+        now +
+          (answerTimeoutMs === undefined
+            ? Duration.toMillis(hooklessTimings.answer)
+            : answerTimeoutMs),
+        given.until,
+      ),
       shutdown: given.shutdown,
     };
     const answered = yield* within(
@@ -6595,7 +6624,8 @@ const make = Effect.gen(function* () {
         "person",
         true,
       );
-      if (answer === "noReply" || answer === "expired") {
+      // A prompt that came as the answer window closed is the answer all the same.
+      if ((answer === "noReply" || answer === "expired") && instance.closing?.shown !== "prompt") {
         return yield* new HostedBlenderError({ reason: "quitUnanswered" });
       }
       if (answer === "noWindow")

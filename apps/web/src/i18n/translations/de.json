@@ -22475,7 +22475,6 @@
   "01f341e237c574d7": "Auch hier öffnen",
   "9fb42df7c6181ae9": "Blender konnte nicht beendet werden",
   "a505fa8cd85bdc88": "Blender hat nicht geantwortet und bleibt deshalb mit seinen Änderungen geöffnet. Antwortet es weiterhin nicht, beendet ein erneutes „Ohne Speichern beenden“ Blender und behält, was Blender zuletzt automatisch gespeichert hat.",
-  "6e3405b92f1c0411": "Blender hat nicht geantwortet, bleibt also geöffnet, und das Beenden wird später nicht von selbst ausgeführt. Versuche es erneut, sobald Blender fertig ist mit dem, was es gerade tut.",
   "1975bdf66ced8acb": ["Änderungen an ", ["name"], " vor dem Beenden speichern?"],
   "08a7ed3559914bbc": ["Blender hat jetzt ", ["name"], " geöffnet."],
   "0110e029908031b5": [
@@ -23760,7 +23759,6 @@
     },
     " wartet darauf, dass du speicherst oder verwirfst."
   ],
-  "b184a19a85d3f181": "In Blender öffnen",
   "e8a5faf95f2c080a": [["program"], " öffnen…"],
   "abb7a84a908b76ad": "Programme anzeigen",
   "cefb0f560771dc8b": [["program"], " beenden"],
@@ -23783,9 +23781,6 @@
   ],
   "27f3cda02607c690": "Nutzt die GPU",
   "443f5bebd629aa63": "In den Einstellungen ändern",
-  "c37f829c3d80a3fa": "Keine passenden .blend-Dateien.",
-  "419e2eb9277fd73c": "Keine .blend-Dateien in diesem Projekt.",
-  "2de7c2ddafb96fd6": ".blend-Dateien suchen…",
   "9954c1c910b45117": "ungespeicherte Änderungen",
   "d64484531a5bf4d1": "nicht erkennbar, ob ungespeichert",
   "7d9ae5f8b20b842a": "Agent arbeitet",
@@ -23951,5 +23946,40 @@
   "1492dd20f1caafbb": ["Keine passenden ", ["extension"], "-Dateien."],
   "65f1e100324050be": ["Keine ", ["extension"], "-Dateien in diesem Projekt."],
   "ef9ba5e6fa4002fe": [["extension"], "-Dateien suchen…"],
-  "4ee13c6ab684f809": ["Konnte nicht in ", ["program"], " geöffnet werden"]
+  "4ee13c6ab684f809": ["Konnte nicht in ", ["program"], " geöffnet werden"],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " hat nicht geantwortet und bleibt deshalb offen; das Beenden wird später nicht von selbst ausgeführt. Versuche es erneut, sobald es fertig ist."
+  ],
+  "04c4a6e6f2566efd": [
+    "Das ",
+    ["program"],
+    " dieses Threads hat bereits eine andere Datei geöffnet. Beende es zuerst."
+  ],
+  "25c0d0601257771a": [
+    "Diese Datei ist bereits im ",
+    ["program"],
+    " eines anderen Threads geöffnet."
+  ],
+  "08fa29934d5a2211": [
+    "Nur Dateien im Workspace des Threads können in ",
+    ["program"],
+    " geöffnet werden."
+  ],
+  "64a1960fdfcbfa4d": [["program"], " kann diese Art von Datei nicht öffnen."],
+  "751362f7f26edbb9": [
+    ["program"],
+    " ist auf diesem Host nicht installiert oder liegt nicht dort, wo sein Profil sucht."
+  ],
+  "ebf8596a7df168df": [
+    "TouchDesigner hat keine zeitgesteuerte automatische Speicherung. Wenn es abstürzt, schreibt es",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " neben das Projekt, das im abgesicherten Modus geöffnet wird, und T3 Code behält eine Kopie als Wiederherstellungskopie des Threads. Dieser Speicherort stammt aus der Dokumentation von TouchDesigner und wurde unter Wine nicht überprüft."
+  ],
+  "9b513d02f23c1de0": "Geteilt",
+  "2404114e3108bd96": "Es läuft in deinem eigenen Wine-Prefix und teilt daher die Einstellungen, zuletzt verwendeten Dateien, Lizenz und Start-Komponenten deines TouchDesigner. Ein MCP-Server darin, etwa der von twozero, ist für jeden lokalen Prozess erreichbar, außerhalb der Agentensperre von T3 Code und von „Agenten erlauben“."
 }

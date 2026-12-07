@@ -1,6 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
+import { BLENDER_NAME } from "@t3tools/client-runtime/state/hosted-blender";
 import {
+  BLENDER_PROFILE_ID,
   HostedBlenderError,
   type HostedProgramProfileId,
   type ScopedThreadRef,
@@ -23,6 +25,13 @@ export interface ProgramToOpen {
   /** With its dot. */
   readonly extension: string;
 }
+
+/** Blender, which the palette opens `.blend` files in when nothing else is named. */
+export const BLENDER_TO_OPEN: ProgramToOpen = {
+  id: BLENDER_PROFILE_ID,
+  name: BLENDER_NAME,
+  extension: ".blend",
+};
 
 const isHostedBlenderError = Schema.is(HostedBlenderError);
 
@@ -68,11 +77,25 @@ export function useOpenInProgram(
     ) {
       return showPane();
     }
+    // The server's words name no program; these name the one it was opened in.
+    const said = !isHostedBlenderError(error)
+      ? null
+      : error.reason === "otherFileOpen"
+        ? gt`This thread's ${{ program: program.name }} already has another file open. Quit it first.`
+        : error.reason === "openInAnotherThread"
+          ? gt`This file is already open in another thread's ${{ program: program.name }}.`
+          : error.reason === "notInWorkspace"
+            ? gt`Only files in the thread's workspace can be opened in ${{ program: program.name }}.`
+            : error.reason === "notBlendFile"
+              ? gt`${{ program: program.name }} can't open this kind of file.`
+              : error.reason === "programNotFound"
+                ? gt`${{ program: program.name }} isn't installed on this host, or isn't where its profile looks.`
+                : null;
     toastManager.add(
       stackedThreadToast({
         type: "error",
         title: gt`Couldn't open in ${{ program: program.name }}`,
-        description: formatEnvironmentQueryError(result.cause, m),
+        description: said ?? formatEnvironmentQueryError(result.cause, m),
       }),
     );
   };

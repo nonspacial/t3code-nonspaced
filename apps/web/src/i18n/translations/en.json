@@ -22119,7 +22119,6 @@
   "01f341e237c574d7": "Open here as well",
   "9fb42df7c6181ae9": "Couldn't quit Blender",
   "a505fa8cd85bdc88": "Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.",
-  "6e3405b92f1c0411": "Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.",
   "1975bdf66ced8acb": ["Save changes to ", ["name"], " before quitting?"],
   "08a7ed3559914bbc": ["Blender has ", ["name"], " open now."],
   "0110e029908031b5": [
@@ -23401,7 +23400,6 @@
     },
     " is waiting for you to save or discard."
   ],
-  "b184a19a85d3f181": "Open in Blender",
   "e8a5faf95f2c080a": ["Open ", ["program"], "…"],
   "abb7a84a908b76ad": "Show Programs",
   "cefb0f560771dc8b": ["Quit ", ["program"]],
@@ -23424,9 +23422,6 @@
   ],
   "27f3cda02607c690": "Uses the GPU",
   "443f5bebd629aa63": "Change in Settings",
-  "c37f829c3d80a3fa": "No matching .blend files.",
-  "419e2eb9277fd73c": "No .blend files in this project.",
-  "2de7c2ddafb96fd6": "Search .blend files…",
   "9954c1c910b45117": "unsaved changes",
   "d64484531a5bf4d1": "can't tell if unsaved",
   "7d9ae5f8b20b842a": "agent working",
@@ -23593,5 +23588,32 @@
   "1492dd20f1caafbb": ["No matching ", ["extension"], " files."],
   "65f1e100324050be": ["No ", ["extension"], " files in this project."],
   "ef9ba5e6fa4002fe": ["Search ", ["extension"], " files…"],
-  "4ee13c6ab684f809": ["Couldn't open in ", ["program"]]
+  "4ee13c6ab684f809": ["Couldn't open in ", ["program"]],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing."
+  ],
+  "04c4a6e6f2566efd": [
+    "This thread's ",
+    ["program"],
+    " already has another file open. Quit it first."
+  ],
+  "25c0d0601257771a": ["This file is already open in another thread's ", ["program"], "."],
+  "08fa29934d5a2211": ["Only files in the thread's workspace can be opened in ", ["program"], "."],
+  "64a1960fdfcbfa4d": [["program"], " can't open this kind of file."],
+  "751362f7f26edbb9": [
+    ["program"],
+    " isn't installed on this host, or isn't where its profile looks."
+  ],
+  "ebf8596a7df168df": [
+    "TouchDesigner has no timed autosave. If it crashes it writes",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " beside the project, which opens in safe mode, and T3 Code keeps a copy as the thread's recovery copy. That location is from TouchDesigner's documentation and hasn't been checked under Wine."
+  ],
+  "9b513d02f23c1de0": "Shared",
+  "2404114e3108bd96": "It runs in your own Wine prefix, so it shares your TouchDesigner's preferences, recent files, licence and startup components. An MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents."
 }

@@ -276,7 +276,7 @@ import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
 import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
 import { HostedBlenderOpenRequests } from "./blender/paletteOpen";
 import { CREATE_WITH_AGENT_COMING } from "./programs/railProgram";
-import type { ProgramToOpen } from "./programs/useOpenInProgram";
+import { BLENDER_TO_OPEN, type ProgramToOpen } from "./programs/useOpenInProgram";
 import {
   hostedBlenderEnvironment,
   useHostedBlenderMasterState,
@@ -444,9 +444,7 @@ function CommandPaletteDialog(props: {
         props.mode === "files"
           ? gt`File picker`
           : props.mode === "blend-files"
-            ? props.blendProgram === undefined
-              ? gt`Open in Blender`
-              : gt`Open in ${{ program: props.blendProgram.name }}`
+            ? gt`Open in ${{ program: (props.blendProgram ?? BLENDER_TO_OPEN).name }}`
             : props.mode === "content"
               ? gt`Search project contents`
               : gt`Command palette`
@@ -474,7 +472,7 @@ function CommandPaletteDialog(props: {
       ) : props.mode === "blend-files" ? (
         <ProjectFilePicker
           setOpen={props.setOpen}
-          opensIn={props.blendProgram ?? "blender"}
+          opensIn={props.blendProgram ?? BLENDER_TO_OPEN}
           {...(props.blendTarget === undefined ? {} : { target: props.blendTarget })}
           {...(props.blendWorkingCopy === undefined ? {} : { workingCopy: props.blendWorkingCopy })}
         />

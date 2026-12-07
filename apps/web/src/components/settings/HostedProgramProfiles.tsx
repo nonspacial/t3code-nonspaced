@@ -2,6 +2,7 @@ import { blenderHosting } from "@t3tools/client-runtime/state/hosted-blender";
 import {
   BLENDER_PROFILE_ID,
   type EnvironmentId,
+  TOUCHDESIGNER_PROFILE_ID,
   type HostedBlenderRunningList,
   type HostedBlenderSetupCheck,
   type HostedBlenderSetupState,
@@ -554,6 +555,15 @@ function RecoveryNote(props: { readonly profile: HostedProgramProfile }) {
             newest as the thread's recovery copy.
           </T>
         );
+      case TOUCHDESIGNER_PROFILE_ID:
+        return (
+          <T>
+            TouchDesigner has no timed autosave. If it crashes it writes{" "}
+            <Var>{"CrashAutoSave.<name>.toe"}</Var> beside the project, which opens in safe mode,
+            and T3 Code keeps a copy as the thread's recovery copy. That location is from
+            TouchDesigner's documentation and hasn't been checked under Wine.
+          </T>
+        );
     }
   }
   return props.profile.recovery.note;
@@ -706,6 +716,19 @@ function ProfileDetails(props: {
         <Fact label={<T>Recovery</T>}>
           <RecoveryNote profile={profile} />
         </Fact>
+        {profile.origin === "shipped" && profile.id === TOUCHDESIGNER_PROFILE_ID ? (
+          <Fact
+            label={
+              <T context="what a hosted program shares with the person's own install">Shared</T>
+            }
+          >
+            <T>
+              It runs in your own Wine prefix, so it shares your TouchDesigner's preferences, recent
+              files, licence and startup components. An MCP server inside it, such as twozero's, can
+              be reached by any local process, outside T3 Code's agent lock and Allow agents.
+            </T>
+          </Fact>
+        ) : null}
         <Fact label={<T context="computer memory (RAM)">Memory</T>}>
           {learned !== null ? (
             <>

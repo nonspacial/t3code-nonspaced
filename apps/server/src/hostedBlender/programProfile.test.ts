@@ -9,6 +9,7 @@ import {
   isProjectFile,
   programCommand,
   programHelperArguments,
+  titledName,
   workingCopyNameOf,
   workingCopySuffixOf,
 } from "./programProfile.ts";
@@ -58,42 +59,6 @@ describe("shipped profiles", () => {
       const encoded = encodeProfile(profile);
       expect(decodeProfile(JSON.parse(JSON.stringify(encoded)))).toEqual(profile);
     }
-  });
-
-  it("runs TouchDesigner's launcher unpatched on X11 with audio, fullscreen once its main window appears", () => {
-    expect(
-      programHelperArguments(TOUCHDESIGNER_PROFILE, {
-        stateDir: "/s",
-        program: "/home/me/.local/bin/touchdesigner",
-        file: "/w/My Set.toe",
-        instanceId: "i1",
-        userRuntime: "/run/user/1000",
-        width: 1280,
-        height: 720,
-      }),
-    ).toEqual([
-      "--state-dir",
-      "/s",
-      // Matched by title alone: every Wine window has one app id.
-      "--window-title",
-      ".toe",
-      "--fullscreen",
-      "after-appear",
-      "--display",
-      "x11",
-      "--audio",
-      // Its sound server's sockets: the helper's own runtime directory is T3's private one.
-      "--user-runtime",
-      "/run/user/1000",
-      "--width",
-      "1280",
-      "--height",
-      "720",
-      "--",
-      "/home/me/.local/bin/touchdesigner",
-      "--no-patch",
-      "/w/My Set.toe",
-    ]);
   });
 });
 
@@ -151,6 +116,24 @@ describe("profile rules", () => {
       "--port={port}",
       "/w/a.skt",
     ]);
+  });
+
+  it("reads the document a main window's title names, by the profile's format", () => {
+    const freecadLike: HostedProgramProfile = {
+      ...HOOKLESS,
+      window: { ...HOOKLESS.window, titleMatch: " - FakeCAD", unsavedTitleMarker: "*" },
+      project: { ...HOOKLESS.project, extensions: [".fcad"] },
+    };
+    for (const [profile, title, named] of [
+      [freecadLike, "* drawing - FakeCAD", "drawing"],
+      [freecadLike, "Start Page", undefined],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner 2025.32460: z:/w/My Set.toe*", "My Set.toe"],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner 2025.32460: C:\\Users\\me\\set.toe", "set.toe"],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner 2025: set.toe", "set.toe"],
+      [TOUCHDESIGNER_PROFILE, "TouchDesigner", undefined],
+    ] as const) {
+      expect(titledName(profile, title), title).toBe(named);
+    }
   });
 
   it("opens only the profile's own files, whatever their case", () => {

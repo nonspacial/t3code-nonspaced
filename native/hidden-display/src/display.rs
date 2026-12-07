@@ -1097,11 +1097,7 @@ mod tests {
             false
         )));
         assert!(!both.matches(&facts("TouchDesigner", "steam_proton", false, false)));
-    }
-
-    #[test]
-    fn touchdesigners_rule_takes_its_main_window_alone() {
-        // Its shipped profile's title match: Wine gives every window one app id.
+        // TouchDesigner's shipped rule: only its main window's title names a project.
         let touchdesigner = rule(Some(".toe"), None, Fullscreen::AfterAppear);
         assert!(touchdesigner.matches(&facts(
             "TouchDesigner 2025.32460: z:/work/set.toe*",
