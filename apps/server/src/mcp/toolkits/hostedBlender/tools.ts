@@ -143,7 +143,7 @@ const ProgramOpenTool = Tool.make("program_open", {
 
 const ProgramMasterOpenTool = Tool.make("program_master_open", {
   description:
-    "Open the master of your working copy before copying proven changes back into it. For Blender it returns the MCP server to copy back through: `blender` if the user's desktop Blender has it open, else `blender-master`.",
+    "Blender only: open the master of your working copy before copying proven changes back into it. Returns the MCP server to copy back through: `blender` if the user's desktop Blender has it open, else `blender-master`. Other programs' copies go back by the user's Copy back in the Programs pane.",
   parameters: HostedProgramToolMasterOpenInput,
   success: HostedProgramToolMasterOpenResult,
   failure: HostedBlenderToolFailure,

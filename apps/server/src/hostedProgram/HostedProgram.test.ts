@@ -15347,23 +15347,34 @@ describe("Several programs in one thread", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("program_open answers with the program it opened, not Blender beside it", () =>
-    Effect.gen(function* () {
-      const { dir, programs, awaitState, openBlender } = yield* twoPrograms("several-agent-open");
-      yield* openBlender;
-      yield* awaitState((state) => state.status === "running");
-      const opened = yield* programs.open({
-        threadId,
-        session: "session-1",
-        profile: "fakecad",
-        path: "drawing.fcad",
-      });
-      expect(opened).toMatchObject({
-        profile: "fakecad",
-        opened: "direct",
-        file: NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad"),
-      });
-    }).pipe(Effect.scoped),
+  it.live(
+    "program_open answers with the program it opened, not Blender beside it, and only Blender opens a master",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, programs, awaitState, openBlender } =
+          yield* twoPrograms("several-agent-open");
+        yield* openBlender;
+        yield* awaitState((state) => state.status === "running");
+        const opened = yield* programs.open({
+          threadId,
+          session: "session-1",
+          profile: "fakecad",
+          path: "drawing.fcad",
+        });
+        expect(opened).toMatchObject({
+          profile: "fakecad",
+          opened: "direct",
+          file: NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad"),
+        });
+        // No pane shows another program's master, nor quits it: an agent can't open one.
+        NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+        const refused = yield* programs
+          .masterOpen({ threadId, session: "session-1", profile: "fakecad", path: "other.fcad" })
+          .pipe(Effect.flip);
+        expect(refused.reason).toContain("Only Blender opens a master");
+        const master = yield* service.masterState(threadId, "fakecad").pipe(Stream.runHead);
+        expect(Option.getOrUndefined(master)?.status ?? "none").not.toMatch(/starting|running/);
+      }).pipe(Effect.scoped),
   );
 
   it.live("settling the thread closes every program it runs", () =>
