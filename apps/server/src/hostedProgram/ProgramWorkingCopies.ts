@@ -1105,7 +1105,13 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
               const staged = yield* WorkingCopies.stageBesideMaster(opened, record.master).pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.provideService(Path.Path, path),
-                Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+                Effect.mapError(
+                  (failure) =>
+                    new HostedProgramError({
+                      reason:
+                        failure.reason === "accessNotKept" ? "masterAccessNotKept" : "copyFailed",
+                    }),
+                ),
               );
               const stagedRevision = yield* readFileRevision(staged);
               // Checked again as it is replaced: no hosted program claims a file meanwhile.

@@ -643,6 +643,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "restoreUnavailable",
       "copyNotCurrent",
       "copyChanged",
+      "masterAccessNotKept",
       "inputUnsupported",
       "displayNotReady",
       "masterInOtherProgram",
@@ -794,6 +795,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "This thread's working copy changed since you chose to copy it back. Check its copies menu and try again.";
       case "copyChanged":
         return "The working copy was saved while it was being copied back, so the master was left as it was. Try again.";
+      case "masterAccessNotKept":
+        return "T3 Code couldn't give the copy the master's group and access list, so the master was left as it was.";
       case "masterInOtherProgram":
         return "This master is open in another program in T3 Code, and T3 Code never opens one file in two programs. Ask the user to quit it there first.";
       case "displayNotReady":

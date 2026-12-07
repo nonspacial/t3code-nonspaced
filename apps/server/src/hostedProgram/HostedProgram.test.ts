@@ -12001,12 +12001,31 @@ describe("Open modes and working copies for any program", () => {
   );
 
   it.live(
-    "copy-back copies the whole file over an unchanged master, keeping its mode, and asks once it changed",
+    "copy-back copies the whole file over an unchanged master, keeping who may read it, and asks once it changed",
     () =>
       Effect.gen(function* () {
         const { dir, service, awaitState } = yield* fakecad("copy-back", { hook: {} }, HOOKED);
-        // A private master stays private.
+        // A private master stays private, with its group and, where the drive keeps them, the
+        // ACL that shares it.
         NodeFS.chmodSync(NodePath.join(dir, "drawing.fcad"), 0o600);
+        const group = process.getgroups().find((gid) => gid !== process.getegid());
+        if (group !== undefined) NodeFS.chownSync(NodePath.join(dir, "drawing.fcad"), -1, group);
+        const aclOf = (file: string) =>
+          NodeChildProcess.execFileSync("getfacl", ["-p", "--omit-header", "--skip-base", file], {
+            encoding: "utf8",
+          });
+        const acl = (() => {
+          try {
+            NodeChildProcess.execFileSync("setfacl", [
+              "-m",
+              "u:nobody:r",
+              NodePath.join(dir, "drawing.fcad"),
+            ]);
+            return aclOf(NodePath.join(dir, "drawing.fcad"));
+          } catch {
+            return null;
+          }
+        })();
         yield* service.open(
           { threadId, relativePath: "drawing.fcad", workingCopy: true },
           { profile: HOOKED },
@@ -12025,7 +12044,9 @@ describe("Open modes and working copies for any program", () => {
           }),
         ).toEqual({ status: "copied" });
         expect(read(master)).toBe("mine\n");
-        expect(modeOf(master)).toBe(0o600);
+        expect(modeOf(master)).toBe(acl === null ? 0o600 : 0o640);
+        if (group !== undefined) expect(NodeFS.statSync(master).gid).toBe(group);
+        if (acl !== null) expect(aclOf(master)).toBe(acl);
         // The person changed the master since, and shared it: T3 asks rather than overwrite it.
         NodeFS.writeFileSync(master, "theirs\n");
         NodeFS.chmodSync(master, 0o664);

@@ -1,3 +1,5 @@
+import * as NodeChildProcess from "node:child_process";
+
 import {
   BLENDER_PROFILE_ID,
   type HostedProgramProfile,
@@ -414,7 +416,7 @@ export const removeBackups = Effect.fnUntraced(function* (
 /** Why a working copy couldn't be made or copied back: `notSeparate` is a file in its way. */
 export class WorkingCopyFailure extends Schema.TaggedError<WorkingCopyFailure>()(
   "WorkingCopyFailure",
-  { reason: Schema.Literals(["notSeparate", "couldNotCopy"]) },
+  { reason: Schema.Literals(["notSeparate", "couldNotCopy", "accessNotKept"]) },
 ) {}
 
 /**
@@ -506,20 +508,46 @@ export const createWorkingCopy = Effect.fnUntraced(function* (master: string, wo
 
 /**
  * Stages the working copy's saved file, opened without following links, beside its master and
- * written out to the disk with the master's mode, for the caller to rename over the master once it
- * has checked again: a crash leaves the master as it was or as the copy, never half. Gone with the
- * scope unless renamed.
+ * written out to the disk with the master's mode, group and ACL, for the caller to rename over the
+ * master once it has checked again: a crash leaves the master as it was or as the copy, never half.
+ * Gone with the scope unless renamed.
  */
 export const stageBesideMaster = Effect.fnUntraced(function* (copy: OpenMediaFile, master: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const couldNotCopy = () => new WorkingCopyFailure({ reason: "couldNotCopy" });
+  const accessNotKept = () => new WorkingCopyFailure({ reason: "accessNotKept" });
   const staging = yield* fileSystem
     .makeTempDirectoryScoped({ directory: path.dirname(master), prefix: ".t3-copy-back-" })
     .pipe(Effect.mapError(couldNotCopy));
   const partial = path.join(staging, "master");
-  const { mode } = yield* fileSystem.stat(master).pipe(Effect.mapError(couldNotCopy));
+  const { mode, gid } = yield* fileSystem.stat(master).pipe(Effect.mapError(couldNotCopy));
   // A save meanwhile changes what is copied; the caller's check of the copy's revision sees it.
   yield* copyOpenFile(copy, partial, mode & 0o7777).pipe(Effect.mapError(couldNotCopy));
+  // Whoever may read the master may read what replaces it, and nobody else: its group, then its
+  // mode again with any POSIX ACL, which GNU cp copies as the mode. One not kept refuses.
+  const staged = yield* fileSystem.stat(partial).pipe(Effect.mapError(accessNotKept));
+  if (Option.isSome(gid) && Option.isSome(staged.uid) && !Option.contains(staged.gid, gid.value)) {
+    yield* fileSystem
+      .chown(partial, staged.uid.value, gid.value)
+      .pipe(Effect.mapError(accessNotKept));
+  }
+  yield* Effect.tryPromise({
+    try: () => copyAccessOf(master, partial),
+    catch: accessNotKept,
+  });
+  const kept = yield* fileSystem.stat(partial).pipe(Effect.mapError(accessNotKept));
+  if (Option.getOrNull(kept.gid) !== Option.getOrNull(gid) || kept.mode !== mode) {
+    return yield* accessNotKept();
+  }
   return partial;
 });
+
+const copyAccessOf = (from: string, to: string) =>
+  new Promise<void>((resolve, reject) =>
+    NodeChildProcess.execFile(
+      "cp",
+      ["--attributes-only", "--preserve=mode", "--", from, to],
+      (error) => (error === null ? resolve() : reject(error)),
+    ),
+  );
