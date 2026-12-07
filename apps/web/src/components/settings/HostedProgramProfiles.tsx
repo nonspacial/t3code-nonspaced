@@ -771,7 +771,18 @@ function DraftPreview(props: { readonly listing: HostedProgramListing }) {
         )}
       </Fact>
       <Fact label="MCP">
-        {mcp === undefined ? <T>None registered</T> : <LaunchCommand preview={mcp} />}
+        {mcp === undefined ? (
+          <T>None registered</T>
+        ) : (
+          <>
+            <LaunchCommand preview={mcp} />
+            {mcp.env.map((variable) => (
+              <code key={variable.name} className="block font-mono text-xs break-all">
+                {`${variable.name}=${launchPartsText(variable.parts)}`}
+              </code>
+            ))}
+          </>
+        )}
       </Fact>
     </dl>
   );
