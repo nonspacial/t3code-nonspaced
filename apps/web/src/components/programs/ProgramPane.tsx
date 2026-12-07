@@ -33,11 +33,7 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  hookAnswers,
-  shownCopyTarget,
-  streamAccessState,
-} from "@t3tools/client-runtime/state/hosted-programs";
+import { shownCopyTarget, streamAccessState } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_NAME,
   blenderUnsaved,
@@ -123,31 +119,31 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 
 import { useServerConfigs } from "~/state/entities";
 
-import { useCopyBack } from "../programs/useCopyBack";
+import { useCopyBack } from "./useCopyBack";
 
 import { HiddenThreadContext } from "../chat/backgroundThread";
 
-import { useBlenderAnnotation } from "./BlenderAnnotationEditor";
+import { useBlenderAnnotation } from "../blender/BlenderAnnotationEditor";
 import {
   DesktopUncheckedNotice,
   MasterCard,
   ReloadBlockedNotice,
   ReloadedNotice,
-} from "./BlenderMaster";
-import { useOpenAnyway } from "./OpenAnyway";
-import { useBlenderRoleStore } from "./blenderRole";
+} from "../blender/BlenderMaster";
+import { useOpenAnyway } from "../blender/OpenAnyway";
+import { useBlenderRoleStore } from "../blender/blenderRole";
 import {
   attachBlenderInput,
   type BlenderInput,
   type TakePress,
   type TakeScroll,
   wheelScroll,
-} from "./blenderInput";
-import { BlenderDetails, type ShownCopy, WaitingAtPrompt } from "./BlenderDetails";
-import { HeldCopiesNotice } from "./HeldCopiesNotice";
-import { createStatsFeed, type StatsFeed, type StatsUpdate } from "./streamStats";
-import { reloadKey, useKeptCopySelection } from "./keptCopies";
-import { fileName, useQuitHostedBlender } from "./useQuitHostedBlender";
+} from "../blender/blenderInput";
+import { BlenderDetails, type ShownCopy, WaitingAtPrompt } from "../blender/BlenderDetails";
+import { HeldCopiesNotice } from "../blender/HeldCopiesNotice";
+import { createStatsFeed, type StatsFeed, type StatsUpdate } from "../blender/streamStats";
+import { reloadKey, selectionKey, useKeptCopySelection } from "../blender/keptCopies";
+import { fileName, useQuitHostedBlender } from "../blender/useQuitHostedBlender";
 
 // Per device: the keyboard and mouse belong to the device, not the account.
 const KEYBOARD_LAYOUT_KEY = "t3code:hosted-blender:keyboard-layout";
@@ -754,21 +750,11 @@ function ReopenCard(props: {
           ) : null
         }
         footer={
-          others.length > 0 ? (
-            <>
-              <T>Also kept:</T>
-              {others.map((other) => (
-                <Button
-                  key={other.key}
-                  size="xs"
-                  variant="link"
-                  onClick={() => select(props.threadRef, other.key)}
-                >
-                  {keptName(other, untitled)}
-                </Button>
-              ))}
-            </>
-          ) : null
+          <OtherKeptCopies
+            others={others}
+            untitled={untitled}
+            onSelect={(other) => select(props.threadRef, other.key)}
+          />
         }
       />
       <DiscardDialog
@@ -780,6 +766,25 @@ function ReopenCard(props: {
         onDiscard={() => void run("dismiss", confirmingDiscard?.keptAt)}
       />
       {memory.dialog}
+    </>
+  );
+}
+
+/** A card's other kept copies, each a click from being the one it shows. */
+function OtherKeptCopies(props: {
+  readonly others: ReadonlyArray<HostedBlenderKeptCopy>;
+  readonly untitled: string;
+  readonly onSelect: (copy: HostedBlenderKeptCopy) => void;
+}) {
+  if (props.others.length === 0) return null;
+  return (
+    <>
+      <T>Also kept:</T>
+      {props.others.map((other) => (
+        <Button key={other.key} size="xs" variant="link" onClick={() => props.onSelect(other)}>
+          {keptName(other, props.untitled)}
+        </Button>
+      ))}
     </>
   );
 }
@@ -2050,8 +2055,8 @@ function BlenderStatusStrip(props: {
 const BLENDER_PROGRAM: HostedProgram = { id: BLENDER_PROFILE_ID, name: BLENDER_NAME };
 
 /**
- * What another program's last run left: its copy of the file, which Reopen opens again (and
- * Restore restores, where its hook can), or Discard lets go.
+ * What another program's last run left: its copies, the newest shown until another is picked,
+ * which Reopen opens again or Discard lets go. Stopped, no hook of another program restores.
  */
 function ProgramReopenCard(props: {
   readonly threadRef: ScopedThreadRef;
@@ -2066,12 +2071,17 @@ function ProgramReopenCard(props: {
   const [pending, setPending] = useState(false);
   // The copy the open Discard dialog shows: a copy kept since is never discarded with it.
   const [confirmingDiscard, setConfirmingDiscard] = useState<{
-    readonly keptAt: number | undefined;
+    readonly key: string;
+    readonly keptAt?: number | undefined;
   } | null>(null);
-  const { program } = props.state;
-  const [copy] = props.state.copies;
-  const name = keptName(copy, gt`Untitled`);
-  const restores = copy.recovery && hookAnswers(program, "restore");
+  const { program, copies } = props.state;
+  const selected = useKeptCopySelection(
+    (selection) => selection.byThread[selectionKey(props.threadRef, program.id)],
+  );
+  const select = useKeptCopySelection((selection) => selection.select);
+  const copy = copies.find((kept) => kept.key === selected) ?? copies[0];
+  const untitled = gt`Untitled`;
+  const name = keptName(copy, untitled);
   // Kept work, its copy's or the program's own, goes only once the person agrees.
   const keepsWork = copy.recovery || copy.programRecovery === true;
   const { copyPath } = copy;
@@ -2079,17 +2089,20 @@ function ProgramReopenCard(props: {
     onError: () =>
       toastManager.add(stackedThreadToast({ type: "error", title: gt`Couldn't copy the path` })),
   });
-  const run = async (action: "restore" | "fresh" | "dismiss", shown?: number) => {
+  const run = async (
+    action: "fresh" | "dismiss",
+    shown: { readonly key: string; readonly keptAt?: number | undefined } = copy,
+  ) => {
     setPending(true);
-    const keptAt = shown ?? copy.keptAt;
-    const input = { threadId: props.threadRef.threadId, key: copy.key, profile: program.id };
+    const { keptAt } = shown;
+    const input = { threadId: props.threadRef.threadId, key: shown.key, profile: program.id };
     const result =
       action === "dismiss"
         ? await dismiss({
             environmentId,
             input: { ...input, ...(keptAt === undefined ? {} : { keptAt }) },
           })
-        : await reopen({ environmentId, input: { ...input, restore: action === "restore" } });
+        : await reopen({ environmentId, input: { ...input, restore: false } });
     setPending(false);
     setConfirmingDiscard(null);
     if (result._tag === "Failure") {
@@ -2105,7 +2118,7 @@ function ProgramReopenCard(props: {
   return (
     <StateCard
       title={
-        props.state.status === "crashed"
+        copy.kind === "crashed"
           ? gt`${{ program: program.name }} crashed`
           : gt`${{ program: program.name }} was closed`
       }
@@ -2132,16 +2145,6 @@ function ProgramReopenCard(props: {
                 <T>Reopen</T>
               </Button>
             ) : null}
-            {restores ? (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={pending}
-                onClick={() => void run("restore")}
-              >
-                <T>Restore changes</T>
-              </Button>
-            ) : null}
             {copyPath === undefined ? null : (
               <Button size="sm" variant="outline" onClick={() => copyToClipboard(copyPath)}>
                 {isCopied ? <T>Copied</T> : <T>Copy path</T>}
@@ -2152,21 +2155,30 @@ function ProgramReopenCard(props: {
               variant="outline"
               disabled={pending}
               onClick={() =>
-                keepsWork ? setConfirmingDiscard({ keptAt: copy.keptAt }) : void run("dismiss")
+                keepsWork
+                  ? setConfirmingDiscard({ key: copy.key, keptAt: copy.keptAt })
+                  : void run("dismiss")
               }
             >
               {keepsWork ? <T>Discard</T> : <T>Dismiss</T>}
             </Button>
             <DiscardDialog
               name={name}
-              crashed={props.state.status === "crashed"}
+              crashed={copy.kind === "crashed"}
               open={confirmingDiscard !== null}
               pending={pending}
               onCancel={() => setConfirmingDiscard(null)}
-              onDiscard={() => void run("dismiss", confirmingDiscard?.keptAt)}
+              onDiscard={() => void run("dismiss", confirmingDiscard ?? copy)}
             />
           </>
         ) : null
+      }
+      footer={
+        <OtherKeptCopies
+          others={copies.filter((kept) => kept !== copy)}
+          untitled={untitled}
+          onSelect={(other) => select(props.threadRef, other.key, program.id)}
+        />
       }
     />
   );

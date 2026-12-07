@@ -3,9 +3,10 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { BLENDER_NAME } from "@t3tools/client-runtime/state/hosted-blender";
 import {
   BLENDER_PROFILE_ID,
-  HostedBlenderError,
+  HostedProgramError,
   type HostedProgramProfile,
   type HostedProgramProfileId,
+  NOT_PROGRAM_FILE,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -75,7 +76,7 @@ export const otherOpenLabel = (
   workingCopy: boolean,
 ) => (workingCopy ? gt`Open ${{ program }} as working copy…` : gt`Open ${{ program }} directly…`);
 
-const isHostedBlenderError = Schema.is(HostedBlenderError);
+const isHostedProgramError = Schema.is(HostedProgramError);
 
 /**
  * Opening a workspace file or folder, or nothing, in a program other than Blender for the thread,
@@ -127,13 +128,13 @@ export function useOpenInProgram(
     onSettled?.();
     // Switched off, or the hidden display is missing: the pane says what.
     if (
-      isHostedBlenderError(error) &&
+      isHostedProgramError(error) &&
       (error.reason === "notSetUp" || error.reason === "unavailable")
     ) {
       return showPane();
     }
     // The server's words name no program; these name the one it was opened in.
-    const said = !isHostedBlenderError(error)
+    const said = !isHostedProgramError(error)
       ? null
       : error.reason === "otherFileOpen"
         ? gt`This thread's ${{ program: program.name }} already has another file open. Quit it first.`
@@ -141,7 +142,7 @@ export function useOpenInProgram(
           ? gt`This file is already open in another thread's ${{ program: program.name }}.`
           : error.reason === "notInWorkspace"
             ? gt`Only files in the thread's workspace can be opened in ${{ program: program.name }}.`
-            : error.reason === "notBlendFile"
+            : error.reason === NOT_PROGRAM_FILE
               ? gt`${{ program: program.name }} can't open this kind of file.`
               : error.reason === "profileUnconfirmed"
                 ? gt`Confirm ${{ program: program.name }} in Settings › Hosted programs before opening it.`

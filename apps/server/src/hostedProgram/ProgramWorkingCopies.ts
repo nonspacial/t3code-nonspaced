@@ -22,6 +22,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import { ChildProcessSpawner } from "effect/process";
 import type { PlatformError } from "effect/PlatformError";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
@@ -39,7 +40,7 @@ import {
 import * as ServerConfig from "../config.ts";
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { heldRecordsRootOf } from "./stateDirs.ts";
+import { heldRecordsRootOf, stateRootOf } from "./stateDirs.ts";
 import { hookSupports, type ProgramHook } from "./controlHook.ts";
 import { copyKeyOf } from "./Recovery.ts";
 import { type Instance, type KnownMaster, quitLive } from "./programInstance.ts";
@@ -141,14 +142,16 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
   const config = yield* ServerConfig.ServerConfig;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
   const serviceScope = yield* Effect.scope;
 
   // The working copies `blender_start` made, by id, until they are deleted. Mirrors the records
-  // under `working-copies/`, where a held copy's file sits beside its record.
-  const workingCopiesDir = path.join(
-    heldRecordsRootOf(path, config.stateDir, BLENDER_PROFILE.id),
-    "working-copies",
-  );
+  // under each profile's `working-copies/`, where a held copy's file sits beside its record. A
+  // profile's records go in its own folder: an older build sweeping Blender's deletes any other.
+  const recordsDirOf = (profile: string) =>
+    path.join(heldRecordsRootOf(path, config.stateDir, profile), "working-copies");
+  // Records read where an earlier build wrote them stay and change there.
+  const readFrom = new Map<string, string>();
   const workingCopies = new Map<string, WorkingCopyRecord>();
   // Held copies whose master changed on disk since they were held, as last checked.
   const behindMaster = new Set<string>();
@@ -198,13 +201,14 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
   };
   const workingCopyId = (threadId: string, copyPath: string) =>
     NodeCrypto.createHash("sha256").update(`${threadId}\n${copyPath}`).digest("hex");
-  const workingCopyDir = (id: string) => path.join(workingCopiesDir, id);
+  const workingCopyDir = (id: string, profile: string) =>
+    path.join(readFrom.get(id) ?? recordsDirOf(profile), id);
   // In T3's state: copies held by earlier builds, and those whose master is across a mount.
   /** Its file held in T3's state, beside its record; a name from disk stays a name there. */
   const heldFileOf = (id: string, record: WorkingCopyRecord) => {
     const named = record.heldName;
     return path.join(
-      workingCopyDir(id),
+      workingCopyDir(id, record.profile),
       named === undefined || named === "." || named === ".." || /[\\/]/.test(named)
         ? "copy.blend"
         : named,
@@ -356,8 +360,9 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
 
   const writeWorkingCopy = Effect.fnUntraced(function* (record: WorkingCopyRecord) {
     const id = workingCopyId(record.threadId, record.path);
-    yield* fileSystem.makeDirectory(workingCopyDir(id), { recursive: true });
-    yield* writeAtomically(path.join(workingCopyDir(id), "record.json"), (to) =>
+    const recordDir = workingCopyDir(id, record.profile);
+    yield* fileSystem.makeDirectory(recordDir, { recursive: true });
+    yield* writeAtomically(path.join(recordDir, "record.json"), (to) =>
       fileSystem.writeFileString(to, encodeWorkingCopyRecord(record)),
     );
     workingCopies.set(id, record);
@@ -382,10 +387,14 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     );
   // Forgotten only once its files are gone, so a removal that fails is tried again.
   const dropWorkingCopy = Effect.fnUntraced(function* (id: string) {
-    const held = workingCopies.get(id)?.heldFile;
+    const record = workingCopies.get(id);
     // Gone already with its workspace, as a removed worktree takes it.
-    if (held !== undefined) yield* removeHeldPayload(held);
-    yield* fileSystem.remove(workingCopyDir(id), { recursive: true, force: true });
+    if (record?.heldFile !== undefined) yield* removeHeldPayload(record.heldFile);
+    yield* fileSystem.remove(workingCopyDir(id, record?.profile ?? BLENDER_PROFILE.id), {
+      recursive: true,
+      force: true,
+    });
+    readFrom.delete(id);
     workingCopies.delete(id);
     heldCards = null;
     behindMaster.delete(id);
@@ -510,12 +519,25 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
   // The working copies earlier runs made, read and any interrupted move finished before the
   // service takes a request. A folder that can't be read is skipped.
   const readWorkingCopies = Effect.gen(function* () {
-    for (const entry of yield* fileSystem
-      .readDirectory(workingCopiesDir)
-      .pipe(Effect.orElseSucceed(() => []))) {
+    // Blender's folder first, then every profile's.
+    const programsDir = path.dirname(stateRootOf(path, config.stateDir, BLENDER_PROFILE.id));
+    const roots = [
+      recordsDirOf(BLENDER_PROFILE.id),
+      ...(yield* fileSystem.readDirectory(programsDir).pipe(Effect.orElseSucceed(() => []))).map(
+        (profile) => recordsDirOf(profile),
+      ),
+    ];
+    const entries = (yield* Effect.forEach([...new Set(roots)], (root) =>
+      fileSystem.readDirectory(root).pipe(
+        Effect.map((found) => found.map((entry) => ({ root, entry }))),
+        Effect.orElseSucceed(() => []),
+      ),
+    )).flat();
+    for (const { root, entry } of entries) {
       yield* Effect.gen(function* () {
+        if (workingCopies.has(entry)) return;
         const record = decodeWorkingCopyRecord(
-          yield* fileSystem.readFileString(path.join(workingCopyDir(entry), "record.json")),
+          yield* fileSystem.readFileString(path.join(root, entry, "record.json")),
         );
         if (
           Option.isNone(record) ||
@@ -523,6 +545,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         ) {
           return;
         }
+        if (root !== recordsDirOf(record.value.profile)) readFrom.set(entry, root);
         workingCopies.set(entry, record.value);
         heldStale = true;
         heldCards = null;
@@ -1084,7 +1107,14 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
               const staged = yield* WorkingCopies.stageBesideMaster(opened, record.master).pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.provideService(Path.Path, path),
-                Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+                Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+                Effect.mapError(
+                  (failure) =>
+                    new HostedProgramError({
+                      reason:
+                        failure.reason === "accessNotKept" ? "masterAccessNotKept" : "copyFailed",
+                    }),
+                ),
               );
               const stagedRevision = yield* readFileRevision(staged);
               // Checked again as it is replaced: no hosted program claims a file meanwhile.

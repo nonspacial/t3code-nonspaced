@@ -37,6 +37,7 @@ import {
   type HostedProgramCopyTarget,
   type HostedProgramProfile,
   namesUnwrittenPlugin,
+  NOT_PROGRAM_FILE,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
@@ -1297,23 +1298,39 @@ const make = Effect.gen(function* () {
     rememberRecord(record);
   });
 
-  /** The card of the file `instance` runs: the one record that may name its folder too. */
-  const ownCardOf = (instance: Instance) =>
-    records.get(ownerOf(instance))?.get(copyKeyOf(instance.profile.id, instance.endFile.file));
+  /**
+   * Whose run a program's own temp folder is: the owner and the file it ended on, whose card is
+   * the one record that may name the folder too, and the program running in it, if live, or the
+   * launch folder salvage found it in.
+   */
+  interface TempRun {
+    readonly owner: string;
+    readonly profile: string;
+    readonly file: KeptFile;
+    readonly instance?: Instance;
+    readonly launch?: string;
+  }
+  const tempRunOf = (instance: Instance): TempRun => ({
+    owner: ownerOf(instance),
+    profile: instance.profile.id,
+    file: instance.endFile.file,
+    instance,
+  });
+  const cardOfRun = (run: TempRun) => records.get(run.owner)?.get(copyKeyOf(run.profile, run.file));
 
   /**
-   * A program's own temp folder belongs to the cards that name it and the programs running in
-   * it: whether anything but `except` still does.
+   * A program's own temp folder belongs to the cards that name it, the programs running in it and
+   * the launches released at shutdown still running in it: whether anything but `except` does.
    */
   const programTempInUse = (
     folder: string,
-    except: {
-      readonly instance?: Instance | undefined;
-      readonly card?: RecoveryRecord | undefined;
-    } = {},
+    except: { readonly run?: TempRun | undefined; readonly card?: RecoveryRecord | undefined } = {},
   ) =>
     [...instances.values()].some(
-      (other) => other !== except.instance && other.programTemp === folder,
+      (other) => other !== except.run?.instance && other.programTemp === folder,
+    ) ||
+    [...releasedLaunches].some(
+      ([launch, left]) => launch !== except.run?.launch && left.programTemp === folder,
     ) ||
     [...records.values()].some((kept) =>
       [...kept.values()].some((record) => record !== except.card && record.programTemp === folder),
@@ -1323,15 +1340,15 @@ const make = Effect.gen(function* () {
    * `except`'s own card stops naming its folder, and the folder goes once nothing else uses it.
    * Under `recordLock`.
    */
-  const dropProgramTemp = Effect.fnUntraced(function* (folder: string, except?: Instance) {
-    const card = except === undefined ? undefined : ownCardOf(except);
+  const dropProgramTemp = Effect.fnUntraced(function* (folder: string, except?: TempRun) {
+    const card = except === undefined ? undefined : cardOfRun(except);
     let changed = false;
     if (card?.programTemp === folder) {
       const { programTemp: _gone, ...rest } = card;
       yield* writeRecord(rest).pipe(Effect.ignore);
       changed = true;
     }
-    if (programTempInUse(folder, { instance: except })) return changed;
+    if (programTempInUse(folder, { run: except })) return changed;
     yield* fileSystem
       .remove(folder, { recursive: true, force: true })
       .pipe(
@@ -1343,50 +1360,54 @@ const make = Effect.gen(function* () {
   });
 
   /**
-   * `wanted`, or the first of `wanted-2`, `wanted-3`… that nothing but the run's own card uses:
-   * a program never shares its lock and autosave files with another, nor finds another file's
-   * recovery as its own.
+   * A launch's folder: its Reopen's, else its own card's, else `wanted` or the first free
+   * `wanted-2`…, so a program never shares lock and autosave files nor finds another's recovery.
    */
   const reserveProgramTemp = (instance: Instance, wanted: string) => {
-    const except = { instance, card: ownCardOf(instance) };
+    const run = tempRunOf(instance);
+    const except = { run, card: cardOfRun(run) };
+    const chosen = instance.programTemp ?? except.card?.programTemp;
+    if (chosen !== undefined && !programTempInUse(chosen, except)) return chosen;
     let folder = wanted;
     for (let n = 2; programTempInUse(folder, except); n++) folder = `${wanted}-${n}`;
     return folder;
   };
 
   /**
-   * A run left its program's own recovery in `folder`: the record of the file it ended on names
-   * it, kept as of now, so a Discard of an earlier card never takes it. With no record of its own
-   * the run gets one, unless its title said it was clean, when there is nothing to recover and
-   * the folder goes. Under `recordLock`.
+   * Every run's end, live or salvaged: one that may have left recovery names its folder on its
+   * file's card (made unless clean), kept as of now so an older Discard never takes it. One that
+   * left nothing lets it go; a start that never ran leaves its card's folder for the next Reopen.
    */
-  const nameProgramTemp = Effect.fnUntraced(function* (
-    instance: Instance,
+  const settleProgramTemp = Effect.fnUntraced(function* (
+    run: TempRun,
     folder: string,
-    run: { readonly kind: RecoveryRecord["kind"]; readonly clean: Unsaved },
+    left:
+      | "nothing"
+      | "neverRan"
+      | { readonly kind: RecoveryRecord["kind"]; readonly clean: Unsaved },
   ) {
-    const owner = ownerOf(instance);
-    const file = instance.endFile.file;
-    const key = copyKeyOf(instance.profile.id, file);
-    const record = records.get(owner)?.get(key);
-    if (record === undefined && run.clean === true) return yield* dropProgramTemp(folder, instance);
+    const record = cardOfRun(run);
+    if (left === "neverRan" && record?.programTemp === folder) return false;
+    if (left === "nothing" || left === "neverRan" || (record === undefined && left.clean === true))
+      return yield* dropProgramTemp(folder, run);
+    const key = copyKeyOf(run.profile, run.file);
     const keptAt = Math.max(yield* Clock.currentTimeMillis, (record?.keptAt ?? 0) + 1);
     if (record === undefined) {
-      yield* fileSystem.makeDirectory(copyDir(owner, key), { recursive: true });
-      yield* fileSystem.remove(sessionPath(owner, key), { force: true });
+      yield* fileSystem.makeDirectory(copyDir(run.owner, key), { recursive: true });
+      yield* fileSystem.remove(sessionPath(run.owner, key), { force: true });
     }
     yield* writeRecord(
       record === undefined
         ? {
-            profile: instance.profile.id,
-            threadId: owner,
-            file,
-            kind: run.kind,
+            profile: run.profile,
+            threadId: ThreadId.make(run.owner),
+            file: run.file,
+            kind: left.kind,
             recovery: false,
             keptAt,
             programTemp: folder,
           }
-        : { ...record, kind: run.kind, keptAt, programTemp: folder },
+        : { ...record, kind: left.kind, keptAt, programTemp: folder },
     );
     return true;
   });
@@ -1635,6 +1656,8 @@ const make = Effect.gen(function* () {
     copyId,
     profileNamed,
     applyCleanup,
+    settleProgramTemp: (run, folder, left) =>
+      recordLock.withPermits(1)(settleProgramTemp(run, folder, left)),
     // Defined below: called only once salvage runs, after the service is built.
     keepStagedLeft: (input) => keepStagedLeft(input),
     publishNow,
@@ -2898,17 +2921,15 @@ const make = Effect.gen(function* () {
       const stateDir = yield* fileSystem.makeTempDirectory({ directory: launchesDir });
       instance.stateDir = stateDir;
       if ((instance.profile.launch.tempDirEnv?.length ?? 0) > 0) {
-        // A Reopen launches on the folder its record names; otherwise the thread's own. Taken
-        // as it is chosen, before anything waits, so no two programs ever share one.
+        // Taken as it is chosen, before anything waits, so no two programs ever share one.
         const programTemp = reserveProgramTemp(
           instance,
-          instance.programTemp ??
-            threadTempOf(
-              instance.profile,
-              instance.role === "master"
-                ? `master-${NodeCrypto.createHash("sha256").update(instance.filePath).digest("hex")}`
-                : threadTempName(instance.threadId),
-            ),
+          threadTempOf(
+            instance.profile,
+            instance.role === "master"
+              ? `master-${NodeCrypto.createHash("sha256").update(instance.filePath).digest("hex")}`
+              : threadTempName(instance.threadId),
+          ),
         );
         instance.programTemp = programTemp;
         yield* fileSystem.makeDirectory(programTemp, { recursive: true });
@@ -2985,27 +3006,29 @@ const make = Effect.gen(function* () {
             }),
           );
           // Kept after a crash or a forced stop, named by the file's record for Reopen to launch
-          // on; a normal exit (the program's own quit, or its close), a discard or a start that
-          // failed leaves nothing the program would recover.
+          // on; a normal exit (the program's own quit, or its close) or a discard leaves nothing
+          // the program would recover.
           if (instance.programTemp !== null) {
             const exit = instance.blenderExit;
             const exitedNormally =
               exit !== null && exit.signal === null && exit.code === 0 && intent.stoppedBy === null;
-            const folder = instance.programTemp;
             const changed = yield* recordLock.withPermits(1)(
-              intent.discarded || exitedNormally || ending === "failed"
-                ? dropProgramTemp(folder, instance)
-                : nameProgramTemp(instance, folder, {
-                    kind: ending === "crashed" ? "crashed" : "closed",
-                    clean,
-                  }),
+              settleProgramTemp(
+                tempRunOf(instance),
+                instance.programTemp,
+                intent.discarded || exitedNormally
+                  ? "nothing"
+                  : ending === "failed"
+                    ? "neverRan"
+                    : { kind: ending === "crashed" ? "crashed" : "closed", clean },
+              ),
             );
             if (changed) yield* publishNow();
           }
           yield* fileSystem.remove(stateDir, { recursive: true, force: true });
         }).pipe(
           Effect.catch((cause) =>
-            Effect.logWarning("couldn't keep a hosted Blender's recovery copy", { cause }),
+            Effect.logWarning("couldn't keep a hosted program's recovery copy", { cause }),
           ),
         ),
       );
@@ -3342,7 +3365,7 @@ const make = Effect.gen(function* () {
       (relativePath === undefined ||
         (extensions.length > 0 && !isProjectFile(profile, relativePath)))
     ) {
-      return yield* new HostedProgramError({ reason: "notBlendFile" });
+      return yield* new HostedProgramError({ reason: NOT_PROGRAM_FILE });
     }
     const root = yield* threadRoot(threadId);
     if (root === undefined) return yield* new HostedProgramError({ reason: "threadNotFound" });
@@ -3701,7 +3724,7 @@ const make = Effect.gen(function* () {
     // Blender's Move into T3, for a file the thread hasn't made its master yet.
     if (choice === "move") {
       if (relativePath === undefined) {
-        return yield* new HostedProgramError({ reason: "notBlendFile" });
+        return yield* new HostedProgramError({ reason: NOT_PROGRAM_FILE });
       }
       return yield* blender.openByMove(threadId, relativePath);
     }
@@ -5060,6 +5083,7 @@ const make = Effect.gen(function* () {
               role: instance.role,
               workspaceRoot: instance.workspaceRoot,
               ...(instance.helperPid === null ? {} : { helperPid: instance.helperPid }),
+              ...(instance.programTemp === null ? {} : { programTemp: instance.programTemp }),
               // Legacy launches are written as they always were, so older builds read them
               // alike; another program's name it, and whether its hook stages copies.
               ...(instance.hook.legacyRecords

@@ -20,7 +20,6 @@ import {
   activeRailId,
   copyTargetFor,
   shownCopyTarget,
-  hookAnswers,
   railItems,
   railTap,
   type RailItem,
@@ -28,6 +27,7 @@ import {
 import {
   BLENDER_PROFILE_ID,
   EnvironmentId,
+  type HostedBlenderKeptCopy,
   type HostedBlenderMasterState,
   type HostedBlenderRole,
   type HostedBlenderRunningState,
@@ -68,6 +68,7 @@ import {
   BlenderStateCard,
   HeldCopiesNotice,
   KeptCopyCard,
+  OtherKeptCopies,
   ProgramStream,
   ReloadNotices,
   StateMessage,
@@ -510,8 +511,8 @@ function OtherProgram(
 }
 
 /**
- * What another program's last run left: its copy of the file, which Reopen opens again (and
- * Restore restores, where its hook can), or Dismiss lets go.
+ * What another program's last run left: its copies, the newest shown until another is picked,
+ * which Reopen opens again or Dismiss lets go. Stopped, no hook of another program restores.
  */
 function OtherReopenCard(
   props: Thread & {
@@ -525,28 +526,29 @@ function OtherReopenCard(
   const reopen = useAtomCommand(hostedProgramEnvironment.reopen, { reportFailure: false });
   const dismiss = useAtomCommand(hostedProgramEnvironment.dismiss, { reportFailure: false });
   const [pending, setPending] = useState(false);
-  const { program } = props.state;
-  const [copy] = props.state.copies;
+  const [selected, setSelected] = useState<string | null>(null);
+  const { program, copies } = props.state;
+  const copy = copies.find((kept) => kept.key === selected) ?? copies[0];
+  const untitled = gt`Untitled`;
   const name =
     copy.file.kind === "untitled"
-      ? gt`Untitled`
+      ? untitled
       : fileName(copy.file.kind === "workspace" ? copy.file.relativePath : copy.file.path);
-  const restores = copy.recovery && hookAnswers(program, "restore");
   // Kept work, its copy's or the program's own, goes only once the person agrees.
   const keepsWork = copy.recovery || copy.programRecovery === true;
-  const run = async (action: "restore" | "fresh" | "dismiss") => {
+  const run = async (action: "fresh" | "dismiss", shown: HostedBlenderKeptCopy = copy) => {
     setPending(true);
-    const input = { threadId: props.threadId, key: copy.key, profile: program.id };
+    const input = { threadId: props.threadId, key: shown.key, profile: program.id };
     const result = await (
       action === "dismiss"
-        ? // `copy` is the one the confirmation showed: a copy kept since is left alone.
+        ? // `shown` is the one the confirmation showed: a copy kept since is left alone.
           dismiss({
             environmentId: props.environmentId,
-            input: { ...input, ...(copy.keptAt === undefined ? {} : { keptAt: copy.keptAt }) },
+            input: { ...input, ...(shown.keptAt === undefined ? {} : { keptAt: shown.keptAt }) },
           })
         : reopen({
             environmentId: props.environmentId,
-            input: { ...input, restore: action === "restore" },
+            input: { ...input, restore: false },
           })
     ).finally(() => setPending(false));
     if (result._tag === "Failure") {
@@ -556,21 +558,21 @@ function OtherReopenCard(
       );
     }
   };
-  const discard = () =>
+  const discard = (shown: HostedBlenderKeptCopy) =>
     Dialog.confirm({
       title:
-        props.state.status === "crashed"
+        shown.kind === "crashed"
           ? gt`Discard the autosave of ${{ name }}?`
           : gt`Discard the unsaved changes to ${{ name }}?`,
       message: gt`The file as last saved is kept. This can't be undone.`,
       confirmText: gt`Discard`,
       destructive: true,
-      onConfirm: () => void run("dismiss"),
+      onConfirm: () => void run("dismiss", shown),
     });
   return (
     <StateMessage>
       <AppText className="text-center font-t3-medium text-base">
-        {props.state.status === "crashed"
+        {copy.kind === "crashed"
           ? gt`${{ program: program.name }} crashed`
           : gt`${{ program: program.name }} was closed`}
       </AppText>
@@ -587,24 +589,22 @@ function OtherReopenCard(
           {copy.copyPath}
         </AppText>
       )}
+      <OtherKeptCopies
+        others={copies.filter((kept) => kept !== copy)}
+        untitled={untitled}
+        disabled={pending}
+        onSelect={(other) => setSelected(other.key)}
+      />
       {canOperate ? (
         <View className="flex-row flex-wrap justify-center gap-2">
           {copy.file.kind === "workspace" ? (
             <Button label={gt`Reopen`} disabled={pending} onPress={() => void run("fresh")} />
           ) : null}
-          {restores ? (
-            <Button
-              label={gt`Restore changes`}
-              tone="secondary"
-              disabled={pending}
-              onPress={() => void run("restore")}
-            />
-          ) : null}
           <Button
             label={keepsWork ? gt`Discard` : gt`Dismiss`}
             tone="text"
             disabled={pending}
-            onPress={keepsWork ? discard : () => void run("dismiss")}
+            onPress={() => (keepsWork ? discard(copy) : void run("dismiss"))}
           />
         </View>
       ) : null}

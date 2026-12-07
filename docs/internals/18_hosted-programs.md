@@ -9,7 +9,7 @@ fact about one program goes in its profile, never as a branch in the service
 ([`HostedProgram.ts`](../../apps/server/src/hostedProgram/HostedProgram.ts)), and what only Blender
 does goes in Blender's hook (see The control hook). The service keeps its programs' lifecycle and
 hands its viewers, agents' access, salvage and working copies to modules it builds with its own
-state. The helper and much of the client code keep their hosted Blender names.
+state. The helper, the wire tags and much of the client code keep their hosted Blender names.
 
 ## Upgrading never moves a file
 
@@ -18,7 +18,9 @@ under `hosted-blender/` is read where it is and changed there, so a copy and its
 in different folders. Where both folders hold a copy of one file, the newer is offered and neither
 is removed until it is discarded. Blender's held-copy records stay in `hosted-blender/` while an
 older build may still run: both builds hold a copy at the same `.t3/held-working-copies/` path, and
-a build that couldn't see the other's record would hold over it. Settings are written under
+a build that couldn't see the other's record would hold over it. Every other profile's go under its
+own folder, never Blender's, whose older sweep deletes a record it can't read as Blender's with its
+held file; one an earlier build wrote there stays and changes there. Settings are written under
 `hostedPrograms` and, kept in step, under Blender's old keys, so a downgrade reads the same choices;
 a policy naming an old key locks the new field. A server keeps the `hostedBlender.*` RPCs and stream
 route (Blender only) for older apps, and clients use the hosted-program names only on a server whose
@@ -154,7 +156,8 @@ worktree. Agents can't delete held copies.
 ### Copy-back
 
 Whole-file copy-back replaces the thread's copy-back target's master with the copy as saved, staged
-beside the master from a handle opened without following links and renamed over it under the claim
+beside the master with its mode, group and POSIX ACL (or refused, never readable by more people)
+from a handle opened without following links and renamed over it under the claim
 lock only while the copy's path is still that file. The program with the copy open must have
 said it is saved; unknown is refused. A program without a hook that reports state can't say what it
 has open, so copy-back from it needs the program closed. It goes ahead only while the master is
@@ -249,11 +252,13 @@ reopens its file as saved, and its card says where the kept copy is.
 A program's own recovery is kept apart from the person's desktop copy of it, through the profile's
 recovery rules and per-launch temp folders. FreeCAD's recovery folder is reserved for a run
 before anything waits, so two FreeCADs never share lock or autosave files. It belongs to the
-recovery card that names it: an open never takes a folder another card or running program uses,
-except the card of the file it opens, and the folder goes only once no card names it and no program
-runs in it. After a crash or a T3 stop the card names it and Reopen launches on it, so FreeCAD offers
-its own recovery; each run that leaves recovery moves the card's time on, so an old Discard can't
-delete newer work. Crash files beside the project
+recovery card that names it, by one rule that a run's end, startup salvage and an open all apply:
+an open launches on its file's own card's folder (Reopen or not), never one another card, running
+program or launch left running at shutdown uses, and the folder goes only once none of them does.
+A run that may have left recovery names its folder on its file's card, a run that left none lets it
+go, and a start that never ran leaves its card's folder as it was. The launch record names the
+folder, so salvage after T3 died names it the same way. Each run that leaves recovery moves the
+card's time on, so an old Discard can't delete newer work. Crash files beside the project
 count only if written after launch and only as regular files, and are copied, never moved.
 
 At shutdown, a program that has said it is saving or quitting is released, never killed while it

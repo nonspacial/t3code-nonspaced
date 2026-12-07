@@ -586,6 +586,12 @@ export const HostedBlenderSetViewInput = Schema.Struct({
 });
 export type HostedBlenderSetViewInput = typeof HostedBlenderSetViewInput.Type;
 
+/**
+ * A file the program doesn't open. Its wire value is from when only Blender opened files, and
+ * older clients match it.
+ */
+export const NOT_PROGRAM_FILE = "notBlendFile";
+
 export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()(
   "HostedBlenderError",
   {
@@ -594,7 +600,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "notSetUp",
       "threadNotFound",
       "notInWorkspace",
-      "notBlendFile",
+      NOT_PROGRAM_FILE,
       "fileNotFound",
       "otherFileOpen",
       "openInAnotherThread",
@@ -643,6 +649,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "restoreUnavailable",
       "copyNotCurrent",
       "copyChanged",
+      "masterAccessNotKept",
       "inputUnsupported",
       "displayNotReady",
       "masterInOtherProgram",
@@ -681,8 +688,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "The thread was not found.";
       case "notInWorkspace":
         return "Only files in the thread's workspace can be opened in a hosted Blender.";
-      case "notBlendFile":
-        return "Only .blend files can be opened in a hosted Blender.";
+      case NOT_PROGRAM_FILE:
+        return "The program can't open this kind of file.";
       case "fileNotFound":
         return "The file was not found.";
       case "otherFileOpen":
@@ -794,6 +801,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "This thread's working copy changed since you chose to copy it back. Check its copies menu and try again.";
       case "copyChanged":
         return "The working copy was saved while it was being copied back, so the master was left as it was. Try again.";
+      case "masterAccessNotKept":
+        return "T3 Code couldn't give the copy the master's group and access list, so the master was left as it was.";
       case "masterInOtherProgram":
         return "This master is open in another program in T3 Code, and T3 Code never opens one file in two programs. Ask the user to quit it there first.";
       case "displayNotReady":
@@ -1053,3 +1062,7 @@ export class HostedBlenderToolError extends Schema.TaggedError<HostedBlenderTool
     return this.reason;
   }
 }
+
+/** Why any hosted program's tool could not act. Its wire tag stays `HostedBlenderToolError`. */
+export const HostedProgramToolError = HostedBlenderToolError;
+export type HostedProgramToolError = HostedBlenderToolError;

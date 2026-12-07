@@ -8726,6 +8726,10 @@ with open(os.path.join(folder, "launches.log"), "a") as log:
                           "temp": next((value.split("=", 1)[1] for flag, value in zip(own, own[1:])
                                         if flag == "--env" and value.startswith("FAKECAD_TEMP=")),
                                        None)}) + "\n")
+# A test asked the next start to fail: the helper exits before it is ready, as a failed one does.
+if os.path.exists(os.path.join(folder, "fail-start")):
+    os.remove(os.path.join(folder, "fail-start"))
+    sys.exit(1)
 # A 1x1 PNG, written for every captured frame; the size reported is the display's.
 FRAME = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
 frames = [0]
@@ -9339,6 +9343,8 @@ const fakecad = Effect.fn(function* (
     | "programTested"
   > & {
     readonly timings?: Partial<HostedProgram.HooklessTimings>;
+    /** The thread's runtime mode, as its agent's tools read it. */
+    readonly runtimeMode?: RuntimeMode;
     /** The host has no Blender MCP: no session holds Blender's, whatever it holds besides. */
     readonly noBlenderMcp?: boolean;
     readonly beforeProgramMcpSession?: () => Effect.Effect<void>;
@@ -9431,6 +9437,7 @@ const fakecad = Effect.fn(function* (
                       worktreePath: dir,
                       projectId: "project",
                       interactionMode: "default",
+                      ...(host.runtimeMode === undefined ? {} : { runtimeMode: host.runtimeMode }),
                     } as never)
                   : null,
               ),
@@ -9843,6 +9850,144 @@ describe("A program without a hook", () => {
       yield* service.reopen(input, { profile: FAKECAD, program: approved });
       yield* awaitState((state) => state.status === "running");
       expect(launches().at(-1)?.program[0]).toBe(approved);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a Reopen that fails to start keeps the recovery it was opening for the next one", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, answer, launches } = yield* fakecad(
+        "temp-failed-reopen",
+        {},
+        RECOVERING,
+      );
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
+      yield* awaitState((state) => state.status === "running");
+      const temp = launches()[0]?.temp;
+      assert(typeof temp === "string");
+      NodeFS.writeFileSync(NodePath.join(temp, "autosave.fcad"), "unsaved\n");
+      answer("crash");
+      const crashed = yield* awaitState((state) => state.status === "crashed");
+      assert(crashed.status === "crashed");
+      const key = crashed.copies[0]!.key;
+      NodeFS.writeFileSync(NodePath.join(dir, "fail-start"), "");
+      yield* service
+        .reopen({ threadId, key, restore: false, profile: "fakecad" })
+        .pipe(Effect.ignore);
+      // It never ran: its card comes back.
+      yield* awaitState((state) => state.status === "starting");
+      yield* awaitState((state) => state.status === "crashed");
+      expect(launches().at(-1)?.temp).toBe(temp);
+      expect(NodeFS.existsSync(NodePath.join(temp, "autosave.fcad"))).toBe(true);
+      const card = (yield* service.keptCopies(threadId)).find((copy) => copy.key === key);
+      expect(card).toMatchObject({ programRecovery: true });
+      yield* service.reopen({ threadId, key, restore: false, profile: "fakecad" });
+      yield* awaitState((state) => state.status === "running");
+      expect(launches().at(-1)?.temp).toBe(temp);
+      expect(NodeFS.existsSync(NodePath.join(temp, "autosave.fcad"))).toBe(true);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a recovery folder T3 died with stays its file's past another file's run, for Reopen",
+    () =>
+      Effect.gen(function* () {
+        const { dir, layer, launches } = yield* fakecad(
+          "temp-restart",
+          { close: "ignores", dirty: true, stop: "signal" },
+          RECOVERING,
+        );
+        NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+        const programDir = NodePath.join(dir, "userdata", "hosted-programs", "fakecad");
+        const launchesDir = NodePath.join(programDir, "launches");
+        const left = NodePath.join(dir, "left-launch");
+        let launchName = "";
+        yield* Effect.gen(function* () {
+          const first = yield* serviceFor(layer);
+          const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+          yield* first.threadState(threadId).pipe(
+            Stream.map(shownProgram),
+            Stream.runForEach((state) => Queue.offer(states, state)),
+            Effect.forkScoped,
+          );
+          yield* first.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
+          yield* Queue.take(states).pipe(
+            Effect.repeat({
+              until: (state) => state.status === "running" && state.unsavedUnknown === undefined,
+            }),
+          );
+          // T3 dies here: it leaves its launch folder and the program's own, and no card.
+          launchName = NodeFS.readdirSync(launchesDir)[0]!;
+          NodeFS.cpSync(NodePath.join(launchesDir, launchName), left, { recursive: true });
+        }).pipe(Effect.scoped);
+        const temp = launches()[0]?.temp;
+        assert(typeof temp === "string");
+        // Every program's cards are kept in one recovery folder.
+        const recovery = NodePath.join(dir, "userdata", "hosted-programs", "blender", "recovery");
+        assert(NodeFS.existsSync(recovery));
+        NodeFS.rmSync(recovery, { recursive: true, force: true });
+        NodeFS.cpSync(left, NodePath.join(launchesDir, launchName), { recursive: true });
+        NodeFS.writeFileSync(NodePath.join(temp, "autosave.fcad"), "unsaved\n");
+        const second = yield* serviceFor(layer);
+        const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+        yield* second.threadState(threadId).pipe(
+          Stream.map(shownProgram),
+          Stream.runForEach((state) => Queue.offer(states, state)),
+          Effect.forkScoped,
+        );
+        const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
+          Queue.take(states).pipe(Effect.repeat({ until }));
+        // Another file of the same thread runs and ends normally in a folder of its own.
+        yield* second.open({ threadId, relativePath: "other.fcad" }, { profile: RECOVERING });
+        yield* awaitState((state) => state.status === "running");
+        const other = launches().at(-1)?.temp;
+        expect(other).not.toBe(temp);
+        NodeFS.writeFileSync(NodePath.join(dir, "answer"), "discard");
+        yield* awaitState((state) => state.status !== "running");
+        expect(NodeFS.existsSync(NodePath.join(temp, "autosave.fcad"))).toBe(true);
+        const card = (yield* second.keptCopies(threadId)).find(
+          (copy) => copy.file.kind === "workspace" && copy.file.relativePath === "drawing.fcad",
+        );
+        expect(card).toMatchObject({ programRecovery: true });
+        yield* second.reopen({ threadId, key: card!.key, restore: false, profile: "fakecad" });
+        yield* awaitState(
+          (state) => state.status === "running" && state.relativePath === "drawing.fcad",
+        );
+        expect(launches().at(-1)?.temp).toBe(temp);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live("a fresh open of a file launches on the folder its own card names", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState, answer, launches } = yield* fakecad(
+        "temp-fresh-own",
+        {},
+        RECOVERING,
+      );
+      NodeFS.writeFileSync(NodePath.join(dir, "other.fcad"), "other\n");
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: RECOVERING });
+      yield* awaitState((state) => state.status === "running");
+      answer("crash");
+      const first = yield* awaitState((state) => state.status === "crashed");
+      assert(first.status === "crashed");
+      yield* service.open({ threadId, relativePath: "other.fcad" }, { profile: RECOVERING });
+      yield* awaitState((state) => state.status === "running");
+      const otherTemp = launches().at(-1)?.temp;
+      assert(typeof otherTemp === "string");
+      NodeFS.writeFileSync(NodePath.join(otherTemp, "autosave.fcad"), "unsaved\n");
+      answer("crash");
+      yield* awaitState((state) => state.status === "crashed" && state.copies.length === 2);
+      // The first file's card goes, and its folder with it; the other's card still names its own.
+      const [drawing] = first.copies;
+      yield* service.dismiss({
+        threadId,
+        key: drawing.key,
+        profile: "fakecad",
+        ...(drawing.keptAt === undefined ? {} : { keptAt: drawing.keptAt }),
+      });
+      yield* service.open({ threadId, relativePath: "other.fcad" }, { profile: RECOVERING });
+      yield* awaitState((state) => state.status === "running");
+      expect(launches().at(-1)?.temp).toBe(otherTemp);
+      expect(NodeFS.existsSync(NodePath.join(otherTemp, "autosave.fcad"))).toBe(true);
     }).pipe(Effect.scoped),
   );
 
@@ -11859,12 +12004,31 @@ describe("Open modes and working copies for any program", () => {
   );
 
   it.live(
-    "copy-back copies the whole file over an unchanged master, keeping its mode, and asks once it changed",
+    "copy-back copies the whole file over an unchanged master, keeping who may read it, and asks once it changed",
     () =>
       Effect.gen(function* () {
         const { dir, service, awaitState } = yield* fakecad("copy-back", { hook: {} }, HOOKED);
-        // A private master stays private.
+        // A private master stays private, with its group and, where the drive keeps them, the
+        // ACL that shares it.
         NodeFS.chmodSync(NodePath.join(dir, "drawing.fcad"), 0o600);
+        const group = (process.getgroups?.() ?? []).find((gid) => gid !== process.getegid?.());
+        if (group !== undefined) NodeFS.chownSync(NodePath.join(dir, "drawing.fcad"), -1, group);
+        const aclOf = (file: string) =>
+          NodeChildProcess.execFileSync("getfacl", ["-p", "--omit-header", "--skip-base", file], {
+            encoding: "utf8",
+          });
+        const acl = (() => {
+          try {
+            NodeChildProcess.execFileSync("setfacl", [
+              "-m",
+              "u:nobody:r",
+              NodePath.join(dir, "drawing.fcad"),
+            ]);
+            return aclOf(NodePath.join(dir, "drawing.fcad"));
+          } catch {
+            return null;
+          }
+        })();
         yield* service.open(
           { threadId, relativePath: "drawing.fcad", workingCopy: true },
           { profile: HOOKED },
@@ -11883,7 +12047,9 @@ describe("Open modes and working copies for any program", () => {
           }),
         ).toEqual({ status: "copied" });
         expect(read(master)).toBe("mine\n");
-        expect(modeOf(master)).toBe(0o600);
+        expect(modeOf(master)).toBe(acl === null ? 0o600 : 0o640);
+        if (group !== undefined) expect(NodeFS.statSync(master).gid).toBe(group);
+        if (acl !== null) expect(aclOf(master)).toBe(acl);
         // The person changed the master since, and shared it: T3 asks rather than overwrite it.
         NodeFS.writeFileSync(master, "theirs\n");
         NodeFS.chmodSync(master, 0o664);
@@ -12141,6 +12307,45 @@ describe("Open modes and working copies for any program", () => {
       expect(yield* awaitState(isRunning)).toMatchObject({ relativePath: copyName });
       expect(NodeFS.readFileSync(NodePath.join(dir, copyName), "utf8")).toBe("drawing\n");
     }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a held copy of another program is recorded in its own folder, never where an older build sweeps Blender's",
+    () =>
+      Effect.gen(function* () {
+        const { dir, layer, service, awaitState } = yield* fakecad("held-own-root", {
+          close: "exits",
+        });
+        yield* service.open(
+          { threadId, relativePath: "drawing.fcad", workingCopy: true },
+          { profile: FAKECAD },
+        );
+        yield* awaitState(isRunning);
+        yield* service.closeOnSettle({ threadId });
+        yield* service.heldCopies.pipe(
+          Stream.filter((list) => list.length > 0),
+          Stream.runHead,
+        );
+        const blenders = NodePath.join(dir, "userdata", "hosted-blender", "working-copies");
+        const own = NodePath.join(dir, "userdata", "hosted-programs", "fakecad", "working-copies");
+        expect(NodeFS.existsSync(blenders) ? NodeFS.readdirSync(blenders) : []).toEqual([]);
+        const [id] = NodeFS.readdirSync(own);
+        assert(id !== undefined);
+        // One an earlier build wrote among Blender's is read and changed where it is.
+        NodeFS.mkdirSync(blenders, { recursive: true });
+        NodeFS.renameSync(NodePath.join(own, id), NodePath.join(blenders, id));
+        const later = yield* serviceFor(layer);
+        const [held] = yield* later.heldCopies.pipe(
+          Stream.filter((list) => list.length > 0),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+        yield* later.keepHeld([{ id: held!.id, heldAt: held!.heldAt }]);
+        expect(
+          JSON.parse(NodeFS.readFileSync(NodePath.join(blenders, id, "record.json"), "utf8")),
+        ).toMatchObject({ profile: "fakecad", kept: true });
+        expect(NodeFS.existsSync(NodePath.join(own, id))).toBe(false);
+      }).pipe(Effect.scoped),
   );
 
   it.live("a held copy's cleanup takes only backups named from the copy, never its master", () =>
@@ -14259,23 +14464,26 @@ const realFreecad = Effect.fn(function* (
       `doc.saveAs(${JSON.stringify(part)})`,
     ].join("\n"),
   );
-  const service = yield* serviceFor(
-    layerFor({
-      env: { PATH: hostEnvironment.PATH, XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR, ...xdg },
-      helper: helperBuild,
-      workspaceRoot: workspace,
-      baseDir: dir,
-      ...host,
-    }),
-  );
-  const states = yield* Queue.unbounded<HostedBlenderThreadState>();
-  yield* service.threadState(threadId).pipe(
-    Stream.map((state) => programEntry(state, "freecad")),
-    Stream.runForEach((state) => Queue.offer(states, state)),
-    Effect.forkScoped,
-  );
-  const awaitState = (until: (state: HostedBlenderThreadState) => boolean) =>
-    Queue.take(states).pipe(Effect.repeat({ until }));
+  const layer = layerFor({
+    env: { PATH: hostEnvironment.PATH, XDG_RUNTIME_DIR: hostEnvironment.XDG_RUNTIME_DIR, ...xdg },
+    helper: helperBuild,
+    workspaceRoot: workspace,
+    baseDir: dir,
+    ...host,
+  });
+  const service = yield* serviceFor(layer);
+  /** How `of` shows the thread's FreeCAD, from now on. */
+  const watch = Effect.fn(function* (of: HostedProgram.HostedProgram["Service"]) {
+    const states = yield* Queue.unbounded<HostedBlenderThreadState>();
+    yield* of.threadState(threadId).pipe(
+      Stream.map((state) => programEntry(state, "freecad")),
+      Stream.runForEach((state) => Queue.offer(states, state)),
+      Effect.forkScoped,
+    );
+    return (until: (state: HostedBlenderThreadState) => boolean) =>
+      Queue.take(states).pipe(Effect.repeat({ until }));
+  });
+  const awaitState = yield* watch(service);
   const target = { threadId, profile: "freecad" } as const;
   /** Every file under `root`, by its path from there. */
   const filesUnder = (root: string): ReadonlyArray<string> =>
@@ -14288,7 +14496,9 @@ const realFreecad = Effect.fn(function* (
     dir,
     xdg,
     part,
+    layer,
     service,
+    watch,
     target,
     awaitState,
     console,
@@ -14523,6 +14733,115 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
     );
 
     it.live(
+      "a Reopen that fails to start keeps FreeCAD's recovery, which the next Reopen offers",
+      () =>
+        Effect.gen(function* () {
+          const freecad = yield* realFreecad("real-freecad-failed-reopen");
+          yield* openAndEdit(freecad);
+          const temp = freecad.threadTemp();
+          const recovery = () =>
+            freecad.filesUnder(temp).filter((name) => name.endsWith("fc_recovery_file.fcstd"));
+          yield* appearsUnder(temp, () => recovery().length > 0);
+          process.kill(freecad.freecadPid(temp), "SIGKILL");
+          const crashed = yield* freecad.awaitState((state) => state.status === "crashed");
+          assert(crashed.status === "crashed");
+          const [copy] = crashed.copies;
+          const input = { threadId, key: copy.key, restore: false, profile: "freecad" } as const;
+          // Its program exits before any window: the start fails, and the card keeps its folder.
+          yield* freecad.service
+            .reopen(input, { profile: FREECAD_PROFILE, program: "/usr/bin/false" })
+            .pipe(Effect.ignore);
+          yield* freecad.awaitState((state) => state.status === "starting");
+          const after = yield* freecad.awaitState((state) => state.status === "crashed");
+          assert(after.status === "crashed");
+          expect(after.copies[0]).toMatchObject({ key: copy.key, programRecovery: true });
+          expect(recovery()).toHaveLength(1);
+          yield* freecad.service.reopen(input, { profile: FREECAD_PROFILE });
+          yield* freecad.awaitState(knownClean);
+          yield* freecad.frame("freecad-193-01-recovery-after-failed-reopen");
+        }).pipe(Effect.scoped),
+    );
+
+    it.live(
+      "after T3 died with a file open, another file's run leaves its recovery for Reopen",
+      () =>
+        Effect.gen(function* () {
+          const freecad = yield* realFreecad("real-freecad-restart");
+          freecad.console(
+            [
+              "import FreeCAD as App",
+              'doc = App.newDocument("other")',
+              'doc.addObject("Part::Cylinder", "Cylinder")',
+              "doc.recompute()",
+              `doc.saveAs(${JSON.stringify(NodePath.join(NodePath.dirname(freecad.part), "other.FCStd"))})`,
+            ].join("\n"),
+          );
+          const temp = freecad.threadTemp();
+          const recovery = () =>
+            freecad.filesUnder(temp).filter((name) => name.endsWith("fc_recovery_file.fcstd"));
+          const launches = NodePath.join(
+            freecad.dir,
+            "userdata",
+            "hosted-programs",
+            "freecad",
+            "launches",
+          );
+          const left = NodePath.join(freecad.dir, "left-launch");
+          let launchName = "";
+          yield* Effect.gen(function* () {
+            const first = yield* serviceFor(freecad.layer);
+            yield* openAndEdit({
+              ...freecad,
+              service: first,
+              awaitState: yield* freecad.watch(first),
+            });
+            yield* appearsUnder(temp, () => recovery().length > 0);
+            // T3 dies here: its launch folder is what it leaves, and no card.
+            launchName = NodeFS.readdirSync(launches)[0]!;
+            NodeFS.cpSync(NodePath.join(launches, launchName), left, { recursive: true });
+            process.kill(freecad.freecadPid(temp), "SIGKILL");
+          }).pipe(Effect.scoped);
+          NodeFS.rmSync(
+            NodePath.join(freecad.dir, "userdata", "hosted-programs", "blender", "recovery"),
+            {
+              recursive: true,
+              force: true,
+            },
+          );
+          NodeFS.cpSync(left, NodePath.join(launches, launchName), { recursive: true });
+          expect(recovery()).toHaveLength(1);
+          const second = yield* serviceFor(freecad.layer);
+          const awaitState = yield* freecad.watch(second);
+          // Another file of the thread opens and closes cleanly in a folder of its own.
+          yield* second.open(
+            { threadId, relativePath: "other.FCStd" },
+            { profile: FREECAD_PROFILE },
+          );
+          yield* awaitState(knownClean);
+          yield* second.quit({ threadId, save: false }, { profile: "freecad" });
+          yield* awaitState((state) => state.status !== "running" && state.status !== "starting");
+          expect(recovery()).toHaveLength(1);
+          const card = (yield* second.keptCopies(threadId)).find(
+            (kept) => kept.file.kind === "workspace" && kept.file.relativePath === "part.FCStd",
+          );
+          expect(card).toMatchObject({ programRecovery: true });
+          yield* second.reopen(
+            { threadId, key: card!.key, restore: false, profile: "freecad" },
+            { profile: FREECAD_PROFILE },
+          );
+          yield* awaitState(knownClean);
+          const frame = yield* second.screenshot(freecad.target);
+          const proof = hostEnvironment["T3_PROGRAM_PROOF_DIR"];
+          if (proof !== undefined) {
+            NodeFS.writeFileSync(
+              NodePath.join(proof, "freecad-193-02-recovery-after-restart.png"),
+              frame.png,
+            );
+          }
+        }).pipe(Effect.scoped),
+    );
+
+    it.live(
       "a person's working copy, edited and saved, copies back over the part, asking first once the part changed",
       () =>
         Effect.gen(function* () {
@@ -14539,6 +14858,20 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
                 'print("OBJECTS", " ".join(o.Name for o in doc.Objects))',
               ].join("\n"),
             );
+          // Shared through its group and an ACL entry: whoever could read it still can after copy-back.
+          const group = (process.getgroups?.() ?? []).find((gid) => gid !== process.getegid?.());
+          if (group !== undefined) NodeFS.chownSync(freecad.part, -1, group);
+          NodeFS.chmodSync(freecad.part, 0o640);
+          NodeChildProcess.execFileSync("setfacl", ["-m", "u:nobody:r", freecad.part]);
+          const access = () => ({
+            gid: NodeFS.statSync(freecad.part).gid,
+            mode: NodeFS.statSync(freecad.part).mode & 0o7777,
+            acl: NodeChildProcess.execFileSync("getfacl", ["-p", "--omit-header", freecad.part], {
+              encoding: "utf8",
+            }),
+          });
+          const shared = access();
+          expect(shared.acl).toContain("user:nobody:r--");
           yield* service.open(
             { threadId, relativePath: "part.FCStd", workingCopy: true },
             { profile: FREECAD_PROFILE },
@@ -14589,6 +14922,14 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
             status: "copied",
           });
           expect(objects()).toMatch(/OBJECTS\s*$/m);
+          expect(access()).toEqual(shared);
+          const proof = hostEnvironment["T3_PROGRAM_PROOF_DIR"];
+          if (proof !== undefined) {
+            NodeFS.writeFileSync(
+              NodePath.join(proof, "freecad-copy-back-access.json"),
+              JSON.stringify({ group, before: shared, after: access() }, null, 2),
+            );
+          }
 
           // The part changed meanwhile: copy-back asks, and replaces it only once agreed.
           freecad.console(
@@ -15405,6 +15746,30 @@ describe("Several programs in one thread", () => {
       expect(fakecadCommands().filter((command) => command.type === "key").length).toBeGreaterThan(
         0,
       );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a Full-access agent starts only its own thread's unconfirmed profiles", () =>
+    Effect.gen(function* () {
+      const { context, programs, allowAgents } = yield* fakecad(
+        "agent-own-unconfirmed",
+        {},
+        FAKECAD,
+        {
+          runtimeMode: "full-access",
+        },
+      );
+      const profiles = Context.get(context, HostedProgramProfiles.HostedProgramProfiles);
+      const { origin: _origin, ...draft } = FAKECAD;
+      yield* profiles.agentSave({ ...draft, id: "theirs", name: "Theirs" }, otherThreadId);
+      yield* profiles.agentSave({ ...draft, id: "mine", name: "Mine" }, threadId);
+      allowAgents("theirs", true);
+      allowAgents("mine", true);
+      const open = (profile: string) =>
+        programs.open({ threadId, session: "session-1", profile, path: "drawing.fcad" });
+      const refused = yield* open("theirs").pipe(Effect.flip);
+      expect(refused.reason).toContain("No one has confirmed");
+      expect(yield* open("mine")).toMatchObject({ profile: "mine" });
     }).pipe(Effect.scoped),
   );
 

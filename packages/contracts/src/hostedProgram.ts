@@ -93,8 +93,8 @@ const installFields = {
 
 /**
  * Variables T3 and the helper own for a program, which a profile never sets: the helper's display,
- * runtime and sound ones (`XDG_SESSION_TYPE` on X11, Blender's settings copy for Blender), those
- * it strips, and those that name the launch to its hook and MCP. A launch would replace or drop a
+ * runtime, sound and private bus ones (`XDG_SESSION_TYPE` on X11, Blender's settings copy for
+ * Blender), those it strips, and those that name the launch to its hook and MCP. A launch would replace or drop a
  * profile's value for any of them, so Settings would show one the program never gets.
  */
 const HOSTED_PROGRAM_RESERVED_ENV: ReadonlySet<string> = new Set([
@@ -114,6 +114,7 @@ const HOSTED_PROGRAM_RESERVED_ENV: ReadonlySet<string> = new Set([
   "PIPEWIRE_RUNTIME_DIR",
   "PULSE_SERVER",
   "PULSE_RUNTIME_PATH",
+  "DBUS_SESSION_BUS_ADDRESS",
 ]);
 
 const isProgramVariableName = (name: string) =>

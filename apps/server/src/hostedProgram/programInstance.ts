@@ -1,5 +1,5 @@
 import {
-  HostedBlenderError,
+  HostedProgramError,
   type HostedBlenderReloadBlocker,
   type HostedBlenderRole,
   type HostedProgramProfile,
@@ -144,8 +144,8 @@ export const quitLive = (quit: QuitRequest | null | undefined) =>
 
 export const unkeepableError = (edits: UnkeepableEdits, images?: ReadonlyArray<string> | null) =>
   edits === "images"
-    ? new HostedBlenderError({ reason: "unsavedImages", ...(images ? { images } : {}) })
-    : new HostedBlenderError({ reason: "unsavedCatalogs" });
+    ? new HostedProgramError({ reason: "unsavedImages", ...(images ? { images } : {}) })
+    : new HostedProgramError({ reason: "unsavedCatalogs" });
 
 /**
  * A close sent to a program without a hook, as its windows answer it: its prompt, nothing in the

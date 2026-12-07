@@ -121,7 +121,7 @@ const BLENDER_DEFAULT_SOURCE_SIZE = { width: 1280, height: 720 } as const;
 // A phone in control can make the display tall; the float still leaves most of the chat clear.
 const BLENDER_MAX_HEIGHT_RATIO = 0.45;
 const FloatingBlender = lazy(() =>
-  import("../blender/BlenderPanel").then((module) => ({ default: module.FloatingBlender })),
+  import("../programs/ProgramPane").then((module) => ({ default: module.FloatingBlender })),
 );
 
 const NO_DEVICE_SCREEN_ATOM = Atom.make<DeviceScreenSize | null>(null).pipe(

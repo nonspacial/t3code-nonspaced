@@ -103,8 +103,10 @@ describe("HostedProgramProfile", () => {
       expect(withEnv({ [name]: "x" }), name).toBe("Failure");
       expect(withEnv({}, [name]), name).toBe("Failure");
     }
-    // Every name the helper sets for a program, Blender's settings and an X11 session included.
+    // Every name the helper sets for a program, Blender's settings, an X11 session and a private
+    // session bus included.
     for (const reserved of [
+      "DBUS_SESSION_BUS_ADDRESS",
       "DISPLAY",
       "TMPDIR",
       "T3_PROGRAM_INSTANCE_ID",

@@ -294,6 +294,34 @@ describe("GpuMemory", () => {
     ),
   );
 
+  it.effect(
+    "reads a discrete card's client with no readable VRAM counter as unknown, never zero",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const fake = yield* machine();
+          yield* fake.card("card0", "0000:03:00.0", "amdgpu", {
+            mem_info_vram_total: `${16 * GiB}\n`,
+            mem_info_vram_used: `${3 * GiB}\n`,
+          });
+          const amd = "drm-driver:\tamdgpu\ndrm-pdev:\t0000:03:00.0\n";
+          // No VRAM counter at all, and one the driver wrote that can't be read.
+          yield* fake.drmClient(600, 5, `${amd}drm-client-id:\t1\ndrm-total-gtt:\t4096 KiB\n`);
+          yield* fake.drmClient(601, 5, `${amd}drm-client-id:\t2\ndrm-resident-vram:\tlots\n`);
+          // An explicit zero is measured.
+          yield* fake.drmClient(602, 5, `${amd}drm-client-id:\t3\ndrm-resident-vram:\t0 KiB\n`);
+          const gpus = yield* fake.gpus();
+          expect(yield* gpus.processes([600, 601, 602])).toEqual(
+            new Map([
+              [600, null],
+              [601, null],
+              [602, 0],
+            ]),
+          );
+        }),
+      ),
+  );
+
   it.effect("counts an integrated GPU as system memory, never as a GPU budget", () =>
     run(
       Effect.gen(function* () {
