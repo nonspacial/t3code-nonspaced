@@ -93,13 +93,17 @@ const streamAccessAtom = Atom.family(
       .pipe(Atom.withLabel(`mobile-hosted-blender-stream-access:${key.environmentId}`)),
 );
 
+/** The viewer's ticket to its program's stream; none is minted while `enabled` is false. */
 export function useHostedBlenderStreamAccess(
   environmentId: EnvironmentId,
   viewer: string,
   program: HostedProgramProfileId = BLENDER_PROFILE_ID,
+  enabled = true,
 ) {
   const prepared = usePreparedConnection(environmentId);
-  const query = useEnvironmentQuery(streamAccessAtom({ environmentId, profile: program, viewer }));
+  const query = useEnvironmentQuery(
+    enabled ? streamAccessAtom({ environmentId, profile: program, viewer }) : null,
+  );
   const access = query.data && query.error === null && Option.isSome(prepared) ? query.data : null;
   return { access, error: query.error, failure: query.failure, refresh: query.refresh };
 }

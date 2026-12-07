@@ -1420,8 +1420,13 @@ function BlenderStream(props: {
     watchDenied: useEnvironmentScopeDenied(props.environmentId, AuthOrchestrationReadScope),
     failure,
   });
+  // Confirmed by the host: nothing connects, retries or shows a frame for this session.
+  const denied = accessState === "denied";
   // Ticket fetches the network failed since the stream was last live.
   const fetchFailuresRef = useRef(0);
+  // A refused upgrade's retry, held while nobody can see the pane: its delay, then due once shown.
+  const pendingRefreshRef = useRef<number | null>(null);
+  const pageVisible = useSyncExternalStore(subscribePageVisibility, pageIsVisible);
   const containerRef = useRef<HTMLDivElement>(null);
   const boundaryRef = useRef<HTMLDivElement>(null);
   const ownCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -1481,7 +1486,7 @@ function BlenderStream(props: {
   useEffect(() => {
     const container = containerRef.current;
     const canvas = canvasRef.current;
-    if (access === null || container === null || canvas === null) return;
+    if (denied || access === null || container === null || canvas === null) return;
     let frameSize = { width: 0, height: 0 };
     const sink = createCanvasFrameSink(canvas, (width, height) => {
       if (width === frameSize.width && height === frameSize.height) return;
@@ -1509,6 +1514,11 @@ function BlenderStream(props: {
         onUnauthorized: () => {
           const retry = refusedStreamRetry(++refusalsRef.current);
           if (retry.status === "unreachable") setStatus("unreachable");
+          // Covered or in a hidden tab: retried once the pane shows again.
+          if (!onScreen()) {
+            pendingRefreshRef.current = retry.delayMs;
+            return;
+          }
           retryTimer = setTimeout(
             () => refreshHostedBlenderStreamAccess(environmentId, program),
             retry.delayMs,
@@ -1558,11 +1568,34 @@ function BlenderStream(props: {
       handleRef.current = null;
       changeControl(VIEW_ONLY);
     };
-  }, [access, environmentId, threadId, master, onStats, handleRef, floating, canvasRef, program]);
+  }, [
+    access,
+    denied,
+    environmentId,
+    threadId,
+    master,
+    onStats,
+    handleRef,
+    floating,
+    canvasRef,
+    program,
+  ]);
+
+  // Shown while the window is visible and nothing (Settings, Usage) covers the thread.
+  const shown = pageVisible && !hiddenThread;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- runs a refused upgrade's retry that waited for the pane to show again
+  useEffect(() => {
+    const delay = pendingRefreshRef.current;
+    if (!shown || denied || delay === null) return;
+    pendingRefreshRef.current = null;
+    const timer = setTimeout(() => refreshHostedBlenderStreamAccess(environmentId, program), delay);
+    return () => clearTimeout(timer);
+  }, [shown, denied, environmentId, program]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the ticket again after a backoff once the network failed it, as a refused socket retries
   useEffect(() => {
-    if (accessState !== "retry") return;
+    // Nobody can see the pane: the ticket is fetched again once somebody can.
+    if (accessState !== "retry" || !shown) return;
     fetchFailuresRef.current += 1;
     const timer = setTimeout(
       () => refreshHostedBlenderStreamAccess(environmentId, program),
@@ -1570,7 +1603,7 @@ function BlenderStream(props: {
     );
     return () => clearTimeout(timer);
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each new failure waits out the next backoff, though the state still says retry
-  }, [accessState, failure, environmentId, program]);
+  }, [accessState, failure, shown, environmentId, program]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the server when Settings or Usage cover or uncover the thread, without reconnecting
   useEffect(() => {
@@ -1723,7 +1756,7 @@ function BlenderStream(props: {
       >
         <canvas
           ref={canvasRef}
-          className={status === "live" ? "max-h-full max-w-full" : "hidden"}
+          className={status === "live" && !denied ? "max-h-full max-w-full" : "hidden"}
         />
         {accessState === "denied" ? (
           <p role="alert" className="px-4 text-center text-sm text-white/80">
@@ -1775,6 +1808,12 @@ const RIGHT_BIT = 2;
 const swallowBrowserButton = (event: ReactMouseEvent) => {
   if (BROWSER_BUTTONS.has(event.button)) event.preventDefault();
 };
+
+const subscribePageVisibility = (onChange: () => void) => {
+  document.addEventListener("visibilitychange", onChange);
+  return () => document.removeEventListener("visibilitychange", onChange);
+};
+const pageIsVisible = () => document.visibilityState === "visible";
 
 function StreamStatus(props: { readonly status: Exclude<HostedBlenderStreamStatus, "live"> }) {
   switch (props.status) {

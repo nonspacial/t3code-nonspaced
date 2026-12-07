@@ -44,6 +44,8 @@ const stream = vi.hoisted(() => ({
   profiles: null as unknown,
   profilesAsked: 0,
   servesPrograms: true,
+  /** The host has said this session lacks orchestration:read, which watching needs. */
+  watchDenied: false,
   /** Unsaved image edits hold any quit that isn't a discard. */
   imagesHold: false,
   /** Blender has another file open than the quit named, so the next quit is refused. */
@@ -183,6 +185,10 @@ vi.mock(import("~/state/hostedBlender"), async (original) => ({
   }) as never,
 }));
 // Whether the host serves hosted programs, and so `hostedProgram.listProfiles`.
+vi.mock(import("~/state/session"), async (original) => ({
+  ...(await original()),
+  useEnvironmentScopeDenied: (() => stream.watchDenied) as never,
+}));
 vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
   useServerConfigs: (() =>
@@ -259,6 +265,7 @@ const startup = (): Disposable => {
   stream.profiles = null;
   stream.profilesAsked = 0;
   stream.servesPrograms = true;
+  stream.watchDenied = false;
   stream.access = {
     httpBase: "https://t3",
     wsBase: "wss://t3/blender",
@@ -267,6 +274,39 @@ const startup = (): Disposable => {
   };
   return { [Symbol.dispose]: installKeyboardCapture() };
 };
+
+it("stops watching once the host says this session can't, over the frame it showed", async () => {
+  using _app = startup();
+  const ui = () => (
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>
+  );
+  await using screen = await render(ui());
+  await expect.element(screen.getByText("Watching")).toBeInTheDocument();
+  expect(stream.clients).toBe(1);
+  await control({ canOperate: true, controller: "you" });
+
+  stream.watchDenied = true;
+  await screen.rerender(ui());
+  await expect.element(screen.getByText("This session can't watch this program.")).toBeVisible();
+  // The socket is closed, nothing retries, and this device holds no control.
+  expect(stream.stopped).toBe(1);
+  expect(stream.clients).toBe(1);
+  await expect.element(screen.getByText("You're in control")).not.toBeInTheDocument();
+});
+
+it("never opens a stream for a session the host has said can't watch", async () => {
+  using _app = startup();
+  stream.watchDenied = true;
+  await using screen = await render(
+    <div style={{ height: 400, width: 600 }}>
+      <BlenderPanel threadRef={threadRef} visible composerTarget={threadRef} />
+    </div>,
+  );
+  await expect.element(screen.getByText("This session can't watch this program.")).toBeVisible();
+  expect(stream.clients).toBe(0);
+});
 
 it("takes control on a click, and gives control back on a click outside", async () => {
   using _app = startup();

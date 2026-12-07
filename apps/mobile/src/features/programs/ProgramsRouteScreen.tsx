@@ -73,6 +73,7 @@ import {
 } from "../blender/BlenderPane";
 import type { BlenderStreamRef } from "../blender/BlenderStreamWebView";
 import { RailLayout } from "../layout/RailLayout";
+import { openSettings } from "../settings/settings-navigation";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { CopiesSheet } from "./CopiesSheet";
 import { askOpenAnyway } from "./openAnyway";
@@ -927,8 +928,10 @@ function ProgramDetails(
               tone="secondary"
               size="compact"
               onPress={() =>
+                // Through the Settings tab, so Hosted programs is its own workspace page there,
+                // not a page left under the Programs overlay, and its inspector can show.
                 choose(() =>
-                  navigation.navigate("SettingsHostedPrograms", {
+                  openSettings(navigation, "SettingsHostedPrograms", {
                     environmentId: String(props.environmentId),
                   }),
                 )

@@ -103,11 +103,12 @@ describe("programsEntry", () => {
       programsEntry(
         railItems({ status: "stopped", others: [freecad, touchdesigner] }, null, "working"),
       ),
-    ).toEqual({ name: "TouchDesigner", icon: "workflow", count: 2 });
-    // A copy left to reopen is something to show too.
+    ).toEqual({ id: "touchdesigner", name: "TouchDesigner", icon: "workflow", count: 2 });
+    // A copy left to reopen is something to show too; the entry opens the program it names.
     expect(
       programsEntry(railItems({ status: "stopped", others: [freecad] }, null, "working")),
     ).toEqual({
+      id: "freecad",
       name: "FreeCAD",
       icon: "ruler",
       count: 1,

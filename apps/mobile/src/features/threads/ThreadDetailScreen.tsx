@@ -517,11 +517,13 @@ function ThreadDetailBody(
       "working",
     ),
   );
-  const openBlender = () => {
+  // Opens the program the button names; the Programs screen falls back to the first if it went.
+  const openPrograms = (program: string) => {
     Keyboard.dismiss();
     navigation.navigate("ThreadPrograms", {
       environmentId: props.environmentId,
       threadId: props.selectedThread.id,
+      program,
     });
   };
   const isKeyboardVisible = useKeyboardState((state) => state.isVisible);
@@ -1775,7 +1777,9 @@ function ThreadDetailBody(
                         ? { count: browserTabCount, onPress: () => openBrowserPreview() }
                         : null
                     }
-                    programsPreview={programs ? { ...programs, onPress: openBlender } : null}
+                    programsPreview={
+                      programs ? { ...programs, onPress: () => openPrograms(programs.id) } : null
+                    }
                     showScrollToEnd={showScrollToEndButton}
                     onScrollToEnd={handleScrollToEnd}
                     agents={agentsSegment}

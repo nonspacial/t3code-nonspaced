@@ -238,6 +238,8 @@ export function createHostedBlenderStreamClient(
   let openDeadline: ReturnType<typeof setTimeout> | null = null;
   let stalls = 0;
   let unreachable = false;
+  // A stalled attempt given up while no pane showed the stream: retried once one does.
+  let stalledWhileHidden = false;
   let failures = 0;
   let decoder: VideoDecoder | null = null;
   // The SPS the decoder was configured with; a keyframe with another one is a new frame size.
@@ -421,6 +423,11 @@ export function createHostedBlenderStreamClient(
         unreachable = true;
         events.onStatus("unreachable");
       }
+      // Nobody is watching: no point trying again until somebody is.
+      if (!visible) {
+        stalledWhileHidden = true;
+        return;
+      }
       retryTimer = setTimeout(connect, unreachableRetryDelay(++stalls));
     }, UNREACHABLE_AFTER_MS);
     ws.addEventListener("open", () => {
@@ -524,6 +531,11 @@ export function createHostedBlenderStreamClient(
     setVisible: (next) => {
       if (next === visible) return;
       visible = next;
+      if (visible && stalledWhileHidden && !stopped) {
+        stalledWhileHidden = false;
+        connect();
+        return;
+      }
       sendVisibility();
     },
     send: (message) => {

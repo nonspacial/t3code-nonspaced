@@ -26,7 +26,15 @@ import {
 import { useAtom, useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { msg, part, plural, useGT, useMessages } from "gt-react-native";
-import { type ReactNode, type RefObject, useEffect, useReducer, useRef, useState } from "react";
+import {
+  type ReactNode,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { Pressable, View } from "react-native";
 
 import { AppActivityIndicator } from "../../components/ui/AppActivityIndicator";
@@ -512,21 +520,22 @@ export function ProgramStream({
   const [{ viewer, status, retryInMs }, dispatch] = useReducer(blenderViewerReducer, null, () =>
     initialBlenderViewer(uuidv4()),
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits out the backoff after refused upgrades before the next viewer tries
-  useEffect(() => {
-    if (retryInMs === null) return;
-    const timer = setTimeout(() => dispatch({ type: "retry", viewer: uuidv4() }), retryInMs);
-    return () => clearTimeout(timer);
-  }, [retryInMs]);
+  // Once the host has said this session may not watch, no viewer mints a ticket or connects.
+  const watchDenied = useEnvironmentScopeDenied(props.environmentId, AuthOrchestrationReadScope);
   const { access, failure, refresh } = useHostedBlenderStreamAccess(
     props.environmentId,
     viewer,
     props.program.id,
+    !watchDenied,
   );
-  const accessState = streamAccessState({
-    watchDenied: useEnvironmentScopeDenied(props.environmentId, AuthOrchestrationReadScope),
-    failure,
-  });
+  const accessState = streamAccessState({ watchDenied, failure });
+  const denied = accessState === "denied";
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits out the backoff after refused upgrades before the next viewer tries
+  useEffect(() => {
+    if (retryInMs === null || denied) return;
+    const timer = setTimeout(() => dispatch({ type: "retry", viewer: uuidv4() }), retryInMs);
+    return () => clearTimeout(timer);
+  }, [retryInMs, denied]);
   // Ticket fetches the network failed since the stream was last live.
   const fetchFailures = useRef(0);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetches the ticket again after a backoff once the network failed it, as a refused socket retries
@@ -556,6 +565,11 @@ export function ProgramStream({
     setControl(next);
     onControl(next);
   };
+  const loseControl = useEffectEvent(() => changeControl(VIEW_ONLY));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a denial ends the stream, so the toolbar in the parent goes view-only with it
+  useEffect(() => {
+    if (denied) loseControl();
+  }, [denied]);
   const onMessage = (message: BlenderStreamMessage) => {
     switch (message.type) {
       case "status":
@@ -614,7 +628,7 @@ export function ProgramStream({
   return (
     <View className="flex-1">
       <View className="m-2 flex-1 overflow-hidden rounded-xl">
-        {access && accessState !== "denied" ? (
+        {access && !denied ? (
           <BlenderStreamWebView
             key={viewer}
             ref={streamRef}
@@ -632,7 +646,8 @@ export function ProgramStream({
             }}
           />
         ) : null}
-        {status !== "live" ? (
+        {/* Over any frame a viewer showed before: a denial or a lost ticket outranks it. */}
+        {status !== "live" || accessState !== "ready" ? (
           <View className="absolute inset-0 items-center justify-center gap-4 bg-black px-6">
             {accessState === "denied" ? (
               <AppText accessibilityRole="alert" className="text-center text-sm text-white/80">

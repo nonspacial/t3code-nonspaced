@@ -148,9 +148,17 @@ export function railItems(
  */
 export const programsEntry = (
   items: ReadonlyArray<RailItem>,
-): { readonly name: string; readonly icon: string | undefined; readonly count: number } | null => {
+): {
+  /** The program it names, which it opens. */
+  readonly id: string;
+  readonly name: string;
+  readonly icon: string | undefined;
+  readonly count: number;
+} | null => {
   const lead = items.find((item) => item.running) ?? items[0];
-  return lead === undefined ? null : { name: lead.name, icon: lead.icon, count: items.length };
+  return lead === undefined
+    ? null
+    : { id: lead.id, name: lead.name, icon: lead.icon, count: items.length };
 };
 
 /** The program shown: the one chosen while it is on the rail, else the first. */

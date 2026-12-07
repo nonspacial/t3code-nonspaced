@@ -256,6 +256,36 @@ it("says the stream can't be reached when no connection opens in time, and keeps
   client.stop();
 });
 
+it("waits to retry a stalled connection until its pane is on screen again", () => {
+  FakeSocket.instances = [];
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.stubGlobal("WebSocket", FakeSocket);
+  vi.stubGlobal("EncodedVideoChunk", vi.fn());
+  vi.stubGlobal("VideoDecoder", vi.fn());
+  const client = createHostedBlenderStreamClient(
+    {
+      access: { httpBase: "https://t3", wsBase: "wss://t3/blender", credentials: false, query: {} },
+      threadId: "thread-1",
+      visible: false,
+    },
+    { present: vi.fn(() => true) },
+    { onStatus: vi.fn(), onStats: vi.fn(), onFrameRate: vi.fn(), onUnauthorized: vi.fn() },
+  );
+  // Covered (a hidden tab, or Settings over the thread): a stalled attempt is given up, not retried.
+  vi.advanceTimersByTime(10_000);
+  expect(FakeSocket.instances[0]!.closed).toBe(true);
+  vi.advanceTimersByTime(60_000);
+  expect(FakeSocket.instances).toHaveLength(1);
+  // Shown again, it tries at once.
+  client.setVisible(true);
+  expect(FakeSocket.instances).toHaveLength(2);
+  expect(FakeSocket.instances[1]!.url).toBe("wss://t3/blender/ws?threadId=thread-1");
+  client.stop();
+});
+
 it("tells the server when the pane leaves the screen and comes back, across reconnects", () => {
   FakeSocket.instances = [];
   vi.useFakeTimers();
