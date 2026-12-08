@@ -1,6 +1,4 @@
 {
-  "20bcb51b72f81d18": "Charger quand même",
-  "ff043b6f11a3c75e": "Ce fichier est trop volumineux pour être prévisualisé.",
   "1cddd78588e82fc5": "Discussions",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Tickets",
@@ -85,9 +83,10 @@
   "988da29897defaed": "Réessayez.",
   "29a31520331dd309": "Certaines images n’ont pas pu être lues.",
   "97275f1e88685cc7": "Impossible de joindre le texte collé",
-  "6c268814a463830b": "Impossible de joindre la photo ou la vidéo",
   "150c59747cd2f473": "Impossible de joindre le fichier",
+  "6c268814a463830b": "Impossible de joindre la photo ou la vidéo",
   "669bcd01847bdf30": "Impossible d’ouvrir la photothèque.",
+  "b3e9819921187846": "Impossible d’ouvrir l’appareil photo.",
   "4e711a1f314ce9de": "Impossible d’ouvrir le sélecteur de fichiers.",
   "dc7e5a6180d4c3c2": ["Impossible de lire « ", ["name"], " »."],
   "ae8491fba28c9fc7": "Les pièces jointes vidéo ne sont pas disponibles ici.",
@@ -135,6 +134,13 @@
   "231ebd12f91c2ba1": "Réessayer maintenant",
   "10da7d087cc8511f": "Fermer",
   "90affb45e8855742": ["Ouvrir sur ", ["host"]],
+  "ee904ce2d9eb12e8": "Impossible de charger cette image.",
+  "0b069aa27d11360d": "Réessayer",
+  "e5d6452f7cc33d19": "Enregistrer l’image",
+  "206e7ded56e57bd0": "Enregistré dans Photos",
+  "5d9ec13a4496fad2": "Impossible d’enregistrer l’image",
+  "3b4425712658dc07": "Autorisez T3 Code à ajouter des photos dans Réglages.",
+  "2d73953823ca7484": [["position"], " sur ", ["total"]],
   "222febaf80bd2401": "Obsolète",
   "8f29268b15b0a3c9": "En échec",
   "23690dc2752c51ab": "Terminé",
@@ -321,218 +327,9 @@
   "245ec097b84c62eb": "Choisir une option",
   "4ab67f7efdaa0f68": "Le flux du navigateur a échoué.",
   "43411429dcf45859": "Prendre le contrôle",
-  "ab03f1ebb486c2b5": ["Remplacer les modifications non enregistrées de ", ["name"], " ?"],
-  "1850c99e81f8674c": "Blender a des modifications depuis le rechargement du fichier. La restauration remet les modifications conservées et garde celles-ci à la place comme copie de récupération, pour que vous puissiez les restaurer à nouveau.",
-  "bb3694a645c2279c": "Restaurer les modifications",
-  "72ddc52b46740eb7": [
-    ["name"],
-    " a été modifié sur le disque. Blender le chargera une fois terminé le travail de l’agent en cours."
-  ],
-  "89eeeae242844327": [
-    ["name"],
-    " a été modifié sur le disque. Blender le chargera une fois ses modifications d’images non enregistrées enregistrées ou abandonnées, car une copie de récupération ne peut pas les conserver."
-  ],
-  "97636f77958313e5": [
-    ["name"],
-    " a été modifié sur le disque. Blender le chargera une fois ses modifications de catalogues d’assets non enregistrées enregistrées ou abandonnées, car une copie de récupération ne peut pas les conserver."
-  ],
-  "a526c2d66bb0f04f": [
-    ["name"],
-    " a été modifié sur le disque, mais Blender n’a pas pu conserver d’abord ses modifications non enregistrées et n’a donc pas chargé la nouvelle version."
-  ],
-  "1e70c0ff8441a2f5": [
-    ["name"],
-    " a été modifié sur le disque, mais Blender n’a pas pu charger la nouvelle version. Il réessaiera quand le fichier changera."
-  ],
-  "ddc55069f603b0b8": "Blender est resté ouvert : quitter perdrait ses modifications d’images non enregistrées, qu’une copie de récupération ne peut pas conserver. Enregistrez-les ou empaquetez-les dans Blender (Image › Save All Images, ou Image › Pack), ou quittez sans enregistrer.",
-  "6e026fc30c458fca": "Blender est resté ouvert : quitter perdrait ses modifications de catalogues d’assets non enregistrées, qu’une copie de récupération ne peut pas conserver. Enregistrez-les dans le navigateur d’assets de Blender, ou quittez sans enregistrer.",
-  "423a1bb48ac92f15": [
-    ["name"],
-    " a été modifié sur le disque, Blender l’a donc rechargé. Ses modifications non enregistrées sont conservées dans une copie de récupération."
-  ],
-  "0d2a85d48239cedd": "Fil inconnu",
-  "62e0bce35c89c7f2": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": ["Supprimer la copie de travail de ", ["threads"], " ?"],
-        "other": ["Supprimer ", ["count"], " copies de travail de ", ["threads"], " ?"]
-      }
-    ]
-  ],
-  "1c0a92f00e75d938": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          ["master"],
-          " a changé depuis que T3 Code conserve cette copie, mais T3 Code ne peut pas savoir si le travail de ce fil y est arrivé. La suppression de la copie est irréversible."
-        ],
-        "other": [
-          ["master"],
-          " a changé depuis que T3 Code conserve ces copies, mais T3 Code ne peut pas savoir si le travail de ces fils y est arrivé. Leur suppression est irréversible."
-        ]
-      }
-    ]
-  ],
-  "e34cd1d6c5fce42b": "Supprimer",
-  "637de598b02665b5": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          ["master"],
-          " a changé depuis que T3 Code conserve sa copie de travail issue de ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code ne peut pas savoir si le travail de ce fil est arrivé dans le fichier maître. Supprimez-la ou conservez-la jusqu’au ",
-          ["date"],
-          "."
-        ],
-        "other": [
-          ["master"],
-          " a changé depuis que T3 Code conserve ",
-          ["count"],
-          " copies de travail issues de ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code ne peut pas savoir si le travail de ces fils est arrivé dans le fichier maître. Supprimez-les ou conservez-les jusqu’au ",
-          ["date"],
-          "."
-        ]
-      }
-    ]
-  ],
-  "bd7d1f05c7a1f56d": "Garder",
-  "c87a5bc601eccec8": "Non disponible sur cet hôte",
-  "2f53eb8a79f8e1a8": "Hosted Blender nécessite un serveur Linux. Vous pouvez toujours ouvrir les fichiers 3D dans l’aperçu de fichier.",
-  "a1451e4da88142cd": "Hosted Blender n’est pas configuré",
-  "32dadb04cbc8f039": "Aucun Hosted Blender en cours d’exécution",
-  "b77f3e086fdf5cc1": "Ouvrez un fichier .blend dans l’aperçu de fichier et choisissez Ouvrir dans Hosted Blender.",
-  "f5282f03a106aa47": "Blender n’a pas démarré",
-  "1a707dab53951a60": "Blender n’a pas pu ouvrir le fichier sur l’écran masqué. Vérifiez que Blender l’ouvre, puis rouvrez-le dans Hosted Blender.",
-  "03e9697d26ec06a3": "Démarrage de Blender…",
-  "b97a9826865b0ce5": ["Ouverture de ", ["name"], " sur l’écran masqué."],
-  "d3093300a1c9f831": ["Supprimer l’enregistrement automatique de ", ["name"], " ?"],
-  "06febef227292de6": ["Abandonner les modifications non enregistrées de ", ["name"], " ?"],
-  "bc895527f78c3e43": "Le fichier tel qu’enregistré en dernier est conservé. Cette action est irréversible.",
-  "8da2cb2319c96a81": "Abandonner",
-  "f86bcc6bd16aebc8": [
-    ["name"],
-    " se trouve hors de ce projet, T3 Code ne peut donc pas le rouvrir. Ses modifications non enregistrées sont conservées dans ",
-    ["path"],
-    "."
-  ],
-  "c6f73f2c2de980b3": [
-    ["name"],
-    " se trouve hors de ce projet, T3 Code ne peut donc pas le rouvrir."
-  ],
-  "b6e6de0c6a988fcd": [
-    "T3 Code a conservé les modifications non enregistrées d’une scène sans titre dans ",
-    ["path"],
-    "."
-  ],
-  "fad9b9abf81fae7a": "Blender avait une scène sans titre ouverte, que T3 Code ne peut pas rouvrir.",
-  "130f8e0b53401650": [
-    ["name"],
-    " ne se trouve plus dans ce projet, T3 Code ne peut donc pas le rouvrir. Ses modifications non enregistrées sont conservées dans ",
-    ["path"],
-    "."
-  ],
-  "859612460c163428": [
-    ["name"],
-    " ne se trouve plus dans ce projet, T3 Code ne peut donc pas le rouvrir."
-  ],
-  "dcafb428ed2ac569": [
-    "Blender n’a pas pu restaurer la copie de ",
-    ["name"],
-    ". La copie est conservée : réessayez, ouvrez le fichier tel qu’enregistré en dernier ou supprimez la copie."
-  ],
-  "43ea2401c4e226a7": [
-    ["name"],
-    " s’est arrêté de façon inattendue. Redémarrer ouvre le fichier tel qu’enregistré en dernier, ou restaurez son enregistrement automatique le plus récent."
-  ],
-  "2a0609a9a10951ef": [
-    ["name"],
-    " s’est arrêté de façon inattendue. Redémarrer ouvre le fichier tel qu’enregistré en dernier."
-  ],
-  "f34d8221c7296e29": [
-    "T3 Code a conservé ces modifications non enregistrées de ",
-    ["name"],
-    " quand Blender a rechargé le fichier après sa modification sur le disque. Le fichier sur le disque est plus récent qu’elles."
-  ],
-  "2f8365ca32151694": [
-    "T3 Code a fermé ",
-    ["name"],
-    " lorsque ce fil a été réglé ou que T3 Code s’est arrêté, et a conservé ses modifications non enregistrées. Rouvrir les restaure."
-  ],
-  "574ddbe5a324e642": [
-    "T3 Code a sorti ",
-    ["name"],
-    " de ce projet à la fin du fil et le conserve jusqu’à 30 jours. Rouvrir le remet en place et l’ouvre."
-  ],
-  "d5d2184055605b65": [
-    "T3 Code a fermé ",
-    ["name"],
-    " lorsque ce fil a été réglé ou que T3 Code s’est arrêté."
-  ],
-  "a64eb5874ed11a24": "Restaurer l’enregistrement automatique",
-  "9f25feb90583ab95": "Rouvrir",
-  "a1adbdf6da7d71f2": "Ouvrir la dernière version enregistrée",
-  "9f7e11e10f43ec0f": "Redémarrer",
-  "c70cba5f77f7abbd": "Blender a planté",
-  "83116beaeed50f15": "Blender a été fermé",
-  "cb163f83cbb5dc5f": "Également conservés :",
-  "33910cc9a4a3f4c1": "Vous avez le contrôle",
-  "a2634beeb459f568": "Un autre appareil a le contrôle",
-  "6efe72702e918bfb": "Visionnage. Touchez pour prendre le contrôle.",
-  "659bb4b6d90bb71c": "Visionnage",
-  "e5190cc4661009f3": "Trop de personnes regardent ce Blender. Réessayez plus tard.",
-  "ee19406cbe61df11": "La visionneuse Blender s’est arrêtée de manière inattendue.",
   "83deabb11b24d127": "La visionneuse du navigateur n’a pas pu se charger. Reconnectez-vous pour réessayer.",
   "70ea96f13745580c": "Copier",
   "79be67c8885af022": "Se reconnecter",
-  "446c6729a8da3853": "Agent au travail : interaction bloquée",
-  "b43f18ef86381949": "Vue Blender",
-  "b8e4a26fd72629b3": "l’assistant d’écran masqué de T3 Code",
-  "1ba662d397dbbc79": "un encodeur H.264",
-  "ec03ad8212265586": "le plugin OpenGL de GStreamer",
-  "72cc80bbc13a8390": [
-    "Il manque sur ce serveur : ",
-    ["list"],
-    ". Installez-les sur le serveur, puis rouvrez ceci."
-  ],
-  "ceebfbc74f89ff33": [
-    "Votre Blender de bureau a encore des modifications non enregistrées dans ",
-    ["name"]
-  ],
-  "5eb3a796c464da79": "Le Blender qui enregistre en second écrase le travail de l’autre.",
-  "208242a967273119": "Impossible de déplacer vers T3 Code",
-  "03e7c50e85c4d878": "Impossible d’ouvrir dans Hosted Blender",
-  "528cc8cb184f89ea": [
-    "Votre Blender de bureau a des modifications non enregistrées dans ",
-    ["name"]
-  ],
-  "a79ea23a4dc80065": ["Votre Blender de bureau a ", ["name"], " ouvert"],
-  "ff5c1496383a2617": [
-    "Déplacer vers T3 Code enregistre ",
-    ["name"],
-    " dans votre Blender de bureau, avec ses modifications non enregistrées, quitte ce Blender et ouvre le fichier ici. Son historique d’annulation est perdu. Ouvrir ici le fichier enregistré laisse ces modifications non enregistrées là-bas, et le Blender qui enregistre en second écrase le travail de l’autre."
-  ],
-  "37e25925baf5d5ff": [
-    "Déplacer vers T3 Code enregistre ",
-    ["name"],
-    " dans votre Blender de bureau, quitte ce Blender et ouvre le fichier ici. Son historique d’annulation est perdu. L’ouvrir aussi ici met deux Blender sur un même fichier, et celui qui enregistre en second écrase le travail de l’autre."
-  ],
-  "d275f939ae53a5c9": "Ouvrir ici le fichier enregistré",
-  "7921f099b612834b": "Ouvrir aussi ici",
-  "521ef0c62dcde37e": "Déplacer vers T3 Code",
-  "f59073367366b6ae": "Ouvrir dans Hosted Blender",
   "d3525873a1d4f72a": "Nouvel onglet",
   "25ac3bfd75b701a9": ["Nouvel appareil connecté à ", ["environment"]],
   "eafabd7f251f7a5b": [
@@ -654,11 +451,14 @@
   "e415d3fa370ee1ca": "Ouvrir dans le navigateur",
   "67e986f069cdaa44": "Ouvrir dans Safari",
   "6a46665bf291e113": "Partager",
-  "aaa8d2ef5b9ce1ab": "Enregistrer la vidéo",
-  "e5d6452f7cc33d19": "Enregistrer l’image",
   "803b8be95bc84f86": ["Enregistré dans ", ["folder"]],
   "adf5b34fa8c2558e": "Impossible d’enregistrer la vidéo",
-  "5d9ec13a4496fad2": "Impossible d’enregistrer l’image",
+  "3ddbe29369a0f958": "La vidéo est trop volumineuse pour être partagée en tant que fichier",
+  "83eb023509d8d7e6": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la dans Photos ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
+  "9c628cb3fde9da73": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la sur votre appareil ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
+  "fac006738a9bb6b1": "Partager le lien",
+  "155b5572ac312150": "Impossible de partager le fichier",
+  "aaa8d2ef5b9ce1ab": "Enregistrer la vidéo",
   "02a856cd05be1a3a": "Partager",
   "a2abf7c762846f68": "Image",
   "0b303b3ba7026e1f": "Fichiers",
@@ -682,15 +482,20 @@
   "54b1dcb4f1e09e57": "Chargement du PDF...",
   "78f92f77b25e0470": "Impossible de charger le PDF",
   "64419c6b039ed4f0": "Le PDF n’a pas pu être chargé.",
+  "3d7f0127e2fee356": "Enregistrement…",
+  "c8e72948aaef7156": "Enregistré",
+  "d7607321ec3bd1a8": "Enregistrer",
+  "4a9289e77a1b2b26": "Ouverture de la feuille de partage…",
   "0510d67033913b3f": "Impossible de parcourir ce ZIP",
   "af8f2a96e9672196": [["error"], " Enregistrez le ZIP pour l’ouvrir dans une autre app."],
   "7fcd2323ff2d0db8": "Il est peut-être incomplet ou endommagé. Enregistrez le ZIP pour l’ouvrir dans une autre app.",
-  "c93f1b3dfbe58a92": "Trop volumineux pour être parcouru ici",
+  "ff043b6f11a3c75e": "Ce fichier est trop volumineux pour être prévisualisé.",
   "b401dc3c2f7e61bb": "Impossible de télécharger ce ZIP",
   "8c18fd07bd45995d": "Vérifiez la connexion à cet environnement et réessayez.",
   "da7046455e7d4ecb": "Ouverture du ZIP...",
   "ea130b171ebcb8cd": "Téléchargement annulé",
   "bde787813659d239": "Le ZIP n’a pas été téléchargé. Réessayez pour lister ses fichiers.",
+  "20bcb51b72f81d18": "Charger quand même",
   "fecb660d5f347ef9": "Enregistrer le ZIP",
   "1b3dad9b33723237": [
     [
@@ -717,6 +522,7 @@
     ]
   ],
   "dacf5e91681c0bf1": "Retour",
+  "c93f1b3dfbe58a92": "Trop volumineux pour être parcouru ici",
   "e484739922d1e141": [
     "Les aperçus s’arrêtent à ",
     ["size"],
@@ -786,10 +592,13 @@
     ]
   ],
   "1c4e9b198e796a3b": "Liste",
+  "ec7b0cdfbad3781b": "Recherches récentes",
+  "864ca44018ff0359": "Effacer l'historique de recherche",
   "9b5fb6b0463a9e37": "Environnement",
   "51bac5d7ec223674": "Tous les environnements",
   "e5680bbaf9f83c44": "Projet",
   "b80b9f86f2172c46": "Tous les projets",
+  "48be2e3b88eaa9d1": "Sélectionner",
   "265b5694c307f960": "Recherche dans les messages des fils…",
   "0a92a01bc45dbf9e": ["Recherche de « ", ["query"], " » dans les messages."],
   "4fb8f22ba6bb3b31": "Échec de la recherche",
@@ -807,6 +616,8 @@
   "2451a27fb2dd15e8": "Aucun fil pour l’instant",
   "d9f2653c30769c69": "Créez une tâche pour démarrer une nouvelle session de code.",
   "8b479a8cc85ec5d8": "Rechercher des fils",
+  "3d7bbc303ccd2dd1": "Plus d’actions",
+  "eef86042b35e9374": "Sélectionner des fils",
   "151bdbc3fd1566aa": "Ajouter un environnement",
   "48fd5559566d388a": "Masquer l’avis",
   "0f504cbe523e5f00": "Jusqu’à résolution",
@@ -874,21 +685,40 @@
   ],
   "1f2a2df3d9d79339": [["section"], " (", ["count"], ")"],
   "d5b0e09ba936e07b": "En cours",
+  "9d9449dceadb1b2c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Afficher ", ["count"], " de plus"],
+        "other": ["Afficher ", ["count"], " de plus"]
+      }
+    ]
+  ],
+  "a23adc330fb9a3a3": "Afficher moins",
   "9b51a3499fc09585": "Personnalisé…",
+  "9f6b439458af058c": "Connexion",
+  "6709f3d2bb833134": "Reconnexion",
+  "7ca97056e5a14fad": "Hors ligne",
   "eaea9892f463184a": "Approbation",
   "6e1d559a3856612e": "Réponse",
   "9c1bd163f5d267d7": "Demande",
+  "a7c7e020c4e22e3b": "Configuration",
+  "a64bf8a49e0b84ca": "En cours",
+  "9842880493c5d4b3": "En attente",
   "9a8534c8e2ca9b28": "Limité",
+  "ceaaa8a697aee9fd": "Objectif",
   "52faf41995975ee3": "Terminé",
   "b5c3f1ccd2e94ddb": "Vous :",
   "94b8ad6efba40687": "Agent :",
-  "ceaaa8a697aee9fd": "Objectif",
+  "3b5b5a99c61ce092": "Réveillé",
   "1afc6188772d29dd": "Impossible de reporter le fil",
   "feb74aaaa671c005": "Cette heure de report est passée. Choisissez-en une autre.",
   "ac0e7f48d9a9bd7e": "Reporter",
   "b457763e63509c34": ["Choisir quand reporter ", ["title"]],
   "ec4f6e28432c3506": "Reporter jusqu’à",
-  "3b5b5a99c61ce092": "Réveillé",
+  "e881e0167d419c25": [["title"], " (sélectionné)"],
+  "d94129ffe0e9924e": [["title"], " (non sélectionné)"],
   "d49a2e7210b8429e": "Archiver",
   "b824dc7196e552ef": ["Archiver ", ["title"]],
   "9a51a5f0242574c1": "Réveiller",
@@ -912,6 +742,30 @@
   "9d28d58651b90271": "Marquer comme non lu",
   "be9c6f9e4e9bd781": "Transformer en projet",
   "b4ed06cfd051c3f4": "Réveiller le fil",
+  "4155b76a259950e4": ["Clore (", ["count"], ")"],
+  "6b3182e820b112bf": ["Rouvrir (", ["count"], ")"],
+  "9880288bddc83b5a": ["Archiver (", ["count"], ")"],
+  "09c559484f1464e3": ["Reporter (", ["count"], ")"],
+  "28fac855eaafbc19": ["Réveiller (", ["count"], ")"],
+  "cf2eb95127c7b368": ["Épingler (", ["count"], ")"],
+  "b94750dcbef2bb4d": ["Désépingler (", ["count"], ")"],
+  "d5c00487eb087c4c": ["Régénérer les titres (", ["count"], ")"],
+  "d16419640330f989": "Régénérer les titres",
+  "0dd9c50df357f591": ["Marquer comme non lu (", ["count"], ")"],
+  "fc5b2a4b55f5fcc0": ["Supprimer (", ["count"], ")"],
+  "8738fbeb3a1cf5db": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " sélectionné"],
+        "other": [["count"], " sélectionnés"]
+      }
+    ]
+  ],
+  "6f083128b9828423": "Tout désélectionner",
+  "9dd213c5175c8eca": "Tout sélectionner",
+  "80573729671bc914": "Annuler la sélection",
   "3bcac46e6636e88c": [
     [
       "count",
@@ -933,9 +787,9 @@
   "e45dcf348dd8213e": "Cette connexion ne peut pas modifier les fils.",
   "00fd39155f15d018": "Le serveur de cet environnement ne permet pas encore de clore les fils. Mettez à jour le serveur pour utiliser Clore.",
   "1bc98082547bea7b": "Ce fil est en cours. Interrompez-le d’abord, puis réessayez.",
+  "d1d4186f433d5161": "Impossible de rétablir le report",
   "62665fcc9d0035d5": "Impossible d’annuler le désépinglage",
   "462b43405ff77a6b": "Impossible d’annuler la clôture",
-  "d1d4186f433d5161": "Impossible de rétablir le report",
   "94a3b12ed12fc440": "Le fil n’a pas pu être reporté.",
   "094a9abda77d1989": "Impossible d’annuler l’action sur le fil",
   "c81f48a1488d2e78": "Supprimer le fil ?",
@@ -983,6 +837,136 @@
   "97be0bc26acbaf9b": "Impossible de déplacer le fil",
   "81e765a9d8205e0d": "Le serveur de cet environnement ne permet pas de réordonner ces fils. Mettez à jour le serveur pour les organiser.",
   "a43197fc01c3931b": "Le fil n’a pas pu être déplacé.",
+  "f47d10ffa0b3695e": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de clore ", ["count"], " fil"],
+        "other": ["Impossible de clore ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "039627a71a320b43": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de rouvrir ", ["count"], " fil"],
+        "other": ["Impossible de rouvrir ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "0d201fedf15c35be": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de reporter ", ["count"], " fil"],
+        "other": ["Impossible de reporter ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "767a48d6d8f93ee5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de réveiller ", ["count"], " fil"],
+        "other": ["Impossible de réveiller ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "589c51f650ba0b4d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible d’épingler ", ["count"], " fil"],
+        "other": ["Impossible d’épingler ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "0ed2ab439be022b6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de désépingler ", ["count"], " fil"],
+        "other": ["Impossible de désépingler ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "a7d31a790bc73175": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de régénérer ", ["count"], " titre"],
+        "other": ["Impossible de régénérer ", ["count"], " titres"]
+      }
+    ]
+  ],
+  "892bb98d33e1ccf2": "Le fil n’a pas pu être marqué comme non lu.",
+  "4c0c891c91aca1dd": "Impossible de marquer le fil comme non lu",
+  "a34a4a636f193311": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de marquer ", ["count"], " fil comme non lu"],
+        "other": ["Impossible de marquer ", ["count"], " fils comme non lus"]
+      }
+    ]
+  ],
+  "34967004640915a5": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible d’archiver ", ["count"], " fil"],
+        "other": ["Impossible d’archiver ", ["count"], " fils"]
+      }
+    ]
+  ],
+  "67b15904fced4288": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Supprimer ", ["count"], " fil ?"],
+        "other": ["Supprimer ", ["count"], " fils ?"]
+      }
+    ]
+  ],
+  "46d17a7af9b7dd41": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [
+          "Ce ",
+          ["count"],
+          " fil sera définitivement supprimé, y compris son historique de terminal."
+        ],
+        "other": [
+          "Ces ",
+          ["count"],
+          " fils seront définitivement supprimés, y compris leur historique de terminal."
+        ]
+      }
+    ]
+  ],
+  "5fb8231d1d42c797": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Impossible de supprimer ", ["count"], " fil"],
+        "other": ["Impossible de supprimer ", ["count"], " fils"]
+      }
+    ]
+  ],
   "2c48d0c6ee3cc9ec": "maintenant",
   "be0b1613de92e6ea": [["count"], " min"],
   "2623428ac6566efa": [["count"], " h"],
@@ -991,6 +975,36 @@
   "b4ccae094c938f64": "Fil clos",
   "a8fc51f0b2663813": "Fil reporté",
   "01d4c303ea0528cd": "Fil désépinglé",
+  "2e7823c3a1ea0564": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil clos"],
+        "other": [["count"], " fils clos"]
+      }
+    ]
+  ],
+  "665b0fefb5dad10b": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil reporté"],
+        "other": [["count"], " fils reportés"]
+      }
+    ]
+  ],
+  "30592e2c1fb19357": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil désépinglé"],
+        "other": [["count"], " fils désépinglés"]
+      }
+    ]
+  ],
   "c9d86f68f5e2e61f": "Annuler",
   "dd633616606eb095": "Rechercher des labels",
   "fc859072a76ba3d6": "Rechercher des personnes",
@@ -1007,7 +1021,6 @@
   "a08dc15d5a75f0af": "Titre",
   "9c14882e16c9eef8": "Écrivez en Markdown…",
   "08e6731c7e71f01a": "Vous ne pouvez pas modifier ce ticket.",
-  "3d7f0127e2fee356": "Enregistrement…",
   "f014b8c4f111a8d0": "Impossible de modifier les libellés",
   "ceb04aa7bec4922a": "La modification des libellés nécessite un accès de triage sur ce gestionnaire de tickets.",
   "bc34dd4771eb7472": "Impossible de modifier les assignés",
@@ -1088,6 +1101,7 @@
   "255cee0e782b345c": "Nouveau fil dans…",
   "a98430e73239726f": "Ajouter un projet",
   "534ca1f3a56c84db": "Ouvrir les paramètres",
+  "0e3278a840d97202": "Lignes des fils",
   "03bc8a7318d5c286": "Gérer les environnements",
   "c1d65ff684515b18": "Tâches planifiées",
   "6c6f3fe0e66aed59": "Utilisation",
@@ -1108,9 +1122,8 @@
   "12f9d264060c664a": "In messages",
   "97d101d919c70e1e": "Searching messages…",
   "6e8122bde65de7f1": "Rechercher des commandes, des projets et des fils…",
-  "80cd3498537b75c5": "Command palette",
   "a480b18658a30b68": "Ouvrir le lien",
-  "fac006738a9bb6b1": "Partager le lien",
+  "f0f10661820bdfea": "Copié",
   "1d6d1bc6b624d711": "Copier en Markdown",
   "83d282f3430621a8": "Copier l’URL de l’image",
   "63be85f17b77b3ff": "Copier les URL des images",
@@ -1121,14 +1134,14 @@
   "c64ab020a8d1c210": "Modèle",
   "aaefb2f83f151149": "Par défaut",
   "0487e070e5500e83": "Ancien",
+  "7c8d8879807f87f4": "Afficher moins",
+  "31339673e5f0d894": "Afficher plus",
   "9102cb0042528fe0": "Exécution",
   "7ea4418c69b344ce": "Options",
   "3affeaee1763fbcb": "Favoris",
   "64f1aeaf473ec492": "Aucun modèle correspondant",
   "7aad45683a1c4096": "Aucun modèle favori",
   "d6fc8b1c41dc890e": "Aucun modèle disponible",
-  "056a7d2d40da10d3": "Favoris uniquement",
-  "3810eda57e4cf9bb": "Afficher les anciens modèles",
   "c5d0d5f1f2266b17": "Trouver un modèle",
   "8c56b3d0091c0616": "actuelle",
   "7b40332712128cb9": "worktree",
@@ -1149,6 +1162,8 @@
   "63017a5a1c6eb4e8": "Hors ligne",
   "55393098bd856131": ["Prochaine reconnexion à ", ["time"]],
   "25182e5ca205e3b4": "Se reconnecter maintenant",
+  "ef49c6f22f633457": "Épinglés",
+  "aeb972e11dbabcdc": "Autres environnements",
   "d485924edc843cf7": "Impossible de démarrer sans projet",
   "e899c19bd86a5f78": "Le dossier des fils sans projet n’a pas pu être créé.",
   "985e9f1dac7c604e": "Rechercher des projets",
@@ -1173,7 +1188,6 @@
   "93d59b8f1587be26": "Ce projet ne suit aucun dépôt",
   "327bba2f0381e93b": "Choisissez les dépôts sur lesquels ce fil travaille.",
   "d8a076d180a42eeb": "Chacun reçoit son propre worktree sur la branche du fil.",
-  "9dd213c5175c8eca": "Tout sélectionner",
   "7a06c344a44a1337": "Tout désélectionner",
   "92be104537cb5f65": "Démarrage du fil…",
   "7787148f1b8bc2dd": "Attendez la fin du clonage du projet.",
@@ -1708,7 +1722,6 @@
   "1aa5cbd1d8ce8285": "Options de fusion",
   "17f5121169a348db": "Relancer la recherche de la pile",
   "33bc2aeaf6694cf8": "Pile",
-  "2d73953823ca7484": [["position"], " sur ", ["total"]],
   "aef142f9fb3c59c7": [["position"], " sur ", ["total"], " · enregistré"],
   "2966a0d97a92dcbe": "Actuelle",
   "0c3d9c3a59106e4d": [
@@ -1717,10 +1730,7 @@
     ". Ouvrez une couche pour la relire ou fusionner la pile via cette couche."
   ],
   "aab252b6f21fd9e3": "Modifier",
-  "a23adc330fb9a3a3": "Afficher moins",
   "c269e209043238c5": "Afficher plus",
-  "7c8d8879807f87f4": "Afficher moins",
-  "31339673e5f0d894": "Afficher plus",
   "9ff8fea51677383d": "Vérifications terminées",
   "157fff4c984665e4": "Vérifications en échec",
   "e4069c27c3532b77": "Vérifications en cours",
@@ -2378,7 +2388,6 @@
   "e2b627ac127b8f23": ["Le serveur a renvoyé le statut ", ["status"], "."],
   "f1717c61ed32a017": "La page n’a pas pu être chargée.",
   "c6b699978e3dfc11": "Impossible de charger les documents juridiques",
-  "0b069aa27d11360d": "Réessayer",
   "ca49803f0ea85df9": "Diagnostic de connexion",
   "529a904149d3529b": [
     "When the app connects to a computer through ",
@@ -2392,7 +2401,6 @@
   "551565c1486bab13": "Rien n’a fait planter l’app au lancement ces 7 derniers jours.",
   "21909c9df33e218b": "Actions",
   "45ec6d84fb794278": "Paste or share the report into a GitHub issue. It contains the app version, the JavaScript error message, and the component stack. Error messages can quote values from the app, so read it over before sharing.",
-  "f0f10661820bdfea": "Copié",
   "b2f86b4d505ef0ab": "Copier le rapport de plantage",
   "6aadf8f63ee2f29a": "Share crash report",
   "99f461386ef60b26": "Preparing report…",
@@ -2410,7 +2418,6 @@
   "82d9625338708d43": "Ouvrir les Réglages",
   "01b45ad6a6f25940": "Code QR non valide",
   "67fd501fd7aa6a46": "Le code QR scanné n’a pas été reconnu.",
-  "9f6b439458af058c": "Connexion",
   "43f4881f5172b3f8": "Touchez pour scanner",
   "fe7ed9a799b19956": [
     "Scannez le code de ",
@@ -2566,6 +2573,8 @@
   "7f5cfe1a85fac4f2": "Connectez cet environnement pour le gérer.",
   "3506f333d9e42368": "Cette connexion n’est pas autorisée à gérer l’environnement.",
   "4b600395ccdec9fc": "Connexion",
+  "58781dc210c29b9b": "Épingler",
+  "7e5ae6b7615b70f6": "Les environnements épinglés apparaissent en premier dans les sélecteurs d’environnement.",
   "3bc87e304318762a": "L’action n’a pas pu être effectuée. Réessayez.",
   "7f209eb6bb209579": "Routes",
   "f162c234def3ab67": "Essayées dans cet ordre. Ajoutez une route en appairant à nouveau cet environnement avec un lien provenant d’un autre réseau.",
@@ -2613,6 +2622,9 @@
   "0c642bfe7530bfda": "À votre demande, un court rapport vous est présenté et vous l'envoyez si vous l'approuvez.",
   "7649181bd2173f19": "Automatique",
   "1c3550ca6f3e631a": "Les agents signalent aussi spontanément les problèmes qu'ils rencontrent dans T3 Code.",
+  "6274c9c302ffafc6": "Barre latérale",
+  "305873990baf4738": "Regroupe les fils de la barre latérale dans des dossiers de projet. Les fils épinglés restent en haut, les fils reportés et clos restent sous les dossiers.",
+  "ccc1e5c173b087a2": "Barre latérale classique (regrouper par projet)",
   "7f4410b72f4ab572": ["Bêta : ", ["feature"]],
   "1c1929d5704758d3": "Environnements associés",
   "c7bf5f50c9f01bd4": "Permet aux agents d’une machine de travailler sur vos autres machines, et aux leurs de travailler sur celle-ci. Activez l’option sur chaque machine. Tant qu’elle est désactivée, rien de nouveau ne démarre via une association ; les tâches en cours se terminent.",
@@ -2718,6 +2730,7 @@
   "de336a36ed3702e1": "S’applique à la zone de saisie quand un clavier physique est connecté.",
   "6fd8b0f580e69288": "Shortcuts",
   "3dd3065dbcc29dd1": "Open command palette",
+  "80cd3498537b75c5": "Command palette",
   "3c5d787d0d7f483a": "Jump to thread",
   "20651692094c6a10": "Next machine",
   "e98b74aba820f414": "Regrouper par dépôt",
@@ -2730,7 +2743,6 @@
   "2d305326dda2e5da": "Par défaut du système",
   "dc07aa37cbf0c321": "Regroupement des projets",
   "8350874538c8d96b": "Utilisé par Paramètres → Projets.",
-  "6274c9c302ffafc6": "Barre latérale",
   "b7b0662e634f2b0f": "Fold working and monitoring threads into a Working section. They return to the top of the list when they need you. While this is on, active threads are ordered by time and cannot be moved.",
   "557a6e22489fb58d": "Section En cours",
   "bd96d1be6b0a3e4e": "Nouveaux fils",
@@ -2742,6 +2754,9 @@
   "4f45df35356752d3": "Votre message parvient immédiatement à l’agent et modifie ce sur quoi il travaille.",
   "c6b68b5251170cac": "Pendant que l’agent travaille",
   "d0d51de28c6c1199": "L’appui long sur Envoyer, qui utilise l’autre option une seule fois, n’est pas encore disponible.",
+  "5963543c7c6a2c47": "Retour haptique",
+  "b5db608b982cf547": "Haptique pendant la diffusion",
+  "83b0225b2d79b155": "Vibrer pendant la réception des réponses.",
   "b752d257b98e76e8": "Dépôt Git",
   "bf3283f05a785a2d": "Dossier",
   "e9e59cea46148bff": "Introuvable",
@@ -2878,7 +2893,6 @@
   "54a91ff60df73f67": "S’exécute sur",
   "d4edf5fdae30568c": "Tâche",
   "1381f649a54865d2": "Nom",
-  "c9ddf61ff9c24f80": "Ouvrez ce fichier dans T3 Code sur ordinateur ou sur le web pour le voir en 3D.",
   "fcfef3208e148d3c": "Vérifier les problèmes",
   "86d681e02962bb29": "Prompt",
   "386970de589b9a12": "Que doit faire l’agent à chaque fois ?",
@@ -3100,12 +3114,26 @@
   "11cb5459b77fda28": "code size",
   "561e086ad1cd4960": "coupure des mots",
   "77072a4b6cb262b4": "terminal size",
-  "0e3278a840d97202": "Lignes des fils",
   "66e03177c1329f70": "liste des fils",
+  "3e329da54aafd2e2": "personnaliser",
+  "0e1cd5ee92d5ed0c": "disposition",
   "408d9b5a26f442ea": "row layout",
+  "35434155d8f79898": "barre latérale",
+  "632bb9aa6f51568a": "carte",
+  "67a361bd7daa857e": "branche",
+  "b2be01ab9cd39f49": "worktree",
+  "b3fbb70881591bcc": "nom du projet",
+  "e4a4479ddf39a081": "environnement",
+  "49e19ccac406b144": "machine",
+  "9bc8966d1eed635d": "pull request",
+  "58482cb7c4347e82": "tickets",
+  "951f03c1893551ea": "fournisseur",
+  "b11b50911cfd025d": "agents",
+  "517bce632fda3004": "sous-agents",
+  "362e364a5e90281f": "spacer",
+  "543dbea675886ae9": "masquer",
   "4b115c9985529af1": "hauteur de ligne",
   "a767e7723bf50c59": "density",
-  "362e364a5e90281f": "spacer",
   "b8bb7c3bbe8631d1": "Onglets de navigation",
   "ee30bebc98b8ed97": "tab bar",
   "caca33642c7a381d": "ordre des onglets",
@@ -3117,6 +3145,10 @@
   "b20b211e83d282ce": "file d’attente",
   "70e10e8240b25752": "réorienter",
   "29af836a9813fd87": "pendant que l’agent travaille",
+  "d10ff70f121a7296": "haptique",
+  "b81bb062c27f461b": "haptique pendant la diffusion",
+  "a1c25237e923958d": "vibration",
+  "0a118e17be80ac33": "vibrer",
   "fabf341453338782": "Clavier",
   "962bf4b27886035b": "touche retour",
   "2820e65c890f459c": "envoyer le message",
@@ -3151,7 +3183,6 @@
   "0be5e0749250664d": "crédits d’agent",
   "2afe441fe47f1267": "branche par défaut",
   "3a572375d74f0cb9": "pull automatique",
-  "b2be01ab9cd39f49": "worktree",
   "5db0520e5047df6e": "nommage des branches",
   "99bb2928628f0d6e": "préfixe de branche",
   "e1bf0806ee9ffbe2": "sous-modules",
@@ -3163,6 +3194,9 @@
   "1c6dd8b2bd4bc368": "garder éveillé",
   "65be55ab7a5695a0": "Labs",
   "6200e29a6517a89e": "bêta",
+  "d8869422c5aa73ba": "barre latérale classique",
+  "389e6062b31e2e28": "regrouper par projet",
+  "d9de4536f5f3e2f0": "dossiers de projet",
   "90e1ef609e516583": "environnements associés",
   "ff10e831e3611536": "checkout rapide des worktrees",
   "fcac476519a8afec": "retours des agents",
@@ -3272,6 +3306,26 @@
   "94faa9bf76c95da8": ["Associé le ", ["date"]],
   "d72c13c30407b66f": "Tunnel géré",
   "e05efae41456075d": "Publication de l’activité uniquement",
+  "f86e7e678621647e": "Impossible d'ajouter la machine",
+  "8b883c038d6b98a6": "Impossible de refuser la machine",
+  "c8b8bfa02ce2575d": "Machines en attente d'ajout",
+  "9a4c4e1a10272353": [
+    "Indiqué : ",
+    ["platform"],
+    " ",
+    ["arch"],
+    ", ",
+    ["product"],
+    " ",
+    ["version"]
+  ],
+  "e126665a344fb619": ["Vu depuis ", ["observed"]],
+  "ae12614ead202764": ["Demandé ", ["time"]],
+  "7edc09b5a4d33940": "Ajoutez-la uniquement si la machine affiche ce code.",
+  "e302302d2510a1fc": "En attente de la connexion de la machine",
+  "b62ac288a6997417": "La clé de cette demande ne correspond pas. Refusez-la.",
+  "f574e91662aef3a8": "Refuser",
+  "01a419e11bbdf6df": "Ajouter la machine",
   "899d14ca4313cbfc": "Impossible de désinscrire le serveur.",
   "c99e8d1021a90ea8": "Impossible de désinscrire le serveur",
   "6f56ff5d7cff7b06": [["message"], "\n\nID de trace : ", ["traceId"]],
@@ -3303,15 +3357,17 @@
   "0406a08168fb1f93": "Milieu",
   "a115c2a37255cde3": "Bas",
   "8675caa4e8cd50ba": "Masqué",
-  "982f001ae8ae0e6c": "Ajouter des workflows dynamiques à l’app mobile",
+  "21a55baa48b25330": "Station de travail",
   "13bd2f6aaa42b18b": "Mac du studio",
-  "a8c4fb20a2f35c12": "Corriger la vérification de déploiement instable",
+  "a5a2854d7f3271de": "Aléatoire",
   "14860e8cd952d1ca": "Move left",
   "fd3cae74f96bbb15": "Move right",
   "5494c0c76b288c83": ["Move to ", ["line"]],
   "a5c5e9a93731c110": "Remove spacer",
   "6f46d1e4a4a928c3": "Hide",
   "a13bc493a12e15a3": "Aperçu",
+  "5ad5aa4104cfe16f": "Plusieurs environnements",
+  "0d53796ea75b937d": "Un environnement",
   "c68cec0232ee1b47": "Layout",
   "3148c58704cd8838": "Tap any item to move it between lines, reorder it, or change its style.",
   "847b42ce4976b73a": "No hidden items",
@@ -3659,6 +3715,7 @@
   "a8073ccc0a20aa58": "Choisissez un passage à citer dans votre réponse.",
   "3f4b0e3156bf9719": "Aucun texte citable dans ce message.",
   "dd49d96a064a7fc3": "Citer dans la réponse",
+  "56ef974c72b05473": "Prendre une photo",
   "9291d0f6e8eeb956": "Photothèque",
   "bff221736dc3a885": "Choisir des fichiers",
   "cfa7bb72203c70a8": "Ajouter une pièce jointe",
@@ -3692,6 +3749,7 @@
   "6cd96f5df77bdddd": "en dessous du rythme",
   "0d005f86cce397b6": "Ce fournisseur ne signale pas de limites actuellement.",
   "809a44f7d19a7a67": "Gérer l’utilisation",
+  "6742616f8bdf1698": ["Fork de ", ["title"]],
   "df92dd799e6892c1": "Impossible de confirmer la duplication",
   "56ecc44609d48e5f": "Reconnectez-vous et vérifiez la liste des fils avant de réessayer.",
   "99cecd2c46bc6ed7": "Fil dupliqué",
@@ -3795,6 +3853,14 @@
   "46537f0d9f731ba8": "Impossible d’ouvrir la page de connexion.",
   "26b95e1b582381ed": "Autorisez l’accès dans votre navigateur. Il ouvre ensuite une page qui peut ne pas se charger : copiez l’adresse de cette page et collez-la ici.",
   "08ace06c89b1257e": "Terminer la connexion",
+  "da64789fe051c23a": "Fichier",
+  "59663bc2895bd020": "Fil introuvable",
+  "c7e754bdace59255": ["Il a peut-être été supprimé ou n’est pas sur ", ["environment"], "."],
+  "9950fe1527269349": "Environnement non ajouté",
+  "1ff116090cdf42cb": "Ajoutez-le pour ouvrir ce fil.",
+  "3751256d2cd6d469": "Copier le chemin complet",
+  "a8d56811af708de0": "Copier le chemin relatif",
+  "dc739255cb39d311": "Ouvrir dans la visionneuse de fichiers",
   "9fe86c1eda93d28b": ["Image indisponible. ", ["detail"]],
   "b0869ddd3f0cf8c2": "Cette connexion ne peut pas lire les fichiers de l’hôte. Appairez à nouveau avec un nouveau lien pour les voir.",
   "bd07c6957afd1119": "Impossible de charger le travail du sous-agent.",
@@ -4024,6 +4090,7 @@
     ]
   ],
   "62f99ca5873199c0": [["open"], " ouvertes · ", ["linked"], " associées"],
+  "e24e37b097fc521a": ["Ouvrir dans ", ["editor"]],
   "6e1ce29c65b7790b": [
     [
       "count",
@@ -4068,14 +4135,16 @@
   "c2998382ff71411f": "L’historique de la conversation est conservé. Les fichiers restent dans leur dossier actuel.",
   "e9500a8df9584e76": "Dossier actuel",
   "6984eaf8ef935d1e": "Déplacer la conversation",
+  "bb39394924cd6ba0": "Impossible de charger le travail. Touchez pour réessayer.",
   "db44555e00604086": ["Au travail depuis ", ["duration"]],
   "946012c2d263ccd3": "Réflexion",
-  "98766e54ad2d4470": "Aucune sortie.",
   "e49f3905197ce71b": "Impossible de charger la sortie.",
   "cebc83d08a9ca1ac": "La sortie n’est plus disponible.",
   "2a114c4f5385d50d": "Chargement de la sortie…",
+  "98766e54ad2d4470": "Aucune sortie.",
   "6c7a46304d5a10a9": ["Limite d’utilisation atteinte. Réessayez après ", ["resetTime"], "."],
   "1879b8ed43369156": "Limite d’utilisation atteinte.",
+  "8657b4fbc05cc08e": "Vérifier le compte Google",
   "6000c9d9d237a5f1": "Saisissez un chemin d’espace de travail",
   "0cd7bc65f49511c7": "Plan enregistré dans l’espace de travail",
   "63dd1b5421a581ed": "Impossible d’enregistrer le plan",
@@ -4172,6 +4241,7 @@
   "9740d4ee4eb5763d": "Annulé",
   "efb476970bebe324": "Interrompu",
   "9e54267112d61252": "Autres",
+  "47405be6479f2642": "Fil",
   "4c363d865e9f082e": "Choisir un projet",
   "5d3ec9d6b326fe06": "Impossible de lancer le tri",
   "38f9abb166d8185b": [
@@ -4452,7 +4522,6 @@
     " −",
     ["deletions"]
   ],
-  "6f083128b9828423": "Tout désélectionner",
   "cfcc3d020c77e1bb": "Tout sélectionner",
   "04312581589c000a": "Aucun fichier modifié à commiter.",
   "17ba2250d62892e7": "Commiter sur une nouvelle branche",
@@ -5055,6 +5124,8 @@
     ]
   ],
   "fdd298e5952bda51": "Répondez à la question pour modifier les messages en file d’attente",
+  "efe351f7ec99eea8": "Impossible de lire cette réponse.",
+  "15dd6ee655517763": "Impossible de reprendre la lecture.",
   "84207cfdd492fd97": "Contexte, sans code",
   "ea21c65daf87e2cb": "Saisissez un nom pour cette vue.",
   "e904762129dd1de6": ["Utilisez ", ["max"], " caractères au maximum."],
@@ -6329,6 +6400,66 @@
       }
     ]
   ],
+  "aef5df95b3f3c660": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Serveurs MCP vérifiés ", ["count"], " fois"],
+        "other": ["Serveurs MCP vérifiés ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "888e374f90f72c5c": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de vérification des serveurs MCP ", ["count"], " fois"],
+        "other": ["Tentative de vérification des serveurs MCP ", ["count"], " fois"]
+      }
+    ]
+  ],
+  "e9b9f9db57cc859f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " serveur MCP configuré"],
+        "other": ["", ["count"], " serveurs MCP configurés"]
+      }
+    ]
+  ],
+  "f80b4b6d124f8863": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de configuration de ", ["count"], " serveur MCP"],
+        "other": ["Tentative de configuration de ", ["count"], " serveurs MCP"]
+      }
+    ]
+  ],
+  "b4bd920198f2446f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["", ["count"], " serveur MCP retiré"],
+        "other": ["", ["count"], " serveurs MCP retirés"]
+      }
+    ]
+  ],
+  "b9a1b086b2f18ed6": [
+    [
+      "count",
+      "plural",
+      {
+        "one": ["Tentative de retrait de ", ["count"], " serveur MCP"],
+        "other": ["Tentative de retrait de ", ["count"], " serveurs MCP"]
+      }
+    ]
+  ],
   "615176df27d7c853": [
     [
       "count",
@@ -7203,6 +7334,7 @@
   "064952735a6b1186": "Espacement",
   "671bbeb40c37e051": "Ajouter des workflows dynamiques à l’app mobile",
   "2e109cbe2e177777": "Petite question sur la barre latérale",
+  "a8c4fb20a2f35c12": "Corriger la vérification de déploiement instable",
   "d55514f06c3526dd": "Renommer les sections des paramètres",
   "5a71c832489d5820": "Accélérer le cache de build",
   "b069ded57ef01684": "Relire les textes d’accueil",
@@ -7421,7 +7553,6 @@
   ],
   "eb5348123c451d7e": [["host"], " n’est pas revenu sur une version compatible de T3 Code."],
   "967e098b5f1cd486": "Disponible",
-  "7ca97056e5a14fad": "Hors ligne",
   "e5178e2feb17b236": "Connexion...",
   "fc6c336587b4276a": "En attente d’approbation sur l’hôte",
   "ad23f0f364e5ddc1": ["Échec de la connexion. Reconnexion... Raison : ", ["error"]],
@@ -7586,6 +7717,11 @@
     ["reason"],
     ")."
   ],
+  "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
+  "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
+  "2bd26446508bc312": "Cette demande de machine n'existe plus.",
+  "c68e969fff89a16e": "Cette demande de machine a déjà été traitée.",
+  "6fc38d4f0413a5d5": "Trop de machines attendent pour cette adresse.",
   "95690dfe04bff138": ["Le relais a rencontré une erreur interne (", ["reason"], ")."],
   "451052f59781a678": "Le relais a expiré avant de terminer la requête (HTTP 504). Réessayez dans quelques minutes. Si l’échec persiste, copiez l’ID de trace lorsque vous le signalez.",
   "cd1b7f7fe4209f60": ["Le relais a renvoyé un HTTP ", ["status"], " inattendu."],
@@ -7606,6 +7742,9 @@
   "aac81e62cf8cd19b": "Délai dépassé pour la recherche de l’association T3 Chat du relais.",
   "fd16edb8e14be650": "Délai dépassé pour la demande d’association T3 Chat du relais.",
   "3757a7e7e6614061": "Délai dépassé pour la dissociation de T3 Chat du relais.",
+  "ee5ae0984a30bebf": "Le chargement des demandes de machines a expiré.",
+  "d9496b9763a7f3b3": "L'ajout de la machine a expiré.",
+  "54466884913fc9fd": "Le refus de la machine a expiré.",
   "3972e190f347696f": "L’URL du relais doit être une origine HTTPS absolue et sécurisée.",
   "ea5ada135b0ccf17": "Impossible d’échanger le jeton d’accès DPoP du relais.",
   "737d3906ffff5cc6": "Impossible d’échanger le jeton d’accès DPoP du relais :",
@@ -7637,6 +7776,12 @@
   "2a84feba2a5a0f50": "Impossible de lancer l’association à T3 Chat :",
   "2574c185a04794cc": "Impossible de dissocier le compte T3 Chat.",
   "9aede2e3f482a399": "Impossible de dissocier le compte T3 Chat :",
+  "3fee85a44fb6e14e": "Impossible de charger les demandes de machines.",
+  "56aab9a5adf8bd92": "Impossible de charger les demandes de machines :",
+  "64d07c90396d11ae": "Impossible d'ajouter la machine.",
+  "d94081fe7365f85b": "Impossible d'ajouter la machine :",
+  "a91876ba6f77c9da": "Impossible de refuser la machine.",
+  "9d4f6d521e23b390": "Impossible de refuser la machine :",
   "732a89aba392f0e2": "Le relais a accordé des portées inattendues au jeton d’accès DPoP.",
   "5f452876d6f22e93": "Impossible de créer la preuve DPoP du jeton du relais.",
   "5ccb5d6ac62fb4c4": "Impossible de créer la preuve DPoP de la requête au relais.",
@@ -7646,6 +7791,7 @@
   "5dcd1920bf4390e5": "Connectez-vous à T3 Connect avant de désinscrire un environnement.",
   "90eecee7de5a621f": "Connectez-vous à T3 Connect avant d’associer T3 Chat.",
   "165d0f587b040a74": "Connectez-vous à T3 Connect avant de dissocier T3 Chat.",
+  "92ec6fee3f2afee1": "Connectez-vous à T3 Connect avant d'ajouter ou de refuser une machine.",
   "4ab74e5b04bcbbdb": "Connectez-vous à T3 Connect avant de charger les données du relais.",
   "f50c2c167df8c59e": "Impossible de charger les données T3 Connect.",
   "3d04fa76db44a4c8": ["Cette connexion nécessite ", ["scope"], "."],
@@ -7925,6 +8071,11 @@
     ["name"],
     " d’avant le redémarrage de T3 Code. Réessayez dans un instant."
   ],
+  "11de6c63caf4db34": [["name"], " occupe ", ["size"], " de mémoire GPU"],
+  "d5536e98e28776fb": [["name"], " occupe ", ["size"]],
+  "4b671857d16e9b4c": "d'autres programmes",
+  "49413c98411cc711": ["Mémoire GPU insuffisante : ", ["holders"], ". Ouvrir quand même ?"],
+  "7ed7658fb45e1d05": ["Mémoire insuffisante : ", ["holders"], ". Ouvrir quand même ?"],
   "12ebc88b678d7a97": "Les tickets de cet hôte ne peuvent pas encore être consultés.",
   "bee6095ec0820dd2": "Non connecté. Ajoutez votre clé d’API personnelle pour lister ses tickets.",
   "6c9e9697e0097edd": "Non connecté. Ajoutez votre jeton d’API pour lister ses tickets.",
@@ -9921,6 +10072,48 @@
       }
     ]
   ],
+  "51963f5d0bd9ccdf": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Serveurs MCP listés",
+        "declined": "Liste des serveurs MCP refusée",
+        "failed": "Impossible de lister les serveurs MCP",
+        "inProgress": "Liste des serveurs MCP en cours",
+        "other": "Liste des serveurs MCP en cours",
+        "stopped": "Liste des serveurs MCP arrêtée"
+      }
+    ]
+  ],
+  "e6cda34a73899236": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Serveur MCP configuré",
+        "declined": "Configuration d'un serveur MCP refusée",
+        "failed": "Impossible de configurer un serveur MCP",
+        "inProgress": "Configuration d'un serveur MCP",
+        "other": "Configuration d'un serveur MCP",
+        "stopped": "Configuration d'un serveur MCP arrêtée"
+      }
+    ]
+  ],
+  "5ab61492f25b40ff": [
+    [
+      "status",
+      "select",
+      {
+        "completed": "Serveur MCP retiré",
+        "declined": "Retrait d'un serveur MCP refusé",
+        "failed": "Impossible de retirer un serveur MCP",
+        "inProgress": "Retrait d'un serveur MCP",
+        "other": "Retrait d'un serveur MCP",
+        "stopped": "Retrait d'un serveur MCP arrêté"
+      }
+    ]
+  ],
   "18b653ce619754d2": [
     [
       "status",
@@ -10331,6 +10524,9 @@
   "4dd1e2dd1d52ded5": "Mettre à jour les préférences de l’environnement",
   "ed540e076c53684e": "Lire les thèmes",
   "d2adc348f98c2ee6": "Définir le thème",
+  "97c5edf5963a188d": "Lister les serveurs MCP",
+  "eb9a5eca00ab1289": "Configurer un serveur MCP",
+  "8c543c73a3b7c3f5": "Retirer un serveur MCP",
   "5d0073f8f89c6872": "Lancer un fil de projet",
   "4409a4deca3eda41": "Lister les projets",
   "f9e808763f69d497": "Lire un projet",
@@ -10470,7 +10666,6 @@
   "cf063d4a1ffd5c6e": "Avec ce commentaire, le message est trop long pour être envoyé. Raccourcissez-le pour enregistrer et fermer.",
   "359a378d204fef31": "Dev",
   "5d4dcc8a1fbee6bf": "Preview",
-  "11d80d67a8861a8c": "Bêta",
   "72204cfcf2944f48": "Surface de contrôle mobile pour vos environnements de développement actifs",
   "4dff75c6cde64b6e": "T3 Code, Conversations",
   "fef8fba3d31d6e90": ["Relancer l’envoi de ", ["name"]],
@@ -10583,7 +10778,6 @@
   "8d312dd412580772": "Reconnectez-vous à cet environnement et réessayez.",
   "5cc512fd5cc02f57": "Le fichier local n’est pas disponible.",
   "42c2b330d1501e1d": "La pièce jointe est indisponible.",
-  "155b5572ac312150": "Impossible de partager le fichier",
   "6c987c36a20ce867": "Veuillez réessayer.",
   "fd9d2ae3840573a0": "L’enregistrement et le partage de fichiers ne sont pas disponibles sur cet appareil.",
   "5190febb53736f24": "Impossible d’ouvrir la feuille de partage. Réessayez.",
@@ -10666,6 +10860,7 @@
   "0ace4a65809cf492": "Copier la référence du modèle",
   "9b718218125680d9": "Partager la référence du modèle",
   "a4551afb9f8ca5db": "Citer",
+  "a64fc1719e73c34e": "Lire à partir d'ici",
   "121f65863c7ba81c": "Copier",
   "7e1af7e45a4afe12": "Copier le code",
   "d10c9348f818220f": "Le moteur de rendu des diagrammes n’a pas pu se charger.",
@@ -10705,15 +10900,10 @@
   ],
   "aa738d5fa6a52e05": "Cette connexion ne peut pas modifier les pièces jointes.",
   "887ada5ce3e05577": "Retirez les pièces jointes de la zone de saisie avant de modifier ce message.",
-  "47405be6479f2642": "Fil",
   "3326a14ee3ac5341": "Ajouter à la discussion",
-  "3751256d2cd6d469": "Copier le chemin complet",
-  "a8d56811af708de0": "Copier le chemin relatif",
   "e3c66e03f487e479": "Copier l’URL",
-  "dc739255cb39d311": "Ouvrir dans la visionneuse de fichiers",
   "bfea4e1c08096661": "Enregistrement de la vidéo…",
   "185e40f146327a75": "Enregistrement de l’image…",
-  "4a9289e77a1b2b26": "Ouverture de la feuille de partage…",
   "e08b80d1dd34d864": "Échec du chargement des refs.",
   "ee22957b5fbb641a": "Cette connexion ne peut pas rechercher dans les fichiers de l’hôte.",
   "7ecfc36e54bf413d": "Ce message a déjà démarré. Votre modification est de retour dans la zone de saisie.",
@@ -11049,6 +11239,7 @@
   "25ea9413fd563724": "Échec de l’appairage avec l’environnement.",
   "ba2b444c4aebc6ec": "Cette connexion ne peut pas mettre à jour la branche du fil.",
   "9ca21d8f7622f31a": "Les pièces jointes ne sont pas prêtes",
+  "42e35a6d1296e101": "Trop de pièces jointes",
   "e8e508394f9ae7ab": "Attendez la fin des envois, ou relancez les envois échoués.",
   "7f900c33fec31cf9": [
     [
@@ -11073,7 +11264,6 @@
   "ee73f305272c8fa9": "Impossible d’enregistrer le message en file d’attente",
   "023ea5007bca3f66": "Attendez la fin des modifications du brouillon avant d’enregistrer.",
   "452f59906fb9d03b": "Ajoutez un message",
-  "42e35a6d1296e101": "Trop de pièces jointes",
   "84c79b5ed7054100": "Message en file d’attente non mis à jour",
   "d73ffe0a484114e2": [
     "Un message en file d’attente ne peut pas passer dans une discussion annexe. Retirez ",
@@ -11092,7 +11282,6 @@
   "b5b36c15ab6a86c1": "Échec de l’enregistrement du message en file d’attente.",
   "dda9fdfd76d93cca": ["En cours depuis ", ["elapsed"], " s"],
   "1e9683e8ced34c3f": "Remonter",
-  "3d7bbc303ccd2dd1": "Plus d’actions",
   "7396d44bd1e6a2d7": "Effacer la recherche",
   "bb48cde32e9806cb": "Fermer l’inspecteur",
   "5f8a3e7eb86b1879": "Fermer la recherche",
@@ -11135,27 +11324,234 @@
   "28c0be74dd5fad3b": "Actualiser les fils archivés",
   "ef5fd3138f95f318": "Impossible de charger toutes les archives",
   "26a8e439cedbce61": "Chargement des archives...",
-  "a505fa8cd85bdc88": "Blender n’a pas répondu ; il reste donc ouvert avec ses modifications. S’il ne répond toujours pas, choisir à nouveau « Quitter sans enregistrer » l’arrête et conserve la dernière sauvegarde automatique de Blender.",
   "7ba8b4e91b621320": "Impossible de restaurer les modifications",
   "6217e818860df33a": "Impossible de modifier les copies de travail conservées",
   "566283d0af0b78e1": "Impossible de redémarrer Blender",
   "e0c9c8f3cc45b18c": "Impossible de rouvrir Blender",
-  "1975bdf66ced8acb": ["Enregistrer les modifications de ", ["name"], " avant de quitter ?"],
+  "cb163f83cbb5dc5f": "Également conservés :",
   "abd383c64e3bffbc": "Scène sans titre",
-  "3729dbb371511bc5": "Les modifications que Blender n’a pas enregistrées sont perdues si vous quittez sans enregistrer.",
-  "2541a08ca2d0785f": "Blender a des modifications de catalogues d’assets non enregistrées, qui sont abandonnées si vous quittez sans enregistrer.",
-  "0110e029908031b5": [
-    "Blender n’a pas pu enregistrer ",
-    ["images"],
-    ", donc leurs modifications sont abandonnées si vous quittez sans enregistrer."
+  "ab03f1ebb486c2b5": ["Remplacer les modifications non enregistrées de ", ["name"], " ?"],
+  "1850c99e81f8674c": "Blender a des modifications depuis le rechargement du fichier. La restauration remet les modifications conservées et garde celles-ci à la place comme copie de récupération, pour que vous puissiez les restaurer à nouveau.",
+  "bb3694a645c2279c": "Restaurer les modifications",
+  "72ddc52b46740eb7": [
+    ["name"],
+    " a été modifié sur le disque. Blender le chargera une fois terminé le travail de l’agent en cours."
   ],
-  "99a189ada0dec8d6": "Blender a des modifications d’images non enregistrées, qui sont abandonnées si vous quittez sans enregistrer.",
-  "987f14c12622936d": "Quitter sans enregistrer",
-  "e8c7d1ce2b0af442": "Enregistrer et quitter",
-  "518ac3ff2aa6ef15": "Menu circulaire d’ombrage",
-  "3c4fc9997c212075": "Terminé",
-  "62e7167b9f1aeba1": "Rendre le contrôle",
-  "3530f8f9c35d9746": "Prendre le contrôle",
+  "89eeeae242844327": [
+    ["name"],
+    " a été modifié sur le disque. Blender le chargera une fois ses modifications d’images non enregistrées enregistrées ou abandonnées, car une copie de récupération ne peut pas les conserver."
+  ],
+  "97636f77958313e5": [
+    ["name"],
+    " a été modifié sur le disque. Blender le chargera une fois ses modifications de catalogues d’assets non enregistrées enregistrées ou abandonnées, car une copie de récupération ne peut pas les conserver."
+  ],
+  "a526c2d66bb0f04f": [
+    ["name"],
+    " a été modifié sur le disque, mais Blender n’a pas pu conserver d’abord ses modifications non enregistrées et n’a donc pas chargé la nouvelle version."
+  ],
+  "1e70c0ff8441a2f5": [
+    ["name"],
+    " a été modifié sur le disque, mais Blender n’a pas pu charger la nouvelle version. Il réessaiera quand le fichier changera."
+  ],
+  "ddc55069f603b0b8": "Blender est resté ouvert : quitter perdrait ses modifications d’images non enregistrées, qu’une copie de récupération ne peut pas conserver. Enregistrez-les ou empaquetez-les dans Blender (Image › Save All Images, ou Image › Pack), ou quittez sans enregistrer.",
+  "6e026fc30c458fca": "Blender est resté ouvert : quitter perdrait ses modifications de catalogues d’assets non enregistrées, qu’une copie de récupération ne peut pas conserver. Enregistrez-les dans le navigateur d’assets de Blender, ou quittez sans enregistrer.",
+  "ba85d801732e90c2": [
+    ["program"],
+    " attend que vous enregistriez ou abandonniez les modifications."
+  ],
+  "423a1bb48ac92f15": [
+    ["name"],
+    " a été modifié sur le disque, Blender l’a donc rechargé. Ses modifications non enregistrées sont conservées dans une copie de récupération."
+  ],
+  "0d2a85d48239cedd": "Fil inconnu",
+  "62e0bce35c89c7f2": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": ["Supprimer la copie de travail de ", ["threads"], " ?"],
+        "other": ["Supprimer ", ["count"], " copies de travail de ", ["threads"], " ?"]
+      }
+    ]
+  ],
+  "1c0a92f00e75d938": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["master"],
+          " a changé depuis que T3 Code conserve cette copie, mais T3 Code ne peut pas savoir si le travail de ce fil y est arrivé. La suppression de la copie est irréversible."
+        ],
+        "other": [
+          ["master"],
+          " a changé depuis que T3 Code conserve ces copies, mais T3 Code ne peut pas savoir si le travail de ces fils y est arrivé. Leur suppression est irréversible."
+        ]
+      }
+    ]
+  ],
+  "e34cd1d6c5fce42b": "Supprimer",
+  "637de598b02665b5": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["master"],
+          " a changé depuis que T3 Code conserve sa copie de travail issue de ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code ne peut pas savoir si le travail de ce fil est arrivé dans le fichier maître. Supprimez-la ou conservez-la jusqu’au ",
+          ["date"],
+          "."
+        ],
+        "other": [
+          ["master"],
+          " a changé depuis que T3 Code conserve ",
+          ["count"],
+          " copies de travail issues de ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code ne peut pas savoir si le travail de ces fils est arrivé dans le fichier maître. Supprimez-les ou conservez-les jusqu’au ",
+          ["date"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "bd7d1f05c7a1f56d": "Garder",
+  "c87a5bc601eccec8": "Non disponible sur cet hôte",
+  "2f53eb8a79f8e1a8": "Hosted Blender nécessite un serveur Linux. Vous pouvez toujours ouvrir les fichiers 3D dans l’aperçu de fichier.",
+  "a1451e4da88142cd": "Hosted Blender n’est pas configuré",
+  "32dadb04cbc8f039": "Aucun Hosted Blender en cours d’exécution",
+  "b77f3e086fdf5cc1": "Ouvrez un fichier .blend dans l’aperçu de fichier et choisissez Ouvrir dans Hosted Blender.",
+  "f5282f03a106aa47": "Blender n’a pas démarré",
+  "1a707dab53951a60": "Blender n’a pas pu ouvrir le fichier sur l’écran masqué. Vérifiez que Blender l’ouvre, puis rouvrez-le dans Hosted Blender.",
+  "03e9697d26ec06a3": "Démarrage de Blender…",
+  "b97a9826865b0ce5": ["Ouverture de ", ["name"], " sur l’écran masqué."],
+  "d3093300a1c9f831": ["Supprimer l’enregistrement automatique de ", ["name"], " ?"],
+  "06febef227292de6": ["Abandonner les modifications non enregistrées de ", ["name"], " ?"],
+  "bc895527f78c3e43": "Le fichier tel qu’enregistré en dernier est conservé. Cette action est irréversible.",
+  "8da2cb2319c96a81": "Abandonner",
+  "f86bcc6bd16aebc8": [
+    ["name"],
+    " se trouve hors de ce projet, T3 Code ne peut donc pas le rouvrir. Ses modifications non enregistrées sont conservées dans ",
+    ["path"],
+    "."
+  ],
+  "c6f73f2c2de980b3": [
+    ["name"],
+    " se trouve hors de ce projet, T3 Code ne peut donc pas le rouvrir."
+  ],
+  "b6e6de0c6a988fcd": [
+    "T3 Code a conservé les modifications non enregistrées d’une scène sans titre dans ",
+    ["path"],
+    "."
+  ],
+  "fad9b9abf81fae7a": "Blender avait une scène sans titre ouverte, que T3 Code ne peut pas rouvrir.",
+  "130f8e0b53401650": [
+    ["name"],
+    " ne se trouve plus dans ce projet, T3 Code ne peut donc pas le rouvrir. Ses modifications non enregistrées sont conservées dans ",
+    ["path"],
+    "."
+  ],
+  "859612460c163428": [
+    ["name"],
+    " ne se trouve plus dans ce projet, T3 Code ne peut donc pas le rouvrir."
+  ],
+  "dcafb428ed2ac569": [
+    "Blender n’a pas pu restaurer la copie de ",
+    ["name"],
+    ". La copie est conservée : réessayez, ouvrez le fichier tel qu’enregistré en dernier ou supprimez la copie."
+  ],
+  "43ea2401c4e226a7": [
+    ["name"],
+    " s’est arrêté de façon inattendue. Redémarrer ouvre le fichier tel qu’enregistré en dernier, ou restaurez son enregistrement automatique le plus récent."
+  ],
+  "2a0609a9a10951ef": [
+    ["name"],
+    " s’est arrêté de façon inattendue. Redémarrer ouvre le fichier tel qu’enregistré en dernier."
+  ],
+  "f34d8221c7296e29": [
+    "T3 Code a conservé ces modifications non enregistrées de ",
+    ["name"],
+    " quand Blender a rechargé le fichier après sa modification sur le disque. Le fichier sur le disque est plus récent qu’elles."
+  ],
+  "2f8365ca32151694": [
+    "T3 Code a fermé ",
+    ["name"],
+    " lorsque ce fil a été réglé ou que T3 Code s’est arrêté, et a conservé ses modifications non enregistrées. Rouvrir les restaure."
+  ],
+  "574ddbe5a324e642": [
+    "T3 Code a sorti ",
+    ["name"],
+    " de ce projet à la fin du fil et le conserve jusqu’à 30 jours. Rouvrir le remet en place et l’ouvre."
+  ],
+  "d5d2184055605b65": [
+    "T3 Code a fermé ",
+    ["name"],
+    " lorsque ce fil a été réglé ou que T3 Code s’est arrêté."
+  ],
+  "a64eb5874ed11a24": "Restaurer l’enregistrement automatique",
+  "9f25feb90583ab95": "Rouvrir",
+  "a1adbdf6da7d71f2": "Ouvrir la dernière version enregistrée",
+  "9f7e11e10f43ec0f": "Redémarrer",
+  "c70cba5f77f7abbd": "Blender a planté",
+  "83116beaeed50f15": "Blender a été fermé",
+  "33910cc9a4a3f4c1": "Vous avez le contrôle",
+  "a2634beeb459f568": "Un autre appareil a le contrôle",
+  "6efe72702e918bfb": "Visionnage. Touchez pour prendre le contrôle.",
+  "659bb4b6d90bb71c": "Visionnage",
+  "e5190cc4661009f3": "Trop de personnes regardent ce Blender. Réessayez plus tard.",
+  "cd62e757c78559ab": ["Trop de personnes regardent ", ["program"], ". Réessayez plus tard."],
+  "b8cfc3f96cb058da": ["Cet appareil ne peut pas lire le flux ", ["program"], "."],
+  "555d9adc86e055b8": "Impossible d’atteindre le flux depuis ce réseau. Nouvelle tentative en cours.",
+  "ee19406cbe61df11": "La visionneuse Blender s’est arrêtée de manière inattendue.",
+  "3b79dd88171046b7": ["La visionneuse ", ["program"], " s’est arrêtée de manière inattendue."],
+  "b43f18ef86381949": "Vue Blender",
+  "af16a3ba429d7532": ["Fenêtre ", ["program"]],
+  "4b129688be31afa6": "Cette session ne peut pas regarder ce programme.",
+  "5716bc5d74bb044a": ["Un autre appareil a pris le contrôle de ", ["program"]],
+  "446c6729a8da3853": "Agent au travail : interaction bloquée",
+  "cbe0bc8e8cc3f4aa": "La visionneuse s’est arrêtée de manière inattendue.",
+  "dde09928785b0105": "Hosted Blender est désactivé. Activez Programmes hébergés dans Paramètres › Programmes hébergés dans T3 Code sur le web ou sur ordinateur.",
+  "38455f5aa03c44de": "T3 Code n'a pas encore vérifié ce serveur. Vérifiez-le dans Paramètres › Programmes hébergés dans T3 Code sur le web ou sur ordinateur.",
+  "b8e4a26fd72629b3": "l’assistant d’écran masqué de T3 Code",
+  "1ba662d397dbbc79": "un encodeur H.264",
+  "ec03ad8212265586": "le plugin OpenGL de GStreamer",
+  "72cc80bbc13a8390": [
+    "Il manque sur ce serveur : ",
+    ["list"],
+    ". Installez-les sur le serveur, puis rouvrez ceci."
+  ],
+  "ceebfbc74f89ff33": [
+    "Votre Blender de bureau a encore des modifications non enregistrées dans ",
+    ["name"]
+  ],
+  "5eb3a796c464da79": "Le Blender qui enregistre en second écrase le travail de l’autre.",
+  "208242a967273119": "Impossible de déplacer vers T3 Code",
+  "03e7c50e85c4d878": "Impossible d’ouvrir dans Hosted Blender",
+  "528cc8cb184f89ea": [
+    "Votre Blender de bureau a des modifications non enregistrées dans ",
+    ["name"]
+  ],
+  "a79ea23a4dc80065": ["Votre Blender de bureau a ", ["name"], " ouvert"],
+  "ff5c1496383a2617": [
+    "Déplacer vers T3 Code enregistre ",
+    ["name"],
+    " dans votre Blender de bureau, avec ses modifications non enregistrées, quitte ce Blender et ouvre le fichier ici. Son historique d’annulation est perdu. Ouvrir ici le fichier enregistré laisse ces modifications non enregistrées là-bas, et le Blender qui enregistre en second écrase le travail de l’autre."
+  ],
+  "37e25925baf5d5ff": [
+    "Déplacer vers T3 Code enregistre ",
+    ["name"],
+    " dans votre Blender de bureau, quitte ce Blender et ouvre le fichier ici. Son historique d’annulation est perdu. L’ouvrir aussi ici met deux Blender sur un même fichier, et celui qui enregistre en second écrase le travail de l’autre."
+  ],
+  "d275f939ae53a5c9": "Ouvrir ici le fichier enregistré",
+  "7921f099b612834b": "Ouvrir aussi ici",
+  "521ef0c62dcde37e": "Déplacer vers T3 Code",
+  "f59073367366b6ae": "Ouvrir dans Hosted Blender",
   "b95d1b796e53bf8f": "Fermer le navigateur",
   "08155183d8929aa3": "Précédent",
   "31e04598b19a2d2d": "Adresse",
@@ -11193,6 +11589,9 @@
     }
   },
   "bb42e5259b4a0da4": "Aide l’équipe T3 Code à résoudre les problèmes de connexion. Les traces contiennent des durées, des types d’erreur, un identifiant de cette session de l’app et la version de l’app, jamais vos fils, prompts ni votre code. Modifiable dans Réglages > À propos de T3 Code > Diagnostic.",
+  "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
+  "ed5a32eddd489a9d": "En attente de la connexion de la machine",
+  "60886391b6fa0380": "La clé de cette demande ne correspond pas. Refusez-la.",
   "303f9e0e53a6ce33": ["Actions pour ", ["environment"]],
   "380ac33a4ff9f22e": "Chargement des environnements",
   "5db99c0d6e154509": "Les connexions de cet appareil sont gérées dans les Paramètres.",
@@ -11230,6 +11629,8 @@
   "4bd35765a78a3771": ["Gérer ", ["environment"]],
   "35d3aee0a3844ea9": ["Retirer ", ["environment"], " de cet appareil"],
   "6e83fbbb615c4c51": "Appuyez longuement pour retirer de cet appareil",
+  "5ad6230195833b32": ["Désépingler ", ["environment"]],
+  "d386d27d93fd803a": ["Épingler ", ["environment"]],
   "607d719bf7cd6933": ["Activer ", ["environment"]],
   "a35685d9ad9de747": "Chargement des environnements cloud associés.",
   "91ca3ba7b2f9d6b6": "Aucun autre environnement cloud associé.",
@@ -11253,6 +11654,8 @@
   "5aecefdf7630f733": "Touchez pour scanner",
   "230a7de3117292db": "Ou utilisez le relais géré",
   "5883004554464d02": "Fermer les environnements",
+  "3f48a92617b7e6ce": "Épinglés",
+  "f505b62311ba6476": "Autres environnements",
   "83a931e05f64c696": ["Associer plusieurs machines à ", ["environment"], "…"],
   "613383a88d730855": "Associer plusieurs environnements",
   "9a39c49efb0558f8": [
@@ -11325,7 +11728,6 @@
   "db1e3734340dd332": "Impossible d’enregistrer l’autorisation de routage des pull requests",
   "f7b7925a1f069786": "Réessayez avant de quitter cet écran.",
   "126e9cbfa92cec84": "Choisissez les environnements auxquels vous faites confiance pour partager les données des PR et utiliser l’accès à la gestion de versions des uns et des autres. Activez les deux environnements. Ne s’applique qu’à ce client.",
-  "6709f3d2bb833134": "Reconnexion",
   "98ea6718b81be04d": ["Les autorisations ont changé pour ", ["environment"]],
   "84e3d9146dd3e79f": "Cette connexion utilise encore les anciennes autorisations ; certaines actions peuvent donc ne plus être disponibles. Appairez-la à nouveau avec un nouveau lien qui a les autorisations nécessaires.",
   "c3aeaa45820bf6e8": "Compris",
@@ -11391,6 +11793,7 @@
   "fada2f9bd282f967": ["Miniature enregistrée de ", ["name"]],
   "6dee4e738153ea4b": "Aucune miniature enregistrée dans ce fichier",
   "6401211cefd5c06d": "Blender enregistre cette image avec le fichier ; elle peut donc être obsolète si un script a enregistré le fichier.",
+  "c9ddf61ff9c24f80": "Ouvrez ce fichier dans T3 Code sur ordinateur ou sur le web pour le voir en 3D.",
   "bbb646ab4aec078f": "Sélectionner du texte",
   "0894d32c42fe7e31": "Texte brut",
   "f6709876b351298a": "Fermer la recherche de fichiers",
@@ -11471,8 +11874,6 @@
   "002002033d8524aa": ["« ", ["title"], " » sera supprimé."],
   "1abf6226cbbaa6cb": "Abandonner",
   "12a912f709be37d3": "La tâche en attente n’a pas pu être supprimée.",
-  "ec7b0cdfbad3781b": "Recherches récentes",
-  "864ca44018ff0359": "Effacer l'historique de recherche",
   "6a66deb361123960": "Publication du commentaire",
   "75a44bdd14d5f8f2": "Commenter",
   "77a81425efc4d055": "Visibilité du commentaire",
@@ -11537,6 +11938,145 @@
   "94085cbbb38a0351": "Élargir le volet",
   "d80ba0b64baf79e6": "Rétrécir le volet",
   "8451b629b604f32b": [["width"], " points de large"],
+  "8e87a705b94895b2": "En cours",
+  "1268bdc70c233005": "N'a pas démarré",
+  "5ed9495418623c58": "Non lancé",
+  "3bc5519665b8498a": ["Copies de ", ["program"]],
+  "3084fd3b8658047f": "Copie de travail",
+  "4fcb0b52495d93a4": "Non ouvert",
+  "810e9c0cff6ecf25": "Maître",
+  "be520d93150d76c5": "Partagé avec les fils qui travaillent dessus",
+  "f3efd55d5f2aa383": ["Recopier vers ", ["master"]],
+  "f6483d82e88034c7": "Programmes hébergés",
+  "9954c1c910b45117": "modifications non enregistrées",
+  "d64484531a5bf4d1": "impossible de savoir s'il y a des modifications non enregistrées",
+  "7d9ae5f8b20b842a": "agent au travail",
+  "0c6e0932901b0505": "planté",
+  "7b63495f8c115dc2": "n’a pas démarré",
+  "4598c88ce585c67f": "fermé",
+  "c9695db6d0798a42": "a une copie de travail et un maître",
+  "4ee8d31c6228e8c5": "Fermer les programmes",
+  "4b31d93e30e2b7f8": "Programmes",
+  "f3424581bef13657": "Un Blender de bureau que T3 Code n’a pas pu interroger était lancé quand le maître s’est ouvert, et l’a peut-être ouvert aussi. Celui qui enregistre en second écrase le travail de l’autre.",
+  "13b826832e3d2943": "Impossible d’ouvrir le fichier maître",
+  "34390d281c7b2c37": "Ouvert dans votre Blender de bureau",
+  "cec6864d4dde0e8d": "Fichier maître non ouvert dans T3 Code",
+  "676103d12010540c": [
+    "Blender n’a pas pu ouvrir ",
+    ["name"],
+    " sur l’écran masqué. Vérifiez que Blender l’ouvre, puis rouvrez-le."
+  ],
+  "0f948255d518548d": [
+    "Déplacer dans T3 Code enregistre ",
+    ["name"],
+    " dans votre Blender de bureau, avec ses modifications non enregistrées, quitte ce Blender et ouvre le fichier ici. Son historique d’annulation est perdu."
+  ],
+  "9c4dc5e0bb8ee577": [
+    "Déplacer dans T3 Code enregistre ",
+    ["name"],
+    " dans votre Blender de bureau, quitte ce Blender et ouvre le fichier ici. Son historique d’annulation est perdu."
+  ],
+  "09627b55d06c43ad": [
+    "Un Blender de bureau est lancé, mais T3 Code ne peut pas joindre son module MCP pour savoir s’il a ",
+    ["name"],
+    " ouvert. Enregistrez et fermez le fichier là-bas avant de l’ouvrir ici."
+  ],
+  "0f0bb5828602285d": [
+    ["name"],
+    " n’est ouvert dans aucun Blender maître. Les agents y recopient leurs modifications vérifiées."
+  ],
+  "329d38419390cf5b": "Ouvrir dans T3 Code",
+  "17059b364a3f0d84": ["Démarrage de ", ["program"], "…"],
+  "9c774c025c34022c": "Sans titre",
+  "570542000af2d870": ["Impossible de rouvrir ", ["program"]],
+  "c6b6b783ac727e95": [["program"], " a planté"],
+  "927c81eb5825bd63": [["program"], " a été fermé"],
+  "7e0b7369fce834cc": ["Il avait ", ["name"], " ouvert."],
+  "2932c9e672c4761c": [["program"], " proposera sa récupération à la réouverture."],
+  "66a4b3aec42cc2d4": [["program"], " n’a pas démarré"],
+  "9acbcc028772929f": ["État de ", ["program"]],
+  "b2b0196ed100a298": "Modifications non enregistrées",
+  "8ed195c2190a21ae": "Impossible de savoir s'il y a des modifications non enregistrées",
+  "518ac3ff2aa6ef15": "Menu circulaire d’ombrage",
+  "3c4fc9997c212075": "Terminé",
+  "62e7167b9f1aeba1": "Rendre le contrôle",
+  "3530f8f9c35d9746": "Prendre le contrôle",
+  "c69d90e70827466a": "Capture d’écran",
+  "edbadcca4a0c9770": "Capture d’écran",
+  "62f022aa4f95a2d6": ["Détails de ", ["program"]],
+  "2129c4ba4ee03667": "L'agent travaille : saisie refusée",
+  "44b66c026d284204": "Capture d’écran ajoutée à votre message.",
+  "87129236b3fdb9d4": "Travail sur l'original",
+  "177877e493bbb790": "Le maître, partagé avec les fils qui travaillent dessus",
+  "a88a5f313dac798f": "Enregistré",
+  "2ffa86fd5748d588": "Non enregistré : inconnu",
+  "7d0fd0bf8ce51b3b": ["Mémoire de ", ["program"], " ", ["size"]],
+  "bd6a58395e1d19d4": ["Les agents peuvent utiliser ", ["program"]],
+  "20e9f5a5845c66cd": ["Les agents ne peuvent pas utiliser ", ["program"]],
+  "19115238378aaf50": [
+    "Autoriser les agents couvre les outils ",
+    ["program"],
+    " de T3 Code. Un MCP qu'un agent a branché lui-même n'est pas couvert."
+  ],
+  "fb49b668680c6727": "Modifier dans les paramètres",
+  "cefb0f560771dc8b": ["Quitter ", ["program"]],
+  "e52ee429378519eb": "Ouvrir quand même ?",
+  "e4d7b23aba918caf": "Cela peut ralentir l'ordinateur. T3 Code n'arrête jamais un programme en cours pour libérer de la mémoire : quittez-en un pour faire de la place.",
+  "6a0dfd9f2ccbc4bc": "Ouvrir quand même",
+  "add67486ff992025": ["Regarder et contrôler ", ["program"], " et les autres programmes du fil"],
+  "e3bbf8cfc388e3fb": ["Impossible de recopier vers ", ["master"]],
+  "5ed7b67466a88197": [
+    "Quittez d’abord ",
+    ["program"],
+    " : T3 Code ne peut pas savoir ce qui y est ouvert."
+  ],
+  "f8e39902f216fd4d": ["Recopié vers ", ["master"]],
+  "fe5447fbfcc0e4aa": [["name"], " a changé depuis la création de cette copie de travail"],
+  "7f94c94667de2eb1": [
+    "La recopie remplace ",
+    ["name"],
+    " par la copie de travail, et ce qui y a changé depuis est perdu."
+  ],
+  "fbf914272f5242ba": ["Remplacer ", ["name"]],
+  "4ee13c6ab684f809": ["Impossible d’ouvrir dans ", ["program"]],
+  "bf620db7bc8c6ef7": ["Ouvrir dans ", ["program"]],
+  "b46e5b86de98106d": "Impossible de prendre une capture d’écran",
+  "a8a27bdf7548da9a": "Le flux n’affiche pas encore d’image. Réessayez quand il montrera le programme.",
+  "f1061ee1a862c37b": "Impossible d’ajouter la capture d’écran",
+  "3587729ae616dd81": "Le message contient déjà le nombre maximal de pièces jointes.",
+  "a505fa8cd85bdc88": "Blender n’a pas répondu ; il reste donc ouvert avec ses modifications. S’il ne répond toujours pas, choisir à nouveau « Quitter sans enregistrer » l’arrête et conserve la dernière sauvegarde automatique de Blender.",
+  "f403f10da44df991": ["Impossible de quitter ", ["program"]],
+  "0a92f0797df25fbe": [
+    ["program"],
+    " n’a pas encore répondu. Regardez le panneau avant de réessayer."
+  ],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " n’a pas répondu : il reste ouvert, et la fermeture ne se fera pas plus tard d’elle-même. Réessayez quand il aura terminé."
+  ],
+  "ffd02c71306f0d1c": [
+    "Les modifications non enregistrées par ",
+    ["program"],
+    " sont perdues si vous quittez sans enregistrer."
+  ],
+  "5ddb2a81922744cf": [
+    "« Quitter » ferme ",
+    ["program"],
+    " comme son ✕, et il demande quoi faire des modifications qu'il n'a pas enregistrées."
+  ],
+  "3729dbb371511bc5": "Les modifications que Blender n’a pas enregistrées sont perdues si vous quittez sans enregistrer.",
+  "2541a08ca2d0785f": "Blender a des modifications de catalogues d’assets non enregistrées, qui sont abandonnées si vous quittez sans enregistrer.",
+  "0110e029908031b5": [
+    "Blender n’a pas pu enregistrer ",
+    ["images"],
+    ", donc leurs modifications sont abandonnées si vous quittez sans enregistrer."
+  ],
+  "99a189ada0dec8d6": "Blender a des modifications d’images non enregistrées, qui sont abandonnées si vous quittez sans enregistrer.",
+  "5804247e7831d26e": [["program"], " a maintenant ", ["name"], " ouvert."],
+  "1975bdf66ced8acb": ["Enregistrer les modifications de ", ["name"], " avant de quitter ?"],
+  "987f14c12622936d": "Quitter sans enregistrer",
+  "f0a4283faf8a9b3e": "Quitter",
+  "e8c7d1ce2b0af442": "Enregistrer et quitter",
   "f5e7433b460e2114": "Projet non ajouté",
   "3b89afbe41e33667": "Chemin du dossier",
   "d9d9a3d7a0cf8739": ["PR #", ["number"]],
@@ -12004,6 +12544,20 @@
   "f8b4193df470d2e8": "Impossible de mettre à jour les fichiers consultés.",
   "67f3bf55b1e3c2b9": "Impossible de restaurer les brouillons de revue. Rouvrez cet écran pour réessayer.",
   "c0b63ef11f7acaf9": ["Poser une question sur #", ["number"]],
+  "96596a9c1cf43dcc": "Impossible de lire à voix haute",
+  "728880184d08afe6": [["speed"], "×"],
+  "e8390228d598643b": "Lecture à voix haute",
+  "968670dbddfefcad": "Préparation de la voix",
+  "945aec5c9eb93728": "Mettre la lecture en pause",
+  "a5f0bcfda41e0b8c": "Reprendre la lecture",
+  "ee5965c6551e270b": "Aller au passage lu",
+  "da71f3e542e592d1": "Préparation de la lecture",
+  "93efe2d31392f93f": "En pause",
+  "1651b2b4470b3502": "Lecture à voix haute",
+  "49c5e715b09877f2": ["Vitesse de lecture : ", ["speed"], "×"],
+  "60170ec8d73e9796": "Vitesse de lecture",
+  "88e63f144acff25e": "Arrêter la lecture",
+  "912fdb97fe4427d7": "Annuler la génération vocale",
   "875071cd22e01c61": "Impossible de coller l’image",
   "3b7c21201052446a": "Ajouter un commentaire",
   "360ead52d7163dcc": "Ajouter une image",
@@ -12058,6 +12612,17 @@
   "3d4be11b053efa4a": ["Route ", ["position"], " sur ", ["count"]],
   "ebecc712208e02ad": [["address"], " · trouvée automatiquement"],
   "369d06ab8037283f": "S’applique à la route marquée Utilisée. Les autres routes peuvent avoir des autorisations différentes et n’ont pas été vérifiées.",
+  "09b131a81b2a523b": "Impossible de lancer la connexion avec OpenRouter. Réessayez.",
+  "02157f2744ed96c4": "OpenRouter n’a pas accepté cette connexion. Reconnectez-vous.",
+  "293d38ac52586556": "Impossible de joindre OpenRouter. Réessayez.",
+  "e395a22746810e5d": "Cette connexion OpenRouter a expiré. Reconnectez-vous.",
+  "f4abbd30baa9742f": "OpenRouter n’a pas accepté ce code. Reconnectez-vous.",
+  "3b93e2367d454a12": "Code d’OpenRouter",
+  "f7fb3d2fbe739eec": "Terminer",
+  "efe494823426a7f9": "Se reconnecter",
+  "fa06965dfd9ea0d0": "Se connecter avec OpenRouter",
+  "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
+  "394673f8222519ae": "ou collez une clé d’API",
   "27466aeeff56956a": ["Mettre à jour ", ["environment"], " ?"],
   "c3e3275eb18a9258": [
     "Installer ",
@@ -12072,6 +12637,89 @@
   "29ae57a173db626e": "Aucune version plus récente n’est encore disponible.",
   "4e75e24839ff0af8": ["Retirer ", ["name"], " du projet"],
   "37e80263a4e725ab": "Retirer",
+  "e26f668651d90a25": "Impossible de charger les modèles vocaux. Vérifiez la connexion à l’environnement et la configuration du serveur vocal.",
+  "d36051f565e7adbe": "Impossible de télécharger le modèle. Vérifiez la connexion et l’espace disque de l’environnement.",
+  "0a75e07822f0a9dc": "Impossible de modifier le modèle. Réessayez.",
+  "60558c23fb38674e": [
+    ["environment"],
+    " n’a pas de clé d’API ",
+    ["company"],
+    ". Ajoutez-en une sous Clé d’API vocale."
+  ],
+  "51193c00b6c7443c": "Cet environnement",
+  "8bdac2b9db9ce1c8": [
+    ["environment"],
+    " n’a pas de clé d’API ",
+    ["company"],
+    ". Demandez à un administrateur de cet environnement d’en ajouter une."
+  ],
+  "06b1ecea7b15828d": ["Lire les réponses à voix haute avec ", ["name"], " ?"],
+  "df21c22cb39ef294": [
+    "Les réponses que vous lisez sont envoyées à ",
+    ["company"],
+    " via ",
+    ["environment"],
+    ", qui facture sa clé d’API. La clé est partagée avec la dictée."
+  ],
+  "2c4482a559531ded": "Impossible de supprimer la clé d’API.",
+  "086ef2384b10a2f5": "Les fournisseurs hébergés reçoivent le texte via l’environnement sélectionné, utilisent la facturation d’API et partagent leurs clés avec la dictée. Un modèle local s’exécute sur cet environnement. La lecture s’arrête lorsque vous quittez le fil.",
+  "261386581f512a13": "Fournisseur vocal",
+  "38a217dd7e45602f": "Environnement indisponible",
+  "dae732e30148d98c": "Désactivé",
+  "16686b85fec51704": "Voix du système",
+  "1b2183fa95a0b204": [["provider"], " via ", ["environment"]],
+  "53e6bb4bce806746": "environnement indisponible",
+  "b4ce3aedbbaf7da7": "Modèle",
+  "0bd010593ad7eac7": "Choisir un modèle",
+  "19e2a9ff13a49122": "Voix",
+  "3a00471c7a24c9ca": "Par défaut",
+  "b971c34c2a6001c1": "Vitesse",
+  "ba2f91d150210d07": "Lecture en arrière-plan",
+  "06159fe223ae0433": "Ignorer les blocs de code",
+  "95be9183d2878d55": "Arrêter l’aperçu",
+  "92d17671e6a4dff8": "Lire l’aperçu",
+  "184c28e16922152d": "Voici T3 Code. La réponse de votre agent est prête à être lue à voix haute.",
+  "8ed56457c94b3078": "S’exécute sur l’environnement sélectionné : les réponses sont lues sans le quitter.",
+  "635dac88b4f0e978": ["Annuler le téléchargement de ", ["name"]],
+  "f3df412f1662e110": [["percent"], " % téléchargé"],
+  "693ea2b78c273b2a": "Installé",
+  "61a3d1ef248832b0": ["Télécharger ", ["name"]],
+  "71c234bec79ffadf": "Synchronisation des mots",
+  "3c7e71927fd34fac": "Suit exactement chaque mot prononcé et commence la lecture pile au mot choisi. Sans elle, la surbrillance est estimée. Le modèle est réservé à un usage non commercial.",
+  "6824eba4ad58e35a": "Annuler le téléchargement de la synchronisation des mots",
+  "6914a3bab90407f8": "Supprimer le modèle de synchronisation des mots",
+  "b505803356e13d70": "Télécharger le modèle de synchronisation des mots",
+  "c35628263e6e2ba7": "Clé d’API vocale",
+  "c44bc64b55144f60": "Laissez vide pour continuer à utiliser la clé déjà enregistrée pour la dictée.",
+  "1aa522c85e766100": "Clé d’API de lecture à voix haute",
+  "c15ce71d3ff93003": "Impossible d’enregistrer la clé d’API.",
+  "0f1e41a02b11074e": "Supprimer la clé d’API partagée",
+  "822380c2ff0a8309": ["Supprimer la clé ", ["company"], " ?"],
+  "2f23198e53411826": [
+    "Toutes les personnes qui utilisent ",
+    ["company"],
+    " pour la dictée ou la lecture à voix haute sur ",
+    ["environment"],
+    " perdront l’accès."
+  ],
+  "3676d2dcea905d5c": "Sur un environnement",
+  "b41f90384de12038": ["Cloud via ", ["environment"]],
+  "5022f68899d7f68b": "Rechercher des modèles vocaux",
+  "191adbb054026bc0": "Voix de lecture à voix haute",
+  "95392c8b9041ca83": "Voix par défaut",
+  "97f5396b2104de65": "Rechercher des voix",
+  "419f24b0e03a8fc0": [
+    [
+      "count",
+      "plural",
+      {
+        "one": "Afficher la voix",
+        "other": ["Afficher les ", ["count"], " voix"]
+      }
+    ]
+  ],
+  "172bd168010e1783": "Aucun modèle vocal ne correspond.",
+  "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
   "fb3e47fd490abb12": "Effacer la recherche de fils",
   "73c444d8a301d049": "Ouvrez d’abord un formulaire de tâche planifiée.",
   "82d19e72f239570e": "Aucun fil correspondant",
@@ -12111,6 +12759,7 @@
     ["version"],
     ". Le serveur va redémarrer et se reconnecter. Les fils en cours peuvent être interrompus."
   ],
+  "933aaa950fc4922b": "Programmes et profils",
   "cc6d88f9820517a8": "Mettez à jour l’app de bureau sur cette machine.",
   "41b67c1c5549c994": ["Mettez à jour et redémarrez ", ["product"], " sur cette machine."],
   "3ca016f9b59fd6a9": "Statut des fournisseurs actualisé.",
@@ -12139,6 +12788,139 @@
     },
     " pendant l’envoi."
   ],
+  "0fae187c501f0986": "Mettez à jour T3 Code sur ce serveur pour voir ses profils de programmes.",
+  "8db3a7a3697323bf": "Les programmes tournent sur un écran masqué de ce serveur, à côté de leur fil.",
+  "78cf323545b64618": "Réessayer",
+  "c1686e1830394685": "Profils",
+  "f799f1dd8c7c7416": "Examiner",
+  "23cc5aaa9124554a": "Commande",
+  "29648cc79865fc8c": "Environnement",
+  "341f1d2f62ef52b2": "Rien d'ajouté",
+  "ffd773f2da462bea": "Aucun enregistré",
+  "ac74882bc491df69": "Non confirmé",
+  "d9a2639c1dff04d1": "Modifié par vous",
+  "107867b709cef702": "Autoriser les agents",
+  "7f5a086b5b56bcc8": "Les agents peuvent ouvrir et piloter ce programme avec les outils de programmes de T3 Code.",
+  "13e998cdb3617b7d": "Les agents ne peuvent ni ouvrir ni piloter ce programme ; T3 Code refuse ses outils de programmes.",
+  "552da797918db1d7": "Programme",
+  "f7e96b2bada7af2a": "Installées",
+  "67b6378c2e9741f3": "Agents",
+  "67c7688cafa71e03": "Audio",
+  "890eaa2815a77b26": "Activé. Le son du programme passe par votre PipeWire, qui lui donne aussi accès à votre micro. Couper l'audio ne bloque pas le micro.",
+  "1f2edb4f23f27c84": "Désactivé. T3 Code ne lui transmet pas vos sockets PipeWire ou PulseAudio, il n'obtient donc par eux ni votre son ni votre micro. Un profil avec l'audio activé obtient les deux.",
+  "0aaa1645be342680": "Ouvre",
+  "4b5e312801055dd9": "Un dossier, modifié sur place",
+  "2dbedc209cc63350": "Vide, sans fichier",
+  "acca76b462994ec0": "Une copie de travail du fichier",
+  "a8980b9cdc53e6dc": "Le fichier lui-même",
+  "405ec956695a9033": "Par son hook de contrôle",
+  "db8b3c254ad94d05": [
+    "D’après le titre de la fenêtre, qui affiche ",
+    ["marker"],
+    " tant qu’il y a des modifications non enregistrées"
+  ],
+  "fe03ccdada3a7d95": "Inconnu : T3 Code ne peut pas le lire, il ne suppose donc jamais que le fichier est enregistré",
+  "25936100ad4c20fa": "Mémoire",
+  "00178c135390228c": "Testé",
+  "4388902a8ba62a8c": "Récupération",
+  "8c6e66ba5ec72cdd": "Créer avec un agent",
+  "f178367e9b09783b": "Impossible de démarrer le fil de configuration",
+  "9fa7e61456c708ba": "Programme",
+  "ed9226e4c8b1f511": "Krita",
+  "52df3e56b72846a5": "Notes pour l'agent",
+  "cb3480fe78f8d8dc": "Le Flatpak, ou mon lanceur dans ~/bin/krita",
+  "59c6db6f1e5c5c00": "L'agent travaille dans un nouveau fil avec votre modèle et votre mode par défaut. Il écrit le profil, lance le programme pour le tester, le ferme et revient avec une capture d'écran. Il propose un MCP existant pour le programme et demande avant d'installer tout autre code.",
+  "a2d4eb159dc8d8d0": "Démarrer le fil de configuration",
+  "5b307d75015026d3": "Pas encore testé. T3 Code le marque testé dès qu'un lancement de cette version affiche la fenêtre nommée par son profil et répond à une fermeture.",
+  "12a749b5c956114d": [
+    "Testé le ",
+    ["when"],
+    ": sa fenêtre correspondait et il a répondu à une fermeture."
+  ],
+  "172c7da3688031b6": "Ouvrir le fil qui l'a testé",
+  "0bcfef40855e4734": [["program"], " tel que T3 Code l'a testé"],
+  "09948079f5f4440c": [
+    ["program"],
+    " n'est pas installé ici. Activez Hosted programs ci-dessus, et un agent pourra l'installer dans un nouveau fil."
+  ],
+  "fea9003c236b773f": [
+    ["program"],
+    " n'est pas installé ici. Un agent peut l'installer dans un nouveau fil : il vous demande votre mot de passe dans une carte privée, jamais dans le chat, et vous demande avant d'installer tout autre code."
+  ],
+  "85f1f5dc0406cea7": "Installer avec un agent",
+  "c17b828ef77837c8": "Ouvrir le fil de configuration",
+  "16f7d48cb24828d3": "Modifié depuis votre confirmation",
+  "8e519a26f8375206": "Vérifiez ce que ce profil exécute",
+  "503c71664d901bba": "Le profil, ou le programme qu'il trouve, n'est plus celui que vous avez confirmé. Le programme, la commande et l'environnement ci-dessous s'exécutent sous votre compte sur ce serveur chaque fois qu'il s'ouvre. Tant que vous ne les avez pas confirmés à nouveau, les agents ne l'ouvrent que dans les fils en accès complet.",
+  "cadf1c9510afa90e": "Personne ne l'a confirmé depuis sa création ou sa dernière modification. Le programme, la commande et l'environnement ci-dessous s'exécutent sous votre compte sur ce serveur chaque fois qu'il s'ouvre. Tant que vous ne les avez pas confirmés, les agents ne l'ouvrent que dans les fils en accès complet.",
+  "482666eb154ed12e": "Confirmer",
+  "12518be574350ca8": "Confirmer nécessite l'accès au terminal sur ce serveur.",
+  "e34fa06223ea12f5": "T3 Code construit lui-même le lancement de ce programme, son profil ne peut donc pas être modifié ici.",
+  "98b0ed2b671296ee": "Modifier des profils nécessite l'accès aux réglages et au terminal sur ce serveur.",
+  "424b5274fe009b79": "Ce n'est pas du JSON valide.",
+  "9fe38ba45ff9c672": ["Ce n'est pas une modification valide : ", ["detail"]],
+  "3bc9efb0c0d9dcde": ["Ce n'est pas un profil valide : ", ["detail"]],
+  "86045bd6fe1d5bc7": ["Gardez son identifiant, ", ["id"], "."],
+  "76238a49b07090c5": "Le serveur n'a envoyé aucune révision à confirmer. Mettez T3 Code à jour sur celui-ci.",
+  "e3c6bf8119fc787d": "Impossible de modifier le profil",
+  "8276213fe6849570": [
+    "Vos modifications de ",
+    ["program"],
+    ", en JSON. Les champs que vous omettez suivent les mises à jour de T3 Code."
+  ],
+  "5ba3dc8eb86fc2e9": "Le profil complet, en JSON.",
+  "0e9d56e5efb19101": "JSON du profil",
+  "27f245926ee7b773": "Prévisualisez-le pour voir ce qu'il exécute. L'enregistrer confirme exactement cela.",
+  "f9f901f39ebb0442": "L'enregistrer confirme que ceci s'exécute en votre nom sur ce serveur à chaque ouverture :",
+  "596dcde37ff0e0b8": "Aperçu",
+  "27bcdf05e6dde37b": "Enregistrer",
+  "381e15c1ad0bb9c5": "Modifier",
+  "078d4e914a82a713": "Réinitialiser",
+  "d5dd8a8ca0673c4b": "Revenir au profil d'origine de T3 Code ?",
+  "fd71fd384f173baf": "Supprimer",
+  "959cd4009c677554": "Supprimer ce profil ? Ni vous ni les agents ne pourrez plus l'ouvrir.",
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "f6cc5ef80a6492e5": "Non mesuré",
+  "25190d547e1929cc": ["~", ["memory"]],
+  "f6171d19297f78af": "Pas encore mesuré",
+  "1487979d7ab0891c": ["Prévoit ", ["size"], " de RAM, appris de ses exécutions"],
+  "9f29ea145225c505": ["Prévoit environ ", ["size"], " de RAM"],
+  "df32a8dc0cf48cfc": ["Prévoit ", ["size"], " de mémoire GPU, appris de ses exécutions"],
+  "5bb62356eee26b31": ["Prévoit environ ", ["size"], " de mémoire GPU"],
+  "b58a59448921ffe2": "Non vérifié",
+  "422484200eafc3e7": "Trop ancien",
+  "0d71b46167ed165d": "Confirmé",
+  "127d84ecc9c802d2": "Pas encore testé",
+  "97340799ddada2af": "Testé",
+  "8645a3b5589a0113": "Fourni",
+  "1ab36d42c3f37370": "Créé par un agent",
+  "b4e7e7a3edd9a40f": "Créé par vous",
+  "6a2715446c24118e": ["Recherche ", ["programs"], "."],
+  "f919dc8b99588226": "Aucun n'est présent sur ce serveur pour l'instant.",
+  "beca1a61a61aaf50": ["Sur ce serveur, c’est ", ["program"], "."],
+  "d83ede6956662a6f": "Désactivé, il perd les outils de programme de T3 Code.",
+  "1ecf97c1b7472cfe": [
+    "Désactivé, il perd les outils de programme de T3 Code et ses serveurs MCP ",
+    ["hosted"],
+    " et ",
+    ["master"],
+    "."
+  ],
+  "3013f8d36c6dabbf": "Son plugin cesse aussi d'écouter les agents, donc un MCP qu'un agent y a branché lui-même est coupé aussi.",
+  "f2b4038433361630": "Un MCP qu'un agent a branché lui-même sur le programme reste connecté tant que le programme tourne.",
+  "88a7cbf5cfe13b03": "Le port propre du programme reste ouvert tant qu'il tourne, donc un MCP qu'un agent y a branché lui-même l'atteint toujours.",
+  "69dcaaf435afa2a2": "D'autres comptes de cet ordinateur pourraient aussi atteindre ce port.",
+  "0c8c6c563f09aa00": "Blender écrit quit.blend en quittant et enregistre automatiquement toutes les quelques minutes. T3 Code garde la plus récente comme copie de récupération du fil.",
+  "b4c2f56f8abd15a7": [
+    "TouchDesigner n’a pas d’enregistrement automatique périodique. S’il plante, il écrit ",
+    ["file"],
+    " à côté du projet, qui s’ouvre en mode sans échec, et T3 Code en garde une copie comme copie de récupération du fil. Cet emplacement vient de la documentation de TouchDesigner et n’a pas été vérifié sous Wine."
+  ],
+  "a918a817532faf51": "Il s’exécute dans votre propre préfixe Wine : il partage donc les préférences, les fichiers récents, la licence et les composants de démarrage de votre TouchDesigner. Un serveur MCP qui s’y trouve, comme celui de twozero, est accessible à tout processus local, en dehors du verrou des agents de T3 Code et d’Autoriser les agents.",
+  "ec41e592c0541e12": "Wine dessine TouchDesigner 22 px plus court que la fenêtre : une fine bande apparaît en bas du panneau.",
+  "ff8a239ef06e3d2c": "FreeCAD enregistre automatiquement ses fichiers de récupération dans un dossier temporaire propre à ce fil, à part de ceux de votre FreeCAD de bureau. Après un plantage ou un arrêt, FreeCAD propose de les récupérer quand vous le rouvrez dans ce fil ; une fermeture normale ou un abandon les supprime.",
+  "371f005cf0a097e0": "Agents activés",
+  "0a8c3f60f85d2786": "Agents désactivés",
   "06cd6b2977eca575": "S’applique à la zone de saisie quand un clavier physique est connecté.",
   "594e7e2af13a8e52": "Les téléphones affichent les quatre premières sections activées ; les barres latérales des tablettes Android affichent toutes les sections activées. Les sections restantes apparaissent en haut des Paramètres. Les sections masquées n’apparaissent qu’ici. Paramètres reste toujours en dernier. Enregistré sur cet appareil.",
   "e4ae57e5f7524e2b": "Choisissez les liens de navigation. Les paramètres restent toujours visibles. Enregistré sur cet appareil.",
@@ -12276,10 +13058,7 @@
     " et ne peuvent pas être modifiés ici."
   ],
   "ce2136b36f87b655": "Connectez cet environnement pour modifier ses paramètres.",
-  "21a55baa48b25330": "Station de travail",
-  "a5a2854d7f3271de": "Aléatoire",
-  "5ad5aa4104cfe16f": "Plusieurs environnements",
-  "0d53796ea75b937d": "Un environnement",
+  "982f001ae8ae0e6c": "Ajouter des workflows dynamiques à l’app mobile",
   "1b3952af39e1aec8": "Disposition",
   "68e78f511158f38e": "Maintenez un élément pour le faire glisser vers une autre ligne, ou vers Masqué pour le masquer. Touchez le titre, Branche ou Environnement pour changer son affichage. Le statut d’un fil, comme En cours ou Terminé, s’affiche à la place de son heure. Si l’heure est masquée, le statut reste à la fin de la ligne du haut.",
   "6229a06c98d4204f": "Même hauteur",
@@ -12287,7 +13066,6 @@
   "c47dc3908b63dd1e": "Sur deux lignes",
   "e829707b333ba513": ["Afficher ", ["item"], " comme"],
   "7eb7d22f232d5a47": ["Masquer ", ["item"]],
-  "51193c00b6c7443c": "Cet environnement",
   "8fad9df87dfc16db": "Rechercher des modèles ou des langues",
   "840f960ceb691cbb": "Fermer les modèles de transcription",
   "0a70d902051d79b2": "Effacer la recherche de modèles",
@@ -12367,20 +13145,6 @@
   "fd51ab16d2e59566": "commandes modifications recherches",
   "e80fbd234b8cb902": "journal de travail",
   "3f9292c8eec80d91": "réponses finales uniquement",
-  "3e329da54aafd2e2": "personnaliser",
-  "0e1cd5ee92d5ed0c": "disposition",
-  "35434155d8f79898": "barre latérale",
-  "632bb9aa6f51568a": "carte",
-  "67a361bd7daa857e": "branche",
-  "b3fbb70881591bcc": "nom du projet",
-  "e4a4479ddf39a081": "environnement",
-  "49e19ccac406b144": "machine",
-  "9bc8966d1eed635d": "pull request",
-  "58482cb7c4347e82": "tickets",
-  "951f03c1893551ea": "fournisseur",
-  "b11b50911cfd025d": "agents",
-  "517bce632fda3004": "sous-agents",
-  "543dbea675886ae9": "masquer",
   "6bf89f76f3c14957": "onglets",
   "7dfe676a6cb0b4da": "réordonner",
   "de082c52595ec918": "masquer les onglets",
@@ -12452,6 +13216,8 @@
   "06f2a471c549be90": "Cette route de terminal nécessite un fil et un espace de travail actifs.",
   "92f2abd803e5398b": "Joindre la sortie",
   "1f0617ea7c1c6041": "Joindre la sortie visible",
+  "36e611becc48c0fc": "Aucun script de projet",
+  "e4cc0c9d2dab4b7a": "Ce projet n’a pas encore de script enregistré",
   "d8253f319a36de54": "Le partage de jetons ChatGPT est actif",
   "38686ba99bc82e59": "Le partage ChatGPT est activé",
   "7aa72bb35c3ece19": "L’utilisation éligible passe par votre forfait ChatGPT. Les paramètres de crédits et les limites se gèrent dans ChatGPT.",
@@ -12646,6 +13412,8 @@
   "292cccd1075abd6e": "Le fournisseur n’a aucune trace des sous-agents lancés par cet appel.",
   "9c1ae7fa9c9b2d0d": "Les étapes précédentes ne sont pas affichées.",
   "19074843c7d134dc": "Pas encore de transcription.",
+  "3b4b7b3a42fdd919": ["Désépingler ", ["title"]],
+  "d026e4c5624bd14c": ["Épingler ", ["title"]],
   "49c9b8a07b7e7cf2": ["Masquer les détails de connexion de ", ["title"]],
   "c13537d20c3ff6a9": ["Afficher les détails de connexion de ", ["title"]],
   "dd4665158847ac53": "Effacer la recherche de branches",
@@ -12870,11 +13638,8 @@
   "c37f986818531665": "Modifier le message en attente",
   "de5331276861cb54": "Copier le message",
   "afe99176d9110617": "Créer un fork depuis cette réponse",
-  "6742616f8bdf1698": ["Fork de ", ["title"]],
   "5280dada1f877583": "Partager la réponse",
-  "da64789fe051c23a": "Fichier",
   "bd1803359fc85c16": "La pièce jointe n’a pas pu être ouverte.",
-  "61a3d1ef248832b0": ["Télécharger ", ["name"]],
   "3b3e92c2b7d50036": "Utiliser le modèle",
   "e67d305ddecc3b56": ["Utiliser le modèle ", ["name"]],
   "de47f523169f904e": "Choisir la source de la citation",
@@ -12886,7 +13651,6 @@
   "ea335a9d9bd63e36": ["Automatisation : ", ["summary"]],
   "1594d4e86e1d316e": "Touchez deux fois pour masquer le prompt.",
   "11758500a6495dbb": "Touchez deux fois pour afficher le prompt.",
-  "bb39394924cd6ba0": "Impossible de charger le travail. Touchez pour réessayer.",
   "30bc625b0f991ee2": [["label"], " (indisponible)"],
   "513d92d3dc60aff7": "Contexte indisponible",
   "1ce4bd0145cb2a26": "Ouvrir le contexte",
@@ -12901,8 +13665,8 @@
   "ded43a280aed9f20": "Ouvrir le fil",
   "5097fdc4275cdf52": "Automatisation",
   "7635dd64bbbe10ec": "Ouvrir l’automatisation",
-  "36e611becc48c0fc": "Aucun script de projet",
-  "e4cc0c9d2dab4b7a": "Ce projet n’a pas encore de script enregistré",
+  "2a2fa55f8a6965af": "Objectif",
+  "a49ef781dc54ea85": "Copier l’objectif",
   "ff14af278ec777a8": ["Ignorer le message de ", ["guestName"]],
   "8f08cbfce09b2162": ["Envoyer le message de ", ["guestName"]],
   "fc276e57fc0e5c99": "Impossible de partager le lien",
@@ -12914,7 +13678,6 @@
   "a87c05459518cd4a": "Un message attend encore d’être envoyé depuis cet appareil. Envoyez-le ou supprimez-le d’abord.",
   "7fa8a4d836b4d075": "Cette machine n’a aucune machine associée. Associez-en une dans les Paramètres de l’app de bureau ou du web.",
   "195408eb265c7db4": "Fermer les fichiers",
-  "e24e37b097fc521a": ["Ouvrir dans ", ["editor"]],
   "895fa5806e9d7771": ["Audio · ", ["size"]],
   "b25c8e5689b78802": "Audio",
   "86fd51626c947328": "Mettre l’audio en pause",
@@ -12936,12 +13699,8 @@
   "62180f6d3648fd2f": "Aucun message en attente dans cette file.",
   "d506b798402041ab": "Envoyer maintenant",
   "93588122692ad0be": "Ouverture du fil…",
-  "9950fe1527269349": "Environnement non ajouté",
-  "1ff116090cdf42cb": "Ajoutez-le pour ouvrir ce fil.",
   "8f8642c009bcb299": [["environment"], " est désactivé"],
-  "59663bc2895bd020": "Fil introuvable",
   "25d88defe97b83fd": "Activez-le pour ouvrir ce fil.",
-  "c7e754bdace59255": ["Il a peut-être été supprimé ou n’est pas sur ", ["environment"], "."],
   "3736b4f57bef5d72": "Activer",
   "867fcf71df86d4e0": ["Connexion à ", ["environment"]],
   "004a7c346792b455": ["Impossible de joindre ", ["environment"]],
@@ -12969,8 +13728,6 @@
       }
     ]
   ],
-  "de533f3b7a625f7b": "Modèle indisponible",
-  "a7a253c5faa4cd0d": "Configurez ce fournisseur sur le web ou le bureau, ou sélectionnez un autre modèle.",
   "eb063890f20c2cbb": "Catalogue",
   "a146ee1d9ef69ff7": "Gérer les modèles masqués",
   "645c4ef157beeaf7": "Impossible d’actualiser les modèles",
@@ -12978,11 +13735,11 @@
   "0492d000917ad57f": "Votre prompt contient « ultrathink ». Retirez-le pour modifier cette option.",
   "cd31d4062208981f": "Tous les fournisseurs",
   "fd0e3dabf28f6c06": "Paramètres du fil",
-  "92482884b20a2264": "Annuler les paramètres du fil",
+  "172840d0f1bef435": "Fermer les paramètres du fil",
   "686ff5c5493e3e5b": "Filtres de modèles",
+  "056a7d2d40da10d3": "Favoris uniquement",
   "c1899370994a56c8": "Fournisseur",
-  "6981a79a41fb2188": "Enregistrer",
-  "58ca2fa0558f5710": "Terminé",
+  "3810eda57e4cf9bb": "Afficher les anciens modèles",
   "44e006e05711cd76": "Option",
   "7e1628e78b2e4870": "Options",
   "33b3a991b631fde5": ["Ouvrir la discussion annexe ", ["title"]],
@@ -13053,6 +13810,7 @@
   ],
   "ae8b77333f48483d": "Ouvre les messages en file d’attente pour les envoyer maintenant, les modifier ou les supprimer",
   "17b875b68b15c9d7": "Faire défiler jusqu’à la fin",
+  "8a4854e7c82b6069": "Affiche l’objectif et l’utilisation",
   "0670e7f30dbecd48": "En attente d’approbation de l’appareil",
   "54749e4dbf685fcb": "Reconnexion…",
   "20973d6691a119af": "Nouvelle tentative de connexion…",
@@ -13092,9 +13850,6 @@
   "fcbb0fb807f28ffe": "Afficher le compte du fournisseur",
   "ee1504893044fff8": "Agrandir le fil",
   "97ef817cf428fd96": "Fermer le fil",
-  "a7c7e020c4e22e3b": "Configuration",
-  "a64bf8a49e0b84ca": "En cours",
-  "9842880493c5d4b3": "En attente",
   "d6b473a058bd2034": [
     [
       "count",
@@ -13133,16 +13888,10 @@
   "09c38219cc596953": "Développe les fils clos.",
   "e7de49df44a55333": "Abandonner",
   "4eee0e126aaba815": "Ignorer la notification Réveillé",
-  "9d9449dceadb1b2c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Afficher ", ["count"], " de plus"],
-        "other": ["Afficher ", ["count"], " de plus"]
-      }
-    ]
-  ],
+  "84efc629c189806a": [["project"], ", a besoin de vous"],
+  "0b27c2ea7684e0ce": [["project"], ", en échec"],
+  "14f5d6a341385b4b": [["project"], ", terminé"],
+  "330909a8f9f827e3": [["project"], ", en cours"],
   "2901319785f41e37": ["Supprimer ", ["title"]],
   "6ca37631ec036fbf": "Ouvre le brouillon dans la zone de saisie de nouvelle tâche. Balayez vers la gauche pour le supprimer.",
   "2e185af8a72e4ed3": "Envoyée dès que l’environnement se reconnecte. Ouvre la tâche pour la modifier. Balayez vers la gauche pour la supprimer.",
@@ -13169,6 +13918,8 @@
   "612d4933262f05d8": "Ouvre le fil. Balayez vers la gauche pour le clore.",
   "b24786c2d168ef2b": "Ouvre le fil. Balayez vers la gauche pour les actions de clôture et de report.",
   "898d04352debc06e": "Ouvre le fil",
+  "aee6ee218f9a6d73": "Désélectionne ce fil.",
+  "7e2ae05570ad9a39": "Sélectionne ce fil.",
   "a94f4f487f873c7c": "Brouillon",
   "79e1c2414afe8ab5": "Envoi à la reconnexion",
   "b0ee53f27b5d15c8": ["Nouveau fil sur ", ["branch"]],
@@ -13177,7 +13928,6 @@
   "dcdf040dcbb09692": "Relancer la préparation de l’espace de travail",
   "63023e9894d35df8": [["summary"], " : ", ["message"]],
   "7d74a624fd65f8a2": "Appuyez longuement pour copier.",
-  "8657b4fbc05cc08e": "Vérifier le compte Google",
   "5bc8a1e94c73fec7": [["preview"], ", échec de l’appel d’outil"],
   "8c619cae0c6c6a08": [["preview"], ", connecté"],
   "366f45c9a43941f7": "Ouvre le fil de cet agent. Appuyez longuement pour copier.",
@@ -13723,558 +14473,5 @@
   "1ab119761e56e578": "Définit les apparences claire et sombre",
   "24acaf6376f08666": ["Thème ", ["theme"]],
   "fc81bc22e1922b68": ["Apparence ", ["mode"]],
-  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours.",
-  "206e7ded56e57bd0": "Enregistré dans Photos",
-  "3ddbe29369a0f958": "La vidéo est trop volumineuse pour être partagée en tant que fichier",
-  "83eb023509d8d7e6": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la dans Photos ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
-  "9c628cb3fde9da73": "Les vidéos de plus de 50 Mo ne peuvent pas être partagées directement. Enregistrez-la sur votre appareil ou partagez un lien temporaire (les destinataires doivent pouvoir accéder à ce serveur).",
-  "c8e72948aaef7156": "Enregistré",
-  "d7607321ec3bd1a8": "Enregistrer",
-  "f86e7e678621647e": "Impossible d'ajouter la machine",
-  "8b883c038d6b98a6": "Impossible de refuser la machine",
-  "c8b8bfa02ce2575d": "Machines en attente d'ajout",
-  "9a4c4e1a10272353": [
-    "Indiqué : ",
-    ["platform"],
-    " ",
-    ["arch"],
-    ", ",
-    ["product"],
-    " ",
-    ["version"]
-  ],
-  "e126665a344fb619": ["Vu depuis ", ["observed"]],
-  "ae12614ead202764": ["Demandé ", ["time"]],
-  "7edc09b5a4d33940": "Ajoutez-la uniquement si la machine affiche ce code.",
-  "e302302d2510a1fc": "En attente de la connexion de la machine",
-  "b62ac288a6997417": "La clé de cette demande ne correspond pas. Refusez-la.",
-  "f574e91662aef3a8": "Refuser",
-  "01a419e11bbdf6df": "Ajouter la machine",
-  "60b223a4ed49fb07": "La clé de cette machine a changé. Actualisez et comparez à nouveau le code.",
-  "93cd1976850fed52": ["Le relais a refusé la demande de la machine (", ["reason"], ")."],
-  "2bd26446508bc312": "Cette demande de machine n'existe plus.",
-  "c68e969fff89a16e": "Cette demande de machine a déjà été traitée.",
-  "6fc38d4f0413a5d5": "Trop de machines attendent pour cette adresse.",
-  "ee5ae0984a30bebf": "Le chargement des demandes de machines a expiré.",
-  "d9496b9763a7f3b3": "L'ajout de la machine a expiré.",
-  "54466884913fc9fd": "Le refus de la machine a expiré.",
-  "3fee85a44fb6e14e": "Impossible de charger les demandes de machines.",
-  "56aab9a5adf8bd92": "Impossible de charger les demandes de machines :",
-  "64d07c90396d11ae": "Impossible d'ajouter la machine.",
-  "d94081fe7365f85b": "Impossible d'ajouter la machine :",
-  "a91876ba6f77c9da": "Impossible de refuser la machine.",
-  "9d4f6d521e23b390": "Impossible de refuser la machine :",
-  "92ec6fee3f2afee1": "Connectez-vous à T3 Connect avant d'ajouter ou de refuser une machine.",
-  "53d86c6c1d6bd54c": "Ajoutez-la uniquement si la machine affiche ce code.",
-  "ed5a32eddd489a9d": "En attente de la connexion de la machine",
-  "60886391b6fa0380": "La clé de cette demande ne correspond pas. Refusez-la.",
-  "305873990baf4738": "Regroupe les fils de la barre latérale dans des dossiers de projet. Les fils épinglés restent en haut, les fils reportés et clos restent sous les dossiers.",
-  "ccc1e5c173b087a2": "Barre latérale classique (regrouper par projet)",
-  "d8869422c5aa73ba": "barre latérale classique",
-  "389e6062b31e2e28": "regrouper par projet",
-  "d9de4536f5f3e2f0": "dossiers de projet",
-  "84efc629c189806a": [["project"], ", a besoin de vous"],
-  "0b27c2ea7684e0ce": [["project"], ", en échec"],
-  "14f5d6a341385b4b": [["project"], ", terminé"],
-  "330909a8f9f827e3": [["project"], ", en cours"],
-  "ef49c6f22f633457": "Épinglés",
-  "aeb972e11dbabcdc": "Autres environnements",
-  "58781dc210c29b9b": "Épingler",
-  "7e5ae6b7615b70f6": "Les environnements épinglés apparaissent en premier dans les sélecteurs d’environnement.",
-  "5ad6230195833b32": ["Désépingler ", ["environment"]],
-  "d386d27d93fd803a": ["Épingler ", ["environment"]],
-  "3f48a92617b7e6ce": "Épinglés",
-  "f505b62311ba6476": "Autres environnements",
-  "3b4b7b3a42fdd919": ["Désépingler ", ["title"]],
-  "d026e4c5624bd14c": ["Épingler ", ["title"]],
-  "efe351f7ec99eea8": "Impossible de lire cette réponse.",
-  "15dd6ee655517763": "Impossible de reprendre la lecture.",
-  "a64fc1719e73c34e": "Lire à partir d'ici",
-  "96596a9c1cf43dcc": "Impossible de lire à voix haute",
-  "728880184d08afe6": [["speed"], "×"],
-  "e8390228d598643b": "Lecture à voix haute",
-  "968670dbddfefcad": "Préparation de la voix",
-  "945aec5c9eb93728": "Mettre la lecture en pause",
-  "a5f0bcfda41e0b8c": "Reprendre la lecture",
-  "ee5965c6551e270b": "Aller au passage lu",
-  "da71f3e542e592d1": "Préparation de la lecture",
-  "93efe2d31392f93f": "En pause",
-  "1651b2b4470b3502": "Lecture à voix haute",
-  "49c5e715b09877f2": ["Vitesse de lecture : ", ["speed"], "×"],
-  "60170ec8d73e9796": "Vitesse de lecture",
-  "88e63f144acff25e": "Arrêter la lecture",
-  "912fdb97fe4427d7": "Annuler la génération vocale",
-  "09b131a81b2a523b": "Impossible de lancer la connexion avec OpenRouter. Réessayez.",
-  "02157f2744ed96c4": "OpenRouter n’a pas accepté cette connexion. Reconnectez-vous.",
-  "293d38ac52586556": "Impossible de joindre OpenRouter. Réessayez.",
-  "e395a22746810e5d": "Cette connexion OpenRouter a expiré. Reconnectez-vous.",
-  "f4abbd30baa9742f": "OpenRouter n’a pas accepté ce code. Reconnectez-vous.",
-  "3b93e2367d454a12": "Code d’OpenRouter",
-  "f7fb3d2fbe739eec": "Terminer",
-  "efe494823426a7f9": "Se reconnecter",
-  "fa06965dfd9ea0d0": "Se connecter avec OpenRouter",
-  "afbadb4e8f9cf280": "Terminez la connexion sur OpenRouter, puis revenez ici.",
-  "394673f8222519ae": "ou collez une clé d’API",
-  "e26f668651d90a25": "Impossible de charger les modèles vocaux. Vérifiez la connexion à l’environnement et la configuration du serveur vocal.",
-  "d36051f565e7adbe": "Impossible de télécharger le modèle. Vérifiez la connexion et l’espace disque de l’environnement.",
-  "0a75e07822f0a9dc": "Impossible de modifier le modèle. Réessayez.",
-  "60558c23fb38674e": [
-    ["environment"],
-    " n’a pas de clé d’API ",
-    ["company"],
-    ". Ajoutez-en une sous Clé d’API vocale."
-  ],
-  "8bdac2b9db9ce1c8": [
-    ["environment"],
-    " n’a pas de clé d’API ",
-    ["company"],
-    ". Demandez à un administrateur de cet environnement d’en ajouter une."
-  ],
-  "06b1ecea7b15828d": ["Lire les réponses à voix haute avec ", ["name"], " ?"],
-  "df21c22cb39ef294": [
-    "Les réponses que vous lisez sont envoyées à ",
-    ["company"],
-    " via ",
-    ["environment"],
-    ", qui facture sa clé d’API. La clé est partagée avec la dictée."
-  ],
-  "2c4482a559531ded": "Impossible de supprimer la clé d’API.",
-  "086ef2384b10a2f5": "Les fournisseurs hébergés reçoivent le texte via l’environnement sélectionné, utilisent la facturation d’API et partagent leurs clés avec la dictée. Un modèle local s’exécute sur cet environnement. La lecture s’arrête lorsque vous quittez le fil.",
-  "261386581f512a13": "Fournisseur vocal",
-  "38a217dd7e45602f": "Environnement indisponible",
-  "dae732e30148d98c": "Désactivé",
-  "16686b85fec51704": "Voix du système",
-  "1b2183fa95a0b204": [["provider"], " via ", ["environment"]],
-  "53e6bb4bce806746": "environnement indisponible",
-  "b4ce3aedbbaf7da7": "Modèle",
-  "0bd010593ad7eac7": "Choisir un modèle",
-  "19e2a9ff13a49122": "Voix",
-  "3a00471c7a24c9ca": "Par défaut",
-  "b971c34c2a6001c1": "Vitesse",
-  "ba2f91d150210d07": "Lecture en arrière-plan",
-  "06159fe223ae0433": "Ignorer les blocs de code",
-  "95be9183d2878d55": "Arrêter l’aperçu",
-  "92d17671e6a4dff8": "Lire l’aperçu",
-  "184c28e16922152d": "Voici T3 Code. La réponse de votre agent est prête à être lue à voix haute.",
-  "8ed56457c94b3078": "S’exécute sur l’environnement sélectionné : les réponses sont lues sans le quitter.",
-  "635dac88b4f0e978": ["Annuler le téléchargement de ", ["name"]],
-  "f3df412f1662e110": [["percent"], " % téléchargé"],
-  "8c543c73a3b7c3f5": "Retirer un serveur MCP",
-  "97c5edf5963a188d": "Lister les serveurs MCP",
-  "aef5df95b3f3c660": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Serveurs MCP vérifiés ", ["count"], " fois"],
-        "other": ["Serveurs MCP vérifiés ", ["count"], " fois"]
-      }
-    ]
-  ],
-  "51963f5d0bd9ccdf": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Serveurs MCP listés",
-        "declined": "Liste des serveurs MCP refusée",
-        "failed": "Impossible de lister les serveurs MCP",
-        "inProgress": "Liste des serveurs MCP en cours",
-        "other": "Liste des serveurs MCP en cours",
-        "stopped": "Liste des serveurs MCP arrêtée"
-      }
-    ]
-  ],
-  "b4bd920198f2446f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["", ["count"], " serveur MCP retiré"],
-        "other": ["", ["count"], " serveurs MCP retirés"]
-      }
-    ]
-  ],
-  "eb9a5eca00ab1289": "Configurer un serveur MCP",
-  "e6cda34a73899236": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Serveur MCP configuré",
-        "declined": "Configuration d'un serveur MCP refusée",
-        "failed": "Impossible de configurer un serveur MCP",
-        "inProgress": "Configuration d'un serveur MCP",
-        "other": "Configuration d'un serveur MCP",
-        "stopped": "Configuration d'un serveur MCP arrêtée"
-      }
-    ]
-  ],
-  "e9b9f9db57cc859f": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["", ["count"], " serveur MCP configuré"],
-        "other": ["", ["count"], " serveurs MCP configurés"]
-      }
-    ]
-  ],
-  "5ab61492f25b40ff": [
-    [
-      "status",
-      "select",
-      {
-        "completed": "Serveur MCP retiré",
-        "declined": "Retrait d'un serveur MCP refusé",
-        "failed": "Impossible de retirer un serveur MCP",
-        "inProgress": "Retrait d'un serveur MCP",
-        "other": "Retrait d'un serveur MCP",
-        "stopped": "Retrait d'un serveur MCP arrêté"
-      }
-    ]
-  ],
-  "f80b4b6d124f8863": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentative de configuration de ", ["count"], " serveur MCP"],
-        "other": ["Tentative de configuration de ", ["count"], " serveurs MCP"]
-      }
-    ]
-  ],
-  "b9a1b086b2f18ed6": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentative de retrait de ", ["count"], " serveur MCP"],
-        "other": ["Tentative de retrait de ", ["count"], " serveurs MCP"]
-      }
-    ]
-  ],
-  "888e374f90f72c5c": [
-    [
-      "count",
-      "plural",
-      {
-        "one": ["Tentative de vérification des serveurs MCP ", ["count"], " fois"],
-        "other": ["Tentative de vérification des serveurs MCP ", ["count"], " fois"]
-      }
-    ]
-  ],
-  "dde09928785b0105": "Hosted Blender est désactivé. Activez Programmes hébergés dans Paramètres › Programmes hébergés dans T3 Code sur le web ou sur ordinateur.",
-  "38455f5aa03c44de": "T3 Code n'a pas encore vérifié ce serveur. Vérifiez-le dans Paramètres › Programmes hébergés dans T3 Code sur le web ou sur ordinateur.",
-  "ba85d801732e90c2": [
-    ["program"],
-    " attend que vous enregistriez ou abandonniez les modifications."
-  ],
-  "11de6c63caf4db34": [["name"], " occupe ", ["size"], " de mémoire GPU"],
-  "d5536e98e28776fb": [["name"], " occupe ", ["size"]],
-  "4b671857d16e9b4c": "d'autres programmes",
-  "49413c98411cc711": ["Mémoire GPU insuffisante : ", ["holders"], ". Ouvrir quand même ?"],
-  "7ed7658fb45e1d05": ["Mémoire insuffisante : ", ["holders"], ". Ouvrir quand même ?"],
-  "e52ee429378519eb": "Ouvrir quand même ?",
-  "6a0dfd9f2ccbc4bc": "Ouvrir quand même",
-  "cd62e757c78559ab": ["Trop de personnes regardent ", ["program"], ". Réessayez plus tard."],
-  "b8cfc3f96cb058da": ["Cet appareil ne peut pas lire le flux ", ["program"], "."],
-  "555d9adc86e055b8": "Impossible d’atteindre le flux depuis ce réseau. Nouvelle tentative en cours.",
-  "3b79dd88171046b7": ["La visionneuse ", ["program"], " s’est arrêtée de manière inattendue."],
-  "af16a3ba429d7532": ["Fenêtre ", ["program"]],
-  "4b129688be31afa6": "Cette session ne peut pas regarder ce programme.",
-  "5716bc5d74bb044a": ["Un autre appareil a pris le contrôle de ", ["program"]],
-  "cbe0bc8e8cc3f4aa": "La visionneuse s’est arrêtée de manière inattendue.",
-  "8e87a705b94895b2": "En cours",
-  "1268bdc70c233005": "N'a pas démarré",
-  "5ed9495418623c58": "Non lancé",
-  "3bc5519665b8498a": ["Copies de ", ["program"]],
-  "3084fd3b8658047f": "Copie de travail",
-  "4fcb0b52495d93a4": "Non ouvert",
-  "810e9c0cff6ecf25": "Maître",
-  "be520d93150d76c5": "Partagé avec les fils qui travaillent dessus",
-  "f3efd55d5f2aa383": ["Recopier vers ", ["master"]],
-  "f6483d82e88034c7": "Programmes hébergés",
-  "9954c1c910b45117": "modifications non enregistrées",
-  "d64484531a5bf4d1": "impossible de savoir s'il y a des modifications non enregistrées",
-  "7d9ae5f8b20b842a": "agent au travail",
-  "0c6e0932901b0505": "planté",
-  "7b63495f8c115dc2": "n’a pas démarré",
-  "4598c88ce585c67f": "fermé",
-  "c9695db6d0798a42": "a une copie de travail et un maître",
-  "4ee8d31c6228e8c5": "Fermer les programmes",
-  "4b31d93e30e2b7f8": "Programmes",
-  "f3424581bef13657": "Un Blender de bureau que T3 Code n’a pas pu interroger était lancé quand le maître s’est ouvert, et l’a peut-être ouvert aussi. Celui qui enregistre en second écrase le travail de l’autre.",
-  "13b826832e3d2943": "Impossible d’ouvrir le fichier maître",
-  "34390d281c7b2c37": "Ouvert dans votre Blender de bureau",
-  "cec6864d4dde0e8d": "Fichier maître non ouvert dans T3 Code",
-  "676103d12010540c": [
-    "Blender n’a pas pu ouvrir ",
-    ["name"],
-    " sur l’écran masqué. Vérifiez que Blender l’ouvre, puis rouvrez-le."
-  ],
-  "0f948255d518548d": [
-    "Déplacer dans T3 Code enregistre ",
-    ["name"],
-    " dans votre Blender de bureau, avec ses modifications non enregistrées, quitte ce Blender et ouvre le fichier ici. Son historique d’annulation est perdu."
-  ],
-  "9c4dc5e0bb8ee577": [
-    "Déplacer dans T3 Code enregistre ",
-    ["name"],
-    " dans votre Blender de bureau, quitte ce Blender et ouvre le fichier ici. Son historique d’annulation est perdu."
-  ],
-  "09627b55d06c43ad": [
-    "Un Blender de bureau est lancé, mais T3 Code ne peut pas joindre son module MCP pour savoir s’il a ",
-    ["name"],
-    " ouvert. Enregistrez et fermez le fichier là-bas avant de l’ouvrir ici."
-  ],
-  "0f0bb5828602285d": [
-    ["name"],
-    " n’est ouvert dans aucun Blender maître. Les agents y recopient leurs modifications vérifiées."
-  ],
-  "329d38419390cf5b": "Ouvrir dans T3 Code",
-  "17059b364a3f0d84": ["Démarrage de ", ["program"], "…"],
-  "9c774c025c34022c": "Sans titre",
-  "570542000af2d870": ["Impossible de rouvrir ", ["program"]],
-  "c6b6b783ac727e95": [["program"], " a planté"],
-  "927c81eb5825bd63": [["program"], " a été fermé"],
-  "7e0b7369fce834cc": ["Il avait ", ["name"], " ouvert."],
-  "66a4b3aec42cc2d4": [["program"], " n’a pas démarré"],
-  "9acbcc028772929f": ["État de ", ["program"]],
-  "b2b0196ed100a298": "Modifications non enregistrées",
-  "8ed195c2190a21ae": "Impossible de savoir s'il y a des modifications non enregistrées",
-  "c69d90e70827466a": "Capture d’écran",
-  "edbadcca4a0c9770": "Capture d’écran",
-  "62f022aa4f95a2d6": ["Détails de ", ["program"]],
-  "2129c4ba4ee03667": "L'agent travaille : saisie refusée",
-  "44b66c026d284204": "Capture d’écran ajoutée à votre message.",
-  "87129236b3fdb9d4": "Travail sur l'original",
-  "177877e493bbb790": "Le maître, partagé avec les fils qui travaillent dessus",
-  "a88a5f313dac798f": "Enregistré",
-  "2ffa86fd5748d588": "Non enregistré : inconnu",
-  "7d0fd0bf8ce51b3b": ["Mémoire de ", ["program"], " ", ["size"]],
-  "bd6a58395e1d19d4": ["Les agents peuvent utiliser ", ["program"]],
-  "20e9f5a5845c66cd": ["Les agents ne peuvent pas utiliser ", ["program"]],
-  "19115238378aaf50": [
-    "Autoriser les agents couvre les outils ",
-    ["program"],
-    " de T3 Code. Un MCP qu'un agent a branché lui-même n'est pas couvert."
-  ],
-  "fb49b668680c6727": "Modifier dans les paramètres",
-  "cefb0f560771dc8b": ["Quitter ", ["program"]],
-  "e4d7b23aba918caf": "Cela peut ralentir l'ordinateur. T3 Code n'arrête jamais un programme en cours pour libérer de la mémoire : quittez-en un pour faire de la place.",
-  "add67486ff992025": ["Regarder et contrôler ", ["program"], " et les autres programmes du fil"],
-  "e3bbf8cfc388e3fb": ["Impossible de recopier vers ", ["master"]],
-  "f8e39902f216fd4d": ["Recopié vers ", ["master"]],
-  "fe5447fbfcc0e4aa": [["name"], " a changé depuis la création de cette copie de travail"],
-  "7f94c94667de2eb1": [
-    "La recopie remplace ",
-    ["name"],
-    " par la copie de travail, et ce qui y a changé depuis est perdu."
-  ],
-  "fbf914272f5242ba": ["Remplacer ", ["name"]],
-  "b46e5b86de98106d": "Impossible de prendre une capture d’écran",
-  "a8a27bdf7548da9a": "Le flux n’affiche pas encore d’image. Réessayez quand il montrera le programme.",
-  "f1061ee1a862c37b": "Impossible d’ajouter la capture d’écran",
-  "3587729ae616dd81": "Le message contient déjà le nombre maximal de pièces jointes.",
-  "f403f10da44df991": ["Impossible de quitter ", ["program"]],
-  "0a92f0797df25fbe": [
-    ["program"],
-    " n’a pas encore répondu. Regardez le panneau avant de réessayer."
-  ],
-  "90b1c42d991f78b2": [
-    ["program"],
-    " n’a pas répondu : il reste ouvert, et la fermeture ne se fera pas plus tard d’elle-même. Réessayez quand il aura terminé."
-  ],
-  "ffd02c71306f0d1c": [
-    "Les modifications non enregistrées par ",
-    ["program"],
-    " sont perdues si vous quittez sans enregistrer."
-  ],
-  "5ddb2a81922744cf": [
-    "« Quitter » ferme ",
-    ["program"],
-    " comme son ✕, et il demande quoi faire des modifications qu'il n'a pas enregistrées."
-  ],
-  "5804247e7831d26e": [["program"], " a maintenant ", ["name"], " ouvert."],
-  "f0a4283faf8a9b3e": "Quitter",
-  "933aaa950fc4922b": "Programmes et profils",
-  "0fae187c501f0986": "Mettez à jour T3 Code sur ce serveur pour voir ses profils de programmes.",
-  "8db3a7a3697323bf": "Les programmes tournent sur un écran masqué de ce serveur, à côté de leur fil.",
-  "78cf323545b64618": "Réessayer",
-  "c1686e1830394685": "Profils",
-  "f799f1dd8c7c7416": "Examiner",
-  "23cc5aaa9124554a": "Commande",
-  "29648cc79865fc8c": "Environnement",
-  "341f1d2f62ef52b2": "Rien d'ajouté",
-  "ffd773f2da462bea": "Aucun enregistré",
-  "ac74882bc491df69": "Non confirmé",
-  "d9a2639c1dff04d1": "Modifié par vous",
-  "107867b709cef702": "Autoriser les agents",
-  "7f5a086b5b56bcc8": "Les agents peuvent ouvrir et piloter ce programme avec les outils de programmes de T3 Code.",
-  "13e998cdb3617b7d": "Les agents ne peuvent ni ouvrir ni piloter ce programme ; T3 Code refuse ses outils de programmes.",
-  "552da797918db1d7": "Programme",
-  "f7e96b2bada7af2a": "Installées",
-  "67b6378c2e9741f3": "Agents",
-  "67c7688cafa71e03": "Audio",
-  "890eaa2815a77b26": "Activé. Le son du programme passe par votre PipeWire, qui lui donne aussi accès à votre micro. Couper l'audio ne bloque pas le micro.",
-  "1f2edb4f23f27c84": "Désactivé. T3 Code ne lui transmet pas vos sockets PipeWire ou PulseAudio, il n'obtient donc par eux ni votre son ni votre micro. Un profil avec l'audio activé obtient les deux.",
-  "0aaa1645be342680": "Ouvre",
-  "4b5e312801055dd9": "Un dossier, modifié sur place",
-  "2dbedc209cc63350": "Vide, sans fichier",
-  "acca76b462994ec0": "Une copie de travail du fichier",
-  "a8980b9cdc53e6dc": "Le fichier lui-même",
-  "405ec956695a9033": "Par son hook de contrôle",
-  "db8b3c254ad94d05": [
-    "D’après le titre de la fenêtre, qui affiche ",
-    ["marker"],
-    " tant qu’il y a des modifications non enregistrées"
-  ],
-  "fe03ccdada3a7d95": "Inconnu : T3 Code ne peut pas le lire, il ne suppose donc jamais que le fichier est enregistré",
-  "25936100ad4c20fa": "Mémoire",
-  "00178c135390228c": "Testé",
-  "4388902a8ba62a8c": "Récupération",
-  "16f7d48cb24828d3": "Modifié depuis votre confirmation",
-  "8e519a26f8375206": "Vérifiez ce que ce profil exécute",
-  "503c71664d901bba": "Le profil, ou le programme qu'il trouve, n'est plus celui que vous avez confirmé. Le programme, la commande et l'environnement ci-dessous s'exécutent sous votre compte sur ce serveur chaque fois qu'il s'ouvre. Tant que vous ne les avez pas confirmés à nouveau, les agents ne l'ouvrent que dans les fils en accès complet.",
-  "cadf1c9510afa90e": "Personne ne l'a confirmé depuis sa création ou sa dernière modification. Le programme, la commande et l'environnement ci-dessous s'exécutent sous votre compte sur ce serveur chaque fois qu'il s'ouvre. Tant que vous ne les avez pas confirmés, les agents ne l'ouvrent que dans les fils en accès complet.",
-  "482666eb154ed12e": "Confirmer",
-  "12518be574350ca8": "Confirmer nécessite l'accès au terminal sur ce serveur.",
-  "e34fa06223ea12f5": "T3 Code construit lui-même le lancement de ce programme, son profil ne peut donc pas être modifié ici.",
-  "98b0ed2b671296ee": "Modifier des profils nécessite l'accès aux réglages et au terminal sur ce serveur.",
-  "424b5274fe009b79": "Ce n'est pas du JSON valide.",
-  "9fe38ba45ff9c672": ["Ce n'est pas une modification valide : ", ["detail"]],
-  "3bc9efb0c0d9dcde": ["Ce n'est pas un profil valide : ", ["detail"]],
-  "86045bd6fe1d5bc7": ["Gardez son identifiant, ", ["id"], "."],
-  "76238a49b07090c5": "Le serveur n'a envoyé aucune révision à confirmer. Mettez T3 Code à jour sur celui-ci.",
-  "e3c6bf8119fc787d": "Impossible de modifier le profil",
-  "8276213fe6849570": [
-    "Vos modifications de ",
-    ["program"],
-    ", en JSON. Les champs que vous omettez suivent les mises à jour de T3 Code."
-  ],
-  "5ba3dc8eb86fc2e9": "Le profil complet, en JSON.",
-  "0e9d56e5efb19101": "JSON du profil",
-  "27f245926ee7b773": "Prévisualisez-le pour voir ce qu'il exécute. L'enregistrer confirme exactement cela.",
-  "f9f901f39ebb0442": "L'enregistrer confirme que ceci s'exécute en votre nom sur ce serveur à chaque ouverture :",
-  "596dcde37ff0e0b8": "Aperçu",
-  "27bcdf05e6dde37b": "Enregistrer",
-  "381e15c1ad0bb9c5": "Modifier",
-  "078d4e914a82a713": "Réinitialiser",
-  "d5dd8a8ca0673c4b": "Revenir au profil d'origine de T3 Code ?",
-  "fd71fd384f173baf": "Supprimer",
-  "959cd4009c677554": "Supprimer ce profil ? Ni vous ni les agents ne pourrez plus l'ouvrir.",
-  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
-  "f6cc5ef80a6492e5": "Non mesuré",
-  "25190d547e1929cc": ["~", ["memory"]],
-  "f6171d19297f78af": "Pas encore mesuré",
-  "1487979d7ab0891c": ["Prévoit ", ["size"], " de RAM, appris de ses exécutions"],
-  "9f29ea145225c505": ["Prévoit environ ", ["size"], " de RAM"],
-  "df32a8dc0cf48cfc": ["Prévoit ", ["size"], " de mémoire GPU, appris de ses exécutions"],
-  "5bb62356eee26b31": ["Prévoit environ ", ["size"], " de mémoire GPU"],
-  "b58a59448921ffe2": "Non vérifié",
-  "693ea2b78c273b2a": "Installé",
-  "71c234bec79ffadf": "Synchronisation des mots",
-  "3c7e71927fd34fac": "Suit exactement chaque mot prononcé et commence la lecture pile au mot choisi. Sans elle, la surbrillance est estimée. Le modèle est réservé à un usage non commercial.",
-  "6824eba4ad58e35a": "Annuler le téléchargement de la synchronisation des mots",
-  "6914a3bab90407f8": "Supprimer le modèle de synchronisation des mots",
-  "b505803356e13d70": "Télécharger le modèle de synchronisation des mots",
-  "c35628263e6e2ba7": "Clé d’API vocale",
-  "c44bc64b55144f60": "Laissez vide pour continuer à utiliser la clé déjà enregistrée pour la dictée.",
-  "1aa522c85e766100": "Clé d’API de lecture à voix haute",
-  "c15ce71d3ff93003": "Impossible d’enregistrer la clé d’API.",
-  "0f1e41a02b11074e": "Supprimer la clé d’API partagée",
-  "822380c2ff0a8309": ["Supprimer la clé ", ["company"], " ?"],
-  "2f23198e53411826": [
-    "Toutes les personnes qui utilisent ",
-    ["company"],
-    " pour la dictée ou la lecture à voix haute sur ",
-    ["environment"],
-    " perdront l’accès."
-  ],
-  "3676d2dcea905d5c": "Sur un environnement",
-  "b41f90384de12038": ["Cloud via ", ["environment"]],
-  "5022f68899d7f68b": "Rechercher des modèles vocaux",
-  "191adbb054026bc0": "Voix de lecture à voix haute",
-  "95392c8b9041ca83": "Voix par défaut",
-  "97f5396b2104de65": "Rechercher des voix",
-  "419f24b0e03a8fc0": [
-    [
-      "count",
-      "plural",
-      {
-        "one": "Afficher la voix",
-        "other": ["Afficher les ", ["count"], " voix"]
-      }
-    ]
-  ],
-  "172bd168010e1783": "Aucun modèle vocal ne correspond.",
-  "15cf1e5f6faf65ee": "Aucune voix ne correspond.",
-  "422484200eafc3e7": "Trop ancien",
-  "0d71b46167ed165d": "Confirmé",
-  "127d84ecc9c802d2": "Pas encore testé",
-  "8645a3b5589a0113": "Fourni",
-  "1ab36d42c3f37370": "Créé par un agent",
-  "b4e7e7a3edd9a40f": "Créé par vous",
-  "6a2715446c24118e": ["Recherche ", ["programs"], "."],
-  "f919dc8b99588226": "Aucun n'est présent sur ce serveur pour l'instant.",
-  "beca1a61a61aaf50": ["Sur ce serveur, c’est ", ["program"], "."],
-  "d83ede6956662a6f": "Désactivé, il perd les outils de programme de T3 Code.",
-  "1ecf97c1b7472cfe": [
-    "Désactivé, il perd les outils de programme de T3 Code et ses serveurs MCP ",
-    ["hosted"],
-    " et ",
-    ["master"],
-    "."
-  ],
-  "3013f8d36c6dabbf": "Son plugin cesse aussi d'écouter les agents, donc un MCP qu'un agent y a branché lui-même est coupé aussi.",
-  "f2b4038433361630": "Un MCP qu'un agent a branché lui-même sur le programme reste connecté tant que le programme tourne.",
-  "88a7cbf5cfe13b03": "Le port propre du programme reste ouvert tant qu'il tourne, donc un MCP qu'un agent y a branché lui-même l'atteint toujours.",
-  "69dcaaf435afa2a2": "D'autres comptes de cet ordinateur pourraient aussi atteindre ce port.",
-  "371f005cf0a097e0": "Agents activés",
-  "0a8c3f60f85d2786": "Agents désactivés",
-  "2932c9e672c4761c": [["program"], " proposera sa récupération à la réouverture."],
-  "5b307d75015026d3": "Pas encore testé. T3 Code le marque testé dès qu'un lancement de cette version affiche la fenêtre nommée par son profil et répond à une fermeture.",
-  "12a749b5c956114d": [
-    "Testé le ",
-    ["when"],
-    ": sa fenêtre correspondait et il a répondu à une fermeture."
-  ],
-  "172c7da3688031b6": "Ouvrir le fil qui l'a testé",
-  "0bcfef40855e4734": [["program"], " tel que T3 Code l'a testé"],
-  "f178367e9b09783b": "Impossible de démarrer le fil de configuration",
-  "fea9003c236b773f": [
-    ["program"],
-    " n'est pas installé ici. Un agent peut l'installer dans un nouveau fil : il vous demande votre mot de passe dans une carte privée, jamais dans le chat, et vous demande avant d'installer tout autre code."
-  ],
-  "85f1f5dc0406cea7": "Installer avec un agent",
-  "c17b828ef77837c8": "Ouvrir le fil de configuration",
-  "97340799ddada2af": "Testé",
-  "8c6e66ba5ec72cdd": "Créer avec un agent",
-  "9fa7e61456c708ba": "Programme",
-  "ed9226e4c8b1f511": "Krita",
-  "52df3e56b72846a5": "Notes pour l'agent",
-  "cb3480fe78f8d8dc": "Le Flatpak, ou mon lanceur dans ~/bin/krita",
-  "59c6db6f1e5c5c00": "L'agent travaille dans un nouveau fil avec votre modèle et votre mode par défaut. Il écrit le profil, lance le programme pour le tester, le ferme et revient avec une capture d'écran. Il propose un MCP existant pour le programme et demande avant d'installer tout autre code.",
-  "a2d4eb159dc8d8d0": "Démarrer le fil de configuration",
-  "09948079f5f4440c": [
-    ["program"],
-    " n'est pas installé ici. Activez Hosted programs ci-dessus, et un agent pourra l'installer dans un nouveau fil."
-  ],
-  "5ed7b67466a88197": [
-    "Quittez d’abord ",
-    ["program"],
-    " : T3 Code ne peut pas savoir ce qui y est ouvert."
-  ],
-  "0c8c6c563f09aa00": "Blender écrit quit.blend en quittant et enregistre automatiquement toutes les quelques minutes. T3 Code garde la plus récente comme copie de récupération du fil.",
-  "b4c2f56f8abd15a7": [
-    "TouchDesigner n’a pas d’enregistrement automatique périodique. S’il plante, il écrit ",
-    ["file"],
-    " à côté du projet, qui s’ouvre en mode sans échec, et T3 Code en garde une copie comme copie de récupération du fil. Cet emplacement vient de la documentation de TouchDesigner et n’a pas été vérifié sous Wine."
-  ],
-  "a918a817532faf51": "Il s’exécute dans votre propre préfixe Wine : il partage donc les préférences, les fichiers récents, la licence et les composants de démarrage de votre TouchDesigner. Un serveur MCP qui s’y trouve, comme celui de twozero, est accessible à tout processus local, en dehors du verrou des agents de T3 Code et d’Autoriser les agents.",
-  "ec41e592c0541e12": "Wine dessine TouchDesigner 22 px plus court que la fenêtre : une fine bande apparaît en bas du panneau.",
-  "ff8a239ef06e3d2c": "FreeCAD enregistre automatiquement ses fichiers de récupération dans un dossier temporaire propre à ce fil, à part de ceux de votre FreeCAD de bureau. Après un plantage ou un arrêt, FreeCAD propose de les récupérer quand vous le rouvrez dans ce fil ; une fermeture normale ou un abandon les supprime.",
-  "4ee13c6ab684f809": ["Impossible d’ouvrir dans ", ["program"]],
-  "bf620db7bc8c6ef7": ["Ouvrir dans ", ["program"]]
+  "8d545d54c0a9e950": "Masque les commandes, modifications et recherches lancées par les agents. Masquer les réussis garde les échecs. Zen n’affiche que les réponses finales. Les approbations, questions et erreurs s’affichent toujours."
 }
