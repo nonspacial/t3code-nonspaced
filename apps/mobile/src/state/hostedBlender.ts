@@ -3,7 +3,7 @@ import {
   createHostedProgramEnvironmentAtoms,
   hostedBlenderStreamPath,
   hostedProgramProfilesKey,
-} from "@t3tools/client-runtime/state/hosted-blender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import { blenderMasterOf } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_PROFILE_ID,

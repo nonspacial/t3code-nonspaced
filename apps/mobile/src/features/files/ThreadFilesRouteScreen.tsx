@@ -96,7 +96,7 @@ import { useOpenInHostedBlender } from "../blender/useOpenInHostedBlender";
 import { useOpenInProgram } from "../programs/useOpenInProgram";
 import { useHostedProgramProfiles } from "../../state/hostedBlender";
 import { environmentServerConfigsAtom } from "../../state/server";
-import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
+import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { fileProgramOf } from "@t3tools/client-runtime/state/hosted-programs";
 import { useWorkspaceFileAssetUrlState } from "./workspaceFileAssetUrl";
 import { MOBILE_FULL_FILE_MAX_BYTES, useFullFileText } from "./useFullFileText";
@@ -788,7 +788,8 @@ export function ThreadFileScreen(props: ThreadFileRouteScreenProps) {
   const fileProgram =
     programProfiles === null || relativePath === null
       ? undefined
-      : fileProgramOf(programProfiles, relativePath);
+      : // Blender opens from its own pane, never here, so its setup doesn't decide.
+        fileProgramOf(programProfiles, null, relativePath);
   const openInProgram = useOpenInProgram(
     fileProgram !== undefined &&
       fileProgram.id !== BLENDER_PROFILE_ID &&

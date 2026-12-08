@@ -9,7 +9,10 @@ import {
   type HostedBlenderSetupResult,
   type ThreadId,
 } from "@t3tools/contracts";
-import { blenderHosting, blenderHostingPatch } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  blenderHosting,
+  blenderHostingPatch,
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";

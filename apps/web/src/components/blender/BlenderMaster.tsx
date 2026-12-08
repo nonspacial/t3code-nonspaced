@@ -29,7 +29,7 @@ import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import {
   isRestoreReplacingUnsaved,
   stillSavingText,
-} from "@t3tools/client-runtime/state/hosted-blender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import { hostedProgramEnvironment } from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";

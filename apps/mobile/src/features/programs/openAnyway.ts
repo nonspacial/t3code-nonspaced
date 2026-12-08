@@ -1,4 +1,4 @@
-import { notEnoughMemoryQuestion } from "@t3tools/client-runtime/state/hosted-blender";
+import { notEnoughMemoryQuestion } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import { msg } from "gt-react-native";
 

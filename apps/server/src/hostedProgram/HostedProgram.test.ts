@@ -13,7 +13,6 @@ import { assert, describe, expect, it } from "@effect/vitest";
 import {
   HostedBlenderError,
   type HostedBlenderHeldList,
-  type HostedBlenderKeptCopy,
   type HostedBlenderRunningList,
   type HostedBlenderThreadState,
   type HostedProgramProfile,
@@ -88,6 +87,8 @@ interface Host {
   readonly readiness?: HostedBlenderSetup.HostedBlenderReadiness;
   readonly env: NodeJS.ProcessEnv;
   readonly workspaceRoot: string;
+  /** The other thread's worktree, when it isn't `workspaceRoot`. */
+  readonly otherWorkspaceRoot?: string;
   readonly baseDir: string;
   /** Runs before each thread lookup, so a test can hold `open` mid-validation. */
   readonly beforeThreadLookup?: () => Effect.Effect<void>;
@@ -250,7 +251,10 @@ const layerFor = (host: Host) =>
               Effect.as(
                 id === threadId || id === otherThreadId
                   ? ({
-                      worktreePath: host.workspaceRoot,
+                      worktreePath:
+                        id === otherThreadId
+                          ? (host.otherWorkspaceRoot ?? host.workspaceRoot)
+                          : host.workspaceRoot,
                       projectId: "project",
                       runtimeMode: host.runtimeMode ?? "approval-required",
                       interactionMode: host.interactionMode ?? "default",
@@ -267,6 +271,18 @@ const layerFor = (host: Host) =>
             ),
         }),
         Layer.mock(ProjectService.ProjectService)({}),
+        Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
+          programMcpSession: (id, profile) =>
+            (host.beforeProgramMcpSession?.() ?? Effect.void).pipe(
+              Effect.andThen(
+                Effect.sync(() =>
+                  host.programMcpSession === undefined
+                    ? "session-1"
+                    : host.programMcpSession(id, profile),
+                ),
+              ),
+            ),
+        }),
         Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
           listenerPort: () => Effect.succeed(host.agentPort ?? null),
           masterListenerPort: (id) =>
@@ -284,16 +300,6 @@ const layerFor = (host: Host) =>
               : Effect.succeed(host.privatePort),
           ).pipe(Effect.provide(NetService.layer)),
           agentsAllowed: Effect.succeed(host.agentsAllowed ?? true),
-          programMcpSession: (id, profile) =>
-            (host.beforeProgramMcpSession?.() ?? Effect.void).pipe(
-              Effect.andThen(
-                Effect.sync(() =>
-                  host.programMcpSession === undefined
-                    ? "session-1"
-                    : host.programMcpSession(id, profile),
-                ),
-              ),
-            ),
           programAccessEnded: (end) =>
             Effect.sync(() => {
               host.programAccessEnds?.push(end);
@@ -1994,103 +2000,78 @@ describe("Salvaging what a stopped server left", () => {
       }).pipe(Effect.scoped),
   );
 
-  it.effect("an autosave named record.json survives two starts byte for byte", () =>
-    Effect.gen(function* () {
-      const dir = yield* tempDir("salvage-record-json");
-      const real = NodeFS.realpathSync(dir);
-      const launchDir = NodePath.join(
-        dir,
-        "userdata",
-        "hosted-programs",
-        "fakecad",
-        "launches",
-        "left",
-      );
-      NodeFS.mkdirSync(NodePath.join(launchDir, "tmp"), { recursive: true });
-      NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
-      const rules = { files: [{ name: "record.json" }], extensions: [".fcad"] };
-      NodeFS.writeFileSync(
-        NodePath.join(launchDir, "launch.json"),
-        JSON.stringify({
-          threadId,
-          relativePath: "drawing.fcad",
-          role: "working",
-          workspaceRoot: real,
-          profile: "fakecad",
-          recovery: rules,
-        }),
-      );
-      const autosave = NodeCrypto.randomBytes(4096);
-      NodeFS.writeFileSync(NodePath.join(launchDir, "tmp", "record.json"), autosave);
-      const named: HostedProgramProfile = {
-        ...FAKECAD,
-        recovery: { files: rules.files, note: "FakeCAD autosaves as record.json." },
-      };
-      const bin = fakeTools(dir);
-      const layer = layerFor({
-        env: { PATH: bin },
-        helper: NodePath.join(bin, "helper"),
-        workspaceRoot: dir,
-        baseDir: dir,
-      }).pipe(Layer.provide(Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, named]))));
-      for (const start of [1, 2]) {
-        const copies = yield* Effect.scoped(
-          Effect.gen(function* () {
-            const service = yield* serviceFor(layer);
-            yield* service.threadState(threadId).pipe(Stream.runHead);
-            return yield* service.keptCopies(threadId);
-          }),
-        );
-        const [copy] = copies.filter((kept) => kept.recovery);
-        assert(copy?.copyPath !== undefined, `start ${start}`);
-        expect(NodeFS.readFileSync(copy.copyPath).equals(autosave), `start ${start}`).toBe(true);
-      }
-    }).pipe(Effect.scoped),
-  );
-
   it.effect(
-    "an older launch that names no recovery rules is kept whole while its autosave may be missed",
+    "a leftover's autosave is kept by its own rules byte for byte, even named record.json, and one from before rules is kept whole",
     () =>
       Effect.gen(function* () {
-        const dir = yield* tempDir("salvage-no-rules");
+        const dir = yield* tempDir("salvage-own-rules");
         const real = NodeFS.realpathSync(dir);
-        const launchDir = NodePath.join(
-          dir,
-          "userdata",
-          "hosted-programs",
-          "fakecad",
-          "launches",
-          "left",
-        );
-        NodeFS.mkdirSync(NodePath.join(launchDir, "tmp"), { recursive: true });
-        NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
-        NodeFS.writeFileSync(
-          NodePath.join(launchDir, "launch.json"),
-          JSON.stringify({
-            threadId,
-            relativePath: "drawing.fcad",
-            role: "working",
-            workspaceRoot: real,
-            profile: "fakecad",
-          }),
-        );
-        // An autosave under a name today's rules for FakeCAD don't take.
-        NodeFS.writeFileSync(NodePath.join(launchDir, "tmp", "drawing.old-autosave"), "work");
+        const launches = NodePath.join(dir, "userdata", "hosted-programs", "fakecad", "launches");
+        const rules = { files: [{ name: "record.json" }], extensions: [".fcad"] };
+        // Two launches a stopped server left: one with the rules it ran by, one from before them.
+        const leave = (
+          name: string,
+          file: string,
+          launch: object,
+          tmp: string,
+          contents: Buffer,
+        ) => {
+          NodeFS.mkdirSync(NodePath.join(launches, name, "tmp"), { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(dir, file), "drawing\n");
+          NodeFS.writeFileSync(
+            NodePath.join(launches, name, "launch.json"),
+            JSON.stringify({
+              threadId,
+              relativePath: file,
+              role: "working",
+              workspaceRoot: real,
+              profile: "fakecad",
+              ...launch,
+            }),
+          );
+          NodeFS.writeFileSync(NodePath.join(launches, name, "tmp", tmp), contents);
+        };
+        const autosave = NodeCrypto.randomBytes(4096);
+        leave("ruled", "drawing.fcad", { recovery: rules }, "record.json", autosave);
+        // An autosave under a name today's rules don't take.
+        leave("older", "other.fcad", {}, "other.old-autosave", Buffer.from("work"));
+        const named: HostedProgramProfile = {
+          ...FAKECAD,
+          recovery: { files: rules.files, note: "FakeCAD autosaves as record.json." },
+        };
         const bin = fakeTools(dir);
-        const service = yield* serviceFor(
-          layerFor({
-            env: { PATH: bin },
-            helper: NodePath.join(bin, "helper"),
-            workspaceRoot: dir,
-            baseDir: dir,
-          }).pipe(
-            Layer.provide(Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, FAKECAD]))),
-          ),
+        const layer = layerFor({
+          env: { PATH: bin },
+          helper: NodePath.join(bin, "helper"),
+          workspaceRoot: dir,
+          baseDir: dir,
+        }).pipe(
+          Layer.provide(Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, named]))),
         );
-        yield* service.threadState(threadId).pipe(Stream.runHead);
-        expect(
-          NodeFS.readFileSync(NodePath.join(launchDir, "tmp", "drawing.old-autosave"), "utf8"),
-        ).toBe("work");
+        for (const start of [1, 2]) {
+          const copies = yield* Effect.scoped(
+            Effect.gen(function* () {
+              const service = yield* serviceFor(layer);
+              yield* service.threadState(threadId).pipe(Stream.runHead);
+              return yield* service.keptCopies(threadId);
+            }),
+          );
+          const copy = copies.find(
+            (kept) =>
+              kept.recovery &&
+              kept.file.kind === "workspace" &&
+              kept.file.relativePath === "drawing.fcad",
+          );
+          assert(copy?.copyPath !== undefined, `start ${start}`);
+          expect(NodeFS.readFileSync(copy.copyPath).equals(autosave), `start ${start}`).toBe(true);
+          expect(
+            NodeFS.readFileSync(
+              NodePath.join(launches, "older", "tmp", "other.old-autosave"),
+              "utf8",
+            ),
+            `start ${start}`,
+          ).toBe("work");
+        }
       }).pipe(Effect.scoped),
   );
 
@@ -8890,9 +8871,16 @@ with open(os.path.join(folder, "launches.log"), "a") as log:
                           "temp": next((value.split("=", 1)[1] for flag, value in zip(own, own[1:])
                                         if flag == "--env" and value.startswith("FAKECAD_TEMP=")),
                                        None)}) + "\n")
-# A test asked the next start to fail: the helper exits before it is ready, as a failed one does.
+# A test asked the next start to fail: the helper exits before it is ready, as a failed one does,
+# or with "0" the program's launcher exits cleanly before any window appears.
 if os.path.exists(os.path.join(folder, "fail-start")):
+    code = open(os.path.join(folder, "fail-start")).read()
     os.remove(os.path.join(folder, "fail-start"))
+    if code == "0":
+        data = json.dumps({"type": "exited", "process": "blender", "code": 0, "signal": None}).encode()
+        sys.stdout.buffer.write(struct.pack(">IB", len(data) + 1, 1) + data)
+        sys.stdout.buffer.flush()
+        sys.exit(0)
     sys.exit(1)
 # A 1x1 PNG, written for every captured frame; the size reported is the display's.
 FRAME = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC")
@@ -9506,6 +9494,8 @@ const fakecad = Effect.fn(function* (
     | "beforeThreadLookup"
     | "programTested"
   > & {
+    /** The other thread's worktree is this folder inside this thread's. */
+    readonly otherWorkspaceFolder?: string;
     readonly timings?: Partial<HostedProgram.HooklessTimings>;
     /** The thread's runtime mode, as its agent's tools read it. */
     readonly runtimeMode?: RuntimeMode;
@@ -9567,6 +9557,9 @@ const fakecad = Effect.fn(function* (
       ? {}
       : { beforeThreadLookup: host.beforeThreadLookup }),
     ...(host.programTested === undefined ? {} : { programTested: host.programTested }),
+    ...(host.otherWorkspaceFolder === undefined
+      ? {}
+      : { otherWorkspaceRoot: NodePath.join(dir, host.otherWorkspaceFolder) }),
   });
   // Where `find` finds the program; moved, the profile runs another executable.
   let programDir = bin;
@@ -9585,12 +9578,12 @@ const fakecad = Effect.fn(function* (
           Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
             programAllowsAgents: (id) =>
               Queue.offer(allowChecks, id).pipe(Effect.map(() => allowed.has(id))),
-          }),
-          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
-            currentSession: () => Effect.sync(() => (host.noBlenderMcp === true ? null : session)),
             threadMcpSession: () => Effect.sync(() => session),
             programMcpSession: (_thread, id) =>
               Effect.sync(() => (heldMcps.has(id) ? "session-1" : null)),
+          }),
+          Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
+            currentSession: () => Effect.sync(() => (host.noBlenderMcp === true ? null : session)),
           }),
           Layer.mock(ProgramMcpProxy.ProgramMcpProxy)({
             unavailable: () => Effect.succeed(null),
@@ -10021,8 +10014,15 @@ describe("A program without a hook", () => {
 
   it.live("a Reopen that fails to start keeps the recovery it was opening for the next one", () =>
     Effect.gen(function* () {
+      // Its launcher can fail, or exit 0 before any window appears: neither ever ran.
+      for (const failure of ["1", "0"]) yield* failedReopen(failure);
+    }).pipe(Effect.scoped),
+  );
+
+  const failedReopen = (failure: string) =>
+    Effect.gen(function* () {
       const { dir, service, awaitState, answer, launches } = yield* fakecad(
-        "temp-failed-reopen",
+        `temp-failed-reopen-${failure}`,
         {},
         RECOVERING,
       );
@@ -10035,7 +10035,7 @@ describe("A program without a hook", () => {
       const crashed = yield* awaitState((state) => state.status === "crashed");
       assert(crashed.status === "crashed");
       const key = crashed.copies[0]!.key;
-      NodeFS.writeFileSync(NodePath.join(dir, "fail-start"), "");
+      NodeFS.writeFileSync(NodePath.join(dir, "fail-start"), failure);
       yield* service
         .reopen({ threadId, key, restore: false, profile: "fakecad" })
         .pipe(Effect.ignore);
@@ -10043,15 +10043,14 @@ describe("A program without a hook", () => {
       yield* awaitState((state) => state.status === "starting");
       yield* awaitState((state) => state.status === "crashed");
       expect(launches().at(-1)?.temp).toBe(temp);
-      expect(NodeFS.existsSync(NodePath.join(temp, "autosave.fcad"))).toBe(true);
+      expect(NodeFS.existsSync(NodePath.join(temp, "autosave.fcad")), failure).toBe(true);
       const card = (yield* service.keptCopies(threadId)).find((copy) => copy.key === key);
-      expect(card).toMatchObject({ programRecovery: true });
+      expect(card, failure).toMatchObject({ programRecovery: true });
       yield* service.reopen({ threadId, key, restore: false, profile: "fakecad" });
       yield* awaitState((state) => state.status === "running");
       expect(launches().at(-1)?.temp).toBe(temp);
       expect(NodeFS.existsSync(NodePath.join(temp, "autosave.fcad"))).toBe(true);
-    }).pipe(Effect.scoped),
-  );
+    }).pipe(Effect.scoped);
 
   it.live(
     "a recovery folder T3 died with stays its file's past another file's run, for Reopen",
@@ -12243,6 +12242,12 @@ describe("Open modes and working copies for any program", () => {
         const copy = NodePath.join(dir, copyName);
         const read = (file: string) => NodeFS.readFileSync(file, "utf8");
         const modeOf = (file: string) => NodeFS.statSync(file).mode & 0o7777;
+        // The new copy is shared exactly as its master: the ACL's mask never becomes group access.
+        expect({ mode: modeOf(copy), acl: acl === null ? null : aclOf(copy) }).toEqual({
+          mode: acl === null ? 0o600 : 0o640,
+          acl,
+        });
+        if (group !== undefined) expect(NodeFS.statSync(copy).gid).toBe(group);
         NodeFS.writeFileSync(copy, "mine\n");
         expect(
           yield* service.copyBack({
@@ -12323,6 +12328,8 @@ describe("Open modes and working copies for any program", () => {
         );
         yield* awaitState(knownClean);
         const master = NodePath.join(dir, "drawing.fcad");
+        // Its new copy couldn't take the master's access either, so it is its owner's alone.
+        expect(NodeFS.statSync(NodePath.join(dir, copyName)).mode & 0o7777).toBe(0o600);
         const before = NodeFS.statSync(master);
         NodeFS.writeFileSync(NodePath.join(dir, copyName), "mine\n");
         const refused = yield* service
@@ -12796,30 +12803,85 @@ describe("Open modes and working copies for any program", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("a shared program passes with its records, and a crash after keeps them there", () =>
-    Effect.gen(function* () {
-      const { dir, service, awaitState, answer } = yield* fakecad("shared-handoff", {
-        close: "exits",
-      });
-      const awaitOther = yield* statesOf(service, otherThreadId);
-      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
-      yield* awaitState(isRunning);
-      yield* service.open(
-        { threadId: otherThreadId, relativePath: "drawing.fcad" },
-        { profile: FAKECAD },
-      );
-      yield* awaitOther(isRunning);
-      // The thread that opened it is deleted: the program is the other's from now on.
-      yield* service.forgetThread({ threadId });
-      yield* awaitState((state) => state.status === "stopped");
-      expect(launchRecords(dir)).toMatchObject([{ threadId: otherThreadId }]);
-      answer("crash");
-      expect(card(yield* awaitOther((state) => state.status === "crashed"))).toEqual({
-        status: "crashed",
-        relativePath: "drawing.fcad",
-        recovery: false,
-      });
-    }).pipe(Effect.scoped),
+  it.live(
+    "a shared program passes with its records, named under its next owner's root, and a crash after keeps them there",
+    () =>
+      Effect.gen(function* () {
+        // The other thread's worktree is a folder inside this thread's: each names the file from
+        // its own root.
+        const { dir, layer, service, answer, launches } = yield* fakecad(
+          "shared-handoff",
+          { close: "exits", dirty: true },
+          FAKECAD,
+          { otherWorkspaceFolder: "sub" },
+        );
+        const sub = NodePath.join(dir, "sub");
+        NodeFS.mkdirSync(sub);
+        NodeFS.writeFileSync(NodePath.join(sub, "drawing.fcad"), "drawing\n");
+        const launchesDir = NodePath.join(
+          dir,
+          "userdata",
+          "hosted-programs",
+          "fakecad",
+          "launches",
+        );
+        const left = NodePath.join(dir, "left-launch");
+        let launchName = "";
+        yield* Effect.gen(function* () {
+          const awaitThis = yield* statesOf(service, threadId);
+          const awaitOther = yield* statesOf(service, otherThreadId);
+          yield* service.open({ threadId, relativePath: "sub/drawing.fcad" }, { profile: FAKECAD });
+          yield* awaitThis(isRunning);
+          yield* service.open(
+            { threadId: otherThreadId, relativePath: "drawing.fcad" },
+            { profile: FAKECAD },
+          );
+          yield* awaitOther(isRunning);
+          // The thread that opened it is deleted: the program is the other's from now on.
+          yield* service.forgetThread({ threadId });
+          yield* awaitThis((state) => state.status === "stopped");
+          expect(launchRecords(dir)).toMatchObject([
+            { threadId: otherThreadId, relativePath: "drawing.fcad", workspaceRoot: sub },
+          ]);
+          // T3 dies here, leaving the launch folder for the next start's salvage.
+          launchName = NodeFS.readdirSync(launchesDir)[0]!;
+          NodeFS.cpSync(NodePath.join(launchesDir, launchName), left, { recursive: true });
+          answer("crash");
+          expect(card(yield* awaitOther((state) => state.status === "crashed"))).toEqual({
+            status: "crashed",
+            relativePath: "drawing.fcad",
+            recovery: false,
+          });
+        });
+        // Salvaged after a restart, the card names the file from its owner's root, and opens it.
+        NodeFS.rmSync(NodePath.join(dir, "userdata", "hosted-programs", "blender", "recovery"), {
+          recursive: true,
+          force: true,
+        });
+        NodeFS.cpSync(left, NodePath.join(launchesDir, launchName), { recursive: true });
+        const restarted = yield* serviceFor(layer);
+        const awaitOther = yield* statesOf(restarted, otherThreadId);
+        const crashed = yield* awaitOther((state) => state.status === "crashed");
+        expect(card(crashed)).toEqual({
+          status: "crashed",
+          relativePath: "drawing.fcad",
+          recovery: false,
+        });
+        assert(crashed.status === "crashed");
+        yield* restarted.reopen(
+          {
+            threadId: otherThreadId,
+            key: crashed.copies[0]!.key,
+            restore: false,
+            profile: "fakecad",
+          },
+          { profile: FAKECAD },
+        );
+        yield* awaitOther(isRunning);
+        expect(launches().at(-1)?.program.slice(1)).toEqual([
+          NodeFS.realpathSync(NodePath.join(sub, "drawing.fcad")),
+        ]);
+      }).pipe(Effect.scoped),
   );
 
   it.live("deleting the last thread of a shared program closes it as a settle does", () =>
@@ -14979,7 +15041,7 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
     );
 
     it.live(
-      "a Reopen that fails to start keeps FreeCAD's recovery, which the next Reopen offers",
+      "a Reopen whose launcher exits 0 before any window keeps FreeCAD's recovery, which the next Reopen offers",
       () =>
         Effect.gen(function* () {
           const freecad = yield* realFreecad("real-freecad-failed-reopen");
@@ -14993,9 +15055,9 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           assert(crashed.status === "crashed");
           const [copy] = crashed.copies;
           const input = { threadId, key: copy.key, restore: false, profile: "freecad" } as const;
-          // Its program exits before any window: the start fails, and the card keeps its folder.
+          // Its launcher exits 0 before any window: the start fails, and the card keeps its folder.
           yield* freecad.service
-            .reopen(input, { profile: FREECAD_PROFILE, program: "/usr/bin/false" })
+            .reopen(input, { profile: FREECAD_PROFILE, program: "/usr/bin/true" })
             .pipe(Effect.ignore);
           yield* freecad.awaitState((state) => state.status === "starting");
           const after = yield* freecad.awaitState((state) => state.status === "crashed");
@@ -15005,85 +15067,6 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           yield* freecad.service.reopen(input, { profile: FREECAD_PROFILE });
           yield* freecad.awaitState(knownClean);
           yield* freecad.frame("freecad-193-01-recovery-after-failed-reopen");
-        }).pipe(Effect.scoped),
-    );
-
-    it.live(
-      "after T3 died with a file open, another file's run leaves its recovery for Reopen",
-      () =>
-        Effect.gen(function* () {
-          const freecad = yield* realFreecad("real-freecad-restart");
-          freecad.console(
-            [
-              "import FreeCAD as App",
-              'doc = App.newDocument("other")',
-              'doc.addObject("Part::Cylinder", "Cylinder")',
-              "doc.recompute()",
-              `doc.saveAs(${JSON.stringify(NodePath.join(NodePath.dirname(freecad.part), "other.FCStd"))})`,
-            ].join("\n"),
-          );
-          const temp = freecad.threadTemp();
-          const recovery = () =>
-            freecad.filesUnder(temp).filter((name) => name.endsWith("fc_recovery_file.fcstd"));
-          const launches = NodePath.join(
-            freecad.dir,
-            "userdata",
-            "hosted-programs",
-            "freecad",
-            "launches",
-          );
-          const left = NodePath.join(freecad.dir, "left-launch");
-          let launchName = "";
-          yield* Effect.gen(function* () {
-            const first = yield* serviceFor(freecad.layer);
-            yield* openAndEdit({
-              ...freecad,
-              service: first,
-              awaitState: yield* freecad.watch(first),
-            });
-            yield* appearsUnder(temp, () => recovery().length > 0);
-            // T3 dies here: its launch folder is what it leaves, and no card.
-            launchName = NodeFS.readdirSync(launches)[0]!;
-            NodeFS.cpSync(NodePath.join(launches, launchName), left, { recursive: true });
-            process.kill(freecad.freecadPid(temp), "SIGKILL");
-          }).pipe(Effect.scoped);
-          NodeFS.rmSync(
-            NodePath.join(freecad.dir, "userdata", "hosted-programs", "blender", "recovery"),
-            {
-              recursive: true,
-              force: true,
-            },
-          );
-          NodeFS.cpSync(left, NodePath.join(launches, launchName), { recursive: true });
-          expect(recovery()).toHaveLength(1);
-          const second = yield* serviceFor(freecad.layer);
-          const awaitState = yield* freecad.watch(second);
-          // Another file of the thread opens and closes cleanly in a folder of its own.
-          yield* second.open(
-            { threadId, relativePath: "other.FCStd" },
-            { profile: FREECAD_PROFILE },
-          );
-          yield* awaitState(knownClean);
-          yield* second.quit({ threadId, save: false }, { profile: "freecad" });
-          yield* awaitState((state) => state.status !== "running" && state.status !== "starting");
-          expect(recovery()).toHaveLength(1);
-          const card = (yield* second.keptCopies(threadId)).find(
-            (kept) => kept.file.kind === "workspace" && kept.file.relativePath === "part.FCStd",
-          );
-          expect(card).toMatchObject({ programRecovery: true });
-          yield* second.reopen(
-            { threadId, key: card!.key, restore: false, profile: "freecad" },
-            { profile: FREECAD_PROFILE },
-          );
-          yield* awaitState(knownClean);
-          const frame = yield* second.screenshot(freecad.target);
-          const proof = hostEnvironment["T3_PROGRAM_PROOF_DIR"];
-          if (proof !== undefined) {
-            NodeFS.writeFileSync(
-              NodePath.join(proof, "freecad-193-02-recovery-after-restart.png"),
-              frame.png,
-            );
-          }
         }).pipe(Effect.scoped),
     );
 
@@ -15109,11 +15092,11 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           if (group !== undefined) NodeFS.chownSync(freecad.part, -1, group);
           NodeFS.chmodSync(freecad.part, 0o640);
           NodeChildProcess.execFileSync("setfacl", ["-m", "u:nobody:r", freecad.part]);
-          const access = () => ({
-            uid: NodeFS.statSync(freecad.part).uid,
-            gid: NodeFS.statSync(freecad.part).gid,
-            mode: NodeFS.statSync(freecad.part).mode & 0o7777,
-            acl: NodeChildProcess.execFileSync("getfacl", ["-p", "--omit-header", freecad.part], {
+          const access = (file = freecad.part) => ({
+            uid: NodeFS.statSync(file).uid,
+            gid: NodeFS.statSync(file).gid,
+            mode: NodeFS.statSync(file).mode & 0o7777,
+            acl: NodeChildProcess.execFileSync("getfacl", ["-p", "--omit-header", file], {
               encoding: "utf8",
             }),
           });
@@ -15131,6 +15114,8 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
           });
           const copy = copyIn(opened, "freecad");
           assert(copy !== undefined);
+          // The new copy is shared exactly as the part: the ACL's mask never becomes group access.
+          expect(access(NodePath.join(NodePath.dirname(freecad.part), copyName))).toEqual(shared);
           yield* freecad.frame("freecad-copy-01-working-copy");
 
           // Its box deleted in the copy, then saved there with FreeCAD's own Ctrl+S.
@@ -15201,181 +15186,6 @@ describe.skipIf(!canHostBlender || !onPath("freecad") || !onPath("freecadcmd"))(
             }),
           ).toEqual({ status: "copied" });
           expect(objects()).toMatch(/OBJECTS\s*$/m);
-        }).pipe(Effect.scoped),
-    );
-
-    /**
-     * FreeCAD as a profile whose program autosaves where its recovery rules look: a macro run at
-     * launch saves a copy of the open document as `name` into the launch's own TMPDIR, once,
-     * a few seconds in, and `rule` names it. FreeCAD's own recovery is in a folder of its own,
-     * which no rule names.
-     */
-    const autosavingFreecad = (
-      dir: string,
-      name: string,
-      rule: string = name,
-    ): HostedProgramProfile => {
-      const macro = NodePath.join(dir, "autosave.py");
-      NodeFS.writeFileSync(
-        macro,
-        [
-          "import os",
-          "import FreeCAD as App",
-          "from PySide import QtCore",
-          "def autosave():",
-          "    doc = App.ActiveDocument",
-          "    if doc is None:",
-          "        QtCore.QTimer.singleShot(500, autosave)",
-          "        return",
-          `    target = os.path.join(os.environ["TMPDIR"], ${JSON.stringify(name)})`,
-          // saveCopy adds .FCStd to a name without it.
-          '    doc.saveCopy(target + ".partial.FCStd")',
-          '    os.replace(target + ".partial.FCStd", target)',
-          "QtCore.QTimer.singleShot(3000, autosave)",
-        ].join("\n"),
-      );
-      return {
-        ...FREECAD_PROFILE,
-        launch: { ...FREECAD_PROFILE.launch, command: ["freecad", "{file}", macro] },
-        recovery: { files: [{ name: rule }], note: "FreeCAD autosaves through a macro." },
-      };
-    };
-
-    /** The launch's own TMPDIR once the autosave named `name` is in it, and its bytes. */
-    const autosaveOf = Effect.fn(function* (
-      freecad: Effect.Success<ReturnType<typeof realFreecad>>,
-      name: string,
-    ) {
-      const launches = NodePath.join(freecad.dir, "userdata", "hosted-programs", "freecad");
-      yield* appearsUnder(launches, () =>
-        freecad.launchTemps().some((tmp) => NodeFS.existsSync(NodePath.join(tmp, name))),
-      );
-      const tmp = freecad.launchTemps().find((dir) => NodeFS.existsSync(NodePath.join(dir, name)))!;
-      return { tmp, bytes: NodeFS.readFileSync(NodePath.join(tmp, name)) };
-    });
-
-    it.live(
-      "#195: a profile edited while FreeCAD runs, then T3 dies: salvage keeps the run's autosave by the rules it launched with",
-      () =>
-        Effect.gen(function* () {
-          const freecad = yield* realFreecad("real-freecad-195-edited");
-          const launched = autosavingFreecad(
-            freecad.dir,
-            "part_autosave.FCStd",
-            "{stem}_autosave.FCStd",
-          );
-          const launches = NodePath.join(
-            freecad.dir,
-            "userdata",
-            "hosted-programs",
-            "freecad",
-            "launches",
-          );
-          const left = NodePath.join(freecad.dir, "left-launch");
-          let launchName = "";
-          let autosaved = Buffer.alloc(0);
-          yield* Effect.gen(function* () {
-            const first = yield* serviceFor(freecad.layer);
-            const awaitState = yield* freecad.watch(first);
-            yield* first.open({ threadId, relativePath: "part.FCStd" }, { profile: launched });
-            yield* awaitState(knownClean);
-            const saved = yield* autosaveOf(freecad, "part_autosave.FCStd");
-            autosaved = saved.bytes;
-            yield* first.screenshot(freecad.target).pipe(
-              Effect.tap((frame) =>
-                Effect.sync(() => {
-                  const proof = hostEnvironment["T3_PROGRAM_PROOF_DIR"];
-                  if (proof !== undefined)
-                    NodeFS.writeFileSync(
-                      NodePath.join(proof, "freecad-195-01-autosaved-before-edit.png"),
-                      frame.png,
-                    );
-                }),
-              ),
-            );
-            // T3 dies here: its launch folder is what it leaves, and no card.
-            launchName = NodePath.basename(NodePath.dirname(saved.tmp));
-            NodeFS.cpSync(NodePath.join(launches, launchName), left, { recursive: true });
-            process.kill(freecad.freecadPid(freecad.threadTemp()), "SIGKILL");
-          }).pipe(Effect.scoped);
-          NodeFS.rmSync(
-            NodePath.join(freecad.dir, "userdata", "hosted-programs", "blender", "recovery"),
-            { recursive: true, force: true },
-          );
-          NodeFS.cpSync(left, NodePath.join(launches, launchName), { recursive: true });
-          // The person edited the profile meanwhile: its autosaves have another name now.
-          const edited: HostedProgramProfile = {
-            ...launched,
-            recovery: { files: [{ name: "{stem}.recover" }], note: "Edited." },
-          };
-          const second = yield* serviceFor(
-            freecad.layer.pipe(
-              Layer.provide(Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, edited]))),
-            ),
-          );
-          // Salvage runs beside the starting service: its card is published once it has run.
-          const isPart = (kept: HostedBlenderKeptCopy) =>
-            kept.file.kind === "workspace" && kept.file.relativePath === "part.FCStd";
-          yield* second.threadState(threadId).pipe(
-            Stream.filter((state) =>
-              othersOf(state).some((other) => "copies" in other && other.copies.some(isPart)),
-            ),
-            Stream.runHead,
-          );
-          const card = (yield* second.keptCopies(threadId)).find(isPart);
-          expect(card).toMatchObject({ recovery: true });
-          assert(card?.copyPath !== undefined);
-          expect(NodeFS.readFileSync(card.copyPath).equals(autosaved)).toBe(true);
-          expect(
-            freecad.console(
-              [
-                "import FreeCAD as App",
-                `doc = App.openDocument(${JSON.stringify(card.copyPath)})`,
-                'print("OBJECTS", " ".join(o.Name for o in doc.Objects))',
-              ].join("\n"),
-            ),
-          ).toContain("OBJECTS Box");
-          const proof = hostEnvironment["T3_PROGRAM_PROOF_DIR"];
-          if (proof !== undefined) {
-            NodeFS.writeFileSync(
-              NodePath.join(proof, "freecad-195-01-salvaged.json"),
-              JSON.stringify({ card, bytes: autosaved.length }, null, 2),
-            );
-          }
-        }).pipe(Effect.scoped),
-    );
-
-    it.live(
-      "#195: FreeCAD's autosave named record.json survives its crash and two starts byte for byte",
-      () =>
-        Effect.gen(function* () {
-          const freecad = yield* realFreecad("real-freecad-195-record-json");
-          const profile = autosavingFreecad(freecad.dir, "record.json");
-          yield* freecad.service.open({ threadId, relativePath: "part.FCStd" }, { profile });
-          yield* freecad.awaitState(knownClean);
-          const { bytes } = yield* autosaveOf(freecad, "record.json");
-          yield* freecad.frame("freecad-195-02-autosaved-as-record-json");
-          process.kill(freecad.freecadPid(freecad.threadTemp()), "SIGKILL");
-          yield* freecad.awaitState((state) => state.status === "crashed");
-          const copies: Array<unknown> = [];
-          for (const start of [1, 2]) {
-            const kept = yield* Effect.scoped(
-              serviceFor(freecad.layer).pipe(
-                Effect.flatMap((service) => service.keptCopies(threadId)),
-              ),
-            );
-            const card = kept.find((copy) => copy.recovery);
-            assert(card?.copyPath !== undefined, `start ${start}`);
-            expect(NodeFS.readFileSync(card.copyPath).equals(bytes), `start ${start}`).toBe(true);
-            copies.push({ start, card });
-          }
-          const proof = hostEnvironment["T3_PROGRAM_PROOF_DIR"];
-          if (proof !== undefined) {
-            NodeFS.writeFileSync(
-              NodePath.join(proof, "freecad-195-02-record-json.json"),
-              JSON.stringify({ bytes: bytes.length, copies }, null, 2),
-            );
-          }
         }).pipe(Effect.scoped),
     );
 
@@ -15731,10 +15541,10 @@ const twoPrograms = Effect.fn(function* (
         Layer.mergeAll(
           Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({
             programAllowsAgents: () => Effect.succeed(true),
+            threadMcpSession: () => Effect.succeed("session-1"),
           }),
           Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({
             currentSession: () => Effect.succeed("session-1"),
-            threadMcpSession: () => Effect.succeed("session-1"),
           }),
           Layer.mock(ProgramMcpProxy.ProgramMcpProxy)({
             unavailable: () => Effect.succeed(null),
@@ -16175,7 +15985,7 @@ describe("Several programs in one thread", () => {
 
   it.live("a Full-access agent starts only its own thread's unconfirmed profiles", () =>
     Effect.gen(function* () {
-      const { context, programs, allowAgents } = yield* fakecad(
+      const { context, service, programs, allowAgents } = yield* fakecad(
         "agent-own-unconfirmed",
         {},
         FAKECAD,
@@ -16186,7 +15996,9 @@ describe("Several programs in one thread", () => {
       const profiles = Context.get(context, HostedProgramProfiles.HostedProgramProfiles);
       const { origin: _origin, ...draft } = FAKECAD;
       yield* profiles.agentSave({ ...draft, id: "theirs", name: "Theirs" }, otherThreadId);
-      yield* profiles.agentSave({ ...draft, id: "mine", name: "Mine" }, threadId);
+      // Its MCP is never registered while unconfirmed, so it drives the program without one.
+      const { origin: _mcpOrigin, ...withMcp } = FAKECAD_MCP;
+      yield* profiles.agentSave({ ...withMcp, id: "mine", name: "Mine" }, threadId);
       allowAgents("theirs", true);
       allowAgents("mine", true);
       const open = (profile: string) =>
@@ -16194,6 +16006,18 @@ describe("Several programs in one thread", () => {
       const refused = yield* open("theirs").pipe(Effect.flip);
       expect(refused.reason).toContain("No one has confirmed");
       expect(yield* open("mine")).toMatchObject({ profile: "mine" });
+      const call = { threadId, session: "session-1", profile: "mine" } as const;
+      yield* service.threadState(threadId).pipe(
+        Stream.map((state) => programEntry(state, "mine")),
+        Stream.filter(isRunning),
+        Stream.runHead,
+      );
+      const status = yield* programs.status(call);
+      expect(status.programs.find((program) => program.profile === "mine")).toMatchObject({
+        agentAccess: true,
+      });
+      const frame = yield* programs.input({ ...call, actions: [{ type: "key", keys: "Ctrl+S" }] });
+      expect(frame).toBeDefined();
     }).pipe(Effect.scoped),
   );
 

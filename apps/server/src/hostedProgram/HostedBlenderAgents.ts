@@ -152,18 +152,11 @@ export class HostedBlenderAgents extends Context.Service<
     readonly programMcpTmpDir: (
       profile: HostedProgramProfile,
     ) => Effect.Effect<string, ProgramMcpCaptureError>;
-    /** The provider session holding the thread's MCP credential now, whatever it registered. */
-    readonly threadMcpSession: (threadId: ThreadId) => Effect.Effect<string | null>;
     /**
      * What another profile's MCP runs as confirmed now: its command, variables, read-only tools
      * and the person's path for it; null for a profile gone or unconfirmed.
      */
     readonly programMcpRevision: (profile: HostedProgramProfileId) => Effect.Effect<string | null>;
-    /** The provider session holding the thread's MCP of another profile, or null. */
-    readonly programMcpSession: (
-      threadId: ThreadId,
-      profile: HostedProgramProfileId,
-    ) => Effect.Effect<string | null>;
     /** Another profile's program ended, so whatever its launch granted ends too. */
     readonly programAccessEnded: (end: ProgramAccessEnd) => Effect.Effect<void>;
     /**
@@ -547,21 +540,6 @@ const make = Effect.gen(function* () {
       takeCapture(profile, true, false),
     ),
     programMcpTmpDir,
-    programMcpSession: Effect.fn("HostedBlenderAgents.programMcpSession")(
-      function* (threadId, profile) {
-        const session = yield* mcpSessions.read(threadId);
-        return session?.programMcps?.some((registration) => registration.profile === profile) ===
-          true &&
-          (yield* programAllowsAgents(profile)) &&
-          // A registration outlives a confirmation the person withdrew; it holds nothing then.
-          (yield* programMcpRevision(profile)) !== null
-          ? session.providerSessionId
-          : null;
-      },
-    ),
-    threadMcpSession: Effect.fn("HostedBlenderAgents.threadMcpSession")(function* (threadId) {
-      return (yield* mcpSessions.read(threadId))?.providerSessionId ?? null;
-    }),
     programMcpRevision,
     programAccessEnded: Effect.fn("HostedBlenderAgents.programAccessEnded")(function* (end) {
       yield* PubSub.publish(routeEnded, { programAccessEnded: end });

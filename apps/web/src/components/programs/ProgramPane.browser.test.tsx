@@ -449,7 +449,15 @@ it("shows one status row above the stream: program, which copy, unsaved and deta
 });
 
 /** Blender's shipped project fields: it opens a working copy unless asked otherwise. */
-const BLENDER_PROJECT = { kind: "file", extensions: [".blend"], defaultOpen: "workingCopy" };
+/** Blender as a host lists it: shipped, found by its setup. */
+const BLENDER_LISTED = {
+  id: "blender",
+  name: "Blender",
+  icon: "box",
+  origin: "shipped",
+  hook: { extension: "blender" },
+  project: { kind: "file", extensions: [".blend"], defaultOpen: "workingCopy" },
+};
 
 it("+ at the rail's foot offers each file program's other open mode, picking from its own files", async () => {
   using _app = startup();
@@ -461,12 +469,14 @@ it("+ at the rail's foot offers each file program's other open mode, picking fro
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "stopped" };
   stream.profiles = [
-    { profile: { id: "blender", name: "Blender", icon: "box", project: BLENDER_PROJECT } },
+    { profile: BLENDER_LISTED, confirmed: true },
     {
       profile: {
         ...FAKECAD,
         project: { kind: "file", extensions: [".fcad"], defaultOpen: "direct" },
       },
+      confirmed: true,
+      program: "/usr/bin/fakecad",
     },
   ];
   await using screen = await render(
@@ -505,7 +515,7 @@ it("+ at the rail's foot opens a folder program's folder picker, and starts one 
   using _app = startup();
   palette.opened = [];
   const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
-  const { HostedBlenderOpenRequests } = await import("../blender/paletteOpen");
+  const { ProgramOpenRequests } = await import("./paletteOpen");
   const { Atom } = await import("effect/reactivity");
   using _open = vi
     .spyOn(hostedProgramEnvironment.open, "permissionAtom")
@@ -516,7 +526,7 @@ it("+ at the rail's foot opens a folder program's folder picker, and starts one 
   stream.state = { status: "stopped" };
   const none = { kind: "none", extensions: [], defaultOpen: "direct" };
   stream.profiles = [
-    { profile: { id: "blender", name: "Blender", icon: "box", project: BLENDER_PROJECT } },
+    { profile: BLENDER_LISTED, confirmed: true },
     {
       profile: {
         id: "sampler",
@@ -524,12 +534,18 @@ it("+ at the rail's foot opens a folder program's folder picker, and starts one 
         icon: "music",
         project: { ...none, kind: "folder" },
       },
+      confirmed: true,
+      program: "/usr/bin/sampler",
     },
-    { profile: { id: "scope", name: "Scope", icon: "activity", project: none } },
+    {
+      profile: { id: "scope", name: "Scope", icon: "activity", project: none },
+      confirmed: true,
+      program: "/usr/bin/scope",
+    },
   ];
   await using screen = await render(
     <div style={{ height: 400, width: 600 }}>
-      <HostedBlenderOpenRequests />
+      <ProgramOpenRequests />
       <ProgramsPanel
         threadRef={threadRef}
         visible
@@ -582,7 +598,7 @@ it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread
     .mockReturnValue(Atom.make(true) as never);
   stream.state = { status: "stopped" };
   stream.profiles = [
-    { profile: { id: "blender", name: "Blender", icon: "box", project: BLENDER_PROJECT } },
+    { profile: BLENDER_LISTED, confirmed: true },
     {
       profile: {
         id: "krita",
@@ -590,6 +606,8 @@ it("+ at the rail's foot opens Blender's .blend picker for the pane's own thread
         icon: "brush",
         project: { kind: "file", extensions: [".kra"], defaultOpen: "direct" },
       },
+      confirmed: true,
+      program: "/usr/bin/krita",
     },
   ];
   await using screen = await render(

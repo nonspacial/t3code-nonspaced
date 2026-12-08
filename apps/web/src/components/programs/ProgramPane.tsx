@@ -44,7 +44,7 @@ import {
   quitFileOf,
   servesHostedPrograms,
   stillSavingText,
-} from "@t3tools/client-runtime/state/hosted-blender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useEnvironmentScopeDenied } from "~/state/session";
 import * as Schema from "effect/Schema";

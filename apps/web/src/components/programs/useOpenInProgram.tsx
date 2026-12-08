@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { BLENDER_NAME } from "@t3tools/client-runtime/state/hosted-blender";
+import { BLENDER_NAME } from "@t3tools/client-runtime/state/hosted-program-environment";
 import {
   BLENDER_PROFILE_ID,
   HostedProgramError,

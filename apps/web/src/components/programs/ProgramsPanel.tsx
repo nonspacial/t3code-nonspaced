@@ -4,10 +4,11 @@ import {
   BLENDER_NAME,
   hostedProgramSetupAvailable,
   servesHostedPrograms,
-} from "@t3tools/client-runtime/state/hosted-blender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import {
   activeRailId,
   copyTargetFor,
+  profileOpenable,
   railItems,
 } from "@t3tools/client-runtime/state/hosted-programs";
 import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
@@ -34,6 +35,7 @@ import { useServerConfigs } from "~/state/entities";
 import {
   hostedProgramEnvironment,
   useHostedBlenderMasterState,
+  useHostedBlenderSetupState,
   useHostedProgramState,
   useHostedProgramProfiles,
 } from "~/state/hostedProgram";
@@ -45,7 +47,7 @@ import { ProgramRail } from "./ProgramRail";
 import { useCopyBack } from "./useCopyBack";
 import { useActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 
-import { requestHostedBlenderOpen } from "../blender/paletteOpen";
+import { requestProgramOpen } from "./paletteOpen";
 import { otherOpenLabel, programOpenOf } from "./useOpenInProgram";
 import { railProgramOf } from "./railProgram";
 
@@ -153,9 +155,13 @@ function OpenProgramMenu(props: {
   const listings = useHostedProgramProfiles(
     open && serves ? props.threadRef.environmentId : null,
   ).listings;
+  const setup = useHostedBlenderSetupState(open && serves ? props.threadRef.environmentId : null);
   if (!canOpen) return null;
   const unavailable = state?.status === "unavailable";
-  const profiles = listings?.map((listing) => listing.profile) ?? [
+  // Only what would open: the server refuses any other only after a file is picked.
+  const profiles = listings
+    ?.filter((listing) => profileOpenable(listing, setup))
+    .map((listing) => listing.profile) ?? [
     { id: BLENDER_PROFILE_ID, name: BLENDER_NAME, icon: "box" },
   ];
   return (
@@ -177,7 +183,7 @@ function OpenProgramMenu(props: {
             // A folder or file program picks what to open; one with no project just starts.
             const openPicked = (workingCopy?: boolean) =>
               program?.kind === "none"
-                ? requestHostedBlenderOpen(props.threadRef, undefined, shown, undefined, program)
+                ? requestProgramOpen(props.threadRef, undefined, shown, undefined, program)
                 : openCommandPalette({
                     open: "program-files",
                     target: props.target,

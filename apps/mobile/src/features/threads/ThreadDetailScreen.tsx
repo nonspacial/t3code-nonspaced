@@ -160,7 +160,7 @@ import {
 import { editPendingThreadMessage } from "../../state/edit-pending-thread-message";
 import { environmentCatalog } from "../../connection/catalog";
 import { useThreadDevicePreviewCount } from "../../state/device";
-import { chatHostedBlenderThread } from "@t3tools/client-runtime/state/hosted-blender";
+import { chatHostedBlenderThread } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { programsEntry, railItems } from "@t3tools/client-runtime/state/hosted-programs";
 import { useHostedBlenderMasterState, useHostedProgramState } from "../../state/hostedBlender";
 import { ThreadBrowserFloat } from "../browser/ThreadBrowserFloat";

@@ -1,6 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
 import type { StaticScreenProps } from "@react-navigation/native";
-import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-blender";
+import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { launchText, profileInstalled } from "@t3tools/client-runtime/state/hosted-programs";
 import { formatBytes } from "@t3tools/shared/formatBytes";
 import {
@@ -14,6 +14,7 @@ import {
   hostedProgramAllowsAgents,
   hostedProgramBuiltIn,
   hostedProgramListingConfirmed,
+  hostedProgramMcpServers,
   type ServerSettingsPatch,
   TOUCHDESIGNER_PROFILE_ID,
 } from "@t3tools/contracts";
@@ -345,11 +346,15 @@ function Mono(props: { readonly children: string }) {
   );
 }
 
-/** What a launch, or its MCP's, runs: the command and the variables it adds. */
+/**
+ * What the program and its MCP run, as the server previewed them: each command and the variables
+ * it adds, which is what a person approves.
+ */
 function LaunchFacts(props: { readonly listing: HostedProgramListing }) {
   const gt = useGT();
   const { launch, mcp } = props.listing;
   const program = launchText(launch);
+  const server = mcp === undefined ? undefined : launchText(mcp);
   return (
     <>
       <Fact label={gt`Command`}>
@@ -363,14 +368,43 @@ function LaunchFacts(props: { readonly listing: HostedProgramListing }) {
         )}
       </Fact>
       <Fact label="MCP">
-        {mcp === undefined ? (
+        {server === undefined ? (
           <Text className="text-sm">{gt`None registered`}</Text>
         ) : (
-          <Mono>{launchText(mcp).command}</Mono>
+          <>
+            <Mono>{server.command}</Mono>
+            {server.env.map((variable) => (
+              <Mono key={variable}>{variable}</Mono>
+            ))}
+          </>
         )}
       </Fact>
     </>
   );
+}
+
+/**
+ * What switching Allow agents off cuts off for the program, and what it can't, as web says it:
+ * the program's own port stays open unless its hook closes it, and so does a self-wired MCP.
+ */
+function allowAgentsCutOff(profile: HostedProgramProfile, gt: GT) {
+  const servers = hostedProgramMcpServers(profile.id);
+  const closesOwnPort = profile.hook?.supports.includes("agentAccess") === true;
+  return [
+    profile.mcp === undefined
+      ? gt`Off cuts off T3 Code's program tools for it.`
+      : gt`Off cuts off T3 Code's program tools for it and its ${{ hosted: servers.hosted }} and ${{ master: servers.master }} MCP servers.`,
+    closesOwnPort
+      ? gt`Its plugin also stops listening for agents, so an MCP an agent wired to it itself is cut off too.`
+      : profile.mcp === undefined
+        ? gt`An MCP an agent wired to the program itself stays connected while the program runs.`
+        : gt`The program's own port stays open while it runs, so an MCP an agent wired to it itself still reaches it.`,
+    !closesOwnPort && profile.mcp?.portStaysOpenWarning === true
+      ? gt`Other accounts on this computer could reach that port too.`
+      : null,
+  ]
+    .filter((sentence) => sentence !== null)
+    .join(" ");
 }
 
 /** The programs `find` tries, and the one it resolves to on this server now. */
@@ -451,6 +485,9 @@ function ProfileDetails(props: {
         <Text className="text-sm">{props.installed}</Text>
       </Fact>
       <LaunchFacts listing={listing} />
+      <Fact label={gt({ context: "whether coding agents may use the program" })`Agents`}>
+        <Text className="text-sm">{allowAgentsCutOff(profile, gt)}</Text>
+      </Fact>
       <Fact label={gt({ context: "sound" })`Audio`}>
         <Text className="text-sm">
           {profile.launch.audio
@@ -866,7 +903,6 @@ function ProfileActions(props: {
   };
 
   if (editing) {
-    const previewText = current === null ? null : launchText(current.launch);
     return (
       <View className="gap-3">
         <Text className="text-sm font-t3-medium">
@@ -889,7 +925,7 @@ function ProfileActions(props: {
             {error}
           </Text>
         )}
-        {current === null || previewText === null ? (
+        {current === null ? (
           <Text className="text-xs text-foreground-muted">
             {gt`Preview it to see what it runs. Saving confirms exactly that.`}
           </Text>
@@ -899,10 +935,7 @@ function ProfileActions(props: {
               {gt`Saving confirms that this runs as you on this server whenever it opens:`}
             </Text>
             <Text className="text-xs">{foundText(current, gt)}</Text>
-            <Mono>{previewText.command}</Mono>
-            {previewText.env.map((variable) => (
-              <Mono key={variable}>{variable}</Mono>
-            ))}
+            <LaunchFacts listing={current} />
           </View>
         )}
         <View className="flex-row flex-wrap gap-2">

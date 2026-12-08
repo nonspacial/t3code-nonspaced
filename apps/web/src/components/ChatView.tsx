@@ -238,7 +238,7 @@ import { agentWorkingInBlender, workingInBlenderBannerItem } from "./blender/wor
 import {
   chatHostedBlenderThread,
   watchableHostedBlender,
-} from "@t3tools/client-runtime/state/hosted-blender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import { HostedBlenderPill } from "./blender/HostedBlenderPill";
 import { useHostedProgramState } from "../state/hostedProgram";
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";

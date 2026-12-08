@@ -5,6 +5,8 @@ import {
   type HostedProgramProfileId,
 } from "@t3tools/contracts";
 import type { ProgramMcpRegistration } from "@t3tools/provider-core/server/mcpSession";
+import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
+import type { ThreadId } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -13,7 +15,10 @@ import { programMcpRegistration } from "../provider/hostedBlenderMcp.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { AgentProfiles, confirmedMcp } from "./profileRoute.ts";
 
-/** What the person allows agents to do with each program, read from settings and profiles. */
+/**
+ * What the person allows agents to do with each program, read from settings and profiles, and
+ * which agent session holds a program's MCP under that.
+ */
 export class ProgramAgentSettings extends Context.Service<
   ProgramAgentSettings,
   {
@@ -24,6 +29,16 @@ export class ProgramAgentSettings extends Context.Service<
      * its own launch) that agents may use, whose MCP command the person confirmed.
      */
     readonly programMcps: Effect.Effect<ReadonlyArray<ProgramMcpRegistration>>;
+    /** The provider session holding the thread's MCP credential now, whatever it registered. */
+    readonly threadMcpSession: (threadId: ThreadId) => Effect.Effect<string | null>;
+    /**
+     * The provider session holding the thread's MCP of a profile other than Blender, while agents
+     * may use it and its MCP is still the one a person confirmed; else null.
+     */
+    readonly programMcpSession: (
+      threadId: ThreadId,
+      profile: HostedProgramProfileId,
+    ) => Effect.Effect<string | null>;
   }
 >()("t3/hostedProgram/ProgramAgentSettings") {}
 
@@ -32,6 +47,7 @@ export const layer = Layer.effect(
   Effect.gen(function* () {
     const settings = yield* ServerSettings.ServerSettingsService;
     const profileStore = yield* AgentProfiles;
+    const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
     // Unreadable settings count as switched off.
     const programAllowsAgents = (profile: HostedProgramProfileId) =>
       settings.getSettings.pipe(
@@ -52,6 +68,28 @@ export const layer = Layer.effect(
         );
         return allowed.map(programMcpRegistration);
       }),
+      threadMcpSession: Effect.fn("ProgramAgentSettings.threadMcpSession")(function* (threadId) {
+        return (yield* mcpSessions.read(threadId))?.providerSessionId ?? null;
+      }),
+      programMcpSession: Effect.fn("ProgramAgentSettings.programMcpSession")(
+        function* (threadId, profile) {
+          const session = yield* mcpSessions.read(threadId);
+          if (
+            session?.programMcps?.some((registration) => registration.profile === profile) !==
+              true ||
+            !(yield* programAllowsAgents(profile))
+          ) {
+            return null;
+          }
+          // A registration outlives a confirmation the person withdrew; it holds nothing then.
+          const confirmed = (yield* profileStore.current).find(
+            (candidate) => candidate.id === profile,
+          );
+          return confirmed !== undefined && confirmedMcp(confirmed) !== undefined
+            ? session.providerSessionId
+            : null;
+        },
+      ),
     });
   }),
 );

@@ -255,16 +255,23 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
 
   /**
    * The DRM clients a process has open: every file under /dev/dri, with its fdinfo. Null when
-   * one of them can't be read, since its memory is then unknown, not none.
+   * its files or one of them can't be read, since its memory is then unknown, not none; a
+   * process or file gone meanwhile holds nothing.
    */
   const drmClientsOf = Effect.fn("GpuMemory.drmClientsOf")(function* (pid: number) {
     const fdDir = path.join(procRoot, String(pid), "fd");
-    const fds = yield* fileSystem.readDirectory(fdDir).pipe(Effect.orElseSucceed(() => []));
+    const fds = yield* fileSystem.readDirectory(fdDir).pipe(
+      Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])),
+      Effect.orElseSucceed(() => null),
+    );
+    if (fds === null) return null;
     const clients = yield* Effect.forEach(fds, (fd) =>
       Effect.gen(function* () {
-        const target = yield* fileSystem
-          .readLink(path.join(fdDir, fd))
-          .pipe(Effect.orElseSucceed(() => ""));
+        const target = yield* fileSystem.readLink(path.join(fdDir, fd)).pipe(
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed("")),
+          Effect.orElseSucceed(() => null),
+        );
+        if (target === null) return null;
         if (!target.startsWith("/dev/dri/")) return undefined;
         const text = yield* readText(path.join(procRoot, String(pid), "fdinfo", fd));
         return text === undefined ? null : fdinfoFields(text);

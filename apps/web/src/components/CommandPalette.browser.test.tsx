@@ -99,8 +99,17 @@ vi.mock("../state/hostedProgram", async (original) => {
       openProgram: { ...actual.hostedProgramEnvironment.openProgram, ...allowed },
       quit: { ...actual.hostedProgramEnvironment.quit, ...allowed },
     },
+    useHostedBlenderSetupState: (() => null) as never,
+    // Each confirmed, with its program found: what the palette offers to open.
     useHostedProgramProfiles: ((environmentId: unknown) => ({
-      listings: environmentId === null ? null : entities.profiles.map((profile) => ({ profile })),
+      listings:
+        environmentId === null
+          ? null
+          : entities.profiles.map((profile) => ({
+              profile,
+              confirmed: true,
+              program: "/usr/bin/program",
+            })),
       error: null,
       refresh: () => {},
     })) as never,

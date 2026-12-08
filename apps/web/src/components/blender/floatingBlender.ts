@@ -1,4 +1,4 @@
-import { programOfThread } from "@t3tools/client-runtime/state/hosted-blender";
+import { programOfThread } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { BLENDER_PROFILE_ID, type HostedBlenderThreadState } from "@t3tools/contracts";
 
 import type { PreviewMiniPlayerSource } from "../../previewMiniPlayerStore";

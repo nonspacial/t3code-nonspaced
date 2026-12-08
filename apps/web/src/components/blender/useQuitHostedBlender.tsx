@@ -7,7 +7,7 @@ import {
   isOpenFileChanged,
   isQuitUnanswered,
   quitFileOf,
-} from "@t3tools/client-runtime/state/hosted-blender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import { hookAnswers } from "@t3tools/client-runtime/state/hosted-programs";
 import {
   BLENDER_PROFILE_ID,

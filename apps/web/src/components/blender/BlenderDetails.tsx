@@ -2,7 +2,7 @@ import {
   blenderUnsaved,
   otherPrograms,
   quitFileOf,
-} from "@t3tools/client-runtime/state/hosted-blender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import {
   BLENDER_PROFILE_ID,
   type HostedBlenderRole,

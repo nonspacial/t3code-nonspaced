@@ -47,6 +47,7 @@ import { hookSupports } from "./controlHook.ts";
 import { hasHookExtension, hookFactsOf } from "./programHooks.ts";
 import * as HostedProgram from "./HostedProgram.ts";
 import * as HostedBlenderAgents from "./HostedBlenderAgents.ts";
+import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
 import { ProgramAgentSettings } from "./ProgramAgentSettings.ts";
 import * as ProgramMcpProxy from "./ProgramMcpProxy.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -515,6 +516,20 @@ const make = Effect.gen(function* () {
     });
   const profiles = profileService.list.pipe(Effect.mapError(unreadable));
   const setupGates = yield* SetupGates;
+  const blenderSetup = yield* Effect.serviceOption(HostedBlenderSetup.HostedBlenderSetup);
+  /** Blender is installed when its setup check found it, as Settings says; unknown until then. */
+  const blenderFound = Option.isNone(blenderSetup)
+    ? Effect.succeed(false)
+    : blenderSetup.value.state.pipe(
+        Stream.runHead,
+        Effect.map((state) => {
+          const result = Option.getOrNull(state)?.result;
+          return (
+            result?.status === "checked" &&
+            result.checks.some((check) => check.item === "blender" && check.status === "ok")
+          );
+        }),
+      );
   const queue = yield* Effect.serviceOption(HeavyRunQueue.HeavyRunQueue);
   const budgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
   const timings = yield* AgentWaitTimings;
@@ -595,7 +610,7 @@ const make = Effect.gen(function* () {
     if (profile.mcp === undefined) return undefined;
     const holder = hookFactsOf(profile).ownsAgentListener
       ? yield* agents.currentSession(threadId)
-      : yield* agents.programMcpSession(threadId, profile.id);
+      : yield* agentSettings.programMcpSession(threadId, profile.id);
     if (holder !== session) return undefined;
     const servers = hostedProgramMcpServers(profile.id);
     return role === "master" ? servers.master : servers.hosted;
@@ -619,7 +634,7 @@ const make = Effect.gen(function* () {
       : yield* hostedPrograms.programGrant({ threadId, role, profile: profile.id, session });
     const current = listener
       ? yield* agents.currentSession(threadId)
-      : yield* agents.programMcpSession(threadId, profile.id);
+      : yield* agentSettings.programMcpSession(threadId, profile.id);
     return grant._tag === "granted" && current === session
       ? null
       : `Your access to this thread's ${profile.name} ended, or you never had it in this session, so T3 sends it no input. Call program_status to see why and how to get it back.`;
@@ -745,7 +760,7 @@ const make = Effect.gen(function* () {
     }
     // The thread's MCP credential, whatever it registered: a host without Blender has no
     // Blender session, and its agents still open other programs.
-    if ((yield* agents.threadMcpSession(target.threadId)) !== target.session) {
+    if ((yield* agentSettings.threadMcpSession(target.threadId)) !== target.session) {
       return yield* new HostedProgramToolError({
         reason: `The agent session that asked for ${target.profile.name} has ended, so T3 opens nothing for it.`,
       });
@@ -1128,7 +1143,12 @@ const make = Effect.gen(function* () {
     );
     const running = yield* Effect.forEach(yield* hostedPrograms.programs(threadId), (program) =>
       Effect.gen(function* () {
-        const { profile } = program;
+        // An unconfirmed profile's MCP is never registered: its program is driven as one without.
+        const profile = HostedProgramProfiles.agentProfileOf({
+          profile: program.profile,
+          confirmed:
+            known.find((entry) => entry.profile.id === program.profile.id)?.confirmed ?? true,
+        });
         if (!(yield* allows(profile.id))) return cutOff(profile.id, program.role, program.status);
         // A hook's own agent listener reports the file it serves.
         const listener = hookFactsOf(profile).ownsAgentListener;
@@ -1259,7 +1279,7 @@ const make = Effect.gen(function* () {
   const mayDrive = Effect.fnUntraced(function* (
     call: AgentCall & { readonly role?: HostedBlenderRole | undefined },
   ) {
-    const { profile } = yield* changing(call, "program_input");
+    const profile = HostedProgramProfiles.agentProfileOf(yield* changing(call, "program_input"));
     const refused = yield* grantRefusal(
       call.threadId,
       call.session,
@@ -1312,7 +1332,7 @@ const make = Effect.gen(function* () {
             confirmed,
             ...(profile.madeBy?.threadId === call.threadId ? { madeByYou: true } : {}),
             agentsAllowed: yield* agentSettings.programAllowsAgents(profile.id),
-            installed: program !== undefined || hasHookExtension(profile),
+            installed: hasHookExtension(profile) ? yield* blenderFound : program !== undefined,
             ...(program === undefined ? {} : { program }),
             opens: profile.project.kind,
             extensions: profile.project.extensions,

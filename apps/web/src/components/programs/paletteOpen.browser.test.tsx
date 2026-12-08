@@ -36,7 +36,7 @@ const setAvailable = (available: boolean) => {
   for (const listener of fake.listeners) listener();
 };
 
-vi.mock("./OpenInHostedBlender", async () => {
+vi.mock("../blender/OpenInHostedBlender", async () => {
   const { useEffect, useState, useSyncExternalStore } = await import("react");
   const subscribe = (listener: () => void) => {
     fake.listeners.add(listener);
@@ -106,7 +106,7 @@ vi.mock("~/hooks/useActiveProjectTarget", async () => {
   };
 });
 
-import { HostedBlenderOpenRequests, requestHostedBlenderOpen } from "./paletteOpen";
+import { ProgramOpenRequests, requestProgramOpen } from "./paletteOpen";
 
 const startup = () => {
   fake.available = true;
@@ -119,12 +119,12 @@ const startup = () => {
   fake.shown = blenderThread;
 };
 const pick = (relativePath: string) =>
-  act(() => requestHostedBlenderOpen(blenderThread, relativePath, blenderThread));
+  act(() => requestProgramOpen(blenderThread, relativePath, blenderThread));
 const answer = () => act(() => fake.answers.shift()?.());
 
 it("opens a pick once, and keeps nothing mounted once it is over", async () => {
   startup();
-  await using _screen = await render(<HostedBlenderOpenRequests />);
+  await using _screen = await render(<ProgramOpenRequests />);
   await pick("models/hero.blend");
   await vi.waitFor(() => expect(fake.opens).toEqual(["models/hero.blend"]));
   await vi.waitFor(() => expect(fake.mounted).toBe(0));
@@ -132,11 +132,9 @@ it("opens a pick once, and keeps nothing mounted once it is over", async () => {
 
 it("opens a pick the way its menu item asked: the default, or the other mode", async () => {
   startup();
-  await using _screen = await render(<HostedBlenderOpenRequests />);
+  await using _screen = await render(<ProgramOpenRequests />);
   await pick("models/hero.blend");
-  await act(() =>
-    requestHostedBlenderOpen(blenderThread, "models/prop.blend", blenderThread, false),
-  );
+  await act(() => requestProgramOpen(blenderThread, "models/prop.blend", blenderThread, false));
   await vi.waitFor(() => expect(fake.opens).toEqual(["models/hero.blend", "models/prop.blend"]));
   expect(fake.modes).toEqual([undefined, false]);
 });
@@ -145,7 +143,7 @@ it("opens a pick once under Strict Mode, whose effects start twice", async () =>
   startup();
   await using _screen = await render(
     <StrictMode>
-      <HostedBlenderOpenRequests />
+      <ProgramOpenRequests />
     </StrictMode>,
   );
   await pick("models/hero.blend");
@@ -156,7 +154,7 @@ it("opens a pick once under Strict Mode, whose effects start twice", async () =>
 it("opens a file picked twice before the first pick is over once", async () => {
   startup();
   fake.ask = true;
-  await using _screen = await render(<HostedBlenderOpenRequests />);
+  await using _screen = await render(<ProgramOpenRequests />);
   await pick("models/hero.blend");
   await pick("models/hero.blend");
   await vi.waitFor(() => expect(fake.opens).toEqual(["models/hero.blend"]));
@@ -168,7 +166,7 @@ it("opens a file picked twice before the first pick is over once", async () => {
 it("keeps a question about the desktop Blender until it is answered, the next pick waiting behind it", async () => {
   startup();
   fake.ask = true;
-  await using screen = await render(<HostedBlenderOpenRequests />);
+  await using screen = await render(<ProgramOpenRequests />);
   await pick("models/hero.blend");
   await expect
     .element(screen.getByRole("alertdialog", { name: "Asking models/hero.blend" }))
@@ -191,7 +189,7 @@ it("keeps a question about the desktop Blender until it is answered, the next pi
 it("drops a pick still waiting for the thread's Blender once another thread shows", async () => {
   startup();
   fake.available = false;
-  await using _screen = await render(<HostedBlenderOpenRequests />);
+  await using _screen = await render(<ProgramOpenRequests />);
   await pick("models/hero.blend");
   await vi.waitFor(() => expect(fake.mounted).toBe(1));
   await act(() => showThread(otherThread));
@@ -222,15 +220,9 @@ it("asks before opening a program the memory won't fit, holding the queue until 
     kind: "file",
     extensions: [".toe"],
   } as const;
-  await using _screen = await render(<HostedBlenderOpenRequests />);
+  await using _screen = await render(<ProgramOpenRequests />);
   await act(() =>
-    requestHostedBlenderOpen(
-      blenderThread,
-      "sets/live.toe",
-      blenderThread,
-      undefined,
-      touchDesigner,
-    ),
+    requestProgramOpen(blenderThread, "sets/live.toe", blenderThread, undefined, touchDesigner),
   );
   await pick("models/hero.blend");
   const dialog = page.getByRole("alertdialog");

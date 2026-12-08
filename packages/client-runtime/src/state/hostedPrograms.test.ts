@@ -12,6 +12,7 @@ import {
   fileProgramOf,
   launchText,
   profileInstalled,
+  profileOpenable,
   programsEntry,
   railItems,
   streamAccessState,
@@ -226,25 +227,61 @@ describe("profileInstalled", () => {
 });
 
 describe("fileProgramOf", () => {
-  const listing = (id: string, extensions: ReadonlyArray<string>, confirmed = true) =>
+  const listing = (
+    id: string,
+    extensions: ReadonlyArray<string>,
+    { confirmed = true, found = true }: { confirmed?: boolean; found?: boolean } = {},
+  ) =>
     ({
-      profile: { id, name: id, project: { kind: "file", extensions, defaultOpen: "direct" } },
+      profile: {
+        id,
+        name: id,
+        origin: id === "blender" ? "shipped" : "user",
+        ...(id === "blender" ? { hook: { extension: "blender" } } : {}),
+        project: { kind: "file", extensions, defaultOpen: "direct" },
+      },
       confirmed,
+      ...(found && id !== "blender" ? { program: `/usr/bin/${id}` } : {}),
     }) as unknown as Parameters<typeof fileProgramOf>[0][number];
   const listings = [
     listing("blender", [".blend"]),
     listing("freecad", [".FCStd"]),
     listing("touchdesigner", [".toe"]),
-    listing("krita", [".kra"], false),
+    listing("krita", [".kra"], { confirmed: false }),
+    listing("gimp", [".xcf"], { found: false }),
     listing("anything", []),
   ];
+  const blenderCheck = (status: "ok" | "missing") => ({
+    result: {
+      status: "checked" as const,
+      ready: status === "ok",
+      checks: [{ item: "blender" as const, status }],
+      distro: null,
+      packageManager: null,
+      capture: null,
+      commands: [],
+      checkedAt: 1,
+    },
+    checking: false,
+    installThreadId: null,
+  });
 
   it("opens a file in the confirmed program whose files it is, whatever the extension's case", () => {
-    expect(fileProgramOf(listings, "parts/Bracket.fcstd")?.id).toBe("freecad");
-    expect(fileProgramOf(listings, "show/set.toe")?.id).toBe("touchdesigner");
-    expect(fileProgramOf(listings, "models/hero.blend")?.id).toBe("blender");
-    // Unconfirmed, or a profile that takes any file: the viewer offers nothing.
-    expect(fileProgramOf(listings, "art/cover.kra")).toBeUndefined();
-    expect(fileProgramOf(listings, "notes.txt")).toBeUndefined();
+    expect(fileProgramOf(listings, null, "parts/Bracket.fcstd")?.id).toBe("freecad");
+    expect(fileProgramOf(listings, null, "show/set.toe")?.id).toBe("touchdesigner");
+    // Blender until its setup check says it isn't there, since opening it checks.
+    expect(fileProgramOf(listings, null, "models/hero.blend")?.id).toBe("blender");
+    expect(fileProgramOf(listings, blenderCheck("ok"), "models/hero.blend")?.id).toBe("blender");
+    expect(fileProgramOf(listings, blenderCheck("missing"), "models/hero.blend")).toBeUndefined();
+    // Unconfirmed, its program not found here, or a profile that takes any file: nothing.
+    expect(fileProgramOf(listings, null, "art/cover.kra")).toBeUndefined();
+    expect(fileProgramOf(listings, null, "art/cover.xcf")).toBeUndefined();
+    expect(fileProgramOf(listings, null, "notes.txt")).toBeUndefined();
+    // What a + menu or palette offers to open follows the same rule.
+    expect(
+      listings
+        .filter((entry) => profileOpenable(entry, blenderCheck("missing")))
+        .map((entry) => entry.profile.id),
+    ).toEqual(["freecad", "touchdesigner", "anything"]);
   });
 });
