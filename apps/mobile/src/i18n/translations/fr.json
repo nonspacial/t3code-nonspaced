@@ -11514,6 +11514,7 @@
   "af16a3ba429d7532": ["Fenêtre ", ["program"]],
   "4b129688be31afa6": "Cette session ne peut pas regarder ce programme.",
   "5716bc5d74bb044a": ["Un autre appareil a pris le contrôle de ", ["program"]],
+  "3374a5f5bc29b673": "Encodage logiciel",
   "446c6729a8da3853": "Agent au travail : interaction bloquée",
   "cbe0bc8e8cc3f4aa": "La visionneuse s’est arrêtée de manière inattendue.",
   "dde09928785b0105": "Hosted Blender est désactivé. Activez Programmes hébergés dans Paramètres › Programmes hébergés dans T3 Code sur le web ou sur ordinateur.",
@@ -12011,6 +12012,8 @@
   "a88a5f313dac798f": "Enregistré",
   "2ffa86fd5748d588": "Non enregistré : inconnu",
   "7d0fd0bf8ce51b3b": ["Mémoire de ", ["program"], " ", ["size"]],
+  "2697aa88cbd3254b": ["Mémoire GPU ", ["size"]],
+  "8bf48ae744fe9a73": "Encodage logiciel : l’encodeur du GPU a refusé ce flux, c’est donc le processeur qui l’encode",
   "bd6a58395e1d19d4": ["Les agents peuvent utiliser ", ["program"]],
   "20e9f5a5845c66cd": ["Les agents ne peuvent pas utiliser ", ["program"]],
   "19115238378aaf50": [

@@ -11491,6 +11491,7 @@
   "af16a3ba429d7532": [["program"], "-Fenster"],
   "4b129688be31afa6": "Diese Sitzung darf dieses Programm nicht ansehen.",
   "5716bc5d74bb044a": ["Ein anderes Gerät hat die Steuerung von ", ["program"], " übernommen"],
+  "3374a5f5bc29b673": "Software-Kodierung",
   "446c6729a8da3853": "Agent arbeitet: Eingabe blockiert",
   "cbe0bc8e8cc3f4aa": "Der Viewer wurde unerwartet beendet.",
   "dde09928785b0105": "Hosted Blender ist ausgeschaltet. Schalte in T3 Code im Web oder auf dem Desktop Gehostete Programme unter Einstellungen › Gehostete Programme ein.",
@@ -11986,6 +11987,8 @@
   "a88a5f313dac798f": "Gespeichert",
   "2ffa86fd5748d588": "Ungespeichert: unklar",
   "7d0fd0bf8ce51b3b": [["program"], "-Speicher ", ["size"]],
+  "2697aa88cbd3254b": ["GPU-Speicher ", ["size"]],
+  "8bf48ae744fe9a73": "Software-Kodierung: Der Encoder der GPU hat diesen Stream abgelehnt, daher kodiert ihn die CPU",
   "bd6a58395e1d19d4": ["Agenten können ", ["program"], " nutzen"],
   "20e9f5a5845c66cd": ["Agenten können ", ["program"], " nicht nutzen"],
   "19115238378aaf50": [

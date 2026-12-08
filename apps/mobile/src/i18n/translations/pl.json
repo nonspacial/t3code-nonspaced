@@ -12524,6 +12524,7 @@
   "af16a3ba429d7532": ["Okno ", ["program"]],
   "4b129688be31afa6": "Ta sesja nie może oglądać tego programu.",
   "5716bc5d74bb044a": ["Inne urządzenie przejęło kontrolę nad ", ["program"]],
+  "3374a5f5bc29b673": "Kodowanie programowe",
   "446c6729a8da3853": "Agent pracuje: interakcja zablokowana",
   "cbe0bc8e8cc3f4aa": "Podgląd nieoczekiwanie się zatrzymał.",
   "dde09928785b0105": "Hostowany Blender jest wyłączony. Włącz Hostowane programy w Ustawienia › Hostowane programy w T3 Code na webie lub desktopie.",
@@ -13021,6 +13022,8 @@
   "a88a5f313dac798f": "Zapisane",
   "2ffa86fd5748d588": "Niezapisane: nie wiadomo",
   "7d0fd0bf8ce51b3b": ["Pamięć ", ["program"], "a: ", ["size"]],
+  "2697aa88cbd3254b": ["Pamięć GPU ", ["size"]],
+  "8bf48ae744fe9a73": "Kodowanie programowe: koder GPU odrzucił ten strumień, więc koduje go procesor",
   "bd6a58395e1d19d4": ["Agenci mogą używać ", ["program"], "a"],
   "20e9f5a5845c66cd": ["Agenci nie mogą używać ", ["program"], "a"],
   "19115238378aaf50": [

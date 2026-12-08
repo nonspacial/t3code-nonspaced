@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { blenderViewerReducer, initialBlenderViewer } from "./blender-stream-document";
+import {
+  blenderStreamMessage,
+  blenderViewerReducer,
+  initialBlenderViewer,
+} from "./blender-stream-document";
 
 describe("mobile Blender viewer recovery", () => {
   it("refreshes a refused ticket a few times, then keeps trying with backoff while it can't reach the stream", () => {
@@ -35,5 +39,19 @@ describe("mobile Blender viewer recovery", () => {
     expect(state.status).toBe("error");
     state = blenderViewerReducer(state, { type: "reconnect", viewer: "v3" });
     expect(state).toMatchObject({ status: "connecting", viewer: "v3" });
+  });
+});
+
+describe("mobile Blender stream bridge", () => {
+  it("carries the stream's stats across whole, as web reads them", () => {
+    const stats = {
+      type: "stats",
+      encoder: "x264enc",
+      target: "window",
+      memoryBytes: 1024,
+      gpuMemoryBytes: 2048,
+      softwareEncode: true,
+    };
+    expect(blenderStreamMessage(JSON.stringify(stats))).toEqual(stats);
   });
 });

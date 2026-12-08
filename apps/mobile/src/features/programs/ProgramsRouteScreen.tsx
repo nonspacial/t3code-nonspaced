@@ -73,6 +73,7 @@ import {
   ReloadNotices,
   StateMessage,
 } from "../blender/BlenderPane";
+import type { BlenderStreamStats } from "../blender/blender-stream-document";
 import type { BlenderStreamRef } from "../blender/BlenderStreamWebView";
 import { RailLayout } from "../layout/RailLayout";
 import { openSettings } from "../settings/settings-navigation";
@@ -712,7 +713,7 @@ function RunningProgram(
   // Control actions only while the stream plays: a replacement socket can say who controls
   // before any frame, while the notice says the stream can't be reached.
   const [streamLive, setStreamLive] = useState(false);
-  const [memoryBytes, setMemoryBytes] = useState<number | null>(null);
+  const [streamStats, setStreamStats] = useState<BlenderStreamStats | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const streamRef = useRef<BlenderStreamRef>(null);
   // The stream's answer to a frame request, which Screenshot waits on.
@@ -851,7 +852,7 @@ function RunningProgram(
           bottomInset={insets.bottom}
           streamRef={streamRef}
           onControl={setControl}
-          onMemory={setMemoryBytes}
+          onMemory={setStreamStats}
           onLive={setStreamLive}
           onFrame={(frame) => {
             const resolve = frameRequest.current;
@@ -866,7 +867,9 @@ function RunningProgram(
       <ProgramDetails
         {...props}
         name={name}
-        memoryBytes={memoryBytes}
+        memoryBytes={streamStats?.memoryBytes ?? null}
+        gpuMemoryBytes={streamStats?.gpuMemoryBytes ?? null}
+        softwareEncode={streamStats?.softwareEncode === true}
         open={detailsOpen}
         onClose={() => setDetailsOpen(false)}
       />
@@ -886,6 +889,8 @@ function ProgramDetails(
     readonly role?: "master";
     readonly name: string;
     readonly memoryBytes: number | null;
+    readonly gpuMemoryBytes: number | null;
+    readonly softwareEncode: boolean;
     readonly open: boolean;
     readonly onClose: () => void;
   },
@@ -984,6 +989,16 @@ function ProgramDetails(
               {gt`${{ program }} memory ${{ size: formatAttachmentSize(props.memoryBytes, messages, locale) }}`}
             </AppText>
           )}
+          {props.gpuMemoryBytes === null ? null : (
+            <AppText className="font-mono text-sm text-foreground-muted">
+              {gt`GPU memory ${{ size: formatAttachmentSize(props.gpuMemoryBytes, messages, locale) }}`}
+            </AppText>
+          )}
+          {props.softwareEncode ? (
+            <AppText className="text-sm text-warning-foreground">
+              {gt`Software encode: the GPU's encoder refused this stream, so the CPU encodes it`}
+            </AppText>
+          ) : null}
         </View>
         <View className="gap-1">
           <AppText className="text-sm">

@@ -11371,6 +11371,7 @@
   "af16a3ba429d7532": [["program"], "-fönster"],
   "4b129688be31afa6": "Den här sessionen får inte titta på det här programmet.",
   "5716bc5d74bb044a": ["En annan enhet tog kontrollen över ", ["program"]],
+  "3374a5f5bc29b673": "Programvarukodning",
   "446c6729a8da3853": "Agenten arbetar: interaktion blockerad",
   "cbe0bc8e8cc3f4aa": "Visaren stoppades oväntat.",
   "dde09928785b0105": "Hosted Blender är avstängt. Slå på Hostade program under Inställningar › Hostade program i T3 Code på webben eller datorn.",
@@ -11866,6 +11867,8 @@
   "a88a5f313dac798f": "Sparat",
   "2ffa86fd5748d588": "Osparat: okänt",
   "7d0fd0bf8ce51b3b": [["program"], "s minne ", ["size"]],
+  "2697aa88cbd3254b": ["GPU-minne ", ["size"]],
+  "8bf48ae744fe9a73": "Programvarukodning: GPU:ns kodare avvisade den här strömmen, så processorn kodar den",
   "bd6a58395e1d19d4": ["Agenter kan använda ", ["program"]],
   "20e9f5a5845c66cd": ["Agenter kan inte använda ", ["program"]],
   "19115238378aaf50": [

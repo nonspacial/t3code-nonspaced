@@ -74,9 +74,13 @@ const BlenderStreamMessage = Schema.Union([
     encoder: Schema.String,
     target: Schema.Literals(["window", "output"]),
     memoryBytes: Schema.NullOr(Schema.Number),
+    gpuMemoryBytes: Schema.optionalKey(Schema.Number),
+    /** The hardware encoder refused a session, so this stream encodes on the CPU. */
+    softwareEncode: Schema.optionalKey(Schema.Boolean),
   }),
 ]);
 export type BlenderStreamMessage = typeof BlenderStreamMessage.Type;
+export type BlenderStreamStats = Extract<BlenderStreamMessage, { readonly type: "stats" }>;
 
 const decodeMessage = Schema.decodeUnknownOption(Schema.fromJsonString(BlenderStreamMessage));
 
