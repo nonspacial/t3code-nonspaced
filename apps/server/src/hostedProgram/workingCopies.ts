@@ -504,7 +504,11 @@ export const createWorkingCopy = Effect.fnUntraced(function* (master: string, wo
         Effect.catch(() =>
           fileSystem
             .chmod(partial, 0o600)
-            .pipe(Effect.andThen(Effect.try(() => posixAcl().set(partial, null)))),
+            .pipe(
+              Effect.andThen(
+                Effect.try({ try: () => posixAcl().set(partial, null), catch: () => "acl" }),
+              ),
+            ),
         ),
       );
       return yield* publishAt(partial, workingCopy);
@@ -546,12 +550,12 @@ const keepAccess = Effect.fnUntraced(function* (source: string, target: string) 
   const fileSystem = yield* FileSystem.FileSystem;
   const { mode, uid, gid } = yield* fileSystem.stat(source);
   if (Option.isNone(uid) || Option.isNone(gid)) return yield* Effect.fail("no owner");
-  const acl = yield* Effect.try(() => posixAcl().get(source));
+  const acl = yield* Effect.try({ try: () => posixAcl().get(source), catch: () => "acl" });
   yield* fileSystem.chown(target, uid.value, gid.value);
   yield* fileSystem.chmod(target, mode & 0o7777);
-  yield* Effect.try(() => posixAcl().set(target, acl));
+  yield* Effect.try({ try: () => posixAcl().set(target, acl), catch: () => "acl" });
   const kept = yield* fileSystem.stat(target);
-  const keptAcl = yield* Effect.try(() => posixAcl().get(target));
+  const keptAcl = yield* Effect.try({ try: () => posixAcl().get(target), catch: () => "acl" });
   if (
     !Option.contains(kept.uid, uid.value) ||
     !Option.contains(kept.gid, gid.value) ||
