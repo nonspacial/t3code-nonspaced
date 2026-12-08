@@ -1842,6 +1842,34 @@ describe("HeavyRunQueue hosted programs", () => {
     ),
   );
 
+  it.effect("credits no GPU use once a reading turns unknown, and keeps the peak it saw", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const gpu = Effect.succeed({ budgetBytes: 5 * GiB, room: 10 * GiB });
+        yield* Effect.scoped(
+          Effect.gen(function* () {
+            const hold = yield* queue.holdProgram({
+              ...blender("p1", "thread-1", GiB),
+              gpuBudgetBytes: 6 * GiB,
+            });
+            // Using 5 of its 6: 1 still to grow, so 9 of the GPU's 10 are spare.
+            yield* hold.report({ usedBytes: GiB, gpuUsedBytes: 5 * GiB });
+            // Unknown now: it may use none or all of its budget, so all 6 count again.
+            yield* hold.report({ usedBytes: GiB, gpuUsedBytes: undefined });
+            expect((yield* queue.status).programs).toMatchObject([{ id: "p1" }]);
+            expect((yield* queue.status).programs?.[0]?.gpuUsedBytes).toBeUndefined();
+            expect(
+              yield* queue.reserveProgram({ ...blender("r2", "thread-2", GiB), gpu }),
+            ).toMatchObject({ reserved: false, short: "gpuMemory" });
+          }),
+        );
+        expect(yield* queue.programPeaks("blender")).toMatchObject({ gpuPeakBytes: 5 * GiB });
+      }),
+    ),
+  );
+
   it.effect("reserves a person's open in one step, refusing a second that no longer fits", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
