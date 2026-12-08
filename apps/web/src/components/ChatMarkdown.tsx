@@ -1008,9 +1008,11 @@ function useChatMarkdownState(
           ? resolveWorkspaceFilePath(path, cwd)
           : path;
       const openFile = () =>
-        useRightPanelStore
-          .getState()
-          .openFile(threadRef, target, fileLinkMeta.line, undefined, fileLinkMeta.view);
+        fileLinkMeta.view === undefined
+          ? useRightPanelStore.getState().openFile(threadRef, target, fileLinkMeta.line, undefined)
+          : useRightPanelStore
+              .getState()
+              .openFile(threadRef, target, fileLinkMeta.line, undefined, fileLinkMeta.view);
       if (isBlendFile(target)) {
         void openBlendLink({
           threadRef,
