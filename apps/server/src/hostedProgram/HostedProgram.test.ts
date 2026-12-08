@@ -15997,8 +15997,8 @@ describe("Several programs in one thread", () => {
       const { origin: _origin, ...draft } = FAKECAD;
       yield* profiles.agentSave({ ...draft, id: "theirs", name: "Theirs" }, otherThreadId);
       // Its MCP is never registered while unconfirmed, so it drives the program without one.
-      const mcp = { command: ["fakecad-mcp"], readOnlyTools: [], portStaysOpenWarning: false };
-      yield* profiles.agentSave({ ...draft, id: "mine", name: "Mine", mcp }, threadId);
+      const { origin: _mcpOrigin, ...withMcp } = FAKECAD_MCP;
+      yield* profiles.agentSave({ ...withMcp, id: "mine", name: "Mine" }, threadId);
       allowAgents("theirs", true);
       allowAgents("mine", true);
       const open = (profile: string) =>
