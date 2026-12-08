@@ -3,6 +3,7 @@ import { GitPreparePullRequestThreadInput, GitRunStackedActionInput } from "./gi
 import {
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthPreviewOperateScope,
@@ -196,6 +197,10 @@ export function clientRpcRequiredScopes(
   }
   if (HOSTED_PROGRAM_PROFILE_WRITES.has(method)) {
     return [AuthSettingsWriteScope, AuthTerminalOperateScope];
+  }
+  // Copy-back replaces a file in the workspace, as writing one does.
+  if (method === WS_METHODS.hostedProgramCopyBack) {
+    return [AuthOrchestrationOperateScope, AuthFilesystemWriteScope];
   }
   return Object.hasOwn(CLIENT_GUARDED_RPC_SCOPES, method)
     ? [CLIENT_GUARDED_RPC_SCOPES[method as ClientGuardedRpcTag]]

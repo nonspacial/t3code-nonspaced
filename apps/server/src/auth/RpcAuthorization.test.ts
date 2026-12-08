@@ -2,6 +2,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
@@ -1089,6 +1090,8 @@ describe("hosted program profile authorization", () => {
     WS_METHODS.hostedProgramResetProfile,
     WS_METHODS.hostedProgramDeleteProfile,
     WS_METHODS.hostedProgramConfirmProfile,
+    // Replaces a file in the workspace: operating the thread and writing its files.
+    WS_METHODS.hostedProgramCopyBack,
   ] as const;
   type Tested = (typeof tested)[number];
   const group = WsRpcGroup.omit(
@@ -1124,6 +1127,11 @@ describe("hosted program profile authorization", () => {
     [WS_METHODS.hostedProgramResetProfile]: { profile: "blender" },
     [WS_METHODS.hostedProgramDeleteProfile]: { profile: "fakecad" },
     [WS_METHODS.hostedProgramConfirmProfile]: { profile: "fakecad", revision: "abc" },
+    [WS_METHODS.hostedProgramCopyBack]: {
+      threadId: "thread-1",
+      copy: "/w/a.wip.fcad",
+      profile: "fakecad",
+    },
   } as const;
   const writes = [
     WS_METHODS.hostedProgramPreviewProfile,
@@ -1146,6 +1154,7 @@ describe("hosted program profile authorization", () => {
         [WS_METHODS.hostedProgramListProfiles]: null,
         ...Object.fromEntries(writes.map((method) => [method, AuthSettingsWriteScope])),
         [WS_METHODS.hostedProgramConfirmProfile]: AuthTerminalOperateScope,
+        [WS_METHODS.hostedProgramCopyBack]: AuthOrchestrationOperateScope,
       } as Record<Tested, string | null>,
     },
     {
@@ -1155,6 +1164,7 @@ describe("hosted program profile authorization", () => {
         [WS_METHODS.hostedProgramListProfiles]: null,
         ...Object.fromEntries(writes.map((method) => [method, AuthTerminalOperateScope])),
         [WS_METHODS.hostedProgramConfirmProfile]: AuthTerminalOperateScope,
+        [WS_METHODS.hostedProgramCopyBack]: AuthOrchestrationOperateScope,
       } as Record<Tested, string | null>,
     },
     {
@@ -1164,6 +1174,7 @@ describe("hosted program profile authorization", () => {
         [WS_METHODS.hostedProgramListProfiles]: null,
         ...Object.fromEntries(writes.map((method) => [method, AuthSettingsWriteScope])),
         [WS_METHODS.hostedProgramConfirmProfile]: null,
+        [WS_METHODS.hostedProgramCopyBack]: AuthOrchestrationOperateScope,
       } as Record<Tested, string | null>,
     },
     {
@@ -1178,15 +1189,26 @@ describe("hosted program profile authorization", () => {
         [WS_METHODS.hostedProgramListProfiles]: null,
         ...Object.fromEntries(writes.map((method) => [method, AuthSettingsWriteScope])),
         [WS_METHODS.hostedProgramConfirmProfile]: AuthTerminalOperateScope,
+        [WS_METHODS.hostedProgramCopyBack]: AuthFilesystemWriteScope,
       } as Record<Tested, string | null>,
     },
     {
-      name: "settings:write plus terminal:operate does everything",
+      name: "settings:write plus terminal:operate does everything to profiles",
       scopes: [AuthOrchestrationReadScope, AuthSettingsWriteScope, AuthTerminalOperateScope],
-      refused: Object.fromEntries(tested.map((method) => [method, null])) as Record<
-        Tested,
-        string | null
-      >,
+      refused: {
+        ...Object.fromEntries(tested.map((method) => [method, null])),
+        [WS_METHODS.hostedProgramCopyBack]: AuthOrchestrationOperateScope,
+      } as Record<Tested, string | null>,
+    },
+    {
+      name: "operate plus filesystem:write copies back and changes no profile",
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope, AuthFilesystemWriteScope],
+      refused: {
+        [WS_METHODS.hostedProgramListProfiles]: null,
+        ...Object.fromEntries(writes.map((method) => [method, AuthSettingsWriteScope])),
+        [WS_METHODS.hostedProgramConfirmProfile]: AuthTerminalOperateScope,
+        [WS_METHODS.hostedProgramCopyBack]: null,
+      } as Record<Tested, string | null>,
     },
   ];
 
@@ -1225,6 +1247,14 @@ describe("hosted program profile authorization", () => {
             group.toLayerHandler(
               WS_METHODS.hostedProgramConfirmProfile,
               changed(WS_METHODS.hostedProgramConfirmProfile),
+            ),
+            group.toLayerHandler(WS_METHODS.hostedProgramCopyBack, () =>
+              Effect.sync(
+                () => (
+                  handled.push(WS_METHODS.hostedProgramCopyBack),
+                  { status: "copied" as const }
+                ),
+              ),
             ),
             RpcAuthorization.layer(scopes),
           ),
