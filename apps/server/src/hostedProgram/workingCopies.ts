@@ -227,7 +227,9 @@ export const copyOut = Effect.fnUntraced(function* (from: string, held: string) 
   const before = yield* sizeAndTime(fileSystem, from);
   if (before === null) return null;
   const partial = `${held}.partial`;
+  // Held with exactly its access, or not held: the original stays until the copy is whole.
   const copied = yield* fileSystem.copyFile(from, partial).pipe(
+    Effect.andThen(keepAccess(from, partial)),
     Effect.andThen(syncFile(fileSystem, partial)),
     Effect.andThen(fileSystem.rename(partial, held)),
     Effect.andThen(sizeAndTime(fileSystem, held)),
@@ -387,6 +389,7 @@ export const copyBack = Effect.fnUntraced(function* (held: string, to: string) {
       });
       const partial = path.join(staging, "copy.blend");
       yield* fileSystem.copyFile(held, partial);
+      yield* keepAccess(held, partial);
       yield* syncFile(fileSystem, partial);
       const [source, staged] = yield* Effect.all([
         sizeAndTime(fileSystem, held),

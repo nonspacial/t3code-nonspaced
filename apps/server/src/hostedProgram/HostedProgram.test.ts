@@ -2656,6 +2656,45 @@ describe("B19: a finished thread's working copy is held", () => {
     },
   );
 
+  it.live("across drives a copy keeps who may read it, held and put back", () =>
+    Effect.gen(function* () {
+      const { at, record, heldWhen, heldFile, stateFile, start } = yield* heldHost(
+        "held-other-drive-access",
+        { fileSystem: otherDrive(() => Effect.void) },
+      );
+      const aclOf = (file: string) =>
+        NodeChildProcess.execFileSync("getfacl", ["-p", "--omit-header", "--skip-base", file], {
+          encoding: "utf8",
+        });
+      NodeFS.chmodSync(at(COPY), 0o600);
+      const acl = (() => {
+        try {
+          NodeChildProcess.execFileSync("setfacl", ["-m", "u:nobody:r", at(COPY)]);
+          return aclOf(at(COPY));
+        } catch {
+          return null;
+        }
+      })();
+      const accessOf = (file: string) => ({
+        mode: NodeFS.statSync(file).mode & 0o7777,
+        acl: acl === null ? null : aclOf(file),
+      });
+      const before = accessOf(at(COPY));
+      const service = yield* start;
+      yield* record(service);
+      yield* service.closeOnSettle({ threadId });
+      const [held] = yield* heldWhen(service, (list) => list.length === 1);
+      const heldAt = [stateFile(held!.id), heldFile(held!.id)].find((file) =>
+        NodeFS.existsSync(file),
+      );
+      expect(NodeFS.existsSync(at(COPY))).toBe(false);
+      expect(accessOf(heldAt!)).toEqual(before);
+      yield* service.putBackHeld({ threadId, path: at(COPY) });
+      expect(NodeFS.readFileSync(at(COPY), "utf8")).toBe("working copy");
+      expect(accessOf(at(COPY))).toEqual(before);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("holds a copy in T3's state when the held folder leads out of the workspace", () =>
     Effect.gen(function* () {
       const { dir, workspace, at, record, heldWhen, stateFile, start } = yield* heldHost(
