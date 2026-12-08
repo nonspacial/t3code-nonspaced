@@ -11934,6 +11934,61 @@ describe("A program whose hook reloads", () => {
 });
 
 describe("A program whose hook only restores", () => {
+  it.effect("a crashed card says where its kept copy is, since Reopen can't restore it", () =>
+    Effect.gen(function* () {
+      const dir = yield* tempDir("hook-restores-card");
+      const real = NodeFS.realpathSync(dir);
+      const launchDir = NodePath.join(
+        dir,
+        "userdata",
+        "hosted-programs",
+        "fakecad",
+        "launches",
+        "left",
+      );
+      NodeFS.mkdirSync(NodePath.join(launchDir, "tmp"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
+      NodeFS.writeFileSync(
+        NodePath.join(launchDir, "launch.json"),
+        JSON.stringify({
+          threadId,
+          relativePath: "drawing.fcad",
+          role: "working",
+          workspaceRoot: real,
+          profile: "fakecad",
+        }),
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(launchDir, "tmp", "drawing_1_autosave.fcad"),
+        "autosaved work",
+      );
+      const restores: HostedProgramProfile = {
+        ...HOOK_RESTORES,
+        recovery: { files: [{ name: "{stem}_#_autosave.fcad" }], note: "FakeCAD autosaves." },
+      };
+      const bin = fakeTools(dir);
+      const service = yield* serviceFor(
+        layerFor({
+          env: { PATH: bin },
+          helper: NodePath.join(bin, "helper"),
+          workspaceRoot: dir,
+          baseDir: dir,
+        }).pipe(
+          Layer.provide(Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, restores]))),
+        ),
+      );
+      const state = yield* service
+        .threadState(threadId)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      const [crashed] = othersOf(state);
+      assert(crashed?.status === "crashed");
+      const [copy] = crashed.copies;
+      expect(copy?.recovery).toBe(true);
+      assert(copy?.copyPath !== undefined, "the card names where the copy is");
+      expect(NodeFS.readFileSync(copy.copyPath, "utf8")).toBe("autosaved work");
+    }).pipe(Effect.scoped),
+  );
+
   it.live("records that its launch stages a restore's work, for its end and salvage to keep", () =>
     Effect.gen(function* () {
       const { dir, openRunning, launchRecord } = yield* fakecad(
