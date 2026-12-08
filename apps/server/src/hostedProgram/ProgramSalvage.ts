@@ -249,11 +249,26 @@ export const makeSalvage = Effect.fn("ProgramSalvage.make")(function* (host: Sal
   /** Keeps what a launch a stopped server left behind holds, then removes it. */
   const salvage = Effect.fn("HostedProgram.salvage")(
     function* (launchDir: string) {
-      const launch = decodeLaunchRecord(
-        yield* fileSystem
-          .readFileString(path.join(launchDir, "launch.json"))
-          .pipe(Effect.orElseSucceed(() => "")),
+      // A record or folder that can't be read fails the salvage, so the launch stays.
+      const notFound = (error: PlatformError) => error.reason._tag === "NotFound";
+      const listed = (dir: string) =>
+        fileSystem
+          .readDirectory(dir)
+          .pipe(Effect.catchIf(notFound, () => Effect.succeed<ReadonlyArray<string>>([])));
+      const text = yield* fileSystem.readFileString(path.join(launchDir, "launch.json")).pipe(
+        Effect.asSome,
+        Effect.catchIf(notFound, () => Effect.succeedNone),
       );
+      const launch = Option.flatMap(text, decodeLaunchRecord);
+      if (
+        Option.isNone(launch) &&
+        (Option.isSome(text) || (yield* listed(path.join(launchDir, "tmp"))).length > 0)
+      ) {
+        return yield* Effect.logWarning(
+          "kept a hosted program's launch folder whose record can't be read",
+          { launchDir },
+        );
+      }
       if (Option.isSome(launch)) {
         const read = (name: string) =>
           fileSystem
@@ -343,9 +358,7 @@ export const makeSalvage = Effect.fn("ProgramSalvage.make")(function* (host: Sal
         // Another program's launch from before its rules were recorded may hold an autosave
         // today's rules miss: while its folder holds anything, it stays.
         if (named !== undefined && rules === undefined) {
-          const tmpLeft = yield* fileSystem
-            .readDirectory(path.join(launchDir, "tmp"))
-            .pipe(Effect.orElseSucceed(() => []));
+          const tmpLeft = yield* listed(path.join(launchDir, "tmp"));
           if (tmpLeft.length > 0) {
             return yield* Effect.logWarning(
               "kept a hosted program's launch folder whose recovery rules are unknown",

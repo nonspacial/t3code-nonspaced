@@ -9,6 +9,8 @@ import { Spinner } from "~/components/ui/spinner";
 import {
   type AssetResource,
   AuthPreviewOperateScope,
+  BLENDER_PROFILE_ID,
+  type HostedProgramProfile,
   type EditorId,
   type EnvironmentId,
   type ProjectId,
@@ -72,6 +74,12 @@ import { clientHostEnvironmentAtom } from "~/state/clientHostEnvironment";
 import { OpenInPicker } from "~/components/chat/OpenInPicker";
 import { isBlendFile } from "~/components/blender/blendLinks";
 import { OpenInHostedBlender } from "~/components/blender/OpenInHostedBlender";
+import { ProfileIcon } from "~/components/programs/ProfileIcon";
+import { useOpenInProgram } from "~/components/programs/useOpenInProgram";
+import { fileProgramOf } from "@t3tools/client-runtime/state/hosted-programs";
+import { servesHostedPrograms } from "@t3tools/client-runtime/state/hosted-program-environment";
+import { useServerConfigs } from "~/state/entities";
+import { useHostedProgramProfiles } from "~/state/hostedProgram";
 import { fileManagerActionForPath } from "~/components/chat/OpenInPicker.logic";
 import { MediaVideoPlayer } from "~/components/media/MediaVideoPlayer";
 import { MediaActions, type MediaActionSource } from "~/components/media/MediaActions";
@@ -1338,6 +1346,34 @@ function initialExplorerOpen(): boolean {
   }
 }
 
+/** Opens the file in a confirmed program other than Blender whose files it is, as mobile offers. */
+function OpenInProgramAction(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly relativePath: string;
+  readonly program: HostedProgramProfile;
+}) {
+  const gt = useGT();
+  const { project } = props.program;
+  const opener = useOpenInProgram(props.threadRef, {
+    id: props.program.id,
+    name: props.program.name,
+    kind: project.kind,
+    extensions: project.kind === "file" ? project.extensions : [],
+  });
+  if (!opener.available) return null;
+  return (
+    <>
+      <FileSurfaceAction
+        label={gt`Open in ${{ program: props.program.name }}`}
+        onPress={() => void opener.open(props.relativePath)}
+      >
+        <ProfileIcon icon={props.program.icon} className="size-3.5" />
+      </FileSurfaceAction>
+      {opener.dialog}
+    </>
+  );
+}
+
 export default function FilePreviewPanel(props: FilePreviewPanelProps) {
   const relativePath =
     props.attachment === undefined
@@ -1424,6 +1460,16 @@ function FilePreviewPanelContent({
   const isHtml = relativePath !== null && !isPdf && isBrowserPreviewFile(relativePath);
   const isHostFile =
     attachment !== undefined || (relativePath !== null && isHostPath(relativePath));
+  // Any other program's file opens in its program; a host without hosted programs lists none.
+  // Blender opens from its own preview, so its setup doesn't decide here.
+  const servesPrograms = servesHostedPrograms(useServerConfigs().get(environmentId));
+  const programListings = useHostedProgramProfiles(
+    servesPrograms && relativePath !== null && !isHostFile && !isBlend ? environmentId : null,
+  ).listings;
+  const fileProgram =
+    programListings === null || relativePath === null
+      ? undefined
+      : fileProgramOf(programListings, null, relativePath);
   const fileAccess = useFilesystemReadAccess(environmentId, m);
   const { canReadFiles } = fileAccess;
   const canWriteFiles = useEnvironmentScope(environmentId, AuthFilesystemWriteScope);
@@ -1841,6 +1887,13 @@ function FilePreviewPanelContent({
               draftCwd={draft ? cwd : null}
               name={relativePath}
               copyContents={copyLargeText}
+            />
+          ) : null}
+          {relativePath && fileProgram !== undefined && fileProgram.id !== BLENDER_PROFILE_ID ? (
+            <OpenInProgramAction
+              threadRef={threadRef}
+              relativePath={relativePath}
+              program={fileProgram}
             />
           ) : null}
           {canOpenInBrowser ? (

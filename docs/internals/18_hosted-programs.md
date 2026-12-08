@@ -87,8 +87,9 @@ the thread's turns ends, the person's included, since the install usually happen
 "go ahead".
 
 - Only an unmodified shipped profile's install steps for this distro reach the agent as steps to
-  run. Any other profile's steps were written by a person or an agent, so the prompt makes them a
-  proposal the agent shows and runs only once the person agrees.
+  run, and only while none runs a script it downloads, which nobody at T3 read at the version it
+  fetches. Any other steps the prompt makes a proposal the agent shows and runs only once the
+  person agrees.
 - A Create thread whose agent was refused its profile (unconfirmed, or Allow agents off) has handed
   back ([`setupGates.ts`](../../apps/server/src/hostedProgram/setupGates.ts)). Once the profile is
   both confirmed and allowed to agents, the thread whose agent made it is told once per revision to
@@ -145,12 +146,15 @@ not unsaved work over a file, so its record is kept apart from recovery copies. 
 recorded is moved or deleted, and only while it is a regular file with one name, placed as that
 thread's copy of that master: T3 can't tell a person's save under that name from the program's.
 
-It is held in the workspace's `.t3/held-working-copies/`, never on the OS drive T3's state is on,
-since a scene can be gigabytes; git status can't see it, so storage cleanup keeps a worktree with
-anything held. Another program can save that path at any instant, so the copy is never deleted by
-name, and each move leaves the copy whole on one side or the other, which whatever acts next
-finishes from. Each copy's moves run under a lock that every open of a recorded copy also takes. An
-answer to a hold names when it was held, so it never reaches a later hold.
+It is held in the workspace's `.t3/held-working-copies/`, on the project's drive, since a scene can
+be gigabytes; git status can't see it, so storage cleanup keeps a worktree with anything held. Where
+that can't be (a workspace that isn't known, a `.t3` that is a symlink, or the copy across a mount
+from that folder) it falls back to T3's state, which may be the OS drive: copied there with its
+owner, group, mode and ACL, and removed from the project only once that copy is whole. Another
+program can save that path at any instant, so the copy is never deleted by name, and each move
+leaves the copy whole on one side or the other, which whatever acts next finishes from. Each copy's
+moves run under a lock that every open of a recorded copy also takes. An answer to a hold names when
+it was held, so it never reaches a later hold.
 
 Whether the master moved on is read only where T3 reads that master anyway; nothing watches it.
 The daily pass forgets a copy whose file is gone only while its workspace root and master are

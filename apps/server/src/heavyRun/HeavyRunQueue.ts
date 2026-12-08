@@ -203,7 +203,8 @@ export type ProgramReservation =
 export interface ProgramHold {
   /**
    * What it uses now and who shares it; the queue keeps its largest use as the profile's peak
-   * when it ends. Written to the shared file only on a change worth it.
+   * when it ends. Written to the shared file only on a change worth it. Without `gpuUsedBytes`,
+   * its GPU use is unknown until a reading comes, while the peak keeps what readings showed.
    */
   readonly report: (sample: {
     readonly holder?: string | undefined;
@@ -1703,7 +1704,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     let peak = 0;
     // Null until a GPU reading comes: a program the GPU can't be read for learns no GPU peak.
     let gpuPeak: number | null = null;
-    let written = { holder: input.holder, used: 0, gpuUsed: 0, pid: null as number | null };
+    let written = {
+      holder: input.holder,
+      used: 0,
+      gpuUsed: null as number | null,
+      pid: null as number | null,
+    };
     // Takes over the place an admitted open under the same id kept, in one write: no gap.
     let row = programRowOf(input, startedAt, 1);
     yield* Effect.acquireRelease(
@@ -1730,7 +1736,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           ...row,
           holder: sample.holder ?? row.holder,
           used: sample.usedBytes ?? row.used,
-          gpuUsed: sample.gpuUsedBytes ?? row.gpuUsed,
+          // Unknown is null, never the last reading: admission credits no use it can't see.
+          gpuUsed: sample.gpuUsedBytes ?? null,
           pid: sample.process?.pid ?? row.pid,
           pidStart: sample.process?.startTime ?? row.pidStart,
         };
@@ -1739,14 +1746,16 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           row.holder === written.holder &&
           row.pid === written.pid &&
           !worthReporting(row.used ?? 0, written.used) &&
-          !worthReporting(row.gpuUsed ?? 0, written.gpuUsed)
+          (row.gpuUsed === null || written.gpuUsed === null
+            ? row.gpuUsed === written.gpuUsed
+            : !worthReporting(row.gpuUsed, written.gpuUsed))
         ) {
           return Effect.void;
         }
         written = {
           holder: row.holder,
           used: row.used ?? 0,
-          gpuUsed: row.gpuUsed ?? 0,
+          gpuUsed: row.gpuUsed,
           pid: row.pid,
         };
         const update = {

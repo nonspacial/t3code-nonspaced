@@ -888,9 +888,9 @@ const make = Effect.gen(function* () {
     ]),
   ]);
   const profileNamed = (id: string) => knownProfiles.get(id) ?? null;
-  /** Its program puts a kept copy back itself: Blender's extension, or a hook that restores. */
+  /** Reopen puts a kept copy back: its hook restores it as the program starts (Blender's). */
   const restoresKept = (profile: HostedProgramProfile | null) =>
-    profile === null || hookOf(profile).restoresAtLaunch || hookSupports(profile, "restore");
+    profile !== null && hookOf(profile).restoresAtLaunch;
   /** Each thread's master file in each program, by `programSlot`. */
   const threadMasters = new Map<string, KnownMaster>();
   /** The master program running on `known`'s file in its own program; another's is never it. */
@@ -1038,8 +1038,8 @@ const make = Effect.gen(function* () {
           file: record.file,
           ...(missingOriginals.has(copyId(threadId, key)) ? { missing: true } : {}),
           ...(startsEmpty(record) ? { startsEmpty: true } : {}),
-          // T3 reopens only workspace files it still finds, and restores only through a hook that
-          // can; the person can find any other copy here.
+          // T3 reopens only workspace files it still finds, and Reopen restores only through a
+          // hook that restores at launch; the person can find any other copy here.
           ...(record.recovery &&
           (record.file.kind !== "workspace" ||
             missingOriginals.has(copyId(threadId, key)) ||

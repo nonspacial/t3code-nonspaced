@@ -11464,6 +11464,7 @@
   "af16a3ba429d7532": ["Ventana de ", ["program"]],
   "4b129688be31afa6": "Esta sesión no puede ver este programa.",
   "5716bc5d74bb044a": ["Otro dispositivo tomó el control de ", ["program"]],
+  "3374a5f5bc29b673": "Codificación por software",
   "446c6729a8da3853": "Agente trabajando: interacción bloqueada",
   "cbe0bc8e8cc3f4aa": "El visor se detuvo inesperadamente.",
   "dde09928785b0105": "Hosted Blender está desactivado. Activa Programas alojados en Ajustes › Programas alojados en T3 Code para web o escritorio.",
@@ -11956,6 +11957,8 @@
   "a88a5f313dac798f": "Guardado",
   "2ffa86fd5748d588": "Sin guardar: no se sabe",
   "7d0fd0bf8ce51b3b": ["Memoria de ", ["program"], " ", ["size"]],
+  "2697aa88cbd3254b": ["Memoria de GPU ", ["size"]],
+  "8bf48ae744fe9a73": "Codificación por software: el codificador de la GPU rechazó esta transmisión, así que la codifica la CPU",
   "bd6a58395e1d19d4": ["Los agentes pueden usar ", ["program"]],
   "20e9f5a5845c66cd": ["Los agentes no pueden usar ", ["program"]],
   "19115238378aaf50": [

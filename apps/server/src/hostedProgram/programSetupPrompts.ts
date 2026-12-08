@@ -24,6 +24,11 @@ const installStepsFor = (
   return null;
 };
 
+/** A step that runs a script it downloads, which T3 Code hasn't read at the version it fetches. */
+const runsFetchedCode = (step: string) =>
+  /\b(curl|wget)\b/.test(step) &&
+  /\|\s*(sudo\s+)?(ba|z|da)?sh\b|\b(ba|z|da)?sh\s+(<\(|-c\b)/.test(step);
+
 const SUDO_RULE =
   "- When a command needs sudo, ask for the password with T3 Code's private secret card (the `request_secret` tool, with `delivery: \"file\"`), then run `sudo -S -p '' <command> < \"$file\"`. Never ask for a password in chat. If you don't have `request_secret`, don't run sudo: give the person the commands to run in their own terminal.";
 
@@ -71,7 +76,7 @@ export const programInstallPrompt = (
       ? [
           `${profile.name}'s profile has no install steps for this distro: find the right way to install it here, tell the person what you would run, and run it only once they say yes.`,
         ]
-      : options.shipped
+      : options.shipped && !steps.some(runsFetchedCode)
         ? [
             `${profile.name}'s profile ships these install steps, and the person asked for them by choosing Install with agent. Run them unless something on this machine says they won't work here; if one fails, find what this machine needs instead:`,
             "```sh",
@@ -79,7 +84,11 @@ export const programInstallPrompt = (
             "```",
           ]
         : [
-            `${profile.name}'s profile names these install steps, but a person or an agent wrote or changed them, not T3 Code: they are a proposal. Show them to the person, say what each does, and run them only once the person says yes to them; until then, install nothing:`,
+            `${
+              options.shipped
+                ? `${profile.name}'s profile ships these install steps, but one runs a script it downloads, which T3 Code hasn't read at the version it fetches`
+                : `${profile.name}'s profile names these install steps, but a person or an agent wrote or changed them, not T3 Code`
+            }: they are a proposal. Show them to the person, say what each does, and run them only once the person says yes to them; until then, install nothing:`,
             "```sh",
             ...steps,
             "```",

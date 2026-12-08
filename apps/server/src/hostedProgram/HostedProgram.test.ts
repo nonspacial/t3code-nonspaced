@@ -10,6 +10,7 @@ import * as NodeZlib from "node:zlib";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
   HostedBlenderError,
   type HostedBlenderHeldList,
@@ -55,7 +56,13 @@ import { startAgentWorkingCopy } from "./agentWorkingCopy.ts";
 import { runningOf } from "./profileRoute.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { FREECAD_PROFILE } from "./freecadProfile.ts";
-import { threadTag, WorkingCopyRecord, workingCopyName } from "./workingCopies.ts";
+import {
+  aclLoader,
+  createWorkingCopy,
+  threadTag,
+  WorkingCopyRecord,
+  workingCopyName,
+} from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
 import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
@@ -2035,6 +2042,11 @@ describe("Salvaging what a stopped server left", () => {
         leave("ruled", "drawing.fcad", { recovery: rules }, "record.json", autosave);
         // An autosave under a name today's rules don't take.
         leave("older", "other.fcad", {}, "other.old-autosave", Buffer.from("work"));
+        // Two whose record can't be read or decoded: kept whole, to try again.
+        leave("unreadable", "third.fcad", {}, "third.autosave", Buffer.from("unread work"));
+        NodeFS.chmodSync(NodePath.join(launches, "unreadable", "launch.json"), 0o000);
+        leave("invalid", "fourth.fcad", {}, "fourth.autosave", Buffer.from("undecoded work"));
+        NodeFS.writeFileSync(NodePath.join(launches, "invalid", "launch.json"), "{ not json");
         const named: HostedProgramProfile = {
           ...FAKECAD,
           recovery: { files: rules.files, note: "FakeCAD autosaves as record.json." },
@@ -2071,6 +2083,13 @@ describe("Salvaging what a stopped server left", () => {
             ),
             `start ${start}`,
           ).toBe("work");
+          expect(filesUnder(NodePath.join(launches, "invalid", "tmp")), `start ${start}`).toEqual({
+            "fourth.autosave": "undecoded work",
+          });
+          expect(
+            filesUnder(NodePath.join(launches, "unreadable", "tmp")),
+            `start ${start}`,
+          ).toEqual({ "third.autosave": "unread work" });
         }
       }).pipe(Effect.scoped),
   );
@@ -2644,6 +2663,45 @@ describe("B19: a finished thread's working copy is held", () => {
     },
   );
 
+  it.live("across drives a copy keeps who may read it, held and put back", () =>
+    Effect.gen(function* () {
+      const { at, record, heldWhen, heldFile, stateFile, start } = yield* heldHost(
+        "held-other-drive-access",
+        { fileSystem: otherDrive(() => Effect.void) },
+      );
+      const aclOf = (file: string) =>
+        NodeChildProcess.execFileSync("getfacl", ["-p", "--omit-header", "--skip-base", file], {
+          encoding: "utf8",
+        });
+      NodeFS.chmodSync(at(COPY), 0o600);
+      const acl = (() => {
+        try {
+          NodeChildProcess.execFileSync("setfacl", ["-m", "u:nobody:r", at(COPY)]);
+          return aclOf(at(COPY));
+        } catch {
+          return null;
+        }
+      })();
+      const accessOf = (file: string) => ({
+        mode: NodeFS.statSync(file).mode & 0o7777,
+        acl: acl === null ? null : aclOf(file),
+      });
+      const before = accessOf(at(COPY));
+      const service = yield* start;
+      yield* record(service);
+      yield* service.closeOnSettle({ threadId });
+      const [held] = yield* heldWhen(service, (list) => list.length === 1);
+      const heldAt = [stateFile(held!.id), heldFile(held!.id)].find((file) =>
+        NodeFS.existsSync(file),
+      );
+      expect(NodeFS.existsSync(at(COPY))).toBe(false);
+      expect(accessOf(heldAt!)).toEqual(before);
+      yield* service.putBackHeld({ threadId, path: at(COPY) });
+      expect(NodeFS.readFileSync(at(COPY), "utf8")).toBe("working copy");
+      expect(accessOf(at(COPY))).toEqual(before);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("holds a copy in T3's state when the held folder leads out of the workspace", () =>
     Effect.gen(function* () {
       const { dir, workspace, at, record, heldWhen, stateFile, start } = yield* heldHost(
@@ -2872,6 +2930,22 @@ describe("B19: a finished thread's working copy is held", () => {
       // T3 stopped once the copy was linked back, before the held name was removed.
       const recordPath = NodePath.join(recordDir(held.id), "record.json");
       const written = JSON.parse(NodeFS.readFileSync(recordPath, "utf8"));
+      NodeFS.writeFileSync(recordPath, JSON.stringify({ ...written, state: "returning" }));
+      // Another file of the same length took the name: it isn't the copy, so both stay.
+      NodeFS.writeFileSync(at(COPY), "someone else");
+      expect("someone else".length).toBe("working copy".length);
+      const inTheWay = yield* Effect.scoped(
+        start.pipe(
+          Effect.flatMap((service) =>
+            service.putBackHeld({ threadId, path: at(COPY) }).pipe(Effect.flip),
+          ),
+        ),
+      );
+      expect(inTheWay.reason).toBe("heldCopyInTheWay");
+      expect(recordOf()).toMatchObject({ state: "held" });
+      expect(NodeFS.readFileSync(heldFile(held.id), "utf8")).toBe("working copy");
+      expect(NodeFS.readFileSync(at(COPY), "utf8")).toBe("someone else");
+      NodeFS.rmSync(at(COPY));
       NodeFS.writeFileSync(recordPath, JSON.stringify({ ...written, state: "returning" }));
       NodeFS.linkSync(heldFile(held.id), at(COPY));
       // Made active again meanwhile, so the pass at start doesn't hold it again at once.
@@ -11860,6 +11934,61 @@ describe("A program whose hook reloads", () => {
 });
 
 describe("A program whose hook only restores", () => {
+  it.effect("a crashed card says where its kept copy is, since Reopen can't restore it", () =>
+    Effect.gen(function* () {
+      const dir = yield* tempDir("hook-restores-card");
+      const real = NodeFS.realpathSync(dir);
+      const launchDir = NodePath.join(
+        dir,
+        "userdata",
+        "hosted-programs",
+        "fakecad",
+        "launches",
+        "left",
+      );
+      NodeFS.mkdirSync(NodePath.join(launchDir, "tmp"), { recursive: true });
+      NodeFS.writeFileSync(NodePath.join(dir, "drawing.fcad"), "drawing\n");
+      NodeFS.writeFileSync(
+        NodePath.join(launchDir, "launch.json"),
+        JSON.stringify({
+          threadId,
+          relativePath: "drawing.fcad",
+          role: "working",
+          workspaceRoot: real,
+          profile: "fakecad",
+        }),
+      );
+      NodeFS.writeFileSync(
+        NodePath.join(launchDir, "tmp", "drawing_1_autosave.fcad"),
+        "autosaved work",
+      );
+      const restores: HostedProgramProfile = {
+        ...HOOK_RESTORES,
+        recovery: { files: [{ name: "{stem}_#_autosave.fcad" }], note: "FakeCAD autosaves." },
+      };
+      const bin = fakeTools(dir);
+      const service = yield* serviceFor(
+        layerFor({
+          env: { PATH: bin },
+          helper: NodePath.join(bin, "helper"),
+          workspaceRoot: dir,
+          baseDir: dir,
+        }).pipe(
+          Layer.provide(Layer.succeed(AgentProfiles, fixedProfiles([BLENDER_PROFILE, restores]))),
+        ),
+      );
+      const state = yield* service
+        .threadState(threadId)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      const [crashed] = othersOf(state);
+      assert(crashed?.status === "crashed");
+      const [copy] = crashed.copies;
+      expect(copy?.recovery).toBe(true);
+      assert(copy?.copyPath !== undefined, "the card names where the copy is");
+      expect(NodeFS.readFileSync(copy.copyPath, "utf8")).toBe("autosaved work");
+    }).pipe(Effect.scoped),
+  );
+
   it.live("records that its launch stages a restore's work, for its end and salvage to keep", () =>
     Effect.gen(function* () {
       const { dir, openRunning, launchRecord } = yield* fakecad(
@@ -12015,6 +12144,22 @@ const statesOf = Effect.fn(function* (
 });
 
 describe("Open modes and working copies for any program", () => {
+  it.effect("a working copy is owner-only on a host whose ACL calls won't load", () =>
+    Effect.gen(function* () {
+      const dir = yield* tempDir("copy-no-acl");
+      const master = NodePath.join(dir, "drawing.fcad");
+      const copy = NodePath.join(dir, "drawing.wip.fcad");
+      NodeFS.writeFileSync(master, "drawing", { mode: 0o644 });
+      // musl and other hosts without glibc's libc.so.6.
+      using _noLibc = vi.spyOn(aclLoader, "load").mockImplementation(() => {
+        throw new Error("libc.so.6: cannot open shared object file");
+      });
+      expect(yield* createWorkingCopy(master, copy)).toBe(true);
+      expect(NodeFS.readFileSync(copy, "utf8")).toBe("drawing");
+      expect(NodeFS.statSync(copy).mode & 0o7777).toBe(0o600);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   const copyName = workingCopyName("drawing.fcad", threadId, FAKECAD);
 
   it.live("every open follows the profile's default unless it says otherwise", () =>

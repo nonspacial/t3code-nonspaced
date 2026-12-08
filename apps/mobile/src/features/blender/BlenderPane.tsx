@@ -52,6 +52,7 @@ import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
 import {
   type BlenderStreamMessage,
+  type BlenderStreamStats,
   blenderViewerReducer,
   initialBlenderViewer,
 } from "./blender-stream-document";
@@ -522,8 +523,8 @@ export function ProgramStream({
   readonly bottomInset: number;
   readonly streamRef: RefObject<BlenderStreamRef | null>;
   readonly onControl: (control: HostedBlenderControl) => void;
-  /** What the program uses, as the server last measured it, for its details. */
-  readonly onMemory?: (bytes: number | null) => void;
+  /** What the program uses and how it streams, as the server last said, for its details. */
+  readonly onMemory?: (stats: BlenderStreamStats) => void;
   /** The page's answer to a `snapshot` command: the frame on screen, or null without one. */
   readonly onFrame?: (
     frame: { readonly dataUrl: string; readonly width: number; readonly height: number } | null,
@@ -586,6 +587,7 @@ export function ProgramStream({
     readonly height: number;
   } | null>(null);
   const [memoryBytes, setMemoryBytes] = useState<number | null>(null);
+  const [softwareEncode, setSoftwareEncode] = useState(false);
   const [takenOver, setTakenOver] = useState(false);
   // A new viewer mints a fresh ticket and starts a new WebView.
   const restart = (cause: "refused" | "reconnect") => {
@@ -618,7 +620,8 @@ export function ProgramStream({
       case "frameSize":
         return setFrameSize({ width: message.width, height: message.height });
       case "stats":
-        onMemory?.(message.memoryBytes);
+        onMemory?.(message);
+        setSoftwareEncode(message.softwareEncode === true);
         return setMemoryBytes(message.memoryBytes);
       case "snapshot":
         return onFrame?.(message.frame);
@@ -772,6 +775,13 @@ export function ProgramStream({
         <AppText numberOfLines={1} className="flex-1 text-xs text-foreground-muted">
           {statusText}
         </AppText>
+        {softwareEncode ? (
+          <AppText numberOfLines={1} className="text-xs text-warning-foreground">
+            {gt({
+              context: "the stream is encoded on the CPU, the GPU encoder refused it",
+            })`Software encode`}
+          </AppText>
+        ) : null}
         {stats ? (
           <AppText className="font-mono text-xs text-foreground-muted">{stats}</AppText>
         ) : null}

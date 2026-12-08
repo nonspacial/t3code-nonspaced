@@ -1,4 +1,4 @@
-import { useAtomValue } from "@effect/atom-react";
+import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   blendFileName,
   type HeldQuit,
@@ -6,6 +6,7 @@ import {
   isDiscardUnconfirmed,
   isOpenFileChanged,
   isQuitUnanswered,
+  programOfThread,
   quitFileOf,
 } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { hookAnswers } from "@t3tools/client-runtime/state/hosted-programs";
@@ -17,8 +18,9 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
+import { AsyncResult } from "effect/reactivity";
 import { msg, useGT } from "gt-react-native";
-import { useState } from "react";
+import { useContext, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { m } from "../../i18n/messages";
@@ -38,6 +40,7 @@ export function useQuitProgram(props: {
   readonly role?: "master";
 }) {
   const gt = useGT();
+  const registry = useContext(RegistryContext);
   const canQuit = useAtomValue(hostedProgramEnvironment.quit.permissionAtom(props.environmentId));
   const quit = useAtomCommand(hostedProgramEnvironment.quit, { reportFailure: false });
   const [quitting, setQuitting] = useState(false);
@@ -48,6 +51,24 @@ export function useQuitProgram(props: {
   const targeted = {
     profile: program.id,
     ...(props.role === undefined ? {} : { role: props.role }),
+  };
+
+  // The program's state as the server last sent it, since a dialog's answer arrives later.
+  const latestState = (): HostedBlenderRunningState | null => {
+    const thread = { environmentId: props.environmentId, input: { threadId: props.threadId } };
+    if (props.role === "master") {
+      const master = AsyncResult.getOrElse(
+        registry.get(hostedProgramEnvironment.masterState(thread)),
+        () => null,
+      );
+      return master?.status === "running" ? master : null;
+    }
+    const working = AsyncResult.getOrElse(
+      registry.get(hostedProgramEnvironment.threadState(thread)),
+      () => null,
+    );
+    const state = blender ? working : programOfThread(working, program.id);
+    return state?.status === "running" ? state : null;
   };
 
   // Worded as web's: a program without a hook got a close, which its window may still answer.
@@ -89,7 +110,10 @@ export function useQuitProgram(props: {
       },
     }).finally(() => setQuitting(false));
     if (result._tag === "Success") return;
-    if (isOpenFileChanged(result.cause)) return askToQuit(state, undefined, true);
+    if (isOpenFileChanged(result.cause)) {
+      const latest = latestState();
+      return latest === null ? undefined : askToQuit(latest, undefined, true);
+    }
     // Held for edits a recovery copy can't keep: the same choice again, saying which.
     const held = choice.discard === true ? null : heldQuitOf(result.cause);
     if (held !== null) return askToQuit(state, held);

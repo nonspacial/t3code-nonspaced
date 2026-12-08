@@ -11255,6 +11255,7 @@
   "af16a3ba429d7532": [["program"], " window"],
   "4b129688be31afa6": "This session can't watch this program.",
   "5716bc5d74bb044a": ["Another device took control of ", ["program"]],
+  "3374a5f5bc29b673": "Software encode",
   "446c6729a8da3853": "Agent working: interaction blocked",
   "cbe0bc8e8cc3f4aa": "The viewer stopped unexpectedly.",
   "dde09928785b0105": "Hosted Blender is switched off. Switch on Hosted programs in Settings › Hosted programs in T3 Code on the web or desktop.",
@@ -11746,6 +11747,8 @@
   "a88a5f313dac798f": "Saved",
   "2ffa86fd5748d588": "Unsaved: can't tell",
   "7d0fd0bf8ce51b3b": [["program"], " memory ", ["size"]],
+  "2697aa88cbd3254b": ["GPU memory ", ["size"]],
+  "8bf48ae744fe9a73": "Software encode: the GPU's encoder refused this stream, so the CPU encodes it",
   "bd6a58395e1d19d4": ["Agents can use ", ["program"]],
   "20e9f5a5845c66cd": ["Agents can't use ", ["program"]],
   "19115238378aaf50": [

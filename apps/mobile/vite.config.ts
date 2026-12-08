@@ -20,6 +20,7 @@ const reactTests = [
   "src/features/blender/useOpenInHostedBlender.test.tsx",
   "src/features/layout/RailLayout.test.tsx",
   "src/features/programs/CopiesSheet.test.tsx",
+  "src/features/programs/useQuitProgram.test.tsx",
   "src/features/files/source-file-document.test.ts",
   "src/features/projects/AddProjectScreen.test.ts",
   "src/lib/useMediaVideoPlayback.test.tsx",

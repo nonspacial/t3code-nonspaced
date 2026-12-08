@@ -227,7 +227,9 @@ export const copyOut = Effect.fnUntraced(function* (from: string, held: string) 
   const before = yield* sizeAndTime(fileSystem, from);
   if (before === null) return null;
   const partial = `${held}.partial`;
+  // Held with exactly its access, or not held: the original stays until the copy is whole.
   const copied = yield* fileSystem.copyFile(from, partial).pipe(
+    Effect.andThen(keepAccess(from, partial)),
     Effect.andThen(syncFile(fileSystem, partial)),
     Effect.andThen(fileSystem.rename(partial, held)),
     Effect.andThen(sizeAndTime(fileSystem, held)),
@@ -270,6 +272,21 @@ const isAlreadyExists = (error: PlatformError.PlatformError) =>
 
 const sameFile = (a: FileSystem.File.Info, b: FileSystem.File.Info) =>
   Option.isSome(a.ino) && Option.isSome(b.ino) && a.dev === b.dev && a.ino.value === b.ino.value;
+
+/** Whether two files hold the same bytes; false when either can't be read through. */
+export const sameContents = Effect.fnUntraced(function* (a: string, b: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const [left, right] = yield* Effect.all([fileSystem.open(a), fileSystem.open(b)]);
+      for (;;) {
+        const [x, y] = yield* Effect.all([left.readAlloc(1024 ** 2), right.readAlloc(1024 ** 2)]);
+        if (Option.isNone(x) || Option.isNone(y)) return Option.isNone(x) && Option.isNone(y);
+        if (Buffer.compare(x.value, y.value) !== 0) return false;
+      }
+    }),
+  ).pipe(Effect.orElseSucceed(() => false));
+});
 
 /**
  * Gives `source` the name `to`, never over a file there (`inTheWay`): a hard link, or with none
@@ -372,6 +389,7 @@ export const copyBack = Effect.fnUntraced(function* (held: string, to: string) {
       });
       const partial = path.join(staging, "copy.blend");
       yield* fileSystem.copyFile(held, partial);
+      yield* keepAccess(held, partial);
       yield* syncFile(fileSystem, partial);
       const [source, staged] = yield* Effect.all([
         sizeAndTime(fileSystem, held),
@@ -502,13 +520,19 @@ export const createWorkingCopy = Effect.fnUntraced(function* (master: string, wo
       // mask into group access.
       yield* keepAccess(master, partial).pipe(
         Effect.catch(() =>
-          fileSystem
-            .chmod(partial, 0o600)
-            .pipe(
-              Effect.andThen(
-                Effect.try({ try: () => posixAcl().set(partial, null), catch: () => "acl" }),
+          fileSystem.chmod(partial, 0o600).pipe(
+            // Without the ACL calls (no glibc) mode 0600 is owner-only: it masks any ACL too.
+            Effect.andThen(
+              Effect.try({ try: posixAcl, catch: () => null }).pipe(
+                Effect.orElseSucceed(() => null),
               ),
             ),
+            Effect.flatMap((acl) =>
+              acl === null
+                ? Effect.void
+                : Effect.try({ try: () => acl.set(partial, null), catch: () => "acl" }),
+            ),
+          ),
         ),
       );
       return yield* publishAt(partial, workingCopy);
@@ -579,7 +603,10 @@ interface PosixAcl {
   readonly set: (file: string, acl: Buffer | null) => void;
 }
 let loadedAcl: PosixAcl | undefined;
-const posixAcl = (): PosixAcl => {
+/** Loads libc's ACL calls once; a test replaces it to stand in for a host without glibc. */
+export const aclLoader = { load: (): PosixAcl => loadPosixAcl() };
+const posixAcl = (): PosixAcl => aclLoader.load();
+const loadPosixAcl = (): PosixAcl => {
   if (loadedAcl !== undefined) return loadedAcl;
   const koffi = requireForFfi("koffi") as typeof import("koffi");
   const libc = koffi.load("libc.so.6");
