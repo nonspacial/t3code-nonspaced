@@ -146,12 +146,15 @@ not unsaved work over a file, so its record is kept apart from recovery copies. 
 recorded is moved or deleted, and only while it is a regular file with one name, placed as that
 thread's copy of that master: T3 can't tell a person's save under that name from the program's.
 
-It is held in the workspace's `.t3/held-working-copies/`, never on the OS drive T3's state is on,
-since a scene can be gigabytes; git status can't see it, so storage cleanup keeps a worktree with
-anything held. Another program can save that path at any instant, so the copy is never deleted by
-name, and each move leaves the copy whole on one side or the other, which whatever acts next
-finishes from. Each copy's moves run under a lock that every open of a recorded copy also takes. An
-answer to a hold names when it was held, so it never reaches a later hold.
+It is held in the workspace's `.t3/held-working-copies/`, on the project's drive, since a scene can
+be gigabytes; git status can't see it, so storage cleanup keeps a worktree with anything held. Where
+that can't be (a workspace that isn't known, a `.t3` that is a symlink, or the copy across a mount
+from that folder) it falls back to T3's state, which may be the OS drive: copied there with its
+owner, group, mode and ACL, and removed from the project only once that copy is whole. Another
+program can save that path at any instant, so the copy is never deleted by name, and each move
+leaves the copy whole on one side or the other, which whatever acts next finishes from. Each copy's
+moves run under a lock that every open of a recorded copy also takes. An answer to a hold names when
+it was held, so it never reaches a later hold.
 
 Whether the master moved on is read only where T3 reads that master anyway; nothing watches it.
 The daily pass forgets a copy whose file is gone only while its workspace root and master are
