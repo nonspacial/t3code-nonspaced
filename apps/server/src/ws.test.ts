@@ -9,6 +9,7 @@ import { assert, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
   AuthEnvironmentScope,
+  AuthFilesystemWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthProvidersManageScope,
@@ -4958,7 +4959,10 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
 it.effect("copy-back reaches the service, with its program, for a program other than Blender", () =>
   Effect.gen(function* () {
     const calls: Array<unknown> = [];
-    const client = yield* makeWorkflowClient([AuthOrchestrationOperateScope], calls);
+    const client = yield* makeWorkflowClient(
+      [AuthOrchestrationOperateScope, AuthFilesystemWriteScope],
+      calls,
+    );
     const input = { threadId: ThreadId.make("thread:freecad"), profile: "freecad", copy: "copy-1" };
     assert.deepEqual(yield* client[WS_METHODS.hostedProgramCopyBack](input), { status: "copied" });
     assert.deepEqual(calls, [{ copyBack: input }]);
