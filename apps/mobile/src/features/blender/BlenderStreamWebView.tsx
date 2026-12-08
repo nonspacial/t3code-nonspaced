@@ -27,6 +27,10 @@ interface BlenderStreamWebViewProps {
   readonly ref?: Ref<BlenderStreamRef>;
   readonly access: BlenderStreamConfiguration["access"];
   readonly threadId: string;
+  readonly master?: boolean;
+  readonly drag: BlenderStreamConfiguration["drag"];
+  /** How screen readers name the stream. */
+  readonly viewportLabel: string;
   readonly colors: BlenderStreamConfiguration["colors"];
   readonly onMessage: (message: BlenderStreamMessage) => void;
   /** The WebView's page died or never loaded; a new view recovers it. */
@@ -77,8 +81,10 @@ function BlenderStreamPage({
   const configuration = JSON.stringify({
     access: props.access,
     threadId: props.threadId,
+    ...(props.master === true ? { master: true } : {}),
+    drag: props.drag,
     colors: props.colors,
-    labels: { viewport: gt`Blender viewport` },
+    labels: { viewport: props.viewportLabel },
   } satisfies BlenderStreamConfiguration);
   const bootstrapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clearBootstrapTimer = () => {
@@ -107,7 +113,7 @@ function BlenderStreamPage({
     html: deviceStreamDocument(
       configuration,
       script,
-      gt`Blender viewer stopped unexpectedly.`,
+      gt`The viewer stopped unexpectedly.`,
       "T3BlenderStream",
     ),
     // WebCodecs needs a secure context, which Android's WebView gives only an https page.

@@ -18,7 +18,7 @@ import {
   type UnknownUnionMember,
 } from "./baseSchemas.ts";
 
-const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
+export const PROJECT_SEARCH_ENTRIES_MAX_LIMIT = 200;
 const PROJECT_SEARCH_CONTENTS_MAX_LIMIT = 500;
 export const PROJECT_SEARCH_CONTENTS_QUERY_MAX_LENGTH = 256;
 const PROJECT_FILE_PATH_MAX_LENGTH = 4096;
@@ -276,12 +276,18 @@ export class ProjectMutationError extends Schema.TaggedError<ProjectMutationErro
 export const ProjectEntryKind = Schema.Literals(["file", "directory"]);
 export type ProjectEntryKind = typeof ProjectEntryKind.Type;
 
+const SearchExtension = Schema.String.check(Schema.isPattern(/^\.[A-Za-z0-9]{1,16}$/));
+
 export const ProjectSearchEntriesInput = Schema.Struct({
   cwd: TrimmedNonEmptyString,
   query: TrimmedString.check(Schema.isMaxLength(256)),
   limit: PositiveInt.check(Schema.isLessThanOrEqualTo(PROJECT_SEARCH_ENTRIES_MAX_LIMIT)),
   kind: Schema.optional(ProjectEntryKind),
   imageOnly: Schema.optional(Schema.Boolean),
+  /** Only files ending in this extension, any case, such as `.blend`. */
+  extension: Schema.optional(SearchExtension),
+  /** Only files ending in any of these, as a program's profile lists them. */
+  extensions: Schema.optional(Schema.Array(SearchExtension).check(Schema.isMaxLength(32))),
 });
 export type ProjectSearchEntriesInput = typeof ProjectSearchEntriesInput.Type;
 

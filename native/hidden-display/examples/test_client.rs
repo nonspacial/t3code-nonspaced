@@ -5,11 +5,15 @@
 //! F9 replaces its window with a new one that asks for fullscreen, as Blender replaces its
 //! windows when it loads a file; labwc's rule then takes it out of fullscreen, at another size.
 //! F10 opens another window in front of it, as Blender's render view does, leaving it unpainted;
-//! F11 repaints that window alone.
+//! F11 repaints that window alone. F8 opens a dialog: a window with the same app id whose parent
+//! is the window under test.
 //!
 //! Like Blender, it first maps a main window, titled "main", before the window under test.
 //!
-//! usage: test_client TITLE LOG_PATH
+//! Asked to close, the window under test exits; with `prompt`, it first asks to save in a dialog
+//! titled "Save changes?", as FreeCAD does, and exits on a second close.
+//!
+//! usage: test_client TITLE LOG_PATH [prompt]
 
 use std::fs::File;
 use std::io::Write;
@@ -31,9 +35,12 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 use xkbcommon::xkb;
 
 const BTN_LEFT: u32 = 272;
+const KEY_F8: u32 = 66;
 const KEY_F9: u32 = 67;
 const KEY_F10: u32 = 68;
 const KEY_F11: u32 = 87;
+/// The window under test's app id; the others have none.
+const APP_ID: &str = "t3-test-client";
 const COLOURS: [u32; 4] = [0xff20_4080, 0xff80_2040, 0xff40_8020, 0xffc0_c0c0];
 
 struct Client {
@@ -61,6 +68,9 @@ struct Client {
     /// Blender's main window and the render view, which only ever show one colour.
     others: Vec<(wl_surface::WlSurface, xdg_toplevel::XdgToplevel)>,
     main_shown: bool,
+    /// A close asks to save first; set once it has.
+    prompt_on_close: bool,
+    prompted: bool,
 }
 
 /// A window of one colour, which is not the one under test.
@@ -118,6 +128,7 @@ impl Client {
         self.xdg = self.wm.get_xdg_surface(&self.surface, qh, ());
         self.toplevel = self.xdg.get_toplevel(qh, ());
         self.toplevel.set_title(self.title.clone());
+        self.toplevel.set_app_id(APP_ID.into());
         self.toplevel.set_fullscreen(None);
         self.size = (320, 240);
         self.drawn = (0, 0);
@@ -127,6 +138,10 @@ impl Client {
     }
 
     fn open_other(&mut self, title: &str, colour: u32, qh: &QueueHandle<Client>) {
+        self.open_window(title, colour, false, qh);
+    }
+
+    fn open_window(&mut self, title: &str, colour: u32, dialog: bool, qh: &QueueHandle<Client>) {
         let surface = self.compositor.create_surface(qh, ());
         let other = Other {
             surface: surface.clone(),
@@ -135,6 +150,10 @@ impl Client {
         let xdg = self.wm.get_xdg_surface(&surface, qh, other);
         let toplevel = xdg.get_toplevel(qh, colour);
         toplevel.set_title(title.into());
+        if dialog {
+            toplevel.set_parent(Some(&self.toplevel));
+            toplevel.set_app_id(APP_ID.into());
+        }
         surface.commit();
         self.others.push((surface, toplevel));
     }
@@ -151,6 +170,7 @@ fn main() {
         .append(true)
         .open(args.next().expect("LOG_PATH"))
         .expect("log");
+    let prompt_on_close = args.next().as_deref() == Some("prompt");
     let connection = Connection::connect_to_env().expect("WAYLAND_DISPLAY");
     let (globals, mut queue) =
         wayland_client::globals::registry_queue_init::<Client>(&connection).unwrap();
@@ -185,12 +205,15 @@ fn main() {
         xkb: None,
         others: Vec::new(),
         main_shown: false,
+        prompt_on_close,
+        prompted: false,
     };
     client.open_other("main", 0xff00_ff00, &qh);
     while !client.main_shown {
         queue.blocking_dispatch(&mut client).unwrap();
     }
     client.toplevel.set_title(client.title.clone());
+    client.toplevel.set_app_id(APP_ID.into());
     client.surface.commit();
     let cursor = client.buffer(8, 8, 0xffff_ffff, &qh);
     client.cursor_surface.attach(Some(&cursor), 0, 0);
@@ -263,6 +286,7 @@ impl Dispatch<xdg_surface::XdgSurface, Other> for Client {
             other.surface.damage_buffer(0, 0, 240, 180);
             other.surface.commit();
             client.main_shown = true;
+            client.log(format!("shown {:08x}", other.colour));
         }
     }
 }
@@ -274,7 +298,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
         event: xdg_toplevel::Event,
         _: &(),
         _: &Connection,
-        _: &QueueHandle<Self>,
+        qh: &QueueHandle<Self>,
     ) {
         match event {
             xdg_toplevel::Event::Configure { width, height, .. } if width > 0 && height > 0 => {
@@ -282,6 +306,11 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ()> for Client {
                     client.colour += 1;
                 }
                 client.size = (width, height);
+            }
+            xdg_toplevel::Event::Close if client.prompt_on_close && !client.prompted => {
+                client.prompted = true;
+                client.open_window("Save changes?", 0xffff_ff00, true, qh);
+                client.log("asked to save".into());
             }
             xdg_toplevel::Event::Close => std::process::exit(0),
             _ => {}
@@ -458,7 +487,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Client {
                     .map(|xkb| xkb::keysym_get_name(xkb.key_get_one_sym((key + 8).into())))
                     .unwrap_or_default();
                 client.log(format!("key {key} {} {name}", u8::from(pressed)));
-                if pressed && key == KEY_F9 {
+                if pressed && key == KEY_F8 {
+                    client.open_window("dialog", 0xffff_ff00, true, qh);
+                } else if pressed && key == KEY_F9 {
                     client.replace_window(qh);
                 } else if pressed && key == KEY_F10 {
                     client.open_other("render", 0xffff_00ff, qh);

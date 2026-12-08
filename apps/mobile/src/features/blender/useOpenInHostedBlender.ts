@@ -1,18 +1,25 @@
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigation } from "@react-navigation/native";
-import { stillSavingText } from "@t3tools/client-runtime/state/hosted-blender";
+import { stillSavingText } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import { type EnvironmentId, HostedBlenderError, type ThreadId } from "@t3tools/contracts";
+import {
+  BLENDER_PROFILE_ID,
+  type EnvironmentId,
+  HostedBlenderError,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
 import { msg, useGT } from "gt-react-native";
 import { useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
+import { useFormattingLocale } from "../../i18n/formattingLocale";
 import { m } from "../../i18n/messages";
-import { hostedBlenderEnvironment, useHostedBlenderState } from "../../state/hostedBlender";
+import { hostedProgramEnvironment, useHostedProgramState } from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
+import { askOpenAnyway } from "../programs/openAnyway";
 
 const noPermission = Atom.make(false);
 const isHostedBlenderError = Schema.is(HostedBlenderError);
@@ -30,14 +37,15 @@ export function useOpenInHostedBlender(
   } | null,
 ) {
   const gt = useGT();
+  const locale = useFormattingLocale();
   const navigation = useNavigation();
-  const state = useHostedBlenderState(target).data;
+  const state = useHostedProgramState(target).data;
   const canOpen = useAtomValue(
     target === null
       ? noPermission
-      : hostedBlenderEnvironment.open.permissionAtom(target.environmentId),
+      : hostedProgramEnvironment.open.permissionAtom(target.environmentId),
   );
-  const open = useAtomCommand(hostedBlenderEnvironment.open, { reportFailure: false });
+  const open = useAtomCommand(hostedProgramEnvironment.open, { reportFailure: false });
   const [pending, setPending] = useState(false);
   if (target === null || state === null || state.status === "unavailable") return null;
   const alreadyOpen =
@@ -45,14 +53,23 @@ export function useOpenInHostedBlender(
     state.relativePath === target.relativePath;
   if (!canOpen && !alreadyOpen) return null;
 
-  const showBlender = () =>
-    navigation.navigate("ThreadBlender", {
+  const showBlender = (role?: "master") =>
+    navigation.navigate("ThreadPrograms", {
       environmentId: String(target.environmentId),
       threadId: String(target.threadId),
+      program: BLENDER_PROFILE_ID,
+      ...(role === undefined ? {} : { role }),
     });
   const name = target.relativePath.slice(target.relativePath.lastIndexOf("/") + 1);
-  /** `desktopDirty`: the desktop Blender had unsaved changes when the person chose. */
-  const openFile = async (desktop?: "openHere" | "move", desktopDirty = false) => {
+  /**
+   * `desktopDirty`: the desktop Blender had unsaved changes when the person chose. `openAnyway`:
+   * the person answered yes to opening though memory is short.
+   */
+  const openFile = async (
+    desktop?: "openHere" | "move",
+    desktopDirty = false,
+    openAnyway = false,
+  ): Promise<void> => {
     // Switched off, Blender says so. Otherwise opening checks the server, the first time or
     // again once when it wasn't ready, as on web.
     if (alreadyOpen || (state.status === "notSetUp" && state.missing.includes("enabled"))) {
@@ -65,17 +82,11 @@ export function useOpenInHostedBlender(
         threadId: target.threadId,
         relativePath: target.relativePath,
         ...(desktop === undefined ? {} : { desktop }),
+        ...(openAnyway ? { openAnyway } : {}),
       },
     }).finally(() => setPending(false));
-    // Moved, the file is open in the thread's master Blender, which only web and desktop show.
-    if (result._tag === "Success" && desktop === "move") {
-      return Dialog.alert(
-        m(msg("Moved into T3 Code")),
-        m(
-          msg`${{ name }} is open in this thread's master Blender. The Blender pane in T3 Code on web or desktop shows it.`,
-        ),
-      );
-    }
+    // Moved, the file is open in the thread's master Blender, which the copies menu shows.
+    if (result._tag === "Success" && desktop === "move") return showBlender("master");
     if (result._tag === "Success" && desktop === "openHere" && desktopDirty) {
       showBlender();
       return Dialog.alert(
@@ -85,6 +96,8 @@ export function useOpenInHostedBlender(
     }
     if (result._tag === "Success") return showBlender();
     const error = squashAtomCommandFailure(result);
+    // The machine can't fit it: asked, never queued, as on web.
+    if (askOpenAnyway(error, locale, () => void openFile(desktop, desktopDirty, true))) return;
     // The desktop Blender has the file open: the person chooses, as on web.
     if (
       isHostedBlenderError(error) &&

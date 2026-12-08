@@ -753,3 +753,43 @@ describe("Pi skill references", () => {
     }
   });
 });
+
+describe("Pi hosted program MCPs", () => {
+  it("lists every program server it can reach, whichever one can't be, and says which at session start", async () => {
+    const bridge = await loadMcpBridge({
+      programServers: [
+        {
+          name: "fakecad-hosted",
+          url: "http://fixture.invalid/mcp/fakecad-hosted",
+          readOnlyTools: [],
+        },
+        {
+          name: "fakecad-master",
+          url: "http://fixture.invalid/mcp/fakecad-master",
+          readOnlyTools: ["delegate_task"],
+        },
+      ],
+      unreachable: ["http://fixture.invalid/mcp/fakecad-hosted"],
+    });
+    const names = bridge.tools.map((tool) => tool.name);
+    assert.include(names, "mcp__fakecad-master__delegate_task");
+    assert.notInclude(names, "mcp__fakecad-hosted__delegate_task");
+    const notices: Array<string> = [];
+    await bridge.handlers.get("session_start")!(
+      { systemPrompt: "" },
+      { ui: { notify: (message) => notices.push(message) } },
+    );
+    assert.include(
+      notices,
+      "fakecad-hosted MCP unavailable: connect ECONNREFUSED http://fixture.invalid/mcp/fakecad-hosted",
+    );
+    const result = await bridge.tools
+      .find((tool) => tool.name === "mcp__fakecad-master__delegate_task")!
+      .execute("call", {});
+    assert.deepInclude(bridge.transports.at(-1), {
+      url: "http://fixture.invalid/mcp/fakecad-master",
+      authorization: "Bearer fixture-token",
+    });
+    assert.isUndefined(result.isError);
+  });
+});

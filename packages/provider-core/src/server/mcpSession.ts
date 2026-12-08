@@ -1,8 +1,9 @@
-import type {
-  EnvironmentId,
-  ProviderInstanceId,
-  ResolvedMcpServer,
-  ThreadId,
+import {
+  type EnvironmentId,
+  hostedProgramMcpServers,
+  type ProviderInstanceId,
+  type ResolvedMcpServer,
+  type ThreadId,
 } from "@t3tools/contracts";
 import type * as Effect from "effect/Effect";
 
@@ -67,6 +68,8 @@ export interface McpProviderSessionConfig {
   readonly hasPendingWake?: Effect.Effect<boolean>;
   /** The official Blender MCP for this thread's hosted Blenders, when the user allows agents. */
   readonly hostedBlender?: HostedBlenderMcpLaunch;
+  /** Hosted programs' registered MCPs this session gets, Blender's among them when it has it. */
+  readonly programMcps?: ReadonlyArray<ProgramMcpRegistration>;
   /** The user's servers and skill switches; absent means none. */
   readonly tools?: McpProviderSessionTools;
   /**
@@ -87,6 +90,76 @@ export interface HostedBlenderMcpLaunch {
   readonly masterPort: number;
   /** A private `TMPDIR` for the MCP server. */
   readonly tmpDir: string;
+}
+
+/**
+ * A hosted program profile's MCP, which T3 serves to the session as `<profile>-hosted` (the
+ * thread's own program) and `<profile>-master` (the master it copies back into).
+ */
+export interface ProgramMcpRegistration {
+  readonly profile: string;
+  /** Allowed in plan mode and pre-approved outside full access; every other tool writes. */
+  readonly readOnlyTools: ReadonlyArray<string>;
+}
+
+export interface ProgramMcpHttpServer {
+  readonly name: string;
+  readonly url: string;
+  readonly authorizationHeader: string;
+  readonly profile: string;
+  readonly role: "working" | "master";
+  readonly readOnlyTools: ReadonlyArray<string>;
+}
+
+/** The session's registered program MCPs; its own credential picks the thread and ports. */
+export function programMcpHttpServers(
+  session: Pick<McpProviderSessionConfig, "endpoint" | "authorizationHeader" | "programMcps">,
+): ReadonlyArray<ProgramMcpHttpServer> {
+  return (session.programMcps ?? []).flatMap((registration) =>
+    (["working", "master"] as const).map((role) => {
+      const names = hostedProgramMcpServers(registration.profile);
+      const name = role === "working" ? names.hosted : names.master;
+      return {
+        name,
+        url: `${session.endpoint}/${name}`,
+        authorizationHeader: session.authorizationHeader,
+        profile: registration.profile,
+        role,
+        readOnlyTools: registration.readOnlyTools,
+      };
+    }),
+  );
+}
+
+/**
+ * The user's servers, then the registered program MCPs as HTTP servers, for an adapter that
+ * hands a provider one list. Claude and Codex add the program MCPs with their own approvals.
+ */
+export function sessionMcpServers(
+  session: Pick<
+    McpProviderSessionConfig,
+    "endpoint" | "authorizationHeader" | "programMcps" | "tools"
+  >,
+): ReadonlyArray<ResolvedMcpServer> {
+  return [
+    ...(session.tools?.servers ?? []),
+    ...programMcpHttpServers(session).map((server): ResolvedMcpServer => ({
+      name: server.name,
+      transport: {
+        type: "http",
+        url: server.url,
+        headers: [{ name: "Authorization", value: server.authorizationHeader, sensitive: true }],
+      },
+    })),
+  ];
+}
+
+/** A server T3 itself serves under the session's endpoint, which only its credential reaches. */
+export function isT3ServedMcpUrl(
+  session: Pick<McpProviderSessionConfig, "endpoint">,
+  url: string,
+): boolean {
+  return url.startsWith(`${session.endpoint}/`);
 }
 
 export function withAgentDeviceEnvironment(

@@ -23,7 +23,7 @@ import { ControlPill } from "../../components/ui/ControlPill";
 import { NATIVE_LIQUID_GLASS_SUPPORTED } from "../../native/native-glass";
 import { BrowserPreviewButton } from "../browser/browser-preview-button";
 import { DevicePreviewButton } from "../devices/device-preview-button";
-import { BlenderPreviewButton } from "../blender/blender-preview-button";
+import { ProgramsPreviewButton } from "../programs/programs-preview-button";
 import type { FloatingStatusAction, FloatingWorkingStatus } from "./floating-working-status";
 import { ShimmeringWorkContent } from "./thread-work-log";
 
@@ -67,7 +67,11 @@ export function FloatingWorkingControl(props: {
   readonly extensionStatus?: { readonly label: string; readonly onPress: () => void } | null;
   readonly devicePreview: { readonly count: number; readonly onPress: () => void } | null;
   readonly browserPreview: { readonly count: number; readonly onPress: () => void } | null;
-  readonly blenderPreview: { readonly fileName: string; readonly onPress: () => void } | null;
+  readonly programsPreview: {
+    readonly name: string;
+    readonly icon: string | undefined;
+    readonly onPress: () => void;
+  } | null;
   readonly showScrollToEnd: boolean;
   readonly onScrollToEnd: () => void;
   readonly agents: SubagentPillSegment | null;
@@ -94,7 +98,7 @@ export function FloatingWorkingControl(props: {
         : [];
   const [agentsWidth, setAgentsWidth] = useState(0);
   const hasQueue = props.queuedCount > 0;
-  const previewCount = [props.devicePreview, props.browserPreview, props.blenderPreview].filter(
+  const previewCount = [props.devicePreview, props.browserPreview, props.programsPreview].filter(
     (preview) => preview !== null,
   ).length;
   const hasPreview = previewCount > 0;
@@ -261,8 +265,8 @@ export function FloatingWorkingControl(props: {
           {props.browserPreview !== null ? (
             <BrowserPreviewButton {...props.browserPreview} compact={previewCompact} />
           ) : null}
-          {props.blenderPreview !== null ? (
-            <BlenderPreviewButton {...props.blenderPreview} compact={previewCompact} />
+          {props.programsPreview !== null ? (
+            <ProgramsPreviewButton {...props.programsPreview} compact={previewCompact} />
           ) : null}
         </View>
       ) : null}

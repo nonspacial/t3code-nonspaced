@@ -5,9 +5,11 @@ import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeI
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
-  T3_CODE_HOSTED_BLENDER_INSTRUCTIONS,
+  T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS,
   t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
+
+import { hostedProgramInstructions } from "../hostedProgram/profileRoute.ts";
 
 /** Codex silently truncates additionalContext values over 1,000 tokens, counted as UTF-8 bytes / 4. */
 export const CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES = 4_000;
@@ -15,7 +17,7 @@ export const CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES = 4_000;
 export interface T3CodeToolAvailability {
   readonly browser: boolean;
   readonly device: boolean;
-  /** T3 gave the session its hosted Blender MCP servers. */
+  /** T3 gave the session hosted programs: their tools and Blender's MCP servers. */
   readonly hostedBlender?: boolean;
   readonly nativeSubagents?: boolean;
 }
@@ -62,14 +64,14 @@ export function buildCodexAdditionalContext(
       value: buildRuntimeInstructions({ harness: "Codex", ...runtime }),
     },
     ...(tools ? { t3_code_tools: { kind: "application", value: tools } } : {}),
-    // Its own entry: with the browser and device text it would pass the per-entry cap.
+    // Entries of their own: with the browser and device text they would pass the per-entry cap.
     ...(hostedBlender
-      ? {
-          t3_code_hosted_blender: {
-            kind: "application",
-            value: T3_CODE_HOSTED_BLENDER_INSTRUCTIONS,
-          },
-        }
+      ? Object.fromEntries(
+          hostedProgramInstructions(T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS).map((value, index) => [
+            `t3_code_hosted_programs_${String(index + 1).padStart(2, "0")}`,
+            { kind: "application" as const, value },
+          ]),
+        )
       : {}),
   };
 }

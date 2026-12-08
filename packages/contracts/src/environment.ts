@@ -127,6 +127,15 @@ export const ExecutionEnvironmentCapabilities = Schema.Struct({
   blendConversion: Schema.optionalKey(Schema.Boolean),
   /** Serves hosted Blender's setup check and honors its switches; hide Settings › Blender without it. */
   hostedBlenderSetup: Schema.optionalKey(Schema.Boolean),
+  /**
+   * Serves `hostedProgram.*` and the hosted-program stream route. Without it a server serves only
+   * `hostedBlender.*`, which servers with it keep too.
+   */
+  hostedPrograms: Schema.optionalKey(Schema.Boolean),
+  /** Keeps project entry searches to their `extension` before limiting the page. */
+  searchByExtension: Schema.optionalKey(Schema.Boolean),
+  /** The same for a list of `extensions`, such as every kind of file a program opens. */
+  searchByExtensions: Schema.optionalKey(Schema.Boolean),
   /** Sent by macOS servers, which honor the fastWorktreeCheckout setting. */
   fastWorktreeCheckout: Schema.optionalKey(Schema.Boolean),
   threadAutoSettlementScope: Schema.optionalKey(Schema.Boolean),

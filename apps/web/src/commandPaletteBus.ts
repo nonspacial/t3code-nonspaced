@@ -1,6 +1,8 @@
 import type { EnvironmentId, PullRequestLinkedThreadsResult } from "@t3tools/contracts";
 
 import type { DraftId } from "./composerDraftStore";
+import type { ActiveProjectTarget } from "./hooks/useActiveProjectTarget";
+import type { ProgramToOpen } from "./components/programs/useOpenInProgram";
 import {
   dispatchCommandPalette,
   isCommandPaletteMounted,
@@ -13,7 +15,13 @@ export interface CommandPaletteLinkedThreads {
 }
 
 export interface CommandPaletteOpenDetail {
-  readonly open?: "add-project" | "new-thread-in";
+  readonly open?: "add-project" | "new-thread-in" | "program-files";
+  /** With program-files: the project and thread to open in, such as the Programs pane's own. */
+  readonly target?: ActiveProjectTarget | null;
+  /** With program-files: how the picked file opens; without it, the profile's default. */
+  readonly workingCopy?: boolean;
+  /** With program-files: the program whose files it lists and opens; Blender without one. */
+  readonly program?: ProgramToOpen;
   /** With add-project: the draft the new project is picked for. */
   readonly draftId?: DraftId | null;
   readonly query?: string;
@@ -26,6 +34,13 @@ export function openCommandPalette(detail: CommandPaletteOpenDetail = {}): void 
   if (!isCommandPaletteMounted()) return;
   if (detail.open === "new-thread-in") {
     dispatchCommandPalette({ _tag: "OpenNewThreadIn" });
+  } else if (detail.open === "program-files") {
+    dispatchCommandPalette({
+      _tag: "OpenBlendFiles",
+      ...(detail.target === undefined ? {} : { target: detail.target }),
+      ...(detail.workingCopy === undefined ? {} : { workingCopy: detail.workingCopy }),
+      ...(detail.program === undefined ? {} : { program: detail.program }),
+    });
   } else if (detail.open === "add-project") {
     dispatchCommandPalette({
       _tag: "OpenAddProject",

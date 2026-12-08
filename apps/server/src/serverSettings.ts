@@ -1,5 +1,6 @@
 import {
   DEFAULT_SERVER_SETTINGS,
+  type HostedProgramsSettings,
   type McpServerName,
   type McpServerProjectOverride,
   ModelSelection,
@@ -18,7 +19,7 @@ import {
   ResponseStreamingMode,
   ServerSettings,
   ServerSettingsError,
-  type ServerSettingsPatch,
+  ServerSettingsPatch,
   type ManagedPolicySummary,
   globalIdleCompaction,
   isSecretReference,
@@ -43,6 +44,7 @@ import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
+import * as Struct from "effect/Struct";
 import * as Semaphore from "effect/Semaphore";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -56,6 +58,8 @@ import { fromJsonStringPretty, fromLenientJson } from "@t3tools/shared/schemaJso
 import {
   applyServerSettingsPatch,
   deriveLegacyProjectOverrides,
+  hostedProgramsFromLegacy,
+  withLegacyHostedBlenderKeys,
   fallbackTextGenerationModelSelection,
   isModelSelectionProviderEnabled,
 } from "@t3tools/shared/serverSettings";
@@ -162,6 +166,7 @@ const normalizeServerSettings = (
     Effect.map(normalizeProviderInstances),
     Effect.map((next) => withIdleCompaction(next, globalIdleCompaction(next))),
     Effect.map((next) => ({ ...next, ...deriveLegacyProjectOverrides(next) })),
+    Effect.map(withLegacyHostedBlenderKeys),
     Effect.mapError(
       (cause) =>
         new ServerSettingsError({
@@ -282,6 +287,29 @@ export function applyProviderInstanceMutation(
 }
 
 /** `settings` with one server in a project's overrides set, or removed with `null`; the rest is kept. */
+/** The hosted program settings profile writes replace, each present. */
+export interface StoredHostedProgramProfiles {
+  readonly profiles: NonNullable<HostedProgramsSettings["profiles"]>;
+  readonly overrides: NonNullable<HostedProgramsSettings["overrides"]>;
+  readonly programs: HostedProgramsSettings["programs"];
+  readonly tested: NonNullable<HostedProgramsSettings["tested"]>;
+  readonly setupThreads: NonNullable<HostedProgramsSettings["setupThreads"]>;
+}
+
+/** Only what the update returns changes; the rest of `hostedPrograms` stays as it is. */
+const withHostedProgramProfiles = <E>(
+  current: ServerSettings,
+  update: (
+    current: HostedProgramsSettings,
+  ) => Effect.Effect<Partial<StoredHostedProgramProfiles>, E>,
+) =>
+  update(current.hostedPrograms).pipe(
+    Effect.map((next): ServerSettings => ({
+      ...current,
+      hostedPrograms: { ...current.hostedPrograms, ...next },
+    })),
+  );
+
 function setProjectMcpServer(
   settings: ServerSettings,
   projectId: ProjectId,
@@ -384,6 +412,16 @@ export class ServerSettingsService extends Context.Service<
       server: McpServerProjectOverride | null,
     ) => Effect.Effect<ServerSettings, ServerSettingsError>;
 
+    /**
+     * Hosted program profiles, overrides and per-program settings, set on the latest settings so
+     * no other change is lost. No settings patch carries profiles: only their services write them.
+     */
+    readonly updateHostedProgramProfiles: <E>(
+      update: (
+        current: HostedProgramsSettings,
+      ) => Effect.Effect<Partial<StoredHostedProgramProfiles>, E>,
+    ) => Effect.Effect<ServerSettings, E | ServerSettingsError>;
+
     readonly withSettingsSnapshot: <A, E, R>(
       use: (settings: ServerSettings) => Effect.Effect<A, E, R>,
     ) => Effect.Effect<A, E | ServerSettingsError, R>;
@@ -406,7 +444,14 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
 ) {
   const { automaticGitFetchInterval, providerHealthRefreshInterval, ...overridesForMerge } =
     overrides;
-  const merged = deepMerge(DEFAULT_SERVER_SETTINGS, overridesForMerge);
+  // Overrides given under Blender's old keys read as a file an older build wrote does.
+  const legacy = hostedProgramsFromLegacy(overridesForMerge);
+  const merged = deepMerge(
+    DEFAULT_SERVER_SETTINGS,
+    overridesForMerge.hostedPrograms === undefined && Object.keys(legacy).length > 0
+      ? { ...overridesForMerge, hostedPrograms: legacy }
+      : overridesForMerge,
+  );
   const initialSettings = yield* normalizeServerSettings({
     ...merged,
     ...(automaticGitFetchInterval !== undefined
@@ -420,9 +465,9 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   const writeSemaphore = yield* Semaphore.make(1);
   const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
 
-  const updateTestSettings = (
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
-  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
+  const updateTestSettings = <E = never>(
+    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError | E>,
+  ): Effect.Effect<ServerSettings, ServerSettingsError | E> =>
     writeSemaphore.withPermits(1)(
       Ref.get(currentSettingsRef).pipe(
         Effect.flatMap(update),
@@ -453,6 +498,8 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
       updateTestSettings((currentSettings) =>
         Effect.succeed(setProjectMcpServer(currentSettings, projectId, name, server)),
       ),
+    updateHostedProgramProfiles: (update) =>
+      updateTestSettings((currentSettings) => withHostedProgramProfiles(currentSettings, update)),
     withSettingsSnapshot: (use) =>
       writeSemaphore.withPermits(1)(getSettings.pipe(Effect.flatMap(use))),
     streamChanges: Stream.empty,
@@ -607,6 +654,35 @@ function readInstanceBinaryPaths(file: unknown): unknown {
   return { ...file, providerInstances };
 }
 
+/** Blender's settings as builds before hosted programs kept them, at the top level. */
+const decodeLegacyHostedBlenderKeys = Schema.decodeUnknownOption(
+  ServerSettingsPatch.mapFields(
+    Struct.pick([
+      "hostedBlenderEnabled",
+      "hostedBlenderAllowAgents",
+      "hostedBlenderTimeline",
+      "blenderMcpPath",
+    ]),
+  ),
+);
+
+/**
+ * What an older build wrote: no `hostedPrograms`, and Blender's settings under their old keys.
+ * Since then both are written, in step, so a downgrade reads the same choices.
+ */
+const legacyHostedBlenderKeysOf = (file: unknown) => {
+  if (!Predicate.isObject(file) || "hostedPrograms" in file) return undefined;
+  const legacy = Option.getOrUndefined(decodeLegacyHostedBlenderKeys(file));
+  return legacy === undefined || Object.keys(legacy).length === 0 ? undefined : legacy;
+};
+
+function readLegacyHostedBlenderKeys(file: unknown): unknown {
+  const legacy = legacyHostedBlenderKeysOf(file);
+  return legacy === undefined || !Predicate.isObject(file)
+    ? file
+    : { ...file, hostedPrograms: hostedProgramsFromLegacy(legacy) };
+}
+
 /**
  * A settings file as the server reads it: its settings, or the defaults when the file or its
  * legacy fields are rejected, with the cause. Pure, so the CLI reads files as the server does.
@@ -619,7 +695,9 @@ function decodeSettingsFile(
   const decoded = Exit.isFailure(parsed)
     ? parsed
     : decodePersistedServerSettingsExit(
-        managed.withDefaults(readInstanceBinaryPaths(readMcpServerSnippets(parsed.value))),
+        managed.withDefaults(
+          readLegacyHostedBlenderKeys(readInstanceBinaryPaths(readMcpServerSnippets(parsed.value))),
+        ),
       );
   const legacy = decodeLegacyProviderSettingsJsonExit(raw);
   const failure = Exit.isFailure(decoded)
@@ -642,7 +720,13 @@ function decodeSettingsFile(
           sidebarAutoSettleAfterDays: null,
           sidebarAutoSettleOnMerge: false,
         };
-  return { settings, legacy: Exit.isSuccess(legacy) ? legacy.value : undefined, failure };
+  return {
+    settings: withLegacyHostedBlenderKeys(settings),
+    legacy: Exit.isSuccess(legacy) ? legacy.value : undefined,
+    hostedBlenderKeys:
+      Exit.isSuccess(parsed) && legacyHostedBlenderKeysOf(parsed.value) !== undefined,
+    failure,
+  };
 }
 
 const LEGACY_BITBUCKET_SECRET_NAMES: Readonly<Record<string, string>> = {
@@ -978,7 +1062,8 @@ const make = Effect.gen(function* () {
   const readStoredSettings = Effect.gen(function* () {
     if (!(yield* readConfigExists)) return undefined;
     const parsed = decodeSettingsFileJsonExit(yield* readRawConfig);
-    return Exit.isSuccess(parsed) ? parsed.value : undefined;
+    // A file from before hosted programs holds Blender's choices under the old keys alone.
+    return Exit.isSuccess(parsed) ? readLegacyHostedBlenderKeys(parsed.value) : undefined;
   });
 
   const writeSettingsAtomically = Effect.fnUntraced(
@@ -1062,9 +1147,11 @@ const make = Effect.gen(function* () {
     let legacyProviders: Readonly<Record<string, unknown>> | undefined;
     let legacySourceControl: Parameters<typeof migrateLegacySourceControlSettings>[1] = {};
     let parseFailure = Option.none<unknown>();
+    let hostedBlenderKeys = false;
 
     if (yield* readConfigExists) {
       const file = decodeSettingsFile(yield* readRawConfig, managed);
+      hostedBlenderKeys = file.hostedBlenderKeys;
       if (file.legacy !== undefined) {
         legacyProviders = file.legacy.providers;
         legacySourceControl = { bitbucket: file.legacy.bitbucket, github: file.legacy.github };
@@ -1082,7 +1169,9 @@ const make = Effect.gen(function* () {
     // Settings saved by a server that kept the mode in `compactIdleThreads` move
     // it to `idleCompaction`, so that switch goes to clients as a boolean. The
     // defaults gain the field too, which tells clients this server reads modes.
-    settings = withIdleCompaction(settings, globalIdleCompaction(settings));
+    settings = withLegacyHostedBlenderKeys(
+      withIdleCompaction(settings, globalIdleCompaction(settings)),
+    );
 
     // A file that failed to decode must stay on disk for the user to repair.
     const settingsFileTrusted = Option.isNone(parseFailure);
@@ -1178,6 +1267,7 @@ const make = Effect.gen(function* () {
     if (
       migrated !== loaded ||
       (settingsFileTrusted && legacyProviders !== undefined) ||
+      (settingsFileTrusted && hostedBlenderKeys) ||
       hasLegacySourceControl
     ) {
       yield* writeSettingsAtomically(migrated);
@@ -1488,10 +1578,10 @@ const make = Effect.gen(function* () {
     );
   };
 
-  const updateAndPersistSettings = (
+  const updateAndPersistSettings = <E = never>(
     patch: ServerSettingsPatch,
-    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
-  ): Effect.Effect<ServerSettings, ServerSettingsError> =>
+    update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError | E>,
+  ): Effect.Effect<ServerSettings, ServerSettingsError | E> =>
     writeSemaphore.withPermits(1)(
       Effect.gen(function* () {
         const { settings: current, parseFailure } = yield* reloadSettings;
@@ -1748,6 +1838,8 @@ const make = Effect.gen(function* () {
       updateAndPersistSettings({}, (current) =>
         Effect.succeed(setProjectMcpServer(current, projectId, name, server)),
       ),
+    updateHostedProgramProfiles: (update) =>
+      updateAndPersistSettings({}, (current) => withHostedProgramProfiles(current, update)),
     withSettingsSnapshot,
     get streamChanges() {
       return Stream.fromPubSub(changesPubSub);

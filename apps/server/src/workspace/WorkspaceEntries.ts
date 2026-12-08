@@ -321,13 +321,21 @@ export const make = Effect.gen(function* () {
       const normalizedQuery = normalizeSearchQuery(input.query, {
         trimLeadingPattern: PATH_QUERY_PREFIX_PATTERN,
       });
+      const extensions = input.imageOnly
+        ? WorkspaceSearchIndex.IMAGE_EXTENSIONS
+        : input.extensions !== undefined
+          ? input.extensions
+          : input.extension === undefined
+            ? undefined
+            : [input.extension];
       const indexKey = WorkspaceSearchIndex.workspaceSearchIndexKey(normalizedCwd, "paths");
       markSearched(indexKey, yield* Clock.currentTimeMillis);
       const result = yield* Effect.gen(function* () {
         const searchIndex = yield* WorkspaceSearchIndex.WorkspaceSearchIndex;
-        return yield* searchIndex.search(normalizedQuery, input.limit, input.kind, input.imageOnly);
+        return yield* searchIndex.search(normalizedQuery, input.limit, input.kind, extensions);
       }).pipe(Effect.provide(workspaceSearchIndexes.get(indexKey)));
-      if (input.kind === "directory" || input.imageOnly) return result;
+      // Nested worktrees' files aren't filtered by extension, so a filtered search skips them.
+      if (input.kind === "directory" || extensions !== undefined) return result;
       const worktreeFiles = yield* findNestedWorktreeFiles(
         normalizedCwd,
         input.query,

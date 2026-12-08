@@ -21,7 +21,10 @@ import { AiError, McpProtocol, McpSchema, McpServer, Tool, Toolkit } from "effec
 import { HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import {
   AuthSessionId,
+  BLENDER_PROFILE_ID,
   DeviceToolError,
+  HostedBlenderToolError,
+  hostedProgramMcpServers,
   OrchestratorMcpFailure,
   PreviewAutomationError,
   ProviderInteractionMode,
@@ -115,15 +118,19 @@ import { PullRequestsToolkit } from "./toolkits/pullRequests/tools.ts";
 import * as IssuesHandlers from "./toolkits/issues/handlers.ts";
 import { IssuesToolkit } from "./toolkits/issues/tools.ts";
 import * as DeviceHandlers from "./toolkits/device/handlers.ts";
-import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
-import {
-  BLENDER_HOSTED_MCP_SERVER,
-  BLENDER_MASTER_MCP_SERVER,
-} from "../provider/hostedBlenderMcp.ts";
+import * as ProgramMcpProxy from "../hostedProgram/ProgramMcpProxy.ts";
+import { AgentProfiles, confirmedMcp, type ProfileStore } from "../hostedProgram/profileRoute.ts";
 import * as HeavyRunHandlers from "./toolkits/heavyRun/handlers.ts";
 import { HeavyRunToolkit } from "./toolkits/heavyRun/tools.ts";
 import * as HostedBlenderHandlers from "./toolkits/hostedBlender/handlers.ts";
-import { HostedBlenderToolkit } from "./toolkits/hostedBlender/tools.ts";
+import {
+  HostedBlenderToolkit,
+  HostedProgramImageToolkit,
+  HostedProgramToolkit,
+  ProgramInputTool,
+  ProgramScreenshotTool,
+} from "./toolkits/hostedBlender/tools.ts";
+import * as ProgramAgents from "../hostedProgram/ProgramAgents.ts";
 import {
   DeviceScreenshotTool,
   DeviceScreenshotToolkit,
@@ -1060,6 +1067,53 @@ const registerDeviceScreenshot = Effect.fn("McpHttpServer.registerDeviceScreensh
 
 const isOrchestratorMcpFailure = Schema.is(OrchestratorMcpFailure);
 const isDeviceToolError = Schema.is(DeviceToolError);
+const isHostedBlenderToolError = Schema.is(HostedBlenderToolError);
+
+/** `program_screenshot` and `program_input`, which answer with the program's display as an image. */
+const registerProgramImageTools = Effect.fn("McpHttpServer.registerProgramImageTools")(
+  function* () {
+    const programs = yield* ProgramAgents.ProgramAgents;
+    const threads = yield* ThreadManagementService.ThreadManagementService;
+    const built = yield* decodeAsAdvertised(HostedProgramImageToolkit);
+    const provide = <A, E>(
+      effect: Effect.Effect<
+        A,
+        E,
+        | McpInvocationContext.McpInvocationContext
+        | ProgramAgents.ProgramAgents
+        | ThreadManagementService.ThreadManagementService
+      >,
+    ) =>
+      effect.pipe(
+        Effect.provideService(ProgramAgents.ProgramAgents, programs),
+        Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
+      );
+    const failureText = (error: unknown) =>
+      isHostedBlenderToolError(error) || isOrchestratorMcpFailure(error)
+        ? error.message
+        : (parameterValidationMessage(error) ?? "The hosted program tool failed.");
+    yield* registerImageTool(
+      ProgramScreenshotTool,
+      (payload) =>
+        built
+          .handle("program_screenshot", payload)
+          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+      provide,
+      "screenshot",
+      failureText,
+    );
+    yield* registerImageTool(
+      ProgramInputTool,
+      (payload) =>
+        built
+          .handle("program_input", payload)
+          .pipe(Stream.unwrap, Stream.run(Sink.last()), Effect.flatMap(Effect.fromOption)),
+      provide,
+      "input",
+      failureText,
+    );
+  },
+);
 
 const registerHtmlPreview = Effect.fn("McpHttpServer.registerHtmlPreview")(function* () {
   const htmlRender = yield* HtmlRender.HtmlRender;
@@ -1645,10 +1699,16 @@ export const layerDeviceToolkit = Layer.mergeAll(
   layerDeviceScreenshotRegistration,
 );
 
+// One ProgramAgents with the program tools': a blender_start waiting for memory is theirs to see.
 export const layerHostedBlenderToolkit = toolkitRegistration(
   HostedBlenderToolkit,
   HostedBlenderHandlers.layer,
-);
+).pipe(Layer.provide(ProgramAgents.layer));
+
+export const layerHostedProgramToolkit = Layer.mergeAll(
+  toolkitRegistration(HostedProgramToolkit, HostedBlenderHandlers.layerPrograms),
+  imageToolRegistration(registerProgramImageTools(), HostedBlenderHandlers.layerProgramImages),
+).pipe(Layer.provide(ProgramAgents.layer));
 
 export const layerHeavyRunToolkit = toolkitRegistration(
   HeavyRunToolkit,
@@ -1701,6 +1761,7 @@ export const layerTools = Layer.mergeAll(
   layerIssuesToolkit,
   layerDeviceToolkit,
   layerHostedBlenderToolkit,
+  layerHostedProgramToolkit,
   layerHeavyRunToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
@@ -1982,20 +2043,30 @@ const SSE_KEEPALIVE = Stream.tick("15 seconds").pipe(
 );
 
 /**
- * One of the thread's Blender Lab servers, served from `HostedBlenderMcpProxy`. Like /mcp, the
+ * One of the thread's Blender Lab servers, served from `ProgramMcpProxy`. Like /mcp, the
  * caller's credential names its thread and session; nothing in the request does.
  */
-const blenderMcpRoute = (
-  proxy: HostedBlenderMcpProxy.HostedBlenderMcpProxy["Service"],
-  role: "working" | "master",
-  name: string,
+const programMcpRoute = (
+  proxy: ProgramMcpProxy.ProgramMcpProxy["Service"],
+  profiles: ProfileStore,
 ) =>
-  HttpRouter.add("*", `${MCP_HTTP_PATH}/${name}`, (request) =>
+  HttpRouter.add("*", `${MCP_HTTP_PATH}/:server`, (request) =>
     Effect.gen(function* () {
+      // Read now, so a profile added or removed since T3 started is served, or isn't, at once.
+      const server = (yield* HttpRouter.params).server;
+      let served: { readonly profile: string; readonly role: "working" | "master" } | undefined;
+      for (const candidate of yield* profiles.current) {
+        if (candidate.id !== BLENDER_PROFILE_ID && confirmedMcp(candidate) === undefined) continue;
+        const names = hostedProgramMcpServers(candidate.id);
+        if (server === names.hosted) served = { profile: candidate.id, role: "working" };
+        if (server === names.master) served = { profile: candidate.id, role: "master" };
+      }
+      if (served === undefined) return HttpServerResponse.empty({ status: 404 });
+      const { profile, role } = served;
       if (request.method !== "POST") {
         return HttpServerResponse.empty({ status: 405, headers: { allow: "POST" } });
       }
-      const scope = yield* McpInvocationContext.requireThreadMcpCapability("hosted-blender").pipe(
+      const scope = yield* McpInvocationContext.requireThreadMcpCapability("hosted-programs").pipe(
         Effect.option,
       );
       if (Option.isNone(scope)) {
@@ -2010,6 +2081,7 @@ const blenderMcpRoute = (
       }
       const reply = yield* proxy.handle({
         caller: scope.value.thread,
+        profile,
         role,
         protocolVersion: request.headers["mcp-protocol-version"],
         message: message.value,
@@ -2034,14 +2106,14 @@ const blenderMcpRoute = (
     }),
   );
 
-/** `blender-hosted` and `blender-master`, beside /mcp and behind the same authentication. */
+/**
+ * Each profile's registered MCP, `<profile>-hosted` and `<profile>-master` (Blender's
+ * `blender-hosted` and `blender-master`), beside /mcp and behind the same authentication.
+ */
 export const layerHostedBlenderMcpRoutes = Layer.unwrap(
   Effect.gen(function* () {
-    const proxy = yield* HostedBlenderMcpProxy.HostedBlenderMcpProxy;
-    return Layer.mergeAll(
-      blenderMcpRoute(proxy, "working", BLENDER_HOSTED_MCP_SERVER),
-      blenderMcpRoute(proxy, "master", BLENDER_MASTER_MCP_SERVER),
-    );
+    const proxy = yield* ProgramMcpProxy.ProgramMcpProxy;
+    return programMcpRoute(proxy, yield* AgentProfiles);
   }),
 ).pipe(Layer.provide(layerMcpAuthMiddleware));
 

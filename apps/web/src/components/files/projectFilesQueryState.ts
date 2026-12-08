@@ -219,7 +219,13 @@ export function useProjectFilePickerQuery(
   cwd: string,
   query: string,
   limit: number,
-  options?: { readonly imageOnly?: boolean },
+  options?: {
+    readonly imageOnly?: boolean;
+    readonly extension?: string;
+    readonly extensions?: ReadonlyArray<string>;
+    /** Folders instead of files, for a program that opens a folder. */
+    readonly folders?: boolean;
+  },
   resolve: MessageResolver = m,
 ) {
   const search = useProjectPathSearch(
@@ -227,8 +233,10 @@ export function useProjectFilePickerQuery(
       environmentId,
       cwd,
       query,
-      kind: "file",
+      kind: options?.folders ? "directory" : "file",
       ...(options?.imageOnly ? { imageOnly: true } : {}),
+      ...(options?.extension ? { extension: options.extension } : {}),
+      ...(options?.extensions ? { extensions: options.extensions } : {}),
     },
     limit,
     { allowEmptyQuery: true },

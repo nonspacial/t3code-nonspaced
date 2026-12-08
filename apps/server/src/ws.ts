@@ -1,4 +1,6 @@
 import {
+  BLENDER_PROFILE_ID,
+  HostedBlenderSetupError,
   AgentToolsListError,
   GitCommandError,
   OrchestrationDispatchCommandError,
@@ -250,8 +252,14 @@ import { terminalOutputStream, withOutputWindow } from "./terminal/OutputProtoco
 import { withSocketHeartbeat } from "./socketHeartbeat.ts";
 import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as DeviceService from "./device/DeviceService.ts";
-import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
-import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
+import * as HostedProgram from "./hostedProgram/HostedProgram.ts";
+import * as HostedBlenderSetup from "./hostedProgram/HostedBlenderSetup.ts";
+import * as HostedProgramProfileConfirmations from "./hostedProgram/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramProfiles from "./hostedProgram/HostedProgramProfiles.ts";
+import * as HostedProgramSetup from "./hostedProgram/HostedProgramSetup.ts";
+import * as ProgramTestMarks from "./hostedProgram/ProgramTestMarks.ts";
+import { forProfile, runningOf, streamForProfile } from "./hostedProgram/profileRoute.ts";
+import * as ProgramBudgets from "./hostedProgram/ProgramBudgets.ts";
 import { remoteSshDeviceHosts } from "./device/localSshDeviceHost.ts";
 import * as PreviewManager from "./preview/Manager.ts";
 import { issueAssetUrl } from "./assets/AssetAccess.ts";
@@ -2089,8 +2097,28 @@ export const layerWsRpc = (
       const reviewGuides = yield* PullRequestReviewGuideService.PullRequestReviewGuideService;
       const pullRequestSync = yield* PullRequestSyncReactor.PullRequestSyncReactor;
       const deviceService = yield* DeviceService.DeviceService;
-      const hostedBlender = yield* HostedBlender.HostedBlender;
+      const hostedPrograms = yield* HostedProgram.HostedProgram;
       const hostedBlenderSetup = yield* HostedBlenderSetup.HostedBlenderSetup;
+      const hostedProgramProfiles = yield* HostedProgramProfiles.HostedProgramProfiles;
+      const profileConfirmations =
+        yield* HostedProgramProfileConfirmations.HostedProgramProfileConfirmations;
+      const hostedProgramSetup = yield* HostedProgramSetup.HostedProgramSetup;
+      const programTestMarks = yield* ProgramTestMarks.ProgramTestMarks;
+      // The profile's listing as Settings shows it, with what it now runs.
+      const listed = (resolved: HostedProgramProfiles.ResolvedProfile) =>
+        hostedProgramProfiles.listing(resolved).pipe(Effect.map((listing) => ({ listing })));
+      const programBudgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
+      // A person's open is checked against the machine's memory unless they said open anyway.
+      const personOpens = <A, E, R>(
+        input: { readonly openAnyway?: boolean | undefined },
+        open: Effect.Effect<A, E, R>,
+      ) =>
+        open.pipe(
+          Effect.provideService(
+            HostedProgram.MemoryCheck,
+            input.openAnyway === true ? "skip" : "ask",
+          ),
+        );
       const deviceHostContext =
         yield* Effect.context<Effect.Services<ReturnType<typeof remoteSshDeviceHosts>>>();
       const orchestrationEngine = yield* Orchestrator.OrchestratorV2;
@@ -4414,28 +4442,132 @@ export const layerWsRpc = (
         [WS_METHODS.deviceDetail]: (input) => deviceService.detail(input),
         [WS_METHODS.deviceAction]: (input) => deviceService.action(input),
         [WS_METHODS.subscribeDeviceState]: (_input) => DeviceService.stateStream(deviceService),
-        [WS_METHODS.hostedBlenderOpen]: (input) => hostedBlender.open(input),
-        [WS_METHODS.hostedBlenderQuit]: (input) => hostedBlender.quit(input),
+        [WS_METHODS.hostedBlenderOpen]: (input) => personOpens(input, hostedPrograms.open(input)),
+        // Apps from before hosted programs know only Blender, so these name it.
+        [WS_METHODS.hostedBlenderQuit]: (input) =>
+          hostedPrograms.quit(input, { profile: BLENDER_PROFILE_ID }),
         [WS_METHODS.hostedBlenderSubscribeThread]: (input) =>
-          hostedBlender.threadState(input.threadId),
-        [WS_METHODS.hostedBlenderReopen]: (input) => hostedBlender.reopen(input),
-        [WS_METHODS.hostedBlenderDismiss]: (input) => hostedBlender.dismiss(input),
-        [WS_METHODS.hostedBlenderSubscribeRunning]: () => hostedBlender.runningBlenders,
-        [WS_METHODS.hostedBlenderSubscribeHeld]: () => hostedBlender.heldCopies,
-        [WS_METHODS.hostedBlenderDeleteHeld]: (input) => hostedBlender.deleteHeld(input.copies),
-        [WS_METHODS.hostedBlenderKeepHeld]: (input) => hostedBlender.keepHeld(input.copies),
+          hostedPrograms.threadState(input.threadId),
+        [WS_METHODS.hostedBlenderReopen]: (input) =>
+          hostedPrograms.reopen({ ...input, profile: BLENDER_PROFILE_ID }),
+        [WS_METHODS.hostedBlenderDismiss]: (input) =>
+          hostedPrograms.dismiss({ ...input, profile: BLENDER_PROFILE_ID }),
+        [WS_METHODS.hostedBlenderSubscribeRunning]: () =>
+          runningOf(hostedPrograms.runningPrograms, BLENDER_PROFILE_ID),
+        [WS_METHODS.hostedBlenderSubscribeHeld]: () => hostedPrograms.heldCopies,
+        [WS_METHODS.hostedBlenderDeleteHeld]: (input) => hostedPrograms.deleteHeld(input.copies),
+        [WS_METHODS.hostedBlenderKeepHeld]: (input) => hostedPrograms.keepHeld(input.copies),
         [WS_METHODS.hostedBlenderCaptureView]: (input) =>
-          hostedBlender.captureView(input.threadId, input.role),
-        [WS_METHODS.hostedBlenderFindHits]: (input) => hostedBlender.findHits(input),
-        [WS_METHODS.hostedBlenderSetView]: (input) => hostedBlender.setView(input),
-        [WS_METHODS.hostedBlenderSetTimeline]: (input) => hostedBlender.setTimeline(input.shown),
+          hostedPrograms.captureView(input.threadId, input.role),
+        [WS_METHODS.hostedBlenderFindHits]: (input) => hostedPrograms.findHits(input),
+        [WS_METHODS.hostedBlenderSetView]: (input) => hostedPrograms.setView(input),
+        [WS_METHODS.hostedBlenderSetTimeline]: (input) => hostedPrograms.setTimeline(input.shown),
         [WS_METHODS.hostedBlenderSubscribeMaster]: (input) =>
-          hostedBlender.masterState(input.threadId),
-        [WS_METHODS.hostedBlenderOpenMaster]: (input) => hostedBlender.reopenMaster(input.threadId),
-        [WS_METHODS.hostedBlenderMoveIntoT3]: (input) => hostedBlender.moveIntoT3(input),
+          hostedPrograms.masterState(input.threadId),
+        [WS_METHODS.hostedBlenderOpenMaster]: (input) =>
+          personOpens(input, hostedPrograms.reopenMaster(input.threadId)),
+        [WS_METHODS.hostedBlenderMoveIntoT3]: (input) => hostedPrograms.moveIntoT3(input),
         [WS_METHODS.hostedBlenderSubscribeSetup]: (_input) => hostedBlenderSetup.state,
         [WS_METHODS.hostedBlenderCheckSetup]: (_input) => hostedBlenderSetup.check,
-        [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) => hostedBlenderSetup.installWithAgent,
+        // Through the profile's setup thread record, so either name reopens the one thread.
+        [WS_METHODS.hostedBlenderInstallWithAgent]: (_input) =>
+          hostedProgramSetup.installWithAgent(BLENDER_PROFILE_ID).pipe(
+            Effect.catchTags({
+              HostedProgramSetupError: () =>
+                Effect.fail(new HostedBlenderSetupError({ reason: "launchFailed" })),
+              HostedProgramUnknownProfileError: () =>
+                Effect.fail(new HostedBlenderSetupError({ reason: "unavailable" })),
+            }),
+          ),
+        [WS_METHODS.hostedProgramOpen]: ({ profile, ...input }) =>
+          HostedProgramProfiles.openableProfile(hostedProgramProfiles, profile).pipe(
+            Effect.andThen(HostedProgramProfiles.personLaunch(hostedProgramProfiles, profile)),
+            Effect.flatMap((launch) => personOpens(input, hostedPrograms.open(input, launch))),
+          ),
+        // Quit, Reopen and Discard act on what a thread already runs or kept, so they take any
+        // profile, as the thread's state names its programs; one it has nothing of is a no-op.
+        [WS_METHODS.hostedProgramQuit]: ({ profile, ...input }) =>
+          hostedPrograms.quit(input, { profile }),
+        [WS_METHODS.hostedProgramSubscribeThread]: (input) =>
+          streamForProfile(input.profile, hostedPrograms.threadState(input.threadId)),
+        // A Reopen that starts its program runs what the person approved, checked as it launches.
+        [WS_METHODS.hostedProgramReopen]: (input) =>
+          HostedProgramProfiles.personLaunch(hostedProgramProfiles, input.profile).pipe(
+            Effect.flatMap((launch) => hostedPrograms.reopen(input, launch)),
+          ),
+        [WS_METHODS.hostedProgramDismiss]: (input) => hostedPrograms.dismiss(input),
+        [WS_METHODS.hostedProgramSubscribeRunning]: (input) =>
+          input.every === true
+            ? hostedPrograms.runningPrograms
+            : runningOf(hostedPrograms.runningPrograms, input.profile),
+        [WS_METHODS.hostedProgramSubscribeHeld]: (input) =>
+          streamForProfile(input.profile, hostedPrograms.heldCopies),
+        [WS_METHODS.hostedProgramDeleteHeld]: (input) =>
+          forProfile(input.profile, hostedPrograms.deleteHeld(input.copies)),
+        [WS_METHODS.hostedProgramKeepHeld]: (input) =>
+          forProfile(input.profile, hostedPrograms.keepHeld(input.copies)),
+        [WS_METHODS.hostedProgramCaptureView]: (input) =>
+          forProfile(input.profile, hostedPrograms.captureView(input.threadId, input.role)),
+        [WS_METHODS.hostedProgramFindHits]: ({ profile, ...input }) =>
+          forProfile(profile, hostedPrograms.findHits(input)),
+        [WS_METHODS.hostedProgramSetView]: ({ profile, ...input }) =>
+          forProfile(profile, hostedPrograms.setView(input)),
+        [WS_METHODS.hostedProgramSetTimeline]: (input) =>
+          forProfile(input.profile, hostedPrograms.setTimeline(input.shown)),
+        [WS_METHODS.hostedProgramSubscribeMaster]: (input) =>
+          streamForProfile(input.profile, hostedPrograms.masterState(input.threadId)),
+        [WS_METHODS.hostedProgramOpenMaster]: (input) =>
+          forProfile(
+            input.profile,
+            personOpens(input, hostedPrograms.reopenMaster(input.threadId)),
+          ),
+        [WS_METHODS.hostedProgramMoveIntoT3]: ({ profile, ...input }) =>
+          forProfile(profile, hostedPrograms.moveIntoT3(input)),
+        [WS_METHODS.hostedProgramSubscribeSetup]: (input) =>
+          streamForProfile(input.profile, hostedBlenderSetup.state),
+        [WS_METHODS.hostedProgramCheckSetup]: (input) =>
+          forProfile(input.profile, hostedBlenderSetup.check),
+        [WS_METHODS.hostedProgramInstallWithAgent]: (input) =>
+          hostedProgramSetup.installWithAgent(input.profile),
+        [WS_METHODS.hostedProgramCreateWithAgent]: (input) =>
+          hostedProgramSetup.createWithAgent(input),
+        [WS_METHODS.hostedProgramTestScreenshot]: (input) =>
+          programTestMarks.screenshot(input.profile),
+        // Any program's working copy, checked against the program the request names.
+        [WS_METHODS.hostedProgramCopyBack]: (input) => hostedPrograms.copyBack(input),
+        [WS_METHODS.hostedProgramListProfiles]: (_input) => hostedProgramProfiles.listings,
+        // A person's session, behind settings:write plus terminal:operate. A preview shows what
+        // saving would run; saving confirms exactly what was previewed.
+        [WS_METHODS.hostedProgramPreviewProfile]: (input) =>
+          hostedProgramProfiles.preview(input).pipe(Effect.flatMap(hostedProgramProfiles.listing)),
+        [WS_METHODS.hostedProgramSaveProfile]: (input) =>
+          profileConfirmations
+            .save(input.profile, { revision: input.revision, program: input.program })
+            .pipe(Effect.flatMap(listed)),
+        [WS_METHODS.hostedProgramOverrideProfile]: (input) =>
+          profileConfirmations
+            .override(input.profile, input.override, {
+              revision: input.revision,
+              program: input.program,
+            })
+            .pipe(Effect.flatMap(listed)),
+        [WS_METHODS.hostedProgramResetProfile]: (input) =>
+          hostedProgramProfiles.reset(input.profile).pipe(Effect.flatMap(listed)),
+        [WS_METHODS.hostedProgramDeleteProfile]: (input) =>
+          hostedProgramProfiles.delete(input.profile).pipe(Effect.as({})),
+        // The one place a confirmation is recorded: a person's client session, terminal:operate.
+        [WS_METHODS.hostedProgramConfirmProfile]: (input) =>
+          profileConfirmations
+            .confirm(input.profile, { revision: input.revision, program: input.program })
+            .pipe(Effect.flatMap(listed)),
+        [WS_METHODS.hostedProgramMemory]: (_input) =>
+          Option.isSome(programBudgets)
+            ? hostedProgramProfiles.listings.pipe(
+                Effect.flatMap((listings) =>
+                  programBudgets.value.report(listings.map((listing) => listing.profile)),
+                ),
+              )
+            : Effect.succeed({ budgets: false, gpus: [], profiles: [] }),
         [WS_METHODS.previewStopLocalServer]: (input) => portDiscovery.stopServer(input),
         [WS_METHODS.subscribeDiscoveredLocalServers]: (input) =>
           Stream.callback<DiscoveredLocalServerList>((queue) =>
@@ -4786,6 +4918,11 @@ export const layer = Layer.unwrap(
     const peerThreadRelay = yield* PeerThreadRelay.PeerThreadRelay;
     const peerClientPairing = yield* PeerClientPairing.PeerClientPairing;
     const threadHandoff = yield* ThreadHandoff.ThreadHandoff;
+    // Given only to this RPC layer, so nothing an agent reaches can yield it.
+    const profileConfirmations =
+      yield* HostedProgramProfileConfirmations.HostedProgramProfileConfirmations;
+    const hostedProgramSetup = yield* HostedProgramSetup.HostedProgramSetup;
+    const programTestMarks = yield* ProgramTestMarks.ProgramTestMarks;
     const sql = yield* SqlClient.SqlClient;
     return HttpRouter.add(
       "GET",
@@ -4898,6 +5035,16 @@ export const layer = Layer.unwrap(
               Layer.provide(Layer.succeed(PeerThreadRelay.PeerThreadRelay, peerThreadRelay)),
               Layer.provide(Layer.succeed(PeerClientPairing.PeerClientPairing, peerClientPairing)),
               Layer.provide(Layer.succeed(ThreadHandoff.ThreadHandoff, threadHandoff)),
+              Layer.provide(
+                Layer.mergeAll(
+                  Layer.succeed(
+                    HostedProgramProfileConfirmations.HostedProgramProfileConfirmations,
+                    profileConfirmations,
+                  ),
+                  Layer.succeed(HostedProgramSetup.HostedProgramSetup, hostedProgramSetup),
+                  Layer.succeed(ProgramTestMarks.ProgramTestMarks, programTestMarks),
+                ),
+              ),
               Layer.provide(
                 SourceControlDiscovery.layer.pipe(
                   Layer.provide(

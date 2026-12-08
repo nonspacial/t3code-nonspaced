@@ -64,7 +64,9 @@ import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useLocation, useNavigate, useRouter } from "@tanstack/react-router";
 import {
   ArrowLeftIcon,
+  BotIcon,
   BoxIcon,
+  LayoutGridIcon,
   BugIcon,
   ChartNoAxesColumnIcon,
   CheckIcon,
@@ -106,7 +108,15 @@ import {
 } from "react";
 import type { LegendListRef } from "@legendapp/list/react";
 import { useAtomValue } from "@effect/atom-react";
-import { chatHostedBlenderThread } from "@t3tools/client-runtime/state/hosted-blender";
+import {
+  BLENDER_NAME,
+  hostedProgramSetupAvailable,
+  servesHostedPrograms,
+  blendFileName,
+  chatHostedBlenderThread,
+  otherPrograms,
+  quitFileOf,
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 
 import { type DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { isDesktopLocalConnectionTarget } from "../connection/desktopLocal";
@@ -161,6 +171,7 @@ import {
   useVisibleThreadShells,
   waitForProject,
 } from "../state/entities";
+import { profileOpenable } from "@t3tools/client-runtime/state/hosted-programs";
 import { visibleLinkedThreads } from "@t3tools/client-runtime/state/threads";
 import { filterSearchableThreads } from "@t3tools/client-runtime/state/thread-search";
 import {
@@ -243,6 +254,7 @@ import {
   getEnvironmentBrowsePlatform,
   remoteProjectInputPlaceholder,
   reduceCommandPaletteSearchState,
+  type ChildSearchMode,
   type SearchOverlayMode,
 } from "./CommandPalette.logic";
 import { resolveEnvironmentOptionLabel } from "./BranchToolbar.logic";
@@ -266,9 +278,24 @@ import {
   sourceControlHostIcon,
 } from "./CommandPaletteAddProject";
 import { useCommandPaletteThreadActions } from "./CommandPaletteThreadActions";
-import { HostedBlenderQuitRequests, requestHostedBlenderQuit } from "./blender/paletteQuit";
-import { hostedBlenderEnvironment, useHostedBlenderState } from "~/state/hostedBlender";
-import { fileName } from "./blender/useQuitHostedBlender";
+import { ProgramQuitRequests, requestProgramQuit } from "./programs/paletteQuit";
+import { ProgramOpenRequests, requestProgramOpen } from "./programs/paletteOpen";
+import {
+  BLENDER_TO_OPEN,
+  programOpenOf,
+  otherOpenLabel,
+  type ProgramToOpen,
+} from "./programs/useOpenInProgram";
+import {
+  hostedProgramEnvironment,
+  useHostedBlenderMasterState,
+  useHostedBlenderSetupState,
+  useHostedProgramState,
+  useHostedProgramProfiles,
+} from "~/state/hostedProgram";
+import { ProfileIcon } from "./programs/ProfileIcon";
+import { useProgramRoleStore } from "./blender/blenderRole";
+import { quittableBlender } from "./programs/railProgram";
 import {
   CommandPaletteThreadQueryContext,
   useCommandPaletteThreadItems,
@@ -309,6 +336,7 @@ import { readPullRequestListPreferences } from "~/components/pullRequest/pullReq
 import { readIssueListPreferences } from "~/components/issue/issueListPreferences";
 import { IssueGlyph } from "~/components/issue/issuePresentation";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
+import type { ActiveProjectTarget } from "../hooks/useActiveProjectTarget";
 import { threadRecentUse } from "@t3tools/shared/paletteSearch";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
@@ -351,8 +379,19 @@ export function CommandPalette({ children }: { children: ReactNode }) {
   useCommandPaletteMount();
   const state = useCommandPaletteStore();
   const setOpen = (open: boolean) => dispatchCommandPalette({ _tag: "SetOpen", open });
-  const openChildSearch = (mode: "files" | "content", context: CommandPaletteReturnContext) =>
-    dispatchCommandPalette({ _tag: "OpenChildSearch", mode, context });
+  const openChildSearch = (
+    mode: ChildSearchMode,
+    context: CommandPaletteReturnContext,
+    workingCopy?: boolean,
+    program?: ProgramToOpen,
+  ) =>
+    dispatchCommandPalette({
+      _tag: "OpenChildSearch",
+      mode,
+      context,
+      ...(workingCopy === undefined ? {} : { workingCopy }),
+      ...(program === undefined ? {} : { program }),
+    });
   const composerHandleRef = useRef<ChatComposerHandle | null>(null);
 
   return (
@@ -384,9 +423,13 @@ export function CommandPalette({ children }: { children: ReactNode }) {
           setOpen={setOpen}
           openChildSearch={openChildSearch}
           initialContext={state.restoredSearch}
+          blendTarget={state.blendTarget}
+          blendWorkingCopy={state.blendWorkingCopy}
+          blendProgram={state.blendProgram}
         />
       </CommandDialog>
-      <HostedBlenderQuitRequests />
+      <ProgramQuitRequests />
+      <ProgramOpenRequests />
     </ComposerHandleContext>
   );
 }
@@ -402,10 +445,15 @@ function CommandPaletteDialog(props: {
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
   readonly openChildSearch: (
-    mode: "files" | "content",
+    mode: ChildSearchMode,
     context: CommandPaletteReturnContext,
+    workingCopy?: boolean,
+    program?: ProgramToOpen,
   ) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
+  readonly blendTarget: ActiveProjectTarget | null | undefined;
+  readonly blendWorkingCopy: boolean | undefined;
+  readonly blendProgram: ProgramToOpen | undefined;
 }) {
   const gt = useGT();
   const composerHandleRef = useComposerHandleContext();
@@ -415,9 +463,11 @@ function CommandPaletteDialog(props: {
       aria-label={
         props.mode === "files"
           ? gt`File picker`
-          : props.mode === "content"
-            ? gt`Search project contents`
-            : gt`Command palette`
+          : props.mode === "program-files"
+            ? gt`Open in ${{ program: (props.blendProgram ?? BLENDER_TO_OPEN).name }}`
+            : props.mode === "content"
+              ? gt`Search project contents`
+              : gt`Command palette`
       }
       className={cn("overflow-hidden", props.mode === "content" && "h-105")}
       data-command-palette="true"
@@ -440,6 +490,13 @@ function CommandPaletteDialog(props: {
       <CommandPalettePopupMountMarker />
       {props.mode === "files" ? (
         <ProjectFilePicker setOpen={props.setOpen} />
+      ) : props.mode === "program-files" ? (
+        <ProjectFilePicker
+          setOpen={props.setOpen}
+          opensIn={props.blendProgram ?? BLENDER_TO_OPEN}
+          {...(props.blendTarget === undefined ? {} : { target: props.blendTarget })}
+          {...(props.blendWorkingCopy === undefined ? {} : { workingCopy: props.blendWorkingCopy })}
+        />
       ) : props.mode === "content" ? (
         <ProjectContentSearchDialog onOpenChange={props.setOpen} />
       ) : (
@@ -459,8 +516,10 @@ function OpenCommandPaletteDialog(props: {
   readonly openIntent: CommandPaletteOpenIntent | null;
   readonly setOpen: (open: boolean) => void;
   readonly openChildSearch: (
-    mode: "files" | "content",
+    mode: ChildSearchMode,
     context: CommandPaletteReturnContext,
+    workingCopy?: boolean,
+    program?: ProgramToOpen,
   ) => void;
   readonly initialContext: CommandPaletteReturnContext | undefined;
 }) {
@@ -581,14 +640,35 @@ function OpenCommandPaletteDialog(props: {
     activeThreadServerConfig,
     activeThread ? scopeThreadRef(activeThread.environmentId, activeThread.id) : null,
   );
-  const blenderState = useHostedBlenderState(blenderThreadRef);
+  const blenderState = useHostedProgramState(blenderThreadRef);
+  const blenderMasterState = useHostedBlenderMasterState(blenderThreadRef);
+  const blenderRole = useProgramRoleStore((store) =>
+    blenderThreadRef === null
+      ? "working"
+      : (store.roles[scopedThreadKey(blenderThreadRef)] ?? "working"),
+  );
+  // A host that serves hosted programs lists them: each gets its own "Open <program>…", and a file
+  // program its other open mode beside it.
+  const programsHost =
+    blenderThreadRef !== null && servesHostedPrograms(activeThreadServerConfig)
+      ? blenderThreadRef.environmentId
+      : null;
+  const programsSetup = useHostedBlenderSetupState(programsHost);
+  const otherFilePrograms = (useHostedProgramProfiles(programsHost).listings ?? [])
+    .filter((listing) => profileOpenable(listing, programsSetup))
+    .flatMap(({ profile }) => {
+      const opens = programOpenOf(profile);
+      return opens?.program === undefined
+        ? []
+        : [{ toOpen: opens.program, icon: profile.icon, otherWorkingCopy: opens.otherWorkingCopy }];
+    });
   const canOpenBlender = useAtomValue(
-    hostedBlenderEnvironment.open.permissionAtom(
+    hostedProgramEnvironment.open.permissionAtom(
       activeThread?.environmentId ?? ("" as EnvironmentId),
     ),
   );
   const canQuitBlender = useAtomValue(
-    hostedBlenderEnvironment.quit.permissionAtom(
+    hostedProgramEnvironment.quit.permissionAtom(
       activeThread?.environmentId ?? ("" as EnvironmentId),
     ),
   );
@@ -1737,34 +1817,143 @@ function OpenCommandPaletteDialog(props: {
     const threadRef = blenderThreadRef;
     actionItems.push({
       kind: "action",
-      value: "action:open-hosted-blender",
-      searchTerms: ["blender", "hosted", "3d", "viewport", "pane"],
-      title: gt`Open hosted Blender`,
+      value: "action:open-program:blender",
+      searchTerms: ["blender", "hosted", "program", "open", "3d", ".blend"],
+      title: gt`Open ${{ program: BLENDER_NAME }}…`,
       icon: <BoxIcon className={ITEM_ICON_CLASS} />,
+      keepOpen: true,
       run: async () => {
-        useRightPanelStore.getState().open(threadRef, "blender");
+        openChildSearch("program-files", { query, linkedThreadSearch });
+      },
+    });
+    // Blender opens a working copy by default; a host from before open modes opens files as
+    // they are, so it has no other way to offer.
+    if (servesHostedPrograms(activeThreadServerConfig)) {
+      actionItems.push({
+        kind: "action",
+        value: "action:open-program-directly:blender",
+        searchTerms: ["blender", "hosted", "program", "open", "directly", "original", ".blend"],
+        title: gt`Open ${{ program: BLENDER_NAME }} directly…`,
+        description: gt`Opens the file itself, not a working copy`,
+        icon: <BoxIcon className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        run: async () => {
+          openChildSearch("program-files", { query, linkedThreadSearch }, false);
+        },
+      });
+    }
+    // Every other program the host can open: a file or folder picked, or one with no project.
+    for (const { toOpen, icon, otherWorkingCopy } of otherFilePrograms) {
+      if (toOpen.kind === "none") {
+        actionItems.push({
+          kind: "action",
+          value: `action:open-program:${toOpen.id}`,
+          searchTerms: [toOpen.name, "hosted", "program", "open", "start"],
+          title: gt`Open ${{ program: toOpen.name }}`,
+          icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
+          run: async () => {
+            requestProgramOpen(threadRef, undefined, threadRef, undefined, toOpen);
+          },
+        });
+        continue;
+      }
+      actionItems.push({
+        kind: "action",
+        value: `action:open-program:${toOpen.id}`,
+        searchTerms: [toOpen.name, "hosted", "program", "open", ...toOpen.extensions],
+        title: gt`Open ${{ program: toOpen.name }}…`,
+        icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        run: async () => {
+          openChildSearch("program-files", { query, linkedThreadSearch }, undefined, toOpen);
+        },
+      });
+      // A folder is never copied: it has one way to open.
+      if (otherWorkingCopy === null) continue;
+      actionItems.push({
+        kind: "action",
+        value: `action:open-program-${otherWorkingCopy ? "as-working-copy" : "directly"}:${toOpen.id}`,
+        searchTerms: [
+          toOpen.name,
+          "hosted",
+          "program",
+          "open",
+          ...(otherWorkingCopy ? ["working copy", "copy"] : ["directly", "original"]),
+          ...toOpen.extensions,
+        ],
+        title: otherOpenLabel(gt, toOpen.name, otherWorkingCopy),
+        description: otherWorkingCopy
+          ? gt`Opens a copy beside the file, to copy back when it's ready`
+          : gt`Opens the file itself, not a working copy`,
+        icon: <ProfileIcon icon={icon} className={ITEM_ICON_CLASS} />,
+        keepOpen: true,
+        run: async () => {
+          openChildSearch("program-files", { query, linkedThreadSearch }, otherWorkingCopy, toOpen);
+        },
+      });
+    }
+    // Its agent works through the program tools, which agents get only while hosting is on.
+    if (hostedProgramSetupAvailable(activeThreadServerConfig))
+      actionItems.push({
+        kind: "action",
+        value: "action:create-program-profile",
+        searchTerms: ["program", "profile", "create", "agent", "hosted"],
+        title: gt`Create a program profile with an agent`,
+        icon: <BotIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          void navigate({
+            to: "/settings/hosted-programs",
+            search: { machine: threadRef.environmentId, create: true },
+          });
+        },
+      });
+    actionItems.push({
+      kind: "action",
+      value: "action:show-programs",
+      searchTerms: ["programs", "hosted", "blender", "pane", "show"],
+      title: gt`Show Programs`,
+      icon: <LayoutGridIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        useRightPanelStore.getState().open(threadRef, "programs");
       },
     });
   }
-  if (
-    blenderThreadRef !== null &&
-    canQuitBlender &&
-    (blenderState?.status === "running" || blenderState?.status === "starting")
-  ) {
+  // The copy the pane shows when it runs, else whichever does: the master's quit is its own.
+  const blenderToQuit = quittableBlender(blenderState, blenderMasterState, blenderRole);
+  if (blenderThreadRef !== null && canQuitBlender && blenderToQuit !== null) {
     const threadRef = blenderThreadRef;
-    const { relativePath, dirty } = blenderState;
-    const quitFile = blenderState;
+    const { state: quitFile, role } = blenderToQuit;
+    const { dirty } = quitFile;
     actionItems.push({
       kind: "action",
-      value: "action:quit-hosted-blender",
-      searchTerms: ["blender", "hosted", "quit", "close", "stop"],
-      title: gt`Quit hosted Blender`,
-      description: fileName(relativePath),
+      value: "action:quit-program:blender",
+      searchTerms: ["blender", "hosted", "program", "quit", "close", "stop"],
+      title: gt`Quit ${{ program: BLENDER_NAME }}`,
+      // The file Blender has open now, which File > Open can have changed since it started.
+      description: blendFileName(quitFileOf(quitFile), gt`Untitled scene`),
       icon: <PowerIcon className={ITEM_ICON_CLASS} />,
       run: async () => {
-        requestHostedBlenderQuit(threadRef, quitFile, dirty);
+        requestProgramQuit(threadRef, quitFile, dirty, role);
       },
     });
+  }
+  // Each other program the thread runs, quit by its profile.
+  if (blenderThreadRef !== null && canQuitBlender) {
+    const threadRef = blenderThreadRef;
+    for (const other of otherPrograms(blenderState)) {
+      if (other.status !== "running" && other.status !== "starting") continue;
+      actionItems.push({
+        kind: "action",
+        value: `action:quit-program:${other.program.id}`,
+        searchTerms: [other.program.name.toLowerCase(), "hosted", "program", "quit", "close"],
+        title: gt`Quit ${{ program: other.program.name }}`,
+        description: blendFileName(quitFileOf(other), gt`Untitled`),
+        icon: <PowerIcon className={ITEM_ICON_CLASS} />,
+        run: async () => {
+          requestProgramQuit(threadRef, other, other.dirty, "working", other.program);
+        },
+      });
+    }
   }
 
   if (activeThread !== null && canShareActiveThreadWithGuest) {

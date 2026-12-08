@@ -1,12 +1,13 @@
-//! t3-hidden-display: runs a program (Blender) on a private headless labwc, streams the window
-//! that fills it and those floating in front as H.264, and forwards input. Driven over
-//! stdin/stdout; see `control.rs`.
+//! t3-hidden-display: runs a program (Blender, or any Wayland or X11 program) on a private headless
+//! labwc, streams the window that fills it and those floating in front as H.264, and forwards
+//! input. Driven over stdin/stdout; see `control.rs`.
 
 mod control;
 mod display;
 mod encoder;
 mod gbm;
 mod keyboard;
+mod snapshot;
 mod wayland;
 
 use std::ffi::OsString;
@@ -24,15 +25,30 @@ use wayland_client::Connection;
 use wayland_client::globals::registry_queue_init;
 
 use control::{ChildProcess, Command, Event};
+use display::{DisplayMode, Fullscreen, WindowRule};
 use encoder::{ENCODER_ORDER, Encoder, EncoderKind, SharedOutput};
 
 const USAGE: &str = "usage:
   t3-hidden-display --state-dir DIR [options] -- COMMAND [ARGS...]
       --state-dir DIR        private runtime, tmp and labwc config live here
-      --user-resources DIR   BLENDER_USER_RESOURCES (default DIR/blender-user)
+      --user-resources DIR   Blender's BLENDER_USER_RESOURCES, set only when given
       --window-title TEXT    stream the display while the first window whose title
-                             contains TEXT fills it, and keep the program's first window
-                             minimized (default: the whole display)
+                             contains TEXT fills it (default: the whole display)
+      --app-id ID            ... whose app id (X11: WM_CLASS) is ID; with --window-title,
+                             both must match
+      --fullscreen WHEN      on-appear (labwc's rule, as the window maps) or after-appear
+                             (once it is listed; Wine needs it) (default on-appear)
+      --hide-first-window    keep the program's first window minimized and out of the
+                             stream; otherwise windows with a parent never match
+      --display KIND         wayland, x11 or both: which display the program is given
+                             (default wayland)
+      --env NAME=VALUE       set NAME for the program only (repeatable); never one the
+                             helper sets itself, such as DISPLAY or TMPDIR
+      --session-bus KIND     user (the person's own, the default) or private: a
+                             dbus-daemon of the program's own for its lifetime
+      --audio                point the program at the user's PipeWire and PulseAudio
+      --user-runtime DIR     where --audio looks for those sockets (default the
+                             helper's own XDG_RUNTIME_DIR)
       --width PX --height PX initial display size (default 1280x720)
       --encoder NAME         auto, nvh264enc, vah264enc, x264enc or openh264enc (default auto)
       --bitrate KBPS         initial bitrate (default 8000)
@@ -45,17 +61,32 @@ const USAGE: &str = "usage:
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
 
+/// Which session bus the program is given: the person's own, or one only it uses.
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum SessionBus {
+    User,
+    Private,
+}
+
 #[derive(Debug, PartialEq)]
 struct RunArgs {
     state_dir: PathBuf,
     user_resources: Option<PathBuf>,
-    window_title: Option<String>,
+    rule: Option<WindowRule>,
+    display: DisplayMode,
+    audio: bool,
+    /// The person's runtime directory, where their sound server is, when `XDG_RUNTIME_DIR` is
+    /// the private parent T3 gives the helper instead.
+    user_runtime: Option<PathBuf>,
     width: u32,
     height: u32,
     encoder: Option<EncoderKind>,
     bitrate: u32,
     force_screencopy: bool,
     labwc: OsString,
+    /// A profile's own variables, for the program alone.
+    env: Vec<(OsString, OsString)>,
+    session_bus: SessionBus,
     command: Vec<OsString>,
 }
 
@@ -72,6 +103,15 @@ enum Cli {
     Demux {
         h264: Option<PathBuf>,
     },
+}
+
+/// A plain variable name, as T3 checks a profile's: never one holding `=` or starting with a digit.
+fn is_variable_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|first| first == '_' || first.is_ascii_alphabetic())
+        && chars.all(|rest| rest == '_' || rest.is_ascii_alphanumeric())
 }
 
 fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
@@ -102,16 +142,25 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
         }
         _ => {}
     }
+    let mut window_title = None;
+    let mut app_id = None;
+    let mut fullscreen = None;
+    let mut hide_first_window = false;
     let mut run = RunArgs {
         state_dir: PathBuf::new(),
         user_resources: None,
-        window_title: None,
+        rule: None,
+        display: DisplayMode::Wayland,
+        audio: false,
+        user_runtime: None,
         width: 1280,
         height: 720,
         encoder: None,
         bitrate: 8000,
         force_screencopy: false,
         labwc: "labwc".into(),
+        env: Vec::new(),
+        session_bus: SessionBus::User,
         command: Vec::new(),
     };
     while let Some(arg) = first.take().or_else(|| args.next()) {
@@ -130,7 +179,42 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
         match flag.as_str() {
             "--state-dir" => run.state_dir = value()?.into(),
             "--user-resources" => run.user_resources = Some(value()?.into()),
-            "--window-title" => run.window_title = Some(value()?.to_string_lossy().into_owned()),
+            "--window-title" => window_title = Some(value()?.to_string_lossy().into_owned()),
+            "--app-id" => app_id = Some(value()?.to_string_lossy().into_owned()),
+            "--hide-first-window" => hide_first_window = true,
+            "--audio" => run.audio = true,
+            "--user-runtime" => run.user_runtime = Some(value()?.into()),
+            "--env" => {
+                let pair = value()?;
+                let (name, value) = pair
+                    .to_str()
+                    .and_then(|pair| pair.split_once('='))
+                    .filter(|(name, _)| is_variable_name(name))
+                    .ok_or("--env takes NAME=VALUE, NAME letters, digits and _")?;
+                run.env.push((name.into(), value.into()));
+            }
+            "--fullscreen" => {
+                fullscreen = Some(match value()?.to_str() {
+                    Some("on-appear") => Fullscreen::OnAppear,
+                    Some("after-appear") => Fullscreen::AfterAppear,
+                    _ => return Err("--fullscreen is on-appear or after-appear".into()),
+                })
+            }
+            "--session-bus" => {
+                run.session_bus = match value()?.to_str() {
+                    Some("user") => SessionBus::User,
+                    Some("private") => SessionBus::Private,
+                    _ => return Err("--session-bus is user or private".into()),
+                }
+            }
+            "--display" => {
+                run.display = match value()?.to_str() {
+                    Some("wayland") => DisplayMode::Wayland,
+                    Some("x11") => DisplayMode::X11,
+                    Some("both") => DisplayMode::Both,
+                    _ => return Err("--display is wayland, x11 or both".into()),
+                }
+            }
             "--width" => run.width = number(value()?)?,
             "--height" => run.height = number(value()?)?,
             "--bitrate" => run.bitrate = number(value()?)?,
@@ -154,6 +238,16 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
             }
             _ => return Err(format!("unknown option {flag}")),
         }
+    }
+    if window_title.is_some() || app_id.is_some() {
+        run.rule = Some(WindowRule {
+            title: window_title,
+            app_id,
+            fullscreen: fullscreen.unwrap_or(Fullscreen::OnAppear),
+            hide_first_window,
+        });
+    } else if fullscreen.is_some() || hide_first_window {
+        return Err("--fullscreen and --hide-first-window need --window-title or --app-id".into());
     }
     if run.state_dir.as_os_str().is_empty() {
         return Err("--state-dir is required".into());
@@ -238,6 +332,9 @@ impl Emitter {
 
 fn run(args: RunArgs) -> ExitCode {
     let parent_env: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    // The parent of the private runtime directory, and where the person's sound server is unless
+    // `--user-runtime` says otherwise.
+    let user_runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
     init_gstreamer();
     let emitter = Emitter {
         output: Arc::new(Mutex::new(Box::new(io::stdout()))),
@@ -248,26 +345,32 @@ fn run(args: RunArgs) -> ExitCode {
         ExitCode::FAILURE
     };
 
-    let Some(kind) = pick_encoder(args.encoder) else {
+    // Nothing is opened yet: the stream takes an encoder once a viewer shows it, fastest first,
+    // so a hardware encoder busy now is tried again then. A forced one has nothing after it.
+    let kinds = encoder::installed(match &args.encoder {
+        Some(kind) => std::slice::from_ref(kind),
+        None => &ENCODER_ORDER,
+    });
+    if kinds.is_empty() {
         return fail(match args.encoder {
-            Some(kind) => format!("{} does not work on this machine", kind.element()),
+            Some(kind) => format!("{} is not installed", kind.element()),
             None => {
-                "no working H.264 encoder (tried nvh264enc, vah264enc, x264enc, openh264enc)".into()
+                "no H.264 encoder installed (nvh264enc, vah264enc, x264enc or openh264enc)".into()
             }
         });
-    };
+    }
 
-    let runtime = match display::RuntimeDir::create(std::env::var_os("XDG_RUNTIME_DIR").as_deref())
-    {
-        Ok(runtime) => runtime,
-        Err(error) => return fail(format!("could not create a runtime directory: {error}")),
-    };
+    let runtime =
+        match display::RuntimeDir::create(user_runtime.as_deref().map(|dir| dir.as_os_str())) {
+            Ok(runtime) => runtime,
+            Err(error) => return fail(format!("could not create a runtime directory: {error}")),
+        };
     let paths = display::Paths::new(
         &args.state_dir,
         runtime.path(),
         args.user_resources.as_deref(),
     );
-    if let Err(error) = paths.prepare(args.window_title.as_deref()) {
+    if let Err(error) = paths.prepare(args.rule.as_ref()) {
         return fail(format!(
             "could not prepare {}: {error}",
             args.state_dir.display()
@@ -283,6 +386,7 @@ fn run(args: RunArgs) -> ExitCode {
         blender: None,
         labwc_process: labwc,
         blender_process: None,
+        bus_process: None,
     };
     if children.labwc.is_none() {
         let error = io::Error::last_os_error();
@@ -297,12 +401,82 @@ fn run(args: RunArgs) -> ExitCode {
             return fail(error.to_string());
         }
     };
+    let x11 = if args.display.wants_x11() {
+        let recorded = display::wait_for_x11_display(&paths.runtime, &mut children.labwc_process)
+            .map(|x11| x11.filter(|x11| display::x11_answers(x11)));
+        match recorded {
+            Ok(Some(x11)) => Some(x11),
+            Ok(None) if args.display == DisplayMode::X11 => {
+                children.shutdown();
+                return fail("XWayland did not start, so the X11 program has no display".into());
+            }
+            Ok(None) => {
+                emitter.emit(&Event::Error {
+                    message: "XWayland did not start; the program has Wayland only".into(),
+                });
+                None
+            }
+            Err(error) => {
+                children.shutdown();
+                return fail(error.to_string());
+            }
+        }
+    } else {
+        None
+    };
+    let audio = if args.audio {
+        display::user_audio(args.user_runtime.as_deref().or(user_runtime.as_deref()))
+    } else {
+        Vec::new()
+    };
+    if args.audio && audio.is_empty() {
+        emitter.emit(&Event::Error {
+            message: "audio is on, but neither PipeWire's nor PulseAudio's socket is in the \
+                      user's runtime directory; the program has no sound"
+                .into(),
+        });
+    }
+    // Its own bus or none: never the person's in its place.
+    let session_bus = match args.session_bus {
+        SessionBus::User => None,
+        SessionBus::Private => match display::start_private_bus(
+            "dbus-daemon".as_ref(),
+            &paths.runtime,
+            display::bus_env(parent_env.clone(), &paths),
+        ) {
+            Ok((daemon, address)) => {
+                children.bus_process = Some(daemon);
+                Some(address)
+            }
+            Err(error) => {
+                children.shutdown();
+                return fail(error.to_string());
+            }
+        },
+    };
+    let program_display = display::ProgramDisplay {
+        wayland: (args.display != DisplayMode::X11).then_some(socket.as_path()),
+        x11: x11.as_deref(),
+        audio,
+        // Only a Blender launch names its settings copy; another program never gets Blender's.
+        user_resources: args
+            .user_resources
+            .is_some()
+            .then_some(paths.user_resources.as_path()),
+        session_bus: session_bus.as_deref(),
+    };
+    // A profile's variables pass the same isolation as the user's; T3's own are set after them.
+    let program_env = display::program_env(
+        parent_env.into_iter().chain(args.env.iter().cloned()),
+        &paths,
+        program_display,
+    );
     let result = session(
         args,
-        kind,
-        &paths,
+        kinds,
         &socket,
-        parent_env,
+        program_env,
+        x11.clone(),
         &emitter,
         &mut children,
     );
@@ -316,6 +490,8 @@ fn run(args: RunArgs) -> ExitCode {
 struct Children {
     labwc_process: Child,
     blender_process: Option<Child>,
+    /// The program's private session bus, stopped after the program.
+    bus_process: Option<Child>,
     labwc: Option<OwnedFd>,
     blender: Option<OwnedFd>,
 }
@@ -328,6 +504,9 @@ impl Children {
     fn shutdown(&mut self) {
         if let Some(mut blender) = self.blender_process.take() {
             stop(&mut blender);
+        }
+        if let Some(mut bus) = self.bus_process.take() {
+            stop(&mut bus);
         }
         stop(&mut self.labwc_process);
     }
@@ -361,10 +540,10 @@ fn exited(process: ChildProcess, child: &mut Child) -> Event {
 
 fn session(
     args: RunArgs,
-    kind: EncoderKind,
-    paths: &display::Paths,
+    kinds: Vec<EncoderKind>,
     socket: &std::path::Path,
-    parent_env: Vec<(OsString, OsString)>,
+    program_env: Vec<(OsString, OsString)>,
+    x11_display: Option<String>,
     emitter: &Emitter,
     children: &mut Children,
 ) -> Result<ExitCode, String> {
@@ -380,15 +559,20 @@ fn session(
         closed: emitter.closed.clone(),
     };
     let encoder = Encoder::new(
-        kind,
+        &kinds,
         args.bitrate,
         emitter.output.clone(),
         emitter.closed.clone(),
         move |message| error_output.emit(&Event::Error { message }),
     )?;
+    let frame_events = Emitter {
+        output: emitter.output.clone(),
+        closed: emitter.closed.clone(),
+    };
     let options = wayland::Options {
-        window_title: args.window_title.clone(),
+        rule: args.rule.clone(),
         force_screencopy: args.force_screencopy,
+        events: Arc::new(move |event| frame_events.emit(&event)),
     };
     let mut state = wayland::State::new(&globals, &qh, encoder, options)?;
     queue
@@ -428,9 +612,8 @@ fn session(
     state.events.clear();
 
     let program = &args.command[0];
-    let blender_env = display::blender_env(parent_env, paths, socket);
     let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
-    let blender = display::spawn(program, &args.command[1..], blender_env, &cwd)
+    let blender = display::spawn(program, &args.command[1..], program_env, &cwd)
         .map_err(|error| format!("could not start {}: {error}", program.to_string_lossy()))?;
     children.blender = Some(pidfd(&blender).map_err(|error| error.to_string())?);
     children.blender_process = Some(blender);
@@ -439,10 +622,11 @@ fn session(
     emitter.emit(&Event::Ready {
         capture: state.capture_backend(),
         target: state.capture_target(),
-        encoder: kind.element().into(),
+        encoder: state.encoder.kind.element().into(),
         width,
         height,
         cursor_tracking: state.cursor_tracking(),
+        x11_display,
     });
     state.start(&qh);
 
@@ -649,6 +833,7 @@ mod tests {
             "/s",
             "--window-title",
             "3D Viewport",
+            "--hide-first-window",
             "--width",
             "800",
             "--height",
@@ -671,13 +856,23 @@ mod tests {
             Cli::Run(RunArgs {
                 state_dir: "/s".into(),
                 user_resources: None,
-                window_title: Some("3D Viewport".into()),
+                rule: Some(WindowRule {
+                    title: Some("3D Viewport".into()),
+                    app_id: None,
+                    fullscreen: Fullscreen::OnAppear,
+                    hide_first_window: true,
+                }),
+                display: DisplayMode::Wayland,
+                audio: false,
+                user_runtime: None,
                 width: 800,
                 height: 600,
                 encoder: Some(EncoderKind::X264),
                 bitrate: 4000,
                 force_screencopy: true,
                 labwc: "labwc".into(),
+                env: Vec::new(),
+                session_bus: SessionBus::User,
                 command: args(&["blender", "--factory-startup", "--", "--extra"]),
             })
         );
@@ -693,6 +888,117 @@ mod tests {
             (run.width, run.height, run.encoder, run.force_screencopy),
             (1280, 720, None, false)
         );
+        assert_eq!(
+            (run.rule, run.display, run.audio),
+            (None, DisplayMode::Wayland, false),
+            "the whole display, Wayland only, no audio"
+        );
+    }
+
+    #[test]
+    fn parses_an_x11_program_with_audio_and_its_window_rule() {
+        let Cli::Run(run) = parse_args(args(&[
+            "--state-dir",
+            "/s",
+            "--app-id",
+            "steam_proton",
+            "--window-title",
+            "TouchDesigner 2025",
+            "--fullscreen",
+            "after-appear",
+            "--display",
+            "x11",
+            "--audio",
+            "--user-runtime",
+            "/run/user/1000",
+            "--",
+            "touchdesigner",
+        ]))
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            run.rule,
+            Some(WindowRule {
+                title: Some("TouchDesigner 2025".into()),
+                app_id: Some("steam_proton".into()),
+                fullscreen: Fullscreen::AfterAppear,
+                hide_first_window: false,
+            })
+        );
+        assert_eq!((run.display, run.audio), (DisplayMode::X11, true));
+        assert_eq!(run.user_runtime, Some(PathBuf::from("/run/user/1000")));
+        let Cli::Run(app_id_only) =
+            parse_args(args(&["--state-dir", "/s", "--app-id", "x", "--", "p"])).unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(
+            app_id_only.rule.map(|rule| (rule.title, rule.fullscreen)),
+            Some((None, Fullscreen::OnAppear))
+        );
+        for display in ["wayland", "both"] {
+            assert!(
+                parse_args(args(&[
+                    "--state-dir",
+                    "/s",
+                    "--display",
+                    display,
+                    "--",
+                    "p"
+                ]))
+                .is_ok()
+            );
+        }
+    }
+
+    #[test]
+    fn parses_a_profiles_variables_for_the_program() {
+        let Cli::Run(run) = parse_args(args(&[
+            "--state-dir",
+            "/s",
+            "--env",
+            "FAKE_HOME=/opt/fake=1",
+            "--env",
+            "EMPTY=",
+            "--",
+            "p",
+        ]))
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            run.env,
+            vec![
+                ("FAKE_HOME".into(), "/opt/fake=1".into()),
+                ("EMPTY".into(), "".into())
+            ]
+        );
+        for bad in [
+            "NOVALUE",
+            "=x",
+            "1ABC=x",
+            "A-B=x",
+            "A B=x",
+            "\u{e9}T\u{e9}=x",
+        ] {
+            assert!(parse_args(args(&["--state-dir", "/s", "--env", bad, "--", "p"])).is_err());
+        }
+    }
+
+    #[test]
+    fn parses_which_session_bus_the_program_gets() {
+        let bus = |rest: &[&str]| match parse_args(args(
+            &[&["--state-dir", "/s"][..], rest, &["--", "p"][..]].concat(),
+        )) {
+            Ok(Cli::Run(run)) => Ok(run.session_bus),
+            Ok(_) => panic!(),
+            Err(error) => Err(error),
+        };
+        assert_eq!(bus(&[]), Ok(SessionBus::User));
+        assert_eq!(bus(&["--session-bus", "user"]), Ok(SessionBus::User));
+        assert_eq!(bus(&["--session-bus", "private"]), Ok(SessionBus::Private));
+        assert!(bus(&["--session-bus", "system"]).is_err());
     }
 
     #[test]
@@ -726,6 +1032,19 @@ mod tests {
             vec!["--state-dir", "/s", "--width", "0", "--", "blender"],
             vec!["--state-dir", "/s", "--encoder", "ffmpeg", "--", "blender"],
             vec!["--state-dir", "/s", "--bogus", "--", "blender"],
+            vec!["--state-dir", "/s", "--display", "x12", "--", "p"],
+            vec![
+                "--state-dir",
+                "/s",
+                "--window-title",
+                "t",
+                "--fullscreen",
+                "now",
+                "--",
+                "p",
+            ],
+            vec!["--state-dir", "/s", "--hide-first-window", "--", "p"],
+            vec!["--state-dir", "/s", "--fullscreen", "on-appear", "--", "p"],
             vec!["--state-dir"],
         ] {
             assert!(parse_args(args(&bad)).is_err(), "{bad:?}");

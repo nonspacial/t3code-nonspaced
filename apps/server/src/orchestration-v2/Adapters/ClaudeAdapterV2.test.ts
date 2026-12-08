@@ -106,6 +106,7 @@ import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEve
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import type * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
+import { BLENDER_PROGRAM_MCP } from "../../provider/hostedBlenderMcp.ts";
 import * as ClaudeAdapterV2 from "./ClaudeAdapterV2.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderInstallationGate from "../../provider/ProviderInstallationGate.ts";
@@ -564,7 +565,12 @@ describe("ClaudeAdapterV2 MCP query overrides", () => {
       tmpDir: "/tmp/t3hb-mcp",
     };
     const threadId = ThreadId.make("thread-claude-hosted-blender");
-    const withBlender = { ...mcpSessionFor(threadId), hostedBlender };
+    // What the session manager gives a session with Blender's MCP.
+    const withBlender = {
+      ...mcpSessionFor(threadId),
+      hostedBlender,
+      programMcps: [BLENDER_PROGRAM_MCP],
+    };
     const policyFor = (
       runtimeMode: "approval-required" | "auto-accept-edits" | "auto" | "full-access",
       interactionMode: "default" | "plan" = "default",

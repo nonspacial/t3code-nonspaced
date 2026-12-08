@@ -1,10 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  HostedBlenderMasterState,
-  HostedBlenderReloadBlocker,
-  HostedBlenderRole,
-  HostedBlenderThreadState,
-  ScopedThreadRef,
+import {
+  BLENDER_PROFILE_ID,
+  type HostedBlenderMasterState,
+  type HostedBlenderReloadBlocker,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { useState } from "react";
@@ -27,82 +26,16 @@ import {
   EmptyTitle,
 } from "~/components/ui/empty";
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
-import { Toggle, ToggleGroup } from "~/components/ui/toggle-group";
-import { cn } from "~/lib/utils";
 import {
   isRestoreReplacingUnsaved,
   stillSavingText,
-} from "@t3tools/client-runtime/state/hosted-blender";
-import { hostedBlenderEnvironment } from "~/state/hostedBlender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
+import { hostedProgramEnvironment } from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
-type Dot = "running" | "starting" | "failed" | "off";
-
-const dotFor = (state: HostedBlenderThreadState | HostedBlenderMasterState | null): Dot => {
-  switch (state?.status) {
-    case "running":
-    case "starting":
-    case "failed":
-      return state.status;
-    default:
-      return "off";
-  }
-};
-
-function StatusDot(props: { readonly dot: Dot }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "me-1.5 size-1.5 shrink-0 rounded-full",
-        props.dot === "running"
-          ? "bg-success"
-          : props.dot === "starting"
-            ? "bg-warning"
-            : props.dot === "failed"
-              ? "bg-destructive"
-              : "bg-muted-foreground/40",
-      )}
-    />
-  );
-}
-
-/** Working copy / Master, each with a dot for whether its Blender runs. */
-export function BlenderRoleSwitch(props: {
-  readonly role: HostedBlenderRole;
-  readonly onRole: (role: HostedBlenderRole) => void;
-  readonly working: HostedBlenderThreadState | null;
-  readonly master: HostedBlenderMasterState | null;
-}) {
-  const gt = useGT();
-  return (
-    <ToggleGroup
-      aria-label={gt`Which Blender to show`}
-      className="shrink-0"
-      value={[props.role]}
-      onValueChange={(next) => {
-        const value = next[0];
-        if (value === "working" || value === "master") props.onRole(value);
-      }}
-    >
-      <Toggle value="working">
-        <StatusDot dot={dotFor(props.working)} />
-        {/* In a narrow pane's toolbar, room goes to the file's name. */}
-        <span className="@max-[30rem]/blender-toolbar:hidden">
-          <T>Working copy</T>
-        </span>
-        <span className="hidden @max-[30rem]/blender-toolbar:inline">
-          <T context="short for the working copy, in a narrow switch">Working</T>
-        </span>
-      </Toggle>
-      <Toggle value="master">
-        <StatusDot dot={dotFor(props.master)} />
-        <T context="the master .blend file">Master</T>
-      </Toggle>
-    </ToggleGroup>
-  );
-}
+import { useOpenAnyway } from "./OpenAnyway";
 
 /** Over a running master: a desktop Blender T3 Code couldn't ask may have the file open too. */
 export function DesktopUncheckedNotice() {
@@ -130,8 +63,8 @@ export function ReloadedNotice(props: {
   const gt = useGT();
   const m = useMessages();
   const { environmentId, threadId } = props.threadRef;
-  const canRestore = useAtomValue(hostedBlenderEnvironment.reopen.permissionAtom(environmentId));
-  const reopen = useAtomCommand(hostedBlenderEnvironment.reopen, { reportFailure: false });
+  const canRestore = useAtomValue(hostedProgramEnvironment.reopen.permissionAtom(environmentId));
+  const reopen = useAtomCommand(hostedProgramEnvironment.reopen, { reportFailure: false });
   const [pending, setPending] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const name = fileName(props.copyKey.slice(props.copyKey.indexOf(":") + 1));
@@ -143,6 +76,7 @@ export function ReloadedNotice(props: {
       input: {
         threadId,
         key: props.copyKey,
+        profile: BLENDER_PROFILE_ID,
         restore: true,
         ...(replaceUnsaved ? { replaceUnsaved: true } : {}),
         ...(props.master ? { role: "master" as const } : {}),
@@ -253,23 +187,33 @@ export function MasterCard(props: {
   const gt = useGT();
   const m = useMessages();
   const { environmentId, threadId } = props.threadRef;
-  const canOpen = useAtomValue(hostedBlenderEnvironment.openMaster.permissionAtom(environmentId));
-  const canMove = useAtomValue(hostedBlenderEnvironment.moveIntoT3.permissionAtom(environmentId));
-  const openMaster = useAtomCommand(hostedBlenderEnvironment.openMaster, { reportFailure: false });
-  const moveIntoT3 = useAtomCommand(hostedBlenderEnvironment.moveIntoT3, { reportFailure: false });
+  const canOpen = useAtomValue(hostedProgramEnvironment.openMaster.permissionAtom(environmentId));
+  const canMove = useAtomValue(hostedProgramEnvironment.moveIntoT3.permissionAtom(environmentId));
+  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, { reportFailure: false });
+  const moveIntoT3 = useAtomCommand(hostedProgramEnvironment.moveIntoT3, { reportFailure: false });
   const [busy, setBusy] = useState(false);
+  const memory = useOpenAnyway();
   const name = fileName(props.state.relativePath);
-  const run = async (action: "open" | "move") => {
+  const run = async (action: "open" | "move", openAnyway = false) => {
     setBusy(true);
     // Move names the master shown, so a stale click can't move a different one.
     const result =
       action === "open"
-        ? await openMaster({ environmentId, input: { threadId } })
+        ? await openMaster({
+            environmentId,
+            input: { threadId, ...(openAnyway ? { openAnyway } : {}) },
+          })
         : await moveIntoT3({
             environmentId,
             input: { threadId, relativePath: props.state.relativePath },
           });
     setBusy(false);
+    if (
+      result._tag === "Failure" &&
+      memory.ask(squashAtomCommandFailure(result), () => void run(action, true))
+    ) {
+      return;
+    }
     if (result._tag === "Failure") {
       toastManager.add(
         stackedThreadToast({
@@ -310,6 +254,7 @@ export function MasterCard(props: {
         </EmptyDescription>
       </EmptyHeader>
       {action ? <EmptyContent>{action}</EmptyContent> : null}
+      {memory.dialog}
     </Empty>
   );
 }

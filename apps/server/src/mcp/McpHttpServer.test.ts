@@ -56,7 +56,10 @@ import * as ServerHttp from "../http.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as WorkspaceFolders from "../workspace/WorkspaceFolders.ts";
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
-import * as HostedBlenderMcpProxy from "../hostedBlender/HostedBlenderMcpProxy.ts";
+import * as ProgramMcpProxy from "../hostedProgram/ProgramMcpProxy.ts";
+import { BLENDER_PROFILE } from "../hostedProgram/blenderProfile.ts";
+import { FAKECAD_WITH_MCP } from "../hostedProgram/fixtures/fakeProgramMcp.ts";
+import { AgentProfiles, layerAgentProfiles } from "../hostedProgram/profileRoute.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpToolAccess from "./McpToolAccess.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -2233,10 +2236,8 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-blender-route-test-" })),
     Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
-  const handled: Array<
-    Parameters<HostedBlenderMcpProxy.HostedBlenderMcpProxy["Service"]["handle"]>[0]
-  > = [];
-  const proxy = HostedBlenderMcpProxy.HostedBlenderMcpProxy.of({
+  const handled: Array<Parameters<ProgramMcpProxy.ProgramMcpProxy["Service"]["handle"]>[0]> = [];
+  const proxy = ProgramMcpProxy.ProgramMcpProxy.of({
     unavailable: () => Effect.succeed(null),
     handle: (input) =>
       Effect.sync(() => {
@@ -2260,6 +2261,10 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
   });
   return Effect.scoped(
     Effect.gen(function* () {
+      const profiles = Context.get(
+        yield* Layer.build(layerAgentProfiles([BLENDER_PROFILE, FAKECAD_WITH_MCP])),
+        AgentProfiles,
+      );
       const registry = yield* McpSessionRegistry.McpSessionRegistry;
       const withBlender = yield* registry.issue({
         threadId,
@@ -2272,7 +2277,8 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
       });
       yield* HttpRouter.serve(
         McpHttpServer.layerHostedBlenderMcpRoutes.pipe(
-          Layer.provide(Layer.succeed(HostedBlenderMcpProxy.HostedBlenderMcpProxy, proxy)),
+          Layer.provide(Layer.succeed(ProgramMcpProxy.ProgramMcpProxy, proxy)),
+          Layer.provide(Layer.succeed(AgentProfiles, profiles)),
           Layer.provide(ServerSettings.layerTest()),
         ),
         { disableListenLog: true, disableLogger: true },
@@ -2320,6 +2326,7 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
           threadId,
           providerSessionId: withBlender.config.providerSessionId,
         },
+        profile: "blender",
         role: "master",
         protocolVersion: "2025-06-18",
       });
@@ -2346,6 +2353,19 @@ it.effect("serves a thread's Blender servers to its own credential alone, over J
         headers: { authorization: withBlender.config.authorizationHeader },
       });
       expect(got.status).toBe(405);
+
+      // Another profile's registered MCP, under its own names, the same way.
+      expect((yield* post("/mcp/fakecad-master", call)).status).toBe(200);
+      expect(handled.at(-1)).toMatchObject({ profile: "fakecad", role: "master" });
+      expect((yield* post("/mcp/nothing-hosted", call)).status).toBe(404);
+      // Routes follow the live profiles: a profile removed is gone, one added is there at once.
+      yield* profiles.set([BLENDER_PROFILE]);
+      expect((yield* post("/mcp/fakecad-hosted", call)).status).toBe(404);
+      yield* profiles.set([BLENDER_PROFILE, FAKECAD_WITH_MCP]);
+      expect((yield* post("/mcp/fakecad-hosted", call)).status).toBe(200);
+      // Unconfirmed, its MCP is never served.
+      yield* profiles.set([BLENDER_PROFILE, { ...FAKECAD_WITH_MCP, origin: "user" }]);
+      expect((yield* post("/mcp/fakecad-hosted", call)).status).toBe(404);
     }),
   ).pipe(Effect.provide(layerAuth.pipe(Layer.provideMerge(NodeHttpServer.layerTest))));
 });

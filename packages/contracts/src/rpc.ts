@@ -403,6 +403,7 @@ import {
   HostedBlenderHits,
   HostedBlenderOpenFileInput,
   HostedBlenderOpenInput,
+  HostedBlenderOpenMasterInput,
   HostedBlenderQuitInput,
   HostedBlenderReopenInput,
   HostedBlenderRunningList,
@@ -416,6 +417,25 @@ import {
   HostedBlenderThreadState,
   HostedBlenderViewCapture,
 } from "./hostedBlender.ts";
+import {
+  HostedProgramCopyBackInput,
+  HostedProgramCopyBackResult,
+  HostedProgramConfirmProfileInput,
+  HostedProgramCreateWithAgentInput,
+  HostedProgramSetupError,
+  HostedProgramTestScreenshot,
+  HostedProgramListing,
+  HostedProgramOverrideProfileInput,
+  HostedProgramPreviewProfileInput,
+  HostedProgramProfileChangeResult,
+  HostedProgramProfileError,
+  HostedProgramMemoryReport,
+  HostedProgramProfileId,
+  HostedProgramProfileShippedError,
+  HostedProgramProfileTarget,
+  HostedProgramSaveProfileInput,
+  HostedProgramUnknownProfileError,
+} from "./hostedProgram.ts";
 import {
   ServerConfigStreamEvent,
   DesktopUpdateCommitInput,
@@ -674,6 +694,36 @@ export const WS_METHODS = {
   hostedBlenderSubscribeSetup: "hostedBlender.subscribeSetup",
   hostedBlenderCheckSetup: "hostedBlender.checkSetup",
   hostedBlenderInstallWithAgent: "hostedBlender.installWithAgent",
+  hostedProgramOpen: "hostedProgram.open",
+  hostedProgramQuit: "hostedProgram.quit",
+  hostedProgramSubscribeThread: "hostedProgram.subscribeThread",
+  hostedProgramReopen: "hostedProgram.reopen",
+  hostedProgramDismiss: "hostedProgram.dismiss",
+  hostedProgramSubscribeRunning: "hostedProgram.subscribeRunning",
+  hostedProgramSubscribeHeld: "hostedProgram.subscribeHeld",
+  hostedProgramDeleteHeld: "hostedProgram.deleteHeld",
+  hostedProgramKeepHeld: "hostedProgram.keepHeld",
+  hostedProgramCaptureView: "hostedProgram.captureView",
+  hostedProgramFindHits: "hostedProgram.findHits",
+  hostedProgramSetView: "hostedProgram.setView",
+  hostedProgramSetTimeline: "hostedProgram.setTimeline",
+  hostedProgramSubscribeMaster: "hostedProgram.subscribeMaster",
+  hostedProgramOpenMaster: "hostedProgram.openMaster",
+  hostedProgramMoveIntoT3: "hostedProgram.moveIntoT3",
+  hostedProgramSubscribeSetup: "hostedProgram.subscribeSetup",
+  hostedProgramCheckSetup: "hostedProgram.checkSetup",
+  hostedProgramInstallWithAgent: "hostedProgram.installWithAgent",
+  hostedProgramCreateWithAgent: "hostedProgram.createWithAgent",
+  hostedProgramTestScreenshot: "hostedProgram.testScreenshot",
+  hostedProgramListProfiles: "hostedProgram.listProfiles",
+  hostedProgramPreviewProfile: "hostedProgram.previewProfile",
+  hostedProgramSaveProfile: "hostedProgram.saveProfile",
+  hostedProgramOverrideProfile: "hostedProgram.overrideProfile",
+  hostedProgramResetProfile: "hostedProgram.resetProfile",
+  hostedProgramDeleteProfile: "hostedProgram.deleteProfile",
+  hostedProgramConfirmProfile: "hostedProgram.confirmProfile",
+  hostedProgramMemory: "hostedProgram.memory",
+  hostedProgramCopyBack: "hostedProgram.copyBack",
 
   serverProbe: "server.probe",
   serverGetConfig: "server.getConfig",
@@ -2464,7 +2514,7 @@ const WsHostedBlenderSubscribeMasterRpc = Rpc.make(WS_METHODS.hostedBlenderSubsc
  * the master state offers Move into T3 instead.
  */
 const WsHostedBlenderOpenMasterRpc = Rpc.make(WS_METHODS.hostedBlenderOpenMaster, {
-  payload: HostedBlenderSubscribeInput,
+  payload: HostedBlenderOpenMasterInput,
   error: Schema.Union([HostedBlenderError, EnvironmentAuthorizationError]),
 });
 
@@ -2494,6 +2544,268 @@ const WsHostedBlenderInstallWithAgentRpc = Rpc.make(WS_METHODS.hostedBlenderInst
   payload: Schema.Struct({}),
   success: HostedBlenderInstallResult,
   error: Schema.Union([HostedBlenderSetupError, EnvironmentAuthorizationError]),
+});
+
+/**
+ * `hostedProgram.*` are `hostedBlender.*` for any profile, named in every input. The server keeps
+ * `hostedBlender.*`, as Blender's, for apps from before hosted programs.
+ */
+const withProfile = <Fields extends Schema.Struct.Fields>(input: Schema.Struct<Fields>) =>
+  Schema.Struct({ ...input.fields, profile: HostedProgramProfileId });
+const HostedProgramProfileInput = Schema.Struct({ profile: HostedProgramProfileId });
+
+const WsHostedProgramOpenRpc = Rpc.make(WS_METHODS.hostedProgramOpen, {
+  payload: withProfile(HostedBlenderOpenFileInput),
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsHostedProgramQuitRpc = Rpc.make(WS_METHODS.hostedProgramQuit, {
+  payload: withProfile(HostedBlenderQuitInput),
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsHostedProgramSubscribeThreadRpc = Rpc.make(WS_METHODS.hostedProgramSubscribeThread, {
+  payload: withProfile(HostedBlenderSubscribeInput),
+  success: HostedBlenderThreadState,
+  error: Schema.Union([HostedProgramUnknownProfileError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsHostedProgramReopenRpc = Rpc.make(WS_METHODS.hostedProgramReopen, {
+  payload: withProfile(HostedBlenderReopenInput),
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsHostedProgramDismissRpc = Rpc.make(WS_METHODS.hostedProgramDismiss, {
+  payload: withProfile(HostedBlenderDismissInput),
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+/**
+ * `profile`'s running programs; with `every`, every program's, each row naming its own. Clients
+ * from before several programs ask without it, so they never list another program as Blender.
+ */
+const HostedProgramRunningInput = Schema.Struct({
+  profile: HostedProgramProfileId,
+  every: Schema.optionalKey(Schema.Boolean),
+});
+
+const WsHostedProgramSubscribeRunningRpc = Rpc.make(WS_METHODS.hostedProgramSubscribeRunning, {
+  payload: HostedProgramRunningInput,
+  success: HostedBlenderRunningList,
+  error: Schema.Union([HostedProgramUnknownProfileError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsHostedProgramSubscribeHeldRpc = Rpc.make(WS_METHODS.hostedProgramSubscribeHeld, {
+  payload: HostedProgramProfileInput,
+  success: HostedBlenderHeldList,
+  error: Schema.Union([HostedProgramUnknownProfileError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsHostedProgramDeleteHeldRpc = Rpc.make(WS_METHODS.hostedProgramDeleteHeld, {
+  payload: withProfile(HostedBlenderHeldInput),
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsHostedProgramKeepHeldRpc = Rpc.make(WS_METHODS.hostedProgramKeepHeld, {
+  payload: withProfile(HostedBlenderHeldInput),
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsHostedProgramCaptureViewRpc = Rpc.make(WS_METHODS.hostedProgramCaptureView, {
+  payload: withProfile(HostedBlenderThreadInput),
+  success: HostedBlenderViewCapture,
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsHostedProgramFindHitsRpc = Rpc.make(WS_METHODS.hostedProgramFindHits, {
+  payload: withProfile(HostedBlenderFindHitsInput),
+  success: HostedBlenderHits,
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsHostedProgramSetViewRpc = Rpc.make(WS_METHODS.hostedProgramSetView, {
+  payload: withProfile(HostedBlenderSetViewInput),
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsHostedProgramSetTimelineRpc = Rpc.make(WS_METHODS.hostedProgramSetTimeline, {
+  payload: withProfile(HostedBlenderSetTimelineInput),
+  error: Schema.Union([
+    ServerSettingsError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsHostedProgramSubscribeMasterRpc = Rpc.make(WS_METHODS.hostedProgramSubscribeMaster, {
+  payload: withProfile(HostedBlenderSubscribeInput),
+  success: HostedBlenderMasterState,
+  error: Schema.Union([HostedProgramUnknownProfileError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsHostedProgramOpenMasterRpc = Rpc.make(WS_METHODS.hostedProgramOpenMaster, {
+  payload: withProfile(HostedBlenderOpenMasterInput),
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsHostedProgramMoveIntoT3Rpc = Rpc.make(WS_METHODS.hostedProgramMoveIntoT3, {
+  payload: withProfile(HostedBlenderOpenInput),
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsHostedProgramSubscribeSetupRpc = Rpc.make(WS_METHODS.hostedProgramSubscribeSetup, {
+  payload: HostedProgramProfileInput,
+  success: HostedBlenderSetupState,
+  error: Schema.Union([HostedProgramUnknownProfileError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
+const WsHostedProgramCheckSetupRpc = Rpc.make(WS_METHODS.hostedProgramCheckSetup, {
+  payload: HostedProgramProfileInput,
+  error: Schema.Union([HostedProgramUnknownProfileError, EnvironmentAuthorizationError]),
+});
+
+const WsHostedProgramInstallWithAgentRpc = Rpc.make(WS_METHODS.hostedProgramInstallWithAgent, {
+  payload: HostedProgramProfileInput,
+  success: HostedBlenderInstallResult,
+  error: Schema.Union([
+    HostedBlenderSetupError,
+    HostedProgramSetupError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+/** Create with agent: starts, or reopens, the setup thread that writes and tests a profile. */
+const WsHostedProgramCreateWithAgentRpc = Rpc.make(WS_METHODS.hostedProgramCreateWithAgent, {
+  payload: HostedProgramCreateWithAgentInput,
+  success: HostedBlenderInstallResult,
+  error: Schema.Union([HostedProgramSetupError, EnvironmentAuthorizationError]),
+});
+
+/** The screenshot T3 kept when it marked the profile tested; read as listing profiles is. */
+const WsHostedProgramTestScreenshotRpc = Rpc.make(WS_METHODS.hostedProgramTestScreenshot, {
+  payload: HostedProgramProfileTarget,
+  success: HostedProgramTestScreenshot,
+  error: EnvironmentAuthorizationError,
+});
+
+/** Whole-file copy-back from the thread's working copy; no `hostedBlender.*` name had one. */
+const WsHostedProgramCopyBackRpc = Rpc.make(WS_METHODS.hostedProgramCopyBack, {
+  payload: withProfile(HostedProgramCopyBackInput),
+  success: HostedProgramCopyBackResult,
+  error: Schema.Union([
+    HostedBlenderError,
+    HostedProgramUnknownProfileError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+/** What opening a program is checked against: GPUs, their sources, and each profile's budget. */
+const WsHostedProgramMemoryRpc = Rpc.make(WS_METHODS.hostedProgramMemory, {
+  payload: Schema.Struct({}),
+  success: HostedProgramMemoryReport,
+  error: EnvironmentAuthorizationError,
+});
+
+/** Every profile this host can run, for Settings to show exactly what each one runs. */
+const WsHostedProgramListProfilesRpc = Rpc.make(WS_METHODS.hostedProgramListProfiles, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(HostedProgramListing),
+  error: EnvironmentAuthorizationError,
+});
+
+const HostedProgramProfileFailure = Schema.Union([
+  HostedProgramProfileError,
+  HostedProgramProfileShippedError,
+  HostedProgramUnknownProfileError,
+  EnvironmentAuthorizationError,
+]);
+
+/** Changes nothing; gated as saving is, since it resolves programs on the host. */
+const WsHostedProgramPreviewProfileRpc = Rpc.make(WS_METHODS.hostedProgramPreviewProfile, {
+  payload: HostedProgramPreviewProfileInput,
+  success: HostedProgramListing,
+  error: HostedProgramProfileFailure,
+});
+
+const WsHostedProgramSaveProfileRpc = Rpc.make(WS_METHODS.hostedProgramSaveProfile, {
+  payload: HostedProgramSaveProfileInput,
+  success: HostedProgramProfileChangeResult,
+  error: HostedProgramProfileFailure,
+});
+
+const WsHostedProgramOverrideProfileRpc = Rpc.make(WS_METHODS.hostedProgramOverrideProfile, {
+  payload: HostedProgramOverrideProfileInput,
+  success: HostedProgramProfileChangeResult,
+  error: HostedProgramProfileFailure,
+});
+
+const WsHostedProgramResetProfileRpc = Rpc.make(WS_METHODS.hostedProgramResetProfile, {
+  payload: HostedProgramProfileTarget,
+  success: HostedProgramProfileChangeResult,
+  error: HostedProgramProfileFailure,
+});
+
+const WsHostedProgramDeleteProfileRpc = Rpc.make(WS_METHODS.hostedProgramDeleteProfile, {
+  payload: HostedProgramProfileTarget,
+  success: HostedProgramProfileChangeResult,
+  error: HostedProgramProfileFailure,
+});
+
+/** Client only: no MCP tool or agent records a confirmation. */
+const WsHostedProgramConfirmProfileRpc = Rpc.make(WS_METHODS.hostedProgramConfirmProfile, {
+  payload: HostedProgramConfirmProfileInput,
+  success: HostedProgramProfileChangeResult,
+  error: HostedProgramProfileFailure,
 });
 
 const WsOrchestrationV2DispatchCommandRpc = Rpc.make(ORCHESTRATION_V2_WS_METHODS.dispatchCommand, {
@@ -3155,6 +3467,36 @@ export const WsRpcGroup = RpcGroup.make(
   WsHostedBlenderSubscribeSetupRpc,
   WsHostedBlenderCheckSetupRpc,
   WsHostedBlenderInstallWithAgentRpc,
+  WsHostedProgramOpenRpc,
+  WsHostedProgramQuitRpc,
+  WsHostedProgramSubscribeThreadRpc,
+  WsHostedProgramReopenRpc,
+  WsHostedProgramDismissRpc,
+  WsHostedProgramSubscribeRunningRpc,
+  WsHostedProgramSubscribeHeldRpc,
+  WsHostedProgramDeleteHeldRpc,
+  WsHostedProgramKeepHeldRpc,
+  WsHostedProgramCaptureViewRpc,
+  WsHostedProgramFindHitsRpc,
+  WsHostedProgramSetViewRpc,
+  WsHostedProgramSetTimelineRpc,
+  WsHostedProgramSubscribeMasterRpc,
+  WsHostedProgramOpenMasterRpc,
+  WsHostedProgramMoveIntoT3Rpc,
+  WsHostedProgramSubscribeSetupRpc,
+  WsHostedProgramCheckSetupRpc,
+  WsHostedProgramInstallWithAgentRpc,
+  WsHostedProgramListProfilesRpc,
+  WsHostedProgramPreviewProfileRpc,
+  WsHostedProgramSaveProfileRpc,
+  WsHostedProgramOverrideProfileRpc,
+  WsHostedProgramResetProfileRpc,
+  WsHostedProgramDeleteProfileRpc,
+  WsHostedProgramConfirmProfileRpc,
+  WsHostedProgramCreateWithAgentRpc,
+  WsHostedProgramTestScreenshotRpc,
+  WsHostedProgramMemoryRpc,
+  WsHostedProgramCopyBackRpc,
   WsSubscribeServerConfigRpc,
   WsSubscribeServerLifecycleRpc,
   WsSubscribeAuthAccessRpc,

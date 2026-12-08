@@ -1,5 +1,6 @@
 import type * as DateTime from "effect/DateTime";
 import { msg } from "gt-react";
+import { environmentHostedBlenderOn } from "@t3tools/client-runtime/state/hosted-program-environment";
 import { delegatedChildIsWorking } from "@t3tools/client-runtime/state/models";
 import { useAtomValue } from "@effect/atom-react";
 import type {
@@ -403,9 +404,8 @@ export function readEnvironmentSupportsServerBrowser(environmentId: EnvironmentI
 }
 
 export function readEnvironmentHostedBlenderEnabled(environmentId: EnvironmentId): boolean {
-  return (
-    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.settings
-      .hostedBlenderEnabled === true
+  return environmentHostedBlenderOn(
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId),
   );
 }
 

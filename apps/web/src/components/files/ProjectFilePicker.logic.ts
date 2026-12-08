@@ -84,6 +84,8 @@ export function getProjectFilePickerMatches(
   entries: ReadonlyArray<ProjectEntry>,
   rawQuery: string,
   limit = PROJECT_FILE_PICKER_RESULT_LIMIT,
+  /** Folders for a program that opens one; files otherwise. */
+  kind: ProjectEntry["kind"] = "file",
 ): ProjectFilePickerMatch[] {
   if (limit <= 0) return [];
 
@@ -95,7 +97,7 @@ export function getProjectFilePickerMatches(
   const matches: ProjectFilePickerMatch[] = [];
 
   for (const entry of entries) {
-    if (entry.kind !== "file") continue;
+    if (entry.kind !== kind) continue;
 
     const name = fileName(entry.path);
     const nameMatchIndices = findMatchIndices(name, queryChars);

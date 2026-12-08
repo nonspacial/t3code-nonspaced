@@ -395,6 +395,7 @@ const waiting = (id: string): Progress<"waiting"> => ({
   spareBytes: 4 * GiB,
   floorBytes: 20 * GiB,
   holders: [holder],
+  programs: [],
   ahead: undefined,
 });
 const started = (id: string): Progress<"started"> => ({

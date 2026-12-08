@@ -23,12 +23,19 @@ const ALL_MCP_CAPABILITIES = [
   "orchestration",
   "worktree",
   "device",
+  "hosted-programs",
+  /** `hosted-programs` as builds before hosted programs named it. */
   "hosted-blender",
   "pull-requests",
   "issues",
   "background-wait",
 ] as const;
 export type McpCapability = (typeof ALL_MCP_CAPABILITIES)[number];
+
+/** Whether `capabilities` grant `capability`, under its own name or the one it had before. */
+const hasMcpCapability = (capabilities: ReadonlySet<McpCapability>, capability: McpCapability) =>
+  capabilities.has(capability) ||
+  (capability === "hosted-programs" && capabilities.has("hosted-blender"));
 
 export interface McpThreadCaller {
   readonly threadId: ThreadId;
@@ -244,7 +251,8 @@ export const hiddenWithoutHostedBlender = (): boolean => {
   const fiber = Fiber.getCurrent();
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return (
-    scope === undefined || (scope.thread !== undefined && scope.capabilities.has("hosted-blender"))
+    scope === undefined ||
+    (scope.thread !== undefined && hasMcpCapability(scope.capabilities, "hosted-programs"))
   );
 };
 
@@ -321,19 +329,21 @@ export const requireMcpCapability = <const C extends McpCapability>(
 ): Effect.Effect<McpInvocationScope, McpCapabilityError<C>, McpInvocationContext> =>
   McpInvocationContext.pipe(
     Effect.filterOrFail(
-      (invocation) => invocation.capabilities.has(capability),
+      (invocation) => hasMcpCapability(invocation.capabilities, capability),
       (invocation) => missingCapability(invocation, capability) as McpCapabilityError<C>,
     ),
     Effect.withSpan("mcp.requireCapability"),
   );
 
-export const requireThreadMcpCapability = <const C extends "preview" | "device" | "hosted-blender">(
+export const requireThreadMcpCapability = <
+  const C extends "preview" | "device" | "hosted-programs",
+>(
   capability: C,
 ): Effect.Effect<McpThreadInvocationScope, McpCapabilityError<C>, McpInvocationContext> =>
   McpInvocationContext.pipe(
     Effect.filterOrFail(
       (invocation): invocation is McpThreadInvocationScope =>
-        invocation.capabilities.has(capability) && invocation.thread !== undefined,
+        hasMcpCapability(invocation.capabilities, capability) && invocation.thread !== undefined,
       (invocation) => missingCapability(invocation, capability) as McpCapabilityError<C>,
     ),
     Effect.withSpan("mcp.requireCapability"),

@@ -2,6 +2,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
   AuthFilesystemReadScope,
+  AuthFilesystemWriteScope,
   AuthProvidersManageScope,
   AuthSettingsWriteScope,
   AuthAccessWriteScope,
@@ -69,6 +70,15 @@ describe("RPC authorization scopes", () => {
       WS_METHODS.hostedBlenderCaptureView,
       WS_METHODS.hostedBlenderFindHits,
       WS_METHODS.hostedBlenderSubscribeSetup,
+      WS_METHODS.hostedProgramSubscribeThread,
+      WS_METHODS.hostedProgramSubscribeRunning,
+      WS_METHODS.hostedProgramSubscribeHeld,
+      WS_METHODS.hostedProgramSubscribeMaster,
+      WS_METHODS.hostedProgramCaptureView,
+      WS_METHODS.hostedProgramFindHits,
+      WS_METHODS.hostedProgramSubscribeSetup,
+      WS_METHODS.hostedProgramListProfiles,
+      WS_METHODS.hostedProgramMemory,
     ]) {
       expect(requiredScopeForRpcMethod(method), method).toBe(AuthOrchestrationReadScope);
     }
@@ -85,6 +95,20 @@ describe("RPC authorization scopes", () => {
       // Both run programs on the host; installing also starts an agent thread.
       WS_METHODS.hostedBlenderCheckSetup,
       WS_METHODS.hostedBlenderInstallWithAgent,
+      WS_METHODS.hostedProgramOpen,
+      WS_METHODS.hostedProgramQuit,
+      WS_METHODS.hostedProgramReopen,
+      WS_METHODS.hostedProgramDismiss,
+      WS_METHODS.hostedProgramDeleteHeld,
+      WS_METHODS.hostedProgramKeepHeld,
+      WS_METHODS.hostedProgramSetView,
+      WS_METHODS.hostedProgramSetTimeline,
+      WS_METHODS.hostedProgramOpenMaster,
+      WS_METHODS.hostedProgramCopyBack,
+      WS_METHODS.hostedProgramMoveIntoT3,
+      WS_METHODS.hostedProgramCheckSetup,
+      WS_METHODS.hostedProgramInstallWithAgent,
+      WS_METHODS.hostedProgramCreateWithAgent,
     ]) {
       expect(requiredScopeForRpcMethod(method), method).toBe(AuthOrchestrationOperateScope);
     }
@@ -524,6 +548,20 @@ describe("settings mutation authorization", () => {
           patch: { hostedBlenderTimeline: false },
         }).pipe(Effect.flip),
       ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+      // Under its hosted-program name, as under its old one; so are the MCP path and the switch.
+      for (const patch of [
+        { hostedPrograms: { extensions: { blender: { timeline: false } } } },
+        { hostedPrograms: { programs: { blender: { mcpPath: "/opt/blender-mcp" } } } },
+        { hostedPrograms: { enabled: true } },
+      ]) {
+        expect(
+          yield* settingsOnly[WS_METHODS.serverUpdateSettings]({ patch }).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthOrchestrationOperateScope });
+      }
+      yield* settingsOnly[WS_METHODS.serverUpdateSettings]({
+        patch: { hostedPrograms: { programs: { blender: { allowAgents: false } } } },
+      });
+      expect(handled).toBe(2);
       // Operate alone has the pane's command, not a settings write of the same flag.
       const operateOnly = yield* RpcTest.makeClient(group).pipe(
         Effect.provide(
@@ -548,7 +586,7 @@ describe("settings mutation authorization", () => {
         ),
       );
       yield* both[WS_METHODS.serverUpdateSettings]({ patch: { hostedBlenderTimeline: false } });
-      expect(handled).toBe(2);
+      expect(handled).toBe(3);
     }),
   );
 
@@ -646,8 +684,6 @@ describe("settings mutation authorization", () => {
           { defaultProjectScripts: scripts },
           { projectScriptOverrides: { [projectId]: scripts } },
           { projectSettingsOverrides: { [projectId]: { defaultProjectScripts: scripts } } },
-          { blenderPath: "/tmp/not-blender" },
-          { blenderMcpPath: "/tmp/not-blender-mcp" },
           // Switching Hosted Blender on runs the setup check's programs, as Check again does.
           { hostedBlenderEnabled: true },
         ];
@@ -679,6 +715,49 @@ describe("settings mutation authorization", () => {
         }
         expect(operator.handled()).toBe(patches.length);
       }),
+  );
+
+  it.effect("a Blender or Blender MCP path is a command, needing terminal operation too", () =>
+    Effect.gen(function* () {
+      const update = (scopes: Parameters<typeof RpcAuthorization.layer>[0]) => {
+        let handled = 0;
+        return RpcTest.makeClient(group).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              group.toLayerHandler(WS_METHODS.serverUpdateSettings, () =>
+                Effect.sync(() => {
+                  handled++;
+                  return DEFAULT_SERVER_SETTINGS;
+                }),
+              ),
+              RpcAuthorization.layer(scopes),
+            ),
+          ),
+          Effect.map((client) => ({ client, handled: () => handled })),
+        );
+      };
+      const patches = [
+        { blenderPath: "/tmp/not-blender" },
+        { blenderMcpPath: "/tmp/not-blender-mcp" },
+        { hostedPrograms: { programs: { blender: { mcpPath: "/tmp/not-blender-mcp" } } } },
+      ];
+      const operator = yield* update([AuthSettingsWriteScope, AuthOrchestrationOperateScope]);
+      for (const patch of patches) {
+        expect(
+          yield* operator.client[WS_METHODS.serverUpdateSettings]({ patch }).pipe(Effect.flip),
+        ).toMatchObject({ requiredPermission: AuthTerminalOperateScope });
+      }
+      expect(operator.handled()).toBe(0);
+      const terminal = yield* update([
+        AuthSettingsWriteScope,
+        AuthOrchestrationOperateScope,
+        AuthTerminalOperateScope,
+      ]);
+      for (const patch of patches) {
+        yield* terminal.client[WS_METHODS.serverUpdateSettings]({ patch });
+      }
+      expect(terminal.handled()).toBe(patches.length);
+    }),
   );
 
   it.effect("does not let a settings grant send a named secret to a gateway it picks", () =>
@@ -1001,3 +1080,204 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+describe("hosted program profile authorization", () => {
+  const tested = [
+    WS_METHODS.hostedProgramListProfiles,
+    WS_METHODS.hostedProgramPreviewProfile,
+    WS_METHODS.hostedProgramSaveProfile,
+    WS_METHODS.hostedProgramOverrideProfile,
+    WS_METHODS.hostedProgramResetProfile,
+    WS_METHODS.hostedProgramDeleteProfile,
+    WS_METHODS.hostedProgramConfirmProfile,
+    // Replaces a file in the workspace: operating the thread and writing its files.
+    WS_METHODS.hostedProgramCopyBack,
+  ] as const;
+  type Tested = (typeof tested)[number];
+  const group = WsRpcGroup.omit(
+    ...[...WsRpcGroup.requests.keys()].filter(
+      (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, Tested> =>
+        !(tested as ReadonlyArray<string>).includes(tag),
+    ),
+  );
+  const draft = {
+    schemaVersion: 1 as const,
+    id: "fakecad",
+    name: "FakeCAD",
+    find: ["fakecad"],
+    launch: {
+      command: ["fakecad", "{file}"] as const,
+      display: "wayland" as const,
+      audio: false,
+      sessionBus: "user" as const,
+    },
+    window: { fullscreen: "afterAppear" as const, hideFirstWindow: false },
+    project: { kind: "file" as const, extensions: [".fcad"], defaultOpen: "direct" as const },
+    recovery: { files: [], note: "None." },
+  };
+  const calls = {
+    [WS_METHODS.hostedProgramListProfiles]: {},
+    [WS_METHODS.hostedProgramPreviewProfile]: { profile: draft },
+    [WS_METHODS.hostedProgramSaveProfile]: { profile: draft, revision: "abc" },
+    [WS_METHODS.hostedProgramOverrideProfile]: {
+      profile: "blender",
+      override: { find: ["/opt/blender/blender"] },
+      revision: "abc",
+    },
+    [WS_METHODS.hostedProgramResetProfile]: { profile: "blender" },
+    [WS_METHODS.hostedProgramDeleteProfile]: { profile: "fakecad" },
+    [WS_METHODS.hostedProgramConfirmProfile]: { profile: "fakecad", revision: "abc" },
+    [WS_METHODS.hostedProgramCopyBack]: {
+      threadId: "thread-1",
+      copy: "/w/a.wip.fcad",
+      profile: "fakecad",
+    },
+  } as const;
+  const writes = [
+    WS_METHODS.hostedProgramPreviewProfile,
+    WS_METHODS.hostedProgramSaveProfile,
+    WS_METHODS.hostedProgramOverrideProfile,
+    WS_METHODS.hostedProgramResetProfile,
+    WS_METHODS.hostedProgramDeleteProfile,
+  ] as const;
+
+  // Each row: the session's scopes, and per method the scope it is refused for, or null.
+  const matrix: ReadonlyArray<{
+    readonly name: string;
+    readonly scopes: Parameters<typeof RpcAuthorization.layer>[0];
+    readonly refused: Readonly<Record<Tested, string | null>>;
+  }> = [
+    {
+      name: "a reader only lists",
+      scopes: [AuthOrchestrationReadScope],
+      refused: {
+        [WS_METHODS.hostedProgramListProfiles]: null,
+        ...Object.fromEntries(writes.map((method) => [method, AuthSettingsWriteScope])),
+        [WS_METHODS.hostedProgramConfirmProfile]: AuthTerminalOperateScope,
+        [WS_METHODS.hostedProgramCopyBack]: AuthOrchestrationOperateScope,
+      } as Record<Tested, string | null>,
+    },
+    {
+      name: "settings:write alone changes no profile",
+      scopes: [AuthOrchestrationReadScope, AuthSettingsWriteScope],
+      refused: {
+        [WS_METHODS.hostedProgramListProfiles]: null,
+        ...Object.fromEntries(writes.map((method) => [method, AuthTerminalOperateScope])),
+        [WS_METHODS.hostedProgramConfirmProfile]: AuthTerminalOperateScope,
+        [WS_METHODS.hostedProgramCopyBack]: AuthOrchestrationOperateScope,
+      } as Record<Tested, string | null>,
+    },
+    {
+      name: "terminal:operate alone confirms but saves nothing",
+      scopes: [AuthOrchestrationReadScope, AuthTerminalOperateScope],
+      refused: {
+        [WS_METHODS.hostedProgramListProfiles]: null,
+        ...Object.fromEntries(writes.map((method) => [method, AuthSettingsWriteScope])),
+        [WS_METHODS.hostedProgramConfirmProfile]: null,
+        [WS_METHODS.hostedProgramCopyBack]: AuthOrchestrationOperateScope,
+      } as Record<Tested, string | null>,
+    },
+    {
+      name: "operating every step of hosted programs is still not changing a profile",
+      scopes: [
+        AuthOrchestrationReadScope,
+        AuthOrchestrationOperateScope,
+        AuthTerminalReadScope,
+        AuthProvidersManageScope,
+      ],
+      refused: {
+        [WS_METHODS.hostedProgramListProfiles]: null,
+        ...Object.fromEntries(writes.map((method) => [method, AuthSettingsWriteScope])),
+        [WS_METHODS.hostedProgramConfirmProfile]: AuthTerminalOperateScope,
+        [WS_METHODS.hostedProgramCopyBack]: AuthFilesystemWriteScope,
+      } as Record<Tested, string | null>,
+    },
+    {
+      name: "settings:write plus terminal:operate does everything to profiles",
+      scopes: [AuthOrchestrationReadScope, AuthSettingsWriteScope, AuthTerminalOperateScope],
+      refused: {
+        ...Object.fromEntries(tested.map((method) => [method, null])),
+        [WS_METHODS.hostedProgramCopyBack]: AuthOrchestrationOperateScope,
+      } as Record<Tested, string | null>,
+    },
+    {
+      name: "operate plus filesystem:write copies back and changes no profile",
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope, AuthFilesystemWriteScope],
+      refused: {
+        [WS_METHODS.hostedProgramListProfiles]: null,
+        ...Object.fromEntries(writes.map((method) => [method, AuthSettingsWriteScope])),
+        [WS_METHODS.hostedProgramConfirmProfile]: AuthTerminalOperateScope,
+        [WS_METHODS.hostedProgramCopyBack]: null,
+      } as Record<Tested, string | null>,
+    },
+  ];
+
+  it.effect.each(matrix)("$name", ({ scopes, refused }) =>
+    Effect.gen(function* () {
+      const handled: Array<string> = [];
+      const changed = (method: Tested) => () => Effect.sync(() => (handled.push(method), {}));
+      const client = yield* RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(WS_METHODS.hostedProgramListProfiles, () =>
+              Effect.sync(() => (handled.push(WS_METHODS.hostedProgramListProfiles), [])),
+            ),
+            // Its answer is never read here: only whether the call reached it.
+            group.toLayerHandler(WS_METHODS.hostedProgramPreviewProfile, () =>
+              Effect.sync(
+                () => (handled.push(WS_METHODS.hostedProgramPreviewProfile), {} as never),
+              ),
+            ),
+            group.toLayerHandler(
+              WS_METHODS.hostedProgramSaveProfile,
+              changed(WS_METHODS.hostedProgramSaveProfile),
+            ),
+            group.toLayerHandler(
+              WS_METHODS.hostedProgramOverrideProfile,
+              changed(WS_METHODS.hostedProgramOverrideProfile),
+            ),
+            group.toLayerHandler(
+              WS_METHODS.hostedProgramResetProfile,
+              changed(WS_METHODS.hostedProgramResetProfile),
+            ),
+            group.toLayerHandler(
+              WS_METHODS.hostedProgramDeleteProfile,
+              changed(WS_METHODS.hostedProgramDeleteProfile),
+            ),
+            group.toLayerHandler(
+              WS_METHODS.hostedProgramConfirmProfile,
+              changed(WS_METHODS.hostedProgramConfirmProfile),
+            ),
+            group.toLayerHandler(WS_METHODS.hostedProgramCopyBack, () =>
+              Effect.sync(
+                () => (
+                  handled.push(WS_METHODS.hostedProgramCopyBack),
+                  { status: "copied" as const }
+                ),
+              ),
+            ),
+            RpcAuthorization.layer(scopes),
+          ),
+        ),
+      );
+      for (const method of tested) {
+        const send = client[method] as (
+          input: unknown,
+        ) => Effect.Effect<unknown, { readonly _tag: string }>;
+        const exit = yield* send(calls[method]).pipe(Effect.flip, Effect.option);
+        const expected = refused[method];
+        if (expected === null) {
+          expect(exit._tag, `${method} is allowed`).toBe("None");
+          expect(handled, `${method} reached its handler`).toContain(method);
+        } else {
+          expect(exit._tag === "Some" ? exit.value : undefined, method).toMatchObject({
+            _tag: "EnvironmentAuthorizationError",
+            requiredPermission: expected,
+          });
+          // A refusal never reaches the handler, so nothing is saved or confirmed.
+          expect(handled, `${method} stayed unhandled`).not.toContain(method);
+        }
+      }
+    }).pipe(Effect.scoped),
+  );
+});

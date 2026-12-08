@@ -19,7 +19,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useRightPanelStore } from "~/rightPanelStore";
 import { render } from "../../../test/render";
-import { blenderRoleFor, useBlenderRoleStore } from "../blender/blenderRole";
+import { blenderRoleFor, useProgramRoleStore } from "../blender/blenderRole";
 import { OpenInHostedBlender } from "../blender/OpenInHostedBlender";
 import { BlendFilePreview } from "./BlendFilePreview";
 import { MODEL_CONFIRM_BYTES, ModelFilePreview } from "./ModelFilePreview";
@@ -100,17 +100,17 @@ const hosted = vi.hoisted(() => ({
   open: vi.fn(async (): Promise<unknown> => ({ _tag: "Success", value: undefined })),
 }));
 
-vi.mock(import("~/state/hostedBlender"), async (original) => {
+vi.mock(import("~/state/hostedProgram"), async (original) => {
   const actual = await original();
   return {
     ...actual,
-    useHostedBlenderState: (() => hosted.thread) as never,
+    useHostedProgramState: (() => hosted.thread) as never,
     useHostedBlenderMasterState: (() => hosted.master) as never,
-    hostedBlenderEnvironment: {
-      ...actual.hostedBlenderEnvironment,
-      open: { ...actual.hostedBlenderEnvironment.open, permissionAtom: () => Atom.make(true) },
+    hostedProgramEnvironment: {
+      ...actual.hostedProgramEnvironment,
+      open: { ...actual.hostedProgramEnvironment.open, permissionAtom: () => Atom.make(true) },
       openMaster: {
-        ...actual.hostedBlenderEnvironment.openMaster,
+        ...actual.hostedProgramEnvironment.openMaster,
         permissionAtom: () => Atom.make(true),
       },
     } as never,
@@ -127,7 +127,7 @@ function setup(files: Record<string, BlobPart> = {}) {
   hosted.open.mockReset().mockImplementation(async () => ({ _tag: "Success", value: undefined }));
   state.queries = [];
   state.status = null;
-  useBlenderRoleStore.setState({ roles: {} });
+  useProgramRoleStore.setState({ roles: {} });
   mint.mockReset();
   mint.mockImplementation(async (resource) => {
     const path = resource._tag === "media-file" ? resource.path : undefined;
@@ -686,7 +686,7 @@ it.each([
         ]
       : [],
   );
-  if (fails) await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "blender"));
+  if (fails) await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "programs"));
 });
 
 const workingOnCopy: HostedBlenderThreadState = {
@@ -718,13 +718,13 @@ it.each([
     setup();
     hosted.thread = workingOnCopy;
     hosted.master = master;
-    useBlenderRoleStore.getState().setRole(threadRef, "working");
+    useProgramRoleStore.getState().setRole(threadRef, "working");
     using showPane = vi.spyOn(useRightPanelStore.getState(), "open");
     await using _screen = await render(
       <OpenInHostedBlender threadRef={threadRef} relativePath="models/hero.blend" />,
     );
     await userEvent.click(page.getByRole("button", { name: "Open in hosted Blender" }));
-    await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "blender"));
+    await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "programs"));
     expect(blenderRoleFor(threadRef)).toBe("master");
     expect(hosted.open.mock.calls).toEqual(opened);
   },
@@ -743,7 +743,7 @@ it.each([
       _tag: "Failure",
       cause: Cause.fail(new HostedBlenderError({ reason: "desktopUnsaved" })),
     }));
-    useBlenderRoleStore.getState().setRole(threadRef, from);
+    useProgramRoleStore.getState().setRole(threadRef, from);
     using showPane = vi.spyOn(useRightPanelStore.getState(), "open");
     await using _screen = await render(
       <OpenInHostedBlender threadRef={threadRef} relativePath="models/hero.blend" />,
@@ -754,7 +754,7 @@ it.each([
       .toBeInTheDocument();
     expect(showPane, "nothing opens before the person chooses").not.toHaveBeenCalled();
     await userEvent.click(page.getByRole("button", { name: button }));
-    await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "blender"));
+    await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "programs"));
     expect(hosted.open.mock.calls.at(-1)).toEqual([
       {
         environmentId: threadRef.environmentId,

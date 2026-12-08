@@ -1,11 +1,13 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { HostedProgram, HostedProgramProfileId } from "./hostedProgram.ts";
 import {
   PreviewAnnotationCameraViewSchema,
   PreviewAnnotationHitSchema,
   PreviewAnnotationVectorSchema,
 } from "./ipc.ts";
+import { HostedProgramMemoryHolder } from "./hostedProgram.ts";
 
 export const HOSTED_BLENDER_STREAM_PATH = "/api/hosted-blender-stream";
 /** The thread has no hosted Blender running, or it stopped while being watched. */
@@ -52,6 +54,8 @@ export const HostedBlenderSetupCheck = Schema.Struct({
   status: Schema.Literals(["ok", "missing", "outdated", "warning", "unrecognized", "failed"]),
   /** What was found: a version, a path or an encoder. */
   found: Schema.optionalKey(Schema.String),
+  /** Where the program found is, when `found` is its version. */
+  path: Schema.optionalKey(Schema.String),
 });
 export type HostedBlenderSetupCheck = typeof HostedBlenderSetupCheck.Type;
 
@@ -153,8 +157,21 @@ export const HostedBlenderRunningState = Schema.Struct({
   relativePath: TrimmedNonEmptyString,
   /** The file has changes Blender hasn't saved. */
   dirty: Schema.Boolean,
+  /**
+   * Nothing tells T3 whether the file has unsaved changes: a program with no hook and no title
+   * marker, or a hook that hasn't reported yet (as while Blender starts). `dirty` is then false,
+   * which never means saved.
+   */
+  unsavedUnknown: Schema.optionalKey(Schema.Boolean),
+  /**
+   * The program was asked to close and stays open at its own prompt (or gave no visible answer),
+   * shown as "<program> is waiting for you to save or discard".
+   */
+  waitingAtPrompt: Schema.optionalKey(Schema.Struct({ program: TrimmedNonEmptyString })),
   /** The agent is acting in this Blender through Blender Lab's MCP, as T3's add-on reports. */
   agentActing: Schema.optionalKey(Schema.Boolean),
+  /** A folder project, opened as it is: T3 never copies one, so this is the original. */
+  workingOnOriginal: Schema.optionalKey(Schema.Boolean),
   /**
    * The file Blender has open now, once it has said: after File > Open, not `relativePath`.
    * Quitting names this file, and both choices of the save/discard dialog send it back.
@@ -169,6 +186,8 @@ export const HostedBlenderRunningState = Schema.Struct({
   reloadBlocked: Schema.optionalKey(HostedBlenderReloadBlocker),
   /** A quit was held by these unsaved edits outside the .blend, which are still unsaved. */
   quitHeld: Schema.optionalKey(Schema.Literals(["images", "catalogs"])),
+  /** The hardware encoder refused its stream a session, so it encodes on the CPU. */
+  softwareEncode: Schema.optionalKey(Schema.Boolean),
 });
 export type HostedBlenderRunningState = typeof HostedBlenderRunningState.Type;
 
@@ -191,6 +210,10 @@ export const HostedBlenderKeptCopy = Schema.Struct({
   reloaded: Schema.optional(Schema.Boolean),
   /** The file is gone from the workspace, as the last Reopen found; `copyPath` says where the copy is. */
   missing: Schema.optional(Schema.Boolean),
+  /** The program's own recovery of the file is kept, and it offers it when Reopen opens it again. */
+  programRecovery: Schema.optional(Schema.Boolean),
+  /** Its program has no project: Reopen starts it empty, and the copy stays where it is. */
+  startsEmpty: Schema.optionalKey(Schema.Boolean),
   /** When this copy was kept, which a Discard names so it never removes a newer one. */
   keptAt: Schema.optionalKey(Schema.Number),
   /**
@@ -261,11 +284,48 @@ export const HostedBlenderHeldInput = Schema.Struct({
 });
 export type HostedBlenderHeldInput = typeof HostedBlenderHeldInput.Type;
 
-const heldBehind = { heldBehind: Schema.optionalKey(HostedBlenderHeldBehind) };
+/**
+ * The working copy the thread opened last in one program, which copy-back takes: its id, which
+ * the request names, its master relative to the workspace, which the menu names, and the copy
+ * itself, by which a client tells it is the file the program shows.
+ */
+export const HostedProgramCopyTarget = Schema.Struct({
+  copy: Schema.String,
+  master: TrimmedNonEmptyString,
+  profile: HostedProgramProfileId,
+  relativePath: TrimmedNonEmptyString,
+});
+export type HostedProgramCopyTarget = typeof HostedProgramCopyTarget.Type;
+
+/**
+ * One of a thread's programs other than Blender, as Blender's own state would say it: running,
+ * what its last run left to reopen, or a start that failed.
+ */
+export const HostedProgramState = Schema.Union([
+  Schema.Struct({ ...HostedBlenderRunningState.fields, program: HostedProgram }),
+  Schema.Struct({ status: Schema.Literal("failed"), program: HostedProgram }),
+  Schema.Struct({
+    status: Schema.Literals(["closed", "crashed"]),
+    copies: Schema.NonEmptyArray(HostedBlenderKeptCopy),
+    program: HostedProgram,
+  }),
+]);
+export type HostedProgramState = typeof HostedProgramState.Type;
+
+const heldBehind = {
+  heldBehind: Schema.optionalKey(HostedBlenderHeldBehind),
+  /** At most one per program: opening a working copy in one program leaves the others'. */
+  copyTargets: Schema.optionalKey(Schema.NonEmptyArray(HostedProgramCopyTarget)),
+  /**
+   * The thread's other programs, one per profile, each with its own state. The state itself is
+   * always Blender's, so a client from before them never shows another program as Blender.
+   */
+  others: Schema.optionalKey(Schema.NonEmptyArray(HostedProgramState)),
+};
 
 /**
  * A thread's hosted Blender. `unavailable` is a host that can never run one (not Linux);
- * `notSetUp` is a Linux host missing `missing`. `heldBehind`, in any state: see its type.
+ * `notSetUp` is a Linux host missing `missing`. `heldBehind` and `copyTargets`, in any state: see their types.
  */
 export const HostedBlenderThreadState = Schema.Union([
   Schema.Struct({
@@ -299,6 +359,12 @@ export const HostedBlenderRole = Schema.Literals(["working", "master"]);
 export type HostedBlenderRole = typeof HostedBlenderRole.Type;
 
 /**
+ * The program the master opens in. This server always names it; one from before other programs
+ * had masters names none, and its master is Blender's.
+ */
+const MasterProfile = Schema.optionalKey(HostedProgramProfileId);
+
+/**
  * The thread's master file and where it is open. `none`: the thread has named no master yet.
  * `notOpen`: no master Blender has it; `desktop` is what T3 last found in the user's desktop
  * Blender: `open` there (Move into T3 can take it), or `noAddon`, a desktop Blender T3 can't ask.
@@ -311,24 +377,44 @@ export const HostedBlenderMasterState = Schema.Union([
     desktop: Schema.NullOr(Schema.Literals(["open", "noAddon"])),
     /** The desktop Blender has unsaved changes in it, which Move into T3 saves. */
     desktopDirty: Schema.Boolean,
+    profile: MasterProfile,
   }),
-  Schema.Struct({ status: Schema.Literal("failed"), relativePath: TrimmedNonEmptyString }),
+  Schema.Struct({
+    status: Schema.Literal("failed"),
+    relativePath: TrimmedNonEmptyString,
+    profile: MasterProfile,
+  }),
   /** No master Blender running, and the one copy the last one left of the master file. */
   Schema.Struct({
     status: Schema.Literals(["closed", "crashed"]),
     relativePath: TrimmedNonEmptyString,
     copies: Schema.NonEmptyArray(HostedBlenderKeptCopy),
+    profile: MasterProfile,
   }),
   Schema.Struct({
     ...HostedBlenderRunningState.fields,
     /** A desktop Blender T3 couldn't ask was running when it opened, and may have it open too. */
     desktopUnchecked: Schema.optionalKey(Schema.Boolean),
+    profile: MasterProfile,
   }),
 ]);
 export type HostedBlenderMasterState = typeof HostedBlenderMasterState.Type;
 
 export const HostedBlenderSubscribeInput = Schema.Struct({ threadId: ThreadId });
 export type HostedBlenderSubscribeInput = typeof HostedBlenderSubscribeInput.Type;
+
+/**
+ * The person answered "Open anyway?": a program that would pass the machine's memory or GPU
+ * memory budget opens regardless. Without it such an open is refused with `notEnoughMemory`.
+ */
+const OpenAnyway = Schema.optionalKey(Schema.Boolean);
+
+/** Opens the thread's master; `openAnyway` as for an open. */
+export const HostedBlenderOpenMasterInput = Schema.Struct({
+  threadId: ThreadId,
+  openAnyway: OpenAnyway,
+});
+export type HostedBlenderOpenMasterInput = typeof HostedBlenderOpenMasterInput.Type;
 
 export const HostedBlenderOpenInput = Schema.Struct({
   threadId: ThreadId,
@@ -343,8 +429,17 @@ export type HostedBlenderOpenInput = typeof HostedBlenderOpenInput.Type;
  * one, that open is refused with `desktopOpen` or `desktopUnsaved` so the person can choose.
  */
 export const HostedBlenderOpenFileInput = Schema.Struct({
-  ...HostedBlenderOpenInput.fields,
+  threadId: ThreadId,
+  /** Relative to the thread's workspace or worktree; a profile with no project takes none. */
+  relativePath: Schema.optionalKey(TrimmedNonEmptyString),
   desktop: Schema.optionalKey(Schema.Literals(["openHere", "move"])),
+  /**
+   * Opens a working copy beside the file, whatever the profile's default. Without it the person's
+   * open opens the file itself, and an agent's follows the profile's default. A folder project or
+   * one with none is never copied.
+   */
+  workingCopy: Schema.optionalKey(Schema.Boolean),
+  openAnyway: OpenAnyway,
 });
 export type HostedBlenderOpenFileInput = typeof HostedBlenderOpenFileInput.Type;
 
@@ -405,10 +500,16 @@ export const HostedBlenderRunningBlender = Schema.Struct({
   /** The file Blender has open now, once it has said. */
   openFile: Schema.optionalKey(HostedBlenderKeptFile),
   memoryBytes: Schema.NullOr(Schema.Number),
+  /** GPU memory it uses, where the GPU can be read. */
+  gpuMemoryBytes: Schema.optionalKey(Schema.Number),
   /** A quit was held by these unsaved edits outside the .blend, which are still unsaved. */
   quitHeld: Schema.optionalKey(Schema.Literals(["images", "catalogs"])),
   /** A master Blender's own key, which Quit takes: it may have no thread left. */
   master: Schema.optionalKey(Schema.String),
+  /** The program, when it isn't Blender, which Quit names by its profile. */
+  program: Schema.optionalKey(HostedProgram),
+  /** The hardware encoder refused its stream a session, so it encodes on the CPU. */
+  softwareEncode: Schema.optionalKey(Schema.Boolean),
 });
 export type HostedBlenderRunningBlender = typeof HostedBlenderRunningBlender.Type;
 
@@ -487,6 +588,12 @@ export const HostedBlenderSetViewInput = Schema.Struct({
 });
 export type HostedBlenderSetViewInput = typeof HostedBlenderSetViewInput.Type;
 
+/**
+ * A file the program doesn't open. Its wire value is from when only Blender opened files, and
+ * older clients match it.
+ */
+export const NOT_PROGRAM_FILE = "notBlendFile";
+
 export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()(
   "HostedBlenderError",
   {
@@ -495,7 +602,7 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "notSetUp",
       "threadNotFound",
       "notInWorkspace",
-      "notBlendFile",
+      NOT_PROGRAM_FILE,
       "fileNotFound",
       "otherFileOpen",
       "openInAnotherThread",
@@ -530,13 +637,51 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       "heldCopyInTheWay",
       "heldCopyNotDeleted",
       "heldCopyNotKept",
+      "saveUnsupported",
+      "saveNotConfirmed",
+      "noWindowToClose",
+      "workingCopyUnsupported",
+      "copyNotSeparate",
+      "copyFailed",
+      "noWorkingCopy",
+      "copyUnsaved",
+      "copyUnsavedUnknown",
+      "programOpen",
+      "masterOpen",
+      "restoreUnavailable",
+      "copyNotCurrent",
+      "copyChanged",
+      "masterAccessNotKept",
+      "inputUnsupported",
+      "displayNotReady",
+      "masterInOtherProgram",
+      "hookPluginUnwritten",
+      "quitInProgress",
+      "profileDeleted",
+      "notEnoughMemory",
+      "needsAdmission",
+      "threadEnded",
+      "programNotFound",
+      "profileUnconfirmed",
     ]),
     /** With `unsavedImages` from a save: the edited images Blender couldn't save. */
     images: Schema.optionalKey(Schema.Array(Schema.String)),
+    /** With `restoreUnavailable`: where the kept copy is on the server. */
+    copyPath: Schema.optionalKey(Schema.String),
+    /** With `programOpen`: the program to quit first, by its name. */
+    program: Schema.optionalKey(Schema.String),
+    /** With `inputUnsupported`: the key or character T3 can't send. */
+    key: Schema.optionalKey(Schema.String),
+    /** With `notEnoughMemory`: who holds the memory, each with how much. */
+    memoryHolders: Schema.optionalKey(Schema.Array(HostedProgramMemoryHolder)),
+    /** With `notEnoughMemory`: whether system memory or the GPU's is short. */
+    memoryShort: Schema.optionalKey(Schema.Literals(["memory", "gpuMemory"])),
   },
 ) {
   override get message(): string {
     switch (this.reason) {
+      case "profileDeleted":
+        return "This program's profile was deleted, so T3 Code can't reopen it. Its copy stays where it is.";
       case "unavailable":
         return "Hosted Blender is not available on this host.";
       case "notSetUp":
@@ -545,8 +690,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
         return "The thread was not found.";
       case "notInWorkspace":
         return "Only files in the thread's workspace can be opened in a hosted Blender.";
-      case "notBlendFile":
-        return "Only .blend files can be opened in a hosted Blender.";
+      case NOT_PROGRAM_FILE:
+        return "The program can't open this kind of file.";
       case "fileNotFound":
         return "The file was not found.";
       case "otherFileOpen":
@@ -611,18 +756,79 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
       case "sceneChanged":
         return "The scene changed since the picture was taken, so its marks can't name objects.";
       case "quitUnanswered":
-        return "Blender didn't answer, so it stays open, and the quit won't run later on its own. Try again once Blender has finished what it's doing.";
+        return "The program didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing.";
       case "stillSaving":
         return "Blender is still saving its last copy of this file from before T3 Code restarted. Try again in a moment.";
       case "heldCopyNotDeleted":
         return "T3 Code couldn't delete the held working copy, so it is still held. Try again.";
       case "heldCopyNotKept":
         return "T3 Code couldn't save your answer to keep the held working copy, so it may ask again. Try again.";
+      case "saveUnsupported":
+        return "T3 Code has no way to save this program's file. Save it in the program's pane.";
+      case "saveNotConfirmed":
+        return "T3 Code asked the program to save but couldn't confirm the file was saved, so the program stays open. Check it in the pane.";
+      case "hookPluginUnwritten":
+        return "This program's hook names {plugin}, a file T3 Code writes only for the programs it ships. Name your plugin's own path in the hook's arguments.";
+      case "profileUnconfirmed":
+        return "Confirm this profile in Settings › Hosted programs before opening it.";
+      case "programNotFound":
+        return "The program this profile runs isn't installed on this host, or isn't where its profile looks.";
+      case "quitInProgress":
+        return "The program said it is quitting but hasn't finished, so T3 Code leaves it running. Check it in the pane.";
+      case "threadEnded":
+        return "This thread settled while its program waited to open, so it didn't open.";
+      case "needsAdmission":
+        return "Opening this would start a new program, which has to wait for memory first.";
+      case "notEnoughMemory":
+        return this.memoryShort === "gpuMemory"
+          ? "Not enough GPU memory to open this program."
+          : "Not enough memory to open this program.";
+      case "noWindowToClose":
+        return "The program has no main window T3 Code can ask to close. Quit it in its pane.";
+      case "workingCopyUnsupported":
+        return "This program opens its folder or starts empty, so T3 Code makes no working copy of it.";
+      case "copyNotSeparate":
+        return "Another file already has the working copy's name and isn't a separate copy. Move it aside, then try again.";
+      case "copyFailed":
+        return "T3 Code couldn't copy the file.";
+      case "noWorkingCopy":
+        return "This thread has no working copy T3 Code made to copy back.";
+      case "copyUnsaved":
+        return "The working copy has unsaved changes. Save it first, then copy it back.";
+      case "copyUnsavedUnknown":
+        return "T3 Code can't tell whether the working copy has unsaved changes. Save it in its pane, or quit it, then copy it back.";
+      case "programOpen":
+        return `Quit ${this.program ?? "the program"} first: T3 Code can't tell what it has open.`;
+      case "copyNotCurrent":
+        return "This thread's working copy changed since you chose to copy it back. Check its copies menu and try again.";
+      case "copyChanged":
+        return "The working copy was saved while it was being copied back, so the master was left as it was. Try again.";
+      case "masterAccessNotKept":
+        return "T3 Code couldn't give the copy the master's group and access list, so the master was left as it was.";
+      case "masterInOtherProgram":
+        return "This master is open in another program in T3 Code, and T3 Code never opens one file in two programs. Ask the user to quit it there first.";
+      case "displayNotReady":
+        return "The program's window doesn't fill its hidden display yet, so there is nothing to capture. Try again in a moment.";
+      case "inputUnsupported":
+        return `T3 can't send ${this.key === undefined ? "that input" : JSON.stringify(this.key)} to a hosted program: it types printable ASCII, newlines and tabs, and keys by name such as Enter, Escape, Ctrl+S or F5.`;
+      case "restoreUnavailable":
+        return this.copyPath === undefined
+          ? "This program can't restore kept changes in T3 Code. Reopen the file as saved."
+          : `This program can't restore kept changes in T3 Code. The kept copy is at ${this.copyPath}: open it in the program yourself, or reopen the file as saved.`;
+      case "masterOpen":
+        return "The master is open in a hosted program, whose next save would undo the copy-back. Save and quit it first.";
       case "heldCopyInTheWay":
         return "T3 Code is holding this thread's working copy, but another file now has its name in the project, so T3 Code didn't put the copy back. Move that file aside, then try again.";
     }
   }
 }
+
+/**
+ * Any hosted program's error, Blender's included. Its wire tag stays `HostedBlenderError`, which
+ * older clients match.
+ */
+export const HostedProgramError = HostedBlenderError;
+export type HostedProgramError = HostedBlenderError;
 
 export const HostedBlenderController = Schema.Literals(["unclaimed", "you", "another-viewer"]);
 export type HostedBlenderController = typeof HostedBlenderController.Type;
@@ -700,7 +906,12 @@ export const HostedBlenderStreamServerMessage = Schema.Union([
      */
     target: Schema.Literals(["window", "output"]),
     memoryBytes: Schema.NullOr(Schema.Number),
+    gpuMemoryBytes: Schema.optionalKey(Schema.Number),
+    /** The hardware encoder refused a session, so this stream encodes on the CPU. */
+    softwareEncode: Schema.optionalKey(Schema.Boolean),
   }),
+  /** The answer to a viewer's `ping`: the link is alive, even with no frame to send. */
+  Schema.Struct({ type: Schema.Literal("pong") }),
 ]);
 export type HostedBlenderStreamServerMessage = typeof HostedBlenderStreamServerMessage.Type;
 
@@ -708,6 +919,11 @@ export type HostedBlenderStreamServerMessage = typeof HostedBlenderStreamServerM
 export const HostedBlenderStreamClientMessage = Schema.Union([
   /** The last frame arrived; the next one may be sent. */
   Schema.Struct({ type: Schema.Literal("ack") }),
+  /**
+   * Is the link alive? Answered at once with `pong`, which an idle viewport (no frames, no
+   * stats) never otherwise sends. Servers from before it ignore it.
+   */
+  Schema.Struct({ type: Schema.Literal("ping") }),
   /**
    * The pane's size in device pixels. The display follows the viewer in control, or else the
    * one that most recently opened or showed its pane.
@@ -773,8 +989,21 @@ export const HostedBlenderToolStatusResult = Schema.Struct({
   blenders: Schema.Array(
     Schema.Struct({
       role: HostedBlenderRole,
-      /** `held`: the working copy is held outside the project; `blender_start` puts it back. */
-      status: Schema.Literals(["starting", "running", "failed", "closed", "crashed", "held"]),
+      /**
+       * `held`: the working copy is held outside the project; `blender_start` puts it back.
+       * `waiting`: a `blender_start` or `blender_master_open` waiting for memory.
+       */
+      status: Schema.Literals([
+        "waiting",
+        "starting",
+        "running",
+        "failed",
+        "closed",
+        "crashed",
+        "held",
+      ]),
+      /** With `waiting`: who holds the memory it waits for. */
+      waiting: Schema.optionalKey(Schema.String),
       /** The file's absolute path; absent for a start that failed or an untitled scene. */
       file: Schema.optionalKey(Schema.String),
       /** Closed or crashed: a recovery copy of its session that Reopen in the pane can restore. */
@@ -835,3 +1064,7 @@ export class HostedBlenderToolError extends Schema.TaggedError<HostedBlenderTool
     return this.reason;
   }
 }
+
+/** Why any hosted program's tool could not act. Its wire tag stays `HostedBlenderToolError`. */
+export const HostedProgramToolError = HostedBlenderToolError;
+export type HostedProgramToolError = HostedBlenderToolError;

@@ -131,15 +131,23 @@ import * as ServerBrowser from "./preview/ServerBrowser.ts";
 import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
 import * as DesktopBrowserChannel from "./preview/DesktopBrowserChannel.ts";
 import * as ServerBrowserStream from "./preview/ServerBrowserStream.ts";
-import * as HiddenDisplayBinary from "./hostedBlender/HiddenDisplayBinary.ts";
-import * as DesktopBlender from "./hostedBlender/DesktopBlender.ts";
+import * as HiddenDisplayBinary from "./hostedProgram/HiddenDisplayBinary.ts";
+import * as DesktopBlender from "./hostedProgram/DesktopBlender.ts";
 import * as HeavyRunHost from "./heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "./heavyRun/HeavyRunQueue.ts";
-import * as HostedBlender from "./hostedBlender/HostedBlender.ts";
-import * as HostedBlenderAgents from "./hostedBlender/HostedBlenderAgents.ts";
-import * as HostedBlenderMcpProxy from "./hostedBlender/HostedBlenderMcpProxy.ts";
-import * as HostedBlenderSetup from "./hostedBlender/HostedBlenderSetup.ts";
-import * as HostedBlenderStream from "./hostedBlender/HostedBlenderStream.ts";
+import * as HostedProgram from "./hostedProgram/HostedProgram.ts";
+import * as GpuMemory from "./hostedProgram/gpuMemory.ts";
+import * as ProgramBudgets from "./hostedProgram/ProgramBudgets.ts";
+import * as HostedBlenderAgents from "./hostedProgram/HostedBlenderAgents.ts";
+import * as ProgramAgentSettings from "./hostedProgram/ProgramAgentSettings.ts";
+import { layerAgentProfiles } from "./hostedProgram/profileRoute.ts";
+import * as ProgramMcpProxy from "./hostedProgram/ProgramMcpProxy.ts";
+import * as HostedBlenderSetup from "./hostedProgram/HostedBlenderSetup.ts";
+import * as ProgramStream from "./hostedProgram/ProgramStream.ts";
+import * as HostedProgramProfileConfirmations from "./hostedProgram/HostedProgramProfileConfirmations.ts";
+import * as HostedProgramSetup from "./hostedProgram/HostedProgramSetup.ts";
+import * as ProgramTestMarks from "./hostedProgram/ProgramTestMarks.ts";
+import * as HostedProgramProfiles from "./hostedProgram/HostedProgramProfiles.ts";
 import * as PreviewBrowser from "./preview/PreviewBrowser.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as GitManager from "./git/GitManager.ts";
@@ -609,16 +617,6 @@ const layerHostedBlenderSetup = HostedBlenderSetup.layer.pipe(
   Layer.provide(ProcessRunner.layer),
 );
 
-const layerHostedBlender = HostedBlender.layer.pipe(
-  Layer.provideMerge(layerHostedBlenderSetup),
-  // Read when a master opens and asked to save and quit by Move into T3; never otherwise.
-  Layer.provide(DesktopBlender.layer),
-  // The open file's folder, so a change on disk the Blender didn't make reloads it.
-  Layer.provide(BlendFileWatcher.layer),
-  Layer.provide(WorkspacePaths.layer),
-  Layer.provide(NetService.layer),
-);
-
 // The machine's heavy-run queue, shared with other T3 homes and `t3 heavy-run`. A state folder
 // it can't open leaves blender_status without heavy runs rather than stopping the server.
 const layerHeavyRunQueue = HeavyRunQueue.layerMachine.pipe(
@@ -628,10 +626,45 @@ const layerHeavyRunQueue = HeavyRunQueue.layerMachine.pipe(
   ),
 );
 
+// Hosted programs against the machine's memory and GPU memory, as holders in that queue.
+const layerProgramBudgets = ProgramBudgets.layer.pipe(
+  Layer.provide(GpuMemory.layer),
+  Layer.provide(layerHeavyRunQueue),
+);
+
+// A launch that matched its window rule and answered a close marks its profile tested.
+const layerProgramTested = Layer.effect(
+  HostedProgram.ProgramTested,
+  ProgramTestMarks.ProgramTestMarks.pipe(Effect.map((marks) => marks.mark)),
+).pipe(Layer.provide(ProgramTestMarks.layer));
+
+const layerHostedBlender = HostedProgram.layer.pipe(
+  Layer.provide(layerProgramTested),
+  Layer.provideMerge(layerHostedBlenderSetup),
+  Layer.provideMerge(layerProgramBudgets),
+  // Where a program other than Blender finds the helper while Blender isn't set up.
+  Layer.provide(HiddenDisplayBinary.layer),
+  // Read when a master opens and asked to save and quit by Move into T3; never otherwise.
+  Layer.provide(DesktopBlender.layer),
+  // The open file's folder, so a change on disk the Blender didn't make reloads it.
+  Layer.provide(BlendFileWatcher.layer),
+  Layer.provide(WorkspacePaths.layer),
+  Layer.provide(NetService.layer),
+);
+
 // Below provider sessions, which give threads its MCP; setup's readiness is fed in from above.
 const layerHostedBlenderAgents = HostedBlenderAgents.layer.pipe(
+  // What the person allows agents with each program, shared with sessions and agent tools above.
+  Layer.provideMerge(ProgramAgentSettings.layer),
+  // The profiles agents may use, shared with the MCP routes and agent tools above.
+  Layer.provideMerge(layerAgentProfiles()),
   Layer.provide(layerServerSettings),
   Layer.provide(NetService.layer),
+);
+
+// Profiles live in settings; agents' tools and the client RPCs read and write the same ones.
+const layerHostedProgramProfiles = HostedProgramProfiles.layer.pipe(
+  Layer.provide(layerServerSettings),
 );
 
 const layerWorkspaceEntries = WorkspaceEntries.layer.pipe(Layer.provide(WorkspacePaths.layer));
@@ -926,7 +959,12 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
 const layerRuntimeCoreDependencies = layerRuntimeCoreDependenciesBase.pipe(
   Layer.provideMerge(layerPtyAdapter),
   Layer.provideMerge(AcpRegistrySupport.layerFromHost.pipe(Layer.provide(ProviderHostLive.layer))),
-  Layer.provideMerge(layerHostedBlenderAgents),
+  Layer.provideMerge(
+    // Every profile change reaches the agents' profiles and their MCP routes as it is written.
+    HostedProgramProfiles.layerFeedingAgentProfiles.pipe(
+      Layer.provideMerge(Layer.merge(layerHostedBlenderAgents, layerHostedProgramProfiles)),
+    ),
+  ),
   Layer.provideMerge(
     Layer.mergeAll(
       layerProviderEventLoggers,
@@ -1022,10 +1060,20 @@ const layerMakeRoutes = Layer.mergeAll(
     LinkThreadHttp.layer,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
-    HostedBlenderStream.routeLayer,
+    ProgramStream.routeLayer,
     PreviewTunnel.routeLayer,
     ServerHttp.layerStaticAndDevRoute,
-    Ws.layer,
+    // A person's profile saves and confirmations reach the client RPCs alone, never agents' tools.
+    Ws.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          HostedProgramProfileConfirmations.layer.pipe(
+            Layer.provideMerge(HostedProgramSetup.layer),
+          ),
+          ProgramTestMarks.layer,
+        ),
+      ),
+    ),
     speechStreamRouteLayer,
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ),
@@ -1043,8 +1091,9 @@ const layerMakeRoutes = Layer.mergeAll(
   ),
   McpHttpServer.layer.pipe(
     // One Blender Lab server per agent session and role, started on its first call.
-    Layer.provide(HostedBlenderMcpProxy.layer),
+    Layer.provide(ProgramMcpProxy.layer),
     Layer.provide(layerHeavyRunQueue),
+    Layer.provide(layerProgramBudgets),
     Layer.provide(ProviderAdapterRegistry.layerFromProviderInstanceRegistry),
     Layer.provide(McpOAuth.layerMcpClientAuthenticator),
     Layer.provide(ProjectionStoreV2.layer),

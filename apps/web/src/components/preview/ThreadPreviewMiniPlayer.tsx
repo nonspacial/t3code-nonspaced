@@ -73,6 +73,7 @@ import {
   useStreamedSourceSize,
 } from "./threadPreviewMiniPlayerState";
 import { SharedTooltipTrigger } from "~/components/ui/shared-tooltip";
+import { useProgramRoleStore } from "../blender/blenderRole";
 
 interface Props {
   readonly threadRef: ScopedThreadRef;
@@ -95,8 +96,8 @@ const RESIZE_HANDLES: ReadonlyArray<{
   { direction: "southeast", className: "-bottom-2 -right-2 size-4 cursor-nwse-resize" },
 ];
 
-const FloatingBlender = lazy(() =>
-  import("../blender/BlenderPanel").then((module) => ({ default: module.FloatingBlender })),
+const FloatingProgram = lazy(() =>
+  import("../programs/ProgramPane").then((module) => ({ default: module.FloatingProgram })),
 );
 
 export function ThreadPreviewMiniPlayer({ threadRef, miniPlayer }: Props) {
@@ -135,9 +136,11 @@ function BlenderMiniPlayer({ threadRef, miniPlayer }: Props) {
   const streamed = useStreamedSourceSize((state) =>
     state?.key === viewportKey ? state.viewport : null,
   );
+  const program = miniPlayer.source.kind === "blender" ? miniPlayer.source.program : undefined;
   const openInPanel = () => {
     usePreviewMiniPlayerStore.getState().close(threadRef);
-    useRightPanelStore.getState().open(threadRef, "blender");
+    if (program !== undefined) useProgramRoleStore.getState().setProgram(threadRef, program);
+    useRightPanelStore.getState().open(threadRef, "programs");
   };
   return (
     <MiniPlayerShell
@@ -153,8 +156,9 @@ function BlenderMiniPlayer({ threadRef, miniPlayer }: Props) {
           style={{ zIndex: PREVIEW_MINI_PLAYER_WEBVIEW_Z_INDEX }}
         >
           <Suspense fallback={null}>
-            <FloatingBlender
+            <FloatingProgram
               threadRef={threadRef}
+              {...(program === undefined ? {} : { program })}
               onFrameSize={(viewport) =>
                 useStreamedSourceSize.setState(
                   (state) =>

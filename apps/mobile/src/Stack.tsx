@@ -62,7 +62,8 @@ import { ReviewCommentComposerSheet } from "./features/review/ReviewCommentCompo
 import { ReviewSheet } from "./features/review/ReviewSheet";
 import { ThreadTerminalRouteScreen } from "./features/terminal/ThreadTerminalRouteScreen";
 import { DevicePreviewRouteScreen } from "./features/devices/DevicePreviewRouteScreen";
-import { BlenderRouteScreen } from "./features/blender/BlenderRouteScreen";
+import { ProgramsRouteScreen } from "./features/programs/ProgramsRouteScreen";
+import { BLENDER_PROFILE_ID } from "@t3tools/contracts";
 import { BrowserPreviewRouteScreen } from "./features/browser/BrowserPreviewRouteScreen";
 import { LocalPreviewRouteScreen } from "./features/browser/LocalPreviewRouteScreen";
 import { GitBranchesSheet } from "./features/threads/git/GitBranchesSheet";
@@ -112,6 +113,7 @@ import { SettingsDiagnosticsRouteScreen } from "./features/diagnostics/SettingsD
 import { SettingsProviderAccountsRouteScreen } from "./features/settings/SettingsProviderAccountsRouteScreen";
 import { SettingsAuthRouteScreen } from "./features/settings/SettingsAuthRouteScreen";
 import { SettingsEnvironmentDetailRouteScreen } from "./features/settings/SettingsEnvironmentDetailRouteScreen";
+import { SettingsHostedProgramsRouteScreen } from "./features/settings/SettingsHostedProgramsRouteScreen";
 import {
   SettingsIssueTrackerRouteScreen,
   SettingsSourceControlProviderRouteScreen,
@@ -258,6 +260,11 @@ const SETTINGS_SCREENS = {
   SettingsEnvironmentDetail: createNativeStackScreen({
     screen: SettingsEnvironmentDetailRouteScreen,
     linking: "settings/environments/:environmentId",
+    options: settingsPage(),
+  }),
+  SettingsHostedPrograms: createNativeStackScreen({
+    screen: SettingsHostedProgramsRouteScreen,
+    linking: "settings/environments/:environmentId/hosted-programs",
     options: settingsPage(),
   }),
   // Old links to New threads and Agent behavior open Threads, which absorbed them.
@@ -753,9 +760,16 @@ const RootStackConfig = createWorkspaceStackNavigator({
       linking: `${THREAD_LINKING_PREFIX}/devices`,
       options: immersiveRoute({ hideSystemBars: true }),
     }),
+    ThreadPrograms: createNativeStackScreen({
+      screen: ProgramsRouteScreen,
+      linking: `${THREAD_LINKING_PREFIX}/programs`,
+      options: immersiveRoute({ hideSystemBars: true }),
+    }),
+    // The old link to a thread's Blender opens Programs, which absorbed it, showing Blender.
     ThreadBlender: createNativeStackScreen({
-      screen: BlenderRouteScreen,
+      screen: ProgramsRouteScreen,
       linking: `${THREAD_LINKING_PREFIX}/blender`,
+      initialParams: { program: BLENDER_PROFILE_ID },
       options: immersiveRoute({ hideSystemBars: true }),
     }),
     ThreadBrowserPreview: createNativeStackScreen({

@@ -73,6 +73,7 @@ import type * as ProviderContinuationRequests from "@t3tools/provider-core/serve
 import * as ModelManifest from "../../provider/ModelManifest.ts";
 import * as PortScanner from "../../preview/PortScanner.ts";
 import { resolveProviderCompatibility } from "../../provider/providerCompatibility.ts";
+import { BLENDER_PROGRAM_MCP } from "../../provider/hostedBlenderMcp.ts";
 import * as CodexAdapterV2 from "./CodexAdapterV2.ts";
 import { withCodexReplayChildMetadata } from "./CodexAdapterV2.testkit.ts";
 import * as CodexAdapterV2Testkit from "./CodexAdapterV2.testkit.ts";
@@ -3583,6 +3584,9 @@ describe("CodexAdapterV2 post-settle continuation", () => {
           masterPort: 41002,
           tmpDir: "/tmp/t3hb-mcp",
         },
+        // What the session manager gives a session with Blender's MCP.
+        programMcps: [BLENDER_PROGRAM_MCP],
+        capabilities: new Set(["hosted-programs"]),
       });
       // Approval-required and auto both ask, so only crossing full access reloads.
       const turnModes = ["full-access", "approval-required", "auto", "full-access"] as const;

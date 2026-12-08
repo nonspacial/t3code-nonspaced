@@ -66,6 +66,8 @@ export * from "./browserImport.ts";
 export * from "./browserProfile.ts";
 export * from "./device.ts";
 export * from "./hostedBlender.ts";
+export * from "./hostedProgram.ts";
+export * from "./hostedProgramMcp.ts";
 export * from "./heavyRun.ts";
 export * from "./preview.ts";
 export * from "./previewAutomation.ts";

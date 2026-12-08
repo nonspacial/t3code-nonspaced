@@ -2,19 +2,28 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   AuthOrchestrationOperateScope,
+  BLENDER_PROFILE_ID,
   type EnvironmentId,
   type HostedBlenderSetupCheck,
   type HostedBlenderSetupItem,
   type HostedBlenderSetupResult,
   type ThreadId,
 } from "@t3tools/contracts";
+import {
+  blenderHosting,
+  blenderHostingPatch,
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import { resolvePastedPath } from "@t3tools/shared/path";
 import { useNavigate } from "@tanstack/react-router";
 import { T, useGT, useMessages, Var } from "gt-react";
 import { type ReactNode, useRef, useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
-import { hostedBlenderEnvironment, useHostedBlenderSetupState } from "~/state/hostedBlender";
+import {
+  hostedProgramEnvironment,
+  useHostedBlenderSetupState,
+  useHostedProgramProfiles,
+} from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -23,8 +32,9 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
+import { AllowAgentsCutOff } from "./HostedProgramProfiles";
 import { ScopedSwitch } from "./ScopedSwitch";
-import { SettingResetButton, SettingsRow } from "./settingsLayout";
+import { SettingResetButton, SettingsRow, SettingsSection } from "./settingsLayout";
 import { useSearchableSetting } from "./settingsSearch";
 import {
   useScopedSettings,
@@ -45,38 +55,34 @@ const canInstall = (result: CheckedSetup) =>
   );
 
 /**
- * Hosted Blender's setup steps: the switch, what this server has, how to install the rest, and
- * whether agents may start hosted Blenders. T3 shows commands; it never runs them itself.
+ * The hosted programs switch and what this server has for them, with how to install the rest.
+ * T3 shows commands; it never runs them itself.
  */
-export function HostedBlenderSetupSettings(props: { readonly environmentId: EnvironmentId }) {
+export function HostedBlenderSetupSettings(props: {
+  readonly environmentId: EnvironmentId;
+  /** The server keeps `hostedPrograms`; one from before keeps Blender's old keys. */
+  readonly servesHostedPrograms: boolean;
+}) {
   const gt = useGT();
   const setting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
-  const enabled = settings.hostedBlenderEnabled;
+  const { enabled } = blenderHosting(settings, props.servesHostedPrograms);
   const canOperate = useAtomValue(
-    hostedBlenderEnvironment.checkSetup.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.checkSetup.permissionAtom(props.environmentId),
   );
-  // The same command as the pane's menu, gated the same way: it changes every running Blender.
-  const canSetTimeline = useAtomValue(
-    hostedBlenderEnvironment.setTimeline.permissionAtom(props.environmentId),
-  );
-  const setTimeline = useAtomCommand(hostedBlenderEnvironment.setTimeline);
-  // Only a switched-on Hosted Blender is checked, so the subscription waits for the switch.
+  // Only switched-on hosted programs are checked, so the subscription waits for the switch.
   const state = useHostedBlenderSetupState(enabled ? props.environmentId : null);
-  const result = state?.result ?? null;
-  const ready = result?.status === "checked" && result.ready;
-  const mcpFound =
-    result?.status === "checked" &&
-    result.checks.some((check) => check.item === "blenderMcp" && check.status === "ok");
 
   return (
     <>
       <SettingsRow
-        {...setting("hosted-blender")}
+        {...setting("hosted-programs")}
         serverScoped
+        // The old key, which every server sends, marks the row; a policy may lock either.
         settingKeys={["hostedBlenderEnabled"]}
-        description={gt`Let T3 Code run its own Blender on this server, on a hidden display, so you can watch and steer it in the Blender pane. Linux only. Your desktop Blender is never touched.`}
+        managedPaths={["hostedPrograms.enabled"]}
+        description={gt`Let T3 Code run desktop programs on this server on a hidden display, one of each per thread, so you can watch and steer them in a pane beside the chat. Linux only. Programs on your own desktop are never touched.`}
         control={
           <ScopedSwitch
             settingKeys={["hostedBlenderEnabled"]}
@@ -84,63 +90,107 @@ export function HostedBlenderSetupSettings(props: { readonly environmentId: Envi
             // Switching on runs the setup check, so it needs what Check again needs; off never does.
             disabled={!enabled && !canOperate}
             onCheckedChange={(checked) =>
-              updateSettings({ hostedBlenderEnabled: Boolean(checked) })
+              updateSettings(
+                blenderHostingPatch({ enabled: Boolean(checked) }, props.servesHostedPrograms),
+              )
             }
-            aria-label={gt`Hosted Blender`}
+            aria-label={gt`Hosted programs`}
           />
         }
       />
       {enabled ? <SetupStatus environmentId={props.environmentId} state={state} /> : null}
-      {enabled ? (
-        <SettingsRow
-          {...setting("hosted-blender-allow-agents")}
-          serverScoped
-          settingKeys={["hostedBlenderAllowAgents"]}
-          description={
-            ready && mcpFound
-              ? gt`Agents in Claude and Codex threads may start this server's hosted Blenders, from their next session. Other providers are not supported yet.`
-              : gt`Finish setup first, including the official Blender MCP server. Agents use it to work in hosted Blenders.`
-          }
-          control={
-            <ScopedSwitch
-              settingKeys={["hostedBlenderAllowAgents"]}
-              checked={settings.hostedBlenderAllowAgents}
-              // Turning it off is always allowed.
-              disabled={!settings.hostedBlenderAllowAgents && !(ready && mcpFound)}
-              onCheckedChange={(checked) =>
-                updateSettings({ hostedBlenderAllowAgents: Boolean(checked) })
-              }
-              aria-label={gt`Allow agents to start hosted Blenders`}
-            />
-          }
-        />
-      ) : null}
-      {enabled ? (
-        <SettingsRow
-          {...setting("hosted-blender-timeline")}
-          serverScoped
-          // The pane's command writes it, so operating hosted Blender is what it takes.
-          writeScope={AuthOrchestrationOperateScope}
-          settingKeys={["hostedBlenderTimeline"]}
-          description={gt`Show Blender's Timeline under the 3D view in the Blender pane, for every hosted Blender on this server.`}
-          control={
-            <ScopedSwitch
-              settingKeys={["hostedBlenderTimeline"]}
-              checked={settings.hostedBlenderTimeline}
-              disabled={!canSetTimeline}
-              onCheckedChange={(checked) =>
-                void setTimeline({
-                  environmentId: props.environmentId,
-                  input: { shown: Boolean(checked) },
-                })
-              }
-              aria-label={gt`Timeline in the Blender pane`}
-            />
-          }
-        />
-      ) : null}
-      {enabled ? <BlenderMcpPathRow /> : null}
     </>
+  );
+}
+
+/** Blender's own settings, while hosted programs are on: agents, its Timeline and its MCP. */
+export function BlenderProgramSettings(props: {
+  readonly environmentId: EnvironmentId;
+  readonly servesHostedPrograms: boolean;
+}) {
+  const gt = useGT();
+  const setting = useSearchableSetting();
+  const settings = useScopedSettings();
+  const updateSettings = useUpdateScopedSettings();
+  const hosting = blenderHosting(settings, props.servesHostedPrograms);
+  // The same command as the pane's menu, gated the same way: it changes every running Blender.
+  const canSetTimeline = useAtomValue(
+    hostedProgramEnvironment.setTimeline.permissionAtom(props.environmentId),
+  );
+  const setTimeline = useAtomCommand(hostedProgramEnvironment.setTimeline);
+  const state = useHostedBlenderSetupState(hosting.enabled ? props.environmentId : null);
+  const blenderProfile = useHostedProgramProfiles(
+    hosting.enabled ? props.environmentId : null,
+  ).listings?.find((listing) => listing.profile.id === BLENDER_PROFILE_ID)?.profile;
+  const result = state?.result ?? null;
+  const ready = result?.status === "checked" && result.ready;
+  const mcpFound =
+    result?.status === "checked" &&
+    result.checks.some((check) => check.item === "blenderMcp" && check.status === "ok");
+  if (!hosting.enabled) return null;
+
+  return (
+    <SettingsSection id="blender" title={gt`Blender`}>
+      <SettingsRow
+        {...setting("hosted-blender-allow-agents")}
+        serverScoped
+        settingKeys={["hostedBlenderAllowAgents"]}
+        managedPaths={[`hostedPrograms.programs.${BLENDER_PROFILE_ID}.allowAgents`]}
+        description={
+          ready && mcpFound ? (
+            <>
+              {gt`Agents may start this server's hosted Blenders, from their next session.`}{" "}
+              {blenderProfile === undefined ? null : <AllowAgentsCutOff profile={blenderProfile} />}
+            </>
+          ) : (
+            gt`Finish setup first, including the official Blender MCP server. Agents use it to work in hosted Blenders.`
+          )
+        }
+        control={
+          <ScopedSwitch
+            settingKeys={["hostedBlenderAllowAgents"]}
+            checked={hosting.allowAgents}
+            // Turning it off is always allowed.
+            disabled={!hosting.allowAgents && !(ready && mcpFound)}
+            onCheckedChange={(checked) =>
+              updateSettings(
+                blenderHostingPatch({ allowAgents: Boolean(checked) }, props.servesHostedPrograms),
+              )
+            }
+            aria-label={gt`Allow agents to start hosted Blenders`}
+          />
+        }
+      />
+      <SettingsRow
+        {...setting("hosted-blender-timeline")}
+        serverScoped
+        // The pane's command writes it, so operating hosted Blender is what it takes.
+        writeScope={AuthOrchestrationOperateScope}
+        settingKeys={["hostedBlenderTimeline"]}
+        managedPaths={[`hostedPrograms.extensions.${BLENDER_PROFILE_ID}.timeline`]}
+        description={gt`Show Blender's Timeline under the 3D view in the Blender pane, for every hosted Blender on this server.`}
+        control={
+          <ScopedSwitch
+            settingKeys={["hostedBlenderTimeline"]}
+            checked={hosting.timeline}
+            disabled={!canSetTimeline}
+            onCheckedChange={(checked) =>
+              void setTimeline({
+                environmentId: props.environmentId,
+                input: { shown: Boolean(checked) },
+              })
+            }
+            aria-label={gt`Timeline in the Blender pane`}
+          />
+        }
+      />
+      <BlenderMcpPathRow
+        mcpPath={hosting.mcpPath}
+        onChange={(mcpPath) =>
+          updateSettings(blenderHostingPatch({ mcpPath }, props.servesHostedPrograms))
+        }
+      />
+    </SettingsSection>
   );
 }
 
@@ -303,7 +353,7 @@ function CheckDescription(props: {
   switch (check.item) {
     case "helper":
       return check.status === "ok" ? (
-        <T>Runs Blender on the hidden display and streams it.</T>
+        <T>Runs hosted programs on the hidden display and streams them.</T>
       ) : (
         <T>T3 Code's own helper is missing from this install. Update or reinstall T3 Code.</T>
       );
@@ -324,8 +374,8 @@ function CheckDescription(props: {
         <T>The compositor behind the hidden display.</T>
       ) : props.capture === "wlr-screencopy" ? (
         <T>
-          Version <Var>{found}</Var>, captured with wlr-screencopy. labwc 0.9 or later captures
-          Blender's window alone.
+          Version <Var>{found}</Var>, captured with wlr-screencopy. labwc 0.9 or later captures the
+          program's window alone.
         </T>
       ) : (
         <T>
@@ -339,7 +389,7 @@ function CheckDescription(props: {
         </T>
       ) : check.status === "outdated" ? (
         <T>
-          Version <Var>{found}</Var>. Hosted Blender needs GStreamer 1.24 or later.
+          Version <Var>{found}</Var>. Hosted programs need GStreamer 1.24 or later.
         </T>
       ) : (
         <T>GStreamer 1.24 or later encodes the stream.</T>
@@ -362,20 +412,20 @@ function CheckDescription(props: {
       );
     case "glupload":
       return check.status === "ok" ? (
-        <T>NVIDIA's encoder reads Blender's frames straight from the GPU.</T>
+        <T>NVIDIA's encoder reads each program's frames straight from the GPU.</T>
       ) : (
         <T>NVIDIA's encoder needs GStreamer's OpenGL plugin.</T>
       );
     case "gpu":
       return check.status === "ok" ? (
-        <T>Blender draws with the GPU.</T>
+        <T>Hosted programs draw with the GPU.</T>
       ) : check.status === "missing" ? (
         <T>
           This server has a GPU, but T3 Code can't open it. Add your user to the render and video
-          groups. Until then, Blender will be slow.
+          groups. Until then, hosted programs will be slow.
         </T>
       ) : (
-        <T>No GPU found. Hosted Blender still works, but Blender will be slow.</T>
+        <T>No GPU found. Hosted programs still work, but slowly.</T>
       );
     case "blenderMcp":
       return check.status === "ok" ? (
@@ -408,9 +458,9 @@ function CheckAgainRow(props: {
   const m = useMessages();
   const gt = useGT();
   const canCheck = useAtomValue(
-    hostedBlenderEnvironment.checkSetup.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.checkSetup.permissionAtom(props.environmentId),
   );
-  const check = useAtomCommand(hostedBlenderEnvironment.checkSetup, { reportFailure: false });
+  const check = useAtomCommand(hostedProgramEnvironment.checkSetup, { reportFailure: false });
   if (!canCheck && props.title === undefined) return null;
   const run = async () => {
     const result = await check({ environmentId: props.environmentId, input: {} });
@@ -454,9 +504,9 @@ function InstallRow(props: {
   const navigate = useNavigate();
   const [showCommands, setShowCommands] = useState(false);
   const canInstall = useAtomValue(
-    hostedBlenderEnvironment.installWithAgent.permissionAtom(props.environmentId),
+    hostedProgramEnvironment.installWithAgent.permissionAtom(props.environmentId),
   );
-  const install = useAtomCommand(hostedBlenderEnvironment.installWithAgent, {
+  const install = useAtomCommand(hostedProgramEnvironment.installWithAgent, {
     reportFailure: false,
   });
   const [starting, setStarting] = useState(false);
@@ -546,11 +596,12 @@ function InstallRow(props: {
 }
 
 /** The official `blender-mcp`; empty finds it on PATH and in `~/.local/bin`. */
-function BlenderMcpPathRow() {
+function BlenderMcpPathRow(props: {
+  readonly mcpPath: string;
+  readonly onChange: (mcpPath: string) => void;
+}) {
   const gt = useGT();
   const setting = useSearchableSetting();
-  const settings = useScopedSettings();
-  const updateSettings = useUpdateScopedSettings();
   const mixed = useScopedSettingsMixed(["blenderMcpPath"]);
   const edited = useRef(false);
   const draft = useRef("");
@@ -559,23 +610,24 @@ function BlenderMcpPathRow() {
       {...setting("blender-mcp-path")}
       serverScoped
       settingKeys={["blenderMcpPath"]}
+      managedPaths={[`hostedPrograms.programs.${BLENDER_PROFILE_ID}.mcpPath`]}
       description={gt`The official Blender Lab MCP server, such as ~/.local/bin/blender-mcp. Leave empty to find it on PATH or in ~/.local/bin. Check again after changing it.`}
       resetAction={
-        mixed || settings.blenderMcpPath !== "" ? (
+        mixed || props.mcpPath !== "" ? (
           <SettingResetButton
             ariaLabel={gt`Reset Blender MCP path to default`}
-            onClick={() => updateSettings({ blenderMcpPath: "" })}
+            onClick={() => props.onChange("")}
           />
         ) : null
       }
       control={
         <Input
-          key={`${mixed}:${settings.blenderMcpPath}`}
+          key={`${mixed}:${props.mcpPath}`}
           aria-label={gt`Blender MCP path`}
           autoCapitalize="none"
           spellCheck={false}
           placeholder={mixed ? gt`Mixed` : gt`Find automatically`}
-          defaultValue={mixed ? "" : settings.blenderMcpPath}
+          defaultValue={mixed ? "" : props.mcpPath}
           onFocus={(event) => {
             draft.current = event.target.value;
           }}
@@ -586,8 +638,7 @@ function BlenderMcpPathRow() {
           }}
           onBlur={(event) => {
             const value = event.target.value.trim();
-            if (edited.current && (mixed || value !== settings.blenderMcpPath))
-              updateSettings({ blenderMcpPath: value });
+            if (edited.current && (mixed || value !== props.mcpPath)) props.onChange(value);
             edited.current = false;
           }}
         />

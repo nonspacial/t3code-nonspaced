@@ -48,7 +48,7 @@ import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerActivation from "../serverActivation.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TerminalManager from "../terminal/Manager.ts";
-import * as HostedBlender from "../hostedBlender/HostedBlender.ts";
+import * as HostedProgram from "../hostedProgram/HostedProgram.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import * as ProjectStore from "./ProjectStore.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -575,6 +575,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
     updateSettings,
     updateProviderInstance: () => Effect.die("Unexpected provider mutation"),
     updateProjectMcpServer: () => Effect.die("Unexpected MCP server update"),
+    updateHostedProgramProfiles: () => Effect.die("Unexpected profile write"),
     withSettingsSnapshot: (use) => Ref.get(settings).pipe(Effect.flatMap(use)),
     streamChanges: Stream.fromPubSub(settingsChanges),
     subscribeChanges: PubSub.subscribe(settingsChanges).pipe(
@@ -639,7 +640,7 @@ const makeHarness = Effect.fn("makeThreadSettlementHarness")(function* (options:
         Queue.offer(closedIdle, input).pipe(Effect.andThen(options.onCloseIdle?.() ?? Effect.void)),
       hasActiveSubprocess: (input) => options.hasActiveSubprocess?.(input) ?? Effect.succeed(false),
     }),
-    Layer.mock(HostedBlender.HostedBlender)({
+    Layer.mock(HostedProgram.HostedProgram)({
       closeOnSettle: (input) => Queue.offer(closedBlenders, input.threadId).pipe(Effect.asVoid),
       forgetThread: (input) => Queue.offer(forgottenBlenders, input.threadId).pipe(Effect.asVoid),
       releaseMaster: (threadId) =>

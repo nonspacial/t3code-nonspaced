@@ -11,6 +11,8 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 import * as SchemaAST from "effect/SchemaAST";
 
+import { withLegacyHostedBlenderKeys } from "@t3tools/shared/serverSettings";
+
 import { mapSettingsSecrets } from "../settingsSecrets.ts";
 
 const encodeSettings = Schema.encodeSync(ServerSettings);
@@ -40,6 +42,32 @@ const ENVIRONMENT_OVERRIDDEN_KEYS: ReadonlySet<string> = new Set(["observability
 const DERIVED_FROM: ReadonlyMap<string, string> = new Map([
   ["compactIdleThreads", "idleCompaction"],
 ]);
+
+/**
+ * Blender's settings by the names builds before hosted programs gave them. A policy naming one
+ * manages the hosted-program setting the server reads, and the old name follows it.
+ */
+const RENAMED_TO: ReadonlyMap<string, string> = new Map([
+  ["hostedBlenderEnabled", "hostedPrograms.enabled"],
+  ["hostedBlenderAllowAgents", "hostedPrograms.programs.blender.allowAgents"],
+  ["hostedBlenderTimeline", "hostedPrograms.extensions.blender.timeline"],
+  ["blenderMcpPath", "hostedPrograms.programs.blender.mcpPath"],
+]);
+const RENAMED_FROM: ReadonlyMap<string, string> = new Map(
+  [...RENAMED_TO].map(([legacy, current]) => [current, legacy]),
+);
+
+/** A patch from a client before hosted programs, with Blender's old keys also at their new paths. */
+const withRenamedPaths = (patch: unknown): unknown =>
+  [...RENAMED_TO].reduce<unknown>(
+    (tree, [legacy, current]) =>
+      isRecord(patch) &&
+      patch[legacy] !== undefined &&
+      getPath(tree, current.split(".")) === undefined
+        ? setPath(tree, current.split("."), patch[legacy])
+        : tree,
+    patch,
+  );
 
 /**
  * Settings another one overrides when it is set: `worktreeCleanup`, also per project, wins over
@@ -276,6 +304,15 @@ export function listManageableSettings() {
     .toSorted(([left], [right]) => left.localeCompare(right));
 }
 
+/**
+ * Settings only a person writes, through the hosted program profile RPCs that confirm what a
+ * profile runs. A policy naming them, or holding them in `hostedPrograms`, has them dropped.
+ */
+const PERSON_ONLY_PATHS: ReadonlyArray<string> = [
+  "hostedPrograms.profiles",
+  "hostedPrograms.overrides",
+];
+
 /** Build the overlay for a policy's settings, or describe the first entry this build cannot apply. */
 export function makeManagedSettings(
   settings: Readonly<Record<string, ManagedPolicySetting>>,
@@ -284,8 +321,9 @@ export function makeManagedSettings(
   | { readonly _tag: "Valid"; readonly settings: ManagedSettings }
   | { readonly _tag: "Invalid"; readonly reason: string } {
   const defaults: Entry[] = [];
-  const locks: Entry[] = [];
-  for (const [path, setting] of Object.entries(settings)) {
+  const declaredLocks: Entry[] = [];
+  for (const [named, setting] of Object.entries(settings)) {
+    const path = RENAMED_TO.get(named) ?? named;
     const segments = path.split(".");
     const [head] = segments;
     if (head === undefined || segments.some((segment) => segment.length === 0)) {
@@ -307,14 +345,24 @@ export function makeManagedSettings(
         reason: `"${head}" follows "${source}"; manage "${source}" instead`,
       };
     }
-    (setting.locked ? locks : defaults).push({ path, segments, value: setting.value });
+    // Only a person saves or confirms a hosted program profile: a policy never supplies one.
+    if (PERSON_ONLY_PATHS.some((only) => path === only || path.startsWith(`${only}.`))) continue;
+    const value =
+      path === "hostedPrograms" && isRecord(setting.value)
+        ? Object.fromEntries(
+            Object.entries(setting.value).filter(
+              ([key]) => !PERSON_ONLY_PATHS.includes(`hostedPrograms.${key}`),
+            ),
+          )
+        : setting.value;
+    (setting.locked ? declaredLocks : defaults).push({ path, segments, value });
   }
 
-  for (const lock of locks) {
+  for (const lock of declaredLocks) {
     const unheld = OVERRIDDEN_BY.find(
       ([overridden, by]) =>
         (lock.path.startsWith(overridden) || overridden.startsWith(`${lock.path}.`)) &&
-        !locks.some((other) => other.path === by),
+        !declaredLocks.some((other) => other.path === by),
     );
     if (unheld !== undefined) {
       return {
@@ -336,7 +384,7 @@ export function makeManagedSettings(
   // Apply every entry to the built-in defaults at once, and read each value back: a typo in a
   // nested key or a value of the wrong type does not survive the round trip.
   const builtIn = encodeSettings(DEFAULT_SERVER_SETTINGS);
-  const all = [...defaults, ...locks];
+  const all = [...defaults, ...declaredLocks];
   // A user's stored null would leave a nested lock building a partial object, so lock the whole
   // setting instead.
   const insideNullable = all.find((entry) =>
@@ -407,6 +455,22 @@ export function makeManagedSettings(
     };
   }
 
+  // A lock of `hostedPrograms` whole holds each of its fields but a person's profiles and
+  // overrides, with the defaults the policy left out: replacing the object would hide those and
+  // refuse every save of them.
+  const heldPrograms = getPath(roundTrip, ["hostedPrograms"]);
+  const locks: ReadonlyArray<Entry> = declaredLocks.flatMap((entry) =>
+    entry.path === "hostedPrograms" && isRecord(heldPrograms)
+      ? Object.entries(heldPrograms)
+          .filter(([key]) => !PERSON_ONLY_PATHS.includes(`hostedPrograms.${key}`))
+          .map(([key, value]) => ({
+            path: `hostedPrograms.${key}`,
+            segments: ["hostedPrograms", key],
+            value,
+          }))
+      : [entry],
+  );
+
   const defaultsTree = defaults.reduce<unknown>(
     (tree, entry) => setPath(tree, entry.segments, entry.value),
     {},
@@ -415,7 +479,11 @@ export function makeManagedSettings(
     ...entry,
     decodedValue: getPath(decoded.value, entry.segments),
   }));
-  const lockedPaths = locks.map((entry) => entry.path);
+  // Under both names while clients from before hosted programs show the old one.
+  const lockedPaths = locks.flatMap((entry) => {
+    const legacy = RENAMED_FROM.get(entry.path);
+    return legacy === undefined ? [entry.path] : [entry.path, legacy];
+  });
   const idleCompactionLocked = lockedPaths.includes("idleCompaction");
   const lockCache = new WeakMap<ServerSettings, ServerSettings>();
 
@@ -437,15 +505,18 @@ export function makeManagedSettings(
               encodeSettings(current),
             ),
           );
-    const derived = idleCompactionLocked ? syncIdleCompaction(locked) : locked;
+    const derived = withLegacyHostedBlenderKeys(
+      idleCompactionLocked ? syncIdleCompaction(locked) : locked,
+    );
     const result =
       maxRuntimeMode === undefined ? derived : clampDefaultRuntimeModes(derived, maxRuntimeMode);
     lockCache.set(current, result);
     return result;
   };
 
-  const vetWrite: ManagedSettings["vetWrite"] = (current, next, patch) => {
+  const vetWrite: ManagedSettings["vetWrite"] = (current, next, rawPatch) => {
     if (locks.length === 0) return { _tag: "Allowed", settings: next };
+    const patch = withRenamedPaths(rawPatch);
     const before = encodeSettings(current);
     const after = encodeSettings(next);
     const changed = lockEntries.find(
@@ -503,6 +574,11 @@ export function makeManagedSettings(
     ...[...DERIVED_FROM]
       .filter(([, source]) => defaults.some((entry) => entry.path === source))
       .map(([legacy]) => [legacy]),
+    // A defaulted hosted-program setting is also stored under Blender's old name, in step.
+    ...defaults.flatMap((entry) => {
+      const legacy = RENAMED_FROM.get(entry.path);
+      return legacy === undefined ? [] : [[legacy]];
+    }),
   ];
 
   const keepStored: ManagedSettings["keepStored"] =
@@ -533,11 +609,13 @@ export function makeManagedSettings(
     settings: {
       keepStored,
       withDefaults: (persisted) => fillMissing(persisted, withoutLegacyChoices(persisted)),
-      defaults: syncIdleCompaction(
-        decodeSettings(
-          defaults.reduce<unknown>(
-            (tree, entry) => setPath(tree, entry.segments, entry.value),
-            builtIn,
+      defaults: withLegacyHostedBlenderKeys(
+        syncIdleCompaction(
+          decodeSettings(
+            defaults.reduce<unknown>(
+              (tree, entry) => setPath(tree, entry.segments, entry.value),
+              builtIn,
+            ),
           ),
         ),
       ),

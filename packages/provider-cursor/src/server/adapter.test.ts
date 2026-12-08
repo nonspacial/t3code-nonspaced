@@ -2886,6 +2886,16 @@ describe("CursorAdapterV2", () => {
         },
       },
     });
+    assert.deepEqual(
+      Object.keys(
+        cursorMcpServers({
+          ...mcpSession,
+          programMcps: [{ profile: "fakecad", readOnlyTools: [] }],
+        }) ?? {},
+      ),
+      ["fakecad-hosted", "fakecad-master", "t3-code"],
+      "a hosted program's registered MCP, served by T3",
+    );
 
     const options = makeCursorAgentOptions({
       apiKey: "secret-cursor-api-key",

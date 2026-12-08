@@ -231,13 +231,14 @@ import {
   usePreviewMiniPlayerStore,
 } from "../previewMiniPlayerStore";
 import { decideFloatingBlender } from "./blender/floatingBlender";
+import { useProgramRoleStore } from "./blender/blenderRole";
 import { agentWorkingInBlender, workingInBlenderBannerItem } from "./blender/workingInBlender";
 import {
   chatHostedBlenderThread,
   watchableHostedBlender,
-} from "@t3tools/client-runtime/state/hosted-blender";
+} from "@t3tools/client-runtime/state/hosted-program-environment";
 import { HostedBlenderPill } from "./blender/HostedBlenderPill";
-import { useHostedBlenderState } from "../state/hostedBlender";
+import { useHostedProgramState } from "../state/hostedProgram";
 import { threadPullRequestPanelTarget } from "./pullRequest/pullRequestDetail.logic";
 import { LinkPullRequestDialogHost } from "./pullRequest/LinkPullRequestDialog";
 import { GuestPendingMessages } from "./chat/GuestShareControls";
@@ -1330,9 +1331,13 @@ export default function ChatView(props: ChatViewProps) {
   const rightPanelControlsAtRoot = rightPanelPresent && !shouldUsePlanSidebarSheet;
   const renderedRightPanelSurface = rightPanelPresence.value?.activeSurface ?? null;
   const renderedRightPanelSurfaces = rightPanelPresence.value?.surfaces ?? [];
+  const programsPaneShows = useProgramRoleStore((store) =>
+    activeThreadKey === null ? undefined : store.programs[activeThreadKey],
+  );
   const previewMiniPlayerVisible = shouldRenderPreviewMiniPlayer(
     activePreviewMiniPlayer?.source ?? null,
     renderedRightPanelSurface,
+    programsPaneShows,
   );
   const canMaximizeRightPanel = rightPanelOpen;
   // An embedded side chat has no panel; a stale maximized flag would hide its own column.
@@ -2359,12 +2364,12 @@ export default function ChatView(props: ChatViewProps) {
   const floatingBlenderThreadRef = shouldUsePlanSidebarSheet ? null : chatBlenderThreadRef;
   const floatingSource = activePreviewMiniPlayer?.source ?? null;
   // The thread's hosted Blender is only watched while a turn runs or its pane floats.
-  const watchedBlenderState = useHostedBlenderState(
+  const watchedBlenderState = useHostedProgramState(
     chatBlenderThreadRef && (activeRunningTurnId !== null || floatingSource?.kind === "blender")
       ? chatBlenderThreadRef
       : null,
   );
-  const blenderPanelShown = renderedRightPanelSurface?.kind === "blender";
+  const blenderPanelShown = renderedRightPanelSurface?.kind === "programs";
   // As on mobile, only while a turn runs; hidden once the pane shows, docked or floating.
   const watchableBlender =
     chatBlenderThreadRef &&

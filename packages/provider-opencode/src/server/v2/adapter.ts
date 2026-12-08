@@ -492,9 +492,34 @@ const mcpRules = (
   ].toSorted((left, right) => left.action.length - right.action.length),
 ];
 
+/** A hosted program's MCP tools follow the mode, as Claude's and Codex's approvals do. */
+export const programMcpRules = (
+  policy: RulesPolicy,
+  servers: UserToolRules["programMcpServers"],
+): ReadonlyArray<Rule> =>
+  servers.flatMap(({ name, readOnlyTools }) => [
+    rule(
+      `${name}_*`,
+      policy.interactionMode === "plan"
+        ? "deny"
+        : policy.runtimeMode === "full-access"
+          ? "allow"
+          : "ask",
+    ),
+    ...readOnlyTools.map((tool) => rule(`${name}_${tool}`, "allow")),
+  ]);
+
 interface UserToolRules {
   /** Registered names of the thread's MCP servers. */
   readonly mcpServers: ReadonlyArray<string>;
+  /**
+   * The registered names of the hosted programs' MCPs T3 serves, which follow the thread's mode
+   * instead of the user's servers' allow: their read-only tools run, others ask, Plan refuses them.
+   */
+  readonly programMcpServers: ReadonlyArray<{
+    readonly name: string;
+    readonly readOnlyTools: ReadonlyArray<string>;
+  }>;
   /** Registered names OpenCode may still hold that settings no longer give the thread. */
   readonly staleMcpServers: ReadonlyArray<string>;
   readonly disabledSkills: ReadonlyArray<string>;
@@ -528,6 +553,7 @@ const sessionRules = (
   ...(policy.interactionMode === "plan" ? [rule("edit", "deny")] : []),
   ...paths,
   ...mcpRules(mcpServerName, userTools.mcpServers, userTools.staleMcpServers),
+  ...programMcpRules(policy, userTools.programMcpServers),
   // Skills the user switched off follow every allow, including saved grants.
   ...userTools.disabledSkills.map((name): Rule => ({
     action: "skill",
@@ -4224,15 +4250,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         policy.runtimeMode === "full-access" && !plan
           ? []
           : yield* pathsFor(thread.directory, plan ? [thread.agent, "plan"] : [thread.agent]);
-      const tools =
-        appThreadId === null
-          ? undefined
-          : (yield* mcpSessions.read(ThreadId.make(appThreadId)))?.tools;
-      const servers = tools?.servers ?? [];
+      const session =
+        appThreadId === null ? undefined : yield* mcpSessions.read(ThreadId.make(appThreadId));
+      const servers = session === undefined ? [] : McpProviderSession.sessionMcpServers(session);
       const prefix =
         appThreadId === null || servers.length === 0
           ? undefined
           : yield* userMcpPrefixFor(appThreadId);
+      const programServers =
+        session === undefined ? [] : McpProviderSession.programMcpHttpServers(session);
+      const isProgram = (name: string) => programServers.some((server) => server.name === name);
       const mcpServers =
         prefix === undefined ? [] : servers.map((server) => `${prefix}-${server.name}`);
       return sessionRules(
@@ -4241,11 +4268,23 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
         policy.runtimeMode === "full-access" ? [] : thread.grants,
         appThreadId === null ? null : yield* mcpServerNameFor(appThreadId),
         {
-          mcpServers,
+          mcpServers:
+            prefix === undefined
+              ? []
+              : servers
+                  .filter((server) => !isProgram(server.name))
+                  .map((server) => `${prefix}-${server.name}`),
+          programMcpServers:
+            prefix === undefined
+              ? []
+              : programServers.map((server) => ({
+                  name: `${prefix}-${server.name}`,
+                  readOnlyTools: server.readOnlyTools,
+                })),
           staleMcpServers: registered
             .map((mcp) => mcp.name)
             .filter((name) => !mcpServers.includes(name)),
-          disabledSkills: tools?.disabledSkills ?? [],
+          disabledSkills: session?.tools?.disabledSkills ?? [],
         },
       );
     });
@@ -4612,8 +4651,9 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       mcpSession: McpProviderSession.McpProviderSessionConfig | undefined,
     ) {
       // Unlike T3's own endpoint, the user's servers do not depend on reaching
-      // T3, so an external OpenCode server gets them too.
-      const servers = mcpSession?.tools?.servers ?? [];
+      // T3, so an external OpenCode server gets them too, with the program MCPs T3 serves.
+      const servers =
+        mcpSession === undefined ? [] : McpProviderSession.sessionMcpServers(mcpSession);
       if (servers.length === 0 && state.userMcp.length === 0) return;
       const prefix = yield* userMcpPrefixFor(threadId);
       const wanted = new Set(servers.map((server) => `${prefix}-${server.name}`));

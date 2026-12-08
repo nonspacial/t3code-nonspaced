@@ -47,13 +47,19 @@ use wayland_protocols_wlr::virtual_pointer::v1::client::{
     zwlr_virtual_pointer_manager_v1 as pointer_manager, zwlr_virtual_pointer_v1 as virtual_pointer,
 };
 
-use crate::control::{Axis, AxisSource, CaptureBackend, CaptureTarget, Command, Event};
+use crate::control::{
+    Axis, AxisSource, CaptureBackend, CaptureTarget, Command, Event, ListedWindow,
+};
+use crate::display::{WindowFacts, WindowRule, main_window};
 use crate::encoder::{Encoder, Frame, SETTLE_DELAY, SETTLE_FRAMES, Settle};
 use crate::gbm;
 use crate::keyboard::Keyboard;
+use crate::snapshot::{EventSink, FrameWriter, Pixels};
 
 const DRM_FORMAT_XRGB8888: u32 = 0x3432_5258;
 const DRM_FORMAT_MOD_INVALID: u64 = 0x00ff_ffff_ffff_ffff;
+const NOTHING_TO_SHOW: &str =
+    "the display shows nothing yet: the stream waits for the window rule's window to fill it";
 /// Enough for GStreamer to hold three (queued in `appsrc`, encoding, kept for settle frames)
 /// while the compositor fills a fourth; `capture_next` skips any it still holds.
 const CAPTURE_BUFFERS: usize = 4;
@@ -80,6 +86,19 @@ pub fn shm_gst_format(format: u32) -> Option<&'static str> {
         Format::Rgb888 => "BGR",
         _ => return None,
     })
+}
+
+/// A screencopy buffer offer: format, width, height, stride.
+type Offer = (u32, u32, u32, u32);
+
+/// The offer to take, given one more: the first GStreamer can read, or XRGB8888 when offered.
+fn better_offer(current: Option<Offer>, offer: Offer) -> Option<Offer> {
+    let usable = shm_gst_format(offer.0).is_some();
+    if usable && (current.is_none() || offer.0 == wl_shm::Format::Xrgb8888 as u32) {
+        Some(offer)
+    } else {
+        current
+    }
 }
 
 /// The display size to use for a requested one: 4:2:0 encoders need even dimensions, so odd
@@ -255,9 +274,13 @@ pub struct State {
     /// The program's windows, through wlr-foreign-toplevel-management, which can set them
     /// fullscreen or minimized.
     managed: Vec<ManagedToplevel>,
-    window_title: Option<String>,
+    rule: Option<WindowRule>,
     /// The program's first window has been listed.
     first_seen: bool,
+    /// The id the next listed window gets.
+    next_window_id: u32,
+    /// The window list T3 last heard.
+    reported: Vec<ListedWindow>,
     target: Option<Target>,
     ext_capture: Option<ExtCapture>,
     screencopy: Option<Screencopy>,
@@ -274,12 +297,37 @@ pub struct State {
     cursor_entered: bool,
     paused: bool,
     capture_waiting: bool,
+    /// The single-frame capture in flight, then those asked for meanwhile, each copied after it
+    /// was asked for.
+    snapshot: Option<Snapshot>,
+    snapshots_waiting: std::collections::VecDeque<std::path::PathBuf>,
+    frames: FrameWriter,
     t0: Instant,
 }
 
 pub struct Options {
-    pub window_title: Option<String>,
+    pub rule: Option<WindowRule>,
     pub force_screencopy: bool,
+    /// Where frames written off this thread report.
+    pub events: EventSink,
+}
+
+/// One wlr-screencopy copy of the output, apart from the stream, written to `path` as a PNG.
+struct Snapshot {
+    frame: screencopy_frame::ZwlrScreencopyFrameV1,
+    path: std::path::PathBuf,
+    offer: Option<Offer>,
+    buffer: Option<(wl_buffer::WlBuffer, memmap2::MmapMut)>,
+    y_invert: bool,
+}
+
+impl Drop for Snapshot {
+    fn drop(&mut self) {
+        self.frame.destroy();
+        if let Some((buffer, _)) = self.buffer.take() {
+            buffer.destroy();
+        }
+    }
 }
 
 impl State {
@@ -322,11 +370,11 @@ impl State {
             );
         }
         // Bound before the program starts, so the first window it lists is the program's first:
-        // Blender's main window.
-        let toplevels_wanted = options.window_title.is_some()
-            && globals
-                .bind::<wlr_toplevel_manager::ZwlrForeignToplevelManagerV1, _, _>(qh, 1..=3, ())
-                .is_ok();
+        // Blender's main window. Every program's windows are listed, rule or not, so T3 can ask
+        // one to close and tell what happened.
+        let toplevels_wanted = globals
+            .bind::<wlr_toplevel_manager::ZwlrForeignToplevelManagerV1, _, _>(qh, 1..=3, ())
+            .is_ok();
 
         let cursor = ext.as_ref().map(|ext| {
             let source = ext.output_sources.create_source(&output, qh, ());
@@ -359,12 +407,10 @@ impl State {
             dmabuf: globals.bind(qh, 3..=4, ()).ok(),
             gbm: None,
             managed: Vec::new(),
-            window_title: if toplevels_wanted {
-                options.window_title
-            } else {
-                None
-            },
+            rule: if toplevels_wanted { options.rule } else { None },
             first_seen: false,
+            next_window_id: 1,
+            reported: Vec::new(),
             target: None,
             ext_capture: None,
             screencopy: None,
@@ -373,12 +419,16 @@ impl State {
             _cursor: cursor,
             cursor_position: (0, 0),
             cursor_entered: false,
-            paused: false,
+            // Until a viewer shows the stream: no capture, and no encoder session held.
+            paused: true,
             capture_waiting: false,
+            snapshot: None,
+            snapshots_waiting: std::collections::VecDeque::new(),
+            frames: FrameWriter::new(options.events),
             t0: Instant::now(),
         };
         state.send_keymap()?;
-        if state.window_title.is_none() {
+        if state.rule.is_none() {
             state.target = Some(Target::Output);
         }
         Ok(state)
@@ -392,10 +442,10 @@ impl State {
         }
     }
 
-    /// `window_title` survives only when the compositor can list and manage its windows, whichever
-    /// capture backend it offers.
+    /// The window rule survives only when the compositor can list and manage its windows,
+    /// whichever capture backend it offers.
     pub fn capture_target(&self) -> CaptureTarget {
-        if self.window_title.is_some() {
+        if self.rule.is_some() {
             CaptureTarget::Window
         } else {
             CaptureTarget::Output
@@ -442,6 +492,8 @@ impl State {
             Command::Bitrate { kbps } => self.encoder.set_bitrate(kbps),
             Command::Pause => {
                 self.paused = true;
+                // Nobody is watching: no hardware session is held for this program.
+                self.encoder.release();
                 self.settle.cancel();
                 self.ext_capture = None;
                 if let Some(copy) = self.screencopy.take() {
@@ -451,7 +503,7 @@ impl State {
             Command::Resume => {
                 if self.paused {
                     self.paused = false;
-                    self.encoder.request_keyframe();
+                    // A new pipeline's first frame is a keyframe.
                     self.restart_capture(qh);
                 }
             }
@@ -525,7 +577,66 @@ impl State {
                 }
                 Err(message) => self.events.push(Event::Error { message }),
             },
+            Command::CaptureFrame { path } => {
+                self.snapshots_waiting.push_back(path);
+                self.next_snapshot(qh);
+            }
+            Command::Close { id } => self.close_main(id),
             Command::Quit | Command::Detach => {}
+        }
+    }
+
+    /// Starts the next single-frame capture unless one is in flight. It copies the output as it
+    /// is now, damaged or not, and never touches the stream; but only what the stream would show,
+    /// which with a window rule is nothing until its window fills the display.
+    fn next_snapshot(&mut self, qh: &QueueHandle<State>) {
+        if self.snapshot.is_some() {
+            return;
+        }
+        if !self.streamable() {
+            return self.cancel_snapshots(NOTHING_TO_SHOW);
+        }
+        let Some(path) = self.snapshots_waiting.pop_front() else {
+            return;
+        };
+        let Some(manager) = self.screencopy_manager.as_ref() else {
+            self.events.push(Event::FrameCaptureFailed {
+                path,
+                message: "the compositor does not offer wlr-screencopy".into(),
+            });
+            return self.next_snapshot(qh);
+        };
+        let frame = manager.capture_output(0, &self.output, qh, ());
+        self.snapshot = Some(Snapshot {
+            frame,
+            path,
+            offer: None,
+            buffer: None,
+            y_invert: false,
+        });
+    }
+
+    fn fail_snapshot(&mut self, message: &str, qh: &QueueHandle<State>) {
+        if let Some(snapshot) = self.snapshot.take() {
+            self.events.push(Event::FrameCaptureFailed {
+                path: snapshot.path.clone(),
+                message: message.into(),
+            });
+        }
+        self.next_snapshot(qh);
+    }
+
+    /// Answers the capture in flight and every one waiting: the stream stopped showing anything.
+    fn cancel_snapshots(&mut self, message: &str) {
+        let in_flight = self.snapshot.take().map(|snapshot| snapshot.path.clone());
+        for path in in_flight
+            .into_iter()
+            .chain(self.snapshots_waiting.drain(..))
+        {
+            self.events.push(Event::FrameCaptureFailed {
+                path,
+                message: message.into(),
+            });
         }
     }
 
@@ -558,6 +669,13 @@ impl State {
 
     /// Sends a settle frame when one is due.
     pub fn tick(&mut self, now: Instant, qh: &QueueHandle<State>) {
+        if !self.paused && self.encoder.needs_tick() {
+            self.encoder.recover();
+        }
+        if self.encoder.take_capture_stale() && !self.paused {
+            self.restart_stream(qh);
+        }
+        self.say_encoder();
         if !self.paused && self.settle.poll(now) {
             self.encoder.repeat_last();
         }
@@ -572,7 +690,8 @@ impl State {
             .settle
             .deadline()
             .map(|deadline| deadline.saturating_duration_since(now));
-        let retry = self.capture_waiting.then_some(CAPTURE_RETRY);
+        let retry = (self.capture_waiting || (!self.paused && self.encoder.needs_tick()))
+            .then_some(CAPTURE_RETRY);
         settle.into_iter().chain(retry).min()
     }
 
@@ -715,6 +834,28 @@ impl State {
         format: u32,
         qh: &QueueHandle<State>,
     ) -> Option<Buffer> {
+        let (wl, map, fd) = self.shm_memory(width, height, stride, format, qh)?;
+        Some(Buffer {
+            wl,
+            memory: Memory::Shm {
+                map,
+                format,
+                _fd: fd,
+            },
+            width,
+            height,
+            stride,
+        })
+    }
+
+    fn shm_memory(
+        &self,
+        width: u32,
+        height: u32,
+        stride: u32,
+        format: u32,
+        qh: &QueueHandle<State>,
+    ) -> Option<(wl_buffer::WlBuffer, memmap2::MmapMut, OwnedFd)> {
         let size = (stride * height) as usize;
         let fd = memfd(c"t3-capture", size).ok()?;
         let map = unsafe { memmap2::MmapMut::map_mut(&std::fs::File::from(fd.try_clone().ok()?)) }
@@ -730,17 +871,7 @@ impl State {
             (),
         );
         pool.destroy();
-        Some(Buffer {
-            wl,
-            memory: Memory::Shm {
-                map,
-                format,
-                _fd: fd,
-            },
-            width,
-            height,
-            stride,
-        })
+        Some((wl, map, fd))
     }
 
     fn capture_next(&mut self, qh: &QueueHandle<State>) {
@@ -804,9 +935,30 @@ impl State {
         self.settle.on_frame(Instant::now());
     }
 
-    /// The whole output is streamed, so other windows show where they float. With a window title,
-    /// only while that window fills the output and the program's first window (Blender's main
-    /// window, with its menu bar) is minimized: it never reaches a frame, even for an instant.
+    /// Says when the encoder changed from the one last said.
+    fn say_encoder(&mut self) {
+        let Some(kind) = self.encoder.take_changed() else {
+            return;
+        };
+        self.events.push(Event::Encoder {
+            encoder: kind.element().into(),
+            software: kind.software(),
+        });
+    }
+
+    /// Capture starts again, with buffers the current encoder takes; its first frame is new.
+    fn restart_stream(&mut self, qh: &QueueHandle<State>) {
+        self.ext_capture = None;
+        if let Some(copy) = self.screencopy.take() {
+            copy.frame.destroy();
+        }
+        self.restart_capture(qh);
+    }
+
+    /// The whole output is streamed, so other windows show where they float. With a window rule,
+    /// only while its window fills the output, and with `hide_first_window` only while the
+    /// program's first window (Blender's main window, with its menu bar) is minimized: it never
+    /// reaches a frame, even for an instant.
     fn streamable(&self) -> bool {
         match &self.target {
             Some(Target::Output) => true,
@@ -815,18 +967,27 @@ impl State {
                     .managed
                     .iter()
                     .find(|managed| &managed.handle == handle);
+                let hide_first = self
+                    .rule
+                    .as_ref()
+                    .is_some_and(|rule| rule.hide_first_window);
                 viewport.is_some_and(|viewport| viewport.fullscreen)
-                    && self
-                        .managed
-                        .iter()
-                        .all(|managed| !managed.first || managed.minimized)
+                    && (!hide_first
+                        || self
+                            .managed
+                            .iter()
+                            .all(|managed| !managed.first || managed.minimized))
             }
             None => false,
         }
     }
 
-    /// Starts or stops capture as `streamable` changes, on either backend.
+    /// Starts or stops capture as `streamable` changes, on either backend. Single frames stop too,
+    /// even while the stream is paused.
     fn sync_capture(&mut self, qh: &QueueHandle<State>) {
+        if !self.streamable() {
+            self.cancel_snapshots(NOTHING_TO_SHOW);
+        }
         let capturing = self.ext_capture.is_some() || self.screencopy.is_some();
         if self.streamable() && !capturing {
             self.restart_capture(qh);
@@ -836,6 +997,7 @@ impl State {
     }
 
     fn stop_capture(&mut self) {
+        self.cancel_snapshots(NOTHING_TO_SHOW);
         self.ext_capture = None;
         if let Some(copy) = self.screencopy.take() {
             copy.frame.destroy();
@@ -847,20 +1009,73 @@ impl State {
         if self.target.is_some() {
             return;
         }
-        let Some(title) = self.window_title.as_deref() else {
+        let Some(rule) = self.rule.as_ref() else {
             return;
         };
         let Some(viewport) = self
             .managed
             .iter()
-            .find(|managed| !managed.first && managed.title.contains(title))
+            .find(|managed| rule.matches(&managed.facts()))
         else {
             return;
         };
         self.events.push(Event::WindowCaptured {
             title: viewport.title.clone(),
+            app_id: viewport.app_id.clone(),
         });
         self.target = Some(Target::Viewport(viewport.handle.clone()));
+    }
+
+    /// The window a close goes to; see `main_window`.
+    fn main_id(&self) -> Option<u32> {
+        let captured = match &self.target {
+            Some(Target::Viewport(handle)) => self
+                .managed
+                .iter()
+                .find(|managed| &managed.handle == handle)
+                .map(|managed| managed.id),
+            _ => None,
+        };
+        main_window(
+            self.managed
+                .iter()
+                .map(|managed| (managed.id, managed.facts())),
+            self.rule.as_ref(),
+            captured,
+        )
+    }
+
+    fn close_main(&mut self, id: u64) {
+        let main = self
+            .main_id()
+            .and_then(|id| self.managed.iter().find(|managed| managed.id == id));
+        if let Some(managed) = main {
+            managed.handle.close();
+        }
+        self.events.push(Event::Closing {
+            id,
+            window: main.map(|managed| managed.id),
+        });
+    }
+
+    /// Tells T3 the window list once it differs from what T3 last heard.
+    fn report_windows(&mut self) {
+        let main = self.main_id();
+        let windows: Vec<ListedWindow> = self
+            .managed
+            .iter()
+            .map(|managed| ListedWindow {
+                id: managed.id,
+                title: managed.title.clone(),
+                app_id: managed.app_id.clone(),
+                parent: managed.parent,
+                main: Some(managed.id) == main,
+            })
+            .collect();
+        if windows != self.reported {
+            self.reported = windows.clone();
+            self.events.push(Event::Windows { windows });
+        }
     }
 
     fn viewport_closed(&mut self) {
@@ -1057,6 +1272,13 @@ impl Dispatch<screencopy_frame::ZwlrScreencopyFrameV1, ()> for State {
         _: &Connection,
         qh: &QueueHandle<Self>,
     ) {
+        if state
+            .snapshot
+            .as_ref()
+            .is_some_and(|snapshot| &snapshot.frame == frame)
+        {
+            return state.snapshot_event(event, qh);
+        }
         let Some(copy) = state
             .screencopy
             .as_mut()
@@ -1071,12 +1293,7 @@ impl Dispatch<screencopy_frame::ZwlrScreencopyFrameV1, ()> for State {
                 height,
                 stride,
             } => {
-                let format = format as u32;
-                if shm_gst_format(format).is_some()
-                    && (copy.offer.is_none() || format == wl_shm::Format::Xrgb8888 as u32)
-                {
-                    copy.offer = Some((format, width, height, stride));
-                }
+                copy.offer = better_offer(copy.offer, (format as u32, width, height, stride));
             }
             screencopy_frame::Event::BufferDone => {
                 let Some((format, width, height, stride)) = copy.offer else {
@@ -1195,10 +1412,79 @@ impl Dispatch<configuration::ZwlrOutputConfigurationV1, ()> for State {
 struct ManagedToplevel {
     handle: wlr_toplevel::ZwlrForeignToplevelHandleV1,
     title: String,
+    app_id: String,
+    /// The helper's id for this window, new each time one maps.
+    id: u32,
+    /// The window that owns this one, a dialog's (X11: `WM_TRANSIENT_FOR`), by its id.
+    parent: Option<u32>,
     fullscreen: bool,
     minimized: bool,
     /// The program's first window.
     first: bool,
+}
+
+impl ManagedToplevel {
+    fn facts(&self) -> WindowFacts<'_> {
+        WindowFacts {
+            title: &self.title,
+            app_id: &self.app_id,
+            first: self.first,
+            parent: self.parent.is_some(),
+        }
+    }
+}
+
+impl State {
+    fn snapshot_event(&mut self, event: screencopy_frame::Event, qh: &QueueHandle<State>) {
+        let snapshot = self.snapshot.as_mut().unwrap();
+        match event {
+            screencopy_frame::Event::Buffer {
+                format: WEnum::Value(format),
+                width,
+                height,
+                stride,
+            } => {
+                snapshot.offer =
+                    better_offer(snapshot.offer, (format as u32, width, height, stride))
+            }
+            screencopy_frame::Event::Flags {
+                flags: WEnum::Value(flags),
+            } => snapshot.y_invert = flags.contains(screencopy_frame::Flags::YInvert),
+            screencopy_frame::Event::BufferDone => {
+                let Some((format, width, height, stride)) = snapshot.offer else {
+                    return self.fail_snapshot("no usable screencopy format", qh);
+                };
+                let Some((wl, map, _)) = self.shm_memory(width, height, stride, format, qh) else {
+                    return self.fail_snapshot("could not allocate a buffer", qh);
+                };
+                let snapshot = self.snapshot.as_mut().unwrap();
+                snapshot.frame.copy(&wl);
+                snapshot.buffer = Some((wl, map));
+            }
+            screencopy_frame::Event::Ready { .. } => {
+                let mut snapshot = self.snapshot.take().unwrap();
+                if let Some((wl, data)) = snapshot.buffer.take() {
+                    wl.destroy();
+                    let (format, width, height, stride) = snapshot.offer.unwrap();
+                    let pixels = Pixels {
+                        data,
+                        format,
+                        width,
+                        height,
+                        stride,
+                        y_invert: snapshot.y_invert,
+                    };
+                    self.frames.write(snapshot.path.clone(), pixels);
+                }
+                drop(snapshot);
+                self.next_snapshot(qh);
+            }
+            screencopy_frame::Event::Failed => {
+                self.fail_snapshot("the compositor could not copy the display", qh)
+            }
+            _ => {}
+        }
+    }
 }
 
 impl Dispatch<wlr_toplevel_manager::ZwlrForeignToplevelManagerV1, ()> for State {
@@ -1213,9 +1499,14 @@ impl Dispatch<wlr_toplevel_manager::ZwlrForeignToplevelManagerV1, ()> for State 
         if let wlr_toplevel_manager::Event::Toplevel { toplevel } = event {
             let first = !state.first_seen;
             state.first_seen = true;
+            let id = state.next_window_id;
+            state.next_window_id += 1;
             state.managed.push(ManagedToplevel {
                 handle: toplevel,
                 title: String::new(),
+                app_id: String::new(),
+                id,
+                parent: None,
                 fullscreen: false,
                 minimized: false,
                 first,
@@ -1243,6 +1534,17 @@ impl Dispatch<wlr_toplevel::ZwlrForeignToplevelHandleV1, ()> for State {
         };
         match event {
             wlr_toplevel::Event::Title { title } => state.managed[index].title = title,
+            wlr_toplevel::Event::AppId { app_id } => state.managed[index].app_id = app_id,
+            wlr_toplevel::Event::Parent { parent } => {
+                // labwc names a parent only once it is listed itself.
+                state.managed[index].parent = parent.and_then(|parent| {
+                    state
+                        .managed
+                        .iter()
+                        .find(|managed| managed.handle == parent)
+                        .map(|managed| managed.id)
+                })
+            }
             wlr_toplevel::Event::State { state: states } => {
                 let has = |wanted: wlr_toplevel::State| {
                     states
@@ -1261,22 +1563,23 @@ impl Dispatch<wlr_toplevel::ZwlrForeignToplevelHandleV1, ()> for State {
             }
             wlr_toplevel::Event::Done => {
                 let managed = &state.managed[index];
+                let Some(rule) = state.rule.as_ref() else {
+                    return state.report_windows();
+                };
                 // Blender's main window stays minimized however it is brought back.
-                if managed.first && !managed.minimized {
+                if rule.hide_first_window && managed.first && !managed.minimized {
                     managed.handle.set_minimized();
                 }
                 // Every window the capture would match fills the display, whatever state it
-                // mapped in: labwc's rule only toggles fullscreen as a window maps.
-                let wanted = !managed.first
-                    && state
-                        .window_title
-                        .as_deref()
-                        .is_some_and(|title| managed.title.contains(title));
+                // mapped in: labwc's rule only toggles fullscreen as a window maps, and with
+                // `AfterAppear` there is no such rule.
+                let wanted = rule.matches(&managed.facts());
                 if wanted && !managed.fullscreen {
                     managed.handle.set_fullscreen(None);
                 }
                 state.match_toplevel();
                 state.sync_capture(qh);
+                state.report_windows();
             }
             wlr_toplevel::Event::Closed => {
                 let closed = state.managed.remove(index).handle;
@@ -1285,6 +1588,7 @@ impl Dispatch<wlr_toplevel::ZwlrForeignToplevelHandleV1, ()> for State {
                 }
                 closed.destroy();
                 state.sync_capture(qh);
+                state.report_windows();
             }
             _ => {}
         }
@@ -1321,6 +1625,21 @@ mod tests {
         assert_eq!(next_free(3, 4, |index| busy[index]), Some(3));
         assert_eq!(next_free(0, 4, |_| true), None, "all busy: wait");
         assert_eq!(next_free(0, 0, |_| false), None);
+    }
+
+    #[test]
+    fn screencopy_takes_the_first_readable_offer_or_xrgb8888() {
+        let xrgb = wl_shm::Format::Xrgb8888 as u32;
+        let abgr = wl_shm::Format::Abgr8888 as u32;
+        let nv12 = wl_shm::Format::Nv12 as u32;
+        assert_eq!(better_offer(None, (nv12, 1, 1, 1)), None);
+        let first = better_offer(None, (abgr, 2, 2, 8));
+        assert_eq!(first, Some((abgr, 2, 2, 8)));
+        assert_eq!(
+            better_offer(first, (wl_shm::Format::Argb8888 as u32, 2, 2, 8)),
+            first
+        );
+        assert_eq!(better_offer(first, (xrgb, 2, 2, 8)), Some((xrgb, 2, 2, 8)));
     }
 
     #[test]
