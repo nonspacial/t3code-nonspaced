@@ -520,13 +520,19 @@ export const createWorkingCopy = Effect.fnUntraced(function* (master: string, wo
       // mask into group access.
       yield* keepAccess(master, partial).pipe(
         Effect.catch(() =>
-          fileSystem
-            .chmod(partial, 0o600)
-            .pipe(
-              Effect.andThen(
-                Effect.try({ try: () => posixAcl().set(partial, null), catch: () => "acl" }),
+          fileSystem.chmod(partial, 0o600).pipe(
+            // Without the ACL calls (no glibc) mode 0600 is owner-only: it masks any ACL too.
+            Effect.andThen(
+              Effect.try({ try: posixAcl, catch: () => null }).pipe(
+                Effect.orElseSucceed(() => null),
               ),
             ),
+            Effect.flatMap((acl) =>
+              acl === null
+                ? Effect.void
+                : Effect.try({ try: () => acl.set(partial, null), catch: () => "acl" }),
+            ),
+          ),
         ),
       );
       return yield* publishAt(partial, workingCopy);
@@ -597,7 +603,10 @@ interface PosixAcl {
   readonly set: (file: string, acl: Buffer | null) => void;
 }
 let loadedAcl: PosixAcl | undefined;
-const posixAcl = (): PosixAcl => {
+/** Loads libc's ACL calls once; a test replaces it to stand in for a host without glibc. */
+export const aclLoader = { load: (): PosixAcl => loadPosixAcl() };
+const posixAcl = (): PosixAcl => aclLoader.load();
+const loadPosixAcl = (): PosixAcl => {
   if (loadedAcl !== undefined) return loadedAcl;
   const koffi = requireForFfi("koffi") as typeof import("koffi");
   const libc = koffi.load("libc.so.6");

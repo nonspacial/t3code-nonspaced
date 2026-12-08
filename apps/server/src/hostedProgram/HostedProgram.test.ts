@@ -10,6 +10,7 @@ import * as NodeZlib from "node:zlib";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
+import { vi } from "vitest";
 import {
   HostedBlenderError,
   type HostedBlenderHeldList,
@@ -55,7 +56,13 @@ import { startAgentWorkingCopy } from "./agentWorkingCopy.ts";
 import { runningOf } from "./profileRoute.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import { FREECAD_PROFILE } from "./freecadProfile.ts";
-import { threadTag, WorkingCopyRecord, workingCopyName } from "./workingCopies.ts";
+import {
+  aclLoader,
+  createWorkingCopy,
+  threadTag,
+  WorkingCopyRecord,
+  workingCopyName,
+} from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
 import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
@@ -12082,6 +12089,22 @@ const statesOf = Effect.fn(function* (
 });
 
 describe("Open modes and working copies for any program", () => {
+  it.effect("a working copy is owner-only on a host whose ACL calls won't load", () =>
+    Effect.gen(function* () {
+      const dir = yield* tempDir("copy-no-acl");
+      const master = NodePath.join(dir, "drawing.fcad");
+      const copy = NodePath.join(dir, "drawing.wip.fcad");
+      NodeFS.writeFileSync(master, "drawing", { mode: 0o644 });
+      // musl and other hosts without glibc's libc.so.6.
+      using _noLibc = vi.spyOn(aclLoader, "load").mockImplementation(() => {
+        throw new Error("libc.so.6: cannot open shared object file");
+      });
+      expect(yield* createWorkingCopy(master, copy)).toBe(true);
+      expect(NodeFS.readFileSync(copy, "utf8")).toBe("drawing");
+      expect(NodeFS.statSync(copy).mode & 0o7777).toBe(0o600);
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
+
   const copyName = workingCopyName("drawing.fcad", threadId, FAKECAD);
 
   it.live("every open follows the profile's default unless it says otherwise", () =>
