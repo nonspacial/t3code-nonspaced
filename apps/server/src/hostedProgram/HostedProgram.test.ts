@@ -2873,6 +2873,22 @@ describe("B19: a finished thread's working copy is held", () => {
       const recordPath = NodePath.join(recordDir(held.id), "record.json");
       const written = JSON.parse(NodeFS.readFileSync(recordPath, "utf8"));
       NodeFS.writeFileSync(recordPath, JSON.stringify({ ...written, state: "returning" }));
+      // Another file of the same length took the name: it isn't the copy, so both stay.
+      NodeFS.writeFileSync(at(COPY), "someone else");
+      expect("someone else".length).toBe("working copy".length);
+      const inTheWay = yield* Effect.scoped(
+        start.pipe(
+          Effect.flatMap((service) =>
+            service.putBackHeld({ threadId, path: at(COPY) }).pipe(Effect.flip),
+          ),
+        ),
+      );
+      expect(inTheWay.reason).toBe("heldCopyInTheWay");
+      expect(recordOf()).toMatchObject({ state: "held" });
+      expect(NodeFS.readFileSync(heldFile(held.id), "utf8")).toBe("working copy");
+      expect(NodeFS.readFileSync(at(COPY), "utf8")).toBe("someone else");
+      NodeFS.rmSync(at(COPY));
+      NodeFS.writeFileSync(recordPath, JSON.stringify({ ...written, state: "returning" }));
       NodeFS.linkSync(heldFile(held.id), at(COPY));
       // Made active again meanwhile, so the pass at start doesn't hold it again at once.
       settled = false;

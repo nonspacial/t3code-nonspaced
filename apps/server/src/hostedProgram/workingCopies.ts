@@ -271,6 +271,21 @@ const isAlreadyExists = (error: PlatformError.PlatformError) =>
 const sameFile = (a: FileSystem.File.Info, b: FileSystem.File.Info) =>
   Option.isSome(a.ino) && Option.isSome(b.ino) && a.dev === b.dev && a.ino.value === b.ino.value;
 
+/** Whether two files hold the same bytes; false when either can't be read through. */
+export const sameContents = Effect.fnUntraced(function* (a: string, b: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  return yield* Effect.scoped(
+    Effect.gen(function* () {
+      const [left, right] = yield* Effect.all([fileSystem.open(a), fileSystem.open(b)]);
+      for (;;) {
+        const [x, y] = yield* Effect.all([left.readAlloc(1024 ** 2), right.readAlloc(1024 ** 2)]);
+        if (Option.isNone(x) || Option.isNone(y)) return Option.isNone(x) && Option.isNone(y);
+        if (Buffer.compare(x.value, y.value) !== 0) return false;
+      }
+    }),
+  ).pipe(Effect.orElseSucceed(() => false));
+});
+
 /**
  * Gives `source` the name `to`, never over a file there (`inTheWay`): a hard link, or with none
  * (exFAT, FAT32, SMB) an empty file made only if the name is free, the source renamed over it. Its

@@ -492,7 +492,14 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         return held;
       }
       const live = liveRecord(record);
-      if (linked || (Option.isSome(there) && Number(there.value.size) === record.bytes)) {
+      // Copied back whole is the same bytes, never only the same size: another file there stays.
+      const copiedBack =
+        !linked &&
+        Option.isSome(there) &&
+        Option.isSome(payload) &&
+        there.value.size === payload.value.size &&
+        (yield* withFiles(WorkingCopies.sameContents(record.path, payloadOf(id, record))));
+      if (linked || copiedBack) {
         // Live only once the held name is gone: a second name would make it no copy of T3's.
         yield* removeHeldFile(id, record);
         yield* writeWorkingCopy(live);
