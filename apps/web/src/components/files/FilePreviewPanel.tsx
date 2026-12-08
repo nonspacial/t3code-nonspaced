@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
 import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -180,7 +181,7 @@ interface FilePreviewPanelProps {
   revealRequestId: number;
   /** A 3D view link's camera for the model this opens. */
   revealView: ModelView | null;
-  onOpenFile: (relativePath: string) => void;
+  onOpenFile: (relativePath: string, tabMode?: FileTabMode) => void;
   onNavigateFolder: (relativePath: string, folderTrail: string, keepSource: boolean) => void;
   /** Retained descendant breadcrumb path after navigating up; see navigateFolder. */
   folderTrail: string | undefined;
@@ -1010,7 +1011,8 @@ function EditableFileSurface({
     setEditedContents(null);
     // A reload from disk can remove the line a comment draft sits on; the draft would stay
     // hidden yet keep line selection and the comment button off for the whole file.
-    const lineCount = contents.split("\n").length;
+    // Lone CR breaks lines too, as the editor and resolveRevealLine count them.
+    const lineCount = contents.split(/\r\n|\r|\n/).length;
     if (lineAnnotations.some((annotation) => annotation.lineNumber > lineCount)) {
       setLineAnnotations(
         lineAnnotations.flatMap((annotation) => {
@@ -1375,6 +1377,10 @@ function FilePreviewPanelContent({
   selectedFilePending,
   workspaceMutationId,
 }: FilePreviewPanelProps) {
+  const handlePendingChange = useStableCallback((path: string, pending: boolean) => {
+    if (pending) useRightPanelStore.getState().keepFile(threadRef, path);
+    onPendingChange(path, pending);
+  });
   const relativePath =
     attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
   const draft = typeof composerDraftTarget === "string";
@@ -2090,7 +2096,7 @@ function FilePreviewPanelContent({
                 readOnly={
                   file.data.truncated || file.data.readOnly === true || isHostFile || !canWriteFiles
                 }
-                onPendingChange={onPendingChange}
+                onPendingChange={handlePendingChange}
               />
             ) : tableDelimiter && renderTable ? (
               <DelimitedTablePreview
@@ -2126,7 +2132,7 @@ function FilePreviewPanelContent({
                   revealRequestId={revealRequestId}
                   wordWrap={wordWrap}
                   onPostRender={fileLineReveal("virtualizer")}
-                  onPendingChange={onPendingChange}
+                  onPendingChange={handlePendingChange}
                   onEditorChange={handleEditorChangeStable}
                 />
               </DiffWorkerPoolProvider>

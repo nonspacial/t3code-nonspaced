@@ -1268,6 +1268,8 @@ export interface DesktopBridge {
   readMedia: (url: string) => Promise<DesktopMediaRead | null>;
   /** While a hosted Blender has the keyboard, the app's menu shortcuts reach it instead. */
   setMenuShortcutsIgnored?: (ignored: boolean) => Promise<void>;
+  /** Writes a PNG from the main process; the renderer's clipboard rejects writes while the window is unfocused. */
+  writeClipboardPng: (png: Uint8Array) => Promise<void>;
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
   checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;
