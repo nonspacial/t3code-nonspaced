@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
   browserAssetMints: 0,
   openedBrowserUrls: [] as string[],
   diffWorkersReady: true,
+  // The host's program profiles, which offer Open in for their files.
+  programListings: null as ReadonlyArray<import("@t3tools/contracts").HostedProgramListing> | null,
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => ({
@@ -56,6 +58,31 @@ vi.mock(import("~/state/server"), async (original) => {
   return {
     ...actual,
     serverEnvironment: { ...actual.serverEnvironment, configValueAtom: (() => noConfig) as never },
+  };
+});
+vi.mock(import("~/state/entities"), async (original) => {
+  const actual = await original();
+  const serves = { environment: { capabilities: { hostedPrograms: true } } };
+  return { ...actual, useServerConfigs: (() => ({ get: () => serves })) as never };
+});
+vi.mock(import("~/state/hostedProgram"), async (original) => {
+  const actual = await original();
+  const { Atom } = await import("effect/reactivity");
+  return {
+    ...actual,
+    useHostedProgramProfiles: (() => ({
+      listings: state.programListings,
+      error: null,
+      refresh: () => {},
+    })) as never,
+    useHostedProgramState: (() => ({ status: "stopped" })) as never,
+    hostedProgramEnvironment: {
+      ...actual.hostedProgramEnvironment,
+      openProgram: {
+        ...actual.hostedProgramEnvironment.openProgram,
+        permissionAtom: () => Atom.make(true),
+      },
+    } as never,
   };
 });
 vi.mock(import("~/remoteOpen"), async (original) => ({
@@ -204,6 +231,7 @@ function setup() {
   state.assetResources = [];
   state.openedBrowserUrls = [];
   state.diffWorkersReady = true;
+  state.programListings = null;
   let mints = 0;
   state.mintUrl.mockReset().mockImplementation(async () => `/assets/report.docx?mint=${++mints}`);
   state.writeFile.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -741,6 +769,53 @@ describe("open file in preview browser", () => {
 
     expect(state.openedBrowserUrls[1], "the second click reused the first signed URL").not.toBe(
       state.openedBrowserUrls[0],
+    );
+  });
+});
+
+describe("open in a hosted program", () => {
+  it("offers the confirmed program that opens the file, not only Blender", async () => {
+    using _settings = setup();
+    state.file = {
+      relativePath: "parts/bracket.FCStd",
+      contents: "",
+      byteLength: 0,
+      truncated: false,
+    };
+    state.programListings = [
+      {
+        profile: {
+          schemaVersion: 1,
+          id: "freecad",
+          name: "FreeCAD",
+          origin: "shipped",
+          find: ["freecad"],
+          launch: {
+            command: ["freecad", "{file}"],
+            display: "wayland",
+            audio: false,
+            sessionBus: "user",
+          },
+          window: { fullscreen: "onAppear", hideFirstWindow: false },
+          project: { kind: "file", extensions: [".FCStd"], defaultOpen: "direct" },
+          recovery: { files: [], note: "" },
+        },
+        launch: { command: [], env: [] },
+        confirmed: true,
+        program: "/usr/bin/freecad",
+      } as never,
+    ];
+    await using screen = await render(filePreview("parts/bracket.FCStd"));
+    await userEvent.click(screen.getByRole("button", { name: "Open in FreeCAD" }));
+    await vi.waitFor(() =>
+      expect(state.writeFile).toHaveBeenCalledWith({
+        environmentId,
+        input: {
+          threadId: threadRef.threadId,
+          profile: "freecad",
+          relativePath: "parts/bracket.FCStd",
+        },
+      }),
     );
   });
 });
