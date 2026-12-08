@@ -11,8 +11,8 @@ export const FREECAD_PROFILE = {
   name: "FreeCAD",
   icon: "ruler",
   origin: "shipped",
-  // `org.freecad.FreeCAD` is the Flatpak's, on PATH where Flatpak exports its programs.
-  find: ["freecad", "FreeCAD", "org.freecad.FreeCAD"],
+  // Not the Flatpak until a run proves `FREECAD_USER_TEMP` and the runtime dir reach its sandbox.
+  find: ["freecad", "FreeCAD"],
   install: {
     link: "https://www.freecad.org/downloads.php",
     steps: {
@@ -20,7 +20,6 @@ export const FREECAD_PROFILE = {
       debian: ["sudo apt install freecad"],
       ubuntu: ["sudo apt install freecad"],
       fedora: ["sudo dnf install freecad"],
-      flatpak: ["flatpak install flathub org.freecad.FreeCAD"],
     },
   },
   launch: {
