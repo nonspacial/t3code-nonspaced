@@ -2035,6 +2035,11 @@ describe("Salvaging what a stopped server left", () => {
         leave("ruled", "drawing.fcad", { recovery: rules }, "record.json", autosave);
         // An autosave under a name today's rules don't take.
         leave("older", "other.fcad", {}, "other.old-autosave", Buffer.from("work"));
+        // Two whose record can't be read or decoded: kept whole, to try again.
+        leave("unreadable", "third.fcad", {}, "third.autosave", Buffer.from("unread work"));
+        NodeFS.chmodSync(NodePath.join(launches, "unreadable", "launch.json"), 0o000);
+        leave("invalid", "fourth.fcad", {}, "fourth.autosave", Buffer.from("undecoded work"));
+        NodeFS.writeFileSync(NodePath.join(launches, "invalid", "launch.json"), "{ not json");
         const named: HostedProgramProfile = {
           ...FAKECAD,
           recovery: { files: rules.files, note: "FakeCAD autosaves as record.json." },
@@ -2071,6 +2076,13 @@ describe("Salvaging what a stopped server left", () => {
             ),
             `start ${start}`,
           ).toBe("work");
+          expect(filesUnder(NodePath.join(launches, "invalid", "tmp")), `start ${start}`).toEqual({
+            "fourth.autosave": "undecoded work",
+          });
+          expect(
+            filesUnder(NodePath.join(launches, "unreadable", "tmp")),
+            `start ${start}`,
+          ).toEqual({ "third.autosave": "unread work" });
         }
       }).pipe(Effect.scoped),
   );
