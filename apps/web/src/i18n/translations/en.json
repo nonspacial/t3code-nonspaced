@@ -404,6 +404,8 @@
     ]
   ],
   "fdd298e5952bda51": "Answer the question to edit queued messages",
+  "efe351f7ec99eea8": "Could not read this response.",
+  "15dd6ee655517763": "Could not resume speech.",
   "84207cfdd492fd97": "Context, no code",
   "79ffc779b271fe0b": [
     [
@@ -2680,6 +2682,11 @@
   "bc1e9f13486ec3a5": [["host"], " is waiting for someone to approve this device"],
   "48914c27b7c236c1": [["host"], " runs an older T3 Code"],
   "1264a8595d7f54c0": "This device's clock is off",
+  "4b3c32488aeb6888": ["This device's session on ", ["host"], " expired"],
+  "4f999b756625e3c9": ["This device's access to ", ["host"], " was revoked"],
+  "2c0262f6931c8c4d": ["T3 Code on ", ["host"], " did not receive this device's sign-in"],
+  "96b19540d3b0d48b": "T3 Connect rejected this device's sign-in proof",
+  "133b5b6c6db541b9": ["T3 Code on ", ["host"], " rejected this device's sign-in proof"],
   "7f1fbbeca06af652": [["host"], " is not linked to your T3 Connect account"],
   "a74cb03733de05dd": "T3 Connect returned an error",
   "9cb566bb725d2984": [["host"], "'s tunnel is still being set up"],
@@ -2696,6 +2703,7 @@
   "c987a6d0235cc6c4": "This device can't reach T3 Connect",
   "8f820ec6dbabefd2": ["This device can't reach ", ["host"], "'s tunnel"],
   "5ec39810fe974f5c": ["T3 Connect could not reach ", ["host"], "'s tunnel"],
+  "99764ff16fb386f2": ["This device does not have permission to access ", ["host"]],
   "51ae508ed80acee6": ["T3 Code on ", ["host"], " did not accept this device"],
   "0bdc021cb93821d7": ["T3 Code on ", ["host"], " did not answer"],
   "bb54c41bcdcd711b": [
@@ -2725,6 +2733,45 @@
     ["host"],
     ", then retry."
   ],
+  "f121312ffb55e385": [
+    "This device's session on ",
+    ["host"],
+    " expired. Retry, or sign out of T3 Connect and sign in again."
+  ],
+  "296de0abdaad2844": [
+    "This device's session on ",
+    ["host"],
+    " expired. Pair it again with a new pairing link from ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "This device's access to ",
+    ["host"],
+    " was revoked. Retry, or approve this device again on ",
+    ["host"],
+    "."
+  ],
+  "f74bda2f439dc17e": [
+    "This device's access to ",
+    ["host"],
+    " was revoked. Pair it again with a new pairing link from ",
+    ["host"],
+    "."
+  ],
+  "2e7dc4607c528a79": "Retry. If it keeps failing, sign out of T3 Connect and sign in again.",
+  "16c7db717f07a9cc": [
+    "Check whether a reverse proxy in front of ",
+    ["host"],
+    " is stripping the Authorization header, or pair this device again with a new pairing link from ",
+    ["host"],
+    "."
+  ],
+  "f6b8265f592c9ff9": [
+    "Retry. If it keeps failing, check any proxy between this device and ",
+    ["host"],
+    ", or pair this device again."
+  ],
   "959db46811a67482": "Check that this device is signed in to the same T3 Connect account as the host.",
   "08623649139481e8": [
     "On ",
@@ -2753,6 +2800,23 @@
   "886730f4461ac81a": "A VPN, firewall, or ad blocker on this device can block T3 Connect.",
   "78e71c35396e1200": "A VPN, firewall, or DNS filter on this device can block the tunnel.",
   "1a91e028fcc66d25": "Try another network, or add a direct route such as a Tailscale address.",
+  "cfce15ec99663778": [
+    "This device's sign-in to ",
+    ["host"],
+    " does not grant the required access. Retry, or sign out of T3 Connect and sign in again."
+  ],
+  "be9c037310085460": [
+    "This device's sign-in to ",
+    ["host"],
+    " does not grant the required access. Pair it again with a pairing link from ",
+    ["host"],
+    " that grants the needed permissions."
+  ],
+  "a424fe10a4cfed9d": [
+    "T3 Code on ",
+    ["host"],
+    " did not accept this device's sign-in. Retry, or sign out of T3 Connect and sign in again."
+  ],
   "a13e24621d73dee1": [
     "This device's sign-in to ",
     ["host"],
@@ -2785,6 +2849,9 @@
     ["expected"],
     "). Remove this connection and add it again."
   ],
+  "57b997ea239b01eb": "The environment did not receive credentials for this request.",
+  "4e35f20768655e8d": "The environment session has expired.",
+  "3db2fe8775c0c11c": "The environment session was revoked.",
   "6a7eefcdebd51956": "The environment credential is invalid.",
   "0a923bdf389555ac": "The environment credential does not grant the required access.",
   "b554ce38015db36b": "The environment rejected the authentication request.",
@@ -2813,6 +2880,14 @@
     ["host"],
     ", a different machine. Add it as its own environment instead."
   ],
+  "a00650204a67f954": "Only an address T3 Connect found can be paired directly.",
+  "3706b4712aa54731": "Connect to this environment before pairing directly.",
+  "4d46008614db6682": "Connect to this environment through T3 Connect before pairing directly.",
+  "19ec7f443ee94399": "Update T3 Code on this environment to pair directly.",
+  "2f27f3ecb9bf8c15": ["The environment could not issue a pairing code: ", ["cause"]],
+  "fdf05ae83a79abfe": "This environment is no longer saved.",
+  "515cd49a93147b17": "This device could not sign the pairing request.",
+  "392aee0f679754d8": "You signed out of T3 Connect while pairing.",
   "9e0bfb0117e752dd": "The environment URL is invalid.",
   "78b74c9039fcde9a": "Only saved bearer environments can be edited.",
   "3aebd53b885b54da": "The saved bearer credential is unavailable.",
@@ -2837,6 +2912,7 @@
     ["host"],
     ", which is already saved. Add it as a route from that environment's settings instead."
   ],
+  "cf60d69dc03bf548": "This route changed or was removed while pairing.",
   "dbd54874f8c4c135": "The route order must list every saved route once.",
   "35ae3cbd471897be": ["Connection profile ", ["connectionId"], " is not a bearer connection."],
   "da5aa1c1c5cb3638": ["Connection profile ", ["connectionId"], " is not an SSH connection."],
@@ -2854,6 +2930,7 @@
   "52b4d993806cfd39": ["This browser cannot decode ", ["codec"], "."],
   "76db937530aeb1a3": ["Video decoder: ", ["message"]],
   "9689a1f05388dacc": "This browser cannot play this device's WebRTC stream.",
+  "fb333d76045b519b": "This device is no longer available. Open it again to continue.",
   "a39d28427152ff07": "This Device Hub does not provide fixed Duo display feeds.",
   "f87190afbed03e8a": "Device stream stopped receiving video. Reconnecting…",
   "734a300760368b8c": ["This browser cannot decode this device's ", ["codec"], " stream."],
@@ -2872,6 +2949,18 @@
   "65dacd78e64ee408": "This browser cannot decode this device's stream (WebCodecs unavailable).",
   "d3136d981487784d": "Your DNS or firewall may be blocking T3 Connect. Try another network, such as a different Wi-Fi or mobile data.",
   "6fe2a1d2cdd2b639": "It may be overloaded, asleep, or off the network.",
+  "9b5d4cc466a53eb9": "Size",
+  "0efc83f2d6219eb8": "Contents",
+  "a059f387a290005b": "Not read for a file this large",
+  "30366d7c1a334ac8": "More than T3 Code reads for a preview",
+  "ad98ffe0ad01b317": "Scene",
+  "4848ca0d64f587e6": "Frames",
+  "9ab7e7a9ecf94307": [["start"], "–", ["end"]],
+  "a0eb44600fe123c2": "Scenes",
+  "7db7efbafa22c88d": "Objects",
+  "fbbed09143a1bbd6": "Meshes",
+  "1f03a7424d04a769": "Materials",
+  "95d3935a41e8fd0e": "Linked files",
   "94bf1f38fc8b649e": [["host"], " did not confirm the message within 60 seconds."],
   "43f8b64a91308514": "Git URL",
   "6e7f53f8debf9323": "URL",
@@ -2939,6 +3028,12 @@
   ],
   "0711643f9d3fb731": "Relay rejected an expired agent activity publish proof.",
   "57a2b2f0a8bbe64e": ["Relay rejected the agent activity publish proof (", ["reason"], ")."],
+  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
+  "60b223a4ed49fb07": "This machine's key changed. Refresh and compare the code again.",
+  "93cd1976850fed52": ["Relay rejected the machine request (", ["reason"], ")."],
+  "2bd26446508bc312": "This machine request no longer exists.",
+  "c68e969fff89a16e": "This machine request was already handled.",
+  "6fc38d4f0413a5d5": "Too many machines are waiting for this address.",
   "95690dfe04bff138": ["Relay encountered an internal error (", ["reason"], ")."],
   "451052f59781a678": "Relay timed out before it finished the request (HTTP 504). Try again in a few minutes. If it keeps failing, copy the trace ID when you report it.",
   "cd1b7f7fe4209f60": ["Relay returned an unexpected HTTP ", ["status"], "."],
@@ -2959,6 +3054,9 @@
   "aac81e62cf8cd19b": "Relay T3 Chat link lookup timed out.",
   "fd16edb8e14be650": "Relay T3 Chat link request timed out.",
   "3757a7e7e6614061": "Relay T3 Chat unlinking timed out.",
+  "ee5ae0984a30bebf": "Loading machine requests timed out.",
+  "d9496b9763a7f3b3": "Adding the machine timed out.",
+  "54466884913fc9fd": "Rejecting the machine timed out.",
   "3972e190f347696f": "Relay URL must be a secure absolute HTTPS origin.",
   "ea5ada135b0ccf17": "Could not exchange relay DPoP access token.",
   "737d3906ffff5cc6": "Could not exchange relay DPoP access token:",
@@ -2990,6 +3088,12 @@
   "2a84feba2a5a0f50": "Could not start T3 Chat linking:",
   "2574c185a04794cc": "Could not unlink T3 Chat account.",
   "9aede2e3f482a399": "Could not unlink T3 Chat account:",
+  "3fee85a44fb6e14e": "Could not load machine requests.",
+  "56aab9a5adf8bd92": "Could not load machine requests:",
+  "64d07c90396d11ae": "Could not add the machine.",
+  "d94081fe7365f85b": "Could not add the machine:",
+  "a91876ba6f77c9da": "Could not reject the machine.",
+  "9d4f6d521e23b390": "Could not reject the machine:",
   "732a89aba392f0e2": "Relay granted unexpected DPoP access token scopes.",
   "5f452876d6f22e93": "Could not create relay token DPoP proof.",
   "5ccb5d6ac62fb4c4": "Could not create relay request DPoP proof.",
@@ -2999,6 +3103,7 @@
   "5dcd1920bf4390e5": "Sign in to T3 Connect before deregistering an environment.",
   "90eecee7de5a621f": "Sign in to T3 Connect before linking T3 Chat.",
   "165d0f587b040a74": "Sign in to T3 Connect before unlinking T3 Chat.",
+  "92ec6fee3f2afee1": "Sign in to T3 Connect before adding or rejecting a machine.",
   "4ab74e5b04bcbbdb": "Sign in to T3 Connect before loading relay data.",
   "f50c2c167df8c59e": "Could not load T3 Connect data.",
   "3d04fa76db44a4c8": ["This connection requires ", ["scope"], "."],
@@ -3259,6 +3364,16 @@
       }
     ]
   ],
+  "53ff02abaf95b822": [
+    "Blender is still saving its last copy of ",
+    ["name"],
+    " from before T3 Code restarted. Try again in a moment."
+  ],
+  "11de6c63caf4db34": [["name"], " holds ", ["size"], " of GPU memory"],
+  "d5536e98e28776fb": [["name"], " holds ", ["size"]],
+  "4b671857d16e9b4c": "other programs",
+  "49413c98411cc711": ["Not enough GPU memory: ", ["holders"], ". Open anyway?"],
+  "7ed7658fb45e1d05": ["Not enough memory: ", ["holders"], ". Open anyway?"],
   "12ebc88b678d7a97": "Issues cannot be browsed for this host yet.",
   "bee6095ec0820dd2": "Not connected. Add your personal API key to list its issues.",
   "6c9e9697e0097edd": "Not connected. Add your API token to list its issues.",
@@ -3320,6 +3435,8 @@
   "bebcd316dae945d9": "This removes only the project entries, not the files on disk.",
   "35dbd4fa0d95b57e": "Other entries in this grouped project are unaffected.",
   "0e54bead1984a4c7": "This action cannot be undone.",
+  "dfed99393c514126": "This environment session has expired. Refresh the page or pair this device again.",
+  "e86e515f1ecc08b7": "This environment session was revoked. Pair this device again to restore access.",
   "fc2ffe5f298d89fa": "This environment session is no longer valid (invalid_credential). Refresh the page or quit and reopen T3 Code.",
   "f35ed412353e4761": "The environment did not respond to the PR request.",
   "fbd8f6c6e68baa18": "The environment was removed.",
@@ -3502,6 +3619,7 @@
     ]
   ],
   "e9f7bbee69f6ff6b": [["items"], " and ", ["last"]],
+  "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
   "6c9cb181dee397d3": ["Waiting · ", ["label"]],
   "d6e16bc660376879": ["Running · ", ["label"]],
   "82aeb2358dc16045": ["Waiting on ", ["groups"]],
@@ -6505,6 +6623,7 @@
   "5b6e3b63f0dad1df": ["Enter ", ["source"], " repository (", ["hint"], ")"],
   "f24a9891c7178b0b": "Change theme",
   "aecd9dc9516169d2": "File picker",
+  "bf620db7bc8c6ef7": ["Open in ", ["program"]],
   "864582083b8105a8": "Search project contents",
   "80cd3498537b75c5": "Command palette",
   "302a342c960809a4": "This connection cannot browse host folders.",
@@ -6535,6 +6654,17 @@
   "646a8bc95b317f8c": "Copy thread",
   "a9d175e987c826db": "Link pull request to thread",
   "521642b9445bb6f1": "Show linked items",
+  "e8a5faf95f2c080a": ["Open ", ["program"], "…"],
+  "79a6d392fcd082b7": ["Open ", ["program"], " directly…"],
+  "9da136cbb0d3062b": "Opens the file itself, not a working copy",
+  "215c717abc5a958c": ["Open ", ["program"]],
+  "42b2b9d39ca85525": "Opens a copy beside the file, to copy back when it's ready",
+  "d0f250037df982f9": "Create a program profile with an agent",
+  "abb7a84a908b76ad": "Show Programs",
+  "cefb0f560771dc8b": ["Quit ", ["program"]],
+  "abd383c64e3bffbc": "Untitled scene",
+  "9c774c025c34022c": "Untitled",
+  "1157f537c401b4c1": "Show subagents",
   "ee6c5844f9bfa854": "Share with guest",
   "2d3d7b18b952105e": "Restart agent session",
   "9f8126ae246984b2": "Agent session will restart",
@@ -6607,6 +6737,7 @@
   "769c0da063acca07": "Press Enter to create this folder and add it as a project.",
   "265b5694c307f960": "Searching thread messages…",
   "e51036642a853dac": "Couldn't search thread messages.",
+  "d6375d3122590f06": ["Open ", ["program"], " as working copy…"],
   "1fe6afb5ec4534b7": "Setup Required",
   "f94fbc833a41a38e": [
     "New thread in",
@@ -7135,6 +7266,7 @@
   "dd0d376a9100cb49": ["Git actions for ", ["name"]],
   "2baafdd458681dbe": "Git actions",
   "ef55448144914e38": "Git action options",
+  "afdcf9a76edcdcff": [["additions"], " additions, ", ["deletions"], " deletions"],
   "8f4547d7366e4b98": "(detached HEAD)",
   "3e3cc42a6d8bb601": "Include all files",
   "0e45d94d1401d20c": ["(", ["selected"], " of ", ["total"], ")"],
@@ -7178,6 +7310,7 @@
   "105f99a4e5b6c362": "Files",
   "72c74536ea4cbbb4": "Done",
   "b0d6a54da63aa886": "Edit",
+  "9bbecec926c3b695": "Retry",
   "f780864e3218484a": "none",
   "df6dad594cd78417": "Excluded",
   "983426d3b3735ae3": "Commit message (optional)",
@@ -7547,12 +7680,15 @@
   "8bd90cda18ebade3": "This thread's branch has no pull request yet.",
   "a6eca6c52b605d23": "This thread has no linked items.",
   "7c0ef22b4d86d3b2": "Devices are only available from a thread.",
+  "402ce4ed6f3a8b47": "Hosted programs aren't available on this host.",
+  "812a2837be6f89a7": "This thread has no subagents yet.",
   "55c60f20f43cc38d": "Only available in the desktop app.",
   "867cd06c54968cc5": "Available when a project is open.",
   "087a6522627d7159": "Available for Git repositories.",
   "73b40c54f292b3df": "No pull request on this branch yet.",
   "e5fd2e5bc474f6f6": "No linked items available.",
   "386a6a7a91f8971f": "Available from a thread.",
+  "af78759c2937cec5": "No subagents in this thread yet.",
   "a431afada3e32d25": "Available after the first message.",
   "e16e8202786b7d0a": "Unmute tab",
   "b9a80f392159f169": "Mute tab",
@@ -7563,7 +7699,10 @@
   "3b14d39c5094189f": "Linked items",
   "1764defd1d3b1deb": "Device",
   "c3117cc485d775d5": "Watch an iOS Simulator or Android Emulator.",
+  "9a471246c0b75e69": "Subagents",
+  "87c43dba480dd8e0": "Watch and open subagents running for this thread.",
   "e00d3a5841d2ccdc": "Ask a side question while this thread keeps working.",
+  "4b31d93e30e2b7f8": "Programs",
   "39727ba5f67a4a40": ["Thread on ", ["label"]],
   "f95dc5670367329e": "needs approval",
   "89d8a5ccb300286d": "needs input",
@@ -7574,6 +7713,18 @@
   "6e4a986b9b073dd8": ["Unmute ", ["title"]],
   "95a2c55a4faf398d": ["Mute ", ["title"]],
   "875970433cb2726c": "Device tab name",
+  "677e5b21b9a8a2a1": [
+    ["title"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " running"],
+        "other": [["count"], " running"]
+      }
+    ]
+  ],
   "7ce4f5a680529296": [["title"], ", ", ["state"]],
   "21eea487049664c8": "Open in main view",
   "5ecf4ad2b003c0c6": "Keep open",
@@ -7716,12 +7867,8 @@
   "00659cc1f70ba570": "Failed to unpin thread",
   "b06495be9eda6e6c": "Failed to reorder active threads",
   "dff11c9fb579760b": "Failed to reorder pinned threads",
+  "44ef83b3044fe629": "Failed to update the thread group",
   "28aac5ae57d05f80": "Failed to snooze thread",
-  "4155b76a259950e4": ["Settle (", ["count"], ")"],
-  "09c559484f1464e3": ["Snooze (", ["count"], ")"],
-  "bc5ec5a92e253965": "Custom…",
-  "0dd9c50df357f591": ["Mark unread (", ["count"], ")"],
-  "fc5b2a4b55f5fcc0": ["Delete (", ["count"], ")"],
   "0deb66c028bd202e": [
     [
       "count",
@@ -7733,8 +7880,11 @@
     ]
   ],
   "a775ec2c21165f4b": "Failed to snooze threads",
-  "f6781685f0d26730": "Add to group…",
-  "78b96e6088c4cb45": "Remove from group",
+  "4155b76a259950e4": ["Settle (", ["count"], ")"],
+  "09c559484f1464e3": ["Snooze (", ["count"], ")"],
+  "bc5ec5a92e253965": "Custom…",
+  "0dd9c50df357f591": ["Mark unread (", ["count"], ")"],
+  "fc5b2a4b55f5fcc0": ["Delete (", ["count"], ")"],
   "67b15904fced4288": [
     [
       "count",
@@ -7843,12 +7993,14 @@
   "5bbac0e5afeec779": "Current thread",
   "1f5e04895bb5ed00": ["Thread, ", ["title"]],
   "109d9b2e249f0b3b": "Some threads could not be updated",
-  "44ef83b3044fe629": "Failed to update the thread group",
   "69b4919df47f81df": "Check the connection and try again.",
   "e383e5fef833243b": "Rename group",
   "016a8894ec3445da": "Ungroup threads",
   "3f6d72fd4277b411": "Add to group",
   "1d712cbfb1c36bc6": "Group name",
+  "ab72d114d0d156a9": "Save",
+  "17a26127d9e6c769": "Create group",
+  "b1d47cb8da547ee1": "Threads stay in their current lists.",
   "91dd9851247de1ac": "this environment",
   "02158996aa76f7f1": "Searching…",
   "4fb8f22ba6bb3b31": "Search failed",
@@ -7878,8 +8030,11 @@
   "3cfff9baf0809826": "Guest request",
   "fdfb7966ab932a7c": "Input needed",
   "c14ef1651db95d7f": "Open thread",
-  "70bdebaa3d291d3b": "Thread unavailable",
+  "d1f5354a78226035": "This thread is in its own window",
+  "8f854df0cff4fba4": "Bring back here",
+  "42b160509203f90d": "Show window",
   "f3de0e2fedbaace6": "Could not load this thread",
+  "70bdebaa3d291d3b": "Thread unavailable",
   "a351ebbdcf1a3f7a": "This thread is on an environment this app is not connected to.",
   "54fccb6e1ebbd42a": [["label"], ":"],
   "3e597ec938e7551b": "You:",
@@ -8447,7 +8602,14 @@
   "c5fc2d75a8e09dbd": "Path",
   "e33e526a47f7ef55": "Branch",
   "ab5f392a477e78d2": "Discard draft",
+  "c15e52da0ef2e91b": "Move to group…",
+  "f6781685f0d26730": "Add to group…",
+  "acddde18cffaf642": "Move to group",
+  "f5abe37d221769d7": "New group…",
+  "78b96e6088c4cb45": "Remove from group",
   "4764ea56fa675e1b": "Find in thread",
+  "4e4aef4304d3d46b": "Return to main window",
+  "fdce7a834dd0dc4e": "Pop out into window",
   "b0ee53f27b5d15c8": ["New thread on ", ["branch"]],
   "b57c98da94af259e": "Unpin thread",
   "2d8ddf92810b7fc5": "Pin thread",
@@ -8455,9 +8617,6 @@
   "62430a10261a50af": "Settle thread",
   "b4ed06cfd051c3f4": "Wake thread",
   "05c1a270adf3cba8": "Snooze",
-  "c15e52da0ef2e91b": "Move to group…",
-  "acddde18cffaf642": "Move to group",
-  "f5abe37d221769d7": "New group…",
   "8b6b79702f5776bd": "Rename thread",
   "3c857a9759c68dc6": "Regenerating…",
   "a63790d180d14271": "Regenerate title",
@@ -8540,10 +8699,12 @@
   ],
   "48a27989d7021873": ["Could not list targets: ", ["cause"]],
   "973e4a358c53313f": ["Could not list disabled targets: ", ["cause"]],
+  "90dc1a10c5f91071": ["Could not list pinned targets: ", ["cause"]],
   "85597037a07d509b": ["Could not register connection: ", ["cause"]],
   "23deac1c3ab0c1ab": ["Could not set connection routes: ", ["cause"]],
   "a16c00b0b70123d2": ["Could not remove connection: ", ["cause"]],
   "0aec0587f838a979": ["Could not set connection enabled: ", ["cause"]],
+  "a76c815f75905b7c": ["Could not set connection pinned: ", ["cause"]],
   "a07cfe14a1b67ee4": ["Could not load shell: ", ["cause"]],
   "63ad088bf0d29f54": ["Could not save shell: ", ["cause"]],
   "dca14d90e7fef651": ["Could not load thread: ", ["cause"]],
@@ -8682,6 +8843,10 @@
   "609cb65aa4b24ee9": "Failed to copy text to the clipboard.",
   "a2e88c6000ce259f": "Clipboard API is unavailable while reading text.",
   "29e03bbf849d87e3": "Failed to read text from the clipboard.",
+  "2738331b829934c0": "Could not pin environment",
+  "97f8c83ea826b655": "Could not unpin environment",
+  "fd9d8d170c75cbb5": "Failed to pin the environment.",
+  "4836930a469c8a9c": "Failed to unpin the environment.",
   "d0615e8d78797816": ["Could not create the ", ["label"], " repository"],
   "5c159f439485e134": [["error"], " Use Publish Repository in the Git menu to try again."],
   "2b0b172fde910204": ["Published to ", ["label"]],
@@ -8742,9 +8907,6 @@
   "9ade536105186bfc": "This environment's server does not support pinning yet. Update the server to use Pin.",
   "9f6d295cdaf7958b": "This environment's server does not support reordering pinned threads yet. Update the server to reorder pins.",
   "3b890173a6021412": "Update this environment's server to reorder active threads.",
-  "d1b05dce314d9c1e": "Unpin thread \"this thread\"?",
-  "d76787f796274a3c": ["Unpin thread \"", ["title"], "\"?"],
-  "6695b76e97426e7a": "This will move the thread out of your pinned section.",
   "705d2c620bd5c963": "Thread deleted, but navigation failed",
   "e7948a6f2bea1555": "Failed to undo archive",
   "99a1e8b0fadf39c2": "This thread is the only one linked to this worktree:",
@@ -8756,6 +8918,11 @@
   "397b79de870fa784": "Pinned 1 thread",
   "f61766fb193b1c87": "Failed to undo unpin",
   "94a54b6af4ff09a7": "Failed to undo settle",
+  "54604e3f4e62f601": ["Unpin group \"", ["name"], "\"?"],
+  "a7c968e6e1d16e87": "This will move the group's threads out of your pinned section.",
+  "d1b05dce314d9c1e": "Unpin thread \"this thread\"?",
+  "d76787f796274a3c": ["Unpin thread \"", ["title"], "\"?"],
+  "6695b76e97426e7a": "This will move the thread out of your pinned section.",
   "d87195520fdeccd9": "Delete thread \"this thread\"?",
   "73ea724d46b688d0": "Sidebar shown",
   "1ed74c01ee24f8c4": "Sidebar hidden",
@@ -8930,6 +9097,7 @@
   ],
   "a76e3ae104cb075e": "Go home",
   "32f0bf2767460473": "Reload app",
+  "636ff2633ab8e813": "Use bundled frontend",
   "e1ee7933d7e81c9e": "Error report",
   "dc51ec5b41e61ba0": "Home",
   "a1c2e064ead9e88d": "Couldn’t start a new thread",
@@ -9184,6 +9352,249 @@
   "984c25ffcae69300": "Add backend",
   "08570ee0982df89d": "Pairing...",
   "3bbae7c96b6cbfc3": "Open app",
+  "2893ba93daef25e4": "The scene changed since the picture, so the marks won't name objects.",
+  "2c5102e714104f27": "Blender details",
+  "62f022aa4f95a2d6": [["program"], " details"],
+  "b2b0196ed100a298": "Unsaved changes",
+  "a88a5f313dac798f": "Saved",
+  "2ffa86fd5748d588": "Unsaved: can't tell",
+  "7d0fd0bf8ce51b3b": [["program"], " memory ", ["size"]],
+  "2697aa88cbd3254b": ["GPU memory ", ["size"]],
+  "3b2feb5ce6093c9a": ["No GPU: ", ["program"], " will be slow"],
+  "56fc52ba2e222448": ["No GPU access: ", ["program"], " will be slow"],
+  "bd6a58395e1d19d4": ["Agents can use ", ["program"]],
+  "20e9f5a5845c66cd": ["Agents can't use ", ["program"]],
+  "19115238378aaf50": [
+    "Allow agents covers T3 Code's ",
+    ["program"],
+    " tools. An MCP an agent wired up itself isn't covered."
+  ],
+  "f3efd55d5f2aa383": ["Copy back to ", ["master"]],
+  "0e46665b786d66ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is waiting for you to save or discard."
+  ],
+  "1bcc2e62f18d1cb6": "Working on the original",
+  "d4707f1481f8e9e8": "The master, shared with the threads working on it",
+  "e6d490c0a69ca071": [
+    "Working copy of ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27f3cda02607c690": "Uses the GPU",
+  "940f3716f842de77": "Software encode: the GPU's encoder refused this stream, so the CPU encodes it",
+  "83c6a510a3f5c830": "Watch in mini-player",
+  "443f5bebd629aa63": "Change in Settings",
+  "8b290ab856b8f02b": "Quit Blender",
+  "7ba8b4e91b621320": "Couldn't restore the changes",
+  "ab03f1ebb486c2b5": ["Replace the unsaved changes to ", ["name"], "?"],
+  "13b826832e3d2943": "Couldn't open the master",
+  "208242a967273119": "Couldn't move into T3 Code",
+  "8fc9ef73a784da09": "A desktop Blender T3 Code couldn't check may also have this file open. Save and close it there so the two don't overwrite each other.",
+  "3dea95770909898c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " changed on disk, so Blender reloaded it. Its unsaved changes are kept as a recovery copy."
+  ],
+  "a1d7b8f8a44e27aa": "Restore changes",
+  "cb7a692d62db22e7": "Blender has changes since it reloaded the file. Restoring puts the kept changes back and keeps these as the recovery copy instead, so you can restore them again.",
+  "7e08eeca6e1e650c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " changed on disk. Blender loads it once the agent's work running in it has finished."
+  ],
+  "7b339705f402b235": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " changed on disk. Blender loads it once its unsaved image edits are saved or discarded, since a recovery copy can't keep them."
+  ],
+  "f716ff1a353c880e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " changed on disk. Blender loads it once its unsaved asset catalog edits are saved or discarded, since a recovery copy can't keep them."
+  ],
+  "36915c42a7a248f5": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " changed on disk, but Blender couldn't keep its unsaved changes first, so it hasn't loaded the new version."
+  ],
+  "5e16f7c9955b5140": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " changed on disk, but Blender couldn't load the new version. It tries again when the file changes."
+  ],
+  "ab03a468cc62daf1": "Move into T3 Code",
+  "77b72b3b7ee97069": "Open in T3 Code",
+  "cb4451ab067ff47d": "Blender didn't start",
+  "731b80ac194beb4a": "Open in your desktop Blender",
+  "ca40a1f4300b4838": "Master not open in T3 Code",
+  "52bfb85b25adb1df": [
+    "Blender couldn't open ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " on the hidden display. Check that Blender opens it, then open it again."
+  ],
+  "3813741848c58a97": [
+    "Move into T3 Code saves ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in your desktop Blender, with its unsaved changes, quits that Blender and opens the file here. Its undo history is lost."
+  ],
+  "c7d7c4a5adb7ef5c": [
+    "Move into T3 Code saves ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " in your desktop Blender, quits that Blender and opens the file here. Its undo history is lost."
+  ],
+  "baba18aa24513f59": [
+    "A desktop Blender is running, but T3 Code can't reach its MCP add-on to see whether it has",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " open. Save and close the file there before opening it here."
+  ],
+  "54aa30618644c31d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " isn't open in a master Blender. Agents copy their proven changes into it there."
+  ],
+  "7f38426f6d0dd3cb": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Delete this held working copy?",
+        "other": ["Delete ", ["count"], " held working copies?"]
+      }
+    ]
+  ],
+  "31f5f9ca0621bd36": ["From ", ["threads"], "."],
+  "1c0a92f00e75d938": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["master"],
+          " has changed since T3 Code held this copy, but T3 Code can't tell whether that thread's work reached it. Deleting the copy can't be undone."
+        ],
+        "other": [
+          ["master"],
+          " has changed since T3 Code held these copies, but T3 Code can't tell whether those threads' work reached it. Deleting them can't be undone."
+        ]
+      }
+    ]
+  ],
+  "dda10d5008d72bc7": "The thread can't pick this copy up again once it's deleted. This can't be undone.",
+  "6217e818860df33a": "Couldn't change the held working copies",
+  "0d2a85d48239cedd": "Unknown thread",
+  "637de598b02665b5": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["master"],
+          " has changed since T3 Code held the working copy of it from ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code can't tell whether that thread's work reached the master. Delete it, or keep it until ",
+          ["date"],
+          "."
+        ],
+        "other": [
+          ["master"],
+          " has changed since T3 Code held ",
+          ["count"],
+          " working copies of it from ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code can't tell whether those threads' work reached the master. Delete them, or keep them until ",
+          ["date"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "8da9cb531d4e4b3f": "Delete",
+  "cbe0ad4fb8adfdfa": "Keep",
+  "dbfb92bccb24bd9e": ["Watch ", ["name"], " in Blender"],
+  "343f99f40870463d": "Open anyway?",
+  "aa72bc1e339bcd88": "Opening it may slow the computer down. T3 Code never stops a running program to free memory: quit one to make room.",
+  "e87f189d912286c8": "Open anyway",
+  "f59073367366b6ae": "Open in hosted Blender",
+  "ceebfbc74f89ff33": ["Your desktop Blender still has unsaved changes to ", ["name"]],
+  "5eb3a796c464da79": "Whichever Blender saves second overwrites the other's work.",
+  "03e7c50e85c4d878": "Couldn't open in hosted Blender",
+  "528cc8cb184f89ea": ["Your desktop Blender has unsaved changes to ", ["name"]],
+  "a79ea23a4dc80065": ["Your desktop Blender has ", ["name"], " open"],
+  "c6bd6226b1e58102": "Opening the saved file here leaves those changes unsaved in your desktop Blender, and whichever Blender saves second overwrites the other's work.",
+  "907fa41eabcb48ce": "Opening it here as well puts two Blenders on one file, and whichever saves second overwrites the other's work.",
+  "3dd9b7c3d2e03e7a": "Open saved file here",
+  "01f341e237c574d7": "Open here as well",
+  "9fb42df7c6181ae9": "Couldn't quit Blender",
+  "f403f10da44df991": ["Couldn't quit ", ["program"]],
+  "0a92f0797df25fbe": [["program"], " hasn't answered yet. Check the pane before trying again."],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing."
+  ],
+  "a505fa8cd85bdc88": "Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.",
+  "1975bdf66ced8acb": ["Save changes to ", ["name"], " before quitting?"],
+  "08a7ed3559914bbc": ["Blender has ", ["name"], " open now."],
+  "5804247e7831d26e": [["program"], " has ", ["name"], " open now."],
+  "5ddb2a81922744cf": [
+    "Quit closes ",
+    ["program"],
+    " as its ✕ does, and it asks about changes it hasn't saved."
+  ],
+  "ffd02c71306f0d1c": [
+    "Changes ",
+    ["program"],
+    " hasn't saved are lost if you quit without saving."
+  ],
+  "0110e029908031b5": [
+    "Blender couldn't save ",
+    ["images"],
+    ", so quitting without saving discards their edits."
+  ],
+  "32504fe5e26d8233": "Changes Blender hasn't saved are lost if you quit without saving.",
+  "97bc5343e76aac1b": "Blender has unsaved asset catalog edits, which quitting without saving discards.",
+  "2fc3677814ce9516": "Blender has unsaved image edits, which quitting without saving discards.",
+  "9ceb68fb844584c9": "Quit without saving",
+  "0eda0be3d24af58c": "Quit",
+  "e21dfc1887d124ec": "Save and quit",
+  "1d0dd7de514e8ac9": "Working in Blender",
+  "d7d74ac6a9f96f6a": "Stop",
   "4ece402ab42212cd": [["seconds"], "s"],
   "8e4c1631604e90ae": [["minutes"], "m ", ["seconds"], "s"],
   "bd43ef78050fc7b2": [["hours"], "h ", ["minutes"], "m"],
@@ -9221,15 +9632,20 @@
     },
     " characters."
   ],
+  "3c8a9de1773bb67a": "Discard your comment?",
+  "97585565390197f6": "Discard",
+  "abac141768d80661": "Keep editing",
   "4ba4497d44b69930": "Could not open the cited response",
   "9589508432b3f913": "Click the citation to try again.",
   "6d81f52fa8882a54": "The quoted text has changed",
   "e6314752a98ebf43": "Showing the source response. The saved quote is unchanged.",
+  "f6b33f6c6ccc404d": "Selection actions",
   "ffabe82493bb2edc": "Selection is too long to cite",
   "9e1e62e0dcb6c4a6": "Cite selection in composer",
   "3f14c9a413fb5094": "Shorten selection",
   "66181bbbc33b88fc": "Cite",
   "b6b373dd217d8ca9": "Ask in side chat",
+  "a64fc1719e73c34e": "Read from here",
   "b4e94c16db1d9373": "subagent",
   "a296bc3c238859b9": "command",
   "b6ef047cb7b6c0dd": "monitor",
@@ -9598,9 +10014,9 @@
   "5c40f1cc9782862d": "Click to reveal account",
   "e8077c880effb48e": "Click to hide account",
   "6df4c22a9ae17336": "Manage usage",
-  "afdcf9a76edcdcff": [["additions"], " additions, ", ["deletions"], " deletions"],
   "4c363d865e9f082e": "Choose a project",
   "348af08b0abfeedd": "Add a project",
+  "3054a3b9fe618eeb": ["In group ", ["name"]],
   "1bbfd30a652f7e0f": "or start without a project",
   "f003a9f95602d5f5": [
     {
@@ -9634,6 +10050,7 @@
   "ddb7e6f8ce99e657": "Only someone who can run agents on this machine can send or decline it.",
   "03c1eb603c112f47": "Don't send",
   "653405e4ed498d9f": "Send",
+  "f983c86e40757526": ["Line ", ["lineStart"]],
   "a2d36524ccd2b5fb": ["Lines ", ["lineStart"], "–", ["lineEnd"]],
   "f63fb71a692af97e": "File contents",
   "a74ff7b09cc64019": [
@@ -9795,6 +10212,13 @@
     "…"
   ],
   "c3e8cd9bf44e2f43": "Showing what was read before.",
+  "df5fdc7a4d8c2be3": [
+    "on ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "40feda290b02e463": ["Language: ", ["language"]],
   "851e344cd1d660bb": "Disable line wrap",
   "7680872380257a67": "Wrap lines",
@@ -9866,6 +10290,8 @@
     " app"
   ],
   "247271111f0b1553": ["Sign in to ", ["server"]],
+  "44217ed844aab32e": ["Don't ask to sign in to ", ["server"], " again"],
+  "7833bb766b06f6d4": "Don't ask again",
   "03266c0790a8be16": ["Signed in to ", ["server"]],
   "f52e87345a345e4a": [["server"], " needs a sign-in in T3 Code"],
   "40444c5493b45927": "The agent needs this sign-in to use the server. You'll finish it in your browser.",
@@ -9885,7 +10311,6 @@
       "v": "v"
     }
   ],
-  "9bbecec926c3b695": "Retry",
   "de5331276861cb54": "Copy message",
   "4e61e6a74e395adc": [
     [
@@ -9899,6 +10324,7 @@
   ],
   "42b5d2e261922d73": "Superseded attempt",
   "c2cd1abeed1da46d": "Context compaction",
+  "96596a9c1cf43dcc": "Could not read aloud",
   "b155a9a21242207e": "Context from",
   "fe3b3460786d3529": "Subagent of",
   "06eaa31e4413f4f0": "Open parent thread",
@@ -9987,7 +10413,9 @@
   "81665d075454d4f3": [["label"], ": Limited."],
   "c4c0a9a5a182aa6b": [["label"], ": Not ready."],
   "c77fb2068a5a56ec": "Providers",
+  "df0b1926f0b24578": "Add provider",
   "3b205a1c17c06fbd": "Favorites",
+  "1a0c999db1e9896a": "Add provider",
   "d567966a45ff32be": "Subagent work",
   "4740c38b2edd194d": "Read only. These subagents cannot take messages.",
   "5a0125dd9241cdec": "Loading…",
@@ -10045,9 +10473,6 @@
   "83573caaca81c9e4": "Collapse plan",
   "ab327fb1fdb92a79": "Expand plan",
   "0a9329ecdd07ae0d": "Saving...",
-  "ab72d114d0d156a9": "Save",
-  "17a26127d9e6c769": "Create group",
-  "b1d47cb8da547ee1": "Threads stay in their current lists.",
   "ac670afc4c280e6f": "Download as markdown",
   "7b4d16e6e203579d": "Save to workspace",
   "2e6574ee1fa81515": "Save plan to workspace",
@@ -10161,19 +10586,36 @@
   "de5c52c3f47ff209": "Sent by T3 Code",
   "ded43a280aed9f20": "Open thread",
   "7635dd64bbbe10ec": "Open automation",
+  "a5f0bcfda41e0b8c": "Resume reading",
+  "945aec5c9eb93728": "Pause reading",
+  "e8390228d598643b": "Read aloud",
+  "da71f3e542e592d1": "Preparing to read",
+  "93efe2d31392f93f": "Paused",
+  "1651b2b4470b3502": "Reading aloud",
+  "ee5965c6551e270b": "Jump to current",
+  "3156457de567e2e3": "Read-aloud speed",
+  "88e63f144acff25e": "Stop reading",
+  "912fdb97fe4427d7": "Cancel speech generation",
   "6f0e108a57a89d78": "Pull requests unavailable",
   "41a63028636d3638": "Update this environment's T3 Code server to browse pull requests.",
   "9d4dd7d1d3c2c1bf": "Issues unavailable",
   "c9036646186708d6": "Update this environment's T3 Code server to browse issues.",
   "d11234c744676a1e": ["Show ", ["label"]],
   "993dcd04611f9571": "Save securely",
+  "37369a29116b293b": "Back to subagents",
   "c4e024a0269050de": ["Delete side chat \"", ["title"], "\"?"],
   "a64b88f40d61fcbb": "This permanently clears its conversation history.",
   "a35ead4a249eb413": "Could not delete the side chat",
+  "82da957e7e4f0b27": "Could not stop workflow",
+  "4366cec76d6e7174": "Could not stop subagent",
   "1c6364f171ad0ff0": "Adds this side chat to the main thread's next message.",
   "45c215da3febd92d": "Delete side chat",
   "62f78eb2a68beddf": "Close side chat",
+  "8d085c9ed0273724": "Stop entire workflow",
+  "e7f34f4a3a1ad8ad": "Stop subagent",
   "a5e57fdfde50aade": "Add to chat",
+  "70821a606b7a7b4f": "Stop entire workflow",
+  "3237699bd13dd4bb": "Stop subagent",
   "492a438bf9dbd45d": "This side chat was deleted.",
   "255a537ab23ddd2d": "This thread is no longer available.",
   "40e1974e273b1144": ["Skill ", ["label"]],
@@ -10197,7 +10639,6 @@
   "f89100d54ae622a7": "cancelled",
   "80c1884a08d542b2": "interrupted",
   "a004925201ea5f96": ["Terminal excerpt, ", ["label"]],
-  "f983c86e40757526": ["Line ", ["lineStart"]],
   "5ab46cb99970414f": "Captured terminal output",
   "557a3ede45db441c": ["Terminal excerpt, ", ["label"], ", expired"],
   "ebd68575d384a0ee": [
@@ -10321,6 +10762,27 @@
   "0d10fae8b000d03a": ["Assignees: ", ["names"]],
   "42f634397f3960aa": "Show in thread details",
   "e3738ef0423ddfe7": "Reset to default",
+  "378baf0052fef265": [
+    ["free"],
+    " free across ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " disk"],
+        "other": [["count"], " disks"]
+      }
+    ]
+  ],
+  "0ac46648469c172c": [["used"], " / ", ["total"], " used (", ["percent"], "%)"],
+  "dad537d19fd2b20d": [["free"], " free of ", ["total"]],
+  "db135655b9ec1f23": [["percent"], "% used · 1 disk · ", ["name"]],
+  "5e392fe6184a9cfd": [["percent"], "% used"],
+  "6e3c8364346c2462": ["Almost out of disk space · ", ["free"], " free"],
+  "73c1c19ec2b2398d": "Almost out of disk space",
+  "dc7dde9e5aa8c55e": "Agents fail once the disk is full. Free space or remove unused worktrees.",
+  "58a95270c996a4c9": ["Running low on disk space · ", ["free"], " free"],
+  "8c4d63afc3ec27fc": "Running low on disk space",
   "6db1a671fe0d556c": "Machine load",
   "a249c54a2e2de3b4": "CPU",
   "15166c1be00d83be": "Unavailable",
@@ -10339,6 +10801,7 @@
   "1c528b5b00db717f": [["available"], " available"],
   "2a38ecc77815d9a8": "Agents keep waiting while the system frees up memory.",
   "b4d3e3d43fd03323": "Disk",
+  "41301931ddd142c7": [["used"], " of ", ["total"], " used, ", ["free"], " free"],
   "8ab1235557b08956": "Choose what to show",
   "f3e7ef7251a8e6f4": "Added to the composer",
   "14f9582ca9470f21": "The task is in the composer. Read it over, then send.",
@@ -10577,7 +11040,6 @@
       }
     ]
   ],
-  "70821a606b7a7b4f": "Stop entire workflow",
   "14172f88d51d8511": "Failed",
   "2a61b633ec5035a5": "No agents yet",
   "46a1f59b084a6fbe": "Starting",
@@ -10610,8 +11072,6 @@
   "2f1833ad03b2c8e2": "Previous agents",
   "a5e8accd9ab1ecdd": "Could not merge back",
   "23d9cb78e50a71b5": "Could not disconnect agent session",
-  "4366cec76d6e7174": "Could not stop subagent",
-  "82da957e7e4f0b27": "Could not stop workflow",
   "7816664d19416de2": ["Merge back to ", ["parentTitle"]],
   "4573882893fc6858": "Merge back to source conversation",
   "7de8abc5df9004cc": "Complete a run in this fork before merging it back",
@@ -10620,6 +11080,7 @@
   "70072b424c800470": ["Stop subagent ", ["threadTitle"]],
   "010274c4de338057": ["Lineage · ", ["runningCount"], " running"],
   "205aebd39280171b": "Lineage",
+  "06dea1c0b1c820eb": "Open subagents in panel",
   "e9cc11706d0f04d4": "More thread actions",
   "e570baebc968676c": ["Side chats · ", ["runningSideChats"], " running"],
   "f3867dc4375508d8": "Side chats",
@@ -10630,14 +11091,6 @@
     },
     " failed"
   ],
-  "df5fdc7a4d8c2be3": [
-    "on ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "3237699bd13dd4bb": "Stop subagent",
   "075398ac562d74b0": "Disconnect agent session",
   "dc702d4d869058ac": ["Could not add ", ["name"]],
   "e1aa7836151aae97": ["Repository ", ["name"]],
@@ -10679,6 +11132,9 @@
   ],
   "92347683e33e9f02": "Forward to this machine, for any app here",
   "3c7763243445b28d": "Stop server",
+  "ab3eb29c2afd79f9": "Needs input",
+  "bb587c71ad619254": "Could not load subagents",
+  "56a3cb02e961194c": "No subagents yet",
   "98221e86b713e652": "Checking…",
   "82bae19370780d87": "Check again",
   "16a8dea865f34121": "Destination project",
@@ -11198,16 +11654,16 @@
   "d20f79d41609a48e": "Chat code block",
   "31b60d3150b19482": "This question cannot accept attachments.",
   "ae7c801438d57a3c": ["'", ["name"], "' could not be read as an image."],
-  "422734bb99eac85f": ["You can attach up to ", ["max"], " files per message."],
   "e6fe89c225496515": [
     "'",
     ["name"],
     "' is not a supported image type. Attach GIF, HEIC, HEIF, JPEG, PNG, or WebP images."
   ],
+  "019717b4c58809c6": ["'", ["name"], "' is too large to attach, even after compression."],
+  "422734bb99eac85f": ["You can attach up to ", ["max"], " files per message."],
   "d4e09351930b6f94": ["'", ["name"], "' is empty or could not be read."],
   "c6ccb0295c76cfbb": ["Large paste attached as ", ["name"]],
   "e21de5544877528d": [["size"], " · Use ", ["shortcut"], " to keep a large paste inline."],
-  "019717b4c58809c6": ["'", ["name"], "' is too large to attach, even after compression."],
   "0fcedfe017ea763a": [
     ["names"],
     " could not be restored: the composer is at its ",
@@ -11644,6 +12100,47 @@
   "caaf2ca5395728f5": "Don't show this again",
   "fb4516dffeebe159": "Done",
   "a4461ecfdea68985": "No other environments are published to your account yet. Publish one from another device and it will show up here.",
+  "f86e7e678621647e": "Could not add machine",
+  "8b883c038d6b98a6": "Could not reject machine",
+  "d87189f4efe88d9a": "Try again in a moment.",
+  "cd54512f1e4f9f95": "Machines waiting to join",
+  "d0f0ffdbc8828415": [
+    "Reported: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", T3 Code",
+    " ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "e68641b96cc3941d": [
+    "Seen from ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8993e80e33c44b6": [
+    "Requested ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8cdfff5c128f754": "Reject",
+  "826346d0d6895dd7": "Add machine",
+  "60886391b6fa0380": "This request's key does not match. Reject it.",
+  "53d86c6c1d6bd54c": "Add it only if the machine shows this code.",
+  "ed5a32eddd489a9d": "Waiting for the machine to connect",
   "1a8f76b3aee18b3c": "Checking current installation",
   "eff1b91c43c2b398": "Waiting for installer",
   "5e9af86ca862bfd6": "Downloading relay client",
@@ -11998,6 +12495,7 @@
   "5795a0816a769bb2": "Show HTML source",
   "e72b61666a3eb635": "Show rendered page",
   "66251caf5c62b282": "Could not load this file.",
+  "13d102953829974d": "Could not copy file",
   "17152036324b3d69": "The file could not be loaded. Try again.",
   "844e7289a3f27db4": "Could not save file",
   "6c987c36a20ce867": "Please try again.",
@@ -12008,7 +12506,6 @@
   "cd5b9b44450869c0": "Enable word wrap",
   "ee361b7450085f83": "Copy preview",
   "537ec701af9e7cd6": "Copy contents",
-  "13d102953829974d": "Could not copy file",
   "54367c72c33f08aa": "Wait for the file to finish loading before copying.",
   "194297f5a3784c22": "Preparing file…",
   "875b2caa1031dd9a": "Save file",
@@ -12088,13 +12585,56 @@
   "7b05d792ad825483": "This folder is empty.",
   "0a698dff05246810": "This table is empty.",
   "a52678523d189f7b": "This database has no readable tables.",
+  "9267c11000828f1e": "Reload file",
+  "fada2f9bd282f967": ["Saved thumbnail of ", ["name"]],
+  "6a63073ceb6caa73": "The file could not be read.",
+  "6607c6c01beb2f18": ["Converted with Blender ", ["version"], " · cached"],
+  "22695ef35df5d43f": ["Converted ", ["seconds"], " s ago"],
+  "8ed2ec79943566db": ["Converted with Blender ", ["version"]],
+  "e470493deb4d87ef": ["Converting with Blender ", ["version"], "… ", ["seconds"], " s"],
+  "292204f2e339d5c2": [["file"], " changed · updating…"],
+  "1510f0cbb11b4c38": "Conversion failed",
+  "29987a518ad63d3d": "Conversion cancelled",
+  "6bfb7743ff8e32f0": ["Waiting: ", ["ahead"], " ahead"],
+  "dc15448e97ef5f5f": "Too slow to preview",
+  "0e2a0c874d60cf07": "Converting took over a minute, so it was stopped. Keep trying converts with no limit.",
+  "c2b75c7d0d461c1e": "No Blender on this server",
+  "b1184fbab16ea48a": "Install Blender from blender.org on the machine running T3 Code, or set its path in Settings under General, to see this file in 3D.",
+  "42edacfb1e779835": ["Saved by Blender ", ["file"], " · server has ", ["server"]],
+  "89da5260c7f76960": ["Saved thumbnail · Blender ", ["version"]],
+  "775cab121fed211c": ["Saved by Blender ", ["version"]],
+  "6401211cefd5c06d": "Blender saves this picture with the file, so it can be out of date when a script saved the file.",
+  "f4d0fbc5617c6810": "Blender's log",
+  "0cb6c4ff90d82e44": "Blender wrote nothing to its log.",
+  "c4dd9c716703715d": "Show 3D view",
+  "b4686da0dae61ace": [
+    "Converts this ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " file with Blender on the server, which loads the whole scene."
+  ],
+  "f64bf8f014087dd3": "T3 Code can't tell how large this compressed file is once opened. Converting it with Blender on the server loads the whole scene.",
+  "541dc9349a577d07": [
+    "This compressed file is over ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " once opened. Converting it with Blender on the server loads the whole scene."
+  ],
+  "71f9aa2ee31aac46": "No thumbnail saved in this file",
+  "27088355449cdd28": "Scene details",
+  "3a87f8c40f3b8065": "Convert",
+  "3a7a505e7bb890be": "Show log",
+  "5ac36af75f80daf6": "Keep trying",
   "848822d3afa775b2": "Decrease reading size",
   "5d389cb6fccc8743": "Increase reading size",
   "2344a4d2b1304376": "Reset reading size",
   "8fb4451717425201": "Video preview",
   "2d65ecab1d4b2e9e": "Audio preview",
   "6b15826a94660c9d": "Pause narration",
-  "e8390228d598643b": "Read aloud",
   "db2ceba8607de735": "Could not play narration.",
   "23bbde5000dbfcac": ["Chapter ", ["number"]],
   "2eadad21918d4f2e": "Previous chapter",
@@ -12210,6 +12750,84 @@
   "b75105bef8f564a4": "Showing the first 1,024 columns. Source and Save retain every column.",
   "2a6e1b1f209c3888": "This file is empty.",
   "192fc79eb3b5b2cb": "This diagram contains resource URLs, markup, node metadata, or custom configuration. Show Mermaid source to inspect it safely.",
+  "d4e5e6388001c30b": "Draw",
+  "e47739a96a8302c4": "Draw freehand. Hold Shift for a straight line.",
+  "c967224fe5298dbb": "Line",
+  "bb1c2c44cdd22fce": "Draw a line. Hold Shift to snap to 45°.",
+  "4b5a0a76ee4724e4": "Arrow",
+  "79074666627779b1": "Draw an arrow, pointing where the drag ends. Hold Shift to snap to 45°.",
+  "e0b7a576f21ef379": "Mark a region",
+  "fbc0709b2475f278": "Mark a region. Hold Shift for a square.",
+  "208f1155ffe52eab": "Erase a mark",
+  "744f6c7c12b746bc": "Describe the change…",
+  "32c0590da7d3acaa": "Annotation comment",
+  "ec8094953a00628e": "Frozen 3D view to annotate",
+  "7538b8af41beb9ea": "Mark color",
+  "e391298f7d802e1c": "Fill new regions with their color",
+  "c237f281179af360": "Fill regions",
+  "a0e13b6b499975a0": "Line thickness",
+  "883afa05cbc21c54": "Annotation tool",
+  "562b50349ce949cd": ["Undo (", ["keys"], ")"],
+  "beb5e887d05e6b3a": "Redo",
+  "be7869f2f7ee5c5a": ["Redo (", ["keys"], ")"],
+  "c9fc09daec3f3771": "Cancel annotation",
+  "8036d39ac51f8483": "3D previews need WebGL, which this browser has turned off or does not support.",
+  "b5c03eb11889640f": "The 3D view stopped responding.",
+  "61aef6839a9ea178": "This 3D file is damaged or uses features the preview does not support.",
+  "3c00e5f6136060bd": "This 3D file has no geometry to show.",
+  "2cb5f2908bc8b428": "A file this model needs could not be found.",
+  "21d8b6076e4e3064": "The model could not be loaded.",
+  "e73ed3398f67f3fd": "This model is over 1 GB, too large to preview. Save it to open it in a 3D app.",
+  "3f8c2d73bd53a48d": "Loading 3D model…",
+  "fb8316ee0f1a3fce": "Large model",
+  "ce38a1bdb2294f2d": "Preview failed",
+  "b29083f07ca177f6": [["format"], " · rendered in the browser"],
+  "528435337cd06c8d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " texture not found"],
+        "other": [["count"], " textures not found"]
+      }
+    ]
+  ],
+  "6da65c86f5cf35d3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " file not found"],
+        "other": [["count"], " files not found"]
+      }
+    ]
+  ],
+  "13ca1149d93072ce": ["3D view of ", ["name"]],
+  "fe5e797b854c4739": [["files"], " could not be found next to ", ["model"], "."],
+  "aee9db84c311b522": [
+    "This model is over ",
+    ["size"],
+    ". Loading it can slow this window down for a while."
+  ],
+  "9bd10aa25ded7447": [
+    "This model is ",
+    ["size"],
+    ". Loading it can slow this window down for a while."
+  ],
+  "0000accfbc5ce323": "A newer version is available",
+  "0fe2eeb53edb591d": "Couldn't load the new version",
+  "b94b7589f76c457d": [["files"], " not found next to ", ["model"]],
+  "57bb4d3c9ff5148c": "Screenshot & annotate",
+  "addc7f3b72bc48c6": "Reset view",
+  "fb7e960ab5470e4d": "Reload model",
+  "57af6a3f9e6873a1": "Triangles",
+  "09ca6bcabc4c36d0": "Points",
+  "f2f34389ce1cdce0": "Size",
+  "e27c67c63d9c8483": [["width"], " × ", ["height"], " × ", ["depth"]],
+  "52054b43eb4d1de8": [["width"], " × ", ["height"], " × ", ["depth"], " ", ["unit"]],
+  "a33fd1cd3116533d": "Keep this version",
+  "c61866d92a739c56": "Load model",
+  "800f266a8be8e117": "Model details",
   "3de9550c8b6d41f4": [
     [
       "count",
@@ -12299,7 +12917,6 @@
   ],
   "8b66f7a0e87bdd36": "Fit width",
   "7a7a8dede71dc0db": "Find in PDF",
-  "00599d4c3d46849e": "Find in file",
   "c1c52ebba3cc943a": "Next matching page",
   "b2c0f3e7631946a4": "Loading image…",
   "d97b3b273277772c": "Fit image",
@@ -12308,12 +12925,28 @@
   "cc9dd50b81f36873": "Unable to load image.",
   "7d1e0ed3a3316d2c": "Searching workspace files…",
   "a0badd802045c16c": "Indexing workspace files…",
+  "d80dfb81289585f5": "No matching folders.",
+  "703e82a33fd9c1c1": "No folders in this project.",
+  "1492dd20f1caafbb": ["No matching ", ["extension"], " files."],
+  "65f1e100324050be": ["No ", ["extension"], " files in this project."],
   "496930dfc50ced50": "No matching files.",
   "bfba63059dc42ac4": "No files found.",
   "5ff3b8e8a94eeef4": "Back",
   "21737fd15a710fa9": "Open file",
   "25a3381da355603a": "Search files…",
+  "c757d8c8479b22d8": "This workspace",
+  "b8d091bf70ddf1bc": ["Open a working copy in ", ["program"]],
+  "6322650d6d36b024": "Search folders…",
+  "ef9ba5e6fa4002fe": ["Search ", ["extension"], " files…"],
   "12e0b17270235916": "Open a project to search its files.",
+  "00599d4c3d46849e": "Find in file",
+  "94eb81f3e34c4779": "Red",
+  "095d18dc4a444b95": "Amber",
+  "f936819c5426bd74": "Green",
+  "482648e289efb875": "Magenta",
+  "cf44c24b66acd766": "Thin",
+  "94f21e24db09ea57": "Medium",
+  "40bd29b8f47647ac": "Thick",
   "6717e2e8af697d48": "Image decoding cancelled.",
   "3923e90b159dc12f": "This image took too long to decode.",
   "2f6d3ddf55da6c24": "Could not load the image decoder.",
@@ -12323,6 +12956,9 @@
   "a2351e890e06560d": "The file is binary and cannot be displayed as text.",
   "2926a1b785e6fa61": "The requested path is outside the workspace.",
   "aaf2510c07249f3b": "The path resolves to a location outside the workspace.",
+  "1a4eb2648b558896": "This file is not a Blender file, or it is damaged.",
+  "17246e67ed06d2e0": "This Blender file is too large to read its details.",
+  "f024fe177ed7e3bf": "This attachment is no longer available.",
   "18f26fa9b4f77e2a": "The workspace folder could not be accessed.",
   "623482ca8f86ccef": "The file could not be accessed or read. It may be missing or inaccessible.",
   "ae5369a4ed8ad286": "Loading file",
@@ -12437,6 +13073,8 @@
   "924699a1eb7a361b": "Image decoding is unavailable.",
   "6040bfe66c32b5d2": "Workspace query failed.",
   "ba30c99f384b47e2": ["'", ["path"], "' does not exist."],
+  "f1f27832ce5c675b": "Could not capture the 3D view",
+  "41ac21fdaa637d6d": "The annotation was kept without the screenshot.",
   "889dc706634b035f": "Unable to load folder.",
   "5b1c5de444b1e917": "Could not download file",
   "d498e8e9a32fe62b": "Could not reach the server.",
@@ -12776,7 +13414,9 @@
   "cc423ba542c74378": "Reload",
   "148cf2b3cf1dc68a": "Clipboard API is unavailable while copying the sign-in code.",
   "462408c0af7ee994": "Failed to copy the sign-in code to the clipboard.",
+  "b9c52595a28114dd": "Could not install.",
   "9b69b797e414b981": ["Could not start sign-in to ", ["agent"], "."],
+  "c870f332717d2183": "Could not sign in. Try again.",
   "4591b4cd227d043e": "Installed · up next",
   "0275eb1124b6ad4a": "Up next",
   "8eacea665a81477b": "Not set up",
@@ -12786,12 +13426,10 @@
   "263bbf1f89b24081": ["Installing · ", ["downloaded"], " of ", ["total"], " MB"],
   "dda722035074c27b": ["Step ", ["step"], " of ", ["total"]],
   "b7a51955fca275ca": ["Cancel setup: ", ["agent"]],
-  "c870f332717d2183": "Could not sign in. Try again.",
   "8301f8ff80b05204": "Could not open the sign-in page. Copy the link and open it in your browser.",
   "fca4fee455eb9f83": ["Installed · ", ["version"]],
   "621605b2a21e3ef5": "Installed",
   "f05e14274ba999ff": ["Install ", ["agent"]],
-  "b9c52595a28114dd": "Could not install.",
   "3cb18bcc0f51cfd2": "Starting the official installer…",
   "fafa2027faa4bc6f": "Installs with the official installer.",
   "1f9bc880de61009e": "Install",
@@ -12803,8 +13441,8 @@
   "30e0e6c6c14637ab": "Sign-in stopped.",
   "1dc0940634d324a9": "Getting the sign-in page ready…",
   "7b87ecd5d1497d56": "the sign-in page",
-  "e960190b2d7ffefd": [["host"], " opened"],
   "32f61b4fa30d9d3e": ["Sign in at ", ["host"]],
+  "e960190b2d7ffefd": [["host"], " opened"],
   "f1163af4ee00a757": ["Finish signing in at ", ["host"], ". This page updates when you are done."],
   "2cf71d200399706e": [
     "This opens ",
@@ -13093,7 +13731,6 @@
   "be1e716fc1201e27": "Forward",
   "e1bb8dd93a8c2c91": "Stop",
   "7c20e6c6352ddf03": "Search or enter URL",
-  "c9fc09daec3f3771": "Cancel annotation",
   "555e4395693d7abe": "Annotate preview",
   "1d7481202d464a63": "Cancel annotation (Esc)",
   "98c9f3d1f5e50064": "Annotate elements, regions, and drawings",
@@ -13202,9 +13839,9 @@
   "cb25da6e6a0ee47f": "Unable to start recording",
   "51c6114e19228270": "Unable to capture screenshot",
   "b0a1af4e89b4e8f3": "Could not capture the picked element",
-  "41ac21fdaa637d6d": "The annotation was kept without the screenshot.",
   "9549a160004549ab": "Page didn't load. Pick is unavailable until the page renders",
   "770d6036de8dbcb7": "This tab is open in the T3 Code desktop app.",
+  "84c060ef98b56fc9": "Floating Blender preview",
   "f106196e1bc1a00a": "Unable to pop out preview",
   "0e3e43dd1a4b9723": "Floating browser preview",
   "8e68e7854bab1b9f": "Close popped-out preview",
@@ -13232,6 +13869,308 @@
   "02256f26e92f2669": "Certificate hostname mismatch",
   "2e5bc6ed57b6d15a": "Certificate is expired or not yet valid",
   "b876ee71d05a685c": "Too many redirects",
+  "1db3bf7656e6966e": "Its last output:",
+  "762f3b6dc254fb01": "English (US)",
+  "b98ee8e30ee32f8d": "English (UK)",
+  "4ae0425e21141649": "German",
+  "365f9ed9cf61b754": "French",
+  "bb27a032f6c93d6e": "Spanish",
+  "c32be41c07676993": "Italian",
+  "4d2226ef2d146830": "Portuguese",
+  "e6c3b69b5cbb1d98": "Portuguese (Brazil)",
+  "8997087b813570a4": "Swedish",
+  "9d2d2943f4007aa1": "Norwegian",
+  "65d5684a4ddaa034": "Danish",
+  "7e46780cdb02640e": "Swiss German",
+  "c11b60fb4cc07ca4": "Russian",
+  "1000217cc8cd98f1": "Japanese",
+  "76ecc43dc3abb511": "English (Dvorak)",
+  "b9aff6f6dbde7b75": "English (Colemak)",
+  "d0c28980627b798c": "Couldn't copy the path",
+  "566283d0af0b78e1": "Couldn't restart Blender",
+  "e0c9c8f3cc45b18c": "Couldn't reopen Blender",
+  "d3093300a1c9f831": ["Discard the autosave of ", ["name"], "?"],
+  "06febef227292de6": ["Discard the unsaved changes to ", ["name"], "?"],
+  "c18df0f731591e7e": "Couldn't check hosted Blender's setup",
+  "b8e4a26fd72629b3": "T3 Code's hidden display helper",
+  "1ba662d397dbbc79": "an H.264 encoder",
+  "ec03ad8212265586": "GStreamer's OpenGL plugin",
+  "3530f8f9c35d9746": "Take over",
+  "43411429dcf45859": "Take control",
+  "34803d3b77414328": "Fullscreen",
+  "1309e9f0d9f09f96": [["program"], " menu"],
+  "9acbcc028772929f": [["program"], " status"],
+  "8ed195c2190a21ae": "Can't tell if unsaved",
+  "5716bc5d74bb044a": ["Another device took control of ", ["program"]],
+  "814948136b002ada": [["program"], " viewport"],
+  "570542000af2d870": ["Couldn't reopen ", ["program"]],
+  "c6b6b783ac727e95": [["program"], " crashed"],
+  "927c81eb5825bd63": [["program"], " was closed"],
+  "66a4b3aec42cc2d4": [["program"], " didn't start"],
+  "80dfb3287e18cb1f": "Nothing running",
+  "2151790bc5e65b31": "Not available on this host",
+  "b94f5fc6d71bc852": "Setup needed",
+  "c54da0ae00065824": "Use + at the foot of the rail to open a program, or open a .blend file in the file preview and choose Open in hosted Blender.",
+  "61363df2a96b100b": "Open Files",
+  "3f25b97ec987231e": "Blender couldn't open the file on the hidden display. Check that Blender opens it and that GStreamer has an H.264 encoder, then open it in hosted Blender again.",
+  "c9d23ccb15073177": "Blender crashed",
+  "9f406050b6efb934": "Blender was closed",
+  "f64d9c1b570f6b5a": [
+    "Blender had ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " open instead of the master file, so T3 Code can't reopen it here. Its unsaved changes are kept at ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "3da4981da69d108e": [
+    "Blender had ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " open instead of the master file, so T3 Code can't reopen it here."
+  ],
+  "ef4f04f6f701fddb": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is outside this project, so T3 Code can't reopen it. Its unsaved changes are kept at ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "859fc55cbf1d0263": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is outside this project, so T3 Code can't reopen it."
+  ],
+  "ab4683e325b544e3": [
+    "T3 Code kept the unsaved changes to an untitled scene at ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "c3528aaa534d9a33": "Blender had an untitled scene open, which T3 Code can't reopen.",
+  "41b77b010f315cde": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is no longer in this project, so T3 Code can't reopen it. Its unsaved changes are kept at ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "19fceb58e6c9c46c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is no longer in this project, so T3 Code can't reopen it."
+  ],
+  "2c5a7336b87d7f87": [
+    "Blender couldn't restore the copy of ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". The copy is kept: try again, open the file as last saved, or discard the copy."
+  ],
+  "1d9dcf51fab85a24": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " stopped unexpectedly. Restart opens the file as last saved, or restore its newest autosave."
+  ],
+  "ebc14e17a5b7ddf9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " stopped unexpectedly. Restart opens the file as last saved."
+  ],
+  "75b8cf827291d656": [
+    "T3 Code kept these unsaved changes to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " when Blender reloaded the file after it changed on disk. The file on disk is newer than them."
+  ],
+  "395922b42668723e": [
+    "T3 Code closed ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " when this thread settled or T3 Code stopped, and kept its unsaved changes. Reopen restores them."
+  ],
+  "1402036c40192905": [
+    "T3 Code moved ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " out of this project when the thread finished, and holds it for up to 30 days. Reopen puts it back and opens it."
+  ],
+  "f302749aaeef16ab": [
+    "T3 Code closed ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " when this thread settled or T3 Code stopped."
+  ],
+  "afb8bba375e0ff0e": "Copy path",
+  "220f0a0fa43d9f59": "Restore autosave",
+  "182049c015041be2": "Reopen",
+  "eb23e8b7b8458cfa": "Open as last saved",
+  "bd90fd96c98e9c6f": "Restart",
+  "930be3d3ed674427": "Also kept:",
+  "d6c851db16c7dfd8": "The file as last saved is kept. This can't be undone.",
+  "7dfc4caecd0ca4da": "Open Blender settings",
+  "22e7ff1b5896ba7b": "Hosted Blender needs a Linux server. You can still open 3D files in the file preview.",
+  "ccb9bcd7825f2f99": "This server's Linux release ships labwc and GStreamer too old for hosted Blender. You can still open 3D files in the file preview.",
+  "6fe5eb7b48c6844e": "Flatpak and Snap builds of Blender aren't supported yet. Settings › Hosted programs says how to use another Blender.",
+  "fd62bb766cc0cbd4": "Switch on Hosted programs in Settings › Hosted programs to watch and steer Blender here.",
+  "623fbf4b5e83c8e4": "T3 Code hasn't checked this server yet. Open a .blend in hosted Blender, or check it in Settings › Hosted programs.",
+  "00720d9a3d565862": "An H.264 encoder is installed, but none passed the test encode. If the GPU was busy, check again.",
+  "3bd6c1a2b1aac9be": [
+    "This server is missing: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Settings › Hosted programs can install them with an agent or show you the commands."
+  ],
+  "f4266902a2c24f1e": "Starting Blender…",
+  "0208f851369dd82c": [
+    "Starting ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "3592ba0aaa611f44": [
+    "Opening ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " on the hidden display."
+  ],
+  "527860d766ec9a61": "Blender stayed open: quitting would lose its unsaved image edits, which a recovery copy can't keep. Save or pack them in Blender (Image › Save All Images, or Image › Pack), or quit without saving.",
+  "5ac36f75a4037031": "Blender stayed open: quitting would lose its unsaved asset catalog edits, which a recovery copy can't keep. Save them in Blender's asset browser, or quit without saving.",
+  "7cf2c0b26c6d7f23": "Quit…",
+  "da110b25dada6087": "Agent is working: input refused",
+  "34d1addd3b13b834": "Screenshot",
+  "0b7950be09ae6c3f": "Timeline",
+  "2026a467bc778ad9": "Keyboard layout",
+  "1d9b37b42f1216c8": "Automatic",
+  "4b0ca2d2af30068a": "Scrolling",
+  "3e3e743c7c26648a": "Automatic",
+  "8884c1281f2a2db4": "Mouse wheel",
+  "295182c176fc7bd0": "Trackpad",
+  "d3b2dad809961953": "Master",
+  "d5da364f3ffb7fa7": "Working copy",
+  "6bb26e90131a0a0f": "This session can't watch this program.",
+  "03d86051cacc5a58": [
+    "Too many people are watching this ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Try again later."
+  ],
+  "c117184ffff5f6c5": [
+    "This browser can't play the ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " stream."
+  ],
+  "0817755da60078ca": "Can't reach the stream from this network. Still trying.",
+  "e78e2b3c49707388": "Not connected",
+  "7579927020ad5107": "You're in control",
+  "67ab7e22612414d0": "Another device is in control",
+  "81f3ce1d88ecf7bb": "Watching",
+  "3906097eebf88153": "Showing the whole display",
+  "4f222bf28f382486": "Software encode",
+  "0a03b9da46ed467c": [
+    "It had ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " open."
+  ],
+  "c8b6f597e87c2351": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " will offer its recovery when you reopen."
+  ],
+  "f6483d82e88034c7": "Hosted programs",
+  "9954c1c910b45117": "unsaved changes",
+  "d64484531a5bf4d1": "can't tell if unsaved",
+  "7d9ae5f8b20b842a": "agent working",
+  "0c6e0932901b0505": "crashed",
+  "7b63495f8c115dc2": "didn't start",
+  "4598c88ce585c67f": "closed",
+  "3bc5519665b8498a": [["program"], " copies"],
+  "4fcb0b52495d93a4": "Not open",
+  "1268bdc70c233005": "Didn't start",
+  "e24ee0e2576b5e62": "Shared with the threads working on it",
+  "fd066bdc6899069f": "Open a program",
+  "1541a8cad1944332": "Open",
+  "5f14529bf58c5504": "Create with agent…",
+  "e3bbf8cfc388e3fb": ["Couldn't copy back to ", ["master"]],
+  "5ed7b67466a88197": ["Quit ", ["program"], " first: T3 Code can't tell what it has open."],
+  "f8e39902f216fd4d": ["Copied back to ", ["master"]],
+  "fe5447fbfcc0e4aa": [["name"], " changed since this working copy was made"],
+  "7f94c94667de2eb1": [
+    "Copying back replaces ",
+    ["name"],
+    " with the working copy, and what changed in it since is lost."
+  ],
+  "fbf914272f5242ba": ["Replace ", ["name"]],
+  "04c4a6e6f2566efd": [
+    "This thread's ",
+    ["program"],
+    " already has another file open. Quit it first."
+  ],
+  "25c0d0601257771a": ["This file is already open in another thread's ", ["program"], "."],
+  "08fa29934d5a2211": ["Only files in the thread's workspace can be opened in ", ["program"], "."],
+  "64a1960fdfcbfa4d": [["program"], " can't open this kind of file."],
+  "a5333d7e8019b3e3": [
+    "Confirm ",
+    ["program"],
+    " in Settings › Hosted programs before opening it."
+  ],
+  "751362f7f26edbb9": [
+    ["program"],
+    " isn't installed on this host, or isn't where its profile looks."
+  ],
+  "4ee13c6ab684f809": ["Couldn't open in ", ["program"]],
   "38227f5b6b4c543f": "Open this prompt",
   "167cf684e9d85641": "It opens as a draft. Nothing runs until you press Send.",
   "7c0f0bd5e505a698": "Open this thread",
@@ -13997,6 +14936,19 @@
     " is in its own worktree, with a thread open on it."
   ],
   "8c5f332ff347a550": "Checkout ready",
+  "34bb5bc6948a02bf": [
+    "Could not load ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "change request",
+        "mr": "merge request",
+        "other": "pull request"
+      }
+    ],
+    " activity"
+  ],
   "1517e82329a0bdd1": ["Delete branch ", ["branch"], "?"],
   "c4d6af780a065085": [
     "This deletes ",
@@ -15477,7 +16429,6 @@
   "bdd4f321d5e8a584": "The settings update failed.",
   "6b2748dff14da0f2": "Provider instance added",
   "2d287723ff1c491a": [["provider"], " instance '", ["instanceId"], "' was added."],
-  "df0b1926f0b24578": "Add provider",
   "c269e209043238c5": "Show more",
   "f26ff5861e819ae9": "More providers",
   "b52d5696e3dd83ca": "Enter manually",
@@ -16030,7 +16981,6 @@
     " to use OpenRouter dictation."
   ],
   "d7acad5dde4c1d1b": "Checking for an API key…",
-  "8257030da7a4ad4e": "Model",
   "e3202f9db28aaf1c": [
     "Ask an administrator on ",
     {
@@ -16272,6 +17222,8 @@
   "4014c9f0505a6337": "Network exposure information is unavailable.",
   "49811d498a77ce28": "Primary environment",
   "7174ec78d27b54d4": "More actions for this machine",
+  "70cf445fcddd0a13": "Unpin",
+  "a0264063c718257f": "Pin",
   "32f50e2de26da758": "Version",
   "7bc4713b617218c1": "server",
   "a6fb12d3c1a0859c": "Retry update",
@@ -16333,6 +17285,8 @@
   "2a0148ea9068a814": "HTTPS port",
   "7f4f2ba57d3d1c76": "Enter a port from 1 to 65535.",
   "82af9c66caf2f40c": "HTTPS endpoint",
+  "3f48a92617b7e6ce": "Pinned",
+  "f505b62311ba6476": "Other environments",
   "7925ae502ce5cf55": "value",
   "ed9c8f4da4edf8e3": "Choice value",
   "05464c1206795a4e": "Choice label",
@@ -16624,16 +17578,22 @@
   "9296fad97c2a6585": "detected",
   "aa32886149a65e0e": "default",
   "9eb4c2de6252d332": "Icon",
+  "d26940b4c84bc412": "Could not pair directly",
   "95634e58e3d06733": ["Remove ", ["route"], " route?"],
   "3403172ce10beda5": ["Remove ", ["route"], " route?\n", ["address"]],
   "2f45714dd2e114a0": ["Routes to ", ["environment"], ", preferred first"],
   "e0714695efb14842": "found automatically",
+  "7277ba8fdbec9bf4": "paired directly",
   "e61af87abfb993fc": ["Reorder ", ["route"], ", position ", ["position"]],
   "7b7075fbefa09a51": ["Remove ", ["route"], " route"],
   "ead3fcfb887f845b": "Add route",
   "cc0b642bad761dcd": "In use",
   "9270e2da9105b813": "Sign-in refused",
+  "cae9a2562d292fb2": "Removed when you sign out of T3 Connect or switch accounts.",
   "191fa21f1cfda1ef": "The host refused this device's sign-in. Pair this address again with Add route.",
+  "1ed563e1ec14a8ef": "Pair this address so it keeps working without T3 Connect. The host lists this device under Sharing & access.",
+  "7fb949a3145125c8": "Pairing…",
+  "621b9cb6cfa5b290": "Pair directly",
   "219bc3612d646a01": "Remove route",
   "e2095f820dbc3072": ["via ", ["route"]],
   "b6c07ff58fac32f9": "This browser",
@@ -16945,6 +17905,609 @@
   "6a328224de0502b9": "default",
   "3a6db4ed8fb7bb53": "Search fonts…",
   "ea08337bcadd35b4": "No fonts found.",
+  "536b5109043c5953": "Let T3 Code run desktop programs on this server on a hidden display, one of each per thread, so you can watch and steer them in a pane beside the chat. Linux only. Programs on your own desktop are never touched.",
+  "a06f81df2ed0a5ca": "Blender",
+  "336e5c9edf1df96a": "Agents may start this server's hosted Blenders, from their next session.",
+  "1080b323fab83a76": "Finish setup first, including the official Blender MCP server. Agents use it to work in hosted Blenders.",
+  "bccecfaa56647670": "Allow agents to start hosted Blenders",
+  "51e0d2928ad5ed38": "Show Blender's Timeline under the 3D view in the Blender pane, for every hosted Blender on this server.",
+  "af59319bd798a64b": "Timeline in the Blender pane",
+  "c128f9545d2102e1": "Hidden display helper",
+  "00b4ec09a708773f": "H.264 encoder",
+  "22fe0e1696eb44e0": "GStreamer OpenGL upload (NVIDIA)",
+  "b2b1d2fb11481e7d": "GPU",
+  "9745619f66d04647": "Blender MCP server",
+  "f178367e9b09783b": "Couldn't start the setup thread",
+  "0add4cbf57fbbff7": "Install commands",
+  "272d46d22bcce3a9": "The official Blender Lab MCP server, such as ~/.local/bin/blender-mcp. Leave empty to find it on PATH or in ~/.local/bin. Check again after changing it.",
+  "a3d453d88ba5bdb4": "Reset Blender MCP path to default",
+  "d7be0251b80bc23a": "Blender MCP path",
+  "bb45f1f3e73b1a88": "Mixed",
+  "d5eacfca9bdfa62b": "Find automatically",
+  "0726bb02c4c42175": "Checking this server…",
+  "3a450021c92f3e4e": "T3 Code looks for Blender, labwc, GStreamer and the GPU, and runs a test encode.",
+  "b0537628ad92ed53": "Not checked yet",
+  "33bb3044d9712567": "Check this server for Blender, labwc, GStreamer and the GPU, with a test encode.",
+  "c3f155eda04d9708": "Hosted Blender needs a Linux server. 3D file previews still work on this one.",
+  "29fa9ed92b57b257": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ships labwc and GStreamer too old for hosted Blender. Ubuntu 24.04, Debian 13, Fedora 43 and Arch work."
+  ],
+  "66c4a476d0b4abaa": "Flatpak and Snap builds of Blender aren't supported yet. Install Blender from blender.org or your distro, or set its path in Settings › General › 3D previews, then check again.",
+  "cd212c9950bba81d": "Found",
+  "f9ab32870fe2bf3a": "Missing",
+  "d724abd4cc4a85e5": "Too old",
+  "7b01b12da1a9fd17": "Slow",
+  "a5fe3dee0a941705": "Not Blender Lab's",
+  "8becfcfe3e575a76": "Test failed",
+  "76b81a9f9a2687ed": "Didn't start",
+  "ae77f454ef4cf912": "Runs hosted programs on the hidden display and streams them.",
+  "59e399ec181acb63": "T3 Code's own helper is missing from this install. Update or reinstall T3 Code.",
+  "bd9b31f3a3d3e99f": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "620783a6edcb2989": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Hosted Blender needs Blender 4.5 or later."
+  ],
+  "2cf31d1c821751ac": "Install Blender 4.5 or later, or set its path in Settings › General › 3D previews.",
+  "5d52dcf7276c5199": "The compositor behind the hidden display.",
+  "56fc8e139ab92d05": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", captured with wlr-screencopy. labwc 0.9 or later captures the program's window alone."
+  ],
+  "e38e2f8dd5fecbd4": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Hosted programs need GStreamer 1.24 or later."
+  ],
+  "f400a2435a7c9972": "GStreamer 1.24 or later encodes the stream.",
+  "e75d4bc5ca4114c8": [
+    "The one-second test encode used ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "154b8f20f1645434": "An H.264 encoder is installed, but none passed the one-second test encode. If the GPU was busy, check again.",
+  "ba5e2c560dd26d57": "No H.264 encoder passed the test encode. Install GStreamer's plugins: one of nvh264enc, vah264enc, x264enc or openh264enc.",
+  "2a1c1f489e6714b0": "NVIDIA's encoder reads each program's frames straight from the GPU.",
+  "fce6aa0c10874b0c": "NVIDIA's encoder needs GStreamer's OpenGL plugin.",
+  "b6490beed2cb936a": "Hosted programs draw with the GPU.",
+  "9165a8ccefc66d44": "This server has a GPU, but T3 Code can't open it. Add your user to the render and video groups. Until then, hosted programs will be slow.",
+  "6b6a59977bc6fafc": "No GPU found. Hosted programs still work, but slowly.",
+  "92a109e51e23881d": {
+    "i": 1,
+    "v": "v"
+  },
+  "7c0fde9d9990a686": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " is a different project with the same name, not the Blender Lab MCP. Install the official one, or set its path below."
+  ],
+  "bbc11b9f4c0b8ba7": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " didn't answer when T3 Code started it, so agents get no Blender tools. Reinstall it, then check again."
+  ],
+  "9a397640135c1803": "Agents need the official Blender Lab MCP server. The pane works without it.",
+  "7c26d4f38c0094aa": "The result is kept until you check again, such as after installing something.",
+  "021b62ff834041f0": "Install what's missing",
+  "ec5d04aa0c3eed05": "An agent is installing what's missing",
+  "26c7f14fb81274cb": "An agent can install it in a new thread, asking for your password in a private card, never in chat. Or run the commands yourself. T3 Code never installs system packages itself.",
+  "0d7eb1eeb33375bb": "T3 Code checks again when the agent finishes.",
+  "a19376d3fce3f52d": "Install with an agent",
+  "5dee7399d93445e1": "Hide the commands",
+  "fbb5ec917cc3451d": "Show me the commands",
+  "db2f53db5e812a59": "Copy commands",
+  "4cb6d554a673c680": ["Allow agents to use ", ["program"]],
+  "424b5274fe009b79": "That isn't valid JSON.",
+  "52856fdcf4abeb0b": "What saving runs",
+  "76238a49b07090c5": "The server sent no revision to confirm. Update T3 Code there.",
+  "3bc9efb0c0d9dcde": ["That isn't a valid profile: ", ["detail"]],
+  "9fe38ba45ff9c672": ["That isn't a valid override: ", ["detail"]],
+  "86045bd6fe1d5bc7": ["Keep its id, ", ["id"], "."],
+  "078d4e914a82a713": "Reset",
+  "d5dd8a8ca0673c4b": "Go back to T3 Code's own profile?",
+  "fd71fd384f173baf": "Delete",
+  "959cd4009c677554": "Delete this profile? Neither you nor agents can open it after.",
+  "edafc3f3811b71b3": [
+    "Looks for ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "ba9f5a5ec6380928": "None of them is on this server now.",
+  "8e39a81628bf290d": [
+    "On this server that is ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "467b18c8375d1f69": "Changed since you confirmed it",
+  "66fe780bb4fa85a6": "Review what this profile runs",
+  "6b8d8646063032f4": "The profile, or the program it finds, is no longer what you confirmed. The program, command and environment below run as you on this server whenever it opens. Until you confirm them again, agents open it only in Full-access threads.",
+  "28454fa413be056d": "No one has confirmed it since it was made or last changed. The program, command and environment below run as you on this server whenever it opens. Until you confirm them, agents open it only in Full-access threads.",
+  "bd9fb16e4cca29c6": "Confirm",
+  "4fe7dc71575846bd": "Confirming needs terminal access on this server.",
+  "dcf6f95455fa2c8c": "Allow agents",
+  "d75f242a0aa86c9b": "Agents may open and drive this program with T3 Code's program tools.",
+  "5b13bfa9128451b3": "Agents can't open or drive this program; T3 Code refuses its program tools.",
+  "ac96efea42be2681": "Preview it to see what it runs. Saving confirms exactly that.",
+  "dfcf005a46ec9975": "Saving confirms that this runs as you on this server whenever it opens:",
+  "7dd084b02f7c4f50": "Preview",
+  "96983ec35b970048": "Save",
+  "85735d42eb8fd461": "T3 Code builds this program's launch itself, so its profile can't be changed here.",
+  "fb793ea73d848696": "Changing profiles needs settings and terminal access on this server.",
+  "d2b42fb3c6f4c50e": [
+    "Your changes to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", as JSON. Fields you leave out follow T3 Code's updates."
+  ],
+  "cb5d16918aa62e4a": "The whole profile, as JSON.",
+  "01aae880a05d9548": "Edit",
+  "c1686e1830394685": "Profiles",
+  "27a6ab4e3e928ef3": ["A profile already has the id ", ["id"], ": choose another."],
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "25190d547e1929cc": ["~", ["memory"]],
+  "50304d53995700e9": "Update T3 Code on this server to see its program profiles.",
+  "7ee8c5f378d39e59": "This server runs hosted Blender only.",
+  "78503ad7e0f95bf2": "Couldn't load this server's program profiles",
+  "108582990edff32b": "Retry",
+  "c8070d6cbff679ac": "Create with agent",
+  "4a198c45b5786b12": "Add profile",
+  "9812709ce1f3ce65": "Program",
+  "968f9a17418fc998": "Installed",
+  "dc2d8590d4e1a7f6": "Confirmed",
+  "3f370791480381e3": "Tested",
+  "fc07e554ca1812a1": "Agents",
+  "256fd290e16a9958": "Memory",
+  "d1b7775fe90528c6": "Name a program no profile covers yet, and an agent sets it up in a new thread.",
+  "0afda001f6c54c02": "Turn on Hosted programs first: the agent sets the program up with T3 Code's program tools, which agents only get while it is on.",
+  "f256d224089a7086": "New profile",
+  "6b3417fdcb9fe8ef": "Say how to find the program, what to run and what it opens. Saving confirms what it runs.",
+  "e4c5a9ac4a6b14fa": "Shipped",
+  "95eb52827436145b": "Yours",
+  "d08b99fd7a26c2dc": "Agent-made",
+  "d38c4cabc1573a6b": "Not checked",
+  "6488a89429ce671f": "Yes",
+  "3e1c961b12afae84": "No",
+  "3ba1edb6c91dadba": "Review",
+  "e3757709e7892dda": "Not yet",
+  "c753e66d3681faf0": "Program tools only",
+  "7bc86169e700e37b": "Off",
+  "f6ef48e174f2b000": "Not measured",
+  "45134e96f3dbce61": "Off cuts off T3 Code's program tools for it.",
+  "415041323c5dd4a8": [
+    "Off cuts off T3 Code's program tools for it and its ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " and",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " MCP servers."
+  ],
+  "17e7cfe4ec41200d": "Its plugin also stops listening for agents, so an MCP an agent wired to it itself is cut off too.",
+  "25d7cfe716aa029d": "An MCP an agent wired to the program itself stays connected while the program runs.",
+  "b174e201969f24fa": "The program's own port stays open while it runs, so an MCP an agent wired to it itself still reaches it.",
+  "9c4fb0225656e3d1": "Other accounts on this computer could reach that port too.",
+  "e05ff1cbe5663da8": [
+    "the ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " T3 Code finds"
+  ],
+  "c377597fe368261e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", where T3 Code found ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "a9c0f2f9645f76e6": "the file it opens",
+  "36b6ca159aa0c3ab": "the folder it opens",
+  "e4cd65c52d40e0ab": "a free port for this launch",
+  "4c591b1f40fe4deb": "this launch's own id",
+  "67b1761d5ead6642": "T3 Code's control add-on, written for this launch",
+  "aa063ad3d5deee15": "T3 Code's private control socket for this launch",
+  "0d837e9aa562f9e0": "a free port for the agent's MCP connection",
+  "cfa31117569c9fb4": "the file's revision as it opens, to notice later changes on disk",
+  "0e64cbb2d1f8b526": "the recovery copy being restored",
+  "0b334930e7b057a2": "this launch's own copy of the Blender MCP add-on",
+  "9fb547f46ba89b12": "a private runtime folder for this launch",
+  "ab248548b0c69004": "a private temporary folder for this launch",
+  "32bd2f56b3e132f4": [
+    "this thread's own temporary folder for ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", kept after a crash so its own recovery finds it"
+  ],
+  "702984a0369d966d": "T3 Code's copy of your Blender settings",
+  "3d7d1f087734dec6": "the hidden display",
+  "8248339898bc16f0": "the hidden display's X11 server",
+  "65efc2156b97dda4": "your PipeWire socket, when there is one",
+  "c47edffd6bc652b5": "your PulseAudio socket, when there is one",
+  "aece388273d02a9a": "the MCP server T3 Code's setup check finds",
+  "ff238ed5d42fd4bb": "a private temporary folder for the MCP server",
+  "9bccd784f0f1c113": "the name of this launch's own Wine desktop",
+  "a180f47068352d33": [
+    "Added except for a thread's own working copy in Full access outside Plan mode:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "100dfc0e86b4ff20": [
+    "Added to a working copy an agent opened, while its thread's session holds the MCP and agents are allowed, and to a master while agents are allowed: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "13aa07a77fbac451": [
+    "Added when T3 Code could copy the Blender MCP add-on for this launch:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1d287d785ea947e4": [
+    "Added while the Timeline is shown: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6107eaf1df9f7682": [
+    "Added when restoring a recovery copy: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Hosted programs are off, so sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
+    "Not checked yet: sessions run the ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " setup finds once it has checked."
+  ],
+  "f5a5f1328962673a": [
+    "This server can't host programs, so sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "ae092e17cce70cee": [
+    "Checked: setup couldn't find an executable ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", so sessions get none."
+  ],
+  "eeb0ebbeead57002": [
+    "Checked: sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", because the one found isn't Blender Lab's."
+  ],
+  "cd69385fbba864a9": [
+    "Checked: sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", because it didn't answer when T3 Code started it."
+  ],
+  "70b96ee56add441a": [
+    "Checked: sessions get no ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " until the rest of setup is done."
+  ],
+  "9188b3d42439de7d": "Blender writes quit.blend as it quits and autosaves every few minutes. T3 Code keeps the newest as the thread's recovery copy.",
+  "ebf8596a7df168df": [
+    "TouchDesigner has no timed autosave. If it crashes it writes",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " beside the project, which opens in safe mode, and T3 Code keeps a copy as the thread's recovery copy. That location is from TouchDesigner's documentation and hasn't been checked under Wine."
+  ],
+  "89ad2d1e3395a5d9": "Wine draws TouchDesigner 22 px short of the window, so a thin strip shows at the bottom of the pane.",
+  "c093113f5576866d": "FreeCAD autosaves recovery files into this thread's own temporary folder for it, apart from your desktop FreeCAD's. After a crash or a stop, FreeCAD offers to recover them when you open it again in this thread; a clean close or a discard removes them.",
+  "e76c9881d196ff4d": "Program",
+  "f22afbb26b6b3982": "Environment",
+  "15b2f5614cb2441e": "Nothing added",
+  "792b1f17522966c7": "None registered",
+  "a9a80d7e4fb398b9": "Not installed",
+  "a1feae71c32a66af": "Unconfirmed",
+  "cadcdc7c62ccd6e9": "Changed by you",
+  "824b0d88048386ab": "Not tested yet",
+  "e82d11aed20c29c5": [
+    "Found at ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "218af31820c3b2bb": "Added to your own environment, without T3 Code's own variables or the ones that point at your desktop's display, audio or Blender settings.",
+  "e261d3970645d936": "Added to your own environment, without T3 Code's own variables or any other BLENDER_ ones.",
+  "20d7b4e1a33d6c40": "No tool is allowed in Plan mode: every one counts as writing.",
+  "f32079d9d7f7fd15": [
+    "Allowed in Plan mode: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Every other tool counts as writing."
+  ],
+  "be5e6754a64e702f": "Audio",
+  "36d9a61323aa0a16": "On. Its sound reaches your PipeWire, which also gives it your microphone. Turning audio off is not a barrier to the microphone.",
+  "9985a9b42aabd924": "Off. T3 Code doesn't pass your PipeWire or PulseAudio sockets to it, so it gets neither your sound nor your microphone through them. A profile with audio on gets both.",
+  "c87391be780b8207": "Opens",
+  "7ac2684d9a995d3c": "A folder, worked on in place",
+  "8b98dca16a62afad": "Empty, with no file",
+  "144b375f56e54909": "A working copy of the file",
+  "9084dc9d970d3c46": "The file itself",
+  "f1c2b5efcc7cc7e7": "Unsaved changes",
+  "9c4f9455f47f060f": "From its control hook",
+  "a036b42b2812ef2f": [
+    "From the window title, which shows ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "while there are unsaved changes"
+  ],
+  "47a7b744e789a17a": "Unknown: T3 Code can't read it, so it never assumes the file is saved",
+  "2d0a00014ad6ac24": "Recovery",
+  "9b513d02f23c1de0": "Shared",
+  "2404114e3108bd96": "It runs in your own Wine prefix, so it shares your TouchDesigner's preferences, recent files, licence and startup components. An MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents.",
+  "cf62c1f22370cfea": [
+    "Budgets ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of RAM, learned from its runs"
+  ],
+  "9d61424aaa5f14c9": [
+    "Budgets ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of GPU memory, learned from its runs"
+  ],
+  "8d007b29329d4d97": "Opening it waits or asks when the computer can't fit that. T3 Code never stops a running program to free memory.",
+  "1acdaf7def4a1781": "Not measured yet",
+  "510b57f9fa3550cb": [
+    "Expects about ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of RAM"
+  ],
+  "c2a273ae193c98f2": [
+    "Expects about ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of GPU memory"
+  ],
+  "c394f1fcbb9ca055": "Integrated: its memory is system memory, counted there",
+  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
+  "9e55463a3cb05793": "Kernel (DRM fdinfo)",
+  "e02f0888611a89f2": "Can't be read: only system memory counts",
+  "b4720fa307ac2528": "nvidia-smi didn't answer, so only system memory counts.",
+  "3c09ff93712fe71b": [
+    "T3 Code can't read ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "'s memory, so only system memory counts."
+  ],
+  "c131277156b1638a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " doesn't report the card's memory size, so opening isn't checked against this card."
+  ],
+  "b8c5c15ba9cee8e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " doesn't report the card's total use, so opening isn't checked against this card."
+  ],
+  "c6129d1782ea8b0b": "GPU memory",
+  "7a25612a41e31e01": "This server has no heavy-run queue, so opening a program isn't checked against its memory.",
+  "3edf63ee006af6f7": "No GPU found: only system memory counts.",
+  "7c7a92e1302bb9ab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " of",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " used"
+  ],
+  "af0da5c6f27129af": "AMD doesn't say which GPUs are integrated, so one with under 2 GB of its own memory counts as integrated, and one given more counts as a separate card.",
+  "ed9226e4c8b1f511": "Krita",
+  "cb3480fe78f8d8dc": "The Flatpak, or my launcher at ~/bin/krita",
+  "172c7da3688031b6": "Open the thread that tested it",
+  "0bcfef40855e4734": [["program"], " as T3 Code tested it"],
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " isn't installed here. Turn on Hosted programs above, and an agent can install it in a new thread."
+  ],
+  "2597a483c1407420": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " isn't installed here. An agent can install it in a new thread, asking for your password in a private card, never in chat, and asking you before it installs any other code. T3 Code checks again when the agent's turn ends."
+  ],
+  "c1eb47899f84e6a5": "Open setup thread",
+  "4beac7ea362826be": "Install with agent",
+  "b567168e4c676ca1": "Program",
+  "de6c80034f64b78b": "Notes for the agent",
+  "d3aceceab789d137": "The agent works in a new thread with your default model and mode. It writes the profile, test-launches the program, closes it and reports back with a screenshot. It proposes an existing MCP for the program and asks before installing any other code. Below Full access you confirm the profile here before it can test it.",
+  "d7875dc0ff113211": "Start setup thread",
+  "98399da1ccb922ae": "Not tested yet. T3 Code marks it tested once a launch of this version shows the window its profile names and answers a close.",
+  "84812cd3f5eaf115": [
+    "Tested ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": its window matched and it answered a close."
+  ],
+  "93377b6d3585631b": ["Running programs (", ["count"], ")"],
+  "1f440f44aec6dbec": ["GPU ", ["size"]],
+  "e7b9c1f97bbac2ed": ["Held working copies (", ["count"], ")"],
+  "7bdc62524c9ccd58": "Couldn't delete the held working copy",
+  "b7075a3132c83f8f": "No hosted programs are running",
+  "7fa44ae36dfcc482": "Each thread's hosted programs show here while they run.",
+  "75daeb1e9b041511": "Unknown thread",
+  "6d24969032ce53a0": "No working copies are held",
+  "3d0a18ffc243356c": "When a thread settles or is archived, T3 Code moves its agent's working copy out of the project and holds it here, so the thread can pick it up again, for up to 30 days.",
+  "9707a2e1fe89d0a0": [
+    "A newer save came in while T3 Code was moving this working copy, and another file took its place at ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 Code left that save beside it, at",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", and moved neither."
+  ],
+  "67bf03d3fe28f37c": [
+    "Left in the project at ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": T3 Code couldn't be sure it is its own working copy, so it didn't move it."
+  ],
+  "d9c9ddf6ca120b71": [
+    "Copy of ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". The master has changed since. Kept until ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "5729782645415c3f": [
+    "Copy of ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Kept until ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "77e2ba01461cdf5f": "Delete",
   "552e844450a93349": "Browser profile data is not available to clear.",
   "80015361e96c9fa9": "System",
   "a5e20701f9d2dcdd": "Light",
@@ -17226,9 +18789,10 @@
   "ccc1e5c173b087a2": "Boring sidebar (group by project)",
   "450a2adc716f74ab": "Keep this machine's related threads together in the sidebar, with threads from other projects and machines. Its agents can read and change groups. Turn it on for each machine. While off, its threads keep their groups but nothing shows them.",
   "2f50aa20dc2b1bf0": "Thread groups",
-  "cb6e8342b756a092": "beta group related threads sidebar machines",
   "d15c3375b72fa1de": "Show folder threads on two lines: the title, then the items you place on the sidebar thread card in Appearance.",
   "6601877529f4e924": "Two-line folder rows",
+  "3c308ae0ad70a2b1": "Right-click a thread to open it in its own window.",
+  "d5955ff43dc976f4": "Thread pop-out windows",
   "53d1365efb943e75": "Share a thread with a guest who watches it live in a browser and sends messages you approve. Sign in to T3 Connect to use guest links.",
   "8d64869059ad6f90": "Guest links",
   "1c1929d5704758d3": "Linked environments",
@@ -17237,7 +18801,6 @@
   "1740c3938dd7faa9": "How many skipped runs each workflow keeps in its history. Older skipped runs are deleted; runs that did something are always kept.",
   "a8db80235fa5f820": "Reset skipped runs kept to default",
   "b02798098387a77e": "Skipped runs kept",
-  "bb45f1f3e73b1a88": "Mixed",
   "1fdf38562bbcf86e": "Show a predicted next message in the empty composer after a Claude or Codex turn. Tab uses it. Each is an extra cached request on your plan. Needs Codex 0.165+. Claude threads update on restart.",
   "ab8c13ed56c1c28b": "Suggest next prompt",
   "4674823505f89562": "Agents reach HTTP MCP servers through T3 Code, which signs them in and keeps the sign-in out of the agent's config. Servers signed in elsewhere sign in again here. Open threads switch over when their agent restarts.",
@@ -17484,7 +19047,6 @@
   "77ed3a8ee4c895f3": ["Move ", ["name"], " up"],
   "efea9381e4240de0": ["Move ", ["name"], " down"],
   "83cae9e2273bb008": ["Forget ", ["name"]],
-  "e78e2b3c49707388": "Not connected",
   "6cb2ba29a0e46a59": "Microphone testing is unavailable in this browser. Use HTTPS or the desktop app.",
   "e1acd960a4559a88": "No audio was recorded. Try again.",
   "d951f80d14c53fe4": "Could not record microphone audio. Try again.",
@@ -17507,6 +19069,17 @@
   "9c44d877725e13a7": "Connect to your server from your phone or tablet.",
   "a70037f5ab490816": [["store"], " link"],
   "cdcdc54a444a3636": "Scan with your phone camera.",
+  "4d8e39af5dac3ee2": "All languages",
+  "a08041ce01ad26cd": "Search models",
+  "09239b357ef4f844": ["Filter by language: ", ["languagesLabel"]],
+  "8718916fbebbc891": "Search languages",
+  "77dce8bc4cb85009": "Browse models by language",
+  "ef01f3dbff322a51": ["Sort and filter models: ", ["sort"], ", downloaded only"],
+  "4b3d0128311d3d2f": ["Sort and filter models: ", ["sort"]],
+  "dc4980666a27677e": "All languages",
+  "111dbc8f88feacff": "No languages match.",
+  "003aa9115365f752": "Sort by",
+  "736406a96ddadcd8": "Downloaded only",
   "3f2d35c74165d3fb": [
     "We do not recommend managing multiple ",
     {
@@ -17526,6 +19099,16 @@
   "ef17f1556922239b": "Notifications are unavailable in this browser. Sound only is still available.",
   "9ee6f063bf6f5ed6": "Allow notifications in your browser or system settings, then choose this option again. Sound only is still available.",
   "492e983fffbd2d95": "Thread notifications",
+  "09b131a81b2a523b": "Couldn’t start signing in with OpenRouter. Try again.",
+  "02157f2744ed96c4": "OpenRouter didn’t accept this sign-in. Sign in again.",
+  "293d38ac52586556": "Couldn’t reach OpenRouter. Try again.",
+  "e395a22746810e5d": "This OpenRouter sign-in expired. Sign in again.",
+  "f4abbd30baa9742f": "OpenRouter didn’t accept this code. Sign in again.",
+  "3b93e2367d454a12": "Code from OpenRouter",
+  "efe494823426a7f9": "Sign in again",
+  "fa06965dfd9ea0d0": "Sign in with OpenRouter",
+  "afbadb4e8f9cf280": "Finish signing in on OpenRouter, then come back here.",
+  "394673f8222519ae": "or paste an API key",
   "6fecb28c9edcca49": ["The license manifest request failed with status ", ["status"], "."],
   "3da7bd7eaf07f4f9": "The license manifest could not load.",
   "fde6363e9a175991": "The license manifest took too long to load.",
@@ -18044,7 +19627,6 @@
   "dafdcff7a36c60ef": "Grok Build account",
   "5c1087e4c251fd0e": "Using CURSOR_API_KEY. Remove it from this provider's environment to use browser sign-in.",
   "8692642720160391": ["Reset ", ["provider"], " provider settings to default"],
-  "1a0c999db1e9896a": "Add provider",
   "5f4280344b1853ea": "Refresh provider status",
   "2aa206bd0360e04e": [["name"], " setup"],
   "adee23dfba3ea5b5": "Device that runs this provider.",
@@ -18093,6 +19675,167 @@
   "db1e3734340dd332": "Could not save pull request routing permission",
   "e91d7f236678f00d": [["environment"], " pull request routing"],
   "ae4761ddc038b102": "Machines you trust here can read PR data through each other's source control access. Enable both machines. Read and act may use broader permissions than the machine that owns them. This applies only to this device.",
+  "06b1ecea7b15828d": ["Read replies aloud with ", ["name"], "?"],
+  "bee4ec4cd3cfddf7": "Updating the key keeps read aloud on.",
+  "d714166664a03cf0": [
+    "Everyone using ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " for dictation or read aloud on",
+    " ",
+    {
+      "t": "strong",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    " ",
+    "will lose access."
+  ],
+  "6a2aa7285096e11d": [
+    "Replies you play are sent to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " through",
+    " ",
+    {
+      "t": "strong",
+      "i": 2,
+      "c": {
+        "i": 3,
+        "v": "v"
+      }
+    },
+    ", which bills its API key. The key is shared with dictation."
+  ],
+  "82c3fa468dc6423c": [
+    "Connect to ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " to continue."
+  ],
+  "b0900f4938210634": "API key",
+  "0387aace40c65bee": ["Stop using your ", ["name"], " file; the file stays on disk"],
+  "d810ec7c6078968a": ["Delete ", ["name"]],
+  "d36051f565e7adbe": "Could not download the model. Check the environment’s connection and disk space.",
+  "0a75e07822f0a9dc": "Could not change the model. Try again.",
+  "b04636a77e7686a9": "Recommended",
+  "d7a188a723ac7d5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " language"],
+        "other": [["count"], " languages"]
+      }
+    ]
+  ],
+  "382b5d1725db7488": [["name"], " download progress"],
+  "43585b71a2f6edd2": "Verifying download…",
+  "f3df412f1662e110": [["percent"], "% downloaded"],
+  "635dac88b4f0e978": ["Cancel ", ["name"], " download"],
+  "71c234bec79ffadf": "Word timing",
+  "3c7e71927fd34fac": "Follows each spoken word exactly and starts reading right at the word you pick. Without it, the highlight is estimated. The model is for non-commercial use only.",
+  "6824eba4ad58e35a": "Cancel word timing download",
+  "6914a3bab90407f8": "Delete the word timing model",
+  "28b12cbfd2d8ff59": ["Download ", ["size"]],
+  "5980af7915ca477f": "No speech model file was found at that path.",
+  "f604a0ac7b8d5637": "Path to a model file or folder already on this environment",
+  "18cdcfdb859e8bde": "Already downloaded elsewhere? Paste the model file or folder path",
+  "4c322a734555389a": "Smallest",
+  "7cf85962765685ae": "Downloaded once to the selected environment, which reads replies without the text leaving it.",
+  "5022f68899d7f68b": "Search speech models",
+  "a895ce2cca36dcc5": "Read-aloud models",
+  "885e0aee8c35a656": "Could not load speech models. Check the selected environment and provider configuration.",
+  "261386581f512a13": "Speech provider",
+  "9ed2e7d282523c0e": [
+    ["environment"],
+    " has no ",
+    ["company"],
+    " API key. Add one with the key button."
+  ],
+  "effc8d20d853fff8": [
+    "This environment has no ",
+    ["company"],
+    " API key. Add one with the key button."
+  ],
+  "281d3070965b1ad3": "Read completed replies with the play button beside Copy. Hosted providers receive the response text through the selected environment; a local model runs on it.",
+  "6245b7bc0bbe2c25": "Read-aloud provider",
+  "2852779774344558": "Chosen environment (unavailable)",
+  "53e6bb4bce806746": "unavailable environment",
+  "16686b85fec51704": "System voices",
+  "dae732e30148d98c": "Off",
+  "d5d3f2346f187a20": "Manage read-aloud key",
+  "b4ce3aedbbaf7da7": "Model",
+  "22ad648f364e866c": ["The ", ["company"], " model that reads replies aloud."],
+  "46358e5ef2c56554": "Read-aloud model",
+  "19e2a9ff13a49122": "Voice",
+  "eebf4c72cea52c81": "An empty value uses the provider’s default voice.",
+  "3a00471c7a24c9ca": "Default",
+  "191adbb054026bc0": "Read-aloud voice",
+  "97f5396b2104de65": "Search voices",
+  "95392c8b9041ca83": "Default voice",
+  "b971c34c2a6001c1": "Speed",
+  "b406fdff78ca6204": "Playback speed.",
+  "06159fe223ae0433": "Skip code blocks",
+  "8e581086faee8a75": "Read the prose and inline identifiers without narrating fenced code blocks.",
+  "a7ed9f047a895afc": "Skip code blocks when reading",
+  "c4bc14284dfb850e": "Preview",
+  "327315889483ee44": "Play a short sample using the selected speech provider.",
+  "184c28e16922152d": "This is T3 Code. Your agent’s response is ready to read aloud.",
+  "95be9183d2878d55": "Stop preview",
+  "92d17671e6a4dff8": "Play preview",
+  "41713934f94f2521": [
+    "Using your file at ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bff944189ba9c100": "Download",
+  "b3976c9787134fd1": "Selected",
+  "f4c5cba0cd5dbb68": "Use model",
+  "0b5ab0399461fdbd": "Use existing",
+  "b2ae5ae37b088f1b": "No models match.",
+  "3b7e02db063aee0c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "t": "span",
+      "i": 2,
+      "c": [
+        "via",
+        " ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ]
+    }
+  ],
+  "26aafec418058787": "On this device",
+  "23196cabaa71f1da": "On an environment",
+  "0380a55af2abd035": [
+    "Cloud via ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6793112a0a873441": "Manage key",
+  "172bd168010e1783": "No speech model matches.",
+  "15cf1e5f6faf65ee": "No voice matches.",
   "add9fe899cdbb545": "Connect to this environment to rename it.",
   "b628f596e7e9e45d": "Update T3 Code on this environment to rename it.",
   "d9b307729a2ddeaf": "Machine name",
@@ -18300,6 +20043,8 @@
   ],
   "356a351409aa54b5": [["label"], " server"],
   "7c16da895b8f6c2a": "Update",
+  "36fe056f9e13d36f": ["Unpin ", ["label"]],
+  "b71568956ab7ff02": ["Pin ", ["label"]],
   "b0c86b3130480d20": ["Switch off ", ["label"]],
   "84cc62623bcaa084": ["Switch on ", ["label"]],
   "9e36adf4dc5897ed": "Switch off",
@@ -18370,11 +20115,6 @@
   "0f484a0f0e6fd385": ["Loading scheduled tasks on ", ["environments"]],
   "b8a4f85c2d1fe38e": ["Could not load scheduled tasks: ", ["environments"]],
   "8e9ec7138b378b59": ["No tasks on ", ["environments"]],
-  "ee29435a561b86a5": "Not scheduled",
-  "91c0fe1419e4a850": "in under a minute",
-  "7137f6f0bd5b92f5": ["in ", ["minutes"], "m"],
-  "6a7f69bef2f46ade": ["in ", ["hours"], "h"],
-  "1f2255cd761b5a11": ["in ", ["days"], "d"],
   "c234d189cb320d47": "Never run",
   "fc52382a95ac165d": "Running",
   "5ff891d376a6312e": "Succeeded",
@@ -18399,8 +20139,8 @@
   "5c31830a0107114a": ["Delete \"", ["title"], "\"?"],
   "916cac37cfe13e64": "This cannot be undone.",
   "b0526919863fa87e": "Could not update scheduled task",
-  "93efe2d31392f93f": "Paused",
   "1c4e8f979f5fe1f0": "Listening",
+  "ee29435a561b86a5": "Not scheduled",
   "9eef6c4b1c023fee": ["Enable ", ["title"]],
   "8e922e5211799412": ["Actions for ", ["title"]],
   "8b56e0605e19e3dc": "Scheduled run",
@@ -18770,7 +20510,7 @@
   "5b0e2687bc15a535": "Sidebar thread rows",
   "7ab7e47220db2448": "Default diff file state",
   "705185649eb930eb": "Diff whitespace changes",
-  "462923364881e9ec": "Open pull requests and changes panels proactively",
+  "1108860eb12b1a2c": "Open subagents, pull requests, and changes panels proactively",
   "086390aaf8ac8864": "Show skills in slash menu",
   "a8b9148b7c375981": "Rich text composer",
   "707775b217e0ff0b": "Send shortcut",
@@ -18882,7 +20622,7 @@
   "ff16061e72d7207b": "Reset default diff file state to default",
   "2af9803f8d97f2e2": "Collapsed",
   "0f2f621b14cb9594": "Expanded",
-  "ac6e0ccffc526b89": "Open linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.",
+  "5343a6d5a58c9fee": "Open active subagents and linked pull requests first. Otherwise, open Changes for edits to at least 3 files or 50 lines.",
   "04f0afcb696860e0": "Reset proactive panels to default",
   "d0f59e3bd18a620a": "When to compact an idle Claude thread over 200,000 tokens: after you return, just before its prompt cache expires, or never. Each Claude provider can override this.",
   "c4187917b1a58a7f": "Reset compact idle threads to default",
@@ -19137,634 +20877,6 @@
   "be82bbfef472ab44": "No settings found",
   "6dc60d2bf74253b3": "Show all navigation entries",
   "4ffc7bec32e0b867": ["Navigation entries: ", ["enabled"], " of ", ["total"], " on"],
-  "536b5109043c5953": "Let T3 Code run desktop programs on this server on a hidden display, one of each per thread, so you can watch and steer them in a pane beside the chat. Linux only. Programs on your own desktop are never touched.",
-  "f6483d82e88034c7": "Hosted programs",
-  "c1686e1830394685": "Profiles",
-  "25190d547e1929cc": ["~", ["memory"]],
-  "50304d53995700e9": "Update T3 Code on this server to see its program profiles.",
-  "7ee8c5f378d39e59": "This server runs hosted Blender only.",
-  "9812709ce1f3ce65": "Program",
-  "968f9a17418fc998": "Installed",
-  "dc2d8590d4e1a7f6": "Confirmed",
-  "3f370791480381e3": "Tested",
-  "fc07e554ca1812a1": "Agents",
-  "256fd290e16a9958": "Memory",
-  "e4c5a9ac4a6b14fa": "Shipped",
-  "95eb52827436145b": "Yours",
-  "d08b99fd7a26c2dc": "Agent-made",
-  "d38c4cabc1573a6b": "Not checked",
-  "6488a89429ce671f": "Yes",
-  "3e1c961b12afae84": "No",
-  "3ba1edb6c91dadba": "Review",
-  "e3757709e7892dda": "Not yet",
-  "c753e66d3681faf0": "Program tools only",
-  "7bc86169e700e37b": "Off",
-  "f6ef48e174f2b000": "Not measured",
-  "f22afbb26b6b3982": "Environment",
-  "15b2f5614cb2441e": "Nothing added",
-  "792b1f17522966c7": "None registered",
-  "be5e6754a64e702f": "Audio",
-  "36d9a61323aa0a16": "On. Its sound reaches your PipeWire, which also gives it your microphone. Turning audio off is not a barrier to the microphone.",
-  "c87391be780b8207": "Opens",
-  "7ac2684d9a995d3c": "A folder, worked on in place",
-  "8b98dca16a62afad": "Empty, with no file",
-  "144b375f56e54909": "A working copy of the file",
-  "9084dc9d970d3c46": "The file itself",
-  "f1c2b5efcc7cc7e7": "Unsaved changes",
-  "9c4f9455f47f060f": "From its control hook",
-  "a036b42b2812ef2f": [
-    "From the window title, which shows ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    "while there are unsaved changes"
-  ],
-  "47a7b744e789a17a": "Unknown: T3 Code can't read it, so it never assumes the file is saved",
-  "2d0a00014ad6ac24": "Recovery",
-  "1acdaf7def4a1781": "Not measured yet",
-  "510b57f9fa3550cb": [
-    "Expects about ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " of RAM"
-  ],
-  "c2a273ae193c98f2": [
-    "Expects about ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " of GPU memory"
-  ],
-  "824b0d88048386ab": "Not tested yet",
-  "93377b6d3585631b": ["Running programs (", ["count"], ")"],
-  "b7075a3132c83f8f": "No hosted programs are running",
-  "7fa44ae36dfcc482": "Each thread's hosted programs show here while they run.",
-  "37b88050571ee321": "Running programs",
-  "9658ac3f0c0c809f": "hosted programs blender quit memory 3d thread",
-  "37fe8c5f8b21a520": "blender hosted programs setup install check labwc gstreamer encoder gpu hidden display linux agent commands",
-  "5edc8791ab5742b5": "Program profiles",
-  "40ed7ba4297232cb": "hosted programs profiles blender command environment mcp audio microphone memory",
-  "6fe5eb7b48c6844e": "Flatpak and Snap builds of Blender aren't supported yet. Settings › Hosted programs says how to use another Blender.",
-  "fd62bb766cc0cbd4": "Switch on Hosted programs in Settings › Hosted programs to watch and steer Blender here.",
-  "623fbf4b5e83c8e4": "T3 Code hasn't checked this server yet. Open a .blend in hosted Blender, or check it in Settings › Hosted programs.",
-  "3bd6c1a2b1aac9be": [
-    "This server is missing: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Settings › Hosted programs can install them with an agent or show you the commands."
-  ],
-  "78503ad7e0f95bf2": "Couldn't load this server's program profiles",
-  "108582990edff32b": "Retry",
-  "e05ff1cbe5663da8": [
-    "the ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " T3 Code finds"
-  ],
-  "c377597fe368261e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", where T3 Code found ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
-  "a9c0f2f9645f76e6": "the file it opens",
-  "36b6ca159aa0c3ab": "the folder it opens",
-  "e4cd65c52d40e0ab": "a free port for this launch",
-  "4c591b1f40fe4deb": "this launch's own id",
-  "67b1761d5ead6642": "T3 Code's control add-on, written for this launch",
-  "aa063ad3d5deee15": "T3 Code's private control socket for this launch",
-  "0d837e9aa562f9e0": "a free port for the agent's MCP connection",
-  "cfa31117569c9fb4": "the file's revision as it opens, to notice later changes on disk",
-  "0e64cbb2d1f8b526": "the recovery copy being restored",
-  "0b334930e7b057a2": "this launch's own copy of the Blender MCP add-on",
-  "9fb547f46ba89b12": "a private runtime folder for this launch",
-  "ab248548b0c69004": "a private temporary folder for this launch",
-  "702984a0369d966d": "T3 Code's copy of your Blender settings",
-  "3d7d1f087734dec6": "the hidden display",
-  "8248339898bc16f0": "the hidden display's X11 server",
-  "65efc2156b97dda4": "your PipeWire socket, when there is one",
-  "c47edffd6bc652b5": "your PulseAudio socket, when there is one",
-  "1d287d785ea947e4": [
-    "Added while the Timeline is shown: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "6107eaf1df9f7682": [
-    "Added when restoring a recovery copy: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "a9a80d7e4fb398b9": "Not installed",
-  "a1feae71c32a66af": "Unconfirmed",
-  "e82d11aed20c29c5": [
-    "Found at ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "218af31820c3b2bb": "Added to your own environment, without T3 Code's own variables or the ones that point at your desktop's display, audio or Blender settings.",
-  "aece388273d02a9a": "the MCP server T3 Code's setup check finds",
-  "ff238ed5d42fd4bb": "a private temporary folder for the MCP server",
-  "a180f47068352d33": [
-    "Added except for a thread's own working copy in Full access outside Plan mode:",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "13aa07a77fbac451": [
-    "Added when T3 Code could copy the Blender MCP add-on for this launch:",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "9188b3d42439de7d": "Blender writes quit.blend as it quits and autosaves every few minutes. T3 Code keeps the newest as the thread's recovery copy.",
-  "e261d3970645d936": "Added to your own environment, without T3 Code's own variables or any other BLENDER_ ones.",
-  "9985a9b42aabd924": "Off. T3 Code doesn't pass your PipeWire or PulseAudio sockets to it, so it gets neither your sound nor your microphone through them. A profile with audio on gets both.",
-  "100dfc0e86b4ff20": [
-    "Added to a working copy an agent opened, while its thread's session holds the MCP and agents are allowed, and to a master while agents are allowed: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "27fca4e4c100aab3": [
-    "Hosted programs are off, so sessions get no ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "0c454a8536dee9b3": [
-    "Not checked yet: sessions run the ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " setup finds once it has checked."
-  ],
-  "f5a5f1328962673a": [
-    "This server can't host programs, so sessions get no ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "eeb0ebbeead57002": [
-    "Checked: sessions get no ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", because the one found isn't Blender Lab's."
-  ],
-  "cd69385fbba864a9": [
-    "Checked: sessions get no ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", because it didn't answer when T3 Code started it."
-  ],
-  "70b96ee56add441a": [
-    "Checked: sessions get no ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " until the rest of setup is done."
-  ],
-  "ae092e17cce70cee": [
-    "Checked: setup couldn't find an executable ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", so sessions get none."
-  ],
-  "0e46665b786d66ef": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is waiting for you to save or discard."
-  ],
-  "e8a5faf95f2c080a": ["Open ", ["program"], "…"],
-  "abb7a84a908b76ad": "Show Programs",
-  "cefb0f560771dc8b": ["Quit ", ["program"]],
-  "402ce4ed6f3a8b47": "Hosted programs aren't available on this host.",
-  "4b31d93e30e2b7f8": "Programs",
-  "2c5102e714104f27": "Blender details",
-  "80dfb3287e18cb1f": "Nothing running",
-  "c54da0ae00065824": "Use + at the foot of the rail to open a program, or open a .blend file in the file preview and choose Open in hosted Blender.",
-  "da110b25dada6087": "Agent is working: input refused",
-  "34d1addd3b13b834": "Screenshot",
-  "1bcc2e62f18d1cb6": "Working on the original",
-  "d4707f1481f8e9e8": "The master, shared with the threads working on it",
-  "e6d490c0a69ca071": [
-    "Working copy of ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "27f3cda02607c690": "Uses the GPU",
-  "443f5bebd629aa63": "Change in Settings",
-  "9954c1c910b45117": "unsaved changes",
-  "d64484531a5bf4d1": "can't tell if unsaved",
-  "7d9ae5f8b20b842a": "agent working",
-  "3bc5519665b8498a": [["program"], " copies"],
-  "4fcb0b52495d93a4": "Not open",
-  "e24ee0e2576b5e62": "Shared with the threads working on it",
-  "fd066bdc6899069f": "Open a program",
-  "1541a8cad1944332": "Open",
-  "d0f250037df982f9": "Create a program profile with an agent",
-  "677e5b21b9a8a2a1": [
-    ["title"],
-    ", ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " running"],
-        "other": [["count"], " running"]
-      }
-    ]
-  ],
-  "1268bdc70c233005": "Didn't start",
-  "5f14529bf58c5504": "Create with agent…",
-  "2ffa86fd5748d588": "Unsaved: can't tell",
-  "8ed195c2190a21ae": "Can't tell if unsaved",
-  "79a6d392fcd082b7": ["Open ", ["program"], " directly…"],
-  "9da136cbb0d3062b": "Opens the file itself, not a working copy",
-  "d6375d3122590f06": ["Open ", ["program"], " as working copy…"],
-  "f3efd55d5f2aa383": ["Copy back to ", ["master"]],
-  "e3bbf8cfc388e3fb": ["Couldn't copy back to ", ["master"]],
-  "f8e39902f216fd4d": ["Copied back to ", ["master"]],
-  "fe5447fbfcc0e4aa": [["name"], " changed since this working copy was made"],
-  "7f94c94667de2eb1": [
-    "Copying back replaces ",
-    ["name"],
-    " with the working copy, and what changed in it since is lost."
-  ],
-  "fbf914272f5242ba": ["Replace ", ["name"]],
-  "424b5274fe009b79": "That isn't valid JSON.",
-  "9fe38ba45ff9c672": ["That isn't a valid override: ", ["detail"]],
-  "3bc9efb0c0d9dcde": ["That isn't a valid profile: ", ["detail"]],
-  "86045bd6fe1d5bc7": ["Keep its id, ", ["id"], "."],
-  "078d4e914a82a713": "Reset",
-  "d5dd8a8ca0673c4b": "Go back to T3 Code's own profile?",
-  "fd71fd384f173baf": "Delete",
-  "959cd4009c677554": "Delete this profile? Neither you nor agents can open it after.",
-  "66fe780bb4fa85a6": "Review what this profile runs",
-  "bd9fb16e4cca29c6": "Confirm",
-  "4fe7dc71575846bd": "Confirming needs terminal access on this server.",
-  "fb793ea73d848696": "Changing profiles needs settings and terminal access on this server.",
-  "d2b42fb3c6f4c50e": [
-    "Your changes to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", as JSON. Fields you leave out follow T3 Code's updates."
-  ],
-  "cb5d16918aa62e4a": "The whole profile, as JSON.",
-  "96983ec35b970048": "Save",
-  "01aae880a05d9548": "Edit",
-  "cadcdc7c62ccd6e9": "Changed by you",
-  "85735d42eb8fd461": "T3 Code builds this program's launch itself, so its profile can't be changed here.",
-  "4cb6d554a673c680": ["Allow agents to use ", ["program"]],
-  "edafc3f3811b71b3": [
-    "Looks for ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "ba9f5a5ec6380928": "None of them is on this server now.",
-  "8e39a81628bf290d": [
-    "On this server that is ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "467b18c8375d1f69": "Changed since you confirmed it",
-  "6b8d8646063032f4": "The profile, or the program it finds, is no longer what you confirmed. The program, command and environment below run as you on this server whenever it opens. Until you confirm them again, agents open it only in Full-access threads.",
-  "28454fa413be056d": "No one has confirmed it since it was made or last changed. The program, command and environment below run as you on this server whenever it opens. Until you confirm them, agents open it only in Full-access threads.",
-  "dcf6f95455fa2c8c": "Allow agents",
-  "d75f242a0aa86c9b": "Agents may open and drive this program with T3 Code's program tools.",
-  "5b13bfa9128451b3": "Agents can't open or drive this program; T3 Code refuses its program tools.",
-  "27a6ab4e3e928ef3": ["A profile already has the id ", ["id"], ": choose another."],
-  "4a198c45b5786b12": "Add profile",
-  "f256d224089a7086": "New profile",
-  "6b3417fdcb9fe8ef": "Say how to find the program, what to run and what it opens. Saving confirms what it runs.",
-  "e76c9881d196ff4d": "Program",
-  "20d7b4e1a33d6c40": "No tool is allowed in Plan mode: every one counts as writing.",
-  "f32079d9d7f7fd15": [
-    "Allowed in Plan mode: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Every other tool counts as writing."
-  ],
-  "62f022aa4f95a2d6": [["program"], " details"],
-  "940f3716f842de77": "Software encode: the GPU's encoder refused this stream, so the CPU encodes it",
-  "83c6a510a3f5c830": "Watch in mini-player",
-  "0208f851369dd82c": [
-    "Starting ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "…"
-  ],
-  "4f222bf28f382486": "Software encode",
-  "7d0fd0bf8ce51b3b": [["program"], " memory ", ["size"]],
-  "3b2feb5ce6093c9a": ["No GPU: ", ["program"], " will be slow"],
-  "56fc52ba2e222448": ["No GPU access: ", ["program"], " will be slow"],
-  "bd6a58395e1d19d4": ["Agents can use ", ["program"]],
-  "20e9f5a5845c66cd": ["Agents can't use ", ["program"]],
-  "19115238378aaf50": [
-    "Allow agents covers T3 Code's ",
-    ["program"],
-    " tools. An MCP an agent wired up itself isn't covered."
-  ],
-  "9c774c025c34022c": "Untitled",
-  "570542000af2d870": ["Couldn't reopen ", ["program"]],
-  "c6b6b783ac727e95": [["program"], " crashed"],
-  "927c81eb5825bd63": [["program"], " was closed"],
-  "66a4b3aec42cc2d4": [["program"], " didn't start"],
-  "0a03b9da46ed467c": [
-    "It had ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " open."
-  ],
-  "f403f10da44df991": ["Couldn't quit ", ["program"]],
-  "5804247e7831d26e": [["program"], " has ", ["name"], " open now."],
-  "ffd02c71306f0d1c": [
-    "Changes ",
-    ["program"],
-    " hasn't saved are lost if you quit without saving."
-  ],
-  "5ddb2a81922744cf": [
-    "Quit closes ",
-    ["program"],
-    " as its ✕ does, and it asks about changes it hasn't saved."
-  ],
-  "0c6e0932901b0505": "crashed",
-  "7b63495f8c115dc2": "didn't start",
-  "4598c88ce585c67f": "closed",
-  "2697aa88cbd3254b": ["GPU memory ", ["size"]],
-  "4b671857d16e9b4c": "other programs",
-  "343f99f40870463d": "Open anyway?",
-  "aa72bc1e339bcd88": "Opening it may slow the computer down. T3 Code never stops a running program to free memory: quit one to make room.",
-  "e87f189d912286c8": "Open anyway",
-  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
-  "cf62c1f22370cfea": [
-    "Budgets ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " of RAM, learned from its runs"
-  ],
-  "9d61424aaa5f14c9": [
-    "Budgets ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " of GPU memory, learned from its runs"
-  ],
-  "8d007b29329d4d97": "Opening it waits or asks when the computer can't fit that. T3 Code never stops a running program to free memory.",
-  "c394f1fcbb9ca055": "Integrated: its memory is system memory, counted there",
-  "e02f0888611a89f2": "Can't be read: only system memory counts",
-  "c6129d1782ea8b0b": "GPU memory",
-  "7a25612a41e31e01": "This server has no heavy-run queue, so opening a program isn't checked against its memory.",
-  "3edf63ee006af6f7": "No GPU found: only system memory counts.",
-  "7c7a92e1302bb9ab": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " of",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " used"
-  ],
-  "11de6c63caf4db34": [["name"], " holds ", ["size"], " of GPU memory"],
-  "d5536e98e28776fb": [["name"], " holds ", ["size"]],
-  "49413c98411cc711": ["Not enough GPU memory: ", ["holders"], ". Open anyway?"],
-  "7ed7658fb45e1d05": ["Not enough memory: ", ["holders"], ". Open anyway?"],
-  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
-  "9e55463a3cb05793": "Kernel (DRM fdinfo)",
-  "b4720fa307ac2528": "nvidia-smi didn't answer, so only system memory counts.",
-  "3c09ff93712fe71b": [
-    "T3 Code can't read ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "'s memory, so only system memory counts."
-  ],
-  "c131277156b1638a": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " doesn't report the card's memory size, so opening isn't checked against this card."
-  ],
-  "b8c5c15ba9cee8e3": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " doesn't report the card's total use, so opening isn't checked against this card."
-  ],
-  "af0da5c6f27129af": "AMD doesn't say which GPUs are integrated, so one with under 2 GB of its own memory counts as integrated, and one given more counts as a separate card.",
-  "1f440f44aec6dbec": ["GPU ", ["size"]],
-  "52856fdcf4abeb0b": "What saving runs",
-  "76238a49b07090c5": "The server sent no revision to confirm. Update T3 Code there.",
-  "ac96efea42be2681": "Preview it to see what it runs. Saving confirms exactly that.",
-  "dfcf005a46ec9975": "Saving confirms that this runs as you on this server whenever it opens:",
-  "7dd084b02f7c4f50": "Preview",
-  "bf620db7bc8c6ef7": ["Open in ", ["program"]],
-  "0a92f0797df25fbe": [["program"], " hasn't answered yet. Check the pane before trying again."],
-  "90b1c42d991f78b2": [
-    ["program"],
-    " didn't answer, so it stays open, and the quit won't run later on its own. Try again once it has finished what it's doing."
-  ],
-  "1492dd20f1caafbb": ["No matching ", ["extension"], " files."],
-  "65f1e100324050be": ["No ", ["extension"], " files in this project."],
-  "ef9ba5e6fa4002fe": ["Search ", ["extension"], " files…"],
-  "04c4a6e6f2566efd": [
-    "This thread's ",
-    ["program"],
-    " already has another file open. Quit it first."
-  ],
-  "25c0d0601257771a": ["This file is already open in another thread's ", ["program"], "."],
-  "08fa29934d5a2211": ["Only files in the thread's workspace can be opened in ", ["program"], "."],
-  "64a1960fdfcbfa4d": [["program"], " can't open this kind of file."],
-  "a5333d7e8019b3e3": [
-    "Confirm ",
-    ["program"],
-    " in Settings › Hosted programs before opening it."
-  ],
-  "751362f7f26edbb9": [
-    ["program"],
-    " isn't installed on this host, or isn't where its profile looks."
-  ],
-  "4ee13c6ab684f809": ["Couldn't open in ", ["program"]],
-  "ebf8596a7df168df": [
-    "TouchDesigner has no timed autosave. If it crashes it writes",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " beside the project, which opens in safe mode, and T3 Code keeps a copy as the thread's recovery copy. That location is from TouchDesigner's documentation and hasn't been checked under Wine."
-  ],
-  "89ad2d1e3395a5d9": "Wine draws TouchDesigner 22 px short of the window, so a thin strip shows at the bottom of the pane.",
-  "9b513d02f23c1de0": "Shared",
-  "2404114e3108bd96": "It runs in your own Wine prefix, so it shares your TouchDesigner's preferences, recent files, licence and startup components. An MCP server inside it, such as twozero's, can be reached by any local process, outside T3 Code's agent lock and Allow agents.",
-  "6bb26e90131a0a0f": "This session can't watch this program.",
-  "0817755da60078ca": "Can't reach the stream from this network. Still trying.",
-  "c8b6f597e87c2351": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " will offer its recovery when you reopen."
-  ],
-  "32bd2f56b3e132f4": [
-    "this thread's own temporary folder for ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", kept after a crash so its own recovery finds it"
-  ],
-  "c8070d6cbff679ac": "Create with agent",
-  "d1b7775fe90528c6": "Name a program no profile covers yet, and an agent sets it up in a new thread.",
-  "ed9226e4c8b1f511": "Krita",
-  "cb3480fe78f8d8dc": "The Flatpak, or my launcher at ~/bin/krita",
-  "172c7da3688031b6": "Open the thread that tested it",
-  "0bcfef40855e4734": [["program"], " as T3 Code tested it"],
-  "2597a483c1407420": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " isn't installed here. An agent can install it in a new thread, asking for your password in a private card, never in chat, and asking you before it installs any other code. T3 Code checks again when the agent's turn ends."
-  ],
-  "4beac7ea362826be": "Install with agent",
-  "c1eb47899f84e6a5": "Open setup thread",
-  "b567168e4c676ca1": "Program",
-  "de6c80034f64b78b": "Notes for the agent",
-  "d3aceceab789d137": "The agent works in a new thread with your default model and mode. It writes the profile, test-launches the program, closes it and reports back with a screenshot. It proposes an existing MCP for the program and asks before installing any other code. Below Full access you confirm the profile here before it can test it.",
-  "d7875dc0ff113211": "Start setup thread",
-  "98399da1ccb922ae": "Not tested yet. T3 Code marks it tested once a launch of this version shows the window its profile names and answers a close.",
-  "84812cd3f5eaf115": [
-    "Tested ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": its window matched and it answered a close."
-  ],
-  "0afda001f6c54c02": "Turn on Hosted programs first: the agent sets the program up with T3 Code's program tools, which agents only get while it is on.",
-  "e64789eef52bd8f2": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " isn't installed here. Turn on Hosted programs above, and an agent can install it in a new thread."
-  ],
-  "42b2b9d39ca85525": "Opens a copy beside the file, to copy back when it's ready",
-  "1309e9f0d9f09f96": [["program"], " menu"],
-  "9acbcc028772929f": [["program"], " status"],
-  "814948136b002ada": [["program"], " viewport"],
-  "ae77f454ef4cf912": "Runs hosted programs on the hidden display and streams them.",
-  "56fc8e139ab92d05": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", captured with wlr-screencopy. labwc 0.9 or later captures the program's window alone."
-  ],
-  "e38e2f8dd5fecbd4": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Hosted programs need GStreamer 1.24 or later."
-  ],
-  "2a1c1f489e6714b0": "NVIDIA's encoder reads each program's frames straight from the GPU.",
-  "b6490beed2cb936a": "Hosted programs draw with the GPU.",
-  "9165a8ccefc66d44": "This server has a GPU, but T3 Code can't open it. Add your user to the render and video groups. Until then, hosted programs will be slow.",
-  "6b6a59977bc6fafc": "No GPU found. Hosted programs still work, but slowly.",
-  "5716bc5d74bb044a": ["Another device took control of ", ["program"]],
-  "03d86051cacc5a58": [
-    "Too many people are watching this ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Try again later."
-  ],
-  "c117184ffff5f6c5": [
-    "This browser can't play the ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " stream."
-  ],
-  "b8d091bf70ddf1bc": ["Open a working copy in ", ["program"]],
-  "5ed7b67466a88197": ["Quit ", ["program"], " first: T3 Code can't tell what it has open."],
-  "c093113f5576866d": "FreeCAD autosaves recovery files into this thread's own temporary folder for it, apart from your desktop FreeCAD's. After a crash or a stop, FreeCAD offers to recover them when you open it again in this thread; a clean close or a discard removes them.",
-  "215c717abc5a958c": ["Open ", ["program"]],
-  "d80dfb81289585f5": "No matching folders.",
-  "703e82a33fd9c1c1": "No folders in this project.",
-  "c757d8c8479b22d8": "This workspace",
-  "6322650d6d36b024": "Search folders…",
   "e164e8883d084536": "Choose which links appear in the sidebar. Settings always stays visible. Saved on this device.",
   "7d79f3ae32610465": [
     {
@@ -20582,7 +21694,6 @@
       }
     }
   ],
-  "97585565390197f6": "Discard",
   "9d751177d2dfe094": "Connect",
   "1be0173cb31a7f78": "Use it",
   "55691ca2a2110600": "Thread titles and other generated text",
@@ -20618,7 +21729,6 @@
     ]
   ],
   "62ed9af1f3e53073": "Save and continue",
-  "a08041ce01ad26cd": "Search models",
   "9ad488fdfbc6d6b0": ["Couldn't load ", ["name"], " models"],
   "58515932773d9d0e": [["name"], " models"],
   "b396d0685d40620a": "The model list couldn't load.",
@@ -20663,7 +21773,6 @@
     " answered. It works."
   ],
   "74718b8533319acb": "Follows the text generation model",
-  "b2ae5ae37b088f1b": "No models match.",
   "726e44c1a56e4a44": "Background",
   "89d6e86f80c8fc6b": "Toolbar background",
   "27fa2e889df0f1ce": "Toolbar text",
@@ -20940,6 +22049,10 @@
   "101fae6e491fcc9e": "Appended to the prompt for new and regenerated thread titles.",
   "c8d5543577ecec87": "Reset thread title instructions to default",
   "4a1a459e284d0d3e": "Keep titles to a few words. Lead with the main subject.",
+  "a92ef6a5999c0e55": "3D previews",
+  "a661f45f89e1ad8b": "The Blender that turns .blend files into 3D previews, such as /usr/bin/blender or C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe. Leave empty to find it on PATH or where Blender installs.",
+  "d6436fccd1909127": "Reset Blender path to default",
+  "5fe7f2ab2d379782": "Blender path",
   "66029954dc3532cb": "MCP servers",
   "c5f83d20a9dc96d6": "MCP servers apply to the whole environment. Select All projects to change them.",
   "f0636125267e255b": ["Couldn't sign out of ", ["server"]],
@@ -21060,7 +22173,6 @@
   "c40923cf1430cbfe": "After 10 minutes",
   "4bd1a474bd649f6f": "After 15 minutes",
   "cbf46839bd191a3b": "After 1 hour",
-  "b04636a77e7686a9": "Recommended",
   "2f66d69eba48ff4c": "Faster",
   "f354124cf85736d0": "More accurate",
   "d6680863aecd5aad": "Balanced accuracy and speed for your selected languages on Handy’s reference benchmarks.",
@@ -21070,22 +22182,6 @@
   "a7e74fc6f2e96237": "Shows words in your draft as you speak, before the recording finishes.",
   "0e49a875f4e8853c": "Translate",
   "e8ec4ed1bb30bb41": "Can write English text from speech in another language. Turn on Translate to English to use it.",
-  "d7a188a723ac7d5a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " language"],
-        "other": [["count"], " languages"]
-      }
-    ]
-  ],
-  "382b5d1725db7488": [["name"], " download progress"],
-  "43585b71a2f6edd2": "Verifying download…",
-  "f3df412f1662e110": [["percent"], "% downloaded"],
-  "635dac88b4f0e978": ["Cancel ", ["name"], " download"],
-  "0387aace40c65bee": ["Stop using your ", ["name"], " file; the file stays on disk"],
-  "d810ec7c6078968a": ["Delete ", ["name"]],
   "07eef13e9bd59a25": "Add words, separated by commas",
   "79bd76f73cb78738": ["Add a word or phrase to the ", ["label"]],
   "77c7740b0f77268b": ["Alias for ", ["term"]],
@@ -21121,21 +22217,14 @@
   "41672160686ac197": "Unload model",
   "df473787d3255703": "Release the model’s memory on the environment after it sits idle.",
   "8b1eae2b2d097c84": "Could not change when the model unloads",
-  "4c322a734555389a": "Smallest",
   "7093490e3e3d7f13": "Most accurate",
   "b0666712d61dddd1": "Fastest",
-  "4d8e39af5dac3ee2": "All languages",
   "49948e775d2c43a0": ["This environment can’t transcribe audio: ", ["reason"], "."],
   "5dfc522fe7e3f728": [
     "Grades and seconds per 30 s use Handy’s reference ",
     ["tier"],
     ", not your hardware. Select languages for balanced recommendations."
   ],
-  "09239b357ef4f844": ["Filter by language: ", ["languagesLabel"]],
-  "8718916fbebbc891": "Search languages",
-  "77dce8bc4cb85009": "Browse models by language",
-  "ef01f3dbff322a51": ["Sort and filter models: ", ["sort"], ", downloaded only"],
-  "4b3d0128311d3d2f": ["Sort and filter models: ", ["sort"]],
   "23604cafef636979": ["Most accurate in ", ["language"]],
   "fe315230bfb476ef": "Transcription models",
   "75aebd806f505fd2": "Could not download the model",
@@ -21143,8 +22232,6 @@
   "d3d4ee48c1a1c271": "Could not cancel the download",
   "61dcc4eb4e4ea337": "Could not delete the model",
   "fcd0d677469f083a": "Could not use a model from that path",
-  "f604a0ac7b8d5637": "Path to a model file or folder already on this environment",
-  "18cdcfdb859e8bde": "Already downloaded elsewhere? Paste the model file or folder path",
   "798b900ac3d8496c": "Waiting for the environment to connect",
   "87f5a4a50c13781c": "Test transcript",
   "8315d9aff8b15b04": "No speech recognized. Try again.",
@@ -21159,8 +22246,8 @@
   "4bd49aa9ad3673e4": "Transcribe with",
   "d8f0cf01b570f653": [["label"], " can’t transcribe audio locally. Choose another destination."],
   "74f386d545336418": "Where your speech is turned into text.",
-  "2852779774344558": "Chosen environment (unavailable)",
-  "53e6bb4bce806746": "unavailable environment",
+  "466fedece1f482ae": "Model",
+  "b04d07a7e53f477b": "The OpenRouter model that transcribes your dictation.",
   "5e9c9a38a3605adb": "Checking which languages the model supports…",
   "93fbea9e08d34925": "Automatic uses your Mac’s language. The first use of a language downloads it.",
   "366c2e196d62d437": "The provider detects your language automatically.",
@@ -21189,37 +22276,14 @@
   "c0669001abafbec7": "Custom cleanup instructions",
   "aee29150e98ad30c": "Correction cue",
   "a828c1aab4c856c6": "The phrase you say to fix a mistake, like “scratch that”.",
-  "41713934f94f2521": [
-    "Using your file at ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "bff944189ba9c100": "Download",
-  "b3976c9787134fd1": "Selected",
-  "f4c5cba0cd5dbb68": "Use model",
   "38b344bfa7d50343": "Alias",
   "c893707203cb6aee": "Connect an environment first.",
   "adbdddea9a7ee3ec": "Unload now",
   "a4f43ec3d6dbdef6": "Auto",
-  "dc4980666a27677e": "All languages",
-  "111dbc8f88feacff": "No languages match.",
-  "003aa9115365f752": "Sort by",
-  "736406a96ddadcd8": "Downloaded only",
-  "0b5ab0399461fdbd": "Use existing",
   "790951b4fc82052f": "Test model",
   "a3eda37e8d337ebb": "Say a sentence. Cleanup is skipped, so you see exactly what the model heard.",
   "c613b9c5d54f3c91": "Refresh microphones",
   "1119a2b45988a069": "On this Mac",
-  "23196cabaa71f1da": "On an environment",
-  "0380a55af2abd035": [
-    "Cloud via ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "625f25278bc683ba": "Chosen environment (unavailable)",
   "e69e34d4f44d4136": "Built-in",
   "cddc988a3dec56bf": "Uses the latest commit of the base branch’s tracked remote branch, even if its name differs. Otherwise uses the same-named branch on origin. Uses your local branch if that remote branch is missing.",
@@ -21326,6 +22390,10 @@
   "422484200eafc3e7": "Too old",
   "f7dd19c838cedc00": "Opened window",
   "501f7cad16bb6365": "Ran",
+  "91c0fe1419e4a850": "in under a minute",
+  "7137f6f0bd5b92f5": ["in ", ["minutes"], "m"],
+  "6a7f69bef2f46ade": ["in ", ["hours"], "h"],
+  "1f2255cd761b5a11": ["in ", ["days"], "d"],
   "78f1a93496fc08c7": "This setting is environment-wide and cannot be overridden by a project.",
   "2cd5344147152fed": "Connect the selected checkouts, or update their environments, to save a project override.",
   "7adfab5b775b2fbe": ["Connect ", ["environment"], " to save this setting."],
@@ -21377,6 +22445,7 @@
   "12c1de79bb31a6e0": "storage cleanup run now results report removed kept failed",
   "97338960aeefa5d8": "Worktree cleanup",
   "28bd74dbcf420b82": "disk storage automatic delete deleted archived threads old inactive merged settled unchanged worktrees retention days project inherit off custom",
+  "e9a2607e8a13bec8": "blender 3d preview blend file convert glb model path binary install",
   "f144f369ccedfeb3": "worktree location folder directory path drive external disk",
   "4bd0a9f2670abf4d": "disk storage delete old browser artifacts screenshots captures rotated logs cleanup retention",
   "86ec9e3898be8799": "Project defaults and overrides",
@@ -21416,7 +22485,9 @@
   "97159b8f9c3349a4": "usage quota rate limit reset recover continue",
   "cac7d70a0cd22347": "hide fold running monitoring threads inbox sidebar shelf",
   "743dda5e37bdd614": "beta folders project tree classic sidebar",
+  "cb6e8342b756a092": "beta group related threads sidebar machines",
   "43eeee8c6cc810b8": "beta boring sidebar folder rows multiline branch pull request details",
+  "0419a86dcbff1088": "beta popout pop out detach floating standalone thread window",
   "87826b0c9c56666e": "hide tool calls commands edits searches work log activity quiet chat zen final answers only",
   "c5fe746ec731243f": "accessibility a11y screen reader nvda jaws voiceover orca narrator speech announce read aloud messages activity steps",
   "6a6e92b79568d715": "accessibility a11y screen reader nvda jaws voiceover orca narrator window title tab title alt tab taskbar thread status order working approval",
@@ -21430,6 +22501,7 @@
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lease gateway",
   "53893f6abff70b43": "beta fast worktree checkout clone apfs copy-on-write cache macos speed",
   "7980d0b2268783f3": "send microphone audio dictation destination speech voice stt transcription environment machine consent privacy cloud OpenAI Grok OpenRouter",
+  "e7099a2abf7a2773": "tts text to speech speak read aloud Grok OpenRouter ElevenLabs voice playback",
   "3645943f4c91d7ff": "mic input audio device order priority preferred",
   "a2fbf8687257120c": "speech voice keyboard hotkey hold toggle auto",
   "4313846f0ecda368": "speech voice translate english auto detect",
@@ -21460,7 +22532,7 @@
   "70b8c36ffa9244b8": "diff ignore spaces edits default",
   "3d6868c98d7d9bc1": "collapsed expanded collapse expand files pull request pr code tab",
   "569646fa8c570d95": "stacked split side by side unified inline view",
-  "3e887183b5762f70": "proactive automatically open diff pull request pr right panel agent completion",
+  "03f05e395eb0ecad": "proactive automatically open subagents agents diff pull request pr right panel agent completion",
   "4a474a930795b92a": "command menu dollar $ slash /",
   "6f260bda07e34519": "composer rich text tiptap bold italic markdown styled wysiwyg",
   "6aa85bf2d9d5f5e1": "enter return command ctrl multiline prompt new line composer",
@@ -21515,6 +22587,16 @@
   "d0a704131bf21945": "tools mcp server add edit remove sign in sign out oauth gateway connector token revoke",
   "152ac21fae301582": "import mcp servers claude codex grok cursor kiro antigravity config",
   "9218dce2812c9f0d": "allow disable enable open drive preview tools sessions project override",
+  "37b88050571ee321": "Running programs",
+  "9658ac3f0c0c809f": "hosted programs blender quit memory 3d thread",
+  "16845f34aaf6589e": "Held working copies",
+  "df0ac6c54eef87c2": "hosted blender working copy wip settled archived delete expire master",
+  "37fe8c5f8b21a520": "blender hosted programs setup install check labwc gstreamer encoder gpu hidden display linux agent commands",
+  "5edc8791ab5742b5": "Program profiles",
+  "40ed7ba4297232cb": "hosted programs profiles blender command environment mcp audio microphone memory",
+  "7754074ee0c987ae": "blender hosted agents mcp start allow",
+  "67655c9f8fdc7c6a": "blender hosted timeline animation keyframes playback frames strip",
+  "cb243b922a1c94be": "blender lab mcp server path binary install uv pipx",
   "81aca3de1b2118ca": "device hosts ssh remote mac mini identity key connection eas expo cloud simlock pool gateway local simulators",
   "13af20be1cca2a7e": "Agents can use devices",
   "6acc981c55b72099": "allow simulator emulator ios android drive tools sessions",
@@ -21664,7 +22746,6 @@
   "363c45212a7c270b": [["count"], " machines are overloaded"],
   "a5f1381358ff85c4": "Low on memory",
   "17cd422cc04c96ad": [["name"], " is low on memory"],
-  "73c1c19ec2b2398d": "Almost out of disk space",
   "ac73cf5a2fe2e009": [["name"], " is almost out of disk space"],
   "d931ea4a823c5243": "Machine overloaded",
   "20de429f218cecde": [["name"], " is overloaded"],
@@ -21697,14 +22778,15 @@
   "e2d530b6975f1016": "Dismiss provider update notice",
   "3cef7762c22f5fb1": "Dismiss until provider status changes",
   "0d3c18666db35887": ["Group actions for ", ["name"]],
+  "fff4e0dabbb7668d": "New thread in group",
+  "e63f39d2dec63ede": "Unpin group",
+  "9f574222c0dc9b59": "Pin group",
   "d13b02f1d40e3334": "Reopen group",
   "dd34a9899eea60c4": "Settle group",
   "1a6b9a352e22522d": "Wake group",
   "4f6d4b853f5e7adc": "Snooze group",
   "9061c9db0c7c9863": "Rename group",
   "67f766e89d72d0c8": "Ungroup threads",
-  "fff4e0dabbb7668d": "New thread in group",
-  "3054a3b9fe618eeb": ["In group ", ["name"]],
   "689aaab6a2ebc383": ["New thread (", ["shortcut"], ")"],
   "ec7b0cdfbad3781b": "Recent searches",
   "864ca44018ff0359": "Clear search history",
@@ -22454,6 +23536,7 @@
   "6753deea17e91bf5": "ChatGPT shared usage",
   "b3481abb98960bd9": "Totals",
   "8a86175b5560c0b4": "Breakdown",
+  "8257030da7a4ad4e": "Model",
   "f144193ca84271f5": "Cost",
   "fc41173bcd7495a4": "Share",
   "b4ae29a86f8a6ade": "Tokens",
@@ -22491,7 +23574,6 @@
   "8f20500901849848": "Blank cache rates use the input price. Enter 0 for free tokens. A mapped model’s usage counts as the model it maps to.",
   "e3b21669ee91d865": "Mixed cells keep each environment’s rate until you edit them.",
   "c85fc464592e4a64": ["Not saved · ", ["error"]],
-  "a88a5f313dac798f": "Saved",
   "842d1da3568f931c": ["Changes apply to ", ["destination"]],
   "e9c2ea712df2dc1c": "Discard pending changes",
   "a96c8598ac960564": "Discard changes",
@@ -22537,7 +23619,6 @@
   "034099202926ab1d": "30 days",
   "c641e18bae73f231": "90 days",
   "ce090394867122c2": "Leave without saving? Your changes to this file are lost.",
-  "b2b0196ed100a298": "Unsaved changes",
   "e2c568e32501dd8e": "Saved and running",
   "b02e4541d711fc02": "The file on disk does not load. The last version that did keeps running.",
   "9bede76932d0f612": "Saved, but it does not run yet.",
@@ -22648,723 +23729,6 @@
       }
     ]
   ],
-  "9b5d4cc466a53eb9": "Size",
-  "0efc83f2d6219eb8": "Contents",
-  "a059f387a290005b": "Not read for a file this large",
-  "30366d7c1a334ac8": "More than T3 Code reads for a preview",
-  "ad98ffe0ad01b317": "Scene",
-  "4848ca0d64f587e6": "Frames",
-  "9ab7e7a9ecf94307": [["start"], "–", ["end"]],
-  "a0eb44600fe123c2": "Scenes",
-  "7db7efbafa22c88d": "Objects",
-  "fbbed09143a1bbd6": "Meshes",
-  "1f03a7424d04a769": "Materials",
-  "95d3935a41e8fd0e": "Linked files",
-  "53ff02abaf95b822": [
-    "Blender is still saving its last copy of ",
-    ["name"],
-    " from before T3 Code restarted. Try again in a moment."
-  ],
-  "a06f81df2ed0a5ca": "Blender",
-  "2893ba93daef25e4": "The scene changed since the picture, so the marks won't name objects.",
-  "7ba8b4e91b621320": "Couldn't restore the changes",
-  "ab03f1ebb486c2b5": ["Replace the unsaved changes to ", ["name"], "?"],
-  "13b826832e3d2943": "Couldn't open the master",
-  "208242a967273119": "Couldn't move into T3 Code",
-  "d5da364f3ffb7fa7": "Working copy",
-  "d3b2dad809961953": "Master",
-  "8fc9ef73a784da09": "A desktop Blender T3 Code couldn't check may also have this file open. Save and close it there so the two don't overwrite each other.",
-  "3dea95770909898c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " changed on disk, so Blender reloaded it. Its unsaved changes are kept as a recovery copy."
-  ],
-  "a1d7b8f8a44e27aa": "Restore changes",
-  "cb7a692d62db22e7": "Blender has changes since it reloaded the file. Restoring puts the kept changes back and keeps these as the recovery copy instead, so you can restore them again.",
-  "7e08eeca6e1e650c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " changed on disk. Blender loads it once the agent's work running in it has finished."
-  ],
-  "7b339705f402b235": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " changed on disk. Blender loads it once its unsaved image edits are saved or discarded, since a recovery copy can't keep them."
-  ],
-  "f716ff1a353c880e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " changed on disk. Blender loads it once its unsaved asset catalog edits are saved or discarded, since a recovery copy can't keep them."
-  ],
-  "36915c42a7a248f5": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " changed on disk, but Blender couldn't keep its unsaved changes first, so it hasn't loaded the new version."
-  ],
-  "5e16f7c9955b5140": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " changed on disk, but Blender couldn't load the new version. It tries again when the file changes."
-  ],
-  "ab03a468cc62daf1": "Move into T3 Code",
-  "77b72b3b7ee97069": "Open in T3 Code",
-  "cb4451ab067ff47d": "Blender didn't start",
-  "731b80ac194beb4a": "Open in your desktop Blender",
-  "ca40a1f4300b4838": "Master not open in T3 Code",
-  "52bfb85b25adb1df": [
-    "Blender couldn't open ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " on the hidden display. Check that Blender opens it, then open it again."
-  ],
-  "3813741848c58a97": [
-    "Move into T3 Code saves ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " in your desktop Blender, with its unsaved changes, quits that Blender and opens the file here. Its undo history is lost."
-  ],
-  "c7d7c4a5adb7ef5c": [
-    "Move into T3 Code saves ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " in your desktop Blender, quits that Blender and opens the file here. Its undo history is lost."
-  ],
-  "baba18aa24513f59": [
-    "A desktop Blender is running, but T3 Code can't reach its MCP add-on to see whether it has",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " open. Save and close the file there before opening it here."
-  ],
-  "54aa30618644c31d": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " isn't open in a master Blender. Agents copy their proven changes into it there."
-  ],
-  "762f3b6dc254fb01": "English (US)",
-  "b98ee8e30ee32f8d": "English (UK)",
-  "4ae0425e21141649": "German",
-  "365f9ed9cf61b754": "French",
-  "bb27a032f6c93d6e": "Spanish",
-  "c32be41c07676993": "Italian",
-  "4d2226ef2d146830": "Portuguese",
-  "e6c3b69b5cbb1d98": "Portuguese (Brazil)",
-  "8997087b813570a4": "Swedish",
-  "9d2d2943f4007aa1": "Norwegian",
-  "65d5684a4ddaa034": "Danish",
-  "7e46780cdb02640e": "Swiss German",
-  "c11b60fb4cc07ca4": "Russian",
-  "1000217cc8cd98f1": "Japanese",
-  "76ecc43dc3abb511": "English (Dvorak)",
-  "b9aff6f6dbde7b75": "English (Colemak)",
-  "abd383c64e3bffbc": "Untitled scene",
-  "d0c28980627b798c": "Couldn't copy the path",
-  "566283d0af0b78e1": "Couldn't restart Blender",
-  "e0c9c8f3cc45b18c": "Couldn't reopen Blender",
-  "d3093300a1c9f831": ["Discard the autosave of ", ["name"], "?"],
-  "06febef227292de6": ["Discard the unsaved changes to ", ["name"], "?"],
-  "c18df0f731591e7e": "Couldn't check hosted Blender's setup",
-  "b8e4a26fd72629b3": "T3 Code's hidden display helper",
-  "1ba662d397dbbc79": "an H.264 encoder",
-  "ec03ad8212265586": "GStreamer's OpenGL plugin",
-  "57bb4d3c9ff5148c": "Screenshot & annotate",
-  "3530f8f9c35d9746": "Take over",
-  "43411429dcf45859": "Take control",
-  "34803d3b77414328": "Fullscreen",
-  "2151790bc5e65b31": "Not available on this host",
-  "b94f5fc6d71bc852": "Setup needed",
-  "61363df2a96b100b": "Open Files",
-  "3f25b97ec987231e": "Blender couldn't open the file on the hidden display. Check that Blender opens it and that GStreamer has an H.264 encoder, then open it in hosted Blender again.",
-  "c9d23ccb15073177": "Blender crashed",
-  "9f406050b6efb934": "Blender was closed",
-  "f64d9c1b570f6b5a": [
-    "Blender had ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " open instead of the master file, so T3 Code can't reopen it here. Its unsaved changes are kept at ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "3da4981da69d108e": [
-    "Blender had ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " open instead of the master file, so T3 Code can't reopen it here."
-  ],
-  "ef4f04f6f701fddb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is outside this project, so T3 Code can't reopen it. Its unsaved changes are kept at ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "859fc55cbf1d0263": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is outside this project, so T3 Code can't reopen it."
-  ],
-  "ab4683e325b544e3": [
-    "T3 Code kept the unsaved changes to an untitled scene at ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "c3528aaa534d9a33": "Blender had an untitled scene open, which T3 Code can't reopen.",
-  "41b77b010f315cde": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is no longer in this project, so T3 Code can't reopen it. Its unsaved changes are kept at ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "19fceb58e6c9c46c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is no longer in this project, so T3 Code can't reopen it."
-  ],
-  "2c5a7336b87d7f87": [
-    "Blender couldn't restore the copy of ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". The copy is kept: try again, open the file as last saved, or discard the copy."
-  ],
-  "1d9dcf51fab85a24": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " stopped unexpectedly. Restart opens the file as last saved, or restore its newest autosave."
-  ],
-  "ebc14e17a5b7ddf9": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " stopped unexpectedly. Restart opens the file as last saved."
-  ],
-  "75b8cf827291d656": [
-    "T3 Code kept these unsaved changes to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " when Blender reloaded the file after it changed on disk. The file on disk is newer than them."
-  ],
-  "395922b42668723e": [
-    "T3 Code closed ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " when this thread settled or T3 Code stopped, and kept its unsaved changes. Reopen restores them."
-  ],
-  "1402036c40192905": [
-    "T3 Code moved ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " out of this project when the thread finished, and holds it for up to 30 days. Reopen puts it back and opens it."
-  ],
-  "f302749aaeef16ab": [
-    "T3 Code closed ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " when this thread settled or T3 Code stopped."
-  ],
-  "afb8bba375e0ff0e": "Copy path",
-  "220f0a0fa43d9f59": "Restore autosave",
-  "182049c015041be2": "Reopen",
-  "eb23e8b7b8458cfa": "Open as last saved",
-  "bd90fd96c98e9c6f": "Restart",
-  "930be3d3ed674427": "Also kept:",
-  "d6c851db16c7dfd8": "The file as last saved is kept. This can't be undone.",
-  "7dfc4caecd0ca4da": "Open Blender settings",
-  "22e7ff1b5896ba7b": "Hosted Blender needs a Linux server. You can still open 3D files in the file preview.",
-  "ccb9bcd7825f2f99": "This server's Linux release ships labwc and GStreamer too old for hosted Blender. You can still open 3D files in the file preview.",
-  "00720d9a3d565862": "An H.264 encoder is installed, but none passed the test encode. If the GPU was busy, check again.",
-  "f4266902a2c24f1e": "Starting Blender…",
-  "3592ba0aaa611f44": [
-    "Opening ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " on the hidden display."
-  ],
-  "527860d766ec9a61": "Blender stayed open: quitting would lose its unsaved image edits, which a recovery copy can't keep. Save or pack them in Blender (Image › Save All Images, or Image › Pack), or quit without saving.",
-  "5ac36f75a4037031": "Blender stayed open: quitting would lose its unsaved asset catalog edits, which a recovery copy can't keep. Save them in Blender's asset browser, or quit without saving.",
-  "7cf2c0b26c6d7f23": "Quit…",
-  "0b7950be09ae6c3f": "Timeline",
-  "2026a467bc778ad9": "Keyboard layout",
-  "1d9b37b42f1216c8": "Automatic",
-  "4b0ca2d2af30068a": "Scrolling",
-  "3e3e743c7c26648a": "Automatic",
-  "8884c1281f2a2db4": "Mouse wheel",
-  "295182c176fc7bd0": "Trackpad",
-  "8b290ab856b8f02b": "Quit Blender",
-  "7579927020ad5107": "You're in control",
-  "67ab7e22612414d0": "Another device is in control",
-  "81f3ce1d88ecf7bb": "Watching",
-  "3906097eebf88153": "Showing the whole display",
-  "7f38426f6d0dd3cb": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Delete this held working copy?",
-        "other": ["Delete ", ["count"], " held working copies?"]
-      }
-    ]
-  ],
-  "31f5f9ca0621bd36": ["From ", ["threads"], "."],
-  "1c0a92f00e75d938": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          ["master"],
-          " has changed since T3 Code held this copy, but T3 Code can't tell whether that thread's work reached it. Deleting the copy can't be undone."
-        ],
-        "other": [
-          ["master"],
-          " has changed since T3 Code held these copies, but T3 Code can't tell whether those threads' work reached it. Deleting them can't be undone."
-        ]
-      }
-    ]
-  ],
-  "dda10d5008d72bc7": "The thread can't pick this copy up again once it's deleted. This can't be undone.",
-  "6217e818860df33a": "Couldn't change the held working copies",
-  "0d2a85d48239cedd": "Unknown thread",
-  "637de598b02665b5": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          ["master"],
-          " has changed since T3 Code held the working copy of it from ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code can't tell whether that thread's work reached the master. Delete it, or keep it until ",
-          ["date"],
-          "."
-        ],
-        "other": [
-          ["master"],
-          " has changed since T3 Code held ",
-          ["count"],
-          " working copies of it from ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code can't tell whether those threads' work reached the master. Delete them, or keep them until ",
-          ["date"],
-          "."
-        ]
-      }
-    ]
-  ],
-  "8da9cb531d4e4b3f": "Delete",
-  "cbe0ad4fb8adfdfa": "Keep",
-  "dbfb92bccb24bd9e": ["Watch ", ["name"], " in Blender"],
-  "ceebfbc74f89ff33": ["Your desktop Blender still has unsaved changes to ", ["name"]],
-  "5eb3a796c464da79": "Whichever Blender saves second overwrites the other's work.",
-  "03e7c50e85c4d878": "Couldn't open in hosted Blender",
-  "f59073367366b6ae": "Open in hosted Blender",
-  "528cc8cb184f89ea": ["Your desktop Blender has unsaved changes to ", ["name"]],
-  "a79ea23a4dc80065": ["Your desktop Blender has ", ["name"], " open"],
-  "c6bd6226b1e58102": "Opening the saved file here leaves those changes unsaved in your desktop Blender, and whichever Blender saves second overwrites the other's work.",
-  "907fa41eabcb48ce": "Opening it here as well puts two Blenders on one file, and whichever saves second overwrites the other's work.",
-  "3dd9b7c3d2e03e7a": "Open saved file here",
-  "01f341e237c574d7": "Open here as well",
-  "9fb42df7c6181ae9": "Couldn't quit Blender",
-  "a505fa8cd85bdc88": "Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.",
-  "1975bdf66ced8acb": ["Save changes to ", ["name"], " before quitting?"],
-  "08a7ed3559914bbc": ["Blender has ", ["name"], " open now."],
-  "0110e029908031b5": [
-    "Blender couldn't save ",
-    ["images"],
-    ", so quitting without saving discards their edits."
-  ],
-  "32504fe5e26d8233": "Changes Blender hasn't saved are lost if you quit without saving.",
-  "97bc5343e76aac1b": "Blender has unsaved asset catalog edits, which quitting without saving discards.",
-  "2fc3677814ce9516": "Blender has unsaved image edits, which quitting without saving discards.",
-  "9ceb68fb844584c9": "Quit without saving",
-  "e21dfc1887d124ec": "Save and quit",
-  "1d0dd7de514e8ac9": "Working in Blender",
-  "9267c11000828f1e": "Reload file",
-  "fada2f9bd282f967": ["Saved thumbnail of ", ["name"]],
-  "6a63073ceb6caa73": "The file could not be read.",
-  "6607c6c01beb2f18": ["Converted with Blender ", ["version"], " · cached"],
-  "22695ef35df5d43f": ["Converted ", ["seconds"], " s ago"],
-  "8ed2ec79943566db": ["Converted with Blender ", ["version"]],
-  "e470493deb4d87ef": ["Converting with Blender ", ["version"], "… ", ["seconds"], " s"],
-  "292204f2e339d5c2": [["file"], " changed · updating…"],
-  "1510f0cbb11b4c38": "Conversion failed",
-  "29987a518ad63d3d": "Conversion cancelled",
-  "6bfb7743ff8e32f0": ["Waiting: ", ["ahead"], " ahead"],
-  "dc15448e97ef5f5f": "Too slow to preview",
-  "0e2a0c874d60cf07": "Converting took over a minute, so it was stopped. Keep trying converts with no limit.",
-  "c2b75c7d0d461c1e": "No Blender on this server",
-  "b1184fbab16ea48a": "Install Blender from blender.org on the machine running T3 Code, or set its path in Settings under General, to see this file in 3D.",
-  "42edacfb1e779835": ["Saved by Blender ", ["file"], " · server has ", ["server"]],
-  "89da5260c7f76960": ["Saved thumbnail · Blender ", ["version"]],
-  "775cab121fed211c": ["Saved by Blender ", ["version"]],
-  "6401211cefd5c06d": "Blender saves this picture with the file, so it can be out of date when a script saved the file.",
-  "f4d0fbc5617c6810": "Blender's log",
-  "0cb6c4ff90d82e44": "Blender wrote nothing to its log.",
-  "c4dd9c716703715d": "Show 3D view",
-  "b4686da0dae61ace": [
-    "Converts this ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " file with Blender on the server, which loads the whole scene."
-  ],
-  "f64bf8f014087dd3": "T3 Code can't tell how large this compressed file is once opened. Converting it with Blender on the server loads the whole scene.",
-  "541dc9349a577d07": [
-    "This compressed file is over ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " once opened. Converting it with Blender on the server loads the whole scene."
-  ],
-  "71f9aa2ee31aac46": "No thumbnail saved in this file",
-  "27088355449cdd28": "Scene details",
-  "3a87f8c40f3b8065": "Convert",
-  "3a7a505e7bb890be": "Show log",
-  "5ac36af75f80daf6": "Keep trying",
-  "d4e5e6388001c30b": "Draw",
-  "e47739a96a8302c4": "Draw freehand. Hold Shift for a straight line.",
-  "c967224fe5298dbb": "Line",
-  "bb1c2c44cdd22fce": "Draw a line. Hold Shift to snap to 45°.",
-  "4b5a0a76ee4724e4": "Arrow",
-  "79074666627779b1": "Draw an arrow, pointing where the drag ends. Hold Shift to snap to 45°.",
-  "e0b7a576f21ef379": "Mark a region",
-  "fbc0709b2475f278": "Mark a region. Hold Shift for a square.",
-  "208f1155ffe52eab": "Erase a mark",
-  "744f6c7c12b746bc": "Describe the change…",
-  "32c0590da7d3acaa": "Annotation comment",
-  "ec8094953a00628e": "Frozen 3D view to annotate",
-  "7538b8af41beb9ea": "Mark color",
-  "e391298f7d802e1c": "Fill new regions with their color",
-  "c237f281179af360": "Fill regions",
-  "a0e13b6b499975a0": "Line thickness",
-  "883afa05cbc21c54": "Annotation tool",
-  "562b50349ce949cd": ["Undo (", ["keys"], ")"],
-  "beb5e887d05e6b3a": "Redo",
-  "be7869f2f7ee5c5a": ["Redo (", ["keys"], ")"],
-  "8036d39ac51f8483": "3D previews need WebGL, which this browser has turned off or does not support.",
-  "b5c03eb11889640f": "The 3D view stopped responding.",
-  "61aef6839a9ea178": "This 3D file is damaged or uses features the preview does not support.",
-  "3c00e5f6136060bd": "This 3D file has no geometry to show.",
-  "2cb5f2908bc8b428": "A file this model needs could not be found.",
-  "21d8b6076e4e3064": "The model could not be loaded.",
-  "e73ed3398f67f3fd": "This model is over 1 GB, too large to preview. Save it to open it in a 3D app.",
-  "3f8c2d73bd53a48d": "Loading 3D model…",
-  "fb8316ee0f1a3fce": "Large model",
-  "ce38a1bdb2294f2d": "Preview failed",
-  "b29083f07ca177f6": [["format"], " · rendered in the browser"],
-  "528435337cd06c8d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " texture not found"],
-        "other": [["count"], " textures not found"]
-      }
-    ]
-  ],
-  "6da65c86f5cf35d3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " file not found"],
-        "other": [["count"], " files not found"]
-      }
-    ]
-  ],
-  "13ca1149d93072ce": ["3D view of ", ["name"]],
-  "fe5e797b854c4739": [["files"], " could not be found next to ", ["model"], "."],
-  "aee9db84c311b522": [
-    "This model is over ",
-    ["size"],
-    ". Loading it can slow this window down for a while."
-  ],
-  "9bd10aa25ded7447": [
-    "This model is ",
-    ["size"],
-    ". Loading it can slow this window down for a while."
-  ],
-  "0000accfbc5ce323": "A newer version is available",
-  "0fe2eeb53edb591d": "Couldn't load the new version",
-  "b94b7589f76c457d": [["files"], " not found next to ", ["model"]],
-  "addc7f3b72bc48c6": "Reset view",
-  "fb7e960ab5470e4d": "Reload model",
-  "57af6a3f9e6873a1": "Triangles",
-  "09ca6bcabc4c36d0": "Points",
-  "f2f34389ce1cdce0": "Size",
-  "e27c67c63d9c8483": [["width"], " × ", ["height"], " × ", ["depth"]],
-  "52054b43eb4d1de8": [["width"], " × ", ["height"], " × ", ["depth"], " ", ["unit"]],
-  "a33fd1cd3116533d": "Keep this version",
-  "c61866d92a739c56": "Load model",
-  "800f266a8be8e117": "Model details",
-  "94eb81f3e34c4779": "Red",
-  "095d18dc4a444b95": "Amber",
-  "f936819c5426bd74": "Green",
-  "482648e289efb875": "Magenta",
-  "cf44c24b66acd766": "Thin",
-  "94f21e24db09ea57": "Medium",
-  "40bd29b8f47647ac": "Thick",
-  "1a4eb2648b558896": "This file is not a Blender file, or it is damaged.",
-  "17246e67ed06d2e0": "This Blender file is too large to read its details.",
-  "f024fe177ed7e3bf": "This attachment is no longer available.",
-  "f1f27832ce5c675b": "Could not capture the 3D view",
-  "84c060ef98b56fc9": "Floating Blender preview",
-  "e7b9c1f97bbac2ed": ["Held working copies (", ["count"], ")"],
-  "7bdc62524c9ccd58": "Couldn't delete the held working copy",
-  "75daeb1e9b041511": "Unknown thread",
-  "0eda0be3d24af58c": "Quit",
-  "6d24969032ce53a0": "No working copies are held",
-  "3d0a18ffc243356c": "When a thread settles or is archived, T3 Code moves its agent's working copy out of the project and holds it here, so the thread can pick it up again, for up to 30 days.",
-  "9707a2e1fe89d0a0": [
-    "A newer save came in while T3 Code was moving this working copy, and another file took its place at ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". T3 Code left that save beside it, at",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", and moved neither."
-  ],
-  "67bf03d3fe28f37c": [
-    "Left in the project at ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": T3 Code couldn't be sure it is its own working copy, so it didn't move it."
-  ],
-  "d9c9ddf6ca120b71": [
-    "Copy of ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ". The master has changed since. Kept until ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "5729782645415c3f": [
-    "Copy of ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ". Kept until ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "77e2ba01461cdf5f": "Delete",
-  "336e5c9edf1df96a": "Agents may start this server's hosted Blenders, from their next session.",
-  "45134e96f3dbce61": "Off cuts off T3 Code's program tools for it.",
-  "415041323c5dd4a8": [
-    "Off cuts off T3 Code's program tools for it and its ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " and",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " MCP servers."
-  ],
-  "17e7cfe4ec41200d": "Its plugin also stops listening for agents, so an MCP an agent wired to it itself is cut off too.",
-  "25d7cfe716aa029d": "An MCP an agent wired to the program itself stays connected while the program runs.",
-  "b174e201969f24fa": "The program's own port stays open while it runs, so an MCP an agent wired to it itself still reaches it.",
-  "9c4fb0225656e3d1": "Other accounts on this computer could reach that port too.",
-  "1080b323fab83a76": "Finish setup first, including the official Blender MCP server. Agents use it to work in hosted Blenders.",
-  "bccecfaa56647670": "Allow agents to start hosted Blenders",
-  "51e0d2928ad5ed38": "Show Blender's Timeline under the 3D view in the Blender pane, for every hosted Blender on this server.",
-  "af59319bd798a64b": "Timeline in the Blender pane",
-  "c128f9545d2102e1": "Hidden display helper",
-  "00b4ec09a708773f": "H.264 encoder",
-  "22fe0e1696eb44e0": "GStreamer OpenGL upload (NVIDIA)",
-  "b2b1d2fb11481e7d": "GPU",
-  "9745619f66d04647": "Blender MCP server",
-  "f178367e9b09783b": "Couldn't start the setup thread",
-  "0add4cbf57fbbff7": "Install commands",
-  "272d46d22bcce3a9": "The official Blender Lab MCP server, such as ~/.local/bin/blender-mcp. Leave empty to find it on PATH or in ~/.local/bin. Check again after changing it.",
-  "a3d453d88ba5bdb4": "Reset Blender MCP path to default",
-  "d7be0251b80bc23a": "Blender MCP path",
-  "d5eacfca9bdfa62b": "Find automatically",
-  "0726bb02c4c42175": "Checking this server…",
-  "3a450021c92f3e4e": "T3 Code looks for Blender, labwc, GStreamer and the GPU, and runs a test encode.",
-  "b0537628ad92ed53": "Not checked yet",
-  "33bb3044d9712567": "Check this server for Blender, labwc, GStreamer and the GPU, with a test encode.",
-  "c3f155eda04d9708": "Hosted Blender needs a Linux server. 3D file previews still work on this one.",
-  "29fa9ed92b57b257": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ships labwc and GStreamer too old for hosted Blender. Ubuntu 24.04, Debian 13, Fedora 43 and Arch work."
-  ],
-  "66c4a476d0b4abaa": "Flatpak and Snap builds of Blender aren't supported yet. Install Blender from blender.org or your distro, or set its path in Settings › General › 3D previews, then check again.",
-  "cd212c9950bba81d": "Found",
-  "f9ab32870fe2bf3a": "Missing",
-  "d724abd4cc4a85e5": "Too old",
-  "7b01b12da1a9fd17": "Slow",
-  "a5fe3dee0a941705": "Not Blender Lab's",
-  "8becfcfe3e575a76": "Test failed",
-  "76b81a9f9a2687ed": "Didn't start",
-  "59e399ec181acb63": "T3 Code's own helper is missing from this install. Update or reinstall T3 Code.",
-  "bd9b31f3a3d3e99f": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "620783a6edcb2989": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Hosted Blender needs Blender 4.5 or later."
-  ],
-  "2cf31d1c821751ac": "Install Blender 4.5 or later, or set its path in Settings › General › 3D previews.",
-  "5d52dcf7276c5199": "The compositor behind the hidden display.",
-  "f400a2435a7c9972": "GStreamer 1.24 or later encodes the stream.",
-  "e75d4bc5ca4114c8": [
-    "The one-second test encode used ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "154b8f20f1645434": "An H.264 encoder is installed, but none passed the one-second test encode. If the GPU was busy, check again.",
-  "ba5e2c560dd26d57": "No H.264 encoder passed the test encode. Install GStreamer's plugins: one of nvh264enc, vah264enc, x264enc or openh264enc.",
-  "fce6aa0c10874b0c": "NVIDIA's encoder needs GStreamer's OpenGL plugin.",
-  "92a109e51e23881d": {
-    "i": 1,
-    "v": "v"
-  },
-  "7c0fde9d9990a686": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " is a different project with the same name, not the Blender Lab MCP. Install the official one, or set its path below."
-  ],
-  "bbc11b9f4c0b8ba7": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " didn't answer when T3 Code started it, so agents get no Blender tools. Reinstall it, then check again."
-  ],
-  "9a397640135c1803": "Agents need the official Blender Lab MCP server. The pane works without it.",
-  "7c26d4f38c0094aa": "The result is kept until you check again, such as after installing something.",
-  "021b62ff834041f0": "Install what's missing",
-  "ec5d04aa0c3eed05": "An agent is installing what's missing",
-  "26c7f14fb81274cb": "An agent can install it in a new thread, asking for your password in a private card, never in chat. Or run the commands yourself. T3 Code never installs system packages itself.",
-  "0d7eb1eeb33375bb": "T3 Code checks again when the agent finishes.",
-  "a19376d3fce3f52d": "Install with an agent",
-  "5dee7399d93445e1": "Hide the commands",
-  "fbb5ec917cc3451d": "Show me the commands",
-  "db2f53db5e812a59": "Copy commands",
-  "a92ef6a5999c0e55": "3D previews",
-  "a661f45f89e1ad8b": "The Blender that turns .blend files into 3D previews, such as /usr/bin/blender or C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe. Leave empty to find it on PATH or where Blender installs.",
-  "d6436fccd1909127": "Reset Blender path to default",
-  "5fe7f2ab2d379782": "Blender path",
-  "e9a2607e8a13bec8": "blender 3d preview blend file convert glb model path binary install",
-  "16845f34aaf6589e": "Held working copies",
-  "df0ac6c54eef87c2": "hosted blender working copy wip settled archived delete expire master",
-  "7754074ee0c987ae": "blender hosted agents mcp start allow",
-  "67655c9f8fdc7c6a": "blender hosted timeline animation keyframes playback frames strip",
-  "cb243b922a1c94be": "blender lab mcp server path binary install uv pipx",
   "ca238566fb4e2e4a": "Keyboard shortcuts",
   "cae5c3205c01d062": [
     {
@@ -23513,7 +23877,6 @@
   "381cb077d77f652c": "Cancelled",
   "44d2da5f43eb82da": "Back to the list of runs",
   "653d4c0672c71cf7": "Cancel run",
-  "d7d74ac6a9f96f6a": "Stop",
   "3ef72248aecef948": ["took ", ["duration"]],
   "4de86ef104523c56": [["duration"], " so far"],
   "21e5f768537773a1": "What the run touched",
@@ -23866,256 +24229,5 @@
   "8a7fde7c3ead39fc": "Review guide ready",
   "6d7f7e9d1c304fbf": "Review guide failed",
   "3c0251c48f1b09b1": "Open guide",
-  "f105ebba00bd4f07": "Could not start a review guide",
-  "60b223a4ed49fb07": "This machine's key changed. Refresh and compare the code again.",
-  "93cd1976850fed52": ["Relay rejected the machine request (", ["reason"], ")."],
-  "2bd26446508bc312": "This machine request no longer exists.",
-  "c68e969fff89a16e": "This machine request was already handled.",
-  "6fc38d4f0413a5d5": "Too many machines are waiting for this address.",
-  "ee5ae0984a30bebf": "Loading machine requests timed out.",
-  "d9496b9763a7f3b3": "Adding the machine timed out.",
-  "54466884913fc9fd": "Rejecting the machine timed out.",
-  "3fee85a44fb6e14e": "Could not load machine requests.",
-  "56aab9a5adf8bd92": "Could not load machine requests:",
-  "64d07c90396d11ae": "Could not add the machine.",
-  "d94081fe7365f85b": "Could not add the machine:",
-  "a91876ba6f77c9da": "Could not reject the machine.",
-  "9d4f6d521e23b390": "Could not reject the machine:",
-  "92ec6fee3f2afee1": "Sign in to T3 Connect before adding or rejecting a machine.",
-  "f86e7e678621647e": "Could not add machine",
-  "8b883c038d6b98a6": "Could not reject machine",
-  "d87189f4efe88d9a": "Try again in a moment.",
-  "cd54512f1e4f9f95": "Machines waiting to join",
-  "d0f0ffdbc8828415": [
-    "Reported: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", T3 Code",
-    " ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "e68641b96cc3941d": [
-    "Seen from ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8993e80e33c44b6": [
-    "Requested ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8cdfff5c128f754": "Reject",
-  "826346d0d6895dd7": "Add machine",
-  "60886391b6fa0380": "This request's key does not match. Reject it.",
-  "53d86c6c1d6bd54c": "Add it only if the machine shows this code.",
-  "ed5a32eddd489a9d": "Waiting for the machine to connect",
-  "90dc1a10c5f91071": ["Could not list pinned targets: ", ["cause"]],
-  "a76c815f75905b7c": ["Could not set connection pinned: ", ["cause"]],
-  "2738331b829934c0": "Could not pin environment",
-  "97f8c83ea826b655": "Could not unpin environment",
-  "fd9d8d170c75cbb5": "Failed to pin the environment.",
-  "4836930a469c8a9c": "Failed to unpin the environment.",
-  "70cf445fcddd0a13": "Unpin",
-  "a0264063c718257f": "Pin",
-  "3f48a92617b7e6ce": "Pinned",
-  "f505b62311ba6476": "Other environments",
-  "36fe056f9e13d36f": ["Unpin ", ["label"]],
-  "b71568956ab7ff02": ["Pin ", ["label"]],
-  "34bb5bc6948a02bf": [
-    "Could not load ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "change request",
-        "mr": "merge request",
-        "other": "pull request"
-      }
-    ],
-    " activity"
-  ],
-  "6e3c8364346c2462": ["Almost out of disk space · ", ["free"], " free"],
-  "dc7dde9e5aa8c55e": "Agents fail once the disk is full. Free space or remove unused worktrees.",
-  "58a95270c996a4c9": ["Running low on disk space · ", ["free"], " free"],
-  "db135655b9ec1f23": [["percent"], "% used · 1 disk · ", ["name"]],
-  "378baf0052fef265": [
-    ["free"],
-    " free across ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " disk"],
-        "other": [["count"], " disks"]
-      }
-    ]
-  ],
-  "0ac46648469c172c": [["used"], " / ", ["total"], " used (", ["percent"], "%)"],
-  "dad537d19fd2b20d": [["free"], " free of ", ["total"]],
-  "5e392fe6184a9cfd": [["percent"], "% used"],
-  "41301931ddd142c7": [["used"], " of ", ["total"], " used, ", ["free"], " free"],
-  "8c4d63afc3ec27fc": "Running low on disk space",
-  "efe351f7ec99eea8": "Could not read this response.",
-  "15dd6ee655517763": "Could not resume speech.",
-  "f6b33f6c6ccc404d": "Selection actions",
-  "a64fc1719e73c34e": "Read from here",
-  "96596a9c1cf43dcc": "Could not read aloud",
-  "a5f0bcfda41e0b8c": "Resume reading",
-  "945aec5c9eb93728": "Pause reading",
-  "da71f3e542e592d1": "Preparing to read",
-  "1651b2b4470b3502": "Reading aloud",
-  "ee5965c6551e270b": "Jump to current",
-  "3156457de567e2e3": "Read-aloud speed",
-  "88e63f144acff25e": "Stop reading",
-  "912fdb97fe4427d7": "Cancel speech generation",
-  "09b131a81b2a523b": "Couldn’t start signing in with OpenRouter. Try again.",
-  "02157f2744ed96c4": "OpenRouter didn’t accept this sign-in. Sign in again.",
-  "293d38ac52586556": "Couldn’t reach OpenRouter. Try again.",
-  "e395a22746810e5d": "This OpenRouter sign-in expired. Sign in again.",
-  "f4abbd30baa9742f": "OpenRouter didn’t accept this code. Sign in again.",
-  "3b93e2367d454a12": "Code from OpenRouter",
-  "efe494823426a7f9": "Sign in again",
-  "fa06965dfd9ea0d0": "Sign in with OpenRouter",
-  "afbadb4e8f9cf280": "Finish signing in on OpenRouter, then come back here.",
-  "394673f8222519ae": "or paste an API key",
-  "06b1ecea7b15828d": ["Read replies aloud with ", ["name"], "?"],
-  "bee4ec4cd3cfddf7": "Updating the key keeps read aloud on.",
-  "d714166664a03cf0": [
-    "Everyone using ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " for dictation or read aloud on",
-    " ",
-    {
-      "t": "strong",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    " ",
-    "will lose access."
-  ],
-  "6a2aa7285096e11d": [
-    "Replies you play are sent to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " through",
-    " ",
-    {
-      "t": "strong",
-      "i": 2,
-      "c": {
-        "i": 3,
-        "v": "v"
-      }
-    },
-    ", which bills its API key. The key is shared with dictation."
-  ],
-  "82c3fa468dc6423c": [
-    "Connect to ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " to continue."
-  ],
-  "b0900f4938210634": "API key",
-  "d36051f565e7adbe": "Could not download the model. Check the environment’s connection and disk space.",
-  "0a75e07822f0a9dc": "Could not change the model. Try again.",
-  "71c234bec79ffadf": "Word timing",
-  "3c7e71927fd34fac": "Follows each spoken word exactly and starts reading right at the word you pick. Without it, the highlight is estimated. The model is for non-commercial use only.",
-  "6824eba4ad58e35a": "Cancel word timing download",
-  "6914a3bab90407f8": "Delete the word timing model",
-  "28b12cbfd2d8ff59": ["Download ", ["size"]],
-  "5980af7915ca477f": "No speech model file was found at that path.",
-  "7cf85962765685ae": "Downloaded once to the selected environment, which reads replies without the text leaving it.",
-  "5022f68899d7f68b": "Search speech models",
-  "a895ce2cca36dcc5": "Read-aloud models",
-  "885e0aee8c35a656": "Could not load speech models. Check the selected environment and provider configuration.",
-  "261386581f512a13": "Speech provider",
-  "9ed2e7d282523c0e": [
-    ["environment"],
-    " has no ",
-    ["company"],
-    " API key. Add one with the key button."
-  ],
-  "effc8d20d853fff8": [
-    "This environment has no ",
-    ["company"],
-    " API key. Add one with the key button."
-  ],
-  "281d3070965b1ad3": "Read completed replies with the play button beside Copy. Hosted providers receive the response text through the selected environment; a local model runs on it.",
-  "6245b7bc0bbe2c25": "Read-aloud provider",
-  "16686b85fec51704": "System voices",
-  "dae732e30148d98c": "Off",
-  "d5d3f2346f187a20": "Manage read-aloud key",
-  "b4ce3aedbbaf7da7": "Model",
-  "22ad648f364e866c": ["The ", ["company"], " model that reads replies aloud."],
-  "46358e5ef2c56554": "Read-aloud model",
-  "19e2a9ff13a49122": "Voice",
-  "eebf4c72cea52c81": "An empty value uses the provider’s default voice.",
-  "3a00471c7a24c9ca": "Default",
-  "191adbb054026bc0": "Read-aloud voice",
-  "97f5396b2104de65": "Search voices",
-  "95392c8b9041ca83": "Default voice",
-  "b971c34c2a6001c1": "Speed",
-  "b406fdff78ca6204": "Playback speed.",
-  "06159fe223ae0433": "Skip code blocks",
-  "8e581086faee8a75": "Read the prose and inline identifiers without narrating fenced code blocks.",
-  "a7ed9f047a895afc": "Skip code blocks when reading",
-  "c4bc14284dfb850e": "Preview",
-  "327315889483ee44": "Play a short sample using the selected speech provider.",
-  "184c28e16922152d": "This is T3 Code. Your agent’s response is ready to read aloud.",
-  "95be9183d2878d55": "Stop preview",
-  "92d17671e6a4dff8": "Play preview",
-  "3b7e02db063aee0c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "t": "span",
-      "i": 2,
-      "c": [
-        "via",
-        " ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ]
-    }
-  ],
-  "26aafec418058787": "On this device",
-  "6793112a0a873441": "Manage key",
-  "172bd168010e1783": "No speech model matches.",
-  "15cf1e5f6faf65ee": "No voice matches.",
-  "466fedece1f482ae": "Model",
-  "b04d07a7e53f477b": "The OpenRouter model that transcribes your dictation.",
-  "e7099a2abf7a2773": "tts text to speech speak read aloud Grok OpenRouter ElevenLabs voice playback",
-  "9cbfb8fc9be6b579": ["Watching pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "Relay is limiting agent activity updates from this environment.",
-  "1db3bf7656e6966e": "Its last output:",
-  "9bccd784f0f1c113": "the name of this launch's own Wine desktop"
+  "f105ebba00bd4f07": "Could not start a review guide"
 }

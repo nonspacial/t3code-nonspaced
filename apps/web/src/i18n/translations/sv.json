@@ -425,6 +425,8 @@
     ]
   ],
   "fdd298e5952bda51": "Svara på frågan för att redigera köade meddelanden",
+  "efe351f7ec99eea8": "Det gick inte att läsa upp det här svaret.",
+  "15dd6ee655517763": "Det gick inte att återuppta uppläsningen.",
   "84207cfdd492fd97": "Kontext, ingen kod",
   "79ffc779b271fe0b": [
     [
@@ -2717,6 +2719,11 @@
   "bc1e9f13486ec3a5": [["host"], " väntar på att någon ska godkänna den här enheten"],
   "48914c27b7c236c1": [["host"], " kör en äldre T3 Code"],
   "1264a8595d7f54c0": "Den här enhetens klocka går fel",
+  "4b3c32488aeb6888": ["Den här enhetens session på ", ["host"], " har gått ut"],
+  "4f999b756625e3c9": ["Den här enhetens åtkomst till ", ["host"], " har återkallats"],
+  "2c0262f6931c8c4d": ["T3 Code på ", ["host"], " tog inte emot den här enhetens inloggning"],
+  "96b19540d3b0d48b": "T3 Connect avvisade den här enhetens inloggningsbevis",
+  "133b5b6c6db541b9": ["T3 Code på ", ["host"], " avvisade den här enhetens inloggningsbevis"],
   "7f1fbbeca06af652": [["host"], " är inte länkad till ditt T3 Connect-konto"],
   "a74cb03733de05dd": "T3 Connect returnerade ett fel",
   "9cb566bb725d2984": ["Tunneln för ", ["host"], " håller fortfarande på att konfigureras"],
@@ -2733,6 +2740,7 @@
   "c987a6d0235cc6c4": "Den här enheten når inte T3 Connect",
   "8f820ec6dbabefd2": ["Den här enheten når inte tunneln för ", ["host"]],
   "5ec39810fe974f5c": ["T3 Connect kunde inte nå tunneln för ", ["host"]],
+  "99764ff16fb386f2": ["Den här enheten har inte behörighet att komma åt ", ["host"]],
   "51ae508ed80acee6": ["T3 Code på ", ["host"], " godtog inte den här enheten"],
   "0bdc021cb93821d7": ["T3 Code på ", ["host"], " svarade inte"],
   "bb54c41bcdcd711b": [
@@ -2768,6 +2776,45 @@
     ["host"],
     " och försök sedan igen."
   ],
+  "f121312ffb55e385": [
+    "Den här enhetens session på ",
+    ["host"],
+    " har gått ut. Försök igen, eller logga ut från T3 Connect och logga in igen."
+  ],
+  "296de0abdaad2844": [
+    "Den här enhetens session på ",
+    ["host"],
+    " har gått ut. Parkoppla den igen med en ny parkopplingslänk från ",
+    ["host"],
+    "."
+  ],
+  "055014fc8f5555d6": [
+    "Den här enhetens åtkomst till ",
+    ["host"],
+    " har återkallats. Försök igen, eller godkänn den här enheten igen på ",
+    ["host"],
+    "."
+  ],
+  "f74bda2f439dc17e": [
+    "Den här enhetens åtkomst till ",
+    ["host"],
+    " har återkallats. Parkoppla den igen med en ny parkopplingslänk från ",
+    ["host"],
+    "."
+  ],
+  "2e7dc4607c528a79": "Försök igen. Om det fortsätter att misslyckas, logga ut från T3 Connect och logga in igen.",
+  "16c7db717f07a9cc": [
+    "Kontrollera om en omvänd proxy framför ",
+    ["host"],
+    " tar bort Authorization-huvudet, eller parkoppla den här enheten igen med en ny parkopplingslänk från ",
+    ["host"],
+    "."
+  ],
+  "f6b8265f592c9ff9": [
+    "Försök igen. Om det fortsätter att misslyckas, kontrollera eventuella proxys mellan den här enheten och ",
+    ["host"],
+    ", eller parkoppla den här enheten igen."
+  ],
   "959db46811a67482": "Kontrollera att den här enheten är inloggad på samma T3 Connect-konto som värden.",
   "08623649139481e8": [
     "Öppna Inställningar > Delning och åtkomst på ",
@@ -2796,6 +2843,23 @@
   "886730f4461ac81a": "Ett VPN, en brandvägg eller en annonsblockerare på den här enheten kan blockera T3 Connect.",
   "78e71c35396e1200": "Ett VPN, en brandvägg eller ett DNS-filter på den här enheten kan blockera tunneln.",
   "1a91e028fcc66d25": "Prova ett annat nätverk eller lägg till en direkt rutt, till exempel en Tailscale-adress.",
+  "cfce15ec99663778": [
+    "Den här enhetens inloggning till ",
+    ["host"],
+    " ger inte den åtkomst som krävs. Försök igen, eller logga ut från T3 Connect och logga in igen."
+  ],
+  "be9c037310085460": [
+    "Den här enhetens inloggning till ",
+    ["host"],
+    " ger inte den åtkomst som krävs. Parkoppla den igen med en parkopplingslänk från ",
+    ["host"],
+    " som ger de behörigheter som behövs."
+  ],
+  "a424fe10a4cfed9d": [
+    "T3 Code på ",
+    ["host"],
+    " godtog inte den här enhetens inloggning. Försök igen, eller logga ut från T3 Connect och logga in igen."
+  ],
   "a13e24621d73dee1": [
     "Den här enhetens inloggning till ",
     ["host"],
@@ -2832,6 +2896,9 @@
     ["expected"],
     "). Ta bort anslutningen och lägg till den igen."
   ],
+  "57b997ea239b01eb": "Miljön tog inte emot några autentiseringsuppgifter för den här begäran.",
+  "4e35f20768655e8d": "Miljösessionen har gått ut.",
+  "3db2fe8775c0c11c": "Miljösessionen har återkallats.",
   "6a7eefcdebd51956": "Miljöns autentiseringsuppgift är ogiltig.",
   "0a923bdf389555ac": "Miljöns autentiseringsuppgift ger inte den åtkomst som krävs.",
   "b554ce38015db36b": "Miljön avvisade autentiseringsbegäran.",
@@ -2860,6 +2927,14 @@
     ["host"],
     ", en annan dator. Lägg till den som en egen miljö i stället."
   ],
+  "a00650204a67f954": "Bara en adress som T3 Connect hittat kan parkopplas direkt.",
+  "3706b4712aa54731": "Anslut till den här miljön innan du parkopplar direkt.",
+  "4d46008614db6682": "Anslut till den här miljön via T3 Connect innan du parkopplar direkt.",
+  "19ec7f443ee94399": "Uppdatera T3 Code i den här miljön för att parkoppla direkt.",
+  "2f27f3ecb9bf8c15": ["Miljön kunde inte utfärda en parkopplingskod: ", ["cause"]],
+  "fdf05ae83a79abfe": "Den här miljön är inte längre sparad.",
+  "515cd49a93147b17": "Den här enheten kunde inte signera parkopplingsbegäran.",
+  "392aee0f679754d8": "Du loggade ut från T3 Connect under parkopplingen.",
   "9e0bfb0117e752dd": "Miljöns URL är ogiltig.",
   "78b74c9039fcde9a": "Bara sparade bearer-miljöer kan redigeras.",
   "3aebd53b885b54da": "Den sparade bearer-uppgiften är inte tillgänglig.",
@@ -2888,6 +2963,7 @@
     ["host"],
     ", som redan är sparad. Lägg till den som en rutt från den miljöns inställningar i stället."
   ],
+  "cf60d69dc03bf548": "Den här rutten ändrades eller togs bort under parkopplingen.",
   "dbd54874f8c4c135": "Ruttordningen måste ta med varje sparad rutt en gång.",
   "35ae3cbd471897be": ["Anslutningsprofilen ", ["connectionId"], " är ingen bearer-anslutning."],
   "da5aa1c1c5cb3638": ["Anslutningsprofilen ", ["connectionId"], " är ingen SSH-anslutning."],
@@ -2905,6 +2981,7 @@
   "52b4d993806cfd39": ["Den här webbläsaren kan inte avkoda ", ["codec"], "."],
   "76db937530aeb1a3": ["Videoavkodare: ", ["message"]],
   "9689a1f05388dacc": "Den här webbläsaren kan inte spela upp enhetens WebRTC-ström.",
+  "fb333d76045b519b": "Den här enheten är inte längre tillgänglig. Öppna den igen för att fortsätta.",
   "a39d28427152ff07": "Den här Device Hub tillhandahåller inga fasta skärmflöden för Duo.",
   "f87190afbed03e8a": "Enhetsströmmen slutade ta emot video. Återansluter…",
   "734a300760368b8c": ["Den här webbläsaren kan inte avkoda enhetens ", ["codec"], "-ström."],
@@ -2927,6 +3004,18 @@
   "65dacd78e64ee408": "Den här webbläsaren kan inte avkoda enhetens ström (WebCodecs är inte tillgängligt).",
   "d3136d981487784d": "Din DNS eller brandvägg kanske blockerar T3 Connect. Prova ett annat nätverk, till exempel ett annat wifi eller mobildata.",
   "6fe2a1d2cdd2b639": "Den kan vara överbelastad, i viloläge eller utanför nätverket.",
+  "9b5d4cc466a53eb9": "Storlek",
+  "0efc83f2d6219eb8": "Innehåll",
+  "a059f387a290005b": "Läses inte för en så stor fil",
+  "30366d7c1a334ac8": "Mer än T3 Code läser för en förhandsvisning",
+  "ad98ffe0ad01b317": "Scen",
+  "4848ca0d64f587e6": "Bildrutor",
+  "9ab7e7a9ecf94307": [["start"], "–", ["end"]],
+  "a0eb44600fe123c2": "Scener",
+  "7db7efbafa22c88d": "Objekt",
+  "fbbed09143a1bbd6": "Nät",
+  "1f03a7424d04a769": "Material",
+  "95d3935a41e8fd0e": "Länkade filer",
   "94bf1f38fc8b649e": [["host"], " bekräftade inte meddelandet inom 60 sekunder."],
   "43f8b64a91308514": "Git-URL",
   "6e7f53f8debf9323": "URL",
@@ -2998,6 +3087,12 @@
     ["reason"],
     ")."
   ],
+  "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön.",
+  "60b223a4ed49fb07": "Datorns nyckel har ändrats. Uppdatera och jämför koden igen.",
+  "93cd1976850fed52": ["Relay avvisade datorbegäran (", ["reason"], ")."],
+  "2bd26446508bc312": "Den här datorbegäran finns inte längre.",
+  "c68e969fff89a16e": "Den här datorbegäran har redan hanterats.",
+  "6fc38d4f0413a5d5": "För många datorer väntar på den här adressen.",
   "95690dfe04bff138": ["Reläet råkade ut för ett internt fel (", ["reason"], ")."],
   "451052f59781a678": "Reläet fick timeout innan begäran var klar (HTTP 504). Försök igen om några minuter. Om det fortsätter att misslyckas, kopiera spårnings-ID:t när du rapporterar det.",
   "cd1b7f7fe4209f60": ["Reläet returnerade en oväntad HTTP ", ["status"], "."],
@@ -3018,6 +3113,9 @@
   "aac81e62cf8cd19b": "Tidsgränsen nåddes vid uppslag av T3 Chat-länk hos reläet.",
   "fd16edb8e14be650": "Tidsgränsen nåddes för begäran om T3 Chat-länk hos reläet.",
   "3757a7e7e6614061": "Tidsgränsen nåddes vid borttagning av T3 Chat-länk hos reläet.",
+  "ee5ae0984a30bebf": "Tidsgränsen nåddes när datorbegäranden lästes in.",
+  "d9496b9763a7f3b3": "Tidsgränsen nåddes när datorn lades till.",
+  "54466884913fc9fd": "Tidsgränsen nåddes när datorn avvisades.",
   "3972e190f347696f": "Reläets URL måste vara ett säkert, absolut HTTPS-ursprung.",
   "ea5ada135b0ccf17": "Kunde inte byta ut reläets DPoP-åtkomsttoken.",
   "737d3906ffff5cc6": "Kunde inte byta ut reläets DPoP-åtkomsttoken:",
@@ -3049,6 +3147,12 @@
   "2a84feba2a5a0f50": "Kunde inte starta länkning av T3 Chat:",
   "2574c185a04794cc": "Kunde inte ta bort länken till T3 Chat-kontot.",
   "9aede2e3f482a399": "Kunde inte ta bort länken till T3 Chat-kontot:",
+  "3fee85a44fb6e14e": "Det gick inte att läsa in datorbegäranden.",
+  "56aab9a5adf8bd92": "Det gick inte att läsa in datorbegäranden:",
+  "64d07c90396d11ae": "Det gick inte att lägga till datorn.",
+  "d94081fe7365f85b": "Det gick inte att lägga till datorn:",
+  "a91876ba6f77c9da": "Det gick inte att avvisa datorn.",
+  "9d4f6d521e23b390": "Det gick inte att avvisa datorn:",
   "732a89aba392f0e2": "Reläet beviljade oväntade omfång för DPoP-åtkomsttoken.",
   "5f452876d6f22e93": "Kunde inte skapa DPoP-bevis för relätoken.",
   "5ccb5d6ac62fb4c4": "Kunde inte skapa DPoP-bevis för relä-begäran.",
@@ -3058,6 +3162,7 @@
   "5dcd1920bf4390e5": "Logga in på T3 Connect innan du avregistrerar en miljö.",
   "90eecee7de5a621f": "Logga in på T3 Connect innan du länkar T3 Chat.",
   "165d0f587b040a74": "Logga in på T3 Connect innan du tar bort länken till T3 Chat.",
+  "92ec6fee3f2afee1": "Logga in på T3 Connect innan du lägger till eller avvisar en dator.",
   "4ab74e5b04bcbbdb": "Logga in på T3 Connect innan du läser in reläets data.",
   "f50c2c167df8c59e": "Kunde inte läsa in data från T3 Connect.",
   "3d04fa76db44a4c8": ["Den här anslutningen kräver ", ["scope"], "."],
@@ -3315,6 +3420,16 @@
       }
     ]
   ],
+  "53ff02abaf95b822": [
+    "Blender sparar fortfarande sin senaste kopia av ",
+    ["name"],
+    " från innan T3 Code startade om. Försök igen om en stund."
+  ],
+  "11de6c63caf4db34": [["name"], " använder ", ["size"], " GPU-minne"],
+  "d5536e98e28776fb": [["name"], " använder ", ["size"]],
+  "4b671857d16e9b4c": "andra program",
+  "49413c98411cc711": ["Inte tillräckligt med GPU-minne: ", ["holders"], ". Öppna ändå?"],
+  "7ed7658fb45e1d05": ["Inte tillräckligt med minne: ", ["holders"], ". Öppna ändå?"],
   "12ebc88b678d7a97": "Det går inte att bläddra bland ärenden för den här värden än.",
   "bee6095ec0820dd2": "Inte ansluten. Lägg till din personliga API-nyckel för att lista dess ärenden.",
   "6c9e9697e0097edd": "Inte ansluten. Lägg till din API-token för att lista dess ärenden.",
@@ -3376,6 +3491,8 @@
   "bebcd316dae945d9": "Det här tar bara bort projektposterna, inte filerna på disken.",
   "35dbd4fa0d95b57e": "Andra poster i det här grupperade projektet påverkas inte.",
   "0e54bead1984a4c7": "Den här åtgärden kan inte ångras.",
+  "dfed99393c514126": "Den här miljösessionen har gått ut. Uppdatera sidan eller parkoppla den här enheten igen.",
+  "e86e515f1ecc08b7": "Den här miljösessionen har återkallats. Parkoppla den här enheten igen för att återställa åtkomsten.",
   "fc2ffe5f298d89fa": "Den här miljösessionen är inte längre giltig (invalid_credential). Uppdatera sidan eller avsluta och öppna T3 Code igen.",
   "f35ed412353e4761": "Miljön svarade inte på PR-begäran.",
   "fbd8f6c6e68baa18": "Miljön togs bort.",
@@ -3558,6 +3675,7 @@
     ]
   ],
   "e9f7bbee69f6ff6b": [["items"], " och ", ["last"]],
+  "9cbfb8fc9be6b579": ["Bevakar pull requests ", ["references"]],
   "6c9cb181dee397d3": ["Väntar · ", ["label"]],
   "d6e16bc660376879": ["Kör · ", ["label"]],
   "82aeb2358dc16045": ["Väntar på ", ["groups"]],
@@ -6578,6 +6696,7 @@
   "5b6e3b63f0dad1df": ["Ange ", ["source"], "-repo (", ["hint"], ")"],
   "f24a9891c7178b0b": "Byt tema",
   "aecd9dc9516169d2": "Filväljare",
+  "bf620db7bc8c6ef7": ["Öppna i ", ["program"]],
   "864582083b8105a8": "Sök i projektets innehåll",
   "80cd3498537b75c5": "Kommandopalett",
   "302a342c960809a4": "Den här anslutningen kan inte bläddra i värdens mappar.",
@@ -6608,6 +6727,17 @@
   "646a8bc95b317f8c": "Kopiera tråd",
   "a9d175e987c826db": "Länka pull request till tråd",
   "521642b9445bb6f1": "Visa länkade objekt",
+  "e8a5faf95f2c080a": ["Öppna ", ["program"], "…"],
+  "79a6d392fcd082b7": ["Öppna ", ["program"], " direkt…"],
+  "9da136cbb0d3062b": "Öppnar själva filen, inte en arbetskopia",
+  "215c717abc5a958c": ["Öppna ", ["program"]],
+  "42b2b9d39ca85525": "Öppnar en kopia bredvid filen, att kopiera tillbaka när den är klar",
+  "d0f250037df982f9": "Skapa en programprofil med en agent",
+  "abb7a84a908b76ad": "Visa program",
+  "cefb0f560771dc8b": ["Avsluta ", ["program"]],
+  "abd383c64e3bffbc": "Namnlös scen",
+  "9c774c025c34022c": "Namnlös",
+  "1157f537c401b4c1": "Show subagents",
   "ee6c5844f9bfa854": "Dela med gäst",
   "2d3d7b18b952105e": "Starta om agentsessionen",
   "9f8126ae246984b2": "Agentsessionen startas om",
@@ -6680,6 +6810,7 @@
   "769c0da063acca07": "Tryck på Enter för att skapa den här mappen och lägga till den som ett projekt.",
   "265b5694c307f960": "Söker i trådmeddelanden…",
   "e51036642a853dac": "Kunde inte söka i trådmeddelanden.",
+  "d6375d3122590f06": ["Öppna ", ["program"], " som arbetskopia…"],
   "1fe6afb5ec4534b7": "Konfiguration krävs",
   "f94fbc833a41a38e": [
     "Ny tråd i",
@@ -7208,6 +7339,7 @@
   "dd0d376a9100cb49": ["Git-åtgärder för ", ["name"]],
   "2baafdd458681dbe": "Git-åtgärder",
   "ef55448144914e38": "Alternativ för Git-åtgärder",
+  "afdcf9a76edcdcff": [["additions"], " tillägg, ", ["deletions"], " borttagningar"],
   "8f4547d7366e4b98": "(frånkopplat HEAD)",
   "3e3cc42a6d8bb601": "Ta med alla filer",
   "0e45d94d1401d20c": ["(", ["selected"], " av ", ["total"], ")"],
@@ -7251,6 +7383,7 @@
   "105f99a4e5b6c362": "Filer",
   "72c74536ea4cbbb4": "Klar",
   "b0d6a54da63aa886": "Redigera",
+  "9bbecec926c3b695": "Försök igen",
   "f780864e3218484a": "inga",
   "df6dad594cd78417": "Exkluderade",
   "983426d3b3735ae3": "Commit-meddelande (valfritt)",
@@ -7624,12 +7757,15 @@
   "8bd90cda18ebade3": "Den här trådens gren har ingen pull request än.",
   "a6eca6c52b605d23": "Den här tråden har inga länkade objekt.",
   "7c0ef22b4d86d3b2": "Enheter är bara tillgängliga från en tråd.",
+  "402ce4ed6f3a8b47": "Värdprogram är inte tillgängliga på den här värden.",
+  "812a2837be6f89a7": "Den här tråden har inga subagenter ännu.",
   "55c60f20f43cc38d": "Finns bara i skrivbordsappen.",
   "867cd06c54968cc5": "Tillgängligt när ett projekt är öppet.",
   "087a6522627d7159": "Tillgängligt för Git-repon.",
   "73b40c54f292b3df": "Ingen pull request på den här grenen än.",
   "e5fd2e5bc474f6f6": "Inga länkade objekt tillgängliga.",
   "386a6a7a91f8971f": "Tillgängligt från en tråd.",
+  "af78759c2937cec5": "Inga subagenter i den här tråden ännu.",
   "a431afada3e32d25": "Tillgängligt efter det första meddelandet.",
   "e16e8202786b7d0a": "Slå på ljudet för fliken",
   "b9a80f392159f169": "Stäng av ljudet för fliken",
@@ -7640,7 +7776,10 @@
   "3b14d39c5094189f": "Länkade objekt",
   "1764defd1d3b1deb": "Enhet",
   "c3117cc485d775d5": "Titta på en iOS-simulator eller Android-emulator.",
+  "9a471246c0b75e69": "Subagenter",
+  "87c43dba480dd8e0": "Följ och öppna subagenter som körs för den här tråden.",
   "e00d3a5841d2ccdc": "Ställ en sidofråga medan tråden fortsätter arbeta.",
+  "4b31d93e30e2b7f8": "Program",
   "39727ba5f67a4a40": ["Tråd på ", ["label"]],
   "f95dc5670367329e": "behöver godkännande",
   "89d8a5ccb300286d": "behöver input",
@@ -7651,6 +7790,18 @@
   "6e4a986b9b073dd8": ["Slå på ljudet för ", ["title"]],
   "95a2c55a4faf398d": ["Stäng av ljudet för ", ["title"]],
   "875970433cb2726c": "Namn på enhetsflik",
+  "677e5b21b9a8a2a1": [
+    ["title"],
+    ", ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " körs"],
+        "other": [["count"], " körs"]
+      }
+    ]
+  ],
   "7ce4f5a680529296": [["title"], ", ", ["state"]],
   "21eea487049664c8": "Öppna i huvudvyn",
   "5ecf4ad2b003c0c6": "Håll öppen",
@@ -7793,12 +7944,8 @@
   "00659cc1f70ba570": "Det gick inte att lossa tråden",
   "b06495be9eda6e6c": "Det gick inte att ändra ordningen på aktiva trådar",
   "dff11c9fb579760b": "Det gick inte att ändra ordningen på fästa trådar",
+  "44ef83b3044fe629": "Trådens grupp kunde inte uppdateras",
   "28aac5ae57d05f80": "Det gick inte att snooza tråden",
-  "4155b76a259950e4": ["Markera som klar (", ["count"], ")"],
-  "09c559484f1464e3": ["Snooza (", ["count"], ")"],
-  "bc5ec5a92e253965": "Anpassat…",
-  "0dd9c50df357f591": ["Markera som oläst (", ["count"], ")"],
-  "fc5b2a4b55f5fcc0": ["Ta bort (", ["count"], ")"],
   "0deb66c028bd202e": [
     [
       "count",
@@ -7810,8 +7957,11 @@
     ]
   ],
   "a775ec2c21165f4b": "Det gick inte att snooza trådarna",
-  "f6781685f0d26730": "Lägg till i grupp…",
-  "78b96e6088c4cb45": "Ta bort från grupp",
+  "4155b76a259950e4": ["Markera som klar (", ["count"], ")"],
+  "09c559484f1464e3": ["Snooza (", ["count"], ")"],
+  "bc5ec5a92e253965": "Anpassat…",
+  "0dd9c50df357f591": ["Markera som oläst (", ["count"], ")"],
+  "fc5b2a4b55f5fcc0": ["Ta bort (", ["count"], ")"],
   "67b15904fced4288": [
     [
       "count",
@@ -7920,12 +8070,14 @@
   "5bbac0e5afeec779": "Aktuell tråd",
   "1f5e04895bb5ed00": ["Tråd, ", ["title"]],
   "109d9b2e249f0b3b": "Vissa trådar kunde inte uppdateras",
-  "44ef83b3044fe629": "Trådens grupp kunde inte uppdateras",
   "69b4919df47f81df": "Kontrollera anslutningen och försök igen.",
   "e383e5fef833243b": "Byt namn på grupp",
   "016a8894ec3445da": "Dela upp gruppen",
   "3f6d72fd4277b411": "Lägg till i grupp",
   "1d712cbfb1c36bc6": "Gruppnamn",
+  "ab72d114d0d156a9": "Spara",
+  "17a26127d9e6c769": "Skapa grupp",
+  "b1d47cb8da547ee1": "Trådarna stannar i sina nuvarande listor.",
   "91dd9851247de1ac": "den här miljön",
   "02158996aa76f7f1": "Söker…",
   "4fb8f22ba6bb3b31": "Sökningen misslyckades",
@@ -7955,8 +8107,11 @@
   "3cfff9baf0809826": "Gästbegäran",
   "fdfb7966ab932a7c": "Input behövs",
   "c14ef1651db95d7f": "Öppna tråd",
-  "70bdebaa3d291d3b": "Tråden är inte tillgänglig",
+  "d1f5354a78226035": "Den här tråden är i ett eget fönster",
+  "8f854df0cff4fba4": "Hämta tillbaka hit",
+  "42b160509203f90d": "Visa fönster",
   "f3de0e2fedbaace6": "Det gick inte att läsa in den här tråden",
+  "70bdebaa3d291d3b": "Tråden är inte tillgänglig",
   "a351ebbdcf1a3f7a": "Den här tråden finns i en miljö som den här appen inte är ansluten till.",
   "54fccb6e1ebbd42a": [["label"], ":"],
   "3e597ec938e7551b": "Du:",
@@ -8543,7 +8698,14 @@
   "c5fc2d75a8e09dbd": "Sökväg",
   "e33e526a47f7ef55": "Gren",
   "ab5f392a477e78d2": "Kasta utkast",
+  "c15e52da0ef2e91b": "Flytta till grupp…",
+  "f6781685f0d26730": "Lägg till i grupp…",
+  "acddde18cffaf642": "Flytta till grupp",
+  "f5abe37d221769d7": "Ny grupp…",
+  "78b96e6088c4cb45": "Ta bort från grupp",
   "4764ea56fa675e1b": "Sök i tråden",
+  "4e4aef4304d3d46b": "Återgå till huvudfönstret",
+  "fdce7a834dd0dc4e": "Öppna i eget fönster",
   "b0ee53f27b5d15c8": ["Ny tråd på ", ["branch"]],
   "b57c98da94af259e": "Lossa tråd",
   "2d8ddf92810b7fc5": "Fäst tråd",
@@ -8551,9 +8713,6 @@
   "62430a10261a50af": "Markera tråden som klar",
   "b4ed06cfd051c3f4": "Väck tråd",
   "05c1a270adf3cba8": "Snooza",
-  "c15e52da0ef2e91b": "Flytta till grupp…",
-  "acddde18cffaf642": "Flytta till grupp",
-  "f5abe37d221769d7": "Ny grupp…",
   "8b6b79702f5776bd": "Byt namn på tråd",
   "3c857a9759c68dc6": "Genererar om…",
   "a63790d180d14271": "Generera om titel",
@@ -8639,10 +8798,12 @@
   ],
   "48a27989d7021873": ["Kunde inte lista mål: ", ["cause"]],
   "973e4a358c53313f": ["Kunde inte lista inaktiverade mål: ", ["cause"]],
+  "90dc1a10c5f91071": ["Kunde inte lista fästa mål: ", ["cause"]],
   "85597037a07d509b": ["Kunde inte registrera anslutningen: ", ["cause"]],
   "23deac1c3ab0c1ab": ["Kunde inte ange anslutningens rutter: ", ["cause"]],
   "a16c00b0b70123d2": ["Kunde inte ta bort anslutningen: ", ["cause"]],
   "0aec0587f838a979": ["Kunde inte aktivera eller inaktivera anslutningen: ", ["cause"]],
+  "a76c815f75905b7c": ["Kunde inte ändra fäststatus för anslutningen: ", ["cause"]],
   "a07cfe14a1b67ee4": ["Kunde inte läsa in skalet: ", ["cause"]],
   "63ad088bf0d29f54": ["Kunde inte spara skalet: ", ["cause"]],
   "dca14d90e7fef651": ["Kunde inte läsa in tråden: ", ["cause"]],
@@ -8781,6 +8942,10 @@
   "609cb65aa4b24ee9": "Kunde inte kopiera text till urklipp.",
   "a2e88c6000ce259f": "Urklipps-API:t är inte tillgängligt vid läsning av text.",
   "29e03bbf849d87e3": "Kunde inte läsa text från urklipp.",
+  "2738331b829934c0": "Kunde inte fästa miljön",
+  "97f8c83ea826b655": "Kunde inte lossa miljön",
+  "fd9d8d170c75cbb5": "Det gick inte att fästa miljön.",
+  "4836930a469c8a9c": "Det gick inte att lossa miljön.",
   "d0615e8d78797816": ["Kunde inte skapa ", ["label"], "-repot"],
   "5c159f439485e134": [["error"], " Använd Publicera repo i Git-menyn för att försöka igen."],
   "2b0b172fde910204": ["Publicerat till ", ["label"]],
@@ -8841,9 +9006,6 @@
   "9ade536105186bfc": "Den här miljöns server stöder inte fästning än. Uppdatera servern för att använda Fäst.",
   "9f6d295cdaf7958b": "Den här miljöns server stöder inte att ändra ordning på fästa trådar än. Uppdatera servern för att ändra ordningen.",
   "3b890173a6021412": "Uppdatera den här miljöns server för att ändra ordning på aktiva trådar.",
-  "d1b05dce314d9c1e": "Lossa tråden ”den här tråden”?",
-  "d76787f796274a3c": ["Lossa tråden ”", ["title"], "”?"],
-  "6695b76e97426e7a": "Det här flyttar tråden från dina fästa trådar.",
   "705d2c620bd5c963": "Tråden togs bort, men navigeringen misslyckades",
   "e7948a6f2bea1555": "Det gick inte att ångra arkiveringen",
   "99a1e8b0fadf39c2": "Den här tråden är den enda som är länkad till den här worktree:n:",
@@ -8855,6 +9017,11 @@
   "397b79de870fa784": "Fäste 1 tråd",
   "f61766fb193b1c87": "Det gick inte att ångra lossningen",
   "94a54b6af4ff09a7": "Det gick inte att ångra markeringen som klar",
+  "54604e3f4e62f601": ["Lossa gruppen ”", ["name"], "”?"],
+  "a7c968e6e1d16e87": "Det här flyttar gruppens trådar från dina fästa trådar.",
+  "d1b05dce314d9c1e": "Lossa tråden ”den här tråden”?",
+  "d76787f796274a3c": ["Lossa tråden ”", ["title"], "”?"],
+  "6695b76e97426e7a": "Det här flyttar tråden från dina fästa trådar.",
   "d87195520fdeccd9": "Ta bort tråden ”den här tråden”?",
   "73ea724d46b688d0": "Sidofältet visas",
   "1ed74c01ee24f8c4": "Sidofältet är dolt",
@@ -9029,6 +9196,7 @@
   ],
   "a76e3ae104cb075e": "Gå till startsidan",
   "32f0bf2767460473": "Läs in appen igen",
+  "636ff2633ab8e813": "Använd det medföljande gränssnittet",
   "e1ee7933d7e81c9e": "Felrapport",
   "dc51ec5b41e61ba0": "Hem",
   "a1c2e064ead9e88d": "Kunde inte starta en ny tråd",
@@ -9283,6 +9451,251 @@
   "984c25ffcae69300": "Lägg till backend",
   "08570ee0982df89d": "Parkopplar...",
   "3bbae7c96b6cbfc3": "Öppna app",
+  "2893ba93daef25e4": "Scenen har ändrats sedan bilden, så markeringarna pekar inte ut några objekt.",
+  "2c5102e714104f27": "Blender-detaljer",
+  "62f022aa4f95a2d6": ["Detaljer om ", ["program"]],
+  "b2b0196ed100a298": "Osparade ändringar",
+  "a88a5f313dac798f": "Sparat",
+  "2ffa86fd5748d588": "Osparat: okänt",
+  "7d0fd0bf8ce51b3b": [["program"], "s minne ", ["size"]],
+  "2697aa88cbd3254b": ["GPU-minne ", ["size"]],
+  "3b2feb5ce6093c9a": ["Ingen GPU: ", ["program"], " blir långsam"],
+  "56fc52ba2e222448": ["Ingen GPU-åtkomst: ", ["program"], " blir långsam"],
+  "bd6a58395e1d19d4": ["Agenter kan använda ", ["program"]],
+  "20e9f5a5845c66cd": ["Agenter kan inte använda ", ["program"]],
+  "19115238378aaf50": [
+    "Tillåt agenter gäller T3 Codes ",
+    ["program"],
+    "-verktyg. En MCP som en agent själv har kopplat in omfattas inte."
+  ],
+  "f3efd55d5f2aa383": ["Kopiera tillbaka till ", ["master"]],
+  "0e46665b786d66ef": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " väntar på att du sparar eller förkastar."
+  ],
+  "1bcc2e62f18d1cb6": "Arbetar i originalet",
+  "d4707f1481f8e9e8": "Huvudfilen, delad med trådarna som arbetar med den",
+  "e6d490c0a69ca071": [
+    "Arbetskopia av ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27f3cda02607c690": "Använder GPU:n",
+  "940f3716f842de77": "Programvarukodning: GPU:ns kodare avvisade den här strömmen, så processorn kodar den",
+  "83c6a510a3f5c830": "Titta i minispelaren",
+  "443f5bebd629aa63": "Ändra i inställningarna",
+  "8b290ab856b8f02b": "Avsluta Blender",
+  "7ba8b4e91b621320": "Det gick inte att återställa ändringarna",
+  "ab03f1ebb486c2b5": ["Ersätta de osparade ändringarna i ", ["name"], "?"],
+  "13b826832e3d2943": "Det gick inte att öppna huvudfilen",
+  "208242a967273119": "Det gick inte att flytta till T3 Code",
+  "8fc9ef73a784da09": "En Blender på skrivbordet som T3 Code inte kunde kontrollera kan också ha den här filen öppen. Spara och stäng den där så att de inte skriver över varandra.",
+  "3dea95770909898c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ändrades på disken, så Blender läste in den igen. Dess osparade ändringar finns kvar som en återställningskopia."
+  ],
+  "a1d7b8f8a44e27aa": "Återställ ändringar",
+  "cb7a692d62db22e7": "Blender har ändringar sedan filen lästes in igen. Återställning tar tillbaka de sparade ändringarna och behåller de här som återställningskopia i stället, så att du kan återställa dem igen.",
+  "7e08eeca6e1e650c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ändrades på disken. Blender läser in den när agentens pågående arbete i den är klart."
+  ],
+  "7b339705f402b235": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ändrades på disken. Blender läser in den när de osparade bildändringarna har sparats eller förkastats, eftersom en återställningskopia inte kan behålla dem."
+  ],
+  "f716ff1a353c880e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ändrades på disken. Blender läser in den när de osparade ändringarna i resurskatalogerna har sparats eller förkastats, eftersom en återställningskopia inte kan behålla dem."
+  ],
+  "36915c42a7a248f5": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ändrades på disken, men Blender kunde inte behålla de osparade ändringarna först och har därför inte läst in den nya versionen."
+  ],
+  "5e16f7c9955b5140": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ändrades på disken, men Blender kunde inte läsa in den nya versionen. Det försöker igen när filen ändras."
+  ],
+  "ab03a468cc62daf1": "Flytta till T3 Code",
+  "77b72b3b7ee97069": "Öppna i T3 Code",
+  "cb4451ab067ff47d": "Blender startade inte",
+  "731b80ac194beb4a": "Öppen i din Blender på skrivbordet",
+  "ca40a1f4300b4838": "Huvudfilen är inte öppen i T3 Code",
+  "52bfb85b25adb1df": [
+    "Blender kunde inte öppna ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " på den dolda skärmen. Kontrollera att Blender kan öppna den och öppna den sedan igen."
+  ],
+  "3813741848c58a97": [
+    "Flytta till T3 Code sparar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i din Blender på skrivbordet, med osparade ändringar, avslutar den Blendern och öppnar filen här. Ångrahistoriken går förlorad."
+  ],
+  "c7d7c4a5adb7ef5c": [
+    "Flytta till T3 Code sparar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " i din Blender på skrivbordet, avslutar den Blendern och öppnar filen här. Ångrahistoriken går förlorad."
+  ],
+  "baba18aa24513f59": [
+    "En Blender körs på skrivbordet, men T3 Code når inte dess MCP-tillägg och kan inte se om ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är öppen där. Spara och stäng filen där innan du öppnar den här."
+  ],
+  "54aa30618644c31d": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är inte öppen i en huvud-Blender. Där kopierar agenter in sina beprövade ändringar."
+  ],
+  "7f38426f6d0dd3cb": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": "Radera den här sparade arbetskopian?",
+        "other": ["Radera ", ["count"], " sparade arbetskopior?"]
+      }
+    ]
+  ],
+  "31f5f9ca0621bd36": ["Från ", ["threads"], "."],
+  "1c0a92f00e75d938": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["master"],
+          " har ändrats sedan T3 Code sparade den här kopian, men T3 Code kan inte avgöra om trådens arbete kom in i den. Det går inte att ångra när kopian har raderats."
+        ],
+        "other": [
+          ["master"],
+          " har ändrats sedan T3 Code sparade de här kopiorna, men T3 Code kan inte avgöra om trådarnas arbete kom in i den. Det går inte att ångra när de har raderats."
+        ]
+      }
+    ]
+  ],
+  "dda10d5008d72bc7": "När kopian har raderats kan tråden inte ta upp den igen. Det går inte att ångra.",
+  "6217e818860df33a": "Det gick inte att ändra de sparade arbetskopiorna",
+  "0d2a85d48239cedd": "Okänd tråd",
+  "637de598b02665b5": [
+    [
+      "count",
+      "plural",
+      {
+        "=1": [
+          ["master"],
+          " har ändrats sedan T3 Code sparade arbetskopian av den från ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code kan inte avgöra om trådens arbete kom in i mastern. Radera den eller behåll den till ",
+          ["date"],
+          "."
+        ],
+        "other": [
+          ["master"],
+          " har ändrats sedan T3 Code sparade ",
+          ["count"],
+          " arbetskopior av den från ",
+          ["threads"],
+          " (",
+          ["size"],
+          "). T3 Code kan inte avgöra om trådarnas arbete kom in i mastern. Radera dem eller behåll dem till ",
+          ["date"],
+          "."
+        ]
+      }
+    ]
+  ],
+  "8da9cb531d4e4b3f": "Radera",
+  "cbe0ad4fb8adfdfa": "Behåll",
+  "dbfb92bccb24bd9e": ["Titta på ", ["name"], " i Blender"],
+  "343f99f40870463d": "Öppna ändå?",
+  "aa72bc1e339bcd88": "Det kan göra datorn långsam. T3 Code stoppar aldrig ett program som körs för att frigöra minne: avsluta ett för att göra plats.",
+  "e87f189d912286c8": "Öppna ändå",
+  "f59073367366b6ae": "Öppna i Hosted Blender",
+  "ceebfbc74f89ff33": [
+    "Din Blender på skrivbordet har fortfarande osparade ändringar i ",
+    ["name"]
+  ],
+  "5eb3a796c464da79": "Den Blender som sparar sist skriver över den andras arbete.",
+  "03e7c50e85c4d878": "Det gick inte att öppna i Hosted Blender",
+  "528cc8cb184f89ea": ["Din Blender på skrivbordet har osparade ändringar i ", ["name"]],
+  "a79ea23a4dc80065": ["Din Blender på skrivbordet har ", ["name"], " öppen"],
+  "c6bd6226b1e58102": "Om du öppnar den sparade filen här förblir ändringarna osparade i din Blender på skrivbordet, och den Blender som sparar sist skriver över den andras arbete.",
+  "907fa41eabcb48ce": "Om du öppnar den här också har två Blender samma fil öppen, och den som sparar sist skriver över den andras arbete.",
+  "3dd9b7c3d2e03e7a": "Öppna den sparade filen här",
+  "01f341e237c574d7": "Öppna här också",
+  "9fb42df7c6181ae9": "Det gick inte att avsluta Blender",
+  "f403f10da44df991": ["Det gick inte att avsluta ", ["program"]],
+  "0a92f0797df25fbe": [["program"], " har inte svarat än. Titta i panelen innan du försöker igen."],
+  "90b1c42d991f78b2": [
+    ["program"],
+    " svarade inte, så det förblir öppet, och avslutet körs inte senare av sig självt. Försök igen när det är klart med det det gör."
+  ],
+  "a505fa8cd85bdc88": "Blender svarade inte, så det förblir öppet med sina ändringar. Om det fortfarande inte svarar stoppar ett nytt val av ”Avsluta utan att spara” det och behåller det Blender senast sparade automatiskt.",
+  "1975bdf66ced8acb": ["Spara ändringarna i ", ["name"], " innan du avslutar?"],
+  "08a7ed3559914bbc": ["Blender har ", ["name"], " öppen nu."],
+  "5804247e7831d26e": [["program"], " har ", ["name"], " öppen nu."],
+  "5ddb2a81922744cf": [
+    "”Avsluta” stänger ",
+    ["program"],
+    " som dess ✕ gör, och programmet frågar om ändringar det inte har sparat."
+  ],
+  "ffd02c71306f0d1c": [
+    "Ändringar som ",
+    ["program"],
+    " inte har sparat går förlorade om du avslutar utan att spara."
+  ],
+  "0110e029908031b5": [
+    "Blender kunde inte spara ",
+    ["images"],
+    ", så deras ändringar förkastas om du avslutar utan att spara."
+  ],
+  "32504fe5e26d8233": "Ändringar som Blender inte har sparat går förlorade om du avslutar utan att spara.",
+  "97bc5343e76aac1b": "Blender har osparade ändringar i resurskatalogerna, som förkastas om du avslutar utan att spara.",
+  "2fc3677814ce9516": "Blender har osparade bildändringar, som förkastas om du avslutar utan att spara.",
+  "9ceb68fb844584c9": "Avsluta utan att spara",
+  "0eda0be3d24af58c": "Avsluta",
+  "e21dfc1887d124ec": "Spara och avsluta",
+  "1d0dd7de514e8ac9": "Arbetar i Blender",
+  "d7d74ac6a9f96f6a": "Stoppa",
   "4ece402ab42212cd": [["seconds"], " s"],
   "8e4c1631604e90ae": [["minutes"], " min ", ["seconds"], " s"],
   "bd43ef78050fc7b2": [["hours"], " h ", ["minutes"], " min"],
@@ -9320,15 +9733,20 @@
     },
     " tecken."
   ],
+  "3c8a9de1773bb67a": "Kasta din kommentar?",
+  "97585565390197f6": "Kasta",
+  "abac141768d80661": "Fortsätt redigera",
   "4ba4497d44b69930": "Kunde inte öppna det citerade svaret",
   "9589508432b3f913": "Klicka på citatet för att försöka igen.",
   "6d81f52fa8882a54": "Den citerade texten har ändrats",
   "e6314752a98ebf43": "Visar källsvaret. Det sparade citatet är oförändrat.",
+  "f6b33f6c6ccc404d": "Åtgärder för markering",
   "ffabe82493bb2edc": "Markeringen är för lång för att citeras",
   "9e1e62e0dcb6c4a6": "Citera markeringen i inmatningsfältet",
   "3f14c9a413fb5094": "Korta ned markeringen",
   "66181bbbc33b88fc": "Citera",
   "b6b373dd217d8ca9": "Fråga i sidochatt",
+  "a64fc1719e73c34e": "Läs upp härifrån",
   "b4e94c16db1d9373": "subagent",
   "a296bc3c238859b9": "kommando",
   "b6ef047cb7b6c0dd": "övervakare",
@@ -9709,9 +10127,9 @@
   "5c40f1cc9782862d": "Klicka för att visa kontot",
   "e8077c880effb48e": "Klicka för att dölja kontot",
   "6df4c22a9ae17336": "Hantera användning",
-  "afdcf9a76edcdcff": [["additions"], " tillägg, ", ["deletions"], " borttagningar"],
   "4c363d865e9f082e": "Välj ett projekt",
   "348af08b0abfeedd": "Lägg till ett projekt",
+  "3054a3b9fe618eeb": ["I gruppen ", ["name"]],
   "1bbfd30a652f7e0f": "eller starta utan projekt",
   "f003a9f95602d5f5": [
     {
@@ -9745,6 +10163,7 @@
   "ddb7e6f8ce99e657": "Bara den som kan köra agenter på den här datorn kan skicka eller avböja rapporten.",
   "03c1eb603c112f47": "Skicka inte",
   "653405e4ed498d9f": "Skicka",
+  "f983c86e40757526": ["Rad ", ["lineStart"]],
   "a2d36524ccd2b5fb": ["Rader ", ["lineStart"], "–", ["lineEnd"]],
   "f63fb71a692af97e": "Filinnehåll",
   "a74ff7b09cc64019": [
@@ -9910,6 +10329,13 @@
     "…"
   ],
   "c3e8cd9bf44e2f43": "Visar det som lästes tidigare.",
+  "df5fdc7a4d8c2be3": [
+    "på ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
   "40feda290b02e463": ["Språk: ", ["language"]],
   "851e344cd1d660bb": "Inaktivera radbrytning",
   "7680872380257a67": "Bryt rader",
@@ -9980,6 +10406,8 @@
     }
   ],
   "247271111f0b1553": ["Logga in på ", ["server"]],
+  "44217ed844aab32e": ["Fråga inte igen om inloggning till ", ["server"]],
+  "7833bb766b06f6d4": "Fråga inte igen",
   "03266c0790a8be16": ["Inloggad på ", ["server"]],
   "f52e87345a345e4a": [["server"], " behöver en inloggning i T3 Code"],
   "40444c5493b45927": "Agenten behöver den här inloggningen för att använda servern. Du slutför den i webbläsaren.",
@@ -9999,7 +10427,6 @@
       "v": "v"
     }
   ],
-  "9bbecec926c3b695": "Försök igen",
   "de5331276861cb54": "Kopiera meddelande",
   "4e61e6a74e395adc": [
     [
@@ -10013,6 +10440,7 @@
   ],
   "42b5d2e261922d73": "Ersatt försök",
   "c2cd1abeed1da46d": "Kontextkomprimering",
+  "96596a9c1cf43dcc": "Det gick inte att läsa upp",
   "b155a9a21242207e": "Kontext från",
   "fe3b3460786d3529": "Subagent till",
   "06eaa31e4413f4f0": "Öppna överordnad tråd",
@@ -10101,7 +10529,9 @@
   "81665d075454d4f3": [["label"], ": Begränsad."],
   "c4c0a9a5a182aa6b": [["label"], ": Inte redo."],
   "c77fb2068a5a56ec": "Leverantörer",
+  "df0b1926f0b24578": "Lägg till leverantör",
   "3b205a1c17c06fbd": "Favoriter",
+  "1a0c999db1e9896a": "Lägg till leverantör",
   "d567966a45ff32be": "Subagentarbete",
   "4740c38b2edd194d": "Endast läsning. De här subagenterna kan inte ta emot meddelanden.",
   "5a0125dd9241cdec": "Läser in…",
@@ -10159,9 +10589,6 @@
   "83573caaca81c9e4": "Fäll ihop plan",
   "ab327fb1fdb92a79": "Fäll ut plan",
   "0a9329ecdd07ae0d": "Sparar...",
-  "ab72d114d0d156a9": "Spara",
-  "17a26127d9e6c769": "Skapa grupp",
-  "b1d47cb8da547ee1": "Trådarna stannar i sina nuvarande listor.",
   "ac670afc4c280e6f": "Ladda ned som Markdown",
   "7b4d16e6e203579d": "Spara i arbetsytan",
   "2e6574ee1fa81515": "Spara planen i arbetsytan",
@@ -10283,19 +10710,36 @@
   "de5c52c3f47ff209": "Skickat av T3 Code",
   "ded43a280aed9f20": "Öppna tråd",
   "7635dd64bbbe10ec": "Öppna automatisering",
+  "a5f0bcfda41e0b8c": "Fortsätt läsa upp",
+  "945aec5c9eb93728": "Pausa uppläsningen",
+  "e8390228d598643b": "Läs upp",
+  "da71f3e542e592d1": "Förbereder uppläsning",
+  "93efe2d31392f93f": "Pausad",
+  "1651b2b4470b3502": "Läser upp",
+  "ee5965c6551e270b": "Gå till aktuell plats",
+  "3156457de567e2e3": "Uppläsningshastighet",
+  "88e63f144acff25e": "Sluta läsa upp",
+  "912fdb97fe4427d7": "Avbryt talgenereringen",
   "6f0e108a57a89d78": "Pull requests är inte tillgängliga",
   "41a63028636d3638": "Uppdatera den här miljöns T3 Code-server för att bläddra bland pull requests.",
   "9d4dd7d1d3c2c1bf": "Ärenden är inte tillgängliga",
   "c9036646186708d6": "Uppdatera T3 Code-servern i den här miljön för att bläddra bland ärenden.",
   "d11234c744676a1e": ["Visa ", ["label"]],
   "993dcd04611f9571": "Spara säkert",
+  "37369a29116b293b": "Tillbaka till subagenter",
   "c4e024a0269050de": ["Ta bort sidochatten ”", ["title"], "”?"],
   "a64b88f40d61fcbb": "Det här rensar dess konversationshistorik permanent.",
   "a35ead4a249eb413": "Kunde inte ta bort sidochatten",
+  "82da957e7e4f0b27": "Kunde inte stoppa arbetsflödet",
+  "4366cec76d6e7174": "Kunde inte stoppa subagenten",
   "1c6364f171ad0ff0": "Lägger till den här sidochatten i huvudtrådens nästa meddelande.",
   "45c215da3febd92d": "Ta bort sidochatt",
   "62f78eb2a68beddf": "Stäng sidochatt",
+  "8d085c9ed0273724": "Stoppa hela arbetsflödet",
+  "e7f34f4a3a1ad8ad": "Stoppa subagent",
   "a5e57fdfde50aade": "Lägg till i chatten",
+  "70821a606b7a7b4f": "Stoppa hela arbetsflödet",
+  "3237699bd13dd4bb": "Stoppa subagent",
   "492a438bf9dbd45d": "Den här sidochatten togs bort.",
   "255a537ab23ddd2d": "Den här tråden är inte längre tillgänglig.",
   "40e1974e273b1144": ["Färdighet ", ["label"]],
@@ -10319,7 +10763,6 @@
   "f89100d54ae622a7": "avbruten",
   "80c1884a08d542b2": "avbruten",
   "a004925201ea5f96": ["Terminalutdrag, ", ["label"]],
-  "f983c86e40757526": ["Rad ", ["lineStart"]],
   "5ab46cb99970414f": "Inspelad terminalutdata",
   "557a3ede45db441c": ["Terminalutdrag, ", ["label"], ", utgånget"],
   "ebd68575d384a0ee": [
@@ -10443,6 +10886,27 @@
   "0d10fae8b000d03a": ["Tilldelade: ", ["names"]],
   "42f634397f3960aa": "Visa i tråddetaljer",
   "e3738ef0423ddfe7": "Återställ till standard",
+  "378baf0052fef265": [
+    ["free"],
+    " ledigt på ",
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " disk"],
+        "other": [["count"], " diskar"]
+      }
+    ]
+  ],
+  "0ac46648469c172c": [["used"], " / ", ["total"], " använt (", ["percent"], "%)"],
+  "dad537d19fd2b20d": [["free"], " ledigt av ", ["total"]],
+  "db135655b9ec1f23": [["percent"], "% använt · 1 disk · ", ["name"]],
+  "5e392fe6184a9cfd": [["percent"], "% använt"],
+  "6e3c8364346c2462": ["Nästan slut på diskutrymme · ", ["free"], " ledigt"],
+  "73c1c19ec2b2398d": "Nästan slut på diskutrymme",
+  "dc7dde9e5aa8c55e": "Agenterna misslyckas när disken är full. Frigör utrymme eller ta bort oanvända worktrees.",
+  "58a95270c996a4c9": ["Ont om diskutrymme · ", ["free"], " ledigt"],
+  "8c4d63afc3ec27fc": "Ont om diskutrymme",
   "6db1a671fe0d556c": "Datorns belastning",
   "a249c54a2e2de3b4": "Processor",
   "15166c1be00d83be": "Inte tillgänglig",
@@ -10461,6 +10925,7 @@
   "1c528b5b00db717f": [["available"], " tillgängligt"],
   "2a38ecc77815d9a8": "Agenterna väntar hela tiden medan systemet frigör minne.",
   "b4d3e3d43fd03323": "Disk",
+  "41301931ddd142c7": [["used"], " av ", ["total"], " använt, ", ["free"], " ledigt"],
   "8ab1235557b08956": "Välj vad som ska visas",
   "f3e7ef7251a8e6f4": "Tillagd i inmatningsfältet",
   "14f9582ca9470f21": "Uppgiften finns i inmatningsfältet. Läs igenom den och skicka sedan.",
@@ -10699,7 +11164,6 @@
       }
     ]
   ],
-  "70821a606b7a7b4f": "Stoppa hela arbetsflödet",
   "14172f88d51d8511": "Misslyckad",
   "2a61b633ec5035a5": "Inga agenter än",
   "46a1f59b084a6fbe": "Startar",
@@ -10736,8 +11200,6 @@
   "2f1833ad03b2c8e2": "Tidigare agenter",
   "a5e8accd9ab1ecdd": "Kunde inte merga tillbaka",
   "23d9cb78e50a71b5": "Kunde inte koppla från agentsessionen",
-  "4366cec76d6e7174": "Kunde inte stoppa subagenten",
-  "82da957e7e4f0b27": "Kunde inte stoppa arbetsflödet",
   "7816664d19416de2": ["Merga tillbaka till ", ["parentTitle"]],
   "4573882893fc6858": "Merga tillbaka till källkonversationen",
   "7de8abc5df9004cc": "Slutför en körning i den här forken innan du mergar tillbaka den",
@@ -10746,6 +11208,7 @@
   "70072b424c800470": ["Stoppa subagenten ", ["threadTitle"]],
   "010274c4de338057": ["Härkomst · ", ["runningCount"], " körs"],
   "205aebd39280171b": "Härkomst",
+  "06dea1c0b1c820eb": "Öppna subagenter i panelen",
   "e9cc11706d0f04d4": "Fler trådåtgärder",
   "e570baebc968676c": ["Sidochattar · ", ["runningSideChats"], " körs"],
   "f3867dc4375508d8": "Sidochattar",
@@ -10756,14 +11219,6 @@
     },
     " misslyckades"
   ],
-  "df5fdc7a4d8c2be3": [
-    "på ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "3237699bd13dd4bb": "Stoppa subagent",
   "075398ac562d74b0": "Koppla från agentsession",
   "dc702d4d869058ac": ["Det gick inte att lägga till ", ["name"]],
   "e1aa7836151aae97": ["Repo ", ["name"]],
@@ -10805,6 +11260,9 @@
   ],
   "92347683e33e9f02": "Vidarebefordra till den här datorn, för alla appar här",
   "3c7763243445b28d": "Stoppa server",
+  "ab3eb29c2afd79f9": "Behöver svar",
+  "bb587c71ad619254": "Kunde inte läsa in subagenter",
+  "56a3cb02e961194c": "Inga subagenter ännu",
   "98221e86b713e652": "Kontrollerar…",
   "82bae19370780d87": "Kontrollera igen",
   "16a8dea865f34121": "Målprojekt",
@@ -11324,12 +11782,13 @@
   "d20f79d41609a48e": "Kodblock i chatten",
   "31b60d3150b19482": "Den här frågan kan inte ta emot bilagor.",
   "ae7c801438d57a3c": ["”", ["name"], "” kunde inte läsas som en bild."],
-  "422734bb99eac85f": ["Du kan bifoga upp till ", ["max"], " filer per meddelande."],
   "e6fe89c225496515": [
     "'",
     ["name"],
     "' är inte en bildtyp som stöds. Bifoga GIF-, HEIC-, HEIF-, JPEG-, PNG- eller WebP-bilder."
   ],
+  "019717b4c58809c6": ["”", ["name"], "” är för stor att bifoga, även efter komprimering."],
+  "422734bb99eac85f": ["Du kan bifoga upp till ", ["max"], " filer per meddelande."],
   "d4e09351930b6f94": ["'", ["name"], "' är tom eller kunde inte läsas."],
   "c6ccb0295c76cfbb": ["Stor inklistring bifogad som ", ["name"]],
   "e21de5544877528d": [
@@ -11338,7 +11797,6 @@
     ["shortcut"],
     " för att behålla en stor inklistring i texten."
   ],
-  "019717b4c58809c6": ["”", ["name"], "” är för stor att bifoga, även efter komprimering."],
   "0fcedfe017ea763a": [
     ["names"],
     " kunde inte återställas: inmatningsfältet har nått gränsen på ",
@@ -11782,6 +12240,46 @@
   "caaf2ca5395728f5": "Visa inte det här igen",
   "fb4516dffeebe159": "Klar",
   "a4461ecfdea68985": "Inga andra miljöer är publicerade på ditt konto än. Publicera en från en annan enhet så visas den här.",
+  "f86e7e678621647e": "Det gick inte att lägga till datorn",
+  "8b883c038d6b98a6": "Det gick inte att avvisa datorn",
+  "d87189f4efe88d9a": "Försök igen om en stund.",
+  "cd54512f1e4f9f95": "Datorer som väntar på att ansluta",
+  "d0f0ffdbc8828415": [
+    "Rapporterat: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", T3 Code ",
+    {
+      "i": 3,
+      "v": "v"
+    }
+  ],
+  "e68641b96cc3941d": [
+    "Sett från ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8993e80e33c44b6": [
+    "Begärd ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "b8cdfff5c128f754": "Avvisa",
+  "826346d0d6895dd7": "Lägg till dator",
+  "60886391b6fa0380": "Nyckeln i begäran matchar inte. Avvisa den.",
+  "53d86c6c1d6bd54c": "Lägg bara till den om datorn visar den här koden.",
+  "ed5a32eddd489a9d": "Väntar på att datorn ansluter",
   "1a8f76b3aee18b3c": "Kontrollerar aktuell installation",
   "eff1b91c43c2b398": "Väntar på installationsprogrammet",
   "5e9af86ca862bfd6": "Laddar ned reläklienten",
@@ -12137,6 +12635,7 @@
   "5795a0816a769bb2": "Visa HTML-källa",
   "e72b61666a3eb635": "Visa renderad sida",
   "66251caf5c62b282": "Kunde inte läsa in den här filen.",
+  "13d102953829974d": "Kunde inte kopiera filen",
   "17152036324b3d69": "Filen kunde inte läsas in. Försök igen.",
   "844e7289a3f27db4": "Kunde inte spara filen",
   "6c987c36a20ce867": "Försök igen.",
@@ -12147,7 +12646,6 @@
   "cd5b9b44450869c0": "Aktivera radbrytning",
   "ee361b7450085f83": "Kopiera förhandsvisning",
   "537ec701af9e7cd6": "Kopiera innehåll",
-  "13d102953829974d": "Kunde inte kopiera filen",
   "54367c72c33f08aa": "Vänta tills filen har lästs in innan du kopierar.",
   "194297f5a3784c22": "Förbereder fil…",
   "875b2caa1031dd9a": "Spara fil",
@@ -12227,13 +12725,56 @@
   "7b05d792ad825483": "Den här mappen är tom.",
   "0a698dff05246810": "Den här tabellen är tom.",
   "a52678523d189f7b": "Den här databasen har inga läsbara tabeller.",
+  "9267c11000828f1e": "Läs in filen igen",
+  "fada2f9bd282f967": ["Sparad miniatyr av ", ["name"]],
+  "6a63073ceb6caa73": "Det gick inte att läsa filen.",
+  "6607c6c01beb2f18": ["Konverterad med Blender ", ["version"], " · cachad"],
+  "22695ef35df5d43f": ["Konverterad för ", ["seconds"], " s sedan"],
+  "8ed2ec79943566db": ["Konverterad med Blender ", ["version"]],
+  "e470493deb4d87ef": ["Konverterar med Blender ", ["version"], "… ", ["seconds"], " s"],
+  "292204f2e339d5c2": [["file"], " ändrades · uppdaterar…"],
+  "1510f0cbb11b4c38": "Konverteringen misslyckades",
+  "29987a518ad63d3d": "Konverteringen avbröts",
+  "6bfb7743ff8e32f0": ["Väntar: ", ["ahead"], " före"],
+  "dc15448e97ef5f5f": "För långsam för förhandsvisning",
+  "0e2a0c874d60cf07": "Konverteringen tog över en minut och stoppades. Fortsätt försöka konverterar utan tidsgräns.",
+  "c2b75c7d0d461c1e": "Ingen Blender på den här servern",
+  "b1184fbab16ea48a": "Installera Blender från blender.org på datorn som kör T3 Code, eller ange sökvägen under Inställningar › Allmänt, för att se filen i 3D.",
+  "42edacfb1e779835": ["Sparad med Blender ", ["file"], " · servern har ", ["server"]],
+  "89da5260c7f76960": ["Sparad miniatyr · Blender ", ["version"]],
+  "775cab121fed211c": ["Sparad med Blender ", ["version"]],
+  "6401211cefd5c06d": "Blender sparar den här bilden med filen, så den kan vara inaktuell om ett skript sparade filen.",
+  "f4d0fbc5617c6810": "Blenders logg",
+  "0cb6c4ff90d82e44": "Blender skrev inget i sin logg.",
+  "c4dd9c716703715d": "Visa 3D-vy",
+  "b4686da0dae61ace": [
+    "Konverterar den här filen på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " med Blender på servern, som läser in hela scenen."
+  ],
+  "f64bf8f014087dd3": "T3 Code kan inte avgöra hur stor den här komprimerade filen är när den öppnas. Att konvertera den med Blender på servern läser in hela scenen.",
+  "541dc9349a577d07": [
+    "Den här komprimerade filen är större än ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " när den öppnas. Att konvertera den med Blender på servern läser in hela scenen."
+  ],
+  "71f9aa2ee31aac46": "Ingen miniatyr sparad i den här filen",
+  "27088355449cdd28": "Scendetaljer",
+  "3a87f8c40f3b8065": "Konvertera",
+  "3a7a505e7bb890be": "Visa logg",
+  "5ac36af75f80daf6": "Fortsätt försöka",
   "848822d3afa775b2": "Minska textstorleken för läsning",
   "5d389cb6fccc8743": "Öka textstorleken för läsning",
   "2344a4d2b1304376": "Återställ textstorleken för läsning",
   "8fb4451717425201": "Videoförhandsvisning",
   "2d65ecab1d4b2e9e": "Ljudförhandsvisning",
   "6b15826a94660c9d": "Pausa uppläsningen",
-  "e8390228d598643b": "Läs upp",
   "db2ceba8607de735": "Det gick inte att spela upp uppläsningen.",
   "23bbde5000dbfcac": ["Kapitel ", ["number"]],
   "2eadad21918d4f2e": "Föregående kapitel",
@@ -12357,6 +12898,84 @@
   "b75105bef8f564a4": "Visar de första 1 024 kolumnerna. Källa och Spara behåller alla kolumner.",
   "2a6e1b1f209c3888": "Den här filen är tom.",
   "192fc79eb3b5b2cb": "Det här diagrammet innehåller resurs-URL:er, markup, nodmetadata eller anpassad konfiguration. Visa Mermaid-källan för att granska det säkert.",
+  "d4e5e6388001c30b": "Rita",
+  "e47739a96a8302c4": "Rita på fri hand. Håll ned Skift för en rak linje.",
+  "c967224fe5298dbb": "Linje",
+  "bb1c2c44cdd22fce": "Rita en linje. Håll ned Skift för att fästa i steg om 45°.",
+  "4b5a0a76ee4724e4": "Pil",
+  "79074666627779b1": "Rita en pil som pekar dit dragningen slutar. Håll ned Skift för att fästa i steg om 45°.",
+  "e0b7a576f21ef379": "Markera ett område",
+  "fbc0709b2475f278": "Markera ett område. Håll ned Skift för en kvadrat.",
+  "208f1155ffe52eab": "Sudda en markering",
+  "744f6c7c12b746bc": "Beskriv ändringen…",
+  "32c0590da7d3acaa": "Anteckningskommentar",
+  "ec8094953a00628e": "Fryst 3D-vy att anteckna",
+  "7538b8af41beb9ea": "Markeringsfärg",
+  "e391298f7d802e1c": "Fyll nya områden med deras färg",
+  "c237f281179af360": "Fyll områden",
+  "a0e13b6b499975a0": "Linjetjocklek",
+  "883afa05cbc21c54": "Anteckningsverktyg",
+  "562b50349ce949cd": ["Ångra (", ["keys"], ")"],
+  "beb5e887d05e6b3a": "Gör om",
+  "be7869f2f7ee5c5a": ["Gör om (", ["keys"], ")"],
+  "c9fc09daec3f3771": "Avbryt anteckning",
+  "8036d39ac51f8483": "3D-förhandsvisningar kräver WebGL, som den här webbläsaren har stängt av eller inte stöder.",
+  "b5c03eb11889640f": "3D-vyn slutade svara.",
+  "61aef6839a9ea178": "Den här 3D-filen är skadad eller använder funktioner som förhandsvisningen inte stöder.",
+  "3c00e5f6136060bd": "Den här 3D-filen har ingen geometri att visa.",
+  "2cb5f2908bc8b428": "En fil som modellen behöver hittades inte.",
+  "21d8b6076e4e3064": "Det gick inte att läsa in modellen.",
+  "e73ed3398f67f3fd": "Den här modellen är över 1 GB, för stor för att förhandsvisas. Spara den för att öppna den i en 3D-app.",
+  "3f8c2d73bd53a48d": "Läser in 3D-modell…",
+  "fb8316ee0f1a3fce": "Stor modell",
+  "ce38a1bdb2294f2d": "Förhandsvisningen misslyckades",
+  "b29083f07ca177f6": [["format"], " · renderad i webbläsaren"],
+  "528435337cd06c8d": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " textur hittades inte"],
+        "other": [["count"], " texturer hittades inte"]
+      }
+    ]
+  ],
+  "6da65c86f5cf35d3": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " fil hittades inte"],
+        "other": [["count"], " filer hittades inte"]
+      }
+    ]
+  ],
+  "13ca1149d93072ce": ["3D-vy av ", ["name"]],
+  "fe5e797b854c4739": [["files"], " hittades inte bredvid ", ["model"], "."],
+  "aee9db84c311b522": [
+    "Den här modellen är över ",
+    ["size"],
+    ". Att läsa in den kan göra fönstret långsamt en stund."
+  ],
+  "9bd10aa25ded7447": [
+    "Den här modellen är ",
+    ["size"],
+    ". Att läsa in den kan göra fönstret långsamt en stund."
+  ],
+  "0000accfbc5ce323": "En nyare version finns",
+  "0fe2eeb53edb591d": "Det gick inte att läsa in den nya versionen",
+  "b94b7589f76c457d": [["files"], " hittades inte bredvid ", ["model"]],
+  "57bb4d3c9ff5148c": "Skärmbild och anteckning",
+  "addc7f3b72bc48c6": "Återställ vyn",
+  "fb7e960ab5470e4d": "Läs in modellen igen",
+  "57af6a3f9e6873a1": "Trianglar",
+  "09ca6bcabc4c36d0": "Punkter",
+  "f2f34389ce1cdce0": "Storlek",
+  "e27c67c63d9c8483": [["width"], " × ", ["height"], " × ", ["depth"]],
+  "52054b43eb4d1de8": [["width"], " × ", ["height"], " × ", ["depth"], " ", ["unit"]],
+  "a33fd1cd3116533d": "Behåll den här versionen",
+  "c61866d92a739c56": "Läs in modell",
+  "800f266a8be8e117": "Modelldetaljer",
   "3de9550c8b6d41f4": [
     [
       "count",
@@ -12446,7 +13065,6 @@
   ],
   "8b66f7a0e87bdd36": "Anpassa bredd",
   "7a7a8dede71dc0db": "Sök i PDF",
-  "00599d4c3d46849e": "Sök i filen",
   "c1c52ebba3cc943a": "Nästa matchande sida",
   "b2c0f3e7631946a4": "Läser in bild…",
   "d97b3b273277772c": "Anpassa bild",
@@ -12455,12 +13073,28 @@
   "cc9dd50b81f36873": "Det gick inte att läsa in bilden.",
   "7d1e0ed3a3316d2c": "Söker filer i arbetsytan…",
   "a0badd802045c16c": "Indexerar filer i arbetsytan…",
+  "d80dfb81289585f5": "Inga matchande mappar.",
+  "703e82a33fd9c1c1": "Inga mappar i det här projektet.",
+  "1492dd20f1caafbb": ["Inga matchande ", ["extension"], "-filer."],
+  "65f1e100324050be": ["Inga ", ["extension"], "-filer i det här projektet."],
   "496930dfc50ced50": "Inga matchande filer.",
   "bfba63059dc42ac4": "Inga filer hittades.",
   "5ff3b8e8a94eeef4": "Tillbaka",
   "21737fd15a710fa9": "Öppna fil",
   "25a3381da355603a": "Sök filer…",
+  "c757d8c8479b22d8": "Den här arbetsytan",
+  "b8d091bf70ddf1bc": ["Öppna en arbetskopia i ", ["program"]],
+  "6322650d6d36b024": "Sök mappar…",
+  "ef9ba5e6fa4002fe": ["Sök ", ["extension"], "-filer…"],
   "12e0b17270235916": "Öppna ett projekt för att söka i dess filer.",
+  "00599d4c3d46849e": "Sök i filen",
+  "94eb81f3e34c4779": "Röd",
+  "095d18dc4a444b95": "Bärnsten",
+  "f936819c5426bd74": "Grön",
+  "482648e289efb875": "Magenta",
+  "cf44c24b66acd766": "Tunn",
+  "94f21e24db09ea57": "Medel",
+  "40bd29b8f47647ac": "Tjock",
   "6717e2e8af697d48": "Bildavkodningen avbröts.",
   "3923e90b159dc12f": "Det tog för lång tid att avkoda bilden.",
   "2f6d3ddf55da6c24": "Kunde inte läsa in bildavkodaren.",
@@ -12470,6 +13104,9 @@
   "a2351e890e06560d": "Filen är binär och kan inte visas som text.",
   "2926a1b785e6fa61": "Den begärda sökvägen ligger utanför arbetsytan.",
   "aaf2510c07249f3b": "Sökvägen leder till en plats utanför arbetsytan.",
+  "1a4eb2648b558896": "Den här filen är inte en Blender-fil, eller så är den skadad.",
+  "17246e67ed06d2e0": "Den här Blender-filen är för stor för att läsa dess detaljer.",
+  "f024fe177ed7e3bf": "Den här bilagan är inte längre tillgänglig.",
   "18f26fa9b4f77e2a": "Det gick inte att komma åt arbetsytans mapp.",
   "623482ca8f86ccef": "Det gick inte att komma åt eller läsa filen. Den kan saknas eller vara otillgänglig.",
   "ae5369a4ed8ad286": "Läser in fil",
@@ -12584,6 +13221,8 @@
   "924699a1eb7a361b": "Bildavkodning är inte tillgänglig.",
   "6040bfe66c32b5d2": "Frågan mot arbetsytan misslyckades.",
   "ba30c99f384b47e2": ["'", ["path"], "' finns inte."],
+  "f1f27832ce5c675b": "Det gick inte att fånga 3D-vyn",
+  "41ac21fdaa637d6d": "Anteckningen behölls utan skärmbilden.",
   "889dc706634b035f": "Det gick inte att läsa in mappen.",
   "5b1c5de444b1e917": "Det gick inte att ladda ned filen",
   "d498e8e9a32fe62b": "Kunde inte nå servern.",
@@ -12927,7 +13566,9 @@
   "cc423ba542c74378": "Läs in igen",
   "148cf2b3cf1dc68a": "Urklipps-API:t är inte tillgängligt när inloggningskoden kopieras.",
   "462408c0af7ee994": "Det gick inte att kopiera inloggningskoden till urklipp.",
+  "b9c52595a28114dd": "Det gick inte att installera.",
   "9b69b797e414b981": ["Det gick inte att starta inloggningen till ", ["agent"], "."],
+  "c870f332717d2183": "Det gick inte att logga in. Försök igen.",
   "4591b4cd227d043e": "Installerad · näst på tur",
   "0275eb1124b6ad4a": "Näst på tur",
   "8eacea665a81477b": "Inte konfigurerad",
@@ -12937,12 +13578,10 @@
   "263bbf1f89b24081": ["Installerar · ", ["downloaded"], " av ", ["total"], " MB"],
   "dda722035074c27b": ["Steg ", ["step"], " av ", ["total"]],
   "b7a51955fca275ca": ["Avbryt konfigurering: ", ["agent"]],
-  "c870f332717d2183": "Det gick inte att logga in. Försök igen.",
   "8301f8ff80b05204": "Kunde inte öppna inloggningssidan. Kopiera länken och öppna den i din webbläsare.",
   "fca4fee455eb9f83": ["Installerad · ", ["version"]],
   "621605b2a21e3ef5": "Installerad",
   "f05e14274ba999ff": ["Installera ", ["agent"]],
-  "b9c52595a28114dd": "Det gick inte att installera.",
   "3cb18bcc0f51cfd2": "Startar det officiella installationsprogrammet…",
   "fafa2027faa4bc6f": "Installeras med det officiella installationsprogrammet.",
   "1f9bc880de61009e": "Installera",
@@ -12954,8 +13593,8 @@
   "30e0e6c6c14637ab": "Inloggningen stoppades.",
   "1dc0940634d324a9": "Förbereder inloggningssidan…",
   "7b87ecd5d1497d56": "inloggningssidan",
-  "e960190b2d7ffefd": [["host"], " öppnad"],
   "32f61b4fa30d9d3e": ["Logga in på ", ["host"]],
+  "e960190b2d7ffefd": [["host"], " öppnad"],
   "f1163af4ee00a757": ["Slutför inloggningen på ", ["host"], ". Sidan uppdateras när du är klar."],
   "2cf71d200399706e": [
     "Öppnar ",
@@ -13244,7 +13883,6 @@
   "be1e716fc1201e27": "Framåt",
   "e1bb8dd93a8c2c91": "Stoppa",
   "7c20e6c6352ddf03": "Sök eller ange URL",
-  "c9fc09daec3f3771": "Avbryt anteckning",
   "555e4395693d7abe": "Kommentera förhandsvisning",
   "1d7481202d464a63": "Avbryt anteckning (Esc)",
   "98c9f3d1f5e50064": "Kommentera element, områden och ritningar",
@@ -13353,9 +13991,9 @@
   "cb25da6e6a0ee47f": "Det gick inte att starta inspelningen",
   "51c6114e19228270": "Det gick inte att ta en skärmbild",
   "b0a1af4e89b4e8f3": "Kunde inte fånga det valda elementet",
-  "41ac21fdaa637d6d": "Anteckningen behölls utan skärmbilden.",
   "9549a160004549ab": "Sidan lästes inte in. Välj är inte tillgängligt förrän sidan har renderats",
   "770d6036de8dbcb7": "Den här fliken är öppen i skrivbordsappen T3 Code.",
+  "84c060ef98b56fc9": "Svävande Blender-förhandsvisning",
   "f106196e1bc1a00a": "Det gick inte att bryta ut förhandsvisningen",
   "0e3e43dd1a4b9723": "Svävande webbläsarförhandsvisning",
   "8e68e7854bab1b9f": "Stäng utbruten förhandsvisning",
@@ -13383,6 +14021,312 @@
   "02256f26e92f2669": "Certifikatets värdnamn matchar inte",
   "2e5bc6ed57b6d15a": "Certifikatet har gått ut eller är inte giltigt än",
   "b876ee71d05a685c": "För många omdirigeringar",
+  "1db3bf7656e6966e": "Senaste utdata:",
+  "762f3b6dc254fb01": "Engelska (USA)",
+  "b98ee8e30ee32f8d": "Engelska (Storbritannien)",
+  "4ae0425e21141649": "Tyska",
+  "365f9ed9cf61b754": "Franska",
+  "bb27a032f6c93d6e": "Spanska",
+  "c32be41c07676993": "Italienska",
+  "4d2226ef2d146830": "Portugisiska",
+  "e6c3b69b5cbb1d98": "Portugisiska (Brasilien)",
+  "8997087b813570a4": "Svenska",
+  "9d2d2943f4007aa1": "Norska",
+  "65d5684a4ddaa034": "Danska",
+  "7e46780cdb02640e": "Schweizertyska",
+  "c11b60fb4cc07ca4": "Ryska",
+  "1000217cc8cd98f1": "Japanska",
+  "76ecc43dc3abb511": "Engelska (Dvorak)",
+  "b9aff6f6dbde7b75": "Engelska (Colemak)",
+  "d0c28980627b798c": "Det gick inte att kopiera sökvägen",
+  "566283d0af0b78e1": "Det gick inte att starta om Blender",
+  "e0c9c8f3cc45b18c": "Det gick inte att öppna Blender igen",
+  "d3093300a1c9f831": ["Ta bort den automatiska sparningen av ", ["name"], "?"],
+  "06febef227292de6": ["Ta bort de osparade ändringarna i ", ["name"], "?"],
+  "c18df0f731591e7e": "Det gick inte att kontrollera konfigurationen av Hosted Blender",
+  "b8e4a26fd72629b3": "T3 Codes hjälpprogram för dold skärm",
+  "1ba662d397dbbc79": "en H.264-kodare",
+  "ec03ad8212265586": "GStreamers OpenGL-insticksmodul",
+  "3530f8f9c35d9746": "Ta kontrollen",
+  "43411429dcf45859": "Ta kontrollen",
+  "34803d3b77414328": "Helskärm",
+  "1309e9f0d9f09f96": ["Meny för ", ["program"]],
+  "9acbcc028772929f": ["Status för ", ["program"]],
+  "8ed195c2190a21ae": "Okänt om något är osparat",
+  "5716bc5d74bb044a": ["En annan enhet tog kontrollen över ", ["program"]],
+  "814948136b002ada": ["Vyport för ", ["program"]],
+  "570542000af2d870": ["Det gick inte att öppna ", ["program"], " igen"],
+  "c6b6b783ac727e95": [["program"], " kraschade"],
+  "927c81eb5825bd63": [["program"], " stängdes"],
+  "66a4b3aec42cc2d4": [["program"], " startade inte"],
+  "80dfb3287e18cb1f": "Inget körs",
+  "2151790bc5e65b31": "Inte tillgängligt på den här värden",
+  "b94f5fc6d71bc852": "Konfiguration krävs",
+  "c54da0ae00065824": "Använd + längst ned i listen för att öppna ett program, eller öppna en .blend-fil i filförhandsvisningen och välj Öppna i Hosted Blender.",
+  "61363df2a96b100b": "Öppna Filer",
+  "3f25b97ec987231e": "Blender kunde inte öppna filen på den dolda skärmen. Kontrollera att Blender kan öppna den och att GStreamer har en H.264-kodare, och öppna den sedan i Hosted Blender igen.",
+  "c9d23ccb15073177": "Blender kraschade",
+  "9f406050b6efb934": "Blender stängdes",
+  "f64d9c1b570f6b5a": [
+    "Blender hade ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " öppen i stället för huvudfilen, så T3 Code kan inte öppna den igen här. Dess osparade ändringar finns i ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "3da4981da69d108e": [
+    "Blender hade ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " öppen i stället för huvudfilen, så T3 Code kan inte öppna den igen här."
+  ],
+  "ef4f04f6f701fddb": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ligger utanför det här projektet, så T3 Code kan inte öppna den igen. Dess osparade ändringar finns kvar i ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "859fc55cbf1d0263": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ligger utanför det här projektet, så T3 Code kan inte öppna den igen."
+  ],
+  "ab4683e325b544e3": [
+    "T3 Code behöll de osparade ändringarna i en namnlös scen i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "c3528aaa534d9a33": "Blender hade en namnlös scen öppen, som T3 Code inte kan öppna igen.",
+  "41b77b010f315cde": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " finns inte längre i det här projektet, så T3 Code kan inte öppna den igen. Dess osparade ändringar finns kvar i ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "19fceb58e6c9c46c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " finns inte längre i det här projektet, så T3 Code kan inte öppna den igen."
+  ],
+  "2c5a7336b87d7f87": [
+    "Blender kunde inte återställa kopian av ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Kopian behålls: försök igen, öppna filen som den senast sparades eller ta bort kopian."
+  ],
+  "1d9dcf51fab85a24": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " stannade oväntat. Starta om öppnar filen som den senast sparades, eller återställ den senaste automatiska sparningen."
+  ],
+  "ebc14e17a5b7ddf9": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " stannade oväntat. Starta om öppnar filen som den senast sparades."
+  ],
+  "75b8cf827291d656": [
+    "T3 Code behöll de här osparade ändringarna i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " när Blender läste in filen igen efter att den ändrats på disken. Filen på disken är nyare än dem."
+  ],
+  "395922b42668723e": [
+    "T3 Code stängde ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " när den här tråden avslutades eller T3 Code stoppades, och behöll de osparade ändringarna. Öppna igen återställer dem."
+  ],
+  "1402036c40192905": [
+    "T3 Code flyttade ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ut ur projektet när tråden avslutades och sparar den i upp till 30 dagar. Öppna igen lägger tillbaka den och öppnar den."
+  ],
+  "f302749aaeef16ab": [
+    "T3 Code stängde ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " när den här tråden avslutades eller T3 Code stoppades."
+  ],
+  "afb8bba375e0ff0e": "Kopiera sökväg",
+  "220f0a0fa43d9f59": "Återställ automatisk sparning",
+  "182049c015041be2": "Öppna igen",
+  "eb23e8b7b8458cfa": "Öppna senast sparade",
+  "bd90fd96c98e9c6f": "Starta om",
+  "930be3d3ed674427": "Sparas också:",
+  "d6c851db16c7dfd8": "Filen som den senast sparades behålls. Det går inte att ångra.",
+  "7dfc4caecd0ca4da": "Öppna Blender-inställningar",
+  "22e7ff1b5896ba7b": "Hosted Blender kräver en Linux-server. Du kan fortfarande öppna 3D-filer i filförhandsvisningen.",
+  "ccb9bcd7825f2f99": "Den här serverns Linux-version levererar för gamla versioner av labwc och GStreamer för Hosted Blender. Du kan fortfarande öppna 3D-filer i filförhandsvisningen.",
+  "6fe5eb7b48c6844e": "Flatpak- och Snap-versioner av Blender stöds inte än. Inställningar › Hostade program beskriver hur du använder en annan Blender.",
+  "fd62bb766cc0cbd4": "Slå på Hostade program under Inställningar › Hostade program för att se och styra Blender här.",
+  "623fbf4b5e83c8e4": "T3 Code har inte kontrollerat den här servern än. Öppna en .blend i Hosted Blender eller kontrollera den under Inställningar › Hostade program.",
+  "00720d9a3d565862": "En H.264-kodare är installerad, men ingen klarade testkodningen. Om GPU:n var upptagen, kontrollera igen.",
+  "3bd6c1a2b1aac9be": [
+    "Den här servern saknar: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Under Inställningar › Hostade program kan en agent installera dem, eller så kan du visa kommandona."
+  ],
+  "f4266902a2c24f1e": "Startar Blender…",
+  "0208f851369dd82c": [
+    "Startar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "…"
+  ],
+  "3592ba0aaa611f44": [
+    "Öppnar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " på den dolda skärmen."
+  ],
+  "527860d766ec9a61": "Blender är fortfarande öppet: om du avslutar förloras de osparade bildändringarna, som en återställningskopia inte kan behålla. Spara eller packa dem i Blender (Image › Save All Images eller Image › Pack) eller avsluta utan att spara.",
+  "5ac36f75a4037031": "Blender är fortfarande öppet: om du avslutar förloras de osparade ändringarna i resurskatalogerna, som en återställningskopia inte kan behålla. Spara dem i Blenders resursbläddrare eller avsluta utan att spara.",
+  "7cf2c0b26c6d7f23": "Avsluta…",
+  "da110b25dada6087": "Agenten arbetar: inmatning nekas",
+  "34d1addd3b13b834": "Skärmbild",
+  "0b7950be09ae6c3f": "Tidslinje",
+  "2026a467bc778ad9": "Tangentbordslayout",
+  "1d9b37b42f1216c8": "Automatisk",
+  "4b0ca2d2af30068a": "Rullning",
+  "3e3e743c7c26648a": "Automatisk",
+  "8884c1281f2a2db4": "Mushjul",
+  "295182c176fc7bd0": "Styrplatta",
+  "d3b2dad809961953": "Huvudfil",
+  "d5da364f3ffb7fa7": "Arbetskopia",
+  "6bb26e90131a0a0f": "Den här sessionen får inte titta på det här programmet.",
+  "03d86051cacc5a58": [
+    "För många tittar på den här ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Försök igen senare."
+  ],
+  "c117184ffff5f6c5": [
+    "Den här webbläsaren kan inte spela upp strömmen från ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0817755da60078ca": "Strömmen går inte att nå från det här nätverket. Försöker fortfarande.",
+  "e78e2b3c49707388": "Inte ansluten",
+  "7579927020ad5107": "Du har kontrollen",
+  "67ab7e22612414d0": "En annan enhet har kontrollen",
+  "81f3ce1d88ecf7bb": "Tittar",
+  "3906097eebf88153": "Visar hela skärmen",
+  "4f222bf28f382486": "Programvarukodning",
+  "0a03b9da46ed467c": [
+    "Den hade ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " öppen."
+  ],
+  "c8b6f597e87c2351": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " erbjuder återställning när du öppnar det igen."
+  ],
+  "f6483d82e88034c7": "Hostade program",
+  "9954c1c910b45117": "osparade ändringar",
+  "d64484531a5bf4d1": "okänt om något är osparat",
+  "7d9ae5f8b20b842a": "agenten arbetar",
+  "0c6e0932901b0505": "kraschade",
+  "7b63495f8c115dc2": "startade inte",
+  "4598c88ce585c67f": "stängd",
+  "3bc5519665b8498a": ["Kopior av ", ["program"]],
+  "4fcb0b52495d93a4": "Inte öppen",
+  "1268bdc70c233005": "Startade inte",
+  "e24ee0e2576b5e62": "Delad med trådarna som arbetar med den",
+  "fd066bdc6899069f": "Öppna ett program",
+  "1541a8cad1944332": "Öppna",
+  "5f14529bf58c5504": "Skapa med agent…",
+  "e3bbf8cfc388e3fb": ["Kunde inte kopiera tillbaka till ", ["master"]],
+  "5ed7b67466a88197": [
+    "Avsluta ",
+    ["program"],
+    " först: T3 Code kan inte se vad som är öppet där."
+  ],
+  "f8e39902f216fd4d": ["Kopierade tillbaka till ", ["master"]],
+  "fe5447fbfcc0e4aa": [["name"], " har ändrats sedan den här arbetskopian gjordes"],
+  "7f94c94667de2eb1": [
+    "Att kopiera tillbaka ersätter ",
+    ["name"],
+    " med arbetskopian, och det som ändrats i den sedan dess går förlorat."
+  ],
+  "fbf914272f5242ba": ["Ersätt ", ["name"]],
+  "04c4a6e6f2566efd": [
+    "Trådens ",
+    ["program"],
+    " har redan en annan fil öppen. Avsluta det först."
+  ],
+  "25c0d0601257771a": ["Den här filen är redan öppen i en annan tråds ", ["program"], "."],
+  "08fa29934d5a2211": ["Bara filer i trådens arbetsyta kan öppnas i ", ["program"], "."],
+  "64a1960fdfcbfa4d": [["program"], " kan inte öppna den här sortens fil."],
+  "a5333d7e8019b3e3": [
+    "Bekräfta ",
+    ["program"],
+    " i Inställningar › Värdade program innan du öppnar det."
+  ],
+  "751362f7f26edbb9": [
+    ["program"],
+    " är inte installerat på den här värden, eller finns inte där profilen letar."
+  ],
+  "4ee13c6ab684f809": ["Det gick inte att öppna i ", ["program"]],
   "38227f5b6b4c543f": "Öppna den här prompten",
   "167cf684e9d85641": "Den öppnas som ett utkast. Ingenting körs förrän du trycker på Skicka.",
   "7c0f0bd5e505a698": "Öppna den här tråden",
@@ -14124,6 +15068,18 @@
     " finns i en egen worktree, med en tråd öppen på den."
   ],
   "8c5f332ff347a550": "Utcheckningen är redo",
+  "34bb5bc6948a02bf": [
+    "Kunde inte läsa in aktivitet för ",
+    [
+      "term",
+      "select",
+      {
+        "cr": "ändringsbegäran",
+        "mr": "merge requesten",
+        "other": "pull requesten"
+      }
+    ]
+  ],
   "1517e82329a0bdd1": ["Ta bort grenen ", ["branch"], "?"],
   "c4d6af780a065085": [
     "Det här tar bort ",
@@ -15593,7 +16549,6 @@
   "bdd4f321d5e8a584": "Uppdateringen av inställningarna misslyckades.",
   "6b2748dff14da0f2": "Leverantörsinstansen lades till",
   "2d287723ff1c491a": [["provider"], "-instansen '", ["instanceId"], "' lades till."],
-  "df0b1926f0b24578": "Lägg till leverantör",
   "c269e209043238c5": "Visa mer",
   "f26ff5861e819ae9": "Fler leverantörer",
   "b52d5696e3dd83ca": "Ange manuellt",
@@ -16146,7 +17101,6 @@
     " för att använda diktering med OpenRouter."
   ],
   "d7acad5dde4c1d1b": "Söker efter en API-nyckel…",
-  "8257030da7a4ad4e": "Modell",
   "e3202f9db28aaf1c": [
     "Be en administratör på ",
     {
@@ -16389,6 +17343,8 @@
   "4014c9f0505a6337": "Information om nätverksexponering är inte tillgänglig.",
   "49811d498a77ce28": "Primär miljö",
   "7174ec78d27b54d4": "Fler åtgärder för den här datorn",
+  "70cf445fcddd0a13": "Lossa",
+  "a0264063c718257f": "Fäst",
   "32f50e2de26da758": "Version",
   "7bc4713b617218c1": "server",
   "a6fb12d3c1a0859c": "Försök uppdatera igen",
@@ -16450,6 +17406,8 @@
   "2a0148ea9068a814": "HTTPS-port",
   "7f4f2ba57d3d1c76": "Ange en port mellan 1 och 65535.",
   "82af9c66caf2f40c": "HTTPS-slutpunkt",
+  "3f48a92617b7e6ce": "Fästa",
+  "f505b62311ba6476": "Andra miljöer",
   "7925ae502ce5cf55": "värde",
   "ed9c8f4da4edf8e3": "Valets värde",
   "05464c1206795a4e": "Valets etikett",
@@ -16742,16 +17700,22 @@
   "9296fad97c2a6585": "identifierad",
   "aa32886149a65e0e": "standard",
   "9eb4c2de6252d332": "Ikon",
+  "d26940b4c84bc412": "Det gick inte att parkoppla direkt",
   "95634e58e3d06733": ["Ta bort rutten ", ["route"], "?"],
   "3403172ce10beda5": ["Ta bort rutten ", ["route"], "?\n", ["address"]],
   "2f45714dd2e114a0": ["Rutter till ", ["environment"], ", föredragen först"],
   "e0714695efb14842": "hittad automatiskt",
+  "7277ba8fdbec9bf4": "parkopplad direkt",
   "e61af87abfb993fc": ["Ändra ordning på ", ["route"], ", position ", ["position"]],
   "7b7075fbefa09a51": ["Ta bort rutten ", ["route"]],
   "ead3fcfb887f845b": "Lägg till rutt",
   "cc0b642bad761dcd": "Används",
   "9270e2da9105b813": "Inloggning nekad",
+  "cae9a2562d292fb2": "Tas bort när du loggar ut från T3 Connect eller byter konto.",
   "191fa21f1cfda1ef": "Värden nekade den här enhetens inloggning. Parkoppla adressen igen med Lägg till rutt.",
+  "1ed563e1ec14a8ef": "Parkoppla adressen så att den fortsätter fungera utan T3 Connect. Värden listar enheten under Delning och åtkomst.",
+  "7fb949a3145125c8": "Parkopplar…",
+  "621b9cb6cfa5b290": "Parkoppla direkt",
   "219bc3612d646a01": "Ta bort rutt",
   "e2095f820dbc3072": ["via ", ["route"]],
   "b6c07ff58fac32f9": "Den här webbläsaren",
@@ -17057,6 +18021,608 @@
   "6a328224de0502b9": "standard",
   "3a6db4ed8fb7bb53": "Sök teckensnitt…",
   "ea08337bcadd35b4": "Inga teckensnitt hittades.",
+  "536b5109043c5953": "Låt T3 Code köra skrivbordsprogram på den här servern på en dold skärm, ett av varje per tråd, så att du kan se och styra dem i en panel bredvid chatten. Endast Linux. Program på ditt eget skrivbord rörs aldrig.",
+  "a06f81df2ed0a5ca": "Blender",
+  "336e5c9edf1df96a": "Agenter får starta den här serverns Hosted Blender, från nästa session.",
+  "1080b323fab83a76": "Slutför konfigurationen först, inklusive den officiella Blender-MCP-servern. Agenter använder den för att arbeta i Hosted Blender.",
+  "bccecfaa56647670": "Tillåt agenter att starta Hosted Blender",
+  "51e0d2928ad5ed38": "Visar Blenders tidslinje under 3D-vyn i Blender-panelen, för varje värdad Blender på den här servern.",
+  "af59319bd798a64b": "Tidslinje i Blender-panelen",
+  "c128f9545d2102e1": "Hjälpprogram för dold skärm",
+  "00b4ec09a708773f": "H.264-kodare",
+  "22fe0e1696eb44e0": "GStreamer OpenGL-uppladdning (NVIDIA)",
+  "b2b1d2fb11481e7d": "GPU",
+  "9745619f66d04647": "Blender-MCP-server",
+  "f178367e9b09783b": "Det gick inte att starta konfigurationstråden",
+  "0add4cbf57fbbff7": "Installationskommandon",
+  "272d46d22bcce3a9": "Den officiella MCP-servern från Blender Lab, till exempel ~/.local/bin/blender-mcp. Lämna tomt för att hitta den i PATH eller i ~/.local/bin. Kontrollera igen efter att du har ändrat den.",
+  "a3d453d88ba5bdb4": "Återställ Blender-MCP-sökvägen",
+  "d7be0251b80bc23a": "Blender-MCP-sökväg",
+  "bb45f1f3e73b1a88": "Blandat",
+  "d5eacfca9bdfa62b": "Hitta automatiskt",
+  "0726bb02c4c42175": "Kontrollerar den här servern…",
+  "3a450021c92f3e4e": "T3 Code letar efter Blender, labwc, GStreamer och GPU:n och kör en testkodning.",
+  "b0537628ad92ed53": "Inte kontrollerad än",
+  "33bb3044d9712567": "Kontrollera den här servern efter Blender, labwc, GStreamer och GPU:n, med en testkodning.",
+  "c3f155eda04d9708": "Hosted Blender kräver en Linux-server. Förhandsvisningar av 3D-filer fungerar ändå på den här.",
+  "29fa9ed92b57b257": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " levererar för gamla versioner av labwc och GStreamer för Hosted Blender. Ubuntu 24.04, Debian 13, Fedora 43 och Arch fungerar."
+  ],
+  "66c4a476d0b4abaa": "Flatpak- och Snap-versioner av Blender stöds inte än. Installera Blender från blender.org eller din distribution, eller ange sökvägen under Inställningar › Allmänt › 3D-förhandsvisningar, och kontrollera sedan igen.",
+  "cd212c9950bba81d": "Hittad",
+  "f9ab32870fe2bf3a": "Saknas",
+  "d724abd4cc4a85e5": "För gammal",
+  "7b01b12da1a9fd17": "Långsam",
+  "a5fe3dee0a941705": "Inte Blender Labs",
+  "8becfcfe3e575a76": "Testet misslyckades",
+  "76b81a9f9a2687ed": "Startade inte",
+  "ae77f454ef4cf912": "Kör hostade program på den dolda skärmen och strömmar dem.",
+  "59e399ec181acb63": "T3 Codes eget hjälpprogram saknas i den här installationen. Uppdatera eller installera om T3 Code.",
+  "bd9b31f3a3d3e99f": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "620783a6edcb2989": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Hosted Blender kräver Blender 4.5 eller senare."
+  ],
+  "2cf31d1c821751ac": "Installera Blender 4.5 eller senare, eller ange sökvägen under Inställningar › Allmänt › 3D-förhandsvisningar.",
+  "5d52dcf7276c5199": "Kompositören bakom den dolda skärmen.",
+  "56fc8e139ab92d05": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", fångad med wlr-screencopy. labwc 0.9 eller senare fångar bara programmets fönster."
+  ],
+  "e38e2f8dd5fecbd4": [
+    "Version ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Hostade program kräver GStreamer 1.24 eller senare."
+  ],
+  "f400a2435a7c9972": "GStreamer 1.24 eller senare kodar strömmen.",
+  "e75d4bc5ca4114c8": [
+    "Testkodningen på en sekund använde ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "154b8f20f1645434": "En H.264-kodare är installerad, men ingen klarade testkodningen på en sekund. Om GPU:n var upptagen, kontrollera igen.",
+  "ba5e2c560dd26d57": "Ingen H.264-kodare klarade testkodningen. Installera GStreamers insticksmoduler: någon av nvh264enc, vah264enc, x264enc eller openh264enc.",
+  "2a1c1f489e6714b0": "NVIDIA:s kodare läser varje programs bildrutor direkt från GPU:n.",
+  "fce6aa0c10874b0c": "NVIDIA:s kodare kräver GStreamers OpenGL-insticksmodul.",
+  "b6490beed2cb936a": "Hostade program ritar med GPU:n.",
+  "9165a8ccefc66d44": "Den här servern har en GPU, men T3 Code kan inte öppna den. Lägg till din användare i grupperna render och video. Tills dess blir hostade program långsamma.",
+  "6b6a59977bc6fafc": "Ingen GPU hittades. Hostade program fungerar ändå, men långsamt.",
+  "92a109e51e23881d": {
+    "i": 1,
+    "v": "v"
+  },
+  "7c0fde9d9990a686": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är ett annat projekt med samma namn, inte MCP:n från Blender Lab. Installera den officiella eller ange dess sökväg nedan."
+  ],
+  "bbc11b9f4c0b8ba7": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " svarade inte när T3 Code startade det, så agenter får inga Blender-verktyg. Installera om det och kontrollera sedan igen."
+  ],
+  "9a397640135c1803": "Agenter behöver den officiella MCP-servern från Blender Lab. Panelen fungerar utan den.",
+  "7c26d4f38c0094aa": "Resultatet sparas tills du kontrollerar igen, till exempel efter att du har installerat något.",
+  "021b62ff834041f0": "Installera det som saknas",
+  "ec5d04aa0c3eed05": "En agent installerar det som saknas",
+  "26c7f14fb81274cb": "En agent kan installera det i en ny tråd och ber om ditt lösenord i ett privat kort, aldrig i chatten. Eller kör kommandona själv. T3 Code installerar aldrig systempaket själv.",
+  "0d7eb1eeb33375bb": "T3 Code kontrollerar igen när agenten är klar.",
+  "a19376d3fce3f52d": "Installera med en agent",
+  "5dee7399d93445e1": "Dölj kommandona",
+  "fbb5ec917cc3451d": "Visa kommandona",
+  "db2f53db5e812a59": "Kopiera kommandon",
+  "4cb6d554a673c680": ["Låt agenter använda ", ["program"]],
+  "424b5274fe009b79": "Det är inte giltig JSON.",
+  "52856fdcf4abeb0b": "Vad som körs när du sparar",
+  "76238a49b07090c5": "Servern skickade ingen revision att bekräfta. Uppdatera T3 Code där.",
+  "3bc9efb0c0d9dcde": ["Det är ingen giltig profil: ", ["detail"]],
+  "9fe38ba45ff9c672": ["Det är ingen giltig ändring: ", ["detail"]],
+  "86045bd6fe1d5bc7": ["Behåll dess id, ", ["id"], "."],
+  "078d4e914a82a713": "Återställ",
+  "d5dd8a8ca0673c4b": "Gå tillbaka till T3 Codes egen profil?",
+  "fd71fd384f173baf": "Ta bort",
+  "959cd4009c677554": "Ta bort den här profilen? Efteråt kan varken du eller agenter öppna den.",
+  "edafc3f3811b71b3": [
+    "Letar efter ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "ba9f5a5ec6380928": "Inget av dem finns på den här servern nu.",
+  "8e39a81628bf290d": [
+    "På den här servern är det ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "467b18c8375d1f69": "Ändrad sedan du bekräftade den",
+  "66fe780bb4fa85a6": "Granska vad den här profilen kör",
+  "6b8d8646063032f4": "Profilen, eller programmet den hittar, är inte längre det du bekräftade. Programmet, kommandot och miljön nedan körs som du på den här servern varje gång den öppnas. Tills du bekräftar dem igen öppnar agenter den bara i trådar med full åtkomst.",
+  "28454fa413be056d": "Ingen har bekräftat den sedan den skapades eller senast ändrades. Programmet, kommandot och miljön nedan körs som du på den här servern varje gång den öppnas. Tills du bekräftar dem öppnar agenter den bara i trådar med full åtkomst.",
+  "bd9fb16e4cca29c6": "Bekräfta",
+  "4fe7dc71575846bd": "Att bekräfta kräver terminalåtkomst på den här servern.",
+  "dcf6f95455fa2c8c": "Tillåt agenter",
+  "d75f242a0aa86c9b": "Agenter får öppna och styra det här programmet med T3 Codes programverktyg.",
+  "5b13bfa9128451b3": "Agenter kan inte öppna eller styra det här programmet; T3 Code nekar dess programverktyg.",
+  "ac96efea42be2681": "Förhandsgranska för att se vad den kör. Att spara bekräftar exakt det.",
+  "dfcf005a46ec9975": "Att spara bekräftar att detta körs som du på den här servern varje gång den öppnas:",
+  "7dd084b02f7c4f50": "Förhandsgranska",
+  "96983ec35b970048": "Spara",
+  "85735d42eb8fd461": "T3 Code bygger själv hur programmet startas, så dess profil kan inte ändras här.",
+  "fb793ea73d848696": "Att ändra profiler kräver åtkomst till inställningar och terminal på den här servern.",
+  "d2b42fb3c6f4c50e": [
+    "Dina ändringar av ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " som JSON. Fält du utelämnar följer T3 Codes uppdateringar."
+  ],
+  "cb5d16918aa62e4a": "Hela profilen som JSON.",
+  "01aae880a05d9548": "Redigera",
+  "c1686e1830394685": "Profiler",
+  "27a6ab4e3e928ef3": ["En profil har redan id ", ["id"], ": välj ett annat."],
+  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
+  "25190d547e1929cc": ["~", ["memory"]],
+  "50304d53995700e9": "Uppdatera T3 Code på den här servern för att se dess programprofiler.",
+  "7ee8c5f378d39e59": "Den här servern kör bara hostat Blender.",
+  "78503ad7e0f95bf2": "Det gick inte att läsa in serverns programprofiler",
+  "108582990edff32b": "Försök igen",
+  "c8070d6cbff679ac": "Skapa med agent",
+  "4a198c45b5786b12": "Lägg till profil",
+  "9812709ce1f3ce65": "Program",
+  "968f9a17418fc998": "Installerat",
+  "dc2d8590d4e1a7f6": "Bekräftat",
+  "3f370791480381e3": "Testat",
+  "fc07e554ca1812a1": "Agenter",
+  "256fd290e16a9958": "Minne",
+  "d1b7775fe90528c6": "Ange ett program som ännu saknar profil, så ställer en agent in det i en ny tråd.",
+  "0afda001f6c54c02": "Slå på Hosted programs först: agenten ställer in programmet med T3 Codes programverktyg, som agenter bara får medan det är påslaget.",
+  "f256d224089a7086": "Ny profil",
+  "6b3417fdcb9fe8ef": "Ange hur programmet hittas, vad som ska köras och vad det öppnar. Att spara bekräftar vad det kör.",
+  "e4c5a9ac4a6b14fa": "Medföljande",
+  "95eb52827436145b": "Ditt",
+  "d08b99fd7a26c2dc": "Skapad av agent",
+  "d38c4cabc1573a6b": "Inte kontrollerat",
+  "6488a89429ce671f": "Ja",
+  "3e1c961b12afae84": "Nej",
+  "3ba1edb6c91dadba": "Att granska",
+  "e3757709e7892dda": "Inte än",
+  "c753e66d3681faf0": "Endast programverktyg",
+  "7bc86169e700e37b": "Av",
+  "f6ef48e174f2b000": "Inte uppmätt",
+  "45134e96f3dbce61": "Av stänger av T3 Codes programverktyg för det.",
+  "415041323c5dd4a8": [
+    "Av stänger av T3 Codes programverktyg för det och dess MCP-servrar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " och",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    "."
+  ],
+  "17e7cfe4ec41200d": "Dess plugin slutar också lyssna efter agenter, så en MCP som en agent själv kopplat till det stängs också av.",
+  "25d7cfe716aa029d": "En MCP som en agent själv kopplat till programmet förblir ansluten medan programmet körs.",
+  "b174e201969f24fa": "Programmets egen port förblir öppen medan det körs, så en MCP som en agent själv kopplat till det når det fortfarande.",
+  "9c4fb0225656e3d1": "Andra konton på den här datorn kan också nå den porten.",
+  "e05ff1cbe5663da8": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " som T3 Code hittar"
+  ],
+  "c377597fe368261e": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", där T3 Code hittade ",
+    {
+      "i": 2,
+      "v": "v"
+    }
+  ],
+  "a9c0f2f9645f76e6": "filen som öppnas",
+  "36b6ca159aa0c3ab": "mappen som öppnas",
+  "e4cd65c52d40e0ab": "en ledig port för den här starten",
+  "4c591b1f40fe4deb": "den här startens eget id",
+  "67b1761d5ead6642": "T3 Codes styrtillägg, skrivet för den här starten",
+  "aa063ad3d5deee15": "T3 Codes privata styrsocket för den här starten",
+  "0d837e9aa562f9e0": "en ledig port för agentens MCP-anslutning",
+  "cfa31117569c9fb4": "filens revision när den öppnas, för att märka senare ändringar på disken",
+  "0e64cbb2d1f8b526": "återställningskopian som återställs",
+  "0b334930e7b057a2": "den här startens egen kopia av Blender MCP-tillägget",
+  "9fb547f46ba89b12": "en privat körtidsmapp för den här starten",
+  "ab248548b0c69004": "en privat tillfällig mapp för den här starten",
+  "32bd2f56b3e132f4": [
+    "den här trådens egen tillfälliga mapp för ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", som behålls efter en krasch så att dess återställning hittar den"
+  ],
+  "702984a0369d966d": "T3 Codes kopia av dina Blender-inställningar",
+  "3d7d1f087734dec6": "den dolda skärmen",
+  "8248339898bc16f0": "den dolda skärmens X11-server",
+  "65efc2156b97dda4": "din PipeWire-socket, om det finns en",
+  "c47edffd6bc652b5": "din PulseAudio-socket, om det finns en",
+  "aece388273d02a9a": "MCP-servern som T3 Codes konfigurationskontroll hittar",
+  "ff238ed5d42fd4bb": "en privat tillfällig mapp för MCP-servern",
+  "9bccd784f0f1c113": "namnet på den här startens egna Wine-skrivbord",
+  "a180f47068352d33": [
+    "Läggs till utom för en tråds egen arbetskopia med Full åtkomst utanför planläget:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "100dfc0e86b4ff20": [
+    "Läggs till i en arbetskopia som en agent öppnade, medan dess tråds session har MCP:n och agenter är tillåtna, och i en master medan agenter är tillåtna: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "13aa07a77fbac451": [
+    "Läggs till när T3 Code kunde kopiera Blender MCP-tillägget för den här starten:",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "1d287d785ea947e4": [
+    "Läggs till medan tidslinjen visas: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6107eaf1df9f7682": [
+    "Läggs till när en återställningskopia återställs: ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "27fca4e4c100aab3": [
+    "Hostade program är avstängda, så sessioner får ingen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "0c454a8536dee9b3": [
+    "Inte kontrollerat än: sessioner kör den ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " som konfigurationen hittar när den har kontrollerat."
+  ],
+  "f5a5f1328962673a": [
+    "Den här servern kan inte hosta program, så sessioner får ingen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "ae092e17cce70cee": [
+    "Kontrollerat: konfigurationen hittade ingen körbar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", så sessioner får ingen."
+  ],
+  "eeb0ebbeead57002": [
+    "Kontrollerat: sessioner får ingen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " eftersom den som hittades inte är Blender Labs."
+  ],
+  "cd69385fbba864a9": [
+    "Kontrollerat: sessioner får ingen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " eftersom den inte svarade när T3 Code startade den."
+  ],
+  "70b96ee56add441a": [
+    "Kontrollerat: sessioner får ingen ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " förrän resten av konfigurationen är klar."
+  ],
+  "9188b3d42439de7d": "Blender skriver quit.blend när det avslutas och sparar automatiskt med några minuters mellanrum. T3 Code behåller den senaste som trådens återställningskopia.",
+  "ebf8596a7df168df": [
+    "TouchDesigner har ingen tidsstyrd autosparning. Om det kraschar skriver det",
+    " ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " bredvid projektet, som öppnas i felsäkert läge, och T3 Code behåller en kopia som trådens återställningskopia. Den platsen kommer från TouchDesigners dokumentation och har inte kontrollerats under Wine."
+  ],
+  "89ad2d1e3395a5d9": "Wine ritar TouchDesigner 22 px kortare än fönstret, så en smal remsa syns längst ned i panelen.",
+  "c093113f5576866d": "FreeCAD sparar återställningsfiler automatiskt i en egen tillfällig mapp för den här tråden, skild från din skrivbords-FreeCADs. Efter en krasch eller ett stopp erbjuder FreeCAD att återställa dem när du öppnar det igen i den här tråden; en vanlig stängning eller ett förkastande tar bort dem.",
+  "e76c9881d196ff4d": "Program",
+  "f22afbb26b6b3982": "Miljö",
+  "15b2f5614cb2441e": "Inget tillagt",
+  "792b1f17522966c7": "Ingen registrerad",
+  "a9a80d7e4fb398b9": "Inte installerat",
+  "a1feae71c32a66af": "Obekräftat",
+  "cadcdc7c62ccd6e9": "Ändrad av dig",
+  "824b0d88048386ab": "Inte testat än",
+  "e82d11aed20c29c5": [
+    "Hittades i ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    "."
+  ],
+  "218af31820c3b2bb": "Läggs till i din egen miljö, utan T3 Codes egna variabler eller de som pekar på skrivbordets skärm, ljud eller Blender-inställningar.",
+  "e261d3970645d936": "Läggs till i din egen miljö, utan T3 Codes egna variabler eller andra BLENDER_-variabler.",
+  "20d7b4e1a33d6c40": "Inget verktyg tillåts i planeringsläget: alla räknas som skrivande.",
+  "f32079d9d7f7fd15": [
+    "Tillåtna i planeringsläget: ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". Alla andra verktyg räknas som skrivande."
+  ],
+  "be5e6754a64e702f": "Ljud",
+  "36d9a61323aa0a16": "På. Dess ljud når ditt PipeWire, som också ger det din mikrofon. Att stänga av ljudet stoppar inte mikrofonen.",
+  "9985a9b42aabd924": "Av. T3 Code skickar inte vidare dina PipeWire- eller PulseAudio-socketar, så programmet får varken ditt ljud eller din mikrofon genom dem. En profil med ljudet på får båda.",
+  "c87391be780b8207": "Öppnar",
+  "7ac2684d9a995d3c": "En mapp, som bearbetas på plats",
+  "8b98dca16a62afad": "Tomt, utan fil",
+  "144b375f56e54909": "En arbetskopia av filen",
+  "9084dc9d970d3c46": "Själva filen",
+  "f1c2b5efcc7cc7e7": "Osparade ändringar",
+  "9c4f9455f47f060f": "Från dess styrtillägg",
+  "a036b42b2812ef2f": [
+    "Från fönstertiteln, som visar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    "så länge det finns osparade ändringar"
+  ],
+  "47a7b744e789a17a": "Okänt: T3 Code kan inte läsa det och antar därför aldrig att filen är sparad",
+  "2d0a00014ad6ac24": "Återställning",
+  "9b513d02f23c1de0": "Delat",
+  "2404114e3108bd96": "Det körs i ditt eget Wine-prefix, så det delar ditt TouchDesigners inställningar, senaste filer, licens och startkomponenter. En MCP-server i det, som twozeros, kan nås av alla lokala processer, utanför T3 Codes agentlås och Tillåt agenter.",
+  "cf62c1f22370cfea": [
+    "Budgeterar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " RAM, lärt från dess körningar"
+  ],
+  "9d61424aaa5f14c9": [
+    "Budgeterar ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " GPU-minne, lärt från dess körningar"
+  ],
+  "8d007b29329d4d97": "Öppningen väntar eller frågar när datorn inte rymmer det. T3 Code stoppar aldrig ett program som körs för att frigöra minne.",
+  "1acdaf7def4a1781": "Inte uppmätt än",
+  "510b57f9fa3550cb": [
+    "Förväntar sig cirka ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " RAM"
+  ],
+  "c2a273ae193c98f2": [
+    "Förväntar sig cirka ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " GPU-minne"
+  ],
+  "c394f1fcbb9ca055": "Integrerad: dess minne är systemminne och räknas där",
+  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
+  "9e55463a3cb05793": "Kärnan (DRM fdinfo)",
+  "e02f0888611a89f2": "Kan inte läsas: bara systemminnet räknas",
+  "b4720fa307ac2528": "nvidia-smi svarade inte, så bara systemminnet räknas.",
+  "3c09ff93712fe71b": [
+    "T3 Code kan inte läsa minnet för ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", så bara systemminnet räknas."
+  ],
+  "c131277156b1638a": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " rapporterar inte kortets minnesstorlek, så öppning kontrolleras inte mot kortet."
+  ],
+  "b8c5c15ba9cee8e3": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " rapporterar inte kortets totala användning, så öppning kontrolleras inte mot kortet."
+  ],
+  "c6129d1782ea8b0b": "GPU-minne",
+  "7a25612a41e31e01": "Den här servern har ingen kö för tunga körningar, så att öppna ett program kontrolleras inte mot dess minne.",
+  "3edf63ee006af6f7": "Ingen GPU hittades: bara systemminnet räknas.",
+  "7c7a92e1302bb9ab": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " av",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    " använt"
+  ],
+  "af0da5c6f27129af": "AMD anger inte vilka GPU:er som är integrerade, så en med under 2 GB eget minne räknas som integrerad och en med mer som ett eget kort.",
+  "ed9226e4c8b1f511": "Krita",
+  "cb3480fe78f8d8dc": "Flatpak-versionen, eller min startfil i ~/bin/krita",
+  "172c7da3688031b6": "Öppna tråden som testade det",
+  "0bcfef40855e4734": [["program"], ", som T3 Code testade det"],
+  "e64789eef52bd8f2": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är inte installerat här. Slå på Hosted programs ovan, så kan en agent installera det i en ny tråd."
+  ],
+  "2597a483c1407420": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " är inte installerat här. En agent kan installera det i en ny tråd. Den ber om ditt lösenord i ett privat kort, aldrig i chatten, och frågar dig innan den installerar annan kod. T3 Code kontrollerar igen när agentens tur är slut."
+  ],
+  "c1eb47899f84e6a5": "Öppna konfigurationstråden",
+  "4beac7ea362826be": "Installera med agent",
+  "b567168e4c676ca1": "Program",
+  "de6c80034f64b78b": "Anteckningar till agenten",
+  "d3aceceab789d137": "Agenten arbetar i en ny tråd med din standardmodell och ditt standardläge. Den skriver profilen, provstartar programmet, stänger det och rapporterar med en skärmbild. Den föreslår en befintlig MCP för programmet och frågar innan den installerar annan kod. Under Full åtkomst bekräftar du profilen här innan den kan testa den.",
+  "d7875dc0ff113211": "Starta konfigurationstråden",
+  "98399da1ccb922ae": "Inte testat än. T3 Code markerar det som testat när en start av den här versionen visar fönstret som profilen anger och svarar på en stängning.",
+  "84812cd3f5eaf115": [
+    "Testat ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": fönstret matchade och det svarade på en stängning."
+  ],
+  "93377b6d3585631b": ["Program som körs (", ["count"], ")"],
+  "1f440f44aec6dbec": ["GPU ", ["size"]],
+  "e7b9c1f97bbac2ed": ["Sparade arbetskopior (", ["count"], ")"],
+  "7bdc62524c9ccd58": "Det gick inte att radera den sparade arbetskopian",
+  "b7075a3132c83f8f": "Inga hostade program körs",
+  "7fa44ae36dfcc482": "Varje tråds hostade program visas här medan de körs.",
+  "75daeb1e9b041511": "Okänd tråd",
+  "6d24969032ce53a0": "Inga arbetskopior sparas",
+  "3d0a18ffc243356c": "När en tråd avslutas eller arkiveras flyttar T3 Code agentens arbetskopia ut ur projektet och sparar den här i upp till 30 dagar, så att tråden kan ta upp den igen.",
+  "9707a2e1fe89d0a0": [
+    "En nyare sparning kom in medan T3 Code flyttade den här arbetskopian, och en annan fil tog dess plats på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ". T3 Code lämnade den sparningen bredvid, på",
+    " ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ", och flyttade ingen av dem."
+  ],
+  "67bf03d3fe28f37c": [
+    "Lämnad i projektet på ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ": T3 Code kunde inte vara säkert på att det är dess egen arbetskopia, så den flyttades inte."
+  ],
+  "d9c9ddf6ca120b71": [
+    "Kopia av ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Mastern har ändrats sedan dess. Sparas till ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "5729782645415c3f": [
+    "Kopia av ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    ", ",
+    {
+      "i": 2,
+      "v": "v"
+    },
+    ". Sparas till ",
+    {
+      "i": 3,
+      "v": "v"
+    },
+    "."
+  ],
+  "77e2ba01461cdf5f": "Radera",
   "552e844450a93349": "Det finns inga webbläsarprofildata att rensa.",
   "80015361e96c9fa9": "System",
   "a5e20701f9d2dcdd": "Ljust",
@@ -17338,9 +18904,10 @@
   "ccc1e5c173b087a2": "Enkelt sidofält (gruppera per projekt)",
   "450a2adc716f74ab": "Håll den här datorns relaterade trådar samlade i sidofältet, med trådar från andra projekt och datorer. Dess agenter kan läsa och ändra grupper. Slå på det för varje dator. När det är av behåller trådarna sina grupper, men inget visar dem.",
   "2f50aa20dc2b1bf0": "Trådgrupper",
-  "cb6e8342b756a092": "beta grupp relaterade trådar sidofält datorer",
   "d15c3375b72fa1de": "Visa trådar i mappar på två rader: rubriken och därunder de objekt du placerar på sidofältets trådkort under Utseende.",
   "6601877529f4e924": "Mapprader på två rader",
+  "3c308ae0ad70a2b1": "Högerklicka på en tråd för att öppna den i ett eget fönster.",
+  "d5955ff43dc976f4": "Fristående trådfönster",
   "53d1365efb943e75": "Dela en tråd med en gäst som följer den live i en webbläsare och skickar meddelanden som du godkänner. Logga in på T3 Connect för att använda gästlänkar.",
   "8d64869059ad6f90": "Gästlänkar",
   "1c1929d5704758d3": "Länkade miljöer",
@@ -17349,7 +18916,6 @@
   "1740c3938dd7faa9": "Hur många överhoppade körningar varje arbetsflöde behåller i sin historik. Äldre överhoppade körningar tas bort; körningar som gjorde något behålls alltid.",
   "a8db80235fa5f820": "Återställ antal sparade överhoppade körningar till standard",
   "b02798098387a77e": "Sparade överhoppade körningar",
-  "bb45f1f3e73b1a88": "Blandat",
   "1fdf38562bbcf86e": "Visa ett förutsagt nästa meddelande i det tomma inmatningsfältet efter en omgång med Claude eller Codex. Tab använder det. Varje förslag är en extra cachad begäran i ditt abonnemang. Kräver Codex 0.165+. Claude-trådar uppdateras vid omstart.",
   "ab8c13ed56c1c28b": "Föreslå nästa prompt",
   "4674823505f89562": "Agenter når HTTP MCP-servrar via T3 Code, som loggar in på dem och håller inloggningen borta från agentens konfiguration. Servrar som är inloggade någon annanstans loggar in här igen. Öppna trådar byter när deras agent startar om.",
@@ -17596,7 +19162,6 @@
   "77ed3a8ee4c895f3": ["Flytta upp ", ["name"]],
   "efea9381e4240de0": ["Flytta ned ", ["name"]],
   "83cae9e2273bb008": ["Glöm ", ["name"]],
-  "e78e2b3c49707388": "Inte ansluten",
   "6cb2ba29a0e46a59": "Mikrofontest är inte tillgängligt i den här webbläsaren. Använd HTTPS eller skrivbordsappen.",
   "e1acd960a4559a88": "Inget ljud spelades in. Försök igen.",
   "d951f80d14c53fe4": "Kunde inte spela in ljud från mikrofonen. Försök igen.",
@@ -17619,6 +19184,17 @@
   "9c44d877725e13a7": "Anslut till din server från din telefon eller surfplatta.",
   "a70037f5ab490816": ["Länk till ", ["store"]],
   "cdcdc54a444a3636": "Skanna med telefonens kamera.",
+  "4d8e39af5dac3ee2": "Alla språk",
+  "a08041ce01ad26cd": "Sök modeller",
+  "09239b357ef4f844": ["Filtrera efter språk: ", ["languagesLabel"]],
+  "8718916fbebbc891": "Sök språk",
+  "77dce8bc4cb85009": "Bläddra bland modeller efter språk",
+  "ef01f3dbff322a51": ["Sortera och filtrera modeller: ", ["sort"], ", endast nedladdade"],
+  "4b3d0128311d3d2f": ["Sortera och filtrera modeller: ", ["sort"]],
+  "dc4980666a27677e": "Alla språk",
+  "111dbc8f88feacff": "Inga språk matchar.",
+  "003aa9115365f752": "Sortera efter",
+  "736406a96ddadcd8": "Endast nedladdade",
   "3f2d35c74165d3fb": [
     "Vi rekommenderar inte att du hanterar flera ",
     {
@@ -17638,6 +19214,16 @@
   "ef17f1556922239b": "Aviseringar är inte tillgängliga i den här webbläsaren. Endast ljud är fortfarande tillgängligt.",
   "9ee6f063bf6f5ed6": "Tillåt aviseringar i webbläsarens eller systemets inställningar och välj sedan det här alternativet igen. Endast ljud är fortfarande tillgängligt.",
   "492e983fffbd2d95": "Trådaviseringar",
+  "09b131a81b2a523b": "Det gick inte att börja logga in med OpenRouter. Försök igen.",
+  "02157f2744ed96c4": "OpenRouter godtog inte den här inloggningen. Logga in igen.",
+  "293d38ac52586556": "Det gick inte att nå OpenRouter. Försök igen.",
+  "e395a22746810e5d": "Den här OpenRouter-inloggningen har gått ut. Logga in igen.",
+  "f4abbd30baa9742f": "OpenRouter godtog inte den här koden. Logga in igen.",
+  "3b93e2367d454a12": "Kod från OpenRouter",
+  "efe494823426a7f9": "Logga in igen",
+  "fa06965dfd9ea0d0": "Logga in med OpenRouter",
+  "afbadb4e8f9cf280": "Slutför inloggningen hos OpenRouter och kom sedan tillbaka hit.",
+  "394673f8222519ae": "eller klistra in en API-nyckel",
   "6fecb28c9edcca49": ["Begäran om licensmanifestet misslyckades med status ", ["status"], "."],
   "3da7bd7eaf07f4f9": "Licensmanifestet kunde inte läsas in.",
   "fde6363e9a175991": "Det tog för lång tid att läsa in licensmanifestet.",
@@ -18162,7 +19748,6 @@
   "dafdcff7a36c60ef": "Grok Build-konto",
   "5c1087e4c251fd0e": "Använder CURSOR_API_KEY. Ta bort den från leverantörens miljö för att logga in via webbläsaren.",
   "8692642720160391": ["Återställ leverantörsinställningar för ", ["provider"], " till standard"],
-  "1a0c999db1e9896a": "Lägg till leverantör",
   "5f4280344b1853ea": "Uppdatera leverantörsstatus",
   "2aa206bd0360e04e": ["Konfiguration av ", ["name"]],
   "adee23dfba3ea5b5": "Enheten som kör den här leverantören.",
@@ -18211,6 +19796,163 @@
   "db1e3734340dd332": "Kunde inte spara behörigheten för routning av pull requests",
   "e91d7f236678f00d": ["Routning av pull requests för ", ["environment"]],
   "ae4761ddc038b102": "Datorer du litar på här kan läsa PR-data via varandras åtkomst till versionshantering. Aktivera på båda datorerna. Läs och agera kan använda bredare behörigheter än den dator som äger dem. Gäller bara den här enheten.",
+  "06b1ecea7b15828d": ["Läsa upp svar med ", ["name"], "?"],
+  "bee4ec4cd3cfddf7": "Uppläsningen förblir på när du uppdaterar nyckeln.",
+  "d714166664a03cf0": [
+    "Alla som använder ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för diktering eller uppläsning på ",
+    {
+      "c": {
+        "i": 3,
+        "v": "v"
+      },
+      "i": 2,
+      "t": "strong"
+    },
+    " förlorar åtkomsten."
+  ],
+  "6a2aa7285096e11d": [
+    "Svar som du spelar upp skickas till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " via ",
+    {
+      "c": {
+        "i": 3,
+        "v": "v"
+      },
+      "i": 2,
+      "t": "strong"
+    },
+    ", som debiterar sin API-nyckel. Nyckeln delas med dikteringen."
+  ],
+  "82c3fa468dc6423c": [
+    "Anslut till ",
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " för att fortsätta."
+  ],
+  "b0900f4938210634": "API-nyckel",
+  "0387aace40c65bee": ["Sluta använda din ", ["name"], "-fil; filen ligger kvar på disken"],
+  "d810ec7c6078968a": ["Ta bort ", ["name"]],
+  "d36051f565e7adbe": "Det gick inte att ladda ned modellen. Kontrollera miljöns anslutning och diskutrymme.",
+  "0a75e07822f0a9dc": "Det gick inte att ändra modellen. Försök igen.",
+  "b04636a77e7686a9": "Rekommenderad",
+  "d7a188a723ac7d5a": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " språk"],
+        "other": [["count"], " språk"]
+      }
+    ]
+  ],
+  "382b5d1725db7488": ["Nedladdningsförlopp för ", ["name"]],
+  "43585b71a2f6edd2": "Verifierar nedladdningen…",
+  "f3df412f1662e110": [["percent"], " % nedladdat"],
+  "635dac88b4f0e978": ["Avbryt nedladdningen av ", ["name"]],
+  "71c234bec79ffadf": "Ordsynkronisering",
+  "3c7e71927fd34fac": "Följer varje uppläst ord exakt och börjar läsa precis vid ordet du väljer. Utan den är markeringen uppskattad. Modellen får endast användas icke-kommersiellt.",
+  "6824eba4ad58e35a": "Avbryt nedladdningen av ordsynkronisering",
+  "6914a3bab90407f8": "Ta bort modellen för ordsynkronisering",
+  "28b12cbfd2d8ff59": ["Ladda ned ", ["size"]],
+  "5980af7915ca477f": "Ingen talmodellfil hittades på den sökvägen.",
+  "f604a0ac7b8d5637": "Sökväg till en modellfil eller mapp som redan finns i den här miljön",
+  "18cdcfdb859e8bde": "Redan nedladdad någon annanstans? Klistra in sökvägen till modellfilen eller mappen",
+  "4c322a734555389a": "Minsta",
+  "7cf85962765685ae": "Laddas ned en gång till den valda miljön, som läser upp svar utan att texten lämnar den.",
+  "5022f68899d7f68b": "Sök talmodeller",
+  "a895ce2cca36dcc5": "Uppläsningsmodeller",
+  "885e0aee8c35a656": "Det gick inte att läsa in talmodeller. Kontrollera den valda miljön och leverantörens konfiguration.",
+  "261386581f512a13": "Talleverantör",
+  "9ed2e7d282523c0e": [
+    ["environment"],
+    " har ingen API-nyckel för ",
+    ["company"],
+    ". Lägg till en med nyckelknappen."
+  ],
+  "effc8d20d853fff8": [
+    "Den här miljön har ingen API-nyckel för ",
+    ["company"],
+    ". Lägg till en med nyckelknappen."
+  ],
+  "281d3070965b1ad3": "Läs upp färdiga svar med uppspelningsknappen bredvid Kopiera. Värdbaserade leverantörer tar emot svarstexten via den valda miljön; en lokal modell körs på den.",
+  "6245b7bc0bbe2c25": "Uppläsningsleverantör",
+  "2852779774344558": "Vald miljö (inte tillgänglig)",
+  "53e6bb4bce806746": "miljö som inte är tillgänglig",
+  "16686b85fec51704": "Systemröster",
+  "dae732e30148d98c": "Av",
+  "d5d3f2346f187a20": "Hantera uppläsningsnyckel",
+  "b4ce3aedbbaf7da7": "Modell",
+  "22ad648f364e866c": [["company"], "-modellen som läser upp svar."],
+  "46358e5ef2c56554": "Uppläsningsmodell",
+  "19e2a9ff13a49122": "Röst",
+  "eebf4c72cea52c81": "Ett tomt värde använder leverantörens standardröst.",
+  "3a00471c7a24c9ca": "Standard",
+  "191adbb054026bc0": "Uppläsningsröst",
+  "97f5396b2104de65": "Sök röster",
+  "95392c8b9041ca83": "Standardröst",
+  "b971c34c2a6001c1": "Hastighet",
+  "b406fdff78ca6204": "Uppspelningshastighet.",
+  "06159fe223ae0433": "Hoppa över kodblock",
+  "8e581086faee8a75": "Läser upp text och inbäddade identifierare utan att läsa upp kodblock.",
+  "a7ed9f047a895afc": "Hoppa över kodblock vid uppläsning",
+  "c4bc14284dfb850e": "Förhandsvisning",
+  "327315889483ee44": "Spelar upp ett kort exempel med den valda talleverantören.",
+  "184c28e16922152d": "Det här är T3 Code. Agentens svar är redo att läsas upp.",
+  "95be9183d2878d55": "Stoppa förhandsvisningen",
+  "92d17671e6a4dff8": "Spela upp förhandsvisning",
+  "41713934f94f2521": [
+    "Använder din fil på ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "bff944189ba9c100": "Ladda ned",
+  "b3976c9787134fd1": "Vald",
+  "f4c5cba0cd5dbb68": "Använd modell",
+  "0b5ab0399461fdbd": "Använd befintlig",
+  "b2ae5ae37b088f1b": "Inga modeller matchar.",
+  "3b7e02db063aee0c": [
+    {
+      "i": 1,
+      "v": "v"
+    },
+    " ",
+    {
+      "c": [
+        "via ",
+        {
+          "i": 3,
+          "v": "v"
+        }
+      ],
+      "i": 2,
+      "t": "span"
+    }
+  ],
+  "26aafec418058787": "På den här enheten",
+  "23196cabaa71f1da": "I en miljö",
+  "0380a55af2abd035": [
+    "Moln via ",
+    {
+      "i": 1,
+      "v": "v"
+    }
+  ],
+  "6793112a0a873441": "Hantera nyckel",
+  "172bd168010e1783": "Ingen talmodell matchar.",
+  "15cf1e5f6faf65ee": "Ingen röst matchar.",
   "add9fe899cdbb545": "Anslut till den här miljön för att byta namn på den.",
   "b628f596e7e9e45d": "Uppdatera T3 Code i den här miljön för att byta namn på den.",
   "d9b307729a2ddeaf": "Datornamn",
@@ -18415,6 +20157,8 @@
   ],
   "356a351409aa54b5": ["Servern ", ["label"]],
   "7c16da895b8f6c2a": "Uppdatera",
+  "36fe056f9e13d36f": ["Lossa ", ["label"]],
+  "b71568956ab7ff02": ["Fäst ", ["label"]],
   "b0c86b3130480d20": ["Stäng av ", ["label"]],
   "84cc62623bcaa084": ["Slå på ", ["label"]],
   "9e36adf4dc5897ed": "Stäng av",
@@ -18485,11 +20229,6 @@
   "0f484a0f0e6fd385": ["Läser in schemalagda uppgifter på ", ["environments"]],
   "b8a4f85c2d1fe38e": ["Kunde inte läsa in schemalagda uppgifter: ", ["environments"]],
   "8e9ec7138b378b59": ["Inga uppgifter på ", ["environments"]],
-  "ee29435a561b86a5": "Inte schemalagd",
-  "91c0fe1419e4a850": "om mindre än en minut",
-  "7137f6f0bd5b92f5": ["om ", ["minutes"], " min"],
-  "6a7f69bef2f46ade": ["om ", ["hours"], " h"],
-  "1f2255cd761b5a11": ["om ", ["days"], " d"],
   "c234d189cb320d47": "Aldrig körd",
   "fc52382a95ac165d": "Körs",
   "5ff891d376a6312e": "Lyckades",
@@ -18514,8 +20253,8 @@
   "5c31830a0107114a": ["Ta bort ”", ["title"], "”?"],
   "916cac37cfe13e64": "Det går inte att ångra.",
   "b0526919863fa87e": "Kunde inte uppdatera den schemalagda uppgiften",
-  "93efe2d31392f93f": "Pausad",
   "1c4e8f979f5fe1f0": "Lyssnar",
+  "ee29435a561b86a5": "Inte schemalagd",
   "9eef6c4b1c023fee": ["Aktivera ", ["title"]],
   "8e922e5211799412": ["Åtgärder för ", ["title"]],
   "8b56e0605e19e3dc": "Schemalagd körning",
@@ -18885,7 +20624,7 @@
   "5b0e2687bc15a535": "Sidofältets trådrader",
   "7ab7e47220db2448": "Standardläge för filer i diffar",
   "705185649eb930eb": "Blankstegsändringar i diffar",
-  "462923364881e9ec": "Öppna panelerna för pull requests och ändringar proaktivt",
+  "1108860eb12b1a2c": "Öppna panelerna för subagenter, pull requests och ändringar proaktivt",
   "086390aaf8ac8864": "Visa färdigheter i snedstrecksmenyn",
   "a8b9148b7c375981": "Inmatningsfält med formaterad text",
   "707775b217e0ff0b": "Kortkommando för att skicka",
@@ -18997,7 +20736,7 @@
   "ff16061e72d7207b": "Återställ standardläge för diff-filer till standard",
   "2af9803f8d97f2e2": "Ihopfällda",
   "0f2f621b14cb9594": "Utfällda",
-  "ac6e0ccffc526b89": "Öppna länkade pull requests först. Annars öppnas Ändringar för redigeringar av minst 3 filer eller 50 rader.",
+  "5343a6d5a58c9fee": "Öppna aktiva subagenter och länkade pull requests först. Annars öppnas Ändringar för redigeringar av minst 3 filer eller 50 rader.",
   "04f0afcb696860e0": "Återställ proaktiva paneler till standard",
   "d0f59e3bd18a620a": "När en inaktiv Claude-tråd på över 200 000 token ska komprimeras: när du kommer tillbaka, precis innan dess promptcache går ut, eller aldrig. Varje Claude-leverantör kan åsidosätta detta.",
   "c4187917b1a58a7f": "Återställ komprimering av inaktiva trådar till standard",
@@ -19252,637 +20991,6 @@
   "be82bbfef472ab44": "Inga inställningar hittades",
   "6dc60d2bf74253b3": "Visa alla navigeringsposter",
   "4ffc7bec32e0b867": ["Navigeringsposter: ", ["enabled"], " av ", ["total"], " på"],
-  "536b5109043c5953": "Låt T3 Code köra skrivbordsprogram på den här servern på en dold skärm, ett av varje per tråd, så att du kan se och styra dem i en panel bredvid chatten. Endast Linux. Program på ditt eget skrivbord rörs aldrig.",
-  "f6483d82e88034c7": "Hostade program",
-  "c1686e1830394685": "Profiler",
-  "25190d547e1929cc": ["~", ["memory"]],
-  "50304d53995700e9": "Uppdatera T3 Code på den här servern för att se dess programprofiler.",
-  "7ee8c5f378d39e59": "Den här servern kör bara hostat Blender.",
-  "9812709ce1f3ce65": "Program",
-  "968f9a17418fc998": "Installerat",
-  "dc2d8590d4e1a7f6": "Bekräftat",
-  "3f370791480381e3": "Testat",
-  "fc07e554ca1812a1": "Agenter",
-  "256fd290e16a9958": "Minne",
-  "e4c5a9ac4a6b14fa": "Medföljande",
-  "95eb52827436145b": "Ditt",
-  "d08b99fd7a26c2dc": "Skapad av agent",
-  "d38c4cabc1573a6b": "Inte kontrollerat",
-  "6488a89429ce671f": "Ja",
-  "3e1c961b12afae84": "Nej",
-  "3ba1edb6c91dadba": "Att granska",
-  "e3757709e7892dda": "Inte än",
-  "c753e66d3681faf0": "Endast programverktyg",
-  "7bc86169e700e37b": "Av",
-  "f6ef48e174f2b000": "Inte uppmätt",
-  "f22afbb26b6b3982": "Miljö",
-  "15b2f5614cb2441e": "Inget tillagt",
-  "792b1f17522966c7": "Ingen registrerad",
-  "be5e6754a64e702f": "Ljud",
-  "36d9a61323aa0a16": "På. Dess ljud når ditt PipeWire, som också ger det din mikrofon. Att stänga av ljudet stoppar inte mikrofonen.",
-  "c87391be780b8207": "Öppnar",
-  "7ac2684d9a995d3c": "En mapp, som bearbetas på plats",
-  "8b98dca16a62afad": "Tomt, utan fil",
-  "144b375f56e54909": "En arbetskopia av filen",
-  "9084dc9d970d3c46": "Själva filen",
-  "f1c2b5efcc7cc7e7": "Osparade ändringar",
-  "9c4f9455f47f060f": "Från dess styrtillägg",
-  "a036b42b2812ef2f": [
-    "Från fönstertiteln, som visar ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    "så länge det finns osparade ändringar"
-  ],
-  "47a7b744e789a17a": "Okänt: T3 Code kan inte läsa det och antar därför aldrig att filen är sparad",
-  "2d0a00014ad6ac24": "Återställning",
-  "1acdaf7def4a1781": "Inte uppmätt än",
-  "510b57f9fa3550cb": [
-    "Förväntar sig cirka ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " RAM"
-  ],
-  "c2a273ae193c98f2": [
-    "Förväntar sig cirka ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " GPU-minne"
-  ],
-  "824b0d88048386ab": "Inte testat än",
-  "93377b6d3585631b": ["Program som körs (", ["count"], ")"],
-  "b7075a3132c83f8f": "Inga hostade program körs",
-  "7fa44ae36dfcc482": "Varje tråds hostade program visas här medan de körs.",
-  "37b88050571ee321": "Program som körs",
-  "9658ac3f0c0c809f": "hostade program blender avsluta minne 3d tråd",
-  "37fe8c5f8b21a520": "blender hostade program konfiguration installera kontrollera labwc gstreamer kodare gpu dold skärm linux agent kommandon",
-  "5edc8791ab5742b5": "Programprofiler",
-  "40ed7ba4297232cb": "hostade program profiler blender kommando miljö mcp ljud mikrofon minne",
-  "6fe5eb7b48c6844e": "Flatpak- och Snap-versioner av Blender stöds inte än. Inställningar › Hostade program beskriver hur du använder en annan Blender.",
-  "fd62bb766cc0cbd4": "Slå på Hostade program under Inställningar › Hostade program för att se och styra Blender här.",
-  "623fbf4b5e83c8e4": "T3 Code har inte kontrollerat den här servern än. Öppna en .blend i Hosted Blender eller kontrollera den under Inställningar › Hostade program.",
-  "3bd6c1a2b1aac9be": [
-    "Den här servern saknar: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Under Inställningar › Hostade program kan en agent installera dem, eller så kan du visa kommandona."
-  ],
-  "78503ad7e0f95bf2": "Det gick inte att läsa in serverns programprofiler",
-  "108582990edff32b": "Försök igen",
-  "e05ff1cbe5663da8": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " som T3 Code hittar"
-  ],
-  "c377597fe368261e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", där T3 Code hittade ",
-    {
-      "i": 2,
-      "v": "v"
-    }
-  ],
-  "a9c0f2f9645f76e6": "filen som öppnas",
-  "36b6ca159aa0c3ab": "mappen som öppnas",
-  "e4cd65c52d40e0ab": "en ledig port för den här starten",
-  "4c591b1f40fe4deb": "den här startens eget id",
-  "67b1761d5ead6642": "T3 Codes styrtillägg, skrivet för den här starten",
-  "aa063ad3d5deee15": "T3 Codes privata styrsocket för den här starten",
-  "0d837e9aa562f9e0": "en ledig port för agentens MCP-anslutning",
-  "cfa31117569c9fb4": "filens revision när den öppnas, för att märka senare ändringar på disken",
-  "0e64cbb2d1f8b526": "återställningskopian som återställs",
-  "0b334930e7b057a2": "den här startens egen kopia av Blender MCP-tillägget",
-  "9fb547f46ba89b12": "en privat körtidsmapp för den här starten",
-  "ab248548b0c69004": "en privat tillfällig mapp för den här starten",
-  "702984a0369d966d": "T3 Codes kopia av dina Blender-inställningar",
-  "3d7d1f087734dec6": "den dolda skärmen",
-  "8248339898bc16f0": "den dolda skärmens X11-server",
-  "65efc2156b97dda4": "din PipeWire-socket, om det finns en",
-  "c47edffd6bc652b5": "din PulseAudio-socket, om det finns en",
-  "1d287d785ea947e4": [
-    "Läggs till medan tidslinjen visas: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "6107eaf1df9f7682": [
-    "Läggs till när en återställningskopia återställs: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "a9a80d7e4fb398b9": "Inte installerat",
-  "a1feae71c32a66af": "Obekräftat",
-  "e82d11aed20c29c5": [
-    "Hittades i ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "218af31820c3b2bb": "Läggs till i din egen miljö, utan T3 Codes egna variabler eller de som pekar på skrivbordets skärm, ljud eller Blender-inställningar.",
-  "aece388273d02a9a": "MCP-servern som T3 Codes konfigurationskontroll hittar",
-  "ff238ed5d42fd4bb": "en privat tillfällig mapp för MCP-servern",
-  "a180f47068352d33": [
-    "Läggs till utom för en tråds egen arbetskopia med Full åtkomst utanför planläget:",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "13aa07a77fbac451": [
-    "Läggs till när T3 Code kunde kopiera Blender MCP-tillägget för den här starten:",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "9188b3d42439de7d": "Blender skriver quit.blend när det avslutas och sparar automatiskt med några minuters mellanrum. T3 Code behåller den senaste som trådens återställningskopia.",
-  "e261d3970645d936": "Läggs till i din egen miljö, utan T3 Codes egna variabler eller andra BLENDER_-variabler.",
-  "9985a9b42aabd924": "Av. T3 Code skickar inte vidare dina PipeWire- eller PulseAudio-socketar, så programmet får varken ditt ljud eller din mikrofon genom dem. En profil med ljudet på får båda.",
-  "100dfc0e86b4ff20": [
-    "Läggs till i en arbetskopia som en agent öppnade, medan dess tråds session har MCP:n och agenter är tillåtna, och i en master medan agenter är tillåtna: ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "27fca4e4c100aab3": [
-    "Hostade program är avstängda, så sessioner får ingen ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "0c454a8536dee9b3": [
-    "Inte kontrollerat än: sessioner kör den ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " som konfigurationen hittar när den har kontrollerat."
-  ],
-  "f5a5f1328962673a": [
-    "Den här servern kan inte hosta program, så sessioner får ingen ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "eeb0ebbeead57002": [
-    "Kontrollerat: sessioner får ingen ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " eftersom den som hittades inte är Blender Labs."
-  ],
-  "cd69385fbba864a9": [
-    "Kontrollerat: sessioner får ingen ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " eftersom den inte svarade när T3 Code startade den."
-  ],
-  "70b96ee56add441a": [
-    "Kontrollerat: sessioner får ingen ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " förrän resten av konfigurationen är klar."
-  ],
-  "ae092e17cce70cee": [
-    "Kontrollerat: konfigurationen hittade ingen körbar ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", så sessioner får ingen."
-  ],
-  "0e46665b786d66ef": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " väntar på att du sparar eller förkastar."
-  ],
-  "e8a5faf95f2c080a": ["Öppna ", ["program"], "…"],
-  "abb7a84a908b76ad": "Visa program",
-  "cefb0f560771dc8b": ["Avsluta ", ["program"]],
-  "402ce4ed6f3a8b47": "Värdprogram är inte tillgängliga på den här värden.",
-  "4b31d93e30e2b7f8": "Program",
-  "2c5102e714104f27": "Blender-detaljer",
-  "80dfb3287e18cb1f": "Inget körs",
-  "c54da0ae00065824": "Använd + längst ned i listen för att öppna ett program, eller öppna en .blend-fil i filförhandsvisningen och välj Öppna i Hosted Blender.",
-  "da110b25dada6087": "Agenten arbetar: inmatning nekas",
-  "34d1addd3b13b834": "Skärmbild",
-  "1bcc2e62f18d1cb6": "Arbetar i originalet",
-  "d4707f1481f8e9e8": "Huvudfilen, delad med trådarna som arbetar med den",
-  "e6d490c0a69ca071": [
-    "Arbetskopia av ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "27f3cda02607c690": "Använder GPU:n",
-  "443f5bebd629aa63": "Ändra i inställningarna",
-  "9954c1c910b45117": "osparade ändringar",
-  "d64484531a5bf4d1": "okänt om något är osparat",
-  "7d9ae5f8b20b842a": "agenten arbetar",
-  "3bc5519665b8498a": ["Kopior av ", ["program"]],
-  "4fcb0b52495d93a4": "Inte öppen",
-  "e24ee0e2576b5e62": "Delad med trådarna som arbetar med den",
-  "fd066bdc6899069f": "Öppna ett program",
-  "1541a8cad1944332": "Öppna",
-  "d0f250037df982f9": "Skapa en programprofil med en agent",
-  "677e5b21b9a8a2a1": [
-    ["title"],
-    ", ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " körs"],
-        "other": [["count"], " körs"]
-      }
-    ]
-  ],
-  "1268bdc70c233005": "Startade inte",
-  "5f14529bf58c5504": "Skapa med agent…",
-  "2ffa86fd5748d588": "Osparat: okänt",
-  "8ed195c2190a21ae": "Okänt om något är osparat",
-  "79a6d392fcd082b7": ["Öppna ", ["program"], " direkt…"],
-  "9da136cbb0d3062b": "Öppnar själva filen, inte en arbetskopia",
-  "d6375d3122590f06": ["Öppna ", ["program"], " som arbetskopia…"],
-  "f3efd55d5f2aa383": ["Kopiera tillbaka till ", ["master"]],
-  "e3bbf8cfc388e3fb": ["Kunde inte kopiera tillbaka till ", ["master"]],
-  "f8e39902f216fd4d": ["Kopierade tillbaka till ", ["master"]],
-  "fe5447fbfcc0e4aa": [["name"], " har ändrats sedan den här arbetskopian gjordes"],
-  "7f94c94667de2eb1": [
-    "Att kopiera tillbaka ersätter ",
-    ["name"],
-    " med arbetskopian, och det som ändrats i den sedan dess går förlorat."
-  ],
-  "fbf914272f5242ba": ["Ersätt ", ["name"]],
-  "424b5274fe009b79": "Det är inte giltig JSON.",
-  "9fe38ba45ff9c672": ["Det är ingen giltig ändring: ", ["detail"]],
-  "3bc9efb0c0d9dcde": ["Det är ingen giltig profil: ", ["detail"]],
-  "86045bd6fe1d5bc7": ["Behåll dess id, ", ["id"], "."],
-  "078d4e914a82a713": "Återställ",
-  "d5dd8a8ca0673c4b": "Gå tillbaka till T3 Codes egen profil?",
-  "fd71fd384f173baf": "Ta bort",
-  "959cd4009c677554": "Ta bort den här profilen? Efteråt kan varken du eller agenter öppna den.",
-  "66fe780bb4fa85a6": "Granska vad den här profilen kör",
-  "bd9fb16e4cca29c6": "Bekräfta",
-  "4fe7dc71575846bd": "Att bekräfta kräver terminalåtkomst på den här servern.",
-  "fb793ea73d848696": "Att ändra profiler kräver åtkomst till inställningar och terminal på den här servern.",
-  "d2b42fb3c6f4c50e": [
-    "Dina ändringar av ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " som JSON. Fält du utelämnar följer T3 Codes uppdateringar."
-  ],
-  "cb5d16918aa62e4a": "Hela profilen som JSON.",
-  "96983ec35b970048": "Spara",
-  "01aae880a05d9548": "Redigera",
-  "cadcdc7c62ccd6e9": "Ändrad av dig",
-  "85735d42eb8fd461": "T3 Code bygger själv hur programmet startas, så dess profil kan inte ändras här.",
-  "4cb6d554a673c680": ["Låt agenter använda ", ["program"]],
-  "edafc3f3811b71b3": [
-    "Letar efter ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "ba9f5a5ec6380928": "Inget av dem finns på den här servern nu.",
-  "8e39a81628bf290d": [
-    "På den här servern är det ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "467b18c8375d1f69": "Ändrad sedan du bekräftade den",
-  "6b8d8646063032f4": "Profilen, eller programmet den hittar, är inte längre det du bekräftade. Programmet, kommandot och miljön nedan körs som du på den här servern varje gång den öppnas. Tills du bekräftar dem igen öppnar agenter den bara i trådar med full åtkomst.",
-  "28454fa413be056d": "Ingen har bekräftat den sedan den skapades eller senast ändrades. Programmet, kommandot och miljön nedan körs som du på den här servern varje gång den öppnas. Tills du bekräftar dem öppnar agenter den bara i trådar med full åtkomst.",
-  "dcf6f95455fa2c8c": "Tillåt agenter",
-  "d75f242a0aa86c9b": "Agenter får öppna och styra det här programmet med T3 Codes programverktyg.",
-  "5b13bfa9128451b3": "Agenter kan inte öppna eller styra det här programmet; T3 Code nekar dess programverktyg.",
-  "27a6ab4e3e928ef3": ["En profil har redan id ", ["id"], ": välj ett annat."],
-  "4a198c45b5786b12": "Lägg till profil",
-  "f256d224089a7086": "Ny profil",
-  "6b3417fdcb9fe8ef": "Ange hur programmet hittas, vad som ska köras och vad det öppnar. Att spara bekräftar vad det kör.",
-  "e76c9881d196ff4d": "Program",
-  "20d7b4e1a33d6c40": "Inget verktyg tillåts i planeringsläget: alla räknas som skrivande.",
-  "f32079d9d7f7fd15": [
-    "Tillåtna i planeringsläget: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Alla andra verktyg räknas som skrivande."
-  ],
-  "62f022aa4f95a2d6": ["Detaljer om ", ["program"]],
-  "940f3716f842de77": "Programvarukodning: GPU:ns kodare avvisade den här strömmen, så processorn kodar den",
-  "83c6a510a3f5c830": "Titta i minispelaren",
-  "0208f851369dd82c": [
-    "Startar ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "…"
-  ],
-  "4f222bf28f382486": "Programvarukodning",
-  "7d0fd0bf8ce51b3b": [["program"], "s minne ", ["size"]],
-  "3b2feb5ce6093c9a": ["Ingen GPU: ", ["program"], " blir långsam"],
-  "56fc52ba2e222448": ["Ingen GPU-åtkomst: ", ["program"], " blir långsam"],
-  "bd6a58395e1d19d4": ["Agenter kan använda ", ["program"]],
-  "20e9f5a5845c66cd": ["Agenter kan inte använda ", ["program"]],
-  "19115238378aaf50": [
-    "Tillåt agenter gäller T3 Codes ",
-    ["program"],
-    "-verktyg. En MCP som en agent själv har kopplat in omfattas inte."
-  ],
-  "9c774c025c34022c": "Namnlös",
-  "570542000af2d870": ["Det gick inte att öppna ", ["program"], " igen"],
-  "c6b6b783ac727e95": [["program"], " kraschade"],
-  "927c81eb5825bd63": [["program"], " stängdes"],
-  "66a4b3aec42cc2d4": [["program"], " startade inte"],
-  "0a03b9da46ed467c": [
-    "Den hade ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " öppen."
-  ],
-  "f403f10da44df991": ["Det gick inte att avsluta ", ["program"]],
-  "5804247e7831d26e": [["program"], " har ", ["name"], " öppen nu."],
-  "ffd02c71306f0d1c": [
-    "Ändringar som ",
-    ["program"],
-    " inte har sparat går förlorade om du avslutar utan att spara."
-  ],
-  "5ddb2a81922744cf": [
-    "”Avsluta” stänger ",
-    ["program"],
-    " som dess ✕ gör, och programmet frågar om ändringar det inte har sparat."
-  ],
-  "0c6e0932901b0505": "kraschade",
-  "7b63495f8c115dc2": "startade inte",
-  "4598c88ce585c67f": "stängd",
-  "2697aa88cbd3254b": ["GPU-minne ", ["size"]],
-  "4b671857d16e9b4c": "andra program",
-  "343f99f40870463d": "Öppna ändå?",
-  "aa72bc1e339bcd88": "Det kan göra datorn långsam. T3 Code stoppar aldrig ett program som körs för att frigöra minne: avsluta ett för att göra plats.",
-  "e87f189d912286c8": "Öppna ändå",
-  "fbbe0a61c60507a6": [["memory"], " · GPU ", ["gpu"]],
-  "cf62c1f22370cfea": [
-    "Budgeterar ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " RAM, lärt från dess körningar"
-  ],
-  "9d61424aaa5f14c9": [
-    "Budgeterar ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " GPU-minne, lärt från dess körningar"
-  ],
-  "8d007b29329d4d97": "Öppningen väntar eller frågar när datorn inte rymmer det. T3 Code stoppar aldrig ett program som körs för att frigöra minne.",
-  "c394f1fcbb9ca055": "Integrerad: dess minne är systemminne och räknas där",
-  "e02f0888611a89f2": "Kan inte läsas: bara systemminnet räknas",
-  "c6129d1782ea8b0b": "GPU-minne",
-  "7a25612a41e31e01": "Den här servern har ingen kö för tunga körningar, så att öppna ett program kontrolleras inte mot dess minne.",
-  "3edf63ee006af6f7": "Ingen GPU hittades: bara systemminnet räknas.",
-  "7c7a92e1302bb9ab": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " av",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    " använt"
-  ],
-  "11de6c63caf4db34": [["name"], " använder ", ["size"], " GPU-minne"],
-  "d5536e98e28776fb": [["name"], " använder ", ["size"]],
-  "49413c98411cc711": ["Inte tillräckligt med GPU-minne: ", ["holders"], ". Öppna ändå?"],
-  "7ed7658fb45e1d05": ["Inte tillräckligt med minne: ", ["holders"], ". Öppna ändå?"],
-  "1fac15b6de766a90": "NVIDIA (nvidia-smi)",
-  "9e55463a3cb05793": "Kärnan (DRM fdinfo)",
-  "b4720fa307ac2528": "nvidia-smi svarade inte, så bara systemminnet räknas.",
-  "3c09ff93712fe71b": [
-    "T3 Code kan inte läsa minnet för ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", så bara systemminnet räknas."
-  ],
-  "c131277156b1638a": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " rapporterar inte kortets minnesstorlek, så öppning kontrolleras inte mot kortet."
-  ],
-  "b8c5c15ba9cee8e3": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " rapporterar inte kortets totala användning, så öppning kontrolleras inte mot kortet."
-  ],
-  "af0da5c6f27129af": "AMD anger inte vilka GPU:er som är integrerade, så en med under 2 GB eget minne räknas som integrerad och en med mer som ett eget kort.",
-  "1f440f44aec6dbec": ["GPU ", ["size"]],
-  "52856fdcf4abeb0b": "Vad som körs när du sparar",
-  "76238a49b07090c5": "Servern skickade ingen revision att bekräfta. Uppdatera T3 Code där.",
-  "ac96efea42be2681": "Förhandsgranska för att se vad den kör. Att spara bekräftar exakt det.",
-  "dfcf005a46ec9975": "Att spara bekräftar att detta körs som du på den här servern varje gång den öppnas:",
-  "7dd084b02f7c4f50": "Förhandsgranska",
-  "bf620db7bc8c6ef7": ["Öppna i ", ["program"]],
-  "0a92f0797df25fbe": [["program"], " har inte svarat än. Titta i panelen innan du försöker igen."],
-  "90b1c42d991f78b2": [
-    ["program"],
-    " svarade inte, så det förblir öppet, och avslutet körs inte senare av sig självt. Försök igen när det är klart med det det gör."
-  ],
-  "1492dd20f1caafbb": ["Inga matchande ", ["extension"], "-filer."],
-  "65f1e100324050be": ["Inga ", ["extension"], "-filer i det här projektet."],
-  "ef9ba5e6fa4002fe": ["Sök ", ["extension"], "-filer…"],
-  "04c4a6e6f2566efd": [
-    "Trådens ",
-    ["program"],
-    " har redan en annan fil öppen. Avsluta det först."
-  ],
-  "25c0d0601257771a": ["Den här filen är redan öppen i en annan tråds ", ["program"], "."],
-  "08fa29934d5a2211": ["Bara filer i trådens arbetsyta kan öppnas i ", ["program"], "."],
-  "64a1960fdfcbfa4d": [["program"], " kan inte öppna den här sortens fil."],
-  "a5333d7e8019b3e3": [
-    "Bekräfta ",
-    ["program"],
-    " i Inställningar › Värdade program innan du öppnar det."
-  ],
-  "751362f7f26edbb9": [
-    ["program"],
-    " är inte installerat på den här värden, eller finns inte där profilen letar."
-  ],
-  "4ee13c6ab684f809": ["Det gick inte att öppna i ", ["program"]],
-  "ebf8596a7df168df": [
-    "TouchDesigner har ingen tidsstyrd autosparning. Om det kraschar skriver det",
-    " ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " bredvid projektet, som öppnas i felsäkert läge, och T3 Code behåller en kopia som trådens återställningskopia. Den platsen kommer från TouchDesigners dokumentation och har inte kontrollerats under Wine."
-  ],
-  "89ad2d1e3395a5d9": "Wine ritar TouchDesigner 22 px kortare än fönstret, så en smal remsa syns längst ned i panelen.",
-  "9b513d02f23c1de0": "Delat",
-  "2404114e3108bd96": "Det körs i ditt eget Wine-prefix, så det delar ditt TouchDesigners inställningar, senaste filer, licens och startkomponenter. En MCP-server i det, som twozeros, kan nås av alla lokala processer, utanför T3 Codes agentlås och Tillåt agenter.",
-  "6bb26e90131a0a0f": "Den här sessionen får inte titta på det här programmet.",
-  "0817755da60078ca": "Strömmen går inte att nå från det här nätverket. Försöker fortfarande.",
-  "c8b6f597e87c2351": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " erbjuder återställning när du öppnar det igen."
-  ],
-  "32bd2f56b3e132f4": [
-    "den här trådens egen tillfälliga mapp för ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", som behålls efter en krasch så att dess återställning hittar den"
-  ],
-  "c8070d6cbff679ac": "Skapa med agent",
-  "d1b7775fe90528c6": "Ange ett program som ännu saknar profil, så ställer en agent in det i en ny tråd.",
-  "ed9226e4c8b1f511": "Krita",
-  "cb3480fe78f8d8dc": "Flatpak-versionen, eller min startfil i ~/bin/krita",
-  "172c7da3688031b6": "Öppna tråden som testade det",
-  "0bcfef40855e4734": [["program"], ", som T3 Code testade det"],
-  "2597a483c1407420": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " är inte installerat här. En agent kan installera det i en ny tråd. Den ber om ditt lösenord i ett privat kort, aldrig i chatten, och frågar dig innan den installerar annan kod. T3 Code kontrollerar igen när agentens tur är slut."
-  ],
-  "4beac7ea362826be": "Installera med agent",
-  "c1eb47899f84e6a5": "Öppna konfigurationstråden",
-  "b567168e4c676ca1": "Program",
-  "de6c80034f64b78b": "Anteckningar till agenten",
-  "d3aceceab789d137": "Agenten arbetar i en ny tråd med din standardmodell och ditt standardläge. Den skriver profilen, provstartar programmet, stänger det och rapporterar med en skärmbild. Den föreslår en befintlig MCP för programmet och frågar innan den installerar annan kod. Under Full åtkomst bekräftar du profilen här innan den kan testa den.",
-  "d7875dc0ff113211": "Starta konfigurationstråden",
-  "98399da1ccb922ae": "Inte testat än. T3 Code markerar det som testat när en start av den här versionen visar fönstret som profilen anger och svarar på en stängning.",
-  "84812cd3f5eaf115": [
-    "Testat ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": fönstret matchade och det svarade på en stängning."
-  ],
-  "0afda001f6c54c02": "Slå på Hosted programs först: agenten ställer in programmet med T3 Codes programverktyg, som agenter bara får medan det är påslaget.",
-  "e64789eef52bd8f2": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " är inte installerat här. Slå på Hosted programs ovan, så kan en agent installera det i en ny tråd."
-  ],
-  "42b2b9d39ca85525": "Öppnar en kopia bredvid filen, att kopiera tillbaka när den är klar",
-  "1309e9f0d9f09f96": ["Meny för ", ["program"]],
-  "9acbcc028772929f": ["Status för ", ["program"]],
-  "814948136b002ada": ["Vyport för ", ["program"]],
-  "ae77f454ef4cf912": "Kör hostade program på den dolda skärmen och strömmar dem.",
-  "56fc8e139ab92d05": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", fångad med wlr-screencopy. labwc 0.9 eller senare fångar bara programmets fönster."
-  ],
-  "e38e2f8dd5fecbd4": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Hostade program kräver GStreamer 1.24 eller senare."
-  ],
-  "2a1c1f489e6714b0": "NVIDIA:s kodare läser varje programs bildrutor direkt från GPU:n.",
-  "b6490beed2cb936a": "Hostade program ritar med GPU:n.",
-  "9165a8ccefc66d44": "Den här servern har en GPU, men T3 Code kan inte öppna den. Lägg till din användare i grupperna render och video. Tills dess blir hostade program långsamma.",
-  "6b6a59977bc6fafc": "Ingen GPU hittades. Hostade program fungerar ändå, men långsamt.",
-  "5716bc5d74bb044a": ["En annan enhet tog kontrollen över ", ["program"]],
-  "03d86051cacc5a58": [
-    "För många tittar på den här ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Försök igen senare."
-  ],
-  "c117184ffff5f6c5": [
-    "Den här webbläsaren kan inte spela upp strömmen från ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "b8d091bf70ddf1bc": ["Öppna en arbetskopia i ", ["program"]],
-  "5ed7b67466a88197": [
-    "Avsluta ",
-    ["program"],
-    " först: T3 Code kan inte se vad som är öppet där."
-  ],
-  "c093113f5576866d": "FreeCAD sparar återställningsfiler automatiskt i en egen tillfällig mapp för den här tråden, skild från din skrivbords-FreeCADs. Efter en krasch eller ett stopp erbjuder FreeCAD att återställa dem när du öppnar det igen i den här tråden; en vanlig stängning eller ett förkastande tar bort dem.",
-  "215c717abc5a958c": ["Öppna ", ["program"]],
-  "d80dfb81289585f5": "Inga matchande mappar.",
-  "703e82a33fd9c1c1": "Inga mappar i det här projektet.",
-  "c757d8c8479b22d8": "Den här arbetsytan",
-  "6322650d6d36b024": "Sök mappar…",
   "e164e8883d084536": "Välj länkarna i sidofältet. Inställningar visas alltid. Sparas på den här enheten.",
   "7d79f3ae32610465": [
     {
@@ -20707,7 +21815,6 @@
       }
     }
   ],
-  "97585565390197f6": "Kasta",
   "9d751177d2dfe094": "Anslut",
   "1be0173cb31a7f78": "Använd den",
   "55691ca2a2110600": "Trådtitlar och annan genererad text",
@@ -20743,7 +21850,6 @@
     ]
   ],
   "62ed9af1f3e53073": "Spara och fortsätt",
-  "a08041ce01ad26cd": "Sök modeller",
   "9ad488fdfbc6d6b0": ["Kunde inte läsa in modeller för ", ["name"]],
   "58515932773d9d0e": ["Modeller för ", ["name"]],
   "b396d0685d40620a": "Modellistan kunde inte läsas in.",
@@ -20791,7 +21897,6 @@
     " svarade. Det fungerar."
   ],
   "74718b8533319acb": "Följer modellen för textgenerering",
-  "b2ae5ae37b088f1b": "Inga modeller matchar.",
   "726e44c1a56e4a44": "Bakgrund",
   "89d6e86f80c8fc6b": "Verktygsfältets bakgrund",
   "27fa2e889df0f1ce": "Verktygsfältets text",
@@ -21082,6 +22187,10 @@
   "101fae6e491fcc9e": "Läggs till i prompten för nya och omgenererade trådtitlar.",
   "c8d5543577ecec87": "Återställ instruktioner för trådtitlar till standard",
   "4a1a459e284d0d3e": "Håll titlarna till några ord. Börja med huvudämnet.",
+  "a92ef6a5999c0e55": "3D-förhandsvisningar",
+  "a661f45f89e1ad8b": "Den Blender som gör .blend-filer till 3D-förhandsvisningar, till exempel /usr/bin/blender eller C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe. Lämna tomt för att hitta den i PATH eller där Blender installeras.",
+  "d6436fccd1909127": "Återställ Blender-sökvägen",
+  "5fe7f2ab2d379782": "Blender-sökväg",
   "66029954dc3532cb": "MCP-servrar",
   "c5f83d20a9dc96d6": "MCP-servrar gäller hela miljön. Välj Alla projekt för att ändra dem.",
   "f0636125267e255b": ["Kunde inte logga ut från ", ["server"]],
@@ -21208,7 +22317,6 @@
   "c40923cf1430cbfe": "Efter 10 minuter",
   "4bd1a474bd649f6f": "Efter 15 minuter",
   "cbf46839bd191a3b": "Efter 1 timme",
-  "b04636a77e7686a9": "Rekommenderad",
   "2f66d69eba48ff4c": "Snabbare",
   "f354124cf85736d0": "Mer exakt",
   "d6680863aecd5aad": "Balanserad noggrannhet och hastighet för dina valda språk i Handys referensbenchmarks.",
@@ -21218,22 +22326,6 @@
   "a7e74fc6f2e96237": "Visar ord i ditt utkast medan du pratar, innan inspelningen är klar.",
   "0e49a875f4e8853c": "Översätt",
   "e8ec4ed1bb30bb41": "Kan skriva engelsk text från tal på ett annat språk. Slå på Översätt till engelska för att använda det.",
-  "d7a188a723ac7d5a": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " språk"],
-        "other": [["count"], " språk"]
-      }
-    ]
-  ],
-  "382b5d1725db7488": ["Nedladdningsförlopp för ", ["name"]],
-  "43585b71a2f6edd2": "Verifierar nedladdningen…",
-  "f3df412f1662e110": [["percent"], " % nedladdat"],
-  "635dac88b4f0e978": ["Avbryt nedladdningen av ", ["name"]],
-  "0387aace40c65bee": ["Sluta använda din ", ["name"], "-fil; filen ligger kvar på disken"],
-  "d810ec7c6078968a": ["Ta bort ", ["name"]],
   "07eef13e9bd59a25": "Lägg till ord, avgränsade med kommatecken",
   "79bd76f73cb78738": ["Lägg till ett ord eller en fras i ", ["label"]],
   "77c7740b0f77268b": ["Alias för ", ["term"]],
@@ -21269,21 +22361,14 @@
   "41672160686ac197": "Ladda ur modellen",
   "df473787d3255703": "Frigör modellens minne i miljön när den har varit inaktiv.",
   "8b1eae2b2d097c84": "Kunde inte ändra när modellen laddas ur",
-  "4c322a734555389a": "Minsta",
   "7093490e3e3d7f13": "Mest exakt",
   "b0666712d61dddd1": "Snabbast",
-  "4d8e39af5dac3ee2": "Alla språk",
   "49948e775d2c43a0": ["Miljön kan inte transkribera ljud: ", ["reason"], "."],
   "5dfc522fe7e3f728": [
     "Betyg och sekunder per 30 s bygger på Handys referens-",
     ["tier"],
     ", inte din hårdvara. Välj språk för balanserade rekommendationer."
   ],
-  "09239b357ef4f844": ["Filtrera efter språk: ", ["languagesLabel"]],
-  "8718916fbebbc891": "Sök språk",
-  "77dce8bc4cb85009": "Bläddra bland modeller efter språk",
-  "ef01f3dbff322a51": ["Sortera och filtrera modeller: ", ["sort"], ", endast nedladdade"],
-  "4b3d0128311d3d2f": ["Sortera och filtrera modeller: ", ["sort"]],
   "23604cafef636979": ["Mest exakt på ", ["language"]],
   "fe315230bfb476ef": "Transkriberingsmodeller",
   "75aebd806f505fd2": "Kunde inte ladda ned modellen",
@@ -21291,8 +22376,6 @@
   "d3d4ee48c1a1c271": "Kunde inte avbryta nedladdningen",
   "61dcc4eb4e4ea337": "Kunde inte ta bort modellen",
   "fcd0d677469f083a": "Kunde inte använda en modell från den sökvägen",
-  "f604a0ac7b8d5637": "Sökväg till en modellfil eller mapp som redan finns i den här miljön",
-  "18cdcfdb859e8bde": "Redan nedladdad någon annanstans? Klistra in sökvägen till modellfilen eller mappen",
   "798b900ac3d8496c": "Väntar på att miljön ansluter",
   "87f5a4a50c13781c": "Testtranskription",
   "8315d9aff8b15b04": "Inget tal kändes igen. Försök igen.",
@@ -21307,8 +22390,8 @@
   "4bd49aa9ad3673e4": "Transkribera med",
   "d8f0cf01b570f653": [["label"], " kan inte transkribera ljud lokalt. Välj ett annat mål."],
   "74f386d545336418": "Var ditt tal omvandlas till text.",
-  "2852779774344558": "Vald miljö (inte tillgänglig)",
-  "53e6bb4bce806746": "miljö som inte är tillgänglig",
+  "466fedece1f482ae": "Modell",
+  "b04d07a7e53f477b": "OpenRouter-modellen som transkriberar din diktering.",
   "5e9c9a38a3605adb": "Kontrollerar vilka språk modellen stöder…",
   "93fbea9e08d34925": "Automatiskt använder din Macs språk. Ett språk hämtas första gången det används.",
   "366c2e196d62d437": "Leverantören identifierar ditt språk automatiskt.",
@@ -21337,37 +22420,14 @@
   "c0669001abafbec7": "Anpassade instruktioner för rensning",
   "aee29150e98ad30c": "Rättelsefras",
   "a828c1aab4c856c6": "Frasen du säger för att rätta ett misstag, till exempel ”stryk det”.",
-  "41713934f94f2521": [
-    "Använder din fil på ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "bff944189ba9c100": "Ladda ned",
-  "b3976c9787134fd1": "Vald",
-  "f4c5cba0cd5dbb68": "Använd modell",
   "38b344bfa7d50343": "Alias",
   "c893707203cb6aee": "Anslut en miljö först.",
   "adbdddea9a7ee3ec": "Frigör nu",
   "a4f43ec3d6dbdef6": "Auto",
-  "dc4980666a27677e": "Alla språk",
-  "111dbc8f88feacff": "Inga språk matchar.",
-  "003aa9115365f752": "Sortera efter",
-  "736406a96ddadcd8": "Endast nedladdade",
-  "0b5ab0399461fdbd": "Använd befintlig",
   "790951b4fc82052f": "Testa modell",
   "a3eda37e8d337ebb": "Säg en mening. Rensningen hoppas över, så du ser exakt vad modellen hörde.",
   "c613b9c5d54f3c91": "Uppdatera mikrofoner",
   "1119a2b45988a069": "På den här Macen",
-  "23196cabaa71f1da": "I en miljö",
-  "0380a55af2abd035": [
-    "Moln via ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
   "625f25278bc683ba": "Vald miljö (inte tillgänglig)",
   "e69e34d4f44d4136": "Inbyggd",
   "cddc988a3dec56bf": "Använder den senaste commiten i basgrenens spårade fjärrgren, även om namnet skiljer sig. Annars används grenen med samma namn på origin. Använder din lokala gren om fjärrgrenen saknas.",
@@ -21480,6 +22540,10 @@
   "422484200eafc3e7": "För gammal",
   "f7dd19c838cedc00": "Öppnade fönster",
   "501f7cad16bb6365": "Kördes",
+  "91c0fe1419e4a850": "om mindre än en minut",
+  "7137f6f0bd5b92f5": ["om ", ["minutes"], " min"],
+  "6a7f69bef2f46ade": ["om ", ["hours"], " h"],
+  "1f2255cd761b5a11": ["om ", ["days"], " d"],
   "78f1a93496fc08c7": "Inställningen gäller hela miljön och kan inte åsidosättas av ett projekt.",
   "2cd5344147152fed": "Anslut de valda utcheckningarna, eller uppdatera deras miljöer, för att spara en projektåsidosättning.",
   "7adfab5b775b2fbe": ["Anslut ", ["environment"], " för att spara inställningen."],
@@ -21531,6 +22595,7 @@
   "12c1de79bb31a6e0": "lagring rensning kör nu resultat rapport borttagna behållna misslyckade storage cleanup",
   "97338960aeefa5d8": "Rensning av worktrees",
   "28bd74dbcf420b82": "disk lagring automatisk ta bort borttagna arkiverade trådar gamla inaktiva mergade klara oförändrade worktrees kvarhållning dagar projekt ärv av anpassad",
+  "e9a2607e8a13bec8": "blender 3d förhandsvisning blend fil konvertera glb modell sökväg program installera",
   "f144f369ccedfeb3": "worktree plats mapp katalog sökväg enhet extern disk",
   "4bd0a9f2670abf4d": "disk lagring ta bort gamla webbläsarartefakter skärmbilder inspelningar roterade loggar rensning kvarhållning",
   "86ec9e3898be8799": "Projektstandarder och åsidosättningar",
@@ -21570,7 +22635,9 @@
   "97159b8f9c3349a4": "användning kvot hastighetsbegränsning återställning återhämta fortsätt",
   "cac7d70a0cd22347": "dölj fäll ihop pågående bevakning trådar inkorg sidofält hylla",
   "743dda5e37bdd614": "beta mappar projektträd klassiskt sidofält",
+  "cb6e8342b756a092": "beta grupp relaterade trådar sidofält datorer",
   "43eeee8c6cc810b8": "beta enkelt sidofält mapprader flera rader gren pull request detaljer",
+  "0419a86dcbff1088": "beta popout lossa flytande fristående tråd fönster",
   "87826b0c9c56666e": "dölj verktygsanrop kommandon redigeringar sökningar arbetslogg aktivitet tyst chatt zen bara slutliga svar",
   "c5fe746ec731243f": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren tal meddela läs upp meddelanden aktivitet steg",
   "6a6e92b79568d715": "tillgänglighet a11y skärmläsare nvda jaws voiceover orca skärmläsaren fönstertitel fliktitel alt tab aktivitetsfält trådstatus ordning arbetar godkännande",
@@ -21584,6 +22651,7 @@
   "f64cfb78d6194173": "beta alpha simlock callstack simulator emulator ios android pool lån gateway",
   "53893f6abff70b43": "beta snabb worktree utcheckning klon apfs copy-on-write cache macos hastighet",
   "7980d0b2268783f3": "skicka mikrofonljud diktering mål tal röst stt transkribering miljö dator samtycke integritet moln OpenAI Grok OpenRouter",
+  "e7099a2abf7a2773": "tts text till tal uppläsning läs upp röst uppspelning Grok OpenRouter ElevenLabs",
   "3645943f4c91d7ff": "mikrofon indata ljud enhet ordning prioritet föredragen",
   "a2fbf8687257120c": "tal röst tangentbord snabbtangent håll växla auto",
   "4313846f0ecda368": "tal röst översätt engelska identifiera automatiskt",
@@ -21614,7 +22682,7 @@
   "70b8c36ffa9244b8": "diff ignorera blanksteg ändringar standard",
   "3d6868c98d7d9bc1": "ihopfälld expanderad fäll ihop expandera filer pull request pr kodflik",
   "569646fa8c570d95": "staplad delad sida vid sida enhetlig inline vy",
-  "3e887183b5762f70": "proaktiv öppna automatiskt diff pull request pr högerpanel agent slutförd",
+  "03f05e395eb0ecad": "proaktiv öppna automatiskt subagenter agenter diff pull request pr högerpanel agent slutförd",
   "4a474a930795b92a": "kommandomeny dollar $ snedstreck /",
   "6f260bda07e34519": "inmatningsfält formaterad text tiptap fet kursiv markdown formaterad wysiwyg",
   "6aa85bf2d9d5f5e1": "enter retur command ctrl flera rader prompt ny rad inmatningsfält",
@@ -21669,6 +22737,16 @@
   "d0a704131bf21945": "verktyg tools mcp server lägg till redigera ta bort logga in logga ut oauth gateway koppling token återkalla",
   "152ac21fae301582": "importera mcp servrar claude codex grok cursor kiro antigravity konfiguration",
   "9218dce2812c9f0d": "tillåt inaktivera aktivera öppna styr förhandsvisning verktyg sessioner projekt åsidosätt",
+  "37b88050571ee321": "Program som körs",
+  "9658ac3f0c0c809f": "hostade program blender avsluta minne 3d tråd",
+  "16845f34aaf6589e": "Sparade arbetskopior",
+  "df0ac6c54eef87c2": "värdbaserad blender arbetskopia wip avslutad arkiverad radera förfalla huvudfil",
+  "37fe8c5f8b21a520": "blender hostade program konfiguration installera kontrollera labwc gstreamer kodare gpu dold skärm linux agent kommandon",
+  "5edc8791ab5742b5": "Programprofiler",
+  "40ed7ba4297232cb": "hostade program profiler blender kommando miljö mcp ljud mikrofon minne",
+  "7754074ee0c987ae": "blender hosted agenter mcp starta tillåt",
+  "67655c9f8fdc7c6a": "blender värdad tidslinje animering nyckelrutor uppspelning rutor remsa",
+  "cb243b922a1c94be": "blender lab mcp server sökväg program installera uv pipx",
   "81aca3de1b2118ca": "enhetsvärdar ssh fjärr mac mini identitet nyckel anslutning eas expo moln simlock pool gateway lokala simulatorer",
   "13af20be1cca2a7e": "Agenter kan använda enheter",
   "6acc981c55b72099": "tillåt simulator emulator ios android styr verktyg sessioner",
@@ -21824,7 +22902,6 @@
   "363c45212a7c270b": [["count"], " datorer är överbelastade"],
   "a5f1381358ff85c4": "Ont om minne",
   "17cd422cc04c96ad": [["name"], " har ont om minne"],
-  "73c1c19ec2b2398d": "Nästan slut på diskutrymme",
   "ac73cf5a2fe2e009": [["name"], " har nästan slut på diskutrymme"],
   "d931ea4a823c5243": "Datorn är överbelastad",
   "20de429f218cecde": [["name"], " är överbelastad"],
@@ -21857,14 +22934,15 @@
   "e2d530b6975f1016": "Stäng meddelandet om leverantörsuppdatering",
   "3cef7762c22f5fb1": "Stäng tills leverantörsstatusen ändras",
   "0d3c18666db35887": ["Gruppåtgärder för ", ["name"]],
+  "fff4e0dabbb7668d": "Ny tråd i gruppen",
+  "e63f39d2dec63ede": "Lossa grupp",
+  "9f574222c0dc9b59": "Fäst grupp",
   "d13b02f1d40e3334": "Öppna gruppen igen",
   "dd34a9899eea60c4": "Avsluta grupp",
   "1a6b9a352e22522d": "Väck grupp",
   "4f6d4b853f5e7adc": "Pausa grupp",
   "9061c9db0c7c9863": "Byt namn på grupp",
   "67f766e89d72d0c8": "Dela upp gruppen",
-  "fff4e0dabbb7668d": "Ny tråd i gruppen",
-  "3054a3b9fe618eeb": ["I gruppen ", ["name"]],
   "689aaab6a2ebc383": ["Ny tråd (", ["shortcut"], ")"],
   "ec7b0cdfbad3781b": "Senaste sökningar",
   "864ca44018ff0359": "Rensa sökhistorik",
@@ -22590,6 +23668,7 @@
   "6753deea17e91bf5": "Delad användning i ChatGPT",
   "b3481abb98960bd9": "Totalt",
   "8a86175b5560c0b4": "Fördelning",
+  "8257030da7a4ad4e": "Modell",
   "f144193ca84271f5": "Kostnad",
   "fc41173bcd7495a4": "Andel",
   "b4ae29a86f8a6ade": "Token",
@@ -22627,7 +23706,6 @@
   "8f20500901849848": "Tomma cachepriser använder indatapriset. Ange 0 för gratis token. En mappad modells användning räknas som den modell den mappas till.",
   "e3b21669ee91d865": "Blandade celler behåller varje miljös pris tills du redigerar dem.",
   "c85fc464592e4a64": ["Inte sparat · ", ["error"]],
-  "a88a5f313dac798f": "Sparat",
   "842d1da3568f931c": ["Ändringarna gäller ", ["destination"]],
   "e9c2ea712df2dc1c": "Kasta väntande ändringar",
   "a96c8598ac960564": "Kasta ändringar",
@@ -22673,7 +23751,6 @@
   "034099202926ab1d": "30 dagar",
   "c641e18bae73f231": "90 dagar",
   "ce090394867122c2": "Lämna utan att spara? Dina ändringar i filen går förlorade.",
-  "b2b0196ed100a298": "Osparade ändringar",
   "e2c568e32501dd8e": "Sparad och körs",
   "b02e4541d711fc02": "Filen på disken går inte att läsa in. Den senaste versionen som gick att läsa in körs vidare.",
   "9bede76932d0f612": "Sparad, men den körs inte än.",
@@ -22788,725 +23865,6 @@
       }
     ]
   ],
-  "9b5d4cc466a53eb9": "Storlek",
-  "0efc83f2d6219eb8": "Innehåll",
-  "a059f387a290005b": "Läses inte för en så stor fil",
-  "30366d7c1a334ac8": "Mer än T3 Code läser för en förhandsvisning",
-  "ad98ffe0ad01b317": "Scen",
-  "4848ca0d64f587e6": "Bildrutor",
-  "9ab7e7a9ecf94307": [["start"], "–", ["end"]],
-  "a0eb44600fe123c2": "Scener",
-  "7db7efbafa22c88d": "Objekt",
-  "fbbed09143a1bbd6": "Nät",
-  "1f03a7424d04a769": "Material",
-  "95d3935a41e8fd0e": "Länkade filer",
-  "53ff02abaf95b822": [
-    "Blender sparar fortfarande sin senaste kopia av ",
-    ["name"],
-    " från innan T3 Code startade om. Försök igen om en stund."
-  ],
-  "a06f81df2ed0a5ca": "Blender",
-  "2893ba93daef25e4": "Scenen har ändrats sedan bilden, så markeringarna pekar inte ut några objekt.",
-  "7ba8b4e91b621320": "Det gick inte att återställa ändringarna",
-  "ab03f1ebb486c2b5": ["Ersätta de osparade ändringarna i ", ["name"], "?"],
-  "13b826832e3d2943": "Det gick inte att öppna huvudfilen",
-  "208242a967273119": "Det gick inte att flytta till T3 Code",
-  "d5da364f3ffb7fa7": "Arbetskopia",
-  "d3b2dad809961953": "Huvudfil",
-  "8fc9ef73a784da09": "En Blender på skrivbordet som T3 Code inte kunde kontrollera kan också ha den här filen öppen. Spara och stäng den där så att de inte skriver över varandra.",
-  "3dea95770909898c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ändrades på disken, så Blender läste in den igen. Dess osparade ändringar finns kvar som en återställningskopia."
-  ],
-  "a1d7b8f8a44e27aa": "Återställ ändringar",
-  "cb7a692d62db22e7": "Blender har ändringar sedan filen lästes in igen. Återställning tar tillbaka de sparade ändringarna och behåller de här som återställningskopia i stället, så att du kan återställa dem igen.",
-  "7e08eeca6e1e650c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ändrades på disken. Blender läser in den när agentens pågående arbete i den är klart."
-  ],
-  "7b339705f402b235": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ändrades på disken. Blender läser in den när de osparade bildändringarna har sparats eller förkastats, eftersom en återställningskopia inte kan behålla dem."
-  ],
-  "f716ff1a353c880e": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ändrades på disken. Blender läser in den när de osparade ändringarna i resurskatalogerna har sparats eller förkastats, eftersom en återställningskopia inte kan behålla dem."
-  ],
-  "36915c42a7a248f5": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ändrades på disken, men Blender kunde inte behålla de osparade ändringarna först och har därför inte läst in den nya versionen."
-  ],
-  "5e16f7c9955b5140": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ändrades på disken, men Blender kunde inte läsa in den nya versionen. Det försöker igen när filen ändras."
-  ],
-  "ab03a468cc62daf1": "Flytta till T3 Code",
-  "77b72b3b7ee97069": "Öppna i T3 Code",
-  "cb4451ab067ff47d": "Blender startade inte",
-  "731b80ac194beb4a": "Öppen i din Blender på skrivbordet",
-  "ca40a1f4300b4838": "Huvudfilen är inte öppen i T3 Code",
-  "52bfb85b25adb1df": [
-    "Blender kunde inte öppna ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " på den dolda skärmen. Kontrollera att Blender kan öppna den och öppna den sedan igen."
-  ],
-  "3813741848c58a97": [
-    "Flytta till T3 Code sparar ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " i din Blender på skrivbordet, med osparade ändringar, avslutar den Blendern och öppnar filen här. Ångrahistoriken går förlorad."
-  ],
-  "c7d7c4a5adb7ef5c": [
-    "Flytta till T3 Code sparar ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " i din Blender på skrivbordet, avslutar den Blendern och öppnar filen här. Ångrahistoriken går förlorad."
-  ],
-  "baba18aa24513f59": [
-    "En Blender körs på skrivbordet, men T3 Code når inte dess MCP-tillägg och kan inte se om ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " är öppen där. Spara och stäng filen där innan du öppnar den här."
-  ],
-  "54aa30618644c31d": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " är inte öppen i en huvud-Blender. Där kopierar agenter in sina beprövade ändringar."
-  ],
-  "762f3b6dc254fb01": "Engelska (USA)",
-  "b98ee8e30ee32f8d": "Engelska (Storbritannien)",
-  "4ae0425e21141649": "Tyska",
-  "365f9ed9cf61b754": "Franska",
-  "bb27a032f6c93d6e": "Spanska",
-  "c32be41c07676993": "Italienska",
-  "4d2226ef2d146830": "Portugisiska",
-  "e6c3b69b5cbb1d98": "Portugisiska (Brasilien)",
-  "8997087b813570a4": "Svenska",
-  "9d2d2943f4007aa1": "Norska",
-  "65d5684a4ddaa034": "Danska",
-  "7e46780cdb02640e": "Schweizertyska",
-  "c11b60fb4cc07ca4": "Ryska",
-  "1000217cc8cd98f1": "Japanska",
-  "76ecc43dc3abb511": "Engelska (Dvorak)",
-  "b9aff6f6dbde7b75": "Engelska (Colemak)",
-  "abd383c64e3bffbc": "Namnlös scen",
-  "d0c28980627b798c": "Det gick inte att kopiera sökvägen",
-  "566283d0af0b78e1": "Det gick inte att starta om Blender",
-  "e0c9c8f3cc45b18c": "Det gick inte att öppna Blender igen",
-  "d3093300a1c9f831": ["Ta bort den automatiska sparningen av ", ["name"], "?"],
-  "06febef227292de6": ["Ta bort de osparade ändringarna i ", ["name"], "?"],
-  "c18df0f731591e7e": "Det gick inte att kontrollera konfigurationen av Hosted Blender",
-  "b8e4a26fd72629b3": "T3 Codes hjälpprogram för dold skärm",
-  "1ba662d397dbbc79": "en H.264-kodare",
-  "ec03ad8212265586": "GStreamers OpenGL-insticksmodul",
-  "57bb4d3c9ff5148c": "Skärmbild och anteckning",
-  "3530f8f9c35d9746": "Ta kontrollen",
-  "43411429dcf45859": "Ta kontrollen",
-  "34803d3b77414328": "Helskärm",
-  "2151790bc5e65b31": "Inte tillgängligt på den här värden",
-  "b94f5fc6d71bc852": "Konfiguration krävs",
-  "61363df2a96b100b": "Öppna Filer",
-  "3f25b97ec987231e": "Blender kunde inte öppna filen på den dolda skärmen. Kontrollera att Blender kan öppna den och att GStreamer har en H.264-kodare, och öppna den sedan i Hosted Blender igen.",
-  "c9d23ccb15073177": "Blender kraschade",
-  "9f406050b6efb934": "Blender stängdes",
-  "f64d9c1b570f6b5a": [
-    "Blender hade ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " öppen i stället för huvudfilen, så T3 Code kan inte öppna den igen här. Dess osparade ändringar finns i ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "3da4981da69d108e": [
-    "Blender hade ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " öppen i stället för huvudfilen, så T3 Code kan inte öppna den igen här."
-  ],
-  "ef4f04f6f701fddb": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ligger utanför det här projektet, så T3 Code kan inte öppna den igen. Dess osparade ändringar finns kvar i ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "859fc55cbf1d0263": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ligger utanför det här projektet, så T3 Code kan inte öppna den igen."
-  ],
-  "ab4683e325b544e3": [
-    "T3 Code behöll de osparade ändringarna i en namnlös scen i ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "c3528aaa534d9a33": "Blender hade en namnlös scen öppen, som T3 Code inte kan öppna igen.",
-  "41b77b010f315cde": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " finns inte längre i det här projektet, så T3 Code kan inte öppna den igen. Dess osparade ändringar finns kvar i ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "19fceb58e6c9c46c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " finns inte längre i det här projektet, så T3 Code kan inte öppna den igen."
-  ],
-  "2c5a7336b87d7f87": [
-    "Blender kunde inte återställa kopian av ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Kopian behålls: försök igen, öppna filen som den senast sparades eller ta bort kopian."
-  ],
-  "1d9dcf51fab85a24": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " stannade oväntat. Starta om öppnar filen som den senast sparades, eller återställ den senaste automatiska sparningen."
-  ],
-  "ebc14e17a5b7ddf9": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " stannade oväntat. Starta om öppnar filen som den senast sparades."
-  ],
-  "75b8cf827291d656": [
-    "T3 Code behöll de här osparade ändringarna i ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " när Blender läste in filen igen efter att den ändrats på disken. Filen på disken är nyare än dem."
-  ],
-  "395922b42668723e": [
-    "T3 Code stängde ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " när den här tråden avslutades eller T3 Code stoppades, och behöll de osparade ändringarna. Öppna igen återställer dem."
-  ],
-  "1402036c40192905": [
-    "T3 Code flyttade ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ut ur projektet när tråden avslutades och sparar den i upp till 30 dagar. Öppna igen lägger tillbaka den och öppnar den."
-  ],
-  "f302749aaeef16ab": [
-    "T3 Code stängde ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " när den här tråden avslutades eller T3 Code stoppades."
-  ],
-  "afb8bba375e0ff0e": "Kopiera sökväg",
-  "220f0a0fa43d9f59": "Återställ automatisk sparning",
-  "182049c015041be2": "Öppna igen",
-  "eb23e8b7b8458cfa": "Öppna senast sparade",
-  "bd90fd96c98e9c6f": "Starta om",
-  "930be3d3ed674427": "Sparas också:",
-  "d6c851db16c7dfd8": "Filen som den senast sparades behålls. Det går inte att ångra.",
-  "7dfc4caecd0ca4da": "Öppna Blender-inställningar",
-  "22e7ff1b5896ba7b": "Hosted Blender kräver en Linux-server. Du kan fortfarande öppna 3D-filer i filförhandsvisningen.",
-  "ccb9bcd7825f2f99": "Den här serverns Linux-version levererar för gamla versioner av labwc och GStreamer för Hosted Blender. Du kan fortfarande öppna 3D-filer i filförhandsvisningen.",
-  "00720d9a3d565862": "En H.264-kodare är installerad, men ingen klarade testkodningen. Om GPU:n var upptagen, kontrollera igen.",
-  "f4266902a2c24f1e": "Startar Blender…",
-  "3592ba0aaa611f44": [
-    "Öppnar ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " på den dolda skärmen."
-  ],
-  "527860d766ec9a61": "Blender är fortfarande öppet: om du avslutar förloras de osparade bildändringarna, som en återställningskopia inte kan behålla. Spara eller packa dem i Blender (Image › Save All Images eller Image › Pack) eller avsluta utan att spara.",
-  "5ac36f75a4037031": "Blender är fortfarande öppet: om du avslutar förloras de osparade ändringarna i resurskatalogerna, som en återställningskopia inte kan behålla. Spara dem i Blenders resursbläddrare eller avsluta utan att spara.",
-  "7cf2c0b26c6d7f23": "Avsluta…",
-  "0b7950be09ae6c3f": "Tidslinje",
-  "2026a467bc778ad9": "Tangentbordslayout",
-  "1d9b37b42f1216c8": "Automatisk",
-  "4b0ca2d2af30068a": "Rullning",
-  "3e3e743c7c26648a": "Automatisk",
-  "8884c1281f2a2db4": "Mushjul",
-  "295182c176fc7bd0": "Styrplatta",
-  "8b290ab856b8f02b": "Avsluta Blender",
-  "7579927020ad5107": "Du har kontrollen",
-  "67ab7e22612414d0": "En annan enhet har kontrollen",
-  "81f3ce1d88ecf7bb": "Tittar",
-  "3906097eebf88153": "Visar hela skärmen",
-  "7f38426f6d0dd3cb": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": "Radera den här sparade arbetskopian?",
-        "other": ["Radera ", ["count"], " sparade arbetskopior?"]
-      }
-    ]
-  ],
-  "31f5f9ca0621bd36": ["Från ", ["threads"], "."],
-  "1c0a92f00e75d938": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          ["master"],
-          " har ändrats sedan T3 Code sparade den här kopian, men T3 Code kan inte avgöra om trådens arbete kom in i den. Det går inte att ångra när kopian har raderats."
-        ],
-        "other": [
-          ["master"],
-          " har ändrats sedan T3 Code sparade de här kopiorna, men T3 Code kan inte avgöra om trådarnas arbete kom in i den. Det går inte att ångra när de har raderats."
-        ]
-      }
-    ]
-  ],
-  "dda10d5008d72bc7": "När kopian har raderats kan tråden inte ta upp den igen. Det går inte att ångra.",
-  "6217e818860df33a": "Det gick inte att ändra de sparade arbetskopiorna",
-  "0d2a85d48239cedd": "Okänd tråd",
-  "637de598b02665b5": [
-    [
-      "count",
-      "plural",
-      {
-        "=1": [
-          ["master"],
-          " har ändrats sedan T3 Code sparade arbetskopian av den från ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code kan inte avgöra om trådens arbete kom in i mastern. Radera den eller behåll den till ",
-          ["date"],
-          "."
-        ],
-        "other": [
-          ["master"],
-          " har ändrats sedan T3 Code sparade ",
-          ["count"],
-          " arbetskopior av den från ",
-          ["threads"],
-          " (",
-          ["size"],
-          "). T3 Code kan inte avgöra om trådarnas arbete kom in i mastern. Radera dem eller behåll dem till ",
-          ["date"],
-          "."
-        ]
-      }
-    ]
-  ],
-  "8da9cb531d4e4b3f": "Radera",
-  "cbe0ad4fb8adfdfa": "Behåll",
-  "dbfb92bccb24bd9e": ["Titta på ", ["name"], " i Blender"],
-  "ceebfbc74f89ff33": [
-    "Din Blender på skrivbordet har fortfarande osparade ändringar i ",
-    ["name"]
-  ],
-  "5eb3a796c464da79": "Den Blender som sparar sist skriver över den andras arbete.",
-  "03e7c50e85c4d878": "Det gick inte att öppna i Hosted Blender",
-  "f59073367366b6ae": "Öppna i Hosted Blender",
-  "528cc8cb184f89ea": ["Din Blender på skrivbordet har osparade ändringar i ", ["name"]],
-  "a79ea23a4dc80065": ["Din Blender på skrivbordet har ", ["name"], " öppen"],
-  "c6bd6226b1e58102": "Om du öppnar den sparade filen här förblir ändringarna osparade i din Blender på skrivbordet, och den Blender som sparar sist skriver över den andras arbete.",
-  "907fa41eabcb48ce": "Om du öppnar den här också har två Blender samma fil öppen, och den som sparar sist skriver över den andras arbete.",
-  "3dd9b7c3d2e03e7a": "Öppna den sparade filen här",
-  "01f341e237c574d7": "Öppna här också",
-  "9fb42df7c6181ae9": "Det gick inte att avsluta Blender",
-  "a505fa8cd85bdc88": "Blender svarade inte, så det förblir öppet med sina ändringar. Om det fortfarande inte svarar stoppar ett nytt val av ”Avsluta utan att spara” det och behåller det Blender senast sparade automatiskt.",
-  "1975bdf66ced8acb": ["Spara ändringarna i ", ["name"], " innan du avslutar?"],
-  "08a7ed3559914bbc": ["Blender har ", ["name"], " öppen nu."],
-  "0110e029908031b5": [
-    "Blender kunde inte spara ",
-    ["images"],
-    ", så deras ändringar förkastas om du avslutar utan att spara."
-  ],
-  "32504fe5e26d8233": "Ändringar som Blender inte har sparat går förlorade om du avslutar utan att spara.",
-  "97bc5343e76aac1b": "Blender har osparade ändringar i resurskatalogerna, som förkastas om du avslutar utan att spara.",
-  "2fc3677814ce9516": "Blender har osparade bildändringar, som förkastas om du avslutar utan att spara.",
-  "9ceb68fb844584c9": "Avsluta utan att spara",
-  "e21dfc1887d124ec": "Spara och avsluta",
-  "1d0dd7de514e8ac9": "Arbetar i Blender",
-  "9267c11000828f1e": "Läs in filen igen",
-  "fada2f9bd282f967": ["Sparad miniatyr av ", ["name"]],
-  "6a63073ceb6caa73": "Det gick inte att läsa filen.",
-  "6607c6c01beb2f18": ["Konverterad med Blender ", ["version"], " · cachad"],
-  "22695ef35df5d43f": ["Konverterad för ", ["seconds"], " s sedan"],
-  "8ed2ec79943566db": ["Konverterad med Blender ", ["version"]],
-  "e470493deb4d87ef": ["Konverterar med Blender ", ["version"], "… ", ["seconds"], " s"],
-  "292204f2e339d5c2": [["file"], " ändrades · uppdaterar…"],
-  "1510f0cbb11b4c38": "Konverteringen misslyckades",
-  "29987a518ad63d3d": "Konverteringen avbröts",
-  "6bfb7743ff8e32f0": ["Väntar: ", ["ahead"], " före"],
-  "dc15448e97ef5f5f": "För långsam för förhandsvisning",
-  "0e2a0c874d60cf07": "Konverteringen tog över en minut och stoppades. Fortsätt försöka konverterar utan tidsgräns.",
-  "c2b75c7d0d461c1e": "Ingen Blender på den här servern",
-  "b1184fbab16ea48a": "Installera Blender från blender.org på datorn som kör T3 Code, eller ange sökvägen under Inställningar › Allmänt, för att se filen i 3D.",
-  "42edacfb1e779835": ["Sparad med Blender ", ["file"], " · servern har ", ["server"]],
-  "89da5260c7f76960": ["Sparad miniatyr · Blender ", ["version"]],
-  "775cab121fed211c": ["Sparad med Blender ", ["version"]],
-  "6401211cefd5c06d": "Blender sparar den här bilden med filen, så den kan vara inaktuell om ett skript sparade filen.",
-  "f4d0fbc5617c6810": "Blenders logg",
-  "0cb6c4ff90d82e44": "Blender skrev inget i sin logg.",
-  "c4dd9c716703715d": "Visa 3D-vy",
-  "b4686da0dae61ace": [
-    "Konverterar den här filen på ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " med Blender på servern, som läser in hela scenen."
-  ],
-  "f64bf8f014087dd3": "T3 Code kan inte avgöra hur stor den här komprimerade filen är när den öppnas. Att konvertera den med Blender på servern läser in hela scenen.",
-  "541dc9349a577d07": [
-    "Den här komprimerade filen är större än ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " när den öppnas. Att konvertera den med Blender på servern läser in hela scenen."
-  ],
-  "71f9aa2ee31aac46": "Ingen miniatyr sparad i den här filen",
-  "27088355449cdd28": "Scendetaljer",
-  "3a87f8c40f3b8065": "Konvertera",
-  "3a7a505e7bb890be": "Visa logg",
-  "5ac36af75f80daf6": "Fortsätt försöka",
-  "d4e5e6388001c30b": "Rita",
-  "e47739a96a8302c4": "Rita på fri hand. Håll ned Skift för en rak linje.",
-  "c967224fe5298dbb": "Linje",
-  "bb1c2c44cdd22fce": "Rita en linje. Håll ned Skift för att fästa i steg om 45°.",
-  "4b5a0a76ee4724e4": "Pil",
-  "79074666627779b1": "Rita en pil som pekar dit dragningen slutar. Håll ned Skift för att fästa i steg om 45°.",
-  "e0b7a576f21ef379": "Markera ett område",
-  "fbc0709b2475f278": "Markera ett område. Håll ned Skift för en kvadrat.",
-  "208f1155ffe52eab": "Sudda en markering",
-  "744f6c7c12b746bc": "Beskriv ändringen…",
-  "32c0590da7d3acaa": "Anteckningskommentar",
-  "ec8094953a00628e": "Fryst 3D-vy att anteckna",
-  "7538b8af41beb9ea": "Markeringsfärg",
-  "e391298f7d802e1c": "Fyll nya områden med deras färg",
-  "c237f281179af360": "Fyll områden",
-  "a0e13b6b499975a0": "Linjetjocklek",
-  "883afa05cbc21c54": "Anteckningsverktyg",
-  "562b50349ce949cd": ["Ångra (", ["keys"], ")"],
-  "beb5e887d05e6b3a": "Gör om",
-  "be7869f2f7ee5c5a": ["Gör om (", ["keys"], ")"],
-  "8036d39ac51f8483": "3D-förhandsvisningar kräver WebGL, som den här webbläsaren har stängt av eller inte stöder.",
-  "b5c03eb11889640f": "3D-vyn slutade svara.",
-  "61aef6839a9ea178": "Den här 3D-filen är skadad eller använder funktioner som förhandsvisningen inte stöder.",
-  "3c00e5f6136060bd": "Den här 3D-filen har ingen geometri att visa.",
-  "2cb5f2908bc8b428": "En fil som modellen behöver hittades inte.",
-  "21d8b6076e4e3064": "Det gick inte att läsa in modellen.",
-  "e73ed3398f67f3fd": "Den här modellen är över 1 GB, för stor för att förhandsvisas. Spara den för att öppna den i en 3D-app.",
-  "3f8c2d73bd53a48d": "Läser in 3D-modell…",
-  "fb8316ee0f1a3fce": "Stor modell",
-  "ce38a1bdb2294f2d": "Förhandsvisningen misslyckades",
-  "b29083f07ca177f6": [["format"], " · renderad i webbläsaren"],
-  "528435337cd06c8d": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " textur hittades inte"],
-        "other": [["count"], " texturer hittades inte"]
-      }
-    ]
-  ],
-  "6da65c86f5cf35d3": [
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " fil hittades inte"],
-        "other": [["count"], " filer hittades inte"]
-      }
-    ]
-  ],
-  "13ca1149d93072ce": ["3D-vy av ", ["name"]],
-  "fe5e797b854c4739": [["files"], " hittades inte bredvid ", ["model"], "."],
-  "aee9db84c311b522": [
-    "Den här modellen är över ",
-    ["size"],
-    ". Att läsa in den kan göra fönstret långsamt en stund."
-  ],
-  "9bd10aa25ded7447": [
-    "Den här modellen är ",
-    ["size"],
-    ". Att läsa in den kan göra fönstret långsamt en stund."
-  ],
-  "0000accfbc5ce323": "En nyare version finns",
-  "0fe2eeb53edb591d": "Det gick inte att läsa in den nya versionen",
-  "b94b7589f76c457d": [["files"], " hittades inte bredvid ", ["model"]],
-  "addc7f3b72bc48c6": "Återställ vyn",
-  "fb7e960ab5470e4d": "Läs in modellen igen",
-  "57af6a3f9e6873a1": "Trianglar",
-  "09ca6bcabc4c36d0": "Punkter",
-  "f2f34389ce1cdce0": "Storlek",
-  "e27c67c63d9c8483": [["width"], " × ", ["height"], " × ", ["depth"]],
-  "52054b43eb4d1de8": [["width"], " × ", ["height"], " × ", ["depth"], " ", ["unit"]],
-  "a33fd1cd3116533d": "Behåll den här versionen",
-  "c61866d92a739c56": "Läs in modell",
-  "800f266a8be8e117": "Modelldetaljer",
-  "94eb81f3e34c4779": "Röd",
-  "095d18dc4a444b95": "Bärnsten",
-  "f936819c5426bd74": "Grön",
-  "482648e289efb875": "Magenta",
-  "cf44c24b66acd766": "Tunn",
-  "94f21e24db09ea57": "Medel",
-  "40bd29b8f47647ac": "Tjock",
-  "1a4eb2648b558896": "Den här filen är inte en Blender-fil, eller så är den skadad.",
-  "17246e67ed06d2e0": "Den här Blender-filen är för stor för att läsa dess detaljer.",
-  "f024fe177ed7e3bf": "Den här bilagan är inte längre tillgänglig.",
-  "f1f27832ce5c675b": "Det gick inte att fånga 3D-vyn",
-  "84c060ef98b56fc9": "Svävande Blender-förhandsvisning",
-  "e7b9c1f97bbac2ed": ["Sparade arbetskopior (", ["count"], ")"],
-  "7bdc62524c9ccd58": "Det gick inte att radera den sparade arbetskopian",
-  "75daeb1e9b041511": "Okänd tråd",
-  "0eda0be3d24af58c": "Avsluta",
-  "6d24969032ce53a0": "Inga arbetskopior sparas",
-  "3d0a18ffc243356c": "När en tråd avslutas eller arkiveras flyttar T3 Code agentens arbetskopia ut ur projektet och sparar den här i upp till 30 dagar, så att tråden kan ta upp den igen.",
-  "9707a2e1fe89d0a0": [
-    "En nyare sparning kom in medan T3 Code flyttade den här arbetskopian, och en annan fil tog dess plats på ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". T3 Code lämnade den sparningen bredvid, på",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", och flyttade ingen av dem."
-  ],
-  "67bf03d3fe28f37c": [
-    "Lämnad i projektet på ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ": T3 Code kunde inte vara säkert på att det är dess egen arbetskopia, så den flyttades inte."
-  ],
-  "d9c9ddf6ca120b71": [
-    "Kopia av ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ". Mastern har ändrats sedan dess. Sparas till ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "5729782645415c3f": [
-    "Kopia av ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ", ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ". Sparas till ",
-    {
-      "i": 3,
-      "v": "v"
-    },
-    "."
-  ],
-  "77e2ba01461cdf5f": "Radera",
-  "336e5c9edf1df96a": "Agenter får starta den här serverns Hosted Blender, från nästa session.",
-  "45134e96f3dbce61": "Av stänger av T3 Codes programverktyg för det.",
-  "415041323c5dd4a8": [
-    "Av stänger av T3 Codes programverktyg för det och dess MCP-servrar ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " och",
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    "."
-  ],
-  "17e7cfe4ec41200d": "Dess plugin slutar också lyssna efter agenter, så en MCP som en agent själv kopplat till det stängs också av.",
-  "25d7cfe716aa029d": "En MCP som en agent själv kopplat till programmet förblir ansluten medan programmet körs.",
-  "b174e201969f24fa": "Programmets egen port förblir öppen medan det körs, så en MCP som en agent själv kopplat till det når det fortfarande.",
-  "9c4fb0225656e3d1": "Andra konton på den här datorn kan också nå den porten.",
-  "1080b323fab83a76": "Slutför konfigurationen först, inklusive den officiella Blender-MCP-servern. Agenter använder den för att arbeta i Hosted Blender.",
-  "bccecfaa56647670": "Tillåt agenter att starta Hosted Blender",
-  "51e0d2928ad5ed38": "Visar Blenders tidslinje under 3D-vyn i Blender-panelen, för varje värdad Blender på den här servern.",
-  "af59319bd798a64b": "Tidslinje i Blender-panelen",
-  "c128f9545d2102e1": "Hjälpprogram för dold skärm",
-  "00b4ec09a708773f": "H.264-kodare",
-  "22fe0e1696eb44e0": "GStreamer OpenGL-uppladdning (NVIDIA)",
-  "b2b1d2fb11481e7d": "GPU",
-  "9745619f66d04647": "Blender-MCP-server",
-  "f178367e9b09783b": "Det gick inte att starta konfigurationstråden",
-  "0add4cbf57fbbff7": "Installationskommandon",
-  "272d46d22bcce3a9": "Den officiella MCP-servern från Blender Lab, till exempel ~/.local/bin/blender-mcp. Lämna tomt för att hitta den i PATH eller i ~/.local/bin. Kontrollera igen efter att du har ändrat den.",
-  "a3d453d88ba5bdb4": "Återställ Blender-MCP-sökvägen",
-  "d7be0251b80bc23a": "Blender-MCP-sökväg",
-  "d5eacfca9bdfa62b": "Hitta automatiskt",
-  "0726bb02c4c42175": "Kontrollerar den här servern…",
-  "3a450021c92f3e4e": "T3 Code letar efter Blender, labwc, GStreamer och GPU:n och kör en testkodning.",
-  "b0537628ad92ed53": "Inte kontrollerad än",
-  "33bb3044d9712567": "Kontrollera den här servern efter Blender, labwc, GStreamer och GPU:n, med en testkodning.",
-  "c3f155eda04d9708": "Hosted Blender kräver en Linux-server. Förhandsvisningar av 3D-filer fungerar ändå på den här.",
-  "29fa9ed92b57b257": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " levererar för gamla versioner av labwc och GStreamer för Hosted Blender. Ubuntu 24.04, Debian 13, Fedora 43 och Arch fungerar."
-  ],
-  "66c4a476d0b4abaa": "Flatpak- och Snap-versioner av Blender stöds inte än. Installera Blender från blender.org eller din distribution, eller ange sökvägen under Inställningar › Allmänt › 3D-förhandsvisningar, och kontrollera sedan igen.",
-  "cd212c9950bba81d": "Hittad",
-  "f9ab32870fe2bf3a": "Saknas",
-  "d724abd4cc4a85e5": "För gammal",
-  "7b01b12da1a9fd17": "Långsam",
-  "a5fe3dee0a941705": "Inte Blender Labs",
-  "8becfcfe3e575a76": "Testet misslyckades",
-  "76b81a9f9a2687ed": "Startade inte",
-  "59e399ec181acb63": "T3 Codes eget hjälpprogram saknas i den här installationen. Uppdatera eller installera om T3 Code.",
-  "bd9b31f3a3d3e99f": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "620783a6edcb2989": [
-    "Version ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    ". Hosted Blender kräver Blender 4.5 eller senare."
-  ],
-  "2cf31d1c821751ac": "Installera Blender 4.5 eller senare, eller ange sökvägen under Inställningar › Allmänt › 3D-förhandsvisningar.",
-  "5d52dcf7276c5199": "Kompositören bakom den dolda skärmen.",
-  "f400a2435a7c9972": "GStreamer 1.24 eller senare kodar strömmen.",
-  "e75d4bc5ca4114c8": [
-    "Testkodningen på en sekund använde ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    "."
-  ],
-  "154b8f20f1645434": "En H.264-kodare är installerad, men ingen klarade testkodningen på en sekund. Om GPU:n var upptagen, kontrollera igen.",
-  "ba5e2c560dd26d57": "Ingen H.264-kodare klarade testkodningen. Installera GStreamers insticksmoduler: någon av nvh264enc, vah264enc, x264enc eller openh264enc.",
-  "fce6aa0c10874b0c": "NVIDIA:s kodare kräver GStreamers OpenGL-insticksmodul.",
-  "92a109e51e23881d": {
-    "i": 1,
-    "v": "v"
-  },
-  "7c0fde9d9990a686": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " är ett annat projekt med samma namn, inte MCP:n från Blender Lab. Installera den officiella eller ange dess sökväg nedan."
-  ],
-  "bbc11b9f4c0b8ba7": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " svarade inte när T3 Code startade det, så agenter får inga Blender-verktyg. Installera om det och kontrollera sedan igen."
-  ],
-  "9a397640135c1803": "Agenter behöver den officiella MCP-servern från Blender Lab. Panelen fungerar utan den.",
-  "7c26d4f38c0094aa": "Resultatet sparas tills du kontrollerar igen, till exempel efter att du har installerat något.",
-  "021b62ff834041f0": "Installera det som saknas",
-  "ec5d04aa0c3eed05": "En agent installerar det som saknas",
-  "26c7f14fb81274cb": "En agent kan installera det i en ny tråd och ber om ditt lösenord i ett privat kort, aldrig i chatten. Eller kör kommandona själv. T3 Code installerar aldrig systempaket själv.",
-  "0d7eb1eeb33375bb": "T3 Code kontrollerar igen när agenten är klar.",
-  "a19376d3fce3f52d": "Installera med en agent",
-  "5dee7399d93445e1": "Dölj kommandona",
-  "fbb5ec917cc3451d": "Visa kommandona",
-  "db2f53db5e812a59": "Kopiera kommandon",
-  "a92ef6a5999c0e55": "3D-förhandsvisningar",
-  "a661f45f89e1ad8b": "Den Blender som gör .blend-filer till 3D-förhandsvisningar, till exempel /usr/bin/blender eller C:\\Program Files\\Blender Foundation\\Blender 4.5\\blender.exe. Lämna tomt för att hitta den i PATH eller där Blender installeras.",
-  "d6436fccd1909127": "Återställ Blender-sökvägen",
-  "5fe7f2ab2d379782": "Blender-sökväg",
-  "e9a2607e8a13bec8": "blender 3d förhandsvisning blend fil konvertera glb modell sökväg program installera",
-  "16845f34aaf6589e": "Sparade arbetskopior",
-  "df0ac6c54eef87c2": "värdbaserad blender arbetskopia wip avslutad arkiverad radera förfalla huvudfil",
-  "7754074ee0c987ae": "blender hosted agenter mcp starta tillåt",
-  "67655c9f8fdc7c6a": "blender värdad tidslinje animering nyckelrutor uppspelning rutor remsa",
-  "cb243b922a1c94be": "blender lab mcp server sökväg program installera uv pipx",
   "ca238566fb4e2e4a": "Kortkommandon",
   "cae5c3205c01d062": [
     {
@@ -23659,7 +24017,6 @@
   "381cb077d77f652c": "Avbruten",
   "44d2da5f43eb82da": "Tillbaka till listan över körningar",
   "653d4c0672c71cf7": "Avbryt körningen",
-  "d7d74ac6a9f96f6a": "Stoppa",
   "3ef72248aecef948": ["tog ", ["duration"]],
   "4de86ef104523c56": [["duration"], " hittills"],
   "21e5f768537773a1": "Vad körningen rörde",
@@ -24012,250 +24369,5 @@
   "8a7fde7c3ead39fc": "Granskningsguiden är klar",
   "6d7f7e9d1c304fbf": "Granskningsguiden misslyckades",
   "3c0251c48f1b09b1": "Öppna guiden",
-  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide",
-  "60b223a4ed49fb07": "Datorns nyckel har ändrats. Uppdatera och jämför koden igen.",
-  "93cd1976850fed52": ["Relay avvisade datorbegäran (", ["reason"], ")."],
-  "2bd26446508bc312": "Den här datorbegäran finns inte längre.",
-  "c68e969fff89a16e": "Den här datorbegäran har redan hanterats.",
-  "6fc38d4f0413a5d5": "För många datorer väntar på den här adressen.",
-  "ee5ae0984a30bebf": "Tidsgränsen nåddes när datorbegäranden lästes in.",
-  "d9496b9763a7f3b3": "Tidsgränsen nåddes när datorn lades till.",
-  "54466884913fc9fd": "Tidsgränsen nåddes när datorn avvisades.",
-  "3fee85a44fb6e14e": "Det gick inte att läsa in datorbegäranden.",
-  "56aab9a5adf8bd92": "Det gick inte att läsa in datorbegäranden:",
-  "64d07c90396d11ae": "Det gick inte att lägga till datorn.",
-  "d94081fe7365f85b": "Det gick inte att lägga till datorn:",
-  "a91876ba6f77c9da": "Det gick inte att avvisa datorn.",
-  "9d4f6d521e23b390": "Det gick inte att avvisa datorn:",
-  "92ec6fee3f2afee1": "Logga in på T3 Connect innan du lägger till eller avvisar en dator.",
-  "f86e7e678621647e": "Det gick inte att lägga till datorn",
-  "8b883c038d6b98a6": "Det gick inte att avvisa datorn",
-  "d87189f4efe88d9a": "Försök igen om en stund.",
-  "cd54512f1e4f9f95": "Datorer som väntar på att ansluta",
-  "d0f0ffdbc8828415": [
-    "Rapporterat: ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "i": 2,
-      "v": "v"
-    },
-    ", T3 Code ",
-    {
-      "i": 3,
-      "v": "v"
-    }
-  ],
-  "e68641b96cc3941d": [
-    "Sett från ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8993e80e33c44b6": [
-    "Begärd ",
-    {
-      "i": 1,
-      "v": "v"
-    }
-  ],
-  "b8cdfff5c128f754": "Avvisa",
-  "826346d0d6895dd7": "Lägg till dator",
-  "60886391b6fa0380": "Nyckeln i begäran matchar inte. Avvisa den.",
-  "53d86c6c1d6bd54c": "Lägg bara till den om datorn visar den här koden.",
-  "ed5a32eddd489a9d": "Väntar på att datorn ansluter",
-  "90dc1a10c5f91071": ["Kunde inte lista fästa mål: ", ["cause"]],
-  "a76c815f75905b7c": ["Kunde inte ändra fäststatus för anslutningen: ", ["cause"]],
-  "2738331b829934c0": "Kunde inte fästa miljön",
-  "97f8c83ea826b655": "Kunde inte lossa miljön",
-  "fd9d8d170c75cbb5": "Det gick inte att fästa miljön.",
-  "4836930a469c8a9c": "Det gick inte att lossa miljön.",
-  "70cf445fcddd0a13": "Lossa",
-  "a0264063c718257f": "Fäst",
-  "3f48a92617b7e6ce": "Fästa",
-  "f505b62311ba6476": "Andra miljöer",
-  "36fe056f9e13d36f": ["Lossa ", ["label"]],
-  "b71568956ab7ff02": ["Fäst ", ["label"]],
-  "34bb5bc6948a02bf": [
-    "Kunde inte läsa in aktivitet för ",
-    [
-      "term",
-      "select",
-      {
-        "cr": "ändringsbegäran",
-        "mr": "merge requesten",
-        "other": "pull requesten"
-      }
-    ]
-  ],
-  "6e3c8364346c2462": ["Nästan slut på diskutrymme · ", ["free"], " ledigt"],
-  "dc7dde9e5aa8c55e": "Agenterna misslyckas när disken är full. Frigör utrymme eller ta bort oanvända worktrees.",
-  "58a95270c996a4c9": ["Ont om diskutrymme · ", ["free"], " ledigt"],
-  "db135655b9ec1f23": [["percent"], "% använt · 1 disk · ", ["name"]],
-  "378baf0052fef265": [
-    ["free"],
-    " ledigt på ",
-    [
-      "count",
-      "plural",
-      {
-        "one": [["count"], " disk"],
-        "other": [["count"], " diskar"]
-      }
-    ]
-  ],
-  "0ac46648469c172c": [["used"], " / ", ["total"], " använt (", ["percent"], "%)"],
-  "dad537d19fd2b20d": [["free"], " ledigt av ", ["total"]],
-  "5e392fe6184a9cfd": [["percent"], "% använt"],
-  "41301931ddd142c7": [["used"], " av ", ["total"], " använt, ", ["free"], " ledigt"],
-  "8c4d63afc3ec27fc": "Ont om diskutrymme",
-  "efe351f7ec99eea8": "Det gick inte att läsa upp det här svaret.",
-  "15dd6ee655517763": "Det gick inte att återuppta uppläsningen.",
-  "f6b33f6c6ccc404d": "Åtgärder för markering",
-  "a64fc1719e73c34e": "Läs upp härifrån",
-  "96596a9c1cf43dcc": "Det gick inte att läsa upp",
-  "a5f0bcfda41e0b8c": "Fortsätt läsa upp",
-  "945aec5c9eb93728": "Pausa uppläsningen",
-  "da71f3e542e592d1": "Förbereder uppläsning",
-  "1651b2b4470b3502": "Läser upp",
-  "ee5965c6551e270b": "Gå till aktuell plats",
-  "3156457de567e2e3": "Uppläsningshastighet",
-  "88e63f144acff25e": "Sluta läsa upp",
-  "912fdb97fe4427d7": "Avbryt talgenereringen",
-  "09b131a81b2a523b": "Det gick inte att börja logga in med OpenRouter. Försök igen.",
-  "02157f2744ed96c4": "OpenRouter godtog inte den här inloggningen. Logga in igen.",
-  "293d38ac52586556": "Det gick inte att nå OpenRouter. Försök igen.",
-  "e395a22746810e5d": "Den här OpenRouter-inloggningen har gått ut. Logga in igen.",
-  "f4abbd30baa9742f": "OpenRouter godtog inte den här koden. Logga in igen.",
-  "3b93e2367d454a12": "Kod från OpenRouter",
-  "efe494823426a7f9": "Logga in igen",
-  "fa06965dfd9ea0d0": "Logga in med OpenRouter",
-  "afbadb4e8f9cf280": "Slutför inloggningen hos OpenRouter och kom sedan tillbaka hit.",
-  "394673f8222519ae": "eller klistra in en API-nyckel",
-  "06b1ecea7b15828d": ["Läsa upp svar med ", ["name"], "?"],
-  "bee4ec4cd3cfddf7": "Uppläsningen förblir på när du uppdaterar nyckeln.",
-  "d714166664a03cf0": [
-    "Alla som använder ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " för diktering eller uppläsning på ",
-    {
-      "c": {
-        "i": 3,
-        "v": "v"
-      },
-      "i": 2,
-      "t": "strong"
-    },
-    " förlorar åtkomsten."
-  ],
-  "6a2aa7285096e11d": [
-    "Svar som du spelar upp skickas till ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " via ",
-    {
-      "c": {
-        "i": 3,
-        "v": "v"
-      },
-      "i": 2,
-      "t": "strong"
-    },
-    ", som debiterar sin API-nyckel. Nyckeln delas med dikteringen."
-  ],
-  "82c3fa468dc6423c": [
-    "Anslut till ",
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " för att fortsätta."
-  ],
-  "b0900f4938210634": "API-nyckel",
-  "d36051f565e7adbe": "Det gick inte att ladda ned modellen. Kontrollera miljöns anslutning och diskutrymme.",
-  "0a75e07822f0a9dc": "Det gick inte att ändra modellen. Försök igen.",
-  "71c234bec79ffadf": "Ordsynkronisering",
-  "3c7e71927fd34fac": "Följer varje uppläst ord exakt och börjar läsa precis vid ordet du väljer. Utan den är markeringen uppskattad. Modellen får endast användas icke-kommersiellt.",
-  "6824eba4ad58e35a": "Avbryt nedladdningen av ordsynkronisering",
-  "6914a3bab90407f8": "Ta bort modellen för ordsynkronisering",
-  "28b12cbfd2d8ff59": ["Ladda ned ", ["size"]],
-  "5980af7915ca477f": "Ingen talmodellfil hittades på den sökvägen.",
-  "7cf85962765685ae": "Laddas ned en gång till den valda miljön, som läser upp svar utan att texten lämnar den.",
-  "5022f68899d7f68b": "Sök talmodeller",
-  "a895ce2cca36dcc5": "Uppläsningsmodeller",
-  "885e0aee8c35a656": "Det gick inte att läsa in talmodeller. Kontrollera den valda miljön och leverantörens konfiguration.",
-  "261386581f512a13": "Talleverantör",
-  "9ed2e7d282523c0e": [
-    ["environment"],
-    " har ingen API-nyckel för ",
-    ["company"],
-    ". Lägg till en med nyckelknappen."
-  ],
-  "effc8d20d853fff8": [
-    "Den här miljön har ingen API-nyckel för ",
-    ["company"],
-    ". Lägg till en med nyckelknappen."
-  ],
-  "281d3070965b1ad3": "Läs upp färdiga svar med uppspelningsknappen bredvid Kopiera. Värdbaserade leverantörer tar emot svarstexten via den valda miljön; en lokal modell körs på den.",
-  "6245b7bc0bbe2c25": "Uppläsningsleverantör",
-  "16686b85fec51704": "Systemröster",
-  "dae732e30148d98c": "Av",
-  "d5d3f2346f187a20": "Hantera uppläsningsnyckel",
-  "b4ce3aedbbaf7da7": "Modell",
-  "22ad648f364e866c": [["company"], "-modellen som läser upp svar."],
-  "46358e5ef2c56554": "Uppläsningsmodell",
-  "19e2a9ff13a49122": "Röst",
-  "eebf4c72cea52c81": "Ett tomt värde använder leverantörens standardröst.",
-  "3a00471c7a24c9ca": "Standard",
-  "191adbb054026bc0": "Uppläsningsröst",
-  "97f5396b2104de65": "Sök röster",
-  "95392c8b9041ca83": "Standardröst",
-  "b971c34c2a6001c1": "Hastighet",
-  "b406fdff78ca6204": "Uppspelningshastighet.",
-  "06159fe223ae0433": "Hoppa över kodblock",
-  "8e581086faee8a75": "Läser upp text och inbäddade identifierare utan att läsa upp kodblock.",
-  "a7ed9f047a895afc": "Hoppa över kodblock vid uppläsning",
-  "c4bc14284dfb850e": "Förhandsvisning",
-  "327315889483ee44": "Spelar upp ett kort exempel med den valda talleverantören.",
-  "184c28e16922152d": "Det här är T3 Code. Agentens svar är redo att läsas upp.",
-  "95be9183d2878d55": "Stoppa förhandsvisningen",
-  "92d17671e6a4dff8": "Spela upp förhandsvisning",
-  "3b7e02db063aee0c": [
-    {
-      "i": 1,
-      "v": "v"
-    },
-    " ",
-    {
-      "c": [
-        "via ",
-        {
-          "i": 3,
-          "v": "v"
-        }
-      ],
-      "i": 2,
-      "t": "span"
-    }
-  ],
-  "26aafec418058787": "På den här enheten",
-  "6793112a0a873441": "Hantera nyckel",
-  "172bd168010e1783": "Ingen talmodell matchar.",
-  "15cf1e5f6faf65ee": "Ingen röst matchar.",
-  "466fedece1f482ae": "Modell",
-  "b04d07a7e53f477b": "OpenRouter-modellen som transkriberar din diktering.",
-  "e7099a2abf7a2773": "tts text till tal uppläsning läs upp röst uppspelning Grok OpenRouter ElevenLabs",
-  "9cbfb8fc9be6b579": ["Bevakar pull requests ", ["references"]],
-  "8aa9ad39cfb09049": "Reläet begränsar uppdateringar av agentaktivitet från den här miljön.",
-  "1db3bf7656e6966e": "Senaste utdata:",
-  "9bccd784f0f1c113": "namnet på den här startens egna Wine-skrivbord"
+  "f105ebba00bd4f07": "Kunde inte starta en granskningsguide"
 }
