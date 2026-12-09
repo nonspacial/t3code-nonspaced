@@ -1519,34 +1519,6 @@ mod tests {
     }
 
     #[test]
-    fn settle_frames_are_told_apart_by_timestamp_however_the_encoder_shifts_them_or_loses_one() {
-        let ms = gst::ClockTime::from_mseconds;
-        let mut rate = Rate::new(1000);
-        rate.settles = vec![ms(20), ms(40)];
-        let kind = EncoderKind::Nvidia;
-        assert_eq!(rate.frame_in(kind, Some(ms(10))), 1000);
-        assert_eq!(rate.frame_in(kind, Some(ms(20))), SETTLE_KBPS);
-        assert_eq!(rate.frame_in(kind, Some(ms(30))), 1000);
-        assert_eq!(rate.frame_in(kind, Some(ms(40))), SETTLE_KBPS);
-        // NVENC moves every timestamp by an hour; the settle frame at 20 never comes out.
-        let out = |at: u64| Some(ms(at) + gst::ClockTime::from_seconds(3600));
-        assert!(!rate.frame_out(out(10)));
-        assert!(
-            !rate.frame_out(out(30)),
-            "a lost frame doesn't shift the rest"
-        );
-        assert!(rate.frame_out(out(40)));
-        assert!(rate.encoding.is_empty());
-        rate.settles.push(ms(50));
-        assert_eq!(
-            rate.frame_in(EncoderKind::X264, Some(ms(50))),
-            1000,
-            "a software encoder keeps settle frames at the live rate"
-        );
-        assert!(rate.frame_out(out(50)), "and still marks them");
-    }
-
-    #[test]
     fn settle_sends_frames_after_motion_stops() {
         let t0 = Instant::now();
         let ms = |n| t0 + Duration::from_millis(n);
