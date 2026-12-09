@@ -2,7 +2,11 @@ import { describe, expect, it } from "@effect/vitest";
 
 import { MAX_IN_FLIGHT_FRAMES, MAX_PENDING_FRAMES, ViewerFlow } from "./ViewerFlow.ts";
 
-const frame = (key: boolean, id: number) => ({ key, data: new Uint8Array([id]) });
+const frame = (key: boolean, id: number, settle = false) => ({
+  key,
+  settle,
+  data: new Uint8Array([id]),
+});
 const ids = (frames: ReadonlyArray<{ readonly data: Uint8Array } | null>) =>
   frames.map((entry) => entry?.data[0] ?? null);
 
@@ -31,15 +35,25 @@ describe("ViewerFlow", () => {
     expect(ids([...flow.ack(0).send, ...flow.ack(0).send])).toEqual([20, 21]);
     expect(flow.ack(0).send).toEqual([]);
 
-    // Each frame is timed from going out to its own ack, which feeds the bitrate.
+    // Each frame is timed from going out to its own ack, which feeds the bitrate. A keyframe or
+    // a settle frame is larger than the rate makes frames: its ack says nothing about the link.
     const timed = new ViewerFlow();
     timed.offer(frame(true, 1), 100);
     timed.offer(frame(false, 2), 110);
-    expect(timed.ack(140), "the keyframe's own latency").toMatchObject({ latencyMs: 40 });
+    timed.offer(frame(false, 3, true), 120);
+    expect(timed.ack(140), "the keyframe's own latency").toMatchObject({
+      latencyMs: 40,
+      measuresLink: false,
+    });
     expect(timed.ack(200), "the delta's own latency").toEqual({
       send: [],
       latencyMs: 60,
+      measuresLink: true,
       requestKeyframe: false,
+    });
+    expect(timed.ack(900), "a settle frame's").toMatchObject({
+      latencyMs: 760,
+      measuresLink: false,
     });
     expect(timed.ack(300).latencyMs, "an ack with nothing out").toBeNull();
   });
@@ -71,7 +85,12 @@ describe("ViewerFlow", () => {
     for (let id = 1; id <= MAX_PENDING_FRAMES; id++) flow.offer(frame(false, 10 + id), 0);
     // The frames it's stuck on are still out, so it asks for nothing yet.
     expect(flow.offer(frame(false, 99), 0)).toEqual({ send: null, requestKeyframe: false });
-    expect(flow.ack(0)).toEqual({ send: [], latencyMs: 0, requestKeyframe: true });
+    expect(flow.ack(0)).toEqual({
+      send: [],
+      latencyMs: 0,
+      measuresLink: true,
+      requestKeyframe: true,
+    });
     for (let left = 1; left < MAX_IN_FLIGHT_FRAMES; left++) flow.ack(0);
     expect(flow.offer(frame(false, 100), 0)).toEqual({ send: null, requestKeyframe: true });
     expect(ids([flow.offer(frame(true, 101), 0).send])).toEqual([101]);

@@ -18,6 +18,27 @@ const ackAll = (
   return changes;
 };
 
+/**
+ * A quick local link at 60 fps (acks 3 ms after each frame) whose viewer's main thread stalls for
+ * `stallMs` every `everyMs`, as it does while a chat renders: each frame that arrives during a
+ * stall is acked as it ends, together with the rest. Returns the rate at each second.
+ */
+const stallingViewer = (
+  control: BitrateControl,
+  { stallMs, everyMs, seconds }: { stallMs: number; everyMs: number; seconds: number },
+) => {
+  const rates: number[] = [];
+  for (let frame = 0; frame < seconds * 60; frame++) {
+    const sentAt = (frame * 1000) / 60;
+    const stallStart = Math.floor(sentAt / everyMs) * everyMs;
+    const stalled = stallStart > 0 && sentAt < stallStart + stallMs;
+    const ackedAt = stalled ? stallStart + stallMs : sentAt + 3;
+    control.ack(ackedAt - sentAt, ackedAt);
+    if (frame % 60 === 59) rates.push(control.kbps);
+  }
+  return rates;
+};
+
 describe("BitrateControl", () => {
   it("backs off when acks queue up behind the link, never below the floor", () => {
     const control = new BitrateControl();
@@ -28,6 +49,50 @@ describe("BitrateControl", () => {
     expect(lowered[0]).toBeLessThan(BITRATE.initialKbps);
     expect(lowered.every((kbps, index) => index === 0 || kbps < lowered[index - 1]!)).toBe(true);
     expect(control.kbps).toBe(BITRATE.minKbps);
+  });
+
+  it("reads a viewer's stalls as the viewer, not the link, and still backs off a slow link within a second", () => {
+    const stalling = stallingViewer(new BitrateControl(), {
+      stallMs: 150,
+      everyMs: 3000,
+      seconds: 60,
+    });
+    expect(Math.min(...stalling.slice(30)), "150 ms stalls every 3 s keep the rate up").toBe(
+      BITRATE.maxKbps,
+    );
+
+    // A congested link: every frame queues behind the last, acks spaced as the link delivers.
+    const congested = new BitrateControl();
+    ackAll(congested, 0, 20, 20, 17);
+    const start = 1000;
+    let firstCut: number | null = null;
+    for (let index = 0; firstCut === null && index < 200; index++) {
+      const now = start + index * 17;
+      if (congested.ack(Math.min(400, 20 + index * 20), now) !== null) firstCut = now - start;
+    }
+    expect(firstCut, "the first cut").not.toBeNull();
+    expect(firstCut!, "within about a second of frames queueing").toBeLessThanOrEqual(1100);
+  });
+
+  it("goes back to the rate before a cut after a second or two of clean acks, once", () => {
+    const control = new BitrateControl();
+    ackAll(control, 0, 20, 20, 17);
+    const before = control.kbps;
+    // A second and a half of queueing: one cut or two.
+    ackAll(control, 400, 90, 300, 17);
+    expect(control.kbps).toBeLessThan(before);
+    const cleanFrom = 400 + 90 * 17;
+    ackAll(control, cleanFrom, 2000 / 17, 20, 17);
+    expect(control.kbps, "back within 2 s of clean acks").toBe(before);
+
+    // Queueing again right after: that rate was too much for the link, so it climbs back gently.
+    const again = cleanFrom + 2000;
+    ackAll(control, again, 90, 300, 17);
+    const cut = control.kbps;
+    expect(cut).toBeLessThan(before);
+    ackAll(control, again + 90 * 17, 2000 / 17, 20, 17);
+    expect(control.kbps, "no second jump straight back").toBeLessThan(before);
+    expect(control.kbps).toBeGreaterThanOrEqual(cut);
   });
 
   it("judges delay against the link's own round trip, so a far viewer isn't starved", () => {

@@ -12,12 +12,12 @@ const packet = (kind: number, payload: Uint8Array) => {
   return bytes;
 };
 const event = (value: unknown) => packet(1, new TextEncoder().encode(JSON.stringify(value)));
-const video = (key: boolean, accessUnit: number[]) => {
+const video = (key: boolean, accessUnit: number[], settle = false) => {
   const semu = new Uint8Array(16 + accessUnit.length);
   const view = new DataView(semu.buffer);
   view.setUint32(0, 0x53454d55, false);
   semu[4] = 1;
-  semu[5] = key ? 1 : 0;
+  semu[5] = (key ? 1 : 0) | (settle ? 2 : 0);
   view.setBigUint64(8, 33_000n, false);
   semu.set(accessUnit, 16);
   return { packet: packet(2, semu), semu };
@@ -36,6 +36,7 @@ describe("HelperPacketReader", () => {
   it("splits events and SEMU video packets, however stdout chunks them", () => {
     const key = video(true, [0, 0, 0, 1, 0x65, 0xaa]);
     const delta = video(false, [0, 0, 0, 1, 0x41]);
+    const settle = video(false, [0, 0, 0, 1, 0x41, 0xbb], true);
     const stream = concat(
       event({
         type: "ready",
@@ -51,6 +52,7 @@ describe("HelperPacketReader", () => {
       event({ type: "frameCaptured", path: "/state/frame.png", width: 1280, height: 720 }),
       event({ type: "cursorLeave" }),
       delta.packet,
+      settle.packet,
       event({ type: "cursorEnter", x: 640, y: 360 }),
       event({ type: "exited", process: "blender", code: 0, signal: null }),
     );
@@ -72,13 +74,14 @@ describe("HelperPacketReader", () => {
             height: 720,
           },
         },
-        { _tag: "video", key: true, data: key.semu },
+        { _tag: "video", key: true, settle: false, data: key.semu },
         {
           _tag: "event",
           event: { type: "frameCaptured", path: "/state/frame.png", width: 1280, height: 720 },
         },
         { _tag: "event", event: { type: "cursorLeave" } },
-        { _tag: "video", key: false, data: delta.semu },
+        { _tag: "video", key: false, settle: false, data: delta.semu },
+        { _tag: "video", key: false, settle: true, data: settle.semu },
         { _tag: "event", event: { type: "cursorEnter" } },
         { _tag: "event", event: { type: "exited", process: "blender", code: 0, signal: null } },
       ]);

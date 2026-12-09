@@ -9,6 +9,8 @@ const PACKET_VIDEO = 2;
 const SEMU_HEADER_BYTES = 16;
 const SEMU_MAGIC = 0x53454d55;
 const SEMU_FLAG_KEY = 1;
+/** The still screen encoded again above the live rate; see `Encoder::settle` in encoder.rs. */
+const SEMU_FLAG_SETTLE = 2;
 const MAX_PACKET_BYTES = 64 * 1024 * 1024;
 
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
@@ -83,7 +85,12 @@ const decodeHelperEvent = Schema.decodeUnknownOption(Schema.fromJsonString(Helpe
 export type HelperPacket =
   | { readonly _tag: "event"; readonly event: HelperEvent }
   /** `data` is the whole SEMU packet, sent to viewers as it is. */
-  | { readonly _tag: "video"; readonly key: boolean; readonly data: Uint8Array };
+  | {
+      readonly _tag: "video";
+      readonly key: boolean;
+      readonly settle: boolean;
+      readonly data: Uint8Array;
+    };
 
 export class HelperPacketError extends Schema.TaggedError<HelperPacketError>()(
   "HelperPacketError",
@@ -130,9 +137,11 @@ export class HelperPacketReader {
       } else if (kind === PACKET_VIDEO && payload.length > SEMU_HEADER_BYTES) {
         const header = new DataView(payload.buffer, payload.byteOffset, SEMU_HEADER_BYTES);
         if (header.getUint32(0, false) !== SEMU_MAGIC) continue;
+        const flags = header.getUint8(5);
         packets.push({
           _tag: "video",
-          key: (header.getUint8(5) & SEMU_FLAG_KEY) !== 0,
+          key: (flags & SEMU_FLAG_KEY) !== 0,
+          settle: (flags & SEMU_FLAG_SETTLE) !== 0,
           data: payload,
         });
       }
