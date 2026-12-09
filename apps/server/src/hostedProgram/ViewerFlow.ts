@@ -72,8 +72,8 @@ export class ViewerFlow {
   /**
    * The oldest frame on the wire arrived. Returns the frames to send now, how long the acked
    * frame took from going out to its ack, whether that measures the link, and whether this viewer
-   * now waits for a keyframe. A keyframe's or settle frame's doesn't: either is larger than the
-   * rate makes frames, and a keyframe's ack also waits for the viewer's decoder to start.
+   * now waits for a keyframe. A settle frame's doesn't: it is encoded above the rate. A keyframe's
+   * does: on a link too slow for the rate, keyframes may be all that gets through.
    */
   ack(now: number): {
     readonly send: ReadonlyArray<VideoFrame>;
@@ -92,7 +92,7 @@ export class ViewerFlow {
     return {
       send,
       latencyMs,
-      measuresLink: acked !== undefined && !acked.key && !acked.settle,
+      measuresLink: acked !== undefined && !acked.settle,
       requestKeyframe: !this.synced && latencyMs !== null,
     };
   }

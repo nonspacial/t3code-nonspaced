@@ -35,15 +35,15 @@ describe("ViewerFlow", () => {
     expect(ids([...flow.ack(0).send, ...flow.ack(0).send])).toEqual([20, 21]);
     expect(flow.ack(0).send).toEqual([]);
 
-    // Each frame is timed from going out to its own ack, which feeds the bitrate. A keyframe or
-    // a settle frame is larger than the rate makes frames: its ack says nothing about the link.
+    // Each frame is timed from going out to its own ack, which feeds the bitrate. A settle frame
+    // is encoded above the rate: its ack says nothing about the link.
     const timed = new ViewerFlow();
     timed.offer(frame(true, 1), 100);
     timed.offer(frame(false, 2), 110);
     timed.offer(frame(false, 3, true), 120);
     expect(timed.ack(140), "the keyframe's own latency").toMatchObject({
       latencyMs: 40,
-      measuresLink: false,
+      measuresLink: true,
     });
     expect(timed.ack(200), "the delta's own latency").toEqual({
       send: [],

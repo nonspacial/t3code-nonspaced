@@ -43,7 +43,7 @@ export class BitrateControl {
   private slowSince: number | null = null;
   private slowArrivals = 0;
   private cleanSince: number | null = null;
-  /** The rate before the latest falls, while clean acks may still restore it. */
+  /** The rate before the latest fall, while clean acks may still restore it. */
   private restoreTo: number | null = null;
   private restoredAt = Number.NEGATIVE_INFINITY;
   private lastChange: number | null = null;
@@ -105,10 +105,7 @@ export class BitrateControl {
   private decrease(now: number): number | null {
     if (now - this.lastDecrease < BITRATE.decreaseHoldMs) return null;
     this.lastDecrease = now;
-    this.restoreTo =
-      now - this.restoredAt < RESTORE_TRUSTED_AFTER_MS
-        ? null
-        : Math.max(this.restoreTo ?? 0, this.kbps);
+    this.restoreTo = now - this.restoredAt < RESTORE_TRUSTED_AFTER_MS ? null : this.kbps;
     return this.set(Math.round(this.kbps * BITRATE.decreaseFactor), now);
   }
 
