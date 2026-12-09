@@ -303,7 +303,12 @@ export type HostedProgramCopyTarget = typeof HostedProgramCopyTarget.Type;
  */
 export const HostedProgramState = Schema.Union([
   Schema.Struct({ ...HostedBlenderRunningState.fields, program: HostedProgram }),
-  Schema.Struct({ status: Schema.Literal("failed"), program: HostedProgram }),
+  Schema.Struct({
+    status: Schema.Literal("failed"),
+    program: HostedProgram,
+    /** The program's last few lines of output as it exited, which usually say why. */
+    lastOutput: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
   Schema.Struct({
     status: Schema.Literals(["closed", "crashed"]),
     copies: Schema.NonEmptyArray(HostedBlenderKeptCopy),

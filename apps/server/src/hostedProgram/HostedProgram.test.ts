@@ -8950,8 +8950,11 @@ with open(os.path.join(folder, "launches.log"), "a") as log:
 if os.path.exists(os.path.join(folder, "fail-start")):
     code = open(os.path.join(folder, "fail-start")).read()
     os.remove(os.path.join(folder, "fail-start"))
-    if code == "0":
-        data = json.dumps({"type": "exited", "process": "blender", "code": 0, "signal": None}).encode()
+    # As JSON, it exits with its last lines of output, as the real helper reports them.
+    failure = json.loads(code) if code.startswith("{") else {"code": int(code)}
+    if failure["code"] == 0 or "output" in failure:
+        data = json.dumps({"type": "exited", "process": "blender", "code": failure["code"],
+                           "signal": None, **({"output": failure["output"]} if "output" in failure else {})}).encode()
         sys.stdout.buffer.write(struct.pack(">IB", len(data) + 1, 1) + data)
         sys.stdout.buffer.flush()
         sys.exit(0)
@@ -10988,6 +10991,35 @@ describe("A program without a hook", () => {
       yield* service.closeOnSettle({ threadId });
       expect((yield* awaitStatus("crashed")).status).toBe("crashed");
       expect(ended()).toBe("stopped");
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("a start that fails keeps the program's last lines, for the pane and its agent", () =>
+    Effect.gen(function* () {
+      const { dir, service, awaitState } = yield* fakecad("hookless-failed-output", {});
+      // A second TouchDesigner in a shared Wine prefix, before each had its own desktop.
+      const output = [
+        "X Error of failed request:  BadWindow (invalid Window parameter)",
+        "  Major opcode of failed request:  10 (X_UnmapWindow)",
+        "  Resource id in failed request:  0x600001",
+      ];
+      NodeFS.writeFileSync(NodePath.join(dir, "fail-start"), JSON.stringify({ code: 0, output }));
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* awaitState((state) => state.status === "failed");
+      const shown = Option.getOrThrow(yield* service.threadState(threadId).pipe(Stream.runHead));
+      const failed = shown.status === "unavailable" ? undefined : shown.others?.[0];
+      expect(failed).toMatchObject({ status: "failed", lastOutput: output });
+      expect(yield* service.keptPrograms(threadId)).toEqual([
+        { role: "working", status: "failed", profile: "fakecad", lastOutput: output },
+      ]);
+      // A start that failed with nothing to say says nothing.
+      yield* service.dismiss({ threadId, profile: "fakecad" });
+      NodeFS.writeFileSync(NodePath.join(dir, "fail-start"), "0");
+      yield* service.open({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD });
+      yield* awaitState((state) => state.status === "failed");
+      expect(yield* service.keptPrograms(threadId)).toEqual([
+        { role: "working", status: "failed", profile: "fakecad" },
+      ]);
     }).pipe(Effect.scoped),
   );
 

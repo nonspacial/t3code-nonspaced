@@ -1,13 +1,15 @@
 //! The hidden display: private directories, a T3-owned labwc config, and the two children.
 
+use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
 use std::fs;
-use std::io::{self, BufRead};
+use std::io::{self, BufRead, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 const SOCKET_TIMEOUT: Duration = Duration::from_secs(10);
@@ -134,13 +136,20 @@ pub enum Fullscreen {
 /// Which window the stream follows and fills the display with. A title matches if the window's
 /// contains it, an app id if equal (X11: `WM_CLASS`). With `hide_first_window` (Blender) the
 /// program's first window never matches and stays minimized; without it, a window with a parent
-/// (a dialog) never matches.
+/// (a dialog) never matches. A Wine program run in a named Wine desktop of its own shows only that
+/// desktop's window, `<name> - Wine desktop`, which `wine_desktop` matches beside the rule.
 #[derive(Debug, Clone, PartialEq)]
 pub struct WindowRule {
     pub title: Option<String>,
     pub app_id: Option<String>,
     pub fullscreen: Fullscreen,
     pub hide_first_window: bool,
+    pub wine_desktop: Option<String>,
+}
+
+/// The title Wine gives a named desktop's window; Wine 10 and later capitalise "Desktop".
+fn wine_desktop_title(name: &str) -> String {
+    format!("{name} - Wine desktop")
 }
 
 /// What the rule needs to know about a window.
@@ -153,6 +162,17 @@ pub struct WindowFacts<'a> {
 
 impl WindowRule {
     pub fn matches(&self, window: &WindowFacts) -> bool {
+        if !window.parent
+            && self
+                .wine_desktop
+                .as_deref()
+                .is_some_and(|name| window.title.eq_ignore_ascii_case(&wine_desktop_title(name)))
+        {
+            return true;
+        }
+        if self.title.is_none() && self.app_id.is_none() {
+            return false;
+        }
         let eligible = if self.hide_first_window {
             !window.first
         } else {
@@ -222,6 +242,12 @@ impl DisplayMode {
 /// steal Blender's keys. Its own mousebinds replace labwc's defaults: a click focuses, and raises
 /// any window but the undecorated viewport, which would otherwise cover them all.
 pub fn labwc_config(rule: Option<&WindowRule>) -> String {
+    let fullscreen = |matching: String| {
+        format!(
+            "\n    <windowRule{matching} serverDecoration=\"no\">\n      \
+             <action name=\"ToggleFullscreen\"/>\n    </windowRule>"
+        )
+    };
     let window_rule = rule
         .filter(|rule| rule.fullscreen == Fullscreen::OnAppear)
         .map(|rule| {
@@ -243,9 +269,16 @@ pub fn labwc_config(rule: Option<&WindowRule>) -> String {
             } else {
                 " type=\"normal\""
             };
+            let by_rule = (rule.title.is_some() || rule.app_id.is_some())
+                .then(|| fullscreen(format!("{app_id}{title}{kind}")));
+            let desktop = rule.wine_desktop.as_deref().map(|name| {
+                let title = xml_escape(&glob_literal(&wine_desktop_title(name)));
+                fullscreen(format!(" title=\"{title}\" type=\"normal\""))
+            });
             format!(
-                "\n  <windowRules>\n    <windowRule{app_id}{title}{kind} serverDecoration=\"no\">\n      \
-                 <action name=\"ToggleFullscreen\"/>\n    </windowRule>\n  </windowRules>"
+                "\n  <windowRules>{}{}\n  </windowRules>",
+                by_rule.unwrap_or_default(),
+                desktop.unwrap_or_default()
             )
         })
         .unwrap_or_default();
@@ -578,9 +611,96 @@ pub fn pidfd(pid: libc::pid_t) -> Option<OwnedFd> {
     (fd >= 0).then(|| unsafe { OwnedFd::from_raw_fd(fd as i32) })
 }
 
+/// The program's last lines of output, which its exit reports: why a start failed is usually
+/// there. Kept apart from labwc's and XWayland's, which share the helper's stderr.
+#[derive(Clone, Default)]
+pub struct OutputTail(Arc<Mutex<VecDeque<String>>>);
+
+const TAIL_LINES: usize = 6;
+const TAIL_LINE_CHARS: usize = 240;
+
+/// Lines that never say why a program failed but bury the ones that do: Wine's `fixme`
+/// channel (`011c:fixme:…`) and Mesa's warnings about the GPU, which every Wine process prints.
+fn is_noise(text: &str) -> bool {
+    let wine_fixme = text.split_once(':').is_some_and(|(thread, rest)| {
+        thread.len() == 4
+            && thread.chars().all(|c| c.is_ascii_hexdigit())
+            && rest.starts_with("fixme:")
+    });
+    wine_fixme || text.starts_with("MESA") || text.starts_with("pci id for fd")
+}
+
+impl OutputTail {
+    fn push(&self, line: &[u8]) {
+        let text = String::from_utf8_lossy(line);
+        let text = text.trim();
+        if text.is_empty() || is_noise(text) {
+            return;
+        }
+        let mut lines = self.0.lock().unwrap();
+        lines.push_back(text.chars().take(TAIL_LINE_CHARS).collect());
+        while lines.len() > TAIL_LINES {
+            lines.pop_front();
+        }
+    }
+
+    pub fn lines(&self) -> Vec<String> {
+        self.0.lock().unwrap().iter().cloned().collect()
+    }
+
+    /// Copies `from` to the helper's stderr as it comes, keeping its last lines.
+    fn follow(&self, from: impl Read + Send + 'static) {
+        let tail = self.clone();
+        std::thread::spawn(move || {
+            let mut stderr = io::stderr();
+            for line in io::BufReader::new(from).split(b'\n').map_while(Result::ok) {
+                let _ = stderr.write_all(&line);
+                let _ = stderr.write_all(b"\n");
+                tail.push(&line);
+            }
+        });
+    }
+}
+
+/// The program, as `spawn` starts a child, with its output followed into `tail`.
+pub fn spawn_program(
+    program: &OsString,
+    args: &[OsString],
+    env: Env,
+    cwd: &Path,
+    tail: &OutputTail,
+) -> io::Result<Child> {
+    let mut child = spawn_with(program, args, env, cwd, Stdio::piped, Stdio::piped)?;
+    if let Some(stdout) = child.stdout.take() {
+        tail.follow(stdout);
+    }
+    if let Some(stderr) = child.stderr.take() {
+        tail.follow(stderr);
+    }
+    Ok(child)
+}
+
 /// Spawns a child that dies with the helper. Its output goes to the helper's stderr, because
 /// stdout carries the binary packet stream.
 pub fn spawn(program: &OsString, args: &[OsString], env: Env, cwd: &Path) -> io::Result<Child> {
+    spawn_with(
+        program,
+        args,
+        env,
+        cwd,
+        || io::stderr().into(),
+        || io::stderr().into(),
+    )
+}
+
+fn spawn_with(
+    program: &OsString,
+    args: &[OsString],
+    env: Env,
+    cwd: &Path,
+    stdout: impl FnOnce() -> Stdio,
+    stderr: impl FnOnce() -> Stdio,
+) -> io::Result<Child> {
     let mut command = Command::new(program);
     command
         .args(args)
@@ -588,8 +708,8 @@ pub fn spawn(program: &OsString, args: &[OsString], env: Env, cwd: &Path) -> io:
         .envs(env)
         .current_dir(cwd)
         .stdin(Stdio::null())
-        .stdout(io::stderr())
-        .stderr(io::stderr());
+        .stdout(stdout())
+        .stderr(stderr());
     unsafe {
         command.pre_exec(|| {
             if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0 {
@@ -1090,6 +1210,7 @@ mod tests {
             app_id: app_id.map(Into::into),
             fullscreen,
             hide_first_window: false,
+            wine_desktop: None,
         }
     }
 
@@ -1154,6 +1275,97 @@ mod tests {
             "the helper does it once the window is listed"
         );
         assert!(!after.contains("ToggleFullscreen"));
+    }
+
+    #[test]
+    fn keeps_the_programs_last_lines_without_wine_or_mesa_noise() {
+        let tail = OutputTail::default();
+        for line in [
+            "starting",
+            "011c:fixme:oleacc:find_class_data unhandled window class",
+            "MESA-EGL: warning: egl: failed to create dri2 screen",
+            "pci id for fd 37: 10de:2684, driver (null)",
+            "X Error of failed request:  BadWindow (invalid Window parameter)",
+            "  Major opcode of failed request:  10 (X_UnmapWindow)",
+            "",
+        ] {
+            tail.push(line.as_bytes());
+        }
+        assert_eq!(
+            tail.lines(),
+            [
+                "starting",
+                "X Error of failed request:  BadWindow (invalid Window parameter)",
+                "Major opcode of failed request:  10 (X_UnmapWindow)",
+            ]
+        );
+        for index in 0..20 {
+            tail.push(format!("line {index} {}", "x".repeat(400)).as_bytes());
+        }
+        let lines = tail.lines();
+        assert_eq!(lines.len(), TAIL_LINES);
+        assert!(lines[TAIL_LINES - 1].starts_with("line 19 "));
+        assert!(
+            lines
+                .iter()
+                .all(|line| line.chars().count() <= TAIL_LINE_CHARS)
+        );
+    }
+
+    #[test]
+    fn a_wine_desktop_matches_beside_the_rule_and_alone_matches_nothing_else() {
+        let desktop = |title: Option<&str>| WindowRule {
+            wine_desktop: Some("t3-1a2b".into()),
+            ..rule(title, Some("steam_proton"), Fullscreen::OnAppear)
+        };
+        let touchdesigner = desktop(Some(".toe"));
+        // Wine 9 names it "Wine desktop", Wine 10 and later "Wine Desktop"; its app id is Wine's.
+        for title in ["t3-1a2b - Wine desktop", "t3-1a2b - Wine Desktop"] {
+            assert!(
+                touchdesigner.matches(&facts(title, "explorer.exe", true, false)),
+                "{title}"
+            );
+        }
+        assert!(!touchdesigner.matches(&facts("t3-1a2b - Wine desktop", "", false, true)));
+        assert!(!touchdesigner.matches(&facts(
+            "t3-9z - Wine desktop",
+            "steam_proton",
+            true,
+            false
+        )));
+        // A launcher that ran its program outside the desktop still shows windows the rule names.
+        assert!(touchdesigner.matches(&facts(
+            "TouchDesigner: z:/a.toe",
+            "steam_proton",
+            true,
+            false
+        )));
+        let alone = WindowRule {
+            app_id: None,
+            ..desktop(None)
+        };
+        assert!(!alone.matches(&facts("Notepad", "notepad.exe", true, false)));
+        assert!(alone.matches(&facts(
+            "t3-1a2b - Wine desktop",
+            "explorer.exe",
+            true,
+            false
+        )));
+        let config = labwc_config(Some(&alone));
+        assert!(config.contains(
+            r#"<windowRule title="t3-1a2b - Wine desktop" type="normal" serverDecoration="no">"#
+        ));
+        assert_eq!(
+            config.matches("<windowRule ").count(),
+            1,
+            "no rule that takes every window"
+        );
+        assert_eq!(
+            labwc_config(Some(&touchdesigner))
+                .matches("<windowRule ")
+                .count(),
+            2
+        );
     }
 
     fn facts<'a>(title: &'a str, app_id: &'a str, first: bool, parent: bool) -> WindowFacts<'a> {

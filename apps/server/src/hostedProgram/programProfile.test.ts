@@ -20,7 +20,14 @@ import {
   workingCopyNameOf,
 } from "./programProfile.ts";
 import { comboKeys } from "./programInput.ts";
+import { titleSays } from "./programInstance.ts";
 import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
+import {
+  isWineDesktopTitle,
+  usesWineDesktop,
+  wineDesktopName,
+  wineDesktopValue,
+} from "./wineDesktop.ts";
 import {
   cleanupOf,
   decodeRunFacts,
@@ -58,6 +65,7 @@ const HOOKLESS: HostedProgramProfile = {
 
 const encodeProfile = Schema.encodeSync(HostedProgramProfile);
 const decodeProfile = Schema.decodeUnknownSync(HostedProgramProfile);
+const decodeProfileOption = Schema.decodeOption(HostedProgramProfile);
 
 describe("shipped profiles", () => {
   it("are valid profiles, the same after a round trip through their schema", () => {
@@ -220,6 +228,149 @@ describe("profile rules", () => {
       "--port={port}",
       "/w/a.skt",
     ]);
+  });
+
+  it("starts each Wine program in a Wine desktop of its own, named for the instance", () => {
+    // Wine's `/desktop=` takes no comma, and Wine 9 cuts the name at a space.
+    const name = wineDesktopName("0a521efe-fa70-48f0-a546-c15610b03502");
+    expect(name).toMatch(/^[^, ]+$/);
+    const wineProgram: HostedProgramProfile = {
+      ...HOOKLESS,
+      find: ["wine"],
+      launch: { ...HOOKLESS.launch, command: ["wine", "{file}", "/quiet"] },
+      window: { ...HOOKLESS.window, titleMatch: "- Sketcher", appIdMatch: "sketcher.exe" },
+      project: { ...HOOKLESS.project, extensions: [".exe"] },
+    };
+    const launch = {
+      stateDir: "/s",
+      privateTemp: "/s/tmp",
+      program: "/usr/bin/wine64",
+      file: "/w/My App/app.exe",
+      width: 1280,
+      height: 720,
+      wineDesktop: { name, value: wineDesktopValue(name, 1280, 720) },
+    };
+    const args = programHelperArguments(wineProgram, launch);
+    // The rule still names the program's own windows, and the desktop's beside it.
+    expect(args.slice(0, 10)).toEqual([
+      "--state-dir",
+      "/s",
+      "--window-title",
+      "- Sketcher",
+      "--app-id",
+      "sketcher.exe",
+      "--wine-desktop",
+      name,
+      "--fullscreen",
+      "after-appear",
+    ]);
+    expect(args).toContain(`T3_WINE_DESKTOP=${name},1280x720`);
+    // explorer starts the program as Windows does, so a Unix path goes by Wine's Z: drive.
+    expect(args.slice(args.indexOf("--") + 1)).toEqual([
+      "/usr/bin/wine64",
+      "explorer",
+      `/desktop=${name},1280x720`,
+      "Z:\\w\\My App\\app.exe",
+      "/quiet",
+    ]);
+    const command = (profile: HostedProgramProfile) => {
+      const argv = programHelperArguments(profile, launch);
+      return argv.slice(argv.indexOf("--") + 1);
+    };
+    // A command that names its desktop, or a Windows path, is left as written.
+    expect(
+      command({
+        ...wineProgram,
+        launch: {
+          ...wineProgram.launch,
+          command: ["wine", "explorer", "/desktop=mine,800x600", "x"],
+        },
+      }),
+    ).toEqual(["/usr/bin/wine64", "explorer", "/desktop=mine,800x600", "x"]);
+    expect(
+      command({
+        ...wineProgram,
+        launch: { ...wineProgram.launch, command: ["wine", "C:\\a.exe"] },
+      }),
+    ).toEqual(["/usr/bin/wine64", "explorer", `/desktop=${name},1280x720`, "C:\\a.exe"]);
+    // A launcher runs Wine itself: it gets the desktop as T3_WINE_DESKTOP, its command as written.
+    const td = programHelperArguments(TOUCHDESIGNER_PROFILE, {
+      ...launch,
+      program: "/home/me/.local/bin/touchdesigner",
+    });
+    expect(td.slice(td.indexOf("--") + 1)).toEqual([
+      "/home/me/.local/bin/touchdesigner",
+      "--no-patch",
+      "/w/My App/app.exe",
+    ]);
+    expect(td).toContain(`T3_WINE_DESKTOP=${name},1280x720`);
+
+    expect(usesWineDesktop(wineProgram)).toBe(true);
+    expect(usesWineDesktop(HOOKLESS, "/opt/wine/bin/wine64")).toBe(true);
+    expect(usesWineDesktop(HOOKLESS, "/usr/bin/winecfg")).toBe(false);
+    expect(usesWineDesktop(HOOKLESS)).toBe(false);
+    expect(usesWineDesktop(TOUCHDESIGNER_PROFILE, "/home/me/.local/bin/touchdesigner")).toBe(true);
+    expect(
+      usesWineDesktop({ ...wineProgram, launch: { ...wineProgram.launch, wineDesktop: false } }),
+    ).toBe(false);
+    expect(decodeProfile(encodeProfile(wineProgram))).toEqual(wineProgram);
+    // A profile never sets the variable T3 sets.
+    expect(
+      Option.isNone(
+        decodeProfileOption({
+          ...encodeProfile(wineProgram),
+          launch: { ...wineProgram.launch, env: { T3_WINE_DESKTOP: "x,1x1" } },
+        }),
+      ),
+    ).toBe(true);
+
+    // Settings shows the desktop as a value only the launch knows.
+    const listed = profileListing(
+      {
+        profile: wineProgram,
+        revision: revisionOf(wineProgram),
+        confirmed: true,
+        changedSinceConfirmed: false,
+      },
+      null,
+      { pipewire: false, pulse: false },
+    ).launch;
+    expect(listed?.command.slice(1, 3).map((arg) => arg.parts)).toEqual([
+      ["explorer"],
+      ["/desktop=", { value: "wineDesktop" }],
+    ]);
+    expect(listed?.env.find((variable) => variable.name === "T3_WINE_DESKTOP")?.parts).toEqual([
+      { value: "wineDesktop" },
+    ]);
+  });
+
+  it("reads nothing of the document or unsaved state from a Wine desktop's title", () => {
+    const name = wineDesktopName("0a521efe-fa70-48f0-a546-c15610b03502");
+    // Wine 9 writes "Wine desktop", Wine 10 and later "Wine Desktop".
+    for (const title of [`${name} - Wine desktop`, `${name} - Wine Desktop`]) {
+      expect(isWineDesktopTitle(title)).toBe(true);
+      const desktop = { id: 1, title, appId: "explorer.exe", parent: null, main: true };
+      expect(titleSays(TOUCHDESIGNER_PROFILE, [desktop]), title).toBe("unknown");
+      expect(
+        titleSays(
+          {
+            ...TOUCHDESIGNER_PROFILE,
+            window: { ...TOUCHDESIGNER_PROFILE.window, titleMatch: "Wine" },
+          },
+          [desktop],
+        ),
+      ).toBe("unknown");
+    }
+    expect(isWineDesktopTitle("Default - Wine desktop")).toBe(false);
+    // A launcher that ran TouchDesigner outside the desktop: its own title still says.
+    const own = {
+      id: 2,
+      title: "TouchDesigner 2025: z:/w/set.toe*",
+      appId: "",
+      parent: null,
+      main: true,
+    };
+    expect(titleSays(TOUCHDESIGNER_PROFILE, [own])).toBe(false);
   });
 
   it("reads the document a main window's title names, by the profile's format", () => {

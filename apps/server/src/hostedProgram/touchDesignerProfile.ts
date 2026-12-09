@@ -29,6 +29,9 @@ export const TOUCHDESIGNER_PROFILE = {
     display: "x11",
     audio: true,
     sessionBus: "user",
+    // Every instance shares the person's prefix: each needs a Wine desktop of its own. The
+    // launcher runs Wine itself, so it starts it there only if it reads `T3_WINE_DESKTOP`.
+    wineDesktop: true,
   },
   window: {
     // Its app id is the Wine build's (`steam_proton`) for every window, and its splash and

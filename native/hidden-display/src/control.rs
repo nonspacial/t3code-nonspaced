@@ -201,6 +201,9 @@ pub enum Event {
         process: ChildProcess,
         code: Option<i32>,
         signal: Option<i32>,
+        /// The program's last lines of output, a few and short, never labwc's.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        output: Vec<String>,
     },
     FrameCaptured {
         path: PathBuf,
@@ -510,10 +513,21 @@ mod tests {
             serde_json::to_value(Event::Exited {
                 process: ChildProcess::Blender,
                 code: Some(0),
-                signal: None
+                signal: None,
+                output: Vec::new(),
             })
             .unwrap(),
             serde_json::json!({"type": "exited", "process": "blender", "code": 0, "signal": null})
+        );
+        assert_eq!(
+            serde_json::to_value(Event::Exited {
+                process: ChildProcess::Blender,
+                code: Some(0),
+                signal: None,
+                output: vec!["X Error of failed request:  BadWindow".into()],
+            })
+            .unwrap()["output"],
+            serde_json::json!(["X Error of failed request:  BadWindow"])
         );
     }
 

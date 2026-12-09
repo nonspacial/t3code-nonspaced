@@ -24,6 +24,7 @@ import { hasBlenderExtension } from "./blenderHook.ts";
 import { CONTROL_SOCKET_ENV } from "./controlHook.ts";
 import type { HostedBlenderReadiness } from "./HostedBlenderSetup.ts";
 import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
+import { usesWineDesktop, WINE_DESKTOP_ENV } from "./wineDesktop.ts";
 import { revisionOf } from "./profileConfirmation.ts";
 import type { ResolvedProfile } from "./HostedProgramProfiles.ts";
 import {
@@ -74,6 +75,9 @@ const programLaunchPreview = (
     instanceId: mark("instanceId"),
     width: 0,
     height: 0,
+    ...(usesWineDesktop(profile)
+      ? { wineDesktop: { name: mark("wineDesktop"), value: mark("wineDesktop") } }
+      : {}),
   };
   const args = programHelperArguments(profile, launch);
   const display = profile.launch.display;
@@ -86,6 +90,9 @@ const programLaunchPreview = (
       })),
       { name: "T3_PROGRAM_PROFILE", parts: [profile.id] },
       { name: "T3_PROGRAM_INSTANCE_ID", parts: [launchValue("instanceId")] },
+      ...(launch.wineDesktop === undefined
+        ? []
+        : [{ name: WINE_DESKTOP_ENV, parts: [launchValue("wineDesktop")] }]),
       ...(profile.hook === undefined
         ? []
         : [{ name: CONTROL_SOCKET_ENV, parts: [launchValue("controlSocket")] }]),

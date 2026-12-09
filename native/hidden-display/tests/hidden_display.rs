@@ -480,7 +480,7 @@ fn falls_back_to_wlr_screencopy() {
 }
 
 #[test]
-fn reports_when_blender_exits() {
+fn reports_when_the_program_exits_with_its_last_lines() {
     if skip_without_labwc_and_x264() {
         return;
     }
@@ -499,7 +499,9 @@ fn reports_when_blender_exits() {
         .args([
             "sh",
             "-c",
-            "test -z \"$T3CODE_THREAD_ID\" && test \"$TMPDIR\" = \"$0\" && exit 7",
+            // Why a start failed is in the program's last lines, on stdout or stderr.
+            "test -z \"$T3CODE_THREAD_ID\" && test \"$TMPDIR\" = \"$0\" && \
+             { echo starting; for i in 1 2 3 4 5 6 7; do echo \"line $i\" >&2; done; exit 7; }",
         ])
         .arg(state.path().join("tmp"))
         .env("WLR_RENDERER", "pixman")
@@ -520,7 +522,13 @@ fn reports_when_blender_exits() {
     assert!(child.wait().unwrap().success());
     assert_eq!(
         events.last(),
-        Some(&json!({"type": "exited", "process": "blender", "code": 7, "signal": null})),
+        Some(&json!({
+            "type": "exited",
+            "process": "blender",
+            "code": 7,
+            "signal": null,
+            "output": ["line 2", "line 3", "line 4", "line 5", "line 6", "line 7"],
+        })),
         "{events:?}"
     );
 }

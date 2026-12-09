@@ -144,6 +144,8 @@ export const HostedProgramToolStatusResult = Schema.Struct({
       agentAccessHelp: Schema.optionalKey(Schema.String),
       /** Closed or crashed: a recovery copy the pane can restore. */
       recovery: Schema.optionalKey(Schema.Boolean),
+      /** A failed start: the program's last lines of output, which usually say why. */
+      lastOutput: Schema.optionalKey(Schema.Array(Schema.String)),
     }),
   ),
   /**

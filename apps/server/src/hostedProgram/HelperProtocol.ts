@@ -64,6 +64,8 @@ const HelperEvent = Schema.Union([
     process: Schema.Literals(["labwc", "blender"]),
     code: Schema.NullOr(Schema.Number),
     signal: Schema.NullOr(Schema.Number),
+    /** The program's last few lines of output; absent from a helper that keeps none. */
+    output: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   /** Answers a `captureFrame`: the PNG written at `path`, or why none was. */
   Schema.Struct({

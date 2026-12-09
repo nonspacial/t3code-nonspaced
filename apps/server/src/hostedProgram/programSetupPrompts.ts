@@ -119,7 +119,7 @@ export const programCreatePrompt = (input: {
     `Distro: ${distroOf(input.release)}.`,
     "",
     `1. Find ${input.name} on this machine: a command on PATH, a launcher, a Flatpak, an AppImage, or a Wine prefix. If it isn't installed, say how it could be installed and ask the person before installing it.`,
-    `2. Save the profile first, before any research: read \`program_profiles\` for how T3 Code's profiles are written, then call \`program_profile_save\` with id \`${input.id}\`. Make its window rule (\`window.titleMatch\` or \`window.appIdMatch\`) match ${input.name}'s main window and nothing else, and set \`window.unsavedTitleMarker\` and \`quit.saveShortcut\` when ${input.name} has them.`,
+    `2. Save the profile first, before any research: read \`program_profiles\` for how T3 Code's profiles are written, then call \`program_profile_save\` with id \`${input.id}\`. Make its window rule (\`window.titleMatch\` or \`window.appIdMatch\`) match ${input.name}'s main window and nothing else, and set \`window.unsavedTitleMarker\` and \`quit.saveShortcut\` when ${input.name} has them. A Windows program under Wine runs in a Wine desktop of its own: T3 Code starts one when the command's program is \`wine\` or \`wine64\`; a launcher that runs Wine itself needs \`launch.wineDesktop: true\` and must start Wine as \`explorer "/desktop=$T3_WINE_DESKTOP"\` before the program.`,
     `3. Look for an MCP server for ${input.name} and propose it (rules below).`,
     "4. Test the profile (below), then report.",
     "",
