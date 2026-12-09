@@ -38,6 +38,12 @@ export const BLENDER_PROFILE_ID = "blender";
 /** TouchDesigner's shipped profile, which shares the person's own Wine prefix. */
 export const TOUCHDESIGNER_PROFILE_ID = "touchdesigner";
 
+/**
+ * A program's last few lines of output as it exited, which usually say why its start failed.
+ * Absent when it printed nothing.
+ */
+export const HostedProgramLastOutput = Schema.optional(Schema.Array(Schema.String));
+
 /** FreeCAD's shipped profile. */
 export const FREECAD_PROFILE_ID = "freecad";
 

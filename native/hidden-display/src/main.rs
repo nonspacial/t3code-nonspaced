@@ -62,7 +62,9 @@ const USAGE: &str = "usage:
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
-const OUTPUT_DRAIN: Duration = Duration::from_millis(100);
+/// How long the exit report waits for the program's last lines, which a process it left behind
+/// holding its pipe would otherwise keep from arriving at all.
+const OUTPUT_DRAIN: Duration = Duration::from_millis(500);
 
 /// Which session bus the program is given: the person's own, or one only it uses.
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -735,9 +737,7 @@ fn session(
             children.blender = None;
             let program = children.blender_process.as_mut().unwrap();
             let _ = program.wait();
-            // Its last lines can still be in the pipe as it exits.
-            std::thread::sleep(OUTPUT_DRAIN);
-            let event = exited(ChildProcess::Blender, program, output.lines());
+            let event = exited(ChildProcess::Blender, program, output.drained(OUTPUT_DRAIN));
             children.blender_process = None;
             flush_events(&mut state, emitter);
             emitter.emit(&event);

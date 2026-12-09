@@ -35,6 +35,7 @@ import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
+import { LastOutput } from "../programs/LastOutput";
 import { useOpenAnyway } from "./OpenAnyway";
 
 /** Over a running master: a desktop Blender T3 Code couldn't ask may have the file open too. */
@@ -259,18 +260,6 @@ export function MasterCard(props: {
       {action ? <EmptyContent>{action}</EmptyContent> : null}
       {memory.dialog}
     </Empty>
-  );
-}
-
-/** A program's last lines of output as it exited, which usually say why it didn't start. */
-export function LastOutput(props: { readonly lines: ReadonlyArray<string> }) {
-  return (
-    <div className="mt-2">
-      <T>Its last output:</T>
-      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-left font-mono text-xs">
-        {props.lines.join("\n")}
-      </pre>
-    </div>
   );
 }
 

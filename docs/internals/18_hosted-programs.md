@@ -380,7 +380,9 @@ runs Wine itself gets the desktop in `T3_WINE_DESKTOP` and must pass it on. A de
 holds a comma or a space, which Wine's `/desktop=` cuts at.
 
 That desktop is the program's only X window, so the helper takes it as the main window beside the
-profile's rule, which still finds the program's own windows when a launcher ignores the desktop. Its
+profile's rule, which still finds the program's own windows when a launcher ignores the desktop. Wine's
+app id says little (TouchDesigner's Wine gives every window the same one, the desktop's included),
+so a Wine program is matched by title. Its
 title names only the desktop: the program's title, unsaved marker included, is drawn inside it, so
 unsaved is unknown and no title says which file is open, and another thread can't join it.
 

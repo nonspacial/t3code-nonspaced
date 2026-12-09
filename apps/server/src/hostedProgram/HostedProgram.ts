@@ -73,7 +73,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { threadWorkspaceRoot } from "../project/threadWorkspaceRoot.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import { helperEnvironment, runtimeParent } from "./helperLaunch.ts";
+import { helperEnvironment, LAUNCH_SIZE, runtimeParent } from "./helperLaunch.ts";
 import { SessionControl } from "../preview/SessionControl.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
@@ -189,10 +189,10 @@ import {
 } from "./ProgramQuits.ts";
 import * as ProgramWorkingCopies from "./ProgramWorkingCopies.ts";
 import * as WorkingCopies from "./workingCopies.ts";
-import { usesWineDesktop, wineDesktopName, wineDesktopValue } from "./wineDesktop.ts";
+import { wineDesktopName, wineLaunchOf } from "./wineDesktop.ts";
 import { HELD_FOLDER, type WorkingCopyRecord } from "./workingCopies.ts";
 
-const INITIAL_SIZE = { width: 1280, height: 720 };
+const INITIAL_SIZE = LAUNCH_SIZE;
 const QUIT_TIMEOUT = Duration.seconds(20);
 /** How long a title that names no document yet keeps a program joinable on its launch file. */
 const TITLE_SPEAKS_WITHIN = Duration.seconds(10);
@@ -423,7 +423,7 @@ export interface KeptProgram {
   readonly path?: string;
   readonly recovery?: boolean;
   /** A failed start's program's last lines of output. */
-  readonly lastOutput?: ReadonlyArray<string>;
+  readonly lastOutput?: ReadonlyArray<string> | undefined;
 }
 
 /** Which of the thread's programs an agent call means: its profile, and the working one by default. */
@@ -737,7 +737,7 @@ const masterFileOf = (filePath: string): KeptFile =>
 /** What a thread shows of one of its programs while it has something to show. */
 type ProgramState =
   | HostedBlenderRunningState
-  | { readonly status: "failed"; readonly lastOutput?: ReadonlyArray<string> }
+  | { readonly status: "failed"; readonly lastOutput?: ReadonlyArray<string> | undefined }
   | {
       readonly status: "closed" | "crashed";
       readonly copies: readonly [HostedBlenderKeptCopy, ...HostedBlenderKeptCopy[]];
@@ -854,8 +854,12 @@ const make = Effect.gen(function* () {
   const running = yield* SubscriptionRef.make<HostedBlenderRunningList>([]);
   // Each thread's profiles whose last start failed, with the program's last lines of output,
   // until they open a file again.
-  const failedStarts = new Map<string, Map<string, ReadonlyArray<string>>>();
-  const failStart = (threadId: string, profileId: string, lastOutput: ReadonlyArray<string>) =>
+  const failedStarts = new Map<string, Map<string, ReadonlyArray<string> | undefined>>();
+  const failStart = (
+    threadId: string,
+    profileId: string,
+    lastOutput: ReadonlyArray<string> | undefined,
+  ) =>
     failedStarts.set(
       threadId,
       new Map([...(failedStarts.get(threadId) ?? []), [profileId, lastOutput]]),
@@ -924,7 +928,10 @@ const make = Effect.gen(function* () {
   // they are opened again.
   const failedMasters = new Map<
     string,
-    { readonly profile: HostedProgramProfileId; readonly lastOutput: ReadonlyArray<string> }
+    {
+      readonly profile: HostedProgramProfileId;
+      readonly lastOutput: ReadonlyArray<string> | undefined;
+    }
   >();
   // By `programSlot`.
   const masterStates = yield* SubscriptionRef.make<ReadonlyMap<string, HostedBlenderMasterState>>(
@@ -1203,7 +1210,7 @@ const make = Effect.gen(function* () {
         profile,
         status: "failed",
         relativePath: known.relativePath,
-        ...(failed.lastOutput.length === 0 ? {} : { lastOutput: failed.lastOutput }),
+        lastOutput: failed.lastOutput,
       };
     }
     return {
@@ -1239,10 +1246,7 @@ const make = Effect.gen(function* () {
     };
     for (const [threadId, profiles] of failedStarts) {
       for (const [profileId, lastOutput] of profiles) {
-        put(threadId, profileId, {
-          status: "failed",
-          ...(lastOutput.length === 0 ? {} : { lastOutput }),
-        });
+        put(threadId, profileId, { status: "failed", lastOutput });
       }
     }
     const held = heldCardsByThread();
@@ -1881,7 +1885,7 @@ const make = Effect.gen(function* () {
       case "exited":
         if (event.process === "blender") {
           instance.blenderExit = { code: event.code, signal: event.signal };
-          instance.lastOutput = event.output ?? [];
+          instance.lastOutput = event.output;
         }
         // labwc or Blender is gone; the helper has nothing left to show.
         return yield* instance.helper({ type: "quit" });
@@ -2917,7 +2921,7 @@ const make = Effect.gen(function* () {
     yield* setAgentListener(instance, "off");
     instance.agentListenerGranted = false;
     instance.mcpPort = instance.profile.mcp === undefined ? null : yield* net.reserveLoopbackPort();
-    const desktop = usesWineDesktop(instance.profile, input.program)
+    const desktop = wineLaunchOf(instance.profile, input.program).ownDesktop
       ? wineDesktopName(instance.instanceId)
       : null;
     const launch: HookLaunch = {
@@ -2940,14 +2944,7 @@ const make = Effect.gen(function* () {
                 ? {}
                 : { file: instance.filePath }),
             ...INITIAL_SIZE,
-            ...(desktop === null
-              ? {}
-              : {
-                  wineDesktop: {
-                    name: desktop,
-                    value: wineDesktopValue(desktop, INITIAL_SIZE.width, INITIAL_SIZE.height),
-                  },
-                }),
+            ...(desktop === null ? {} : { wineDesktop: desktop }),
           }),
         ),
     };
@@ -3686,7 +3683,7 @@ const make = Effect.gen(function* () {
       lastRequestId: 0,
       fiber: null,
       blenderExit: null,
-      lastOutput: [],
+      lastOutput: undefined,
       recover: input.recover,
       saved: false,
       // A hook that reports loads says when it loaded the file; any other program's files count
@@ -5540,7 +5537,7 @@ const make = Effect.gen(function* () {
         role: "working" as const,
         status: "failed" as const,
         profile: failed,
-        ...(lastOutput.length === 0 ? {} : { lastOutput }),
+        lastOutput,
       })),
       ...Array.from(records.get(threadId)?.values() ?? [])
         .toSorted((a, b) => b.keptAt - a.keptAt)
@@ -5571,7 +5568,7 @@ const make = Effect.gen(function* () {
             role: "master" as const,
             status: "failed" as const,
             profile,
-            ...(lastOutput.length === 0 ? {} : { lastOutput }),
+            lastOutput,
           },
         ];
       }

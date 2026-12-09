@@ -541,7 +541,7 @@ function LaunchValueText(props: {
     case "mcpTemp":
       return <T>a private temporary folder for the MCP server</T>;
     case "wineDesktop":
-      return <T>this launch's own Wine desktop, named and sized as it starts</T>;
+      return <T>the name of this launch's own Wine desktop</T>;
   }
 }
 

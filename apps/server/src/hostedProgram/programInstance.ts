@@ -294,7 +294,7 @@ export interface Instance {
   fiber: Fiber.Fiber<void> | null;
   blenderExit: BlenderExit | null;
   /** The program's last lines of output as it exited, which say why a start failed. */
-  lastOutput: ReadonlyArray<string>;
+  lastOutput: ReadonlyArray<string> | undefined;
   /** The recovery copy or autosave this run restored over the file. */
   recover: string | null;
   /** The add-on's last word on `endFile` was a confirmed save, so nothing is left to recover. */

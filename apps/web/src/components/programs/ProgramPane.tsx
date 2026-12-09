@@ -126,12 +126,12 @@ import { HiddenThreadContext } from "../chat/backgroundThread";
 import { useBlenderAnnotation } from "../blender/BlenderAnnotationEditor";
 import {
   DesktopUncheckedNotice,
-  LastOutput,
   MasterCard,
   ReloadBlockedNotice,
   ReloadedNotice,
 } from "../blender/BlenderMaster";
 import { useOpenAnyway } from "../blender/OpenAnyway";
+import { LastOutput } from "./LastOutput";
 import { useProgramRoleStore } from "../blender/blenderRole";
 import {
   attachBlenderInput,

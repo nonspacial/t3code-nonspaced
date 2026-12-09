@@ -5,7 +5,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { runsWine, WINE_DESKTOP_ENV, wineDesktopCommand } from "./wineDesktop.ts";
+import { WINE_DESKTOP_ENV, wineDesktopCommand, wineLaunchOf } from "./wineDesktop.ts";
 
 /** What a launch fills in a profile's argv; a placeholder with no value stays as written. */
 export type Placeholders = {
@@ -271,12 +271,18 @@ export const programHelperArguments = (
     readonly port?: number;
     readonly width: number;
     readonly height: number;
-    /** Its own Wine desktop: the name, and `<name>,<width>x<height>` as Wine takes it. */
-    readonly wineDesktop?: { readonly name: string; readonly value: string };
+    /** Its own Wine desktop's name; the desktop starts at the display's size. */
+    readonly wineDesktop?: string;
   },
 ): ReadonlyArray<string> => {
   const { window } = profile;
-  const desktop = launch.wineDesktop;
+  const desktop =
+    launch.wineDesktop === undefined
+      ? undefined
+      : {
+          name: launch.wineDesktop,
+          value: `${launch.wineDesktop},${launch.width}x${launch.height}`,
+        };
   const matched =
     window.titleMatch !== undefined || window.appIdMatch !== undefined || desktop !== undefined;
   const command = programCommand(profile, launch.program, {
@@ -309,7 +315,7 @@ export const programHelperArguments = (
     "--height",
     String(launch.height),
     "--",
-    ...(desktop !== undefined && runsWine(profile, launch.program)
+    ...(desktop !== undefined && wineLaunchOf(profile, launch.program).runsWine
       ? wineDesktopCommand(command, desktop.value)
       : command),
     ...hookArguments(profile, {}),

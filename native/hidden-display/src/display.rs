@@ -9,7 +9,7 @@ use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 const SOCKET_TIMEOUT: Duration = Duration::from_secs(10);
@@ -614,7 +614,11 @@ pub fn pidfd(pid: libc::pid_t) -> Option<OwnedFd> {
 /// The program's last lines of output, which its exit reports: why a start failed is usually
 /// there. Kept apart from labwc's and XWayland's, which share the helper's stderr.
 #[derive(Clone, Default)]
-pub struct OutputTail(Arc<Mutex<VecDeque<String>>>);
+pub struct OutputTail {
+    lines: Arc<Mutex<VecDeque<String>>>,
+    /// How many of its readers still run; each one ends at its pipe's end.
+    reading: Arc<(Mutex<usize>, Condvar)>,
+}
 
 const TAIL_LINES: usize = 6;
 const TAIL_LINE_CHARS: usize = 240;
@@ -637,7 +641,7 @@ impl OutputTail {
         if text.is_empty() || is_noise(text) {
             return;
         }
-        let mut lines = self.0.lock().unwrap();
+        let mut lines = self.lines.lock().unwrap();
         lines.push_back(text.chars().take(TAIL_LINE_CHARS).collect());
         while lines.len() > TAIL_LINES {
             lines.pop_front();
@@ -645,12 +649,21 @@ impl OutputTail {
     }
 
     pub fn lines(&self) -> Vec<String> {
-        self.0.lock().unwrap().iter().cloned().collect()
+        self.lines.lock().unwrap().iter().cloned().collect()
+    }
+
+    /// Its last lines once its readers have read to the end of their pipes, or `within` has
+    /// passed: a process the program left behind (a wineserver) can hold a pipe open for good.
+    pub fn drained(&self, within: Duration) -> Vec<String> {
+        let (reading, done) = &*self.reading;
+        let _ = done.wait_timeout_while(reading.lock().unwrap(), within, |left| *left > 0);
+        self.lines()
     }
 
     /// Copies `from` to the helper's stderr as it comes, keeping its last lines.
     fn follow(&self, from: impl Read + Send + 'static) {
         let tail = self.clone();
+        *self.reading.0.lock().unwrap() += 1;
         std::thread::spawn(move || {
             let mut stderr = io::stderr();
             for line in io::BufReader::new(from).split(b'\n').map_while(Result::ok) {
@@ -658,6 +671,9 @@ impl OutputTail {
                 let _ = stderr.write_all(b"\n");
                 tail.push(&line);
             }
+            let (reading, done) = &*tail.reading;
+            *reading.lock().unwrap() -= 1;
+            done.notify_all();
         });
     }
 }

@@ -1225,7 +1225,7 @@ const make = Effect.gen(function* () {
           status: copy.status,
           ...(file === undefined ? {} : { file }),
           ...(copy.recovery === undefined ? {} : { recovery: copy.recovery }),
-          ...(copy.lastOutput === undefined ? {} : { lastOutput: copy.lastOutput }),
+          lastOutput: copy.lastOutput,
         };
       }),
     );

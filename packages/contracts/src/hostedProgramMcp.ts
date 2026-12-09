@@ -4,6 +4,7 @@ import { NonNegativeInt, TrimmedNonEmptyString } from "./baseSchemas.ts";
 import { HostedBlenderRole } from "./hostedBlender.ts";
 import {
   HostedProgramHookMessage,
+  HostedProgramLastOutput,
   HostedProgramProfile,
   HostedProgramProfileDraft,
   HostedProgramProfileId,
@@ -145,7 +146,7 @@ export const HostedProgramToolStatusResult = Schema.Struct({
       /** Closed or crashed: a recovery copy the pane can restore. */
       recovery: Schema.optionalKey(Schema.Boolean),
       /** A failed start: the program's last lines of output, which usually say why. */
-      lastOutput: Schema.optionalKey(Schema.Array(Schema.String)),
+      lastOutput: HostedProgramLastOutput,
     }),
   ),
   /**
