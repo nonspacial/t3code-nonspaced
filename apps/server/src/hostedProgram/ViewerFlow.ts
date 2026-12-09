@@ -1,5 +1,7 @@
 export interface VideoFrame {
   readonly key: boolean;
+  /** Encoded above the live rate once the screen went still. */
+  readonly settle?: boolean;
   readonly data: Uint8Array;
 }
 
@@ -13,6 +15,12 @@ export const MAX_PENDING_FRAMES = 8;
  */
 export const MAX_IN_FLIGHT_FRAMES = 8;
 
+const sent = (frame: VideoFrame, now: number) => ({
+  sentAt: now,
+  key: frame.key,
+  settle: frame.settle === true,
+});
+
 /**
  * One viewer's frames: a few on the wire until acked, in order. Deltas can't be skipped, so later
  * frames queue; a keyframe replaces the queue and nothing follows it until it is acked (the client
@@ -20,7 +28,11 @@ export const MAX_IN_FLIGHT_FRAMES = 8;
  */
 export class ViewerFlow {
   /** Each frame on the wire, oldest first; acks arrive in that order. */
-  private inFlight: Array<{ readonly sentAt: number; readonly key: boolean }> = [];
+  private inFlight: Array<{
+    readonly sentAt: number;
+    readonly key: boolean;
+    readonly settle: boolean;
+  }> = [];
   private synced = false;
   private pending: VideoFrame[] = [];
 
@@ -39,7 +51,7 @@ export class ViewerFlow {
       return { send: null, requestKeyframe: this.inFlight.length === 0 };
     }
     if (this.canSend() && this.pending.length === 0) {
-      this.inFlight.push({ sentAt: now, key: frame.key });
+      this.inFlight.push(sent(frame, now));
       return { send: frame, requestKeyframe: false };
     }
     if (this.pending.length >= MAX_PENDING_FRAMES) {
@@ -59,11 +71,14 @@ export class ViewerFlow {
 
   /**
    * The oldest frame on the wire arrived. Returns the frames to send now, how long the acked
-   * frame took from going out to its ack, and whether this viewer now waits for a keyframe.
+   * frame took from going out to its ack, whether that measures the link, and whether this viewer
+   * now waits for a keyframe. A settle frame's doesn't: it is encoded above the rate. A keyframe's
+   * does: on a link too slow for the rate, keyframes may be all that gets through.
    */
   ack(now: number): {
     readonly send: ReadonlyArray<VideoFrame>;
     readonly latencyMs: number | null;
+    readonly measuresLink: boolean;
     readonly requestKeyframe: boolean;
   } {
     const acked = this.inFlight.shift();
@@ -71,10 +86,15 @@ export class ViewerFlow {
     const send: VideoFrame[] = [];
     while (this.canSend() && this.pending.length > 0) {
       const next = this.pending.shift()!;
-      this.inFlight.push({ sentAt: now, key: next.key });
+      this.inFlight.push(sent(next, now));
       send.push(next);
     }
-    return { send, latencyMs, requestKeyframe: !this.synced && latencyMs !== null };
+    return {
+      send,
+      latencyMs,
+      measuresLink: acked !== undefined && !acked.settle,
+      requestKeyframe: !this.synced && latencyMs !== null,
+    };
   }
 
   private canSend(): boolean {

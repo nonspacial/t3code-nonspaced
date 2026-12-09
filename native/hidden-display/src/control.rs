@@ -14,6 +14,9 @@ pub const PACKET_VIDEO: u8 = 2;
 const SEMU_MAGIC: u32 = 0x5345_4d55;
 const SEMU_VERSION: u8 = 1;
 const SEMU_FLAG_KEY: u8 = 1;
+/// A settle frame: the still screen encoded again above the live rate. Clients read only the key
+/// flag; the server keeps this frame's ack out of the bitrate.
+const SEMU_FLAG_SETTLE: u8 = 2;
 pub const SEMU_HEADER_BYTES: usize = 16;
 const MAX_PACKET_BYTES: usize = 64 * 1024 * 1024;
 
@@ -241,11 +244,11 @@ pub fn write_event(out: &mut impl Write, event: &Event) -> io::Result<()> {
     write_packet(out, PACKET_EVENT, &[&json])
 }
 
-pub fn semu_header(key: bool, pts_us: u64) -> [u8; SEMU_HEADER_BYTES] {
+pub fn semu_header(key: bool, settle: bool, pts_us: u64) -> [u8; SEMU_HEADER_BYTES] {
     let mut header = [0u8; SEMU_HEADER_BYTES];
     header[0..4].copy_from_slice(&SEMU_MAGIC.to_be_bytes());
     header[4] = SEMU_VERSION;
-    header[5] = if key { SEMU_FLAG_KEY } else { 0 };
+    header[5] = if key { SEMU_FLAG_KEY } else { 0 } | if settle { SEMU_FLAG_SETTLE } else { 0 };
     header[8..16].copy_from_slice(&pts_us.to_be_bytes());
     header
 }
@@ -253,10 +256,15 @@ pub fn semu_header(key: bool, pts_us: u64) -> [u8; SEMU_HEADER_BYTES] {
 pub fn write_video(
     out: &mut impl Write,
     key: bool,
+    settle: bool,
     pts_us: u64,
     access_unit: &[u8],
 ) -> io::Result<()> {
-    write_packet(out, PACKET_VIDEO, &[&semu_header(key, pts_us), access_unit])
+    write_packet(
+        out,
+        PACKET_VIDEO,
+        &[&semu_header(key, settle, pts_us), access_unit],
+    )
 }
 
 #[derive(Debug, PartialEq)]
@@ -264,6 +272,7 @@ pub enum Packet {
     Event(serde_json::Value),
     Video {
         key: bool,
+        settle: bool,
         pts_us: u64,
         access_unit: Vec<u8>,
     },
@@ -296,6 +305,7 @@ pub fn read_packet(input: &mut impl Read) -> io::Result<Option<Packet>> {
         {
             Ok(Some(Packet::Video {
                 key: payload[5] & SEMU_FLAG_KEY != 0,
+                settle: payload[5] & SEMU_FLAG_SETTLE != 0,
                 pts_us: u64::from_be_bytes(payload[8..16].try_into().unwrap()),
                 access_unit: payload[SEMU_HEADER_BYTES..].to_vec(),
             }))
@@ -511,8 +521,8 @@ mod tests {
     fn packets_round_trip() {
         let mut stream = Vec::new();
         write_event(&mut stream, &Event::CursorLeave).unwrap();
-        write_video(&mut stream, true, 33_000, &[0, 0, 0, 1, 0x65, 0xaa]).unwrap();
-        write_video(&mut stream, false, 66_000, &[0, 0, 0, 1, 0x41]).unwrap();
+        write_video(&mut stream, true, false, 33_000, &[0, 0, 0, 1, 0x65, 0xaa]).unwrap();
+        write_video(&mut stream, false, true, 66_000, &[0, 0, 0, 1, 0x41]).unwrap();
 
         let mut reader = stream.as_slice();
         assert_eq!(
@@ -523,6 +533,7 @@ mod tests {
             read_packet(&mut reader).unwrap(),
             Some(Packet::Video {
                 key: true,
+                settle: false,
                 pts_us: 33_000,
                 access_unit: vec![0, 0, 0, 1, 0x65, 0xaa]
             })
@@ -531,6 +542,7 @@ mod tests {
             read_packet(&mut reader).unwrap(),
             Some(Packet::Video {
                 key: false,
+                settle: true,
                 pts_us: 66_000,
                 access_unit: vec![0, 0, 0, 1, 0x41]
             })
@@ -541,11 +553,11 @@ mod tests {
     #[test]
     fn video_payload_is_a_device_stream_semu_packet() {
         let mut stream = Vec::new();
-        write_video(&mut stream, true, 0x0102_0304_0506, &[9]).unwrap();
+        write_video(&mut stream, true, true, 0x0102_0304_0506, &[9]).unwrap();
         let semu = &stream[5..];
         assert_eq!(&semu[0..4], b"SEMU");
         assert_eq!(semu[4], 1, "version");
-        assert_eq!(semu[5] & 1, 1, "key flag");
+        assert_eq!(semu[5], 0b11, "key and settle flags");
         assert_eq!(
             u64::from_be_bytes(semu[8..16].try_into().unwrap()),
             0x0102_0304_0506

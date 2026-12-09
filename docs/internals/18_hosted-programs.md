@@ -288,7 +288,12 @@ The server keeps a few frames per viewer unacked and sends nothing after a keyfr
 acked ([`ViewerFlow.ts`](../../apps/server/src/hostedProgram/ViewerFlow.ts)); every client acks each
 frame once its decoder can take more ([`stream.ts`](../../packages/client-runtime/src/hostedBlender/stream.ts)).
 Change one only with the other: a folded ack takes a slot out of the window for good, and a dropped
-delta smears the picture until the next keyframe, which encoders send only on request. Clients ping,
+delta smears the picture until the next keyframe, which encoders send only on request. The lead
+viewer's ack delay sets the bitrate ([`Bitrate.ts`](../../apps/server/src/hostedProgram/Bitrate.ts)),
+and only frames encoded at that rate count: once the screen stops, the helper encodes it again as
+settle frames, above the live rate on NVENC (the one encoder measured to spend a raised rate on the
+next frame) so a still screen sharpens even at the floor, and flags them so their slow acks are not
+read as congestion. Clients ping,
 and the server drops a viewer that falls silent, so a phone that changed networks isn't locked out
 by its own old socket.
 
