@@ -677,7 +677,7 @@ impl State {
         }
         self.say_encoder();
         if !self.paused && self.settle.poll(now) {
-            self.encoder.repeat_last();
+            self.encoder.settle();
         }
         if std::mem::take(&mut self.capture_waiting) {
             self.capture_next(qh);

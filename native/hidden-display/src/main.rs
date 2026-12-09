@@ -800,13 +800,14 @@ fn demux(h264: Option<PathBuf>) -> ExitCode {
             }
             Ok(Some(control::Packet::Video {
                 key,
+                settle,
                 pts_us,
                 access_unit,
             })) => {
                 if let Some(file) = file.as_mut() {
                     let _ = file.write_all(&access_unit);
                 }
-                let line = serde_json::json!({"type": "video", "key": key, "ptsUs": pts_us, "bytes": access_unit.len()});
+                let line = serde_json::json!({"type": "video", "key": key, "settle": settle, "ptsUs": pts_us, "bytes": access_unit.len()});
                 let _ = writeln!(out, "{line}");
             }
             Err(error) => {
