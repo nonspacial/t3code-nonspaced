@@ -126,6 +126,7 @@ import { HiddenThreadContext } from "../chat/backgroundThread";
 import { useBlenderAnnotation } from "../blender/BlenderAnnotationEditor";
 import {
   DesktopUncheckedNotice,
+  LastOutput,
   MasterCard,
   ReloadBlockedNotice,
   ReloadedNotice,
@@ -2208,14 +2209,7 @@ function ProgramFailedCard(props: {
     <StateCard
       title={gt`${{ program: props.program.name }} didn't start`}
       description={
-        props.lastOutput === undefined ? undefined : (
-          <>
-            <T>Its last output:</T>
-            <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-left font-mono text-xs">
-              {props.lastOutput.join("\n")}
-            </pre>
-          </>
-        )
+        props.lastOutput === undefined ? undefined : <LastOutput lines={props.lastOutput} />
       }
       action={
         canOperate ? (

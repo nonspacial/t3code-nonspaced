@@ -499,9 +499,10 @@ fn reports_when_the_program_exits_with_its_last_lines() {
         .args([
             "sh",
             "-c",
-            // Why a start failed is in the program's last lines, on stdout or stderr.
+            // Why a start failed is in the program's last lines, on stdout or stderr. The two
+            // are read apart, so only each stream's own order holds; together they fit the tail.
             "test -z \"$T3CODE_THREAD_ID\" && test \"$TMPDIR\" = \"$0\" && \
-             { echo starting; for i in 1 2 3 4 5 6 7; do echo \"line $i\" >&2; done; exit 7; }",
+             { echo starting; for i in 1 2 3 4 5; do echo \"line $i\" >&2; done; exit 7; }",
         ])
         .arg(state.path().join("tmp"))
         .env("WLR_RENDERER", "pixman")
@@ -520,17 +521,25 @@ fn reports_when_the_program_exits_with_its_last_lines() {
         }
     }
     assert!(child.wait().unwrap().success());
+    let mut exited = events.last().cloned().expect("an exited event");
+    let output: Vec<String> = serde_json::from_value(exited["output"].take()).unwrap();
     assert_eq!(
-        events.last(),
-        Some(&json!({
-            "type": "exited",
-            "process": "blender",
-            "code": 7,
-            "signal": null,
-            "output": ["line 2", "line 3", "line 4", "line 5", "line 6", "line 7"],
-        })),
+        exited,
+        json!({"type": "exited", "process": "blender", "code": 7, "signal": null, "output": null}),
         "{events:?}"
     );
+    let stderr: Vec<&str> = output
+        .iter()
+        .map(String::as_str)
+        .filter(|line| line.starts_with("line "))
+        .collect();
+    assert_eq!(
+        stderr,
+        ["line 1", "line 2", "line 3", "line 4", "line 5"],
+        "{output:?}"
+    );
+    assert!(output.iter().any(|line| line == "starting"), "{output:?}");
+    assert_eq!(output.len(), 6, "{output:?}");
 }
 
 /// The program's exit code under `--session-bus`, where it exits 7 only if its bus is what that

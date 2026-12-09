@@ -251,11 +251,26 @@ export function MasterCard(props: {
         </EmptyTitle>
         <EmptyDescription>
           <MasterDescription state={props.state} name={name} />
+          {props.state.status === "failed" && props.state.lastOutput !== undefined ? (
+            <LastOutput lines={props.state.lastOutput} />
+          ) : null}
         </EmptyDescription>
       </EmptyHeader>
       {action ? <EmptyContent>{action}</EmptyContent> : null}
       {memory.dialog}
     </Empty>
+  );
+}
+
+/** A program's last lines of output as it exited, which usually say why it didn't start. */
+export function LastOutput(props: { readonly lines: ReadonlyArray<string> }) {
+  return (
+    <div className="mt-2">
+      <T>Its last output:</T>
+      <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-left font-mono text-xs">
+        {props.lines.join("\n")}
+      </pre>
+    </div>
   );
 }
 

@@ -388,6 +388,8 @@ export const HostedBlenderMasterState = Schema.Union([
     status: Schema.Literal("failed"),
     relativePath: TrimmedNonEmptyString,
     profile: MasterProfile,
+    /** The program's last few lines of output as it exited, which usually say why. */
+    lastOutput: Schema.optionalKey(Schema.Array(Schema.String)),
   }),
   /** No master Blender running, and the one copy the last one left of the master file. */
   Schema.Struct({

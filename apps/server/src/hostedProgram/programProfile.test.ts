@@ -277,16 +277,16 @@ describe("profile rules", () => {
       const argv = programHelperArguments(profile, launch);
       return argv.slice(argv.indexOf("--") + 1);
     };
-    // A command that names its desktop, or a Windows path, is left as written.
-    expect(
-      command({
-        ...wineProgram,
-        launch: {
-          ...wineProgram.launch,
-          command: ["wine", "explorer", "/desktop=mine,800x600", "x"],
-        },
-      }),
-    ).toEqual(["/usr/bin/wine64", "explorer", "/desktop=mine,800x600", "x"]);
+    // A command that names its own desktop gets this instance's instead, or every instance would
+    // share it; its program and arguments stay. A Windows path is left as written.
+    for (const own of ["/desktop=mine,800x600", "/desktop"]) {
+      expect(
+        command({
+          ...wineProgram,
+          launch: { ...wineProgram.launch, command: ["wine", "explorer", own, "/w/x.exe", "-q"] },
+        }),
+      ).toEqual(["/usr/bin/wine64", "explorer", `/desktop=${name},1280x720`, "Z:\\w\\x.exe", "-q"]);
+    }
     expect(
       command({
         ...wineProgram,

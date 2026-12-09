@@ -374,7 +374,8 @@ Every Wine program in a prefix shares one wineserver and one default desktop, bo
 of the program that started it. A second program in that prefix on another hidden display is handed
 the first one's desktop window and exits on X's BadWindow. So a Wine profile (`launch.wineDesktop`,
 on by itself when the command runs `wine` or `wine64`) starts each instance in a named desktop of its
-own, sized to its display: T3 puts `explorer /desktop=` into a Wine command, and a launcher that
+own, sized to its display: T3 puts `explorer /desktop=` into a Wine command (replacing one the
+command names itself, which every instance would share), and a launcher that
 runs Wine itself gets the desktop in `T3_WINE_DESKTOP` and must pass it on. A desktop's name never
 holds a comma or a space, which Wine's `/desktop=` cuts at.
 

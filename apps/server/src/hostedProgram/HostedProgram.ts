@@ -920,8 +920,12 @@ const make = Effect.gen(function* () {
     threadMasters.delete(slot);
     markHeldStale();
   };
-  // Masters whose last start failed, by real path, until they are opened again.
-  const failedMasters = new Map<string, HostedProgramProfileId>();
+  // Masters whose last start failed, by real path, with the program's last lines of output, until
+  // they are opened again.
+  const failedMasters = new Map<
+    string,
+    { readonly profile: HostedProgramProfileId; readonly lastOutput: ReadonlyArray<string> }
+  >();
   // By `programSlot`.
   const masterStates = yield* SubscriptionRef.make<ReadonlyMap<string, HostedBlenderMasterState>>(
     new Map(),
@@ -1193,8 +1197,14 @@ const make = Effect.gen(function* () {
         ],
       };
     }
-    if (failedMasters.has(known.filePath)) {
-      return { profile, status: "failed", relativePath: known.relativePath };
+    const failed = failedMasters.get(known.filePath);
+    if (failed !== undefined) {
+      return {
+        profile,
+        status: "failed",
+        relativePath: known.relativePath,
+        ...(failed.lastOutput.length === 0 ? {} : { lastOutput: failed.lastOutput }),
+      };
     }
     return {
       profile,
@@ -3300,7 +3310,12 @@ const make = Effect.gen(function* () {
             if (instance.status === "starting" && !quitAsked(instance)) {
               if (instance.role === "working") {
                 failStart(instance.threadId, instance.profile.id, instance.lastOutput);
-              } else failedMasters.set(instance.filePath, instance.profile.id);
+              } else {
+                failedMasters.set(instance.filePath, {
+                  profile: instance.profile.id,
+                  lastOutput: instance.lastOutput,
+                });
+              }
             }
             instance.agentThreads.clear();
             yield* syncForwards(instance);
@@ -4965,7 +4980,7 @@ const make = Effect.gen(function* () {
         role === "master"
           ? known === undefined
             ? false
-            : asked === undefined || failedMasters.get(known.filePath) === asked
+            : asked === undefined || failedMasters.get(known.filePath)?.profile === asked
           : asked === undefined || failedStarts.get(threadId)?.has(asked) === true;
       if (asked !== undefined && !failed) {
         return yield* new HostedProgramError({ reason: "notRunning" });
@@ -5550,7 +5565,15 @@ const make = Effect.gen(function* () {
       if (instanceFor(threadId, "master", known.profile.id) !== undefined) return [];
       const failedMaster = failedMasters.get(known.filePath);
       if (failedMaster !== undefined) {
-        return [{ role: "master" as const, status: "failed" as const, profile: failedMaster }];
+        const { profile, lastOutput } = failedMaster;
+        return [
+          {
+            role: "master" as const,
+            status: "failed" as const,
+            profile,
+            ...(lastOutput.length === 0 ? {} : { lastOutput }),
+          },
+        ];
       }
       const copy = masterCopyOf(known);
       if (copy === undefined) return [];

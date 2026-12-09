@@ -11020,6 +11020,23 @@ describe("A program without a hook", () => {
       expect(yield* service.keptPrograms(threadId)).toEqual([
         { role: "working", status: "failed", profile: "fakecad" },
       ]);
+      // A master's failed start keeps them too.
+      yield* service.dismiss({ threadId, profile: "fakecad" });
+      NodeFS.writeFileSync(NodePath.join(dir, "fail-start"), JSON.stringify({ code: 0, output }));
+      yield* service
+        .openMaster({ threadId, relativePath: "drawing.fcad" }, { profile: FAKECAD })
+        .pipe(Effect.ignore);
+      const master = yield* service.masterState(threadId, "fakecad").pipe(
+        Stream.filter((state) => state.status === "failed"),
+        Stream.runHead,
+      );
+      expect(Option.getOrThrow(master)).toMatchObject({ status: "failed", lastOutput: output });
+      expect(yield* service.keptPrograms(threadId)).toContainEqual({
+        role: "master",
+        status: "failed",
+        profile: "fakecad",
+        lastOutput: output,
+      });
     }).pipe(Effect.scoped),
   );
 

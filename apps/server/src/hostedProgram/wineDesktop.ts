@@ -41,18 +41,19 @@ export const isWineDesktopTitle = (title: string) => /^t3-[0-9a-f-]+ - wine desk
 
 /**
  * `wine <program> <args>` as `wine explorer /desktop=<desktop> <program> <args>`, the program a
- * Windows path (explorer starts it as Windows does, and takes no Unix path). A command that
- * already names its desktop is left as it is.
+ * Windows path (explorer starts it as Windows does, and takes no Unix path). A command that names
+ * its own desktop gets this one instead: one name for every instance is the collision itself.
  */
 export const wineDesktopCommand = (
   argv: ReadonlyArray<string>,
   desktop: string,
 ): ReadonlyArray<string> => {
-  const [wine, program, ...rest] = argv;
+  const [wine, ...args] = argv;
   if (wine === undefined) return argv;
-  if (/^explorer(\.exe)?$/i.test(program ?? "") && /^\/desktop(=|$)/i.test(rest[0] ?? "")) {
-    return argv;
-  }
+  const [program, ...rest] =
+    /^explorer(\.exe)?$/i.test(args[0] ?? "") && /^\/desktop(=|$)/i.test(args[1] ?? "")
+      ? args.slice(2)
+      : args;
   const windowsPath =
     program === undefined
       ? []
