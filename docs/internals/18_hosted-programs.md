@@ -363,11 +363,33 @@ own for the program's lifetime, or the launch fails: never the person's bus in i
 
 A window rule (title and app-id match, the same in labwc and the helper) picks the main window;
 dialogs are never made fullscreen. Wine hangs a window made fullscreen as it maps, so TouchDesigner
-goes fullscreen after it appears, and every Wine window shares one app id, so it is matched by
-title. TouchDesigner runs in the person's own Wine prefix, where its licence lives, so it shares
-their preferences and startup components, and an MCP inside it is reachable by any local process,
-outside the agent lock and Allow agents; Settings says so. FreeCAD must never get
-`--single-instance`, which hands the file to the person's desktop FreeCAD.
+goes fullscreen after it appears. TouchDesigner runs in the person's own Wine prefix, where its
+licence lives, so it shares their preferences and startup components, and an MCP inside it is
+reachable by any local process, outside the agent lock and Allow agents; Settings says so. FreeCAD
+must never get `--single-instance`, which hands the file to the person's desktop FreeCAD.
+
+### A Wine program gets a desktop of its own
+
+Every Wine program in a prefix shares one wineserver and one default desktop, bound to the X display
+of the program that started it. A second program in that prefix on another hidden display is handed
+the first one's desktop window and exits on X's BadWindow. So a Wine profile (`launch.wineDesktop`,
+on by itself when the command runs `wine` or `wine64`) starts each instance in a named desktop of its
+own, sized to its display: T3 puts `explorer /desktop=` into a Wine command (replacing one the
+command names itself, which every instance would share), and a launcher that
+runs Wine itself gets the desktop in `T3_WINE_DESKTOP` and must pass it on. A desktop's name never
+holds a comma or a space, which Wine's `/desktop=` cuts at.
+
+That desktop is the program's only X window, so the helper takes it as the main window beside the
+profile's rule, which still finds the program's own windows when a launcher ignores the desktop. Wine's
+app id says little (TouchDesigner's Wine gives every window the same one, the desktop's included),
+so a Wine program is matched by title. Its
+title names only the desktop: the program's title, unsaved marker included, is drawn inside it, so
+unsaved is unknown and no title says which file is open, and another thread can't join it.
+
+The desktop starts at the display's size. Wine 11 resizes it with its window as the pane resizes;
+Wine 9 and 10 keep the size it started with. `explorer /desktop=` run again does give Wine 9's
+desktop a new size, but its window isn't redrawn until the display changes size again, so T3
+doesn't use it.
 
 ## Blender
 

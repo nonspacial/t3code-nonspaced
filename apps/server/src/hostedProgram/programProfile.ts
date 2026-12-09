@@ -5,6 +5,8 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import { WINE_DESKTOP_ENV, wineDesktopCommand, wineLaunchOf } from "./wineDesktop.ts";
+
 /** What a launch fills in a profile's argv; a placeholder with no value stays as written. */
 export type Placeholders = {
   readonly file?: string;
@@ -245,7 +247,9 @@ export const profileVariables = (
 
 /**
  * The hidden display helper's command line for a program without Blender's extension: the
- * profile's command, then the arguments that load its hook's plugin, if it has one.
+ * profile's command, then the arguments that load its hook's plugin, if it has one. In a Wine
+ * desktop of its own, the helper also takes that desktop's window as the main one, a command that
+ * is Wine's own starts in it, and the program is told it in `T3_WINE_DESKTOP`.
  */
 export const programHelperArguments = (
   profile: HostedProgramProfile,
@@ -267,15 +271,32 @@ export const programHelperArguments = (
     readonly port?: number;
     readonly width: number;
     readonly height: number;
+    /** Its own Wine desktop's name; the desktop starts at the display's size. */
+    readonly wineDesktop?: string;
   },
 ): ReadonlyArray<string> => {
   const { window } = profile;
-  const matched = window.titleMatch !== undefined || window.appIdMatch !== undefined;
+  const desktop =
+    launch.wineDesktop === undefined
+      ? undefined
+      : {
+          name: launch.wineDesktop,
+          value: `${launch.wineDesktop},${launch.width}x${launch.height}`,
+        };
+  const matched =
+    window.titleMatch !== undefined || window.appIdMatch !== undefined || desktop !== undefined;
+  const command = programCommand(profile, launch.program, {
+    ...(launch.file === undefined ? {} : { file: launch.file }),
+    ...(launch.folder === undefined ? {} : { folder: launch.folder }),
+    ...(launch.instanceId === undefined ? {} : { instanceId: launch.instanceId }),
+    ...(launch.port === undefined ? {} : { port: launch.port }),
+  });
   return [
     "--state-dir",
     launch.stateDir,
     ...(window.titleMatch === undefined ? [] : ["--window-title", window.titleMatch]),
     ...(window.appIdMatch === undefined ? [] : ["--app-id", window.appIdMatch]),
+    ...(desktop === undefined ? [] : ["--wine-desktop", desktop.name]),
     ...(matched && window.fullscreen === "afterAppear" ? ["--fullscreen", "after-appear"] : []),
     ...(matched && window.hideFirstWindow ? ["--hide-first-window"] : []),
     ...(profile.launch.display === "wayland" ? [] : ["--display", profile.launch.display]),
@@ -288,17 +309,15 @@ export const programHelperArguments = (
     ...(profile.launch.sessionBus === "private" ? ["--session-bus", "private"] : []),
     // The profile's variables reach the program alone, never labwc or the helper.
     ...profileVariables(profile, launch).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
+    ...(desktop === undefined ? [] : ["--env", `${WINE_DESKTOP_ENV}=${desktop.value}`]),
     "--width",
     String(launch.width),
     "--height",
     String(launch.height),
     "--",
-    ...programCommand(profile, launch.program, {
-      ...(launch.file === undefined ? {} : { file: launch.file }),
-      ...(launch.folder === undefined ? {} : { folder: launch.folder }),
-      ...(launch.instanceId === undefined ? {} : { instanceId: launch.instanceId }),
-      ...(launch.port === undefined ? {} : { port: launch.port }),
-    }),
+    ...(desktop !== undefined && wineLaunchOf(profile, launch.program).runsWine
+      ? wineDesktopCommand(command, desktop.value)
+      : command),
     ...hookArguments(profile, {}),
   ];
 };

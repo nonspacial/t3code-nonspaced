@@ -35,6 +35,7 @@ import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
+import { LastOutput } from "../programs/LastOutput";
 import { useOpenAnyway } from "./OpenAnyway";
 
 /** Over a running master: a desktop Blender T3 Code couldn't ask may have the file open too. */
@@ -251,6 +252,9 @@ export function MasterCard(props: {
         </EmptyTitle>
         <EmptyDescription>
           <MasterDescription state={props.state} name={name} />
+          {props.state.status === "failed" && props.state.lastOutput !== undefined ? (
+            <LastOutput lines={props.state.lastOutput} />
+          ) : null}
         </EmptyDescription>
       </EmptyHeader>
       {action ? <EmptyContent>{action}</EmptyContent> : null}

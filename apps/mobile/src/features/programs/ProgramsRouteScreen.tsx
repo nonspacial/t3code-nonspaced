@@ -431,6 +431,9 @@ function MasterCard(
     <StateMessage>
       <AppText className="text-center font-t3-medium text-base">{title}</AppText>
       <AppText className="text-center text-sm text-foreground-muted">{detail}</AppText>
+      {state.status === "failed" && state.lastOutput !== undefined ? (
+        <LastOutput lines={state.lastOutput} />
+      ) : null}
       {/* Android's Button starts itself on its line; a content-wide box centres it. */}
       {onDesktop ? (
         canMove ? (
@@ -505,6 +508,7 @@ function OtherProgram(
           environmentId={props.environmentId}
           threadId={props.threadId}
           program={program}
+          lastOutput={state.status === "failed" ? state.lastOutput : undefined}
         />
       )}
     </View>
@@ -616,8 +620,27 @@ function OtherReopenCard(
   );
 }
 
+/** A program's last lines of output as it exited, which usually say why it didn't start. */
+function LastOutput(props: { readonly lines: ReadonlyArray<string> }) {
+  const gt = useGT();
+  return (
+    <View className="gap-1 self-stretch">
+      <AppText className="text-center text-sm text-foreground-muted">{gt`Its last output:`}</AppText>
+      <AppText selectable className="font-mono text-xs text-foreground-muted">
+        {props.lines.join("\n")}
+      </AppText>
+    </View>
+  );
+}
+
 /** Another program's start failed; opening its file again retries, and Dismiss clears it. */
-function OtherFailedCard(props: Thread & { readonly program: HostedProgram }) {
+function OtherFailedCard(
+  props: Thread & {
+    readonly program: HostedProgram;
+    /** The program's last lines of output, which usually say why. */
+    readonly lastOutput: ReadonlyArray<string> | undefined;
+  },
+) {
   const gt = useGT();
   const canOperate = useAtomValue(
     hostedProgramEnvironment.dismiss.permissionAtom(props.environmentId),
@@ -628,6 +651,7 @@ function OtherFailedCard(props: Thread & { readonly program: HostedProgram }) {
       <AppText className="text-center font-t3-medium text-base">
         {gt`${{ program: props.program.name }} didn't start`}
       </AppText>
+      {props.lastOutput === undefined ? null : <LastOutput lines={props.lastOutput} />}
       {canOperate ? (
         <View className="self-center">
           <Button

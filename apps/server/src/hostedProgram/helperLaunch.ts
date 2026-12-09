@@ -20,6 +20,9 @@ export const helperEnvironment = (
     ),
   );
 
+/** The hidden display's size as a program starts, before any pane sizes it. */
+export const LAUNCH_SIZE = { width: 1280, height: 720 };
+
 const MIN_WIDTH = 320;
 const MIN_HEIGHT = 240;
 const MAX_WIDTH = 3840;

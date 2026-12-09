@@ -540,6 +540,8 @@ function LaunchValueText(props: {
       return <T>the MCP server T3 Code's setup check finds</T>;
     case "mcpTemp":
       return <T>a private temporary folder for the MCP server</T>;
+    case "wineDesktop":
+      return <T>the name of this launch's own Wine desktop</T>;
   }
 }
 

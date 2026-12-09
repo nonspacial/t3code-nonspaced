@@ -29,6 +29,7 @@ import type {
 } from "./HostedProgram.ts";
 import type { BlenderExit, EndFile, RestoreState, Unsaved } from "./Recovery.ts";
 import type { ViewerFlow } from "./ViewerFlow.ts";
+import { isWineDesktopTitle } from "./wineDesktop.ts";
 
 /** A thread's master file in one program: its checked real path, and what T3 last saw of it. */
 export interface KnownMaster {
@@ -292,6 +293,8 @@ export interface Instance {
   lastRequestId: number;
   fiber: Fiber.Fiber<void> | null;
   blenderExit: BlenderExit | null;
+  /** The program's last lines of output as it exited, which say why a start failed. */
+  lastOutput: ReadonlyArray<string> | undefined;
   /** The recovery copy or autosave this run restored over the file. */
   recover: string | null;
   /** The add-on's last word on `endFile` was a confirmed save, so nothing is left to recover. */
@@ -477,7 +480,8 @@ const mainWindowOf = (windows: ReadonlyArray<HelperWindow>) =>
 
 /**
  * The main window, only when it is the one the profile's rule names: without a rule the helper's
- * main window is a guess (a splash, a palette), whose title says nothing of the file.
+ * main window is a guess (a splash, a palette), whose title says nothing of the file, and a Wine
+ * desktop's names only the desktop.
  */
 export const namedMainWindowOf = (
   profile: HostedProgramProfile,
@@ -487,6 +491,7 @@ export const namedMainWindowOf = (
   const main = mainWindowOf(windows);
   if (main === undefined || main.parent !== null) return undefined;
   if (titleMatch === undefined && appIdMatch === undefined) return undefined;
+  if (isWineDesktopTitle(main.title)) return undefined;
   const titled =
     titleMatch === undefined || main.title.toLowerCase().includes(titleMatch.toLowerCase());
   const named = appIdMatch === undefined || main.appId.toLowerCase() === appIdMatch.toLowerCase();
