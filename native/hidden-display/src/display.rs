@@ -33,6 +33,23 @@ pub struct Paths {
     pub tmp: PathBuf,
     pub labwc_config: PathBuf,
     pub user_resources: PathBuf,
+    /// The display's size as `<width>x<height>`, for a program in a Wine desktop of its own.
+    pub display_size: PathBuf,
+}
+
+/// Where a program in a Wine desktop of its own reads the display's size, for `t3-wine-fit.exe` to
+/// set the desktop's mode from (docs/internals/18_hosted-programs.md, Wine desktop section).
+pub const DISPLAY_SIZE_ENV: &str = "T3_DISPLAY_SIZE_FILE";
+
+pub fn display_size_path(state: &Path) -> PathBuf {
+    state.join("display-size")
+}
+
+/// Replaces the size file whole, so a reader never sees half of it.
+pub fn write_display_size(path: &Path, width: u32, height: u32) -> io::Result<()> {
+    let partial = path.with_extension("partial");
+    fs::write(&partial, format!("{width}x{height}"))?;
+    fs::rename(partial, path)
 }
 
 /// Unix socket paths are capped at 108 bytes, and T3's state directories can be longer, so the
@@ -86,6 +103,7 @@ impl Paths {
             user_resources: user_resources
                 .map(Path::to_path_buf)
                 .unwrap_or_else(|| state.join("blender-user")),
+            display_size: display_size_path(state),
         }
     }
 
@@ -357,6 +375,7 @@ fn isolated(parent: impl IntoIterator<Item = (OsString, OsString)>) -> Env {
                         | "PIPEWIRE_RUNTIME_DIR"
                         | "PULSE_SERVER"
                         | "PULSE_RUNTIME_PATH"
+                        | DISPLAY_SIZE_ENV
                 )
         })
         .collect();
@@ -441,6 +460,8 @@ pub struct ProgramDisplay<'a> {
     /// The address of the program's own session bus (`start_private_bus`); `None` keeps the
     /// person's, as their environment names it.
     pub session_bus: Option<&'a OsStr>,
+    /// Runs in a Wine desktop of its own, told the display's size in `DISPLAY_SIZE_ENV`.
+    pub wine_desktop: bool,
 }
 
 /// labwc drops `TMPDIR` from programs it starts, so the program is started by the helper instead,
@@ -479,6 +500,12 @@ pub fn program_env(
     if let Some(address) = display.session_bus {
         env.retain(|(key, _)| key != "DBUS_SESSION_BUS_ADDRESS");
         env.push(("DBUS_SESSION_BUS_ADDRESS".into(), address.to_owned()));
+    }
+    if display.wine_desktop {
+        env.push((
+            DISPLAY_SIZE_ENV.into(),
+            paths.display_size.as_os_str().to_owned(),
+        ));
     }
     env
 }
@@ -868,6 +895,7 @@ mod tests {
                 tmp: "/state/tmp".into(),
                 labwc_config: "/state/labwc".into(),
                 user_resources: "/state/blender-user".into(),
+                display_size: "/state/display-size".into(),
             }
         );
         assert_eq!(
@@ -903,6 +931,7 @@ mod tests {
             audio: Vec::new(),
             user_resources: None,
             session_bus: None,
+            wine_desktop: false,
         }
     }
 
@@ -928,6 +957,24 @@ mod tests {
     }
 
     #[test]
+    fn only_a_wine_desktops_program_is_told_where_the_display_size_is() {
+        let mut parent = parent();
+        parent.push((DISPLAY_SIZE_ENV.into(), "/elsewhere".into()));
+        let display = || wayland(Path::new("/state/run/wayland-0"));
+        let plain = program_env(parent.clone(), &paths(), display());
+        assert!(get(&plain, DISPLAY_SIZE_ENV).is_empty());
+        let wine = program_env(
+            parent,
+            &paths(),
+            ProgramDisplay {
+                wine_desktop: true,
+                ..display()
+            },
+        );
+        assert_eq!(get(&wine, DISPLAY_SIZE_ENV), ["/state/display-size"]);
+    }
+
+    #[test]
     fn another_program_never_gets_blenders_settings_folder() {
         let env = program_env(
             parent(),
@@ -950,6 +997,7 @@ mod tests {
                 audio: Vec::new(),
                 user_resources: None,
                 session_bus: None,
+                wine_desktop: false,
             },
         );
         assert_eq!(get(&x11, "DISPLAY"), [":4"]);
@@ -968,6 +1016,7 @@ mod tests {
                 audio: Vec::new(),
                 user_resources: None,
                 session_bus: None,
+                wine_desktop: false,
             },
         );
         assert_eq!(get(&both, "DISPLAY"), [":4"]);
@@ -1103,6 +1152,7 @@ mod tests {
                 audio: both,
                 user_resources: None,
                 session_bus: None,
+                wine_desktop: false,
             },
         );
         assert_eq!(get(&program, "PULSE_SERVER"), [pulse.as_str()]);

@@ -22,7 +22,12 @@ import {
 import { comboKeys } from "./programInput.ts";
 import { titleSays } from "./programInstance.ts";
 import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
-import { isWineDesktopTitle, wineDesktopName, wineLaunchOf } from "./wineDesktop.ts";
+import {
+  isWineDesktopTitle,
+  wineDesktopName,
+  wineDesktopValue,
+  wineLaunchOf,
+} from "./wineDesktop.ts";
 import {
   cleanupOf,
   decodeRunFacts,
@@ -79,8 +84,9 @@ const WINE_LAUNCH = {
   file: "/w/My App/app.exe",
   width: 1280,
   height: 720,
-  wineDesktop: DESKTOP,
+  wineDesktop: { name: DESKTOP, value: wineDesktopValue(DESKTOP, { width: 1280, height: 720 }) },
 };
+const WINE_FIT = "/opt/T3 Code/hidden-display/t3-wine-fit.exe";
 const withCommand = (command: readonly [string, ...Array<string>]): HostedProgramProfile => ({
   ...WINE_PROGRAM,
   launch: { ...WINE_PROGRAM.launch, command },
@@ -90,8 +96,11 @@ const withWineDesktop = (wineDesktop: boolean): HostedProgramProfile => ({
   launch: { ...WINE_PROGRAM.launch, wineDesktop },
 });
 /** What the helper runs, after its own options. */
-const wineCommand = (profile: HostedProgramProfile) => {
-  const args = programHelperArguments(profile, WINE_LAUNCH);
+const wineCommand = (profile: HostedProgramProfile, wineFit?: string) => {
+  const args = programHelperArguments(profile, {
+    ...WINE_LAUNCH,
+    ...(wineFit === undefined ? {} : { wineFit }),
+  });
   return args.slice(args.indexOf("--") + 1);
 };
 
@@ -290,6 +299,23 @@ describe("profile rules", () => {
       `/desktop=${DESKTOP},1280x720`,
       "C:\\a.exe",
     ]);
+    // With T3's fitter, it starts the program, and a launcher is told where it is.
+    expect(wineCommand(WINE_PROGRAM, WINE_FIT)).toEqual([
+      "/usr/bin/wine64",
+      "explorer",
+      `/desktop=${DESKTOP},1280x720`,
+      "Z:\\opt\\T3 Code\\hidden-display\\t3-wine-fit.exe",
+      "Z:\\w\\My App\\app.exe",
+      "/quiet",
+    ]);
+    expect(programHelperArguments(WINE_PROGRAM, { ...WINE_LAUNCH, wineFit: WINE_FIT })).toContain(
+      `T3_WINE_FIT=${WINE_FIT}`,
+    );
+    // Only a program in a Wine desktop of its own has a window to fit.
+    const { wineDesktop: _, ...noDesktop } = WINE_LAUNCH;
+    expect(
+      programHelperArguments(HOOKLESS, { ...noDesktop, wineFit: WINE_FIT }).join(" "),
+    ).not.toContain("t3-wine-fit");
   });
 
   it("gives a Wine command that names its own desktop this instance's instead", () => {
@@ -309,6 +335,7 @@ describe("profile rules", () => {
     const args = programHelperArguments(TOUCHDESIGNER_PROFILE, {
       ...WINE_LAUNCH,
       program: "/home/me/.local/bin/touchdesigner",
+      wineFit: WINE_FIT,
     });
     expect(args.slice(args.indexOf("--") + 1)).toEqual([
       "/home/me/.local/bin/touchdesigner",
@@ -316,6 +343,7 @@ describe("profile rules", () => {
       "/w/My App/app.exe",
     ]);
     expect(args).toContain(`T3_WINE_DESKTOP=${DESKTOP},1280x720`);
+    expect(args).toContain(`T3_WINE_FIT=${WINE_FIT}`);
   });
 
   it("knows a Wine launch by Wine's loader, or by the profile's word", () => {
@@ -336,15 +364,18 @@ describe("profile rules", () => {
         ownDesktop,
       });
     }
-    // A profile never sets the variable T3 sets.
-    expect(
-      Option.isNone(
-        decodeProfileOption({
-          ...encodeProfile(WINE_PROGRAM),
-          launch: { ...WINE_PROGRAM.launch, env: { T3_WINE_DESKTOP: "x,1x1" } },
-        }),
-      ),
-    ).toBe(true);
+    // A profile never sets the variables T3 sets.
+    for (const name of ["T3_WINE_DESKTOP", "T3_WINE_FIT"]) {
+      expect(
+        Option.isNone(
+          decodeProfileOption({
+            ...encodeProfile(WINE_PROGRAM),
+            launch: { ...WINE_PROGRAM.launch, env: { [name]: "x" } },
+          }),
+        ),
+        name,
+      ).toBe(true);
+    }
   });
 
   it("shows a Wine launch's desktop in Settings as a value only the launch knows", () => {
@@ -358,14 +389,14 @@ describe("profile rules", () => {
       null,
       { pipewire: false, pulse: false },
     ).launch;
-    expect(listed?.command.slice(1, 3).map((arg) => arg.parts)).toEqual([
+    expect(listed?.command.slice(1, 4).map((arg) => arg.parts)).toEqual([
       ["explorer"],
-      ["/desktop=", { value: "wineDesktop" }, ",1280x720"],
+      ["/desktop=", { value: "wineDesktop" }],
+      [{ value: "wineFit" }],
     ]);
-    expect(listed?.env.find((variable) => variable.name === "T3_WINE_DESKTOP")?.parts).toEqual([
-      { value: "wineDesktop" },
-      ",1280x720",
-    ]);
+    const env = (name: string) => listed?.env.find((variable) => variable.name === name)?.parts;
+    expect(env("T3_WINE_DESKTOP")).toEqual([{ value: "wineDesktop" }]);
+    expect(env("T3_WINE_FIT")).toEqual([{ value: "wineFit" }]);
   });
 
   it("reads nothing of the document or unsaved state from a Wine desktop's title", () => {

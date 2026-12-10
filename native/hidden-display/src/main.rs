@@ -475,6 +475,7 @@ fn run(args: RunArgs) -> ExitCode {
             .is_some()
             .then_some(paths.user_resources.as_path()),
         session_bus: session_bus.as_deref(),
+        wine_desktop: wine_desktop_of(&args),
     };
     // A profile's variables pass the same isolation as the user's; T3's own are set after them.
     let program_env = display::program_env(
@@ -550,6 +551,13 @@ fn exited(process: ChildProcess, child: &mut Child, output: Vec<String>) -> Even
     }
 }
 
+/// A program in a Wine desktop of its own, which reads the display's size from a file.
+fn wine_desktop_of(args: &RunArgs) -> bool {
+    args.rule
+        .as_ref()
+        .is_some_and(|rule| rule.wine_desktop.is_some())
+}
+
 fn session(
     args: RunArgs,
     kinds: Vec<EncoderKind>,
@@ -582,6 +590,7 @@ fn session(
         closed: emitter.closed.clone(),
     };
     let options = wayland::Options {
+        display_size: wine_desktop_of(&args).then(|| display::display_size_path(&args.state_dir)),
         rule: args.rule.clone(),
         force_screencopy: args.force_screencopy,
         events: Arc::new(move |event| frame_events.emit(&event)),

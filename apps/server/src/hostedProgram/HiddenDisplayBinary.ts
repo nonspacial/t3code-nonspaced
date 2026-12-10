@@ -8,6 +8,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import * as ServerConfig from "../config.ts";
+import { WINE_FIT_EXECUTABLE } from "./wineDesktop.ts";
 
 const EXECUTABLE = "t3-hidden-display";
 
@@ -125,6 +126,26 @@ export const make = Effect.fn("hostedBlender.hiddenDisplayBinary.make")(function
   });
 
   return HiddenDisplayBinary.of({ resolve });
+});
+
+/**
+ * `native/wine-fit`'s build, shipped beside the helper, or a checkout's build of it. None when it
+ * was built without MinGW: a Wine program then runs without it.
+ */
+export const wineFitBeside = Effect.fn("hostedProgram.wineFitBeside")(function* (helper: string) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const candidates = [
+    path.join(path.dirname(helper), WINE_FIT_EXECUTABLE),
+    path.resolve(import.meta.dirname, "../../../../native/wine-fit/target", WINE_FIT_EXECUTABLE),
+    path.resolve(import.meta.dirname, "../../../native/wine-fit/target", WINE_FIT_EXECUTABLE),
+  ];
+  for (const candidate of candidates) {
+    if (yield* fileSystem.exists(candidate).pipe(Effect.orElseSucceed(() => false))) {
+      return candidate;
+    }
+  }
+  return undefined;
 });
 
 /** @public */

@@ -73,7 +73,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { threadWorkspaceRoot } from "../project/threadWorkspaceRoot.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
-import { helperEnvironment, LAUNCH_SIZE, runtimeParent } from "./helperLaunch.ts";
+import { helperEnvironment, runtimeParent } from "./helperLaunch.ts";
 import { SessionControl } from "../preview/SessionControl.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
 import * as HostedProgramProfiles from "./HostedProgramProfiles.ts";
@@ -189,10 +189,9 @@ import {
 } from "./ProgramQuits.ts";
 import * as ProgramWorkingCopies from "./ProgramWorkingCopies.ts";
 import * as WorkingCopies from "./workingCopies.ts";
-import { wineDesktopName, wineLaunchOf } from "./wineDesktop.ts";
+import { wineDesktopName, wineDesktopValue, wineLaunchOf } from "./wineDesktop.ts";
 import { HELD_FOLDER, type WorkingCopyRecord } from "./workingCopies.ts";
 
-const INITIAL_SIZE = LAUNCH_SIZE;
 const QUIT_TIMEOUT = Duration.seconds(20);
 /** How long a title that names no document yet keeps a program joinable on its launch file. */
 const TITLE_SPEAKS_WITHIN = Duration.seconds(10);
@@ -1810,6 +1809,7 @@ const make = Effect.gen(function* () {
     requestKeyframe,
     applyCapture,
     attachViewer,
+    launchSize,
   } = ProgramViewers.makeViewers({
     serviceScope,
     runPromise,
@@ -2916,14 +2916,27 @@ const make = Effect.gen(function* () {
    */
   const launchProgram = Effect.fnUntraced(function* (
     instance: Instance,
-    input: { readonly stateDir: string; readonly controlSocket: string; readonly program: string },
+    input: {
+      readonly stateDir: string;
+      readonly controlSocket: string;
+      readonly helper: string;
+      readonly program: string;
+      readonly size: { readonly width: number; readonly height: number };
+    },
   ) {
     yield* setAgentListener(instance, "off");
     instance.agentListenerGranted = false;
     instance.mcpPort = instance.profile.mcp === undefined ? null : yield* net.reserveLoopbackPort();
+    const name = wineDesktopName(instance.instanceId);
     const desktop = wineLaunchOf(instance.profile, input.program).ownDesktop
-      ? wineDesktopName(instance.instanceId)
+      ? { name, value: wineDesktopValue(name, input.size) }
       : null;
+    const wineFit =
+      desktop === null
+        ? undefined
+        : yield* HiddenDisplayBinary.wineFitBeside(input.helper).pipe(
+            Effect.provideContext(lookupContext),
+          );
     const launch: HookLaunch = {
       startWithin: hooklessTimings.start,
       env: instance.profile.hook === undefined ? {} : { [CONTROL_SOCKET_ENV]: input.controlSocket },
@@ -2943,8 +2956,9 @@ const make = Effect.gen(function* () {
               : instance.filePath === ""
                 ? {}
                 : { file: instance.filePath }),
-            ...INITIAL_SIZE,
+            ...input.size,
             ...(desktop === null ? {} : { wineDesktop: desktop }),
+            ...(wineFit === undefined ? {} : { wineFit }),
           }),
         ),
     };
@@ -3099,10 +3113,10 @@ const make = Effect.gen(function* () {
       instance.controlDir = controlDir;
       // An extension readies its own launch; any other profile's hook is reached over the
       // control socket.
-      const launchInput = { stateDir, controlSocket, program: tools.program, size: INITIAL_SIZE };
+      const launchInput = { stateDir, controlSocket, program: tools.program, size: launchSize() };
       const launch =
         instance.hook.extension === undefined
-          ? yield* launchProgram(instance, launchInput)
+          ? yield* launchProgram(instance, { ...launchInput, helper: tools.helper })
           : yield* instance.hook.extension.launch(instance, launchInput);
       const shell = yield* ThreadManagementService.ThreadManagementService.pipe(
         Effect.flatMap((threads) => threads.getThreadShell(instance.threadId)),

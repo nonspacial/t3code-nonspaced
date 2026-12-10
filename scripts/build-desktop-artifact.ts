@@ -2392,6 +2392,19 @@ export const stageLinuxNativeHelper = Effect.fn("stageLinuxNativeHelper")(functi
   const executable = path.join(destination, `t3-${input.crate}`);
   yield* fs.copyFile(binaryPath, executable);
   yield* fs.chmod(executable, 0o755);
+  if (input.crate === "hidden-display") {
+    // Beside the helper, where the server looks. The script skips it without MinGW.
+    yield* runCommand(
+      ChildProcess.make(
+        "sh",
+        [path.join(input.repoRoot, "native/wine-fit/build.sh"), destination],
+        {
+          cwd: input.repoRoot,
+        },
+      ),
+      { label: "build t3-wine-fit.exe", verbose: input.verbose },
+    );
+  }
   if (input.crate === "hyprland-snap-shot") {
     // The official protocol XML includes the BSD notices required with binary distribution.
     yield* fs.copy(

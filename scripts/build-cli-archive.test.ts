@@ -255,6 +255,7 @@ it("stages the hidden display helper beside the Linux executable only", () => {
       "/repo/native/hidden-display/target/x86_64-unknown-linux-gnu/release/t3-hidden-display",
       "/repo/native/hidden-display/target/release/t3-hidden-display",
     ],
+    companions: ["/repo/native/wine-fit/target/t3-wine-fit.exe"],
   });
 
   const [, preStaged] = helpers("linux", Option.some("/ci/cli-hidden-display"));

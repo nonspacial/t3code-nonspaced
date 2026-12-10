@@ -25,7 +25,7 @@ import { CONTROL_SOCKET_ENV } from "./controlHook.ts";
 import type { HostedBlenderReadiness } from "./HostedBlenderSetup.ts";
 import { TOUCHDESIGNER_PROFILE } from "./touchDesignerProfile.ts";
 import { LAUNCH_SIZE } from "./helperLaunch.ts";
-import { WINE_DESKTOP_ENV, wineLaunchOf } from "./wineDesktop.ts";
+import { WINE_DESKTOP_ENV, WINE_FIT_ENV, wineLaunchOf } from "./wineDesktop.ts";
 import { revisionOf } from "./profileConfirmation.ts";
 import type { ResolvedProfile } from "./HostedProgramProfiles.ts";
 import {
@@ -70,6 +70,7 @@ const programLaunchPreview = (
   located: string | undefined,
 ): HostedProgramLaunchPreview => {
   const wineDesktop = mark("wineDesktop");
+  const wineFit = mark("wineFit");
   const launch = {
     stateDir: mark("privateRuntime"),
     privateTemp: mark("privateTemp"),
@@ -81,7 +82,9 @@ const programLaunchPreview = (
     // The argv shows the located program as a value, so only the profile's own command says
     // whether T3 starts Wine in the desktop itself: one that `find` alone found Wine for shows
     // the desktop's variable without `explorer`.
-    ...(wineLaunchOf(profile, located).ownDesktop ? { wineDesktop } : {}),
+    ...(wineLaunchOf(profile, located).ownDesktop
+      ? { wineDesktop: { name: wineDesktop, value: wineDesktop }, wineFit }
+      : {}),
   };
   const args = programHelperArguments(profile, launch);
   const display = profile.launch.display;
@@ -97,10 +100,8 @@ const programLaunchPreview = (
       ...(launch.wineDesktop === undefined
         ? []
         : [
-            {
-              name: WINE_DESKTOP_ENV,
-              parts: launchParts(`${wineDesktop},${LAUNCH_SIZE.width}x${LAUNCH_SIZE.height}`),
-            },
+            { name: WINE_DESKTOP_ENV, parts: [launchValue("wineDesktop")] },
+            { name: WINE_FIT_ENV, parts: [launchValue("wineFit")] },
           ]),
       ...(profile.hook === undefined
         ? []

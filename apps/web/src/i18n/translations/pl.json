@@ -19888,7 +19888,8 @@
   "c47edffd6bc652b5": "twoje gniazdo PulseAudio, jeśli istnieje",
   "aece388273d02a9a": "serwer MCP znaleziony przez sprawdzenie konfiguracji T3 Code",
   "ff238ed5d42fd4bb": "prywatny folder tymczasowy dla serwera MCP",
-  "9bccd784f0f1c113": "nazwa własnego pulpitu Wine tego uruchomienia",
+  "20e9ba0bd6553610": "własny pulpit Wine tego uruchomienia: jego nazwa, a potem rozmiar, o który poprosił ostatni panel (1280x720, dopóki żaden nie poprosił)",
+  "d72d72d76e8dbddc": "program T3 Code, który utrzymuje okno główne na całym pulpicie Wine, jeśli ta instalacja go zawiera",
   "a180f47068352d33": [
     "Dodawane poza kopią roboczą wątku z Pełnym dostępem poza trybem planowania:",
     " ",

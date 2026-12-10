@@ -589,7 +589,7 @@ const LINUX_RUST_TARGETS = { x64: "x86_64-unknown-linux-gnu", arm64: "aarch64-un
 /**
  * Native helpers staged beside the executable as `<name>/<platform-arch>/<binary>`. A helper is
  * either a pre-staged directory in that layout (`dir`) or a Cargo build of it (`binary`); the
- * first candidate that exists is used.
+ * first candidate that exists is used. A binary's `companions` go beside it when they were built.
  */
 export function cliNativeHelpers(input: {
   readonly platform: BuildPlatform;
@@ -604,6 +604,7 @@ export function cliNativeHelpers(input: {
   readonly name: string;
   readonly kind: "dir" | "binary";
   readonly candidates: ReadonlyArray<string>;
+  readonly companions?: ReadonlyArray<string>;
   readonly hint: string;
 }> {
   const resourceMonitor = {
@@ -625,6 +626,8 @@ export function cliNativeHelpers(input: {
         `${crateTarget}/${LINUX_RUST_TARGETS[input.arch]}/release/t3-hidden-display`,
         ...(input.hostBuildFits ? [`${crateTarget}/release/t3-hidden-display`] : []),
       ],
+      // Built only where MinGW is installed; without it Wine programs run unfitted.
+      companions: [`${input.repoRoot}/native/wine-fit/target/t3-wine-fit.exe`],
     }),
   });
   return [
@@ -713,6 +716,10 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
       yield* fs.makeDirectory(directory, { recursive: true });
       yield* fs.copyFile(source, path.join(directory, path.basename(source)));
       yield* fs.chmod(path.join(directory, path.basename(source)), 0o755);
+      for (const companion of helper.companions ?? []) {
+        if (!(yield* fs.exists(companion).pipe(Effect.orElseSucceed(() => false)))) continue;
+        yield* fs.copyFile(companion, path.join(directory, path.basename(companion)));
+      }
     }
   }
   yield* stageRuntimeExternals({
