@@ -185,7 +185,7 @@ describe("the Programs surface", () => {
       .toBeInTheDocument();
   });
 
-  it("opens from the + menu where hosted programs are on, before Blender's state answers, watching it only while open", async () => {
+  it("opens from the + menu and an empty pane where hosted programs are on, before Blender's state answers, watching it only while offered", async () => {
     blender.state = null;
     blender.watched = [];
     const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
@@ -202,6 +202,15 @@ describe("the Programs surface", () => {
     expect(blender.watched.every((watched) => watched === null)).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Add panel surface" }));
     await userEvent.click(page.getByRole("menuitem", { name: /Programs/ }));
+    expect(openPane).toHaveBeenCalledWith(threadRef, "programs");
+
+    // An empty pane's launcher offers it too, with the same K.
+    openPane.mockClear();
+    await screen.rerender(
+      panel(DIFF_SURFACE, { blenderThreadRef: threadRef, surfaces: [], activeSurfaceId: null }),
+    );
+    await expect.element(screen.getByRole("button", { name: /Programs/ })).toBeInTheDocument();
+    await userEvent.keyboard("k");
     expect(openPane).toHaveBeenCalledWith(threadRef, "programs");
 
     // Where Hosted Blender is off, the entry isn't offered.
