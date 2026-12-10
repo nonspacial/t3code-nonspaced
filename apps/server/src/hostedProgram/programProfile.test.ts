@@ -82,9 +82,9 @@ const WINE_LAUNCH = {
   privateTemp: "/s/tmp",
   program: "/usr/bin/wine64",
   file: "/w/My App/app.exe",
-  width: 1576,
-  height: 1906,
-  wineDesktop: { name: DESKTOP, value: wineDesktopValue(DESKTOP, { width: 1576, height: 1906 }) },
+  width: 1280,
+  height: 720,
+  wineDesktop: { name: DESKTOP, value: wineDesktopValue(DESKTOP, { width: 1280, height: 720 }) },
 };
 const WINE_FIT = "/opt/T3 Code/hidden-display/t3-wine-fit.exe";
 const withCommand = (command: readonly [string, ...Array<string>]): HostedProgramProfile => ({
@@ -284,28 +284,26 @@ describe("profile rules", () => {
       "--fullscreen",
       "after-appear",
     ]);
-    expect(args).toContain(`T3_WINE_DESKTOP=${DESKTOP},1576x1906`);
+    expect(args).toContain(`T3_WINE_DESKTOP=${DESKTOP},1280x720`);
     // explorer starts the program as Windows does, so a Unix path goes by Wine's Z: drive.
     expect(wineCommand(WINE_PROGRAM)).toEqual([
       "/usr/bin/wine64",
       "explorer",
-      `/desktop=${DESKTOP},1576x1906`,
+      `/desktop=${DESKTOP},1280x720`,
       "Z:\\w\\My App\\app.exe",
       "/quiet",
     ]);
     expect(wineCommand(withCommand(["wine", "C:\\a.exe"]))).toEqual([
       "/usr/bin/wine64",
       "explorer",
-      `/desktop=${DESKTOP},1576x1906`,
+      `/desktop=${DESKTOP},1280x720`,
       "C:\\a.exe",
     ]);
-  });
-
-  it("starts a Wine command's program through T3's fitter when there is one", () => {
+    // With T3's fitter, it starts the program, and a launcher is told where it is.
     expect(wineCommand(WINE_PROGRAM, WINE_FIT)).toEqual([
       "/usr/bin/wine64",
       "explorer",
-      `/desktop=${DESKTOP},1576x1906`,
+      `/desktop=${DESKTOP},1280x720`,
       "Z:\\opt\\T3 Code\\hidden-display\\t3-wine-fit.exe",
       "Z:\\w\\My App\\app.exe",
       "/quiet",
@@ -326,7 +324,7 @@ describe("profile rules", () => {
       expect(wineCommand(withCommand(["wine", "explorer", own, "/w/x.exe", "-q"])), own).toEqual([
         "/usr/bin/wine64",
         "explorer",
-        `/desktop=${DESKTOP},1576x1906`,
+        `/desktop=${DESKTOP},1280x720`,
         "Z:\\w\\x.exe",
         "-q",
       ]);
@@ -344,7 +342,7 @@ describe("profile rules", () => {
       "--no-patch",
       "/w/My App/app.exe",
     ]);
-    expect(args).toContain(`T3_WINE_DESKTOP=${DESKTOP},1576x1906`);
+    expect(args).toContain(`T3_WINE_DESKTOP=${DESKTOP},1280x720`);
     expect(args).toContain(`T3_WINE_FIT=${WINE_FIT}`);
   });
 

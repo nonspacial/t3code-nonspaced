@@ -1,20 +1,10 @@
 /*
- * t3-wine-fit: runs a Windows program inside T3 Code's Wine desktop and keeps the program's main
- * window filling that desktop as it changes size. Wine resizes the desktop, never the windows in
- * it, so a maximised window otherwise keeps its old size.
+ * t3-wine-fit: starts a Windows program in T3 Code's Wine desktop, keeps the desktop at the size
+ * in T3_DISPLAY_SIZE_FILE and the program's main window covering it, and exits with the program's
+ * exit code. Why: docs/internals/18_hosted-programs.md, "A Wine program gets a desktop of its own".
  *
  * usage: t3-wine-fit.exe <program> [args...]
  *        t3-wine-fit.exe --t3-set-mode <width> <height>   (its own, see set_mode_fresh)
- *
- * Wine 11 sizes a virtual desktop to its X window, but also puts it back to its stored display mode
- * whenever the X display changes size, and which lands last varies; Wine 9 and 10 only do the
- * latter. With T3_DISPLAY_SIZE_FILE (T3's helper writes the display's size there), the desktop's
- * display mode is set to that size, which also stores it.
- *
- * The main window is the first visible, unowned, resizable top-level window of the program's
- * process tree. It loses its caption and sizing frame and is sized to the whole monitor; the same
- * window is kept until it is destroyed. Wine's taskbar is hidden. Dialogs and owned windows are
- * never touched, and nothing is made topmost. Exits with the program's exit code.
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>

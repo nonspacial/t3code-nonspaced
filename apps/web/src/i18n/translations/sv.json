@@ -18288,7 +18288,7 @@
   "c47edffd6bc652b5": "din PulseAudio-socket, om det finns en",
   "aece388273d02a9a": "MCP-servern som T3 Codes konfigurationskontroll hittar",
   "ff238ed5d42fd4bb": "en privat tillfällig mapp för MCP-servern",
-  "a14d12f464ebb1f0": "startens egna Wine-skrivbord: dess namn och sedan storleken på panelen det startar i",
+  "20e9ba0bd6553610": "startens egna Wine-skrivbord: dess namn och sedan storleken som den senaste panelen bad om (1280x720 tills någon har gjort det)",
   "d72d72d76e8dbddc": "T3 Codes program som håller huvudfönstret utfyllt över Wine-skrivbordet, om den här installationen har det",
   "a180f47068352d33": [
     "Läggs till utom för en tråds egen arbetskopia med Full åtkomst utanför planläget:",

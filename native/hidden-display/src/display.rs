@@ -37,9 +37,8 @@ pub struct Paths {
     pub display_size: PathBuf,
 }
 
-/// Where a program in a Wine desktop of its own reads the display's size. Wine sizes its desktop
-/// to its X window, but also resets it to its stored display mode whenever the display changes
-/// size, and which lands last varies; T3's `t3-wine-fit.exe` sets the mode from this file.
+/// Where a program in a Wine desktop of its own reads the display's size, for `t3-wine-fit.exe` to
+/// set the desktop's mode from (docs/internals/18_hosted-programs.md, Wine desktop section).
 pub const DISPLAY_SIZE_ENV: &str = "T3_DISPLAY_SIZE_FILE";
 
 pub fn display_size_path(state: &Path) -> PathBuf {

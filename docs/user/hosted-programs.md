@@ -147,4 +147,6 @@ Choose **Done** to give control back. Typing on a phone isn't supported yet. If 
 
 ## Where it works
 
-Hosted programs work when T3 Code runs on Arch, Fedora 43 or later, Ubuntu 24.04 or later, or Debian 13 or later. Ubuntu 22.04 and Debian 12 ship labwc and GStreamer too old for it, and Flatpak and Snap builds of Blender and FreeCAD aren't supported yet. On macOS and Windows hosted programs aren't available; the [3D preview](3d-previews.md) still works there. TouchDesigner runs through Wine with the TouchDesigner-Linux launcher, in your own Wine prefix, so it shares your preferences, recent files and licence, and a thin strip shows at the bottom of its pane.
+Hosted programs work when T3 Code runs on Arch, Fedora 43 or later, Ubuntu 24.04 or later, or Debian 13 or later. Ubuntu 22.04 and Debian 12 ship labwc and GStreamer too old for it, and Flatpak and Snap builds of Blender and FreeCAD aren't supported yet. On macOS and Windows hosted programs aren't available; the [3D preview](3d-previews.md) still works there. TouchDesigner runs through Wine with the TouchDesigner-Linux launcher, in your own Wine prefix, so it shares your preferences, recent files and licence.
+
+A Windows program fills its pane and follows it as you resize it. When its profile runs a launcher script rather than Wine itself, that holds only if the launcher starts the program in the Wine desktop T3 Code names in `T3_WINE_DESKTOP`, through the program in `T3_WINE_FIT`, as **Create with agent** sets it up. On Wine 9 and 10 it usually keeps the size it opened at.

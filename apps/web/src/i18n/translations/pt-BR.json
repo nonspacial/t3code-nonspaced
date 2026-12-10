@@ -18423,7 +18423,7 @@
   "c47edffd6bc652b5": "o seu socket do PulseAudio, se houver",
   "aece388273d02a9a": "o servidor MCP que a verificação de configuração do T3 Code encontrar",
   "ff238ed5d42fd4bb": "uma pasta temporária privada para o servidor MCP",
-  "a14d12f464ebb1f0": "a área de trabalho do Wine própria deste início: o nome dela e depois o tamanho do painel em que ela começa",
+  "20e9ba0bd6553610": "a área de trabalho do Wine própria deste início: o nome dela e depois o tamanho que o último painel pediu (1280x720 até que algum peça)",
   "d72d72d76e8dbddc": "o programa do T3 Code que mantém a janela principal ocupando toda a área de trabalho do Wine, quando esta instalação o inclui",
   "a180f47068352d33": [
     "Adicionado exceto na cópia de trabalho de uma thread com Acesso total fora do modo Plano:",
