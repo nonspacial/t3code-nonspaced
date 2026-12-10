@@ -245,7 +245,6 @@ const SURFACE_DISABLED_REASONS = {
   sideChat: msg("Side chats start after the first message."),
 } as const;
 
-/** Built once so the + menu and an empty pane's launcher offer Programs under the same rules. */
 interface ProgramsSurfaceAction {
   label: string;
   icon: typeof LayoutGrid;
