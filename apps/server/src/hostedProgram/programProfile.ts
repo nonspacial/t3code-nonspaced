@@ -5,7 +5,7 @@ import {
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
-import { WINE_DESKTOP_ENV, wineDesktopCommand, wineLaunchOf } from "./wineDesktop.ts";
+import { WINE_DESKTOP_ENV, WINE_FIT_ENV, wineDesktopCommand, wineLaunchOf } from "./wineDesktop.ts";
 
 /** What a launch fills in a profile's argv; a placeholder with no value stays as written. */
 export type Placeholders = {
@@ -246,10 +246,10 @@ export const profileVariables = (
 };
 
 /**
- * The hidden display helper's command line for a program without Blender's extension: the
- * profile's command, then the arguments that load its hook's plugin, if it has one. In a Wine
- * desktop of its own, the helper also takes that desktop's window as the main one, a command that
- * is Wine's own starts in it, and the program is told it in `T3_WINE_DESKTOP`.
+ * The helper's command line for a program without Blender's extension: its command, then its
+ * hook's plugin arguments. In a Wine desktop of its own, the helper takes the desktop's window as
+ * the main one, a Wine command starts in it (through T3's fitter, if any), and the program gets
+ * `T3_WINE_DESKTOP` and `T3_WINE_FIT`.
  */
 export const programHelperArguments = (
   profile: HostedProgramProfile,
@@ -271,18 +271,18 @@ export const programHelperArguments = (
     readonly port?: number;
     readonly width: number;
     readonly height: number;
-    /** Its own Wine desktop's name; the desktop starts at the display's size. */
-    readonly wineDesktop?: string;
+    /**
+     * Its own Wine desktop: the name the helper matches, and what Wine takes (`<name>,<W>x<H>`,
+     * the display's size).
+     */
+    readonly wineDesktop?: { readonly name: string; readonly value: string };
+    /** `t3-wine-fit.exe`, which keeps the program's main window filling its Wine desktop. */
+    readonly wineFit?: string;
   },
 ): ReadonlyArray<string> => {
   const { window } = profile;
-  const desktop =
-    launch.wineDesktop === undefined
-      ? undefined
-      : {
-          name: launch.wineDesktop,
-          value: `${launch.wineDesktop},${launch.width}x${launch.height}`,
-        };
+  const desktop = launch.wineDesktop;
+  const fit = desktop === undefined ? undefined : launch.wineFit;
   const matched =
     window.titleMatch !== undefined || window.appIdMatch !== undefined || desktop !== undefined;
   const command = programCommand(profile, launch.program, {
@@ -310,13 +310,14 @@ export const programHelperArguments = (
     // The profile's variables reach the program alone, never labwc or the helper.
     ...profileVariables(profile, launch).flatMap(([name, value]) => ["--env", `${name}=${value}`]),
     ...(desktop === undefined ? [] : ["--env", `${WINE_DESKTOP_ENV}=${desktop.value}`]),
+    ...(fit === undefined ? [] : ["--env", `${WINE_FIT_ENV}=${fit}`]),
     "--width",
     String(launch.width),
     "--height",
     String(launch.height),
     "--",
     ...(desktop !== undefined && wineLaunchOf(profile, launch.program).runsWine
-      ? wineDesktopCommand(command, desktop.value)
+      ? wineDesktopCommand(command, desktop.value, fit)
       : command),
     ...hookArguments(profile, {}),
   ];

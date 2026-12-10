@@ -27,7 +27,7 @@
     "build:desktop": "vp run --filter @t3tools/desktop --filter t3 build",
     "build:desktop:bundle": "vp run --filter @t3tools/desktop build:bundle",
     "build:resource-monitor": "cargo build --locked --release --manifest-path native/resource-monitor/Cargo.toml",
-    "build:hidden-display": "cargo build --locked --release --manifest-path native/hidden-display/Cargo.toml",
+    "build:hidden-display": "cargo build --locked --release --manifest-path native/hidden-display/Cargo.toml && sh native/wine-fit/build.sh",
     "typecheck": "vp run -r --cache --concurrency-limit 4 typecheck",
     "tc": "vp run -r --cache --concurrency-limit 4 typecheck",
     "check:changed": "node scripts/check-changed.ts",

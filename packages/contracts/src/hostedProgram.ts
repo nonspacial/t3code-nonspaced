@@ -108,6 +108,7 @@ const HOSTED_PROGRAM_RESERVED_ENV: ReadonlySet<string> = new Set([
   "T3_PROGRAM_INSTANCE_ID",
   "T3_CONTROL_SOCKET",
   "T3_WINE_DESKTOP",
+  "T3_WINE_FIT",
   "WAYLAND_DISPLAY",
   "WAYLAND_SOCKET",
   "DISPLAY",
@@ -164,10 +165,9 @@ const launchFields = {
    */
   tempDirEnv: Schema.optionalKey(Schema.Array(ProgramVariableName)),
   /**
-   * Starts each instance in a Wine desktop of its own, sized to its display: Wine programs in one
-   * prefix otherwise share the first one's desktop, and the next fails. On when the command runs
-   * `wine` or `wine64` itself, which T3 starts as `explorer /desktop=…`; a launcher gets the
-   * desktop as `T3_WINE_DESKTOP` (`<name>,<width>x<height>`) to pass Wine itself.
+   * Each instance in a Wine desktop of its own (one prefix otherwise shares one, and the next
+   * program fails). On when the command runs `wine` itself, which T3 starts in `explorer
+   * /desktop=…`; a launcher gets `T3_WINE_DESKTOP` (`<name>,<W>x<H>`) and `T3_WINE_FIT`.
    */
   wineDesktop: Schema.optionalKey(Schema.Boolean),
 };
@@ -600,6 +600,7 @@ export const HostedProgramLaunchValue = Schema.Literals([
   "mcpProgram",
   "mcpTemp",
   "wineDesktop",
+  "wineFit",
 ]);
 export type HostedProgramLaunchValue = typeof HostedProgramLaunchValue.Type;
 

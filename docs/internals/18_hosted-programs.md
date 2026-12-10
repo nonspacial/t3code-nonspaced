@@ -386,10 +386,22 @@ so a Wine program is matched by title. Its
 title names only the desktop: the program's title, unsaved marker included, is drawn inside it, so
 unsaved is unknown and no title says which file is open, and another thread can't join it.
 
-The desktop starts at the display's size. Wine 11 resizes it with its window as the pane resizes;
-Wine 9 and 10 keep the size it started with. `explorer /desktop=` run again does give Wine 9's
-desktop a new size, but its window isn't redrawn until the display changes size again, so T3
-doesn't use it.
+A program starts at the size the last pane asked for, on any server's program (1280x720 before
+any pane has), because Wine 9 and 10 keep a desktop at the size it started with. `explorer
+/desktop=` run again does give Wine 9's desktop a new size, but its window isn't redrawn until the
+display changes size again, so T3 doesn't use it. Wine 11 resizes the desktop with its window as
+the pane resizes, but not reliably: it caches the screen size it started on and, whenever the
+desktop differs from it, asks the window manager to take the desktop out of fullscreen. The helper
+puts it back, and whichever lands last decides whether the desktop ends at the pane's size or the
+one it started at.
+
+Wine resizes a desktop, never the windows in it, so a maximised window keeps its old size. T3
+starts a Wine command's program through `t3-wine-fit.exe` (`native/wine-fit`, shipped beside the
+helper), which takes the first visible, unowned, resizable window of the program's process tree,
+removes its caption and frame, keeps it covering the desktop, and hides Wine 9's taskbar. A
+launcher gets its Unix path in `T3_WINE_FIT` and starts the program as `explorer
+"/desktop=$T3_WINE_DESKTOP" "$(winepath -w "$T3_WINE_FIT")" program.exe`. It is built with MinGW;
+a build without it ships none, and Wine programs then run as they did before.
 
 ## Blender
 

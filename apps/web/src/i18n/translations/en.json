@@ -18173,7 +18173,8 @@
   "c47edffd6bc652b5": "your PulseAudio socket, when there is one",
   "aece388273d02a9a": "the MCP server T3 Code's setup check finds",
   "ff238ed5d42fd4bb": "a private temporary folder for the MCP server",
-  "9bccd784f0f1c113": "the name of this launch's own Wine desktop",
+  "a14d12f464ebb1f0": "this launch's own Wine desktop: its name, then the size of the pane it starts in",
+  "d72d72d76e8dbddc": "T3 Code's program that keeps the main window filling the Wine desktop, when this install has it",
   "a180f47068352d33": [
     "Added except for a thread's own working copy in Full access outside Plan mode:",
     " ",

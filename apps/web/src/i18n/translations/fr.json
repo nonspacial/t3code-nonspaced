@@ -18479,7 +18479,8 @@
   "c47edffd6bc652b5": "votre socket PulseAudio, s'il existe",
   "aece388273d02a9a": "le serveur MCP que trouve la vérification de configuration de T3 Code",
   "ff238ed5d42fd4bb": "un dossier temporaire privé pour le serveur MCP",
-  "9bccd784f0f1c113": "le nom du bureau Wine propre à ce lancement",
+  "a14d12f464ebb1f0": "le bureau Wine propre à ce lancement : son nom, puis la taille du panneau où il démarre",
+  "d72d72d76e8dbddc": "le programme de T3 Code qui garde la fenêtre principale à la taille du bureau Wine, si cette installation l'inclut",
   "a180f47068352d33": [
     "Ajouté sauf pour la copie de travail d'un fil en Accès complet hors du mode Plan :",
     " ",

@@ -9,6 +9,15 @@ import type { HostedProgramProfile } from "@t3tools/contracts";
 export const WINE_DESKTOP_ENV = "T3_WINE_DESKTOP";
 
 /**
+ * Where T3's `t3-wine-fit.exe` is, as a Unix path, for a launcher to start its program through:
+ * `explorer "/desktop=$T3_WINE_DESKTOP" "$(winepath -w "$T3_WINE_FIT")" program.exe args`.
+ */
+export const WINE_FIT_ENV = "T3_WINE_FIT";
+
+/** `native/wine-fit`'s build: keeps the program's main window filling its desktop. */
+export const WINE_FIT_EXECUTABLE = "t3-wine-fit.exe";
+
+/**
  * How a profile's launch meets Wine. `runsWine`: its command, or the program its `find` located,
  * is Wine's own loader (`wine` or `wine64`, maybe with a suffix such as `wine-staging`), which T3
  * starts in the desktop itself. `ownDesktop`: it runs in a Wine desktop of its own, as
@@ -31,6 +40,10 @@ const DESKTOP_PREFIX = "t3-";
  */
 export const wineDesktopName = (instanceId: string) => `${DESKTOP_PREFIX}${instanceId}`;
 
+/** What `/desktop=` and `T3_WINE_DESKTOP` take: the desktop's name and its starting size. */
+export const wineDesktopValue = (name: string, size: { width: number; height: number }) =>
+  `${name},${size.width}x${size.height}`;
+
 /**
  * One of T3's Wine desktops, whose title names no document: the program's own title, unsaved
  * marker included, is drawn inside it. Wine 10 and later write "Desktop".
@@ -38,14 +51,20 @@ export const wineDesktopName = (instanceId: string) => `${DESKTOP_PREFIX}${insta
 export const isWineDesktopTitle = (title: string) =>
   new RegExp(`^${DESKTOP_PREFIX}[0-9a-f-]+ - wine desktop$`, "i").test(title);
 
+/** A Windows path for Wine's `explorer`, which takes no Unix path; any other path as it is. */
+const windowsPath = (path: string) =>
+  path.startsWith("/") ? `Z:${path.replaceAll("/", "\\")}` : path;
+
 /**
- * `wine <program> <args>` as `wine explorer /desktop=<desktop> <program> <args>`, the program a
- * Windows path (explorer starts it as Windows does, and takes no Unix path). A command that names
- * its own desktop gets this one instead: one name for every instance is the collision itself.
+ * `wine <program> <args>` as `wine explorer /desktop=<desktop> [<fit>] <program> <args>`, every
+ * path a Windows one (explorer starts the program as Windows does). With `fit`, T3's fitter starts
+ * the program and keeps its window filling the desktop. A command that names its own desktop gets
+ * this one instead: one name for every instance is the collision itself.
  */
 export const wineDesktopCommand = (
   argv: ReadonlyArray<string>,
   desktop: string,
+  fit?: string,
 ): ReadonlyArray<string> => {
   const [wine, ...args] = argv;
   if (wine === undefined) return argv;
@@ -53,9 +72,6 @@ export const wineDesktopCommand = (
     /^explorer(\.exe)?$/i.test(args[0] ?? "") && /^\/desktop(=|$)/i.test(args[1] ?? "")
       ? args.slice(2)
       : args;
-  const windowsPath =
-    program === undefined
-      ? []
-      : [program.startsWith("/") ? `Z:${program.replaceAll("/", "\\")}` : program];
-  return [wine, "explorer", `/desktop=${desktop}`, ...windowsPath, ...rest];
+  const started = program === undefined ? [] : [...(fit === undefined ? [] : [fit]), program];
+  return [wine, "explorer", `/desktop=${desktop}`, ...started.map(windowsPath), ...rest];
 };

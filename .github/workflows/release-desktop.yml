@@ -467,6 +467,8 @@ jobs:
           target_dir="$RUNNER_TEMP/cli-hidden-display/${{ inputs.resource_key }}"
           mkdir -p "$target_dir"
           cp "$binary" "$target_dir/t3-hidden-display"
+          command -v x86_64-w64-mingw32-gcc || { sudo apt-get update && sudo apt-get install -y gcc-mingw-w64-x86-64; }
+          sh native/wine-fit/build.sh "$target_dir"
 
       - name: Build CLI archive
         id: build_cli
@@ -536,7 +538,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libsecret-1-dev pkg-config libgtk-3-0t64 libnss3 libasound2t64 libgbm1 \
-            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgbm-dev libxkbcommon-dev
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgbm-dev libxkbcommon-dev \
+            gcc-mingw-w64-x86-64
           if ! command -v magick >/dev/null 2>&1 && ! command -v convert >/dev/null 2>&1; then
               sudo apt-get install -y imagemagick
           fi
