@@ -245,6 +245,15 @@ const SURFACE_DISABLED_REASONS = {
   sideChat: msg("Side chats start after the first message."),
 } as const;
 
+interface ProgramsSurfaceAction {
+  label: string;
+  icon: typeof LayoutGrid;
+  shortcut: string;
+  available: boolean;
+  disabledReason: string;
+  onClick: () => void;
+}
+
 // Closed keepMounted popups must stop blocking shortcuts once their exit transition ends.
 const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
   "dialog-popup",
@@ -393,6 +402,8 @@ function RightPanelEmptyState(props: {
   onAddPullRequest: () => void;
   onAddPullRequests: () => void;
   onAddDevice: () => void;
+  /** Null where hosted programs are off. */
+  programsAction: ProgramsSurfaceAction | null;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -472,6 +483,7 @@ function RightPanelEmptyState(props: {
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.device),
       onClick: props.onAddDevice,
     },
+    ...(props.programsAction ? [props.programsAction] : []),
     ...(props.onAddSubagents
       ? [
           {
@@ -1337,16 +1349,29 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     endId: string;
   } | null>(null);
   const [addSurfaceMenuOpen, setAddSurfaceMenuOpen] = useState(false);
-  // As the command palette's Open hosted Blender: watched only while the menu is open.
+  // As the command palette's Open hosted Blender: watched only while a surface list shows.
   const blenderThreadRef = props.blenderThreadRef ?? null;
   const canOpenBlender = useAtomValue(
     hostedProgramEnvironment.open.permissionAtom(
       blenderThreadRef?.environmentId ?? ("" as EnvironmentId),
     ),
   );
+  const emptyStateShown = props.activeSurfaceId === null && props.open !== false;
   const blenderState = useHostedProgramState(
-    addSurfaceMenuOpen && canOpenBlender ? blenderThreadRef : null,
+    (addSurfaceMenuOpen || emptyStateShown) && canOpenBlender ? blenderThreadRef : null,
   );
+  const programsAction: ProgramsSurfaceAction | null =
+    blenderThreadRef !== null && canOpenBlender
+      ? {
+          label: msg("Programs"),
+          icon: LayoutGrid,
+          shortcut: "K",
+          // Only a host known to lack it disables this; opening reports anything else missing.
+          available: blenderState?.status !== "unavailable",
+          disabledReason: messages(SURFACE_DISABLED_REASONS.programs),
+          onClick: () => useRightPanelStore.getState().open(blenderThreadRef, "programs"),
+        }
+      : null;
   const [tabScrollState, setTabScrollState] = useState({
     hasOverflow: false,
     canScrollLeft: false,
@@ -1467,19 +1492,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
       disabledReason: messages(SURFACE_DISABLED_REASONS.device),
       onClick: props.onAddDevice,
     },
-    ...(blenderThreadRef !== null && canOpenBlender
-      ? [
-          {
-            label: msg("Programs"),
-            icon: LayoutGrid,
-            shortcut: "K",
-            // Only a host known to lack it disables this; opening reports anything else missing.
-            available: blenderState?.status !== "unavailable",
-            disabledReason: messages(SURFACE_DISABLED_REASONS.programs),
-            onClick: () => useRightPanelStore.getState().open(blenderThreadRef, "programs"),
-          },
-        ]
-      : []),
+    ...(programsAction ? [programsAction] : []),
     ...(props.onAddSubagents
       ? [
           {
@@ -2023,6 +2036,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddPullRequest={props.onAddPullRequest}
             onAddPullRequests={props.onAddPullRequests}
             onAddDevice={props.onAddDevice}
+            programsAction={programsAction}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
