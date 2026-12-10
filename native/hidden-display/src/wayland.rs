@@ -261,6 +261,7 @@ pub struct State {
     output: wl_output::WlOutput,
     output_size: (u32, u32),
     pending_output_size: (u32, u32),
+    display_size: Option<std::path::PathBuf>,
     pointer: virtual_pointer::ZwlrVirtualPointerV1,
     keyboard: virtual_keyboard::ZwpVirtualKeyboardV1,
     xkb: Keyboard,
@@ -306,6 +307,8 @@ pub struct State {
 }
 
 pub struct Options {
+    /// Rewritten with the output's size each time it changes, for a Wine desktop's program.
+    pub display_size: Option<std::path::PathBuf>,
     pub rule: Option<WindowRule>,
     pub force_screencopy: bool,
     /// Where frames written off this thread report.
@@ -425,6 +428,7 @@ impl State {
             snapshot: None,
             snapshots_waiting: std::collections::VecDeque::new(),
             frames: FrameWriter::new(options.events),
+            display_size: options.display_size,
             t0: Instant::now(),
         };
         state.send_keymap()?;
@@ -1124,6 +1128,14 @@ impl Dispatch<wl_output::WlOutput, ()> for State {
             wl_output::Event::Done if state.pending_output_size != state.output_size => {
                 let first = state.output_size == (0, 0);
                 state.output_size = state.pending_output_size;
+                if let Some(path) = &state.display_size {
+                    let (width, height) = state.output_size;
+                    if let Err(error) = crate::display::write_display_size(path, width, height) {
+                        state.events.push(Event::Error {
+                            message: format!("could not write the display size: {error}"),
+                        });
+                    }
+                }
                 if !first {
                     let (width, height) = state.output_size;
                     state.events.push(Event::Resized { width, height });

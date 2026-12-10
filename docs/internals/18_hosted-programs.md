@@ -387,21 +387,28 @@ title names only the desktop: the program's title, unsaved marker included, is d
 unsaved is unknown and no title says which file is open, and another thread can't join it.
 
 A program starts at the size the last pane asked for, on any server's program (1280x720 before
-any pane has), because Wine 9 and 10 keep a desktop at the size it started with. `explorer
-/desktop=` run again does give Wine 9's desktop a new size, but its window isn't redrawn until the
-display changes size again, so T3 doesn't use it. Wine 11 resizes the desktop with its window as
-the pane resizes, but not reliably: it caches the screen size it started on and, whenever the
-desktop differs from it, asks the window manager to take the desktop out of fullscreen. The helper
-puts it back, and whichever lands last decides whether the desktop ends at the pane's size or the
-one it started at.
+any pane has).
 
-Wine resizes a desktop, never the windows in it, so a maximised window keeps its old size. T3
-starts a Wine command's program through `t3-wine-fit.exe` (`native/wine-fit`, shipped beside the
-helper), which takes the first visible, unowned, resizable window of the program's process tree,
+A Wine desktop's size is its display mode. When the X display changes size, Wine rebuilds its
+display list and puts the desktop back to the mode it has stored, which is the launch size unless
+something changed the mode since. Wine 11 also sizes the desktop to its X window, so which of the
+two lands last decides the size, a race; Wine 9 and 10 only reset. `explorer /desktop=` run again
+does resize Wine 9's desktop, but its window isn't redrawn until the display changes size again.
+So the helper writes the display's size to a file named in `T3_DISPLAY_SIZE_FILE`, and T3's
+`t3-wine-fit.exe` (`native/wine-fit`, shipped beside the helper) sets the desktop's display mode to
+it until it holds, which stores it too: on Wine 11 the desktop then ends at the pane's size. Wine 9
+often refuses the size, as its list of modes rarely follows the display; it then keeps its launch
+size, as before. Wine 11 lists a portrait display's own size swapped, so the fitter sets
+`HKCU\Software\Wine\Explorer\Desktops\Default` to a landscape size when the prefix has none; it
+is the value winecfg's virtual desktop writes, and only lists modes otherwise.
+
+Wine resizes a desktop, never the windows in it, so a maximised window keeps its old size. The
+fitter also takes the first visible, unowned, resizable window of the program's process tree,
 removes its caption and frame, keeps it covering the desktop, and hides Wine 9's taskbar. A
-launcher gets its Unix path in `T3_WINE_FIT` and starts the program as `explorer
-"/desktop=$T3_WINE_DESKTOP" "$(winepath -w "$T3_WINE_FIT")" program.exe`. It is built with MinGW;
-a build without it ships none, and Wine programs then run as they did before.
+Wine command's program starts through it; a launcher gets its Unix path in `T3_WINE_FIT` and
+starts the program as `explorer "/desktop=$T3_WINE_DESKTOP" "$(winepath -w "$T3_WINE_FIT")"
+program.exe`, which passes `T3_DISPLAY_SIZE_FILE` on. It is built with MinGW; a build without it
+ships none, and Wine programs then run as they did before.
 
 ## Blender
 

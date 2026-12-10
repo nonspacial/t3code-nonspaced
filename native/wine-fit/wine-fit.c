@@ -4,6 +4,12 @@
  * it, so a maximised window otherwise keeps its old size.
  *
  * usage: t3-wine-fit.exe <program> [args...]
+ *        t3-wine-fit.exe --t3-set-mode <width> <height>   (its own, see set_mode_fresh)
+ *
+ * Wine 11 sizes a virtual desktop to its X window, but also puts it back to its stored display mode
+ * whenever the X display changes size, and which lands last varies; Wine 9 and 10 only do the
+ * latter. With T3_DISPLAY_SIZE_FILE (T3's helper writes the display's size there), the desktop's
+ * display mode is set to that size, which also stores it.
  *
  * The main window is the first visible, unowned, resizable top-level window of the program's
  * process tree. It loses its caption and sizing frame and is sized to the whole monitor; the same
@@ -13,6 +19,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <tlhelp32.h>
+#include <wchar.h>
 
 #define TICK_MS 500
 #define MAX_PROCESSES 4096
@@ -85,7 +92,112 @@ static void hide_taskbar(void) {
     if (tray != NULL && IsWindowVisible(tray)) ShowWindow(tray, SW_HIDE);
 }
 
+/* T3_DISPLAY_SIZE_FILE as a Windows path (Z: is Wine's root), read once. */
+static WCHAR size_file[MAX_PATH];
+
+static void find_size_file(void) {
+    WCHAR unix_path[MAX_PATH - 2];
+    DWORD length = GetEnvironmentVariableW(L"T3_DISPLAY_SIZE_FILE", unix_path, MAX_PATH - 2);
+    if (length == 0 || length >= MAX_PATH - 2 || unix_path[0] != L'/') return;
+    size_file[0] = L'Z';
+    size_file[1] = L':';
+    for (DWORD i = 0; i <= length; i++) size_file[i + 2] = unix_path[i] == L'/' ? L'\\' : unix_path[i];
+}
+
+/* The display's size as T3's helper last wrote it: "<width>x<height>". */
+static BOOL display_size(DWORD *width, DWORD *height) {
+    char text[32];
+    DWORD read = 0;
+    HANDLE file = CreateFileW(size_file, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                              NULL, OPEN_EXISTING, 0, NULL);
+    if (file == INVALID_HANDLE_VALUE) return FALSE;
+    BOOL ok = ReadFile(file, text, sizeof text - 1, &read, NULL);
+    CloseHandle(file);
+    if (!ok) return FALSE;
+    text[read] = 0;
+    char *at = text;
+    *width = *height = 0;
+    while (*at >= '0' && *at <= '9') *width = *width * 10 + (*at++ - '0');
+    if (*at++ != 'x') return FALSE;
+    while (*at >= '0' && *at <= '9') *height = *height * 10 + (*at++ - '0');
+    return *width && *height;
+}
+
+/* Wine 11 lists a virtual desktop's own and largest sizes with width and height swapped when the
+ * first of HKCU\Software\Wine\Explorer\Desktops\Default, else the display, is portrait, so a
+ * portrait display's own size can't be set. A landscape Default, which winecfg also writes for
+ * its virtual desktop, keeps them as they are. An existing one is left alone. */
+static void keep_default_landscape(void) {
+    HKEY key;
+    if (RegCreateKeyExW(HKEY_CURRENT_USER, L"Software\\Wine\\Explorer\\Desktops", 0, NULL, 0,
+                        KEY_QUERY_VALUE | KEY_SET_VALUE, NULL, &key, NULL) != ERROR_SUCCESS)
+        return;
+    if (RegQueryValueExW(key, L"Default", NULL, NULL, NULL, NULL) == ERROR_FILE_NOT_FOUND) {
+        static const WCHAR size[] = L"1280x720";
+        RegSetValueExW(key, L"Default", 0, REG_SZ, (const BYTE *)size, sizeof size);
+    }
+    RegCloseKey(key);
+}
+
+static LONG set_mode(DWORD width, DWORD height) {
+    DEVMODEW wanted = {.dmSize = sizeof wanted, .dmFields = DM_PELSWIDTH | DM_PELSHEIGHT,
+                       .dmPelsWidth = width, .dmPelsHeight = height};
+    return ChangeDisplaySettingsExW(NULL, &wanted, NULL, 0, NULL);
+}
+
+static BOOL waiting_for_mode;
+
+/* The same change from a new process of ours: Wine 9 can hold a long-running process's list of
+ * modes as it was, so this one refuses a size a new one accepts. The change is broadcast to every
+ * window, ours too, so messages keep flowing while it runs. */
+static LONG set_mode_fresh(DWORD width, DWORD height) {
+    WCHAR self[MAX_PATH], command[MAX_PATH + 64];
+    if (!GetModuleFileNameW(NULL, self, MAX_PATH)) return DISP_CHANGE_FAILED;
+    wsprintfW(command, L"\"%s\" --t3-set-mode %lu %lu", self, width, height);
+    STARTUPINFOW startup = {.cb = sizeof startup};
+    PROCESS_INFORMATION process;
+    if (!CreateProcessW(self, command, NULL, NULL, FALSE, 0, NULL, NULL, &startup, &process))
+        return DISP_CHANGE_FAILED;
+    CloseHandle(process.hThread);
+    DWORD code = (DWORD)DISP_CHANGE_FAILED, deadline = GetTickCount() + 5000;
+    waiting_for_mode = TRUE;
+    for (LONG left; (left = (LONG)(deadline - GetTickCount())) > 0;) {
+        DWORD woke = MsgWaitForMultipleObjects(1, &process.hProcess, FALSE, (DWORD)left, QS_ALLINPUT);
+        if (woke == WAIT_OBJECT_0) {
+            GetExitCodeProcess(process.hProcess, &code);
+            break;
+        }
+        if (woke != WAIT_OBJECT_0 + 1) break;
+        MSG message;
+        while (PeekMessageW(&message, NULL, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+    }
+    waiting_for_mode = FALSE;
+    CloseHandle(process.hProcess);
+    return (LONG)code;
+}
+
+/* Sets the desktop's display mode to the display's size, which also stores it, until it holds.
+ * Wine 11 refuses a size it doesn't list yet, so a refused size is asked again each tick, for a
+ * while; a new process asks only a few times, as Wine 9 often never lists it. */
+static void follow_display(void) {
+    static DWORD tried_width, tried_height, tries;
+    DWORD width, height;
+    DEVMODEW current = {.dmSize = sizeof current};
+    if (!size_file[0] || !display_size(&width, &height) ||
+        !EnumDisplaySettingsW(NULL, ENUM_CURRENT_SETTINGS, &current))
+        return;
+    if (current.dmPelsWidth == width && current.dmPelsHeight == height) return;
+    if (width != tried_width || height != tried_height) {
+        tried_width = width;
+        tried_height = height;
+        tries = 0;
+    }
+    if (tries++ >= 20) return;
+    if (set_mode(width, height) == DISP_CHANGE_BADMODE && tries <= 3) set_mode_fresh(width, height);
+}
+
 static void fit(DWORD root) {
+    follow_display();
     hide_taskbar();
     if (main_window != NULL && !IsWindow(main_window)) main_window = NULL;
     if (main_window == NULL) {
@@ -113,7 +225,7 @@ static void fit(DWORD root) {
 static DWORD program_pid;
 
 static LRESULT CALLBACK watcher(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
-    if (message == WM_TIMER || message == WM_DISPLAYCHANGE) {
+    if ((message == WM_TIMER || message == WM_DISPLAYCHANGE) && !waiting_for_mode) {
         fit(program_pid);
         if (message == WM_TIMER) return 0;
     }
@@ -139,6 +251,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR unused, int s
     (void)unused;
     (void)show;
     WCHAR *command = program_command_line();
+    DWORD width, height;
+    if (swscanf(command, L"--t3-set-mode %lu %lu", &width, &height) == 2) return (int)set_mode(width, height);
     if (*command == 0) {
         write_error("usage: t3-wine-fit.exe <program> [args...]\n");
         return 2;
@@ -151,6 +265,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, LPWSTR unused, int s
     }
     CloseHandle(process.hThread);
     program_pid = process.dwProcessId;
+    find_size_file();
+    if (size_file[0]) keep_default_landscape();
 
     /* Hidden, but top-level: a message-only window gets no WM_DISPLAYCHANGE broadcast. */
     WNDCLASSW window_class = {.lpfnWndProc = watcher, .hInstance = instance, .lpszClassName = L"T3WineFit"};
