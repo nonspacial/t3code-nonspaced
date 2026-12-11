@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Breaks the queue's real store with a trigger.
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - names a copy's record by a hash of its thread and
+// oxlint-disable effecttsgo/node-builtin-import -- names a copy's record by a hash of its thread and
 // path, and removes a held copy's folder only while empty, which FileSystem's remove can't.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

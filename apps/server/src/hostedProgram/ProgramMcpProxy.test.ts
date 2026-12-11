@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Skips the official-server cases where Blender Lab is not installed.
+// oxlint-disable effecttsgo/node-builtin-import -- Skips the official-server cases where Blender Lab is not installed.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {

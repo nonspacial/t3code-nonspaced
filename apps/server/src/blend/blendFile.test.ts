@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - The reader is a plain async parser over node:fs streams.
+// oxlint-disable effecttsgo/node-builtin-import -- The reader is a plain async parser over node:fs streams.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

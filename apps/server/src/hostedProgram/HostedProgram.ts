@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - names recovery folders by a hash of their file, and
+// oxlint-disable effecttsgo/node-builtin-import -- names recovery folders by a hash of their file, and
 // removes a held copy's folder only while empty, which FileSystem's recursive remove can't.
 import * as NodeCrypto from "node:crypto";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";

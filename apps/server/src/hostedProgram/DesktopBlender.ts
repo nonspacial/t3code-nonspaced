@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - Blender Lab's add-on speaks NUL-delimited JSON over a raw TCP socket.
 import * as NodeNet from "node:net";
 
 import * as Context from "effect/Context";

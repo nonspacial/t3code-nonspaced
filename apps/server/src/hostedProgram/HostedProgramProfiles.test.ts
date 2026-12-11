@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the test lists the frames T3 keeps on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the test lists the frames T3 keeps on disk.
 import * as NodePath from "node:path";
 
 import { describe, expect, it } from "@effect/vitest";

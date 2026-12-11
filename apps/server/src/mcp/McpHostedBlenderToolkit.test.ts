@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - fixtures make a symlinked workspace root.
+// oxlint-disable effecttsgo/node-builtin-import -- fixtures make a symlinked workspace root.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the fake MCP is a script file the capture runs.
+// oxlint-disable effecttsgo/node-builtin-import -- the fake MCP is a script file the capture runs.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {

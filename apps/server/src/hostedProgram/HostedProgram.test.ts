@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the real-Blender fixture probes the host and reads Blender's /proc entries.
+// oxlint-disable effecttsgo/node-builtin-import -- the real-Blender fixture probes the host and reads Blender's /proc entries.
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";

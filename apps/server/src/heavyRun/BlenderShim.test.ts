@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Runs the written shim as an agent's shell would, and checks for a systemd user manager and Blender before the suite runs.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the written shim as an agent's shell would, and checks for a systemd user manager and Blender before the suite runs.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

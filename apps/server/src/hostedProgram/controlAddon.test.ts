@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - runs the add-on under python3 with stand-in Blender modules.
+// oxlint-disable effecttsgo/node-builtin-import -- runs the add-on under python3 with stand-in Blender modules.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

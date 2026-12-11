@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - each kept frame gets its own random name.
+// oxlint-disable effecttsgo/node-builtin-import -- each kept frame gets its own random name.
 import * as NodeCrypto from "node:crypto";
 
 import type {

@@ -1,4 +1,3 @@
-// @effect-diagnostics globalFetch:off - The model's bytes stream from its signed URL outside an Effect runtime, like the other file previews.
 import {
   createModelViewer,
   isModelPreviewError,

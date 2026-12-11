@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - fixtures make a real workspace folder.
+// oxlint-disable effecttsgo/node-builtin-import -- fixtures make a real workspace folder.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
