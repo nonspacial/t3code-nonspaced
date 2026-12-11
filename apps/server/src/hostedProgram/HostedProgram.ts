@@ -3390,6 +3390,9 @@ const make = Effect.gen(function* () {
         : Option.isNone(hiddenDisplay)
           ? yield* new HostedProgramError({ reason: "notSetUp" })
           : yield* hiddenDisplay.value.resolve.pipe(
+              Effect.tapError((cause) =>
+                Effect.logWarning("couldn't resolve the hidden display helper", { cause }),
+              ),
               Effect.mapError(() => new HostedProgramError({ reason: "notSetUp" })),
             );
     return { helper, program: yield* findProgram(profile) };
@@ -3409,9 +3412,12 @@ const make = Effect.gen(function* () {
       const known = launched ?? profileNamed(id);
       return known ?? (yield* new HostedProgramError({ reason: "profileDeleted" }));
     }
-    const current = yield* profiles.value
-      .get(id)
-      .pipe(Effect.mapError(() => new HostedProgramError({ reason: "unavailable" })));
+    const current = yield* profiles.value.get(id).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("couldn't read a hosted program profile", { cause }),
+      ),
+      Effect.mapError(() => new HostedProgramError({ reason: "unavailable" })),
+    );
     if (current === undefined) return yield* new HostedProgramError({ reason: "profileDeleted" });
     knownProfiles.set(current.profile.id, current.profile);
     return current.profile;
@@ -3445,9 +3451,12 @@ const make = Effect.gen(function* () {
     if (root === undefined) return yield* new HostedProgramError({ reason: "threadNotFound" });
     // No project: it starts empty, named by its program, with no file of its own.
     if (kind === "none" || relativePath === undefined) {
-      const realRoot = yield* fileSystem
-        .realPath(root)
-        .pipe(Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })));
+      const realRoot = yield* fileSystem.realPath(root).pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("a hosted program's workspace was not found", { cause }),
+        ),
+        Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })),
+      );
       return { tools, profile, relativePath: profile.name, filePath: "", root: realRoot };
     }
     // No cause on these: the error reaches the browser, and the reason says what was wrong.
@@ -3457,12 +3466,22 @@ const make = Effect.gen(function* () {
         ? { absolutePath: root, relativePath: "." }
         : yield* workspacePaths
             .resolveRelativePathWithinRoot({ workspaceRoot: root, relativePath })
-            .pipe(Effect.mapError(() => new HostedProgramError({ reason: "notInWorkspace" })));
+            .pipe(
+              Effect.tapError((cause) =>
+                Effect.logDebug("a hosted program's file is not in its workspace", { cause }),
+              ),
+              Effect.mapError(() => new HostedProgramError({ reason: "notInWorkspace" })),
+            );
     // A symlink inside the workspace must not reach a file outside it.
     const real = yield* Effect.all([
       fileSystem.realPath(root),
       fileSystem.realPath(resolved.absolutePath),
-    ]).pipe(Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })));
+    ]).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("a hosted program's file was not found", { cause }),
+      ),
+      Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })),
+    );
     // Held copies are T3's, never a file to open or a master.
     if (
       !isWithinRoot(path, real[1], real[0]) ||
@@ -3470,9 +3489,12 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new HostedProgramError({ reason: "notInWorkspace" });
     }
-    const stat = yield* fileSystem
-      .stat(real[1])
-      .pipe(Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })));
+    const stat = yield* fileSystem.stat(real[1]).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("a hosted program's file was not found", { cause }),
+      ),
+      Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })),
+    );
     if (stat.type !== (kind === "folder" ? "Directory" : "File")) {
       return yield* new HostedProgramError({ reason: "fileNotFound" });
     }
@@ -4045,7 +4067,14 @@ const make = Effect.gen(function* () {
             named,
             recorded === undefined ? masters : [...masters, recorded.master],
           ),
-        ).pipe(Effect.mapError(() => new HostedProgramError({ reason: "copyNotSeparate" })));
+        ).pipe(
+          Effect.tapError((cause) =>
+            Effect.logDebug("a hosted program's working copy failed its separate-copy check", {
+              cause,
+            }),
+          ),
+          Effect.mapError(() => new HostedProgramError({ reason: "copyNotSeparate" })),
+        );
         return relativePath;
       }
     }
@@ -5313,6 +5342,9 @@ const make = Effect.gen(function* () {
     // The add-on answers null when Blender has no viewport window to read or move.
     if (answer.value === null) return yield* new HostedProgramError({ reason: "noViewport" });
     return yield* Schema.decodeEffect(result)(answer.value).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("a hosted program's add-on reply didn't decode", { cause }),
+      ),
       Effect.mapError(() => new HostedProgramError({ reason: "noReply" })),
     );
   });
@@ -5733,7 +5765,7 @@ const make = Effect.gen(function* () {
   const joinMaster = Effect.fnUntraced(function* (
     threadId: ThreadId,
     file: Effect.Success<ReturnType<typeof checkedFile>>,
-    recover: string | null | undefined = undefined,
+    recover?: string | null,
     /** Starts and joins nothing unless the desktop Blender still has the file. */
     desktopOnly = false,
     /** Checked under the launch reservation, as an open's `authorize` is. */

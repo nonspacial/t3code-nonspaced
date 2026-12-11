@@ -139,7 +139,7 @@ export const mcpPreview = (
 
 export class BlenderMcpTransportError extends Schema.TaggedError<BlenderMcpTransportError>()(
   "BlenderMcpTransportError",
-  {},
+  { cause: Schema.optional(Schema.Defect()) },
 ) {}
 
 /** One `blender-mcp` over stdio: newline-delimited JSON-RPC both ways. */
@@ -200,7 +200,7 @@ export const openBlenderMcp = Effect.fnUntraced(function* (input: {
           duration: WRITE_TIMEOUT,
           orElse: () => Effect.fail(new BlenderMcpTransportError()),
         }),
-        Effect.mapError(() => new BlenderMcpTransportError()),
+        Effect.mapError((cause) => new BlenderMcpTransportError({ cause })),
       ),
   } satisfies BlenderMcpConnection;
 });
@@ -300,7 +300,7 @@ export const blenderMcpBuild = Effect.fnUntraced(function* (command: string) {
   // Each candidate on its own: one unreadable or non-Python entry doesn't hide the rest.
   const listed = (dir: string) =>
     fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
-  const distInfo = yield* Effect.gen(function* () {
+  const findDistInfo = Effect.fnUntraced(function* () {
     for (const python of yield* listed(libDir)) {
       const sitePackages = path.join(libDir, python, "site-packages");
       for (const entry of yield* listed(sitePackages)) {
@@ -315,6 +315,7 @@ export const blenderMcpBuild = Effect.fnUntraced(function* (command: string) {
     }
     return null;
   });
+  const distInfo = yield* findDistInfo();
   return {
     realPath,
     size: Number(info.size),

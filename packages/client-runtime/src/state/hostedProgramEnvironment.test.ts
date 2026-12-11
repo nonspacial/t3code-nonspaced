@@ -174,12 +174,8 @@ describe("each server generation's Blender", () => {
     } as unknown as EnvironmentSupervisor.EnvironmentSupervisor["Service"]);
   });
   const asked = (config: Effect.Effect<ServerConfig, never> | null) =>
-    harness(config).pipe(
-      Effect.flatMap((supervisor) =>
-        servesHostedProgramsNow.pipe(
-          Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
-        ),
-      ),
+    servesHostedProgramsNow.pipe(
+      Effect.provideServiceEffect(EnvironmentSupervisor.EnvironmentSupervisor, harness(config)),
     );
 
   effectIt.effect(

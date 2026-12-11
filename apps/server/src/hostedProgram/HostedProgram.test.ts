@@ -13020,32 +13020,29 @@ describe("Open modes and working copies for any program", () => {
           "launches",
         );
         const left = NodePath.join(dir, "left-launch");
-        let launchName = "";
-        yield* Effect.gen(function* () {
-          const awaitThis = yield* statesOf(service, threadId);
-          const awaitOther = yield* statesOf(service, otherThreadId);
-          yield* service.open({ threadId, relativePath: "sub/drawing.fcad" }, { profile: FAKECAD });
-          yield* awaitThis(isRunning);
-          yield* service.open(
-            { threadId: otherThreadId, relativePath: "drawing.fcad" },
-            { profile: FAKECAD },
-          );
-          yield* awaitOther(isRunning);
-          // The thread that opened it is deleted: the program is the other's from now on.
-          yield* service.forgetThread({ threadId });
-          yield* awaitThis((state) => state.status === "stopped");
-          expect(launchRecords(dir)).toMatchObject([
-            { threadId: otherThreadId, relativePath: "drawing.fcad", workspaceRoot: sub },
-          ]);
-          // T3 dies here, leaving the launch folder for the next start's salvage.
-          launchName = NodeFS.readdirSync(launchesDir)[0]!;
-          NodeFS.cpSync(NodePath.join(launchesDir, launchName), left, { recursive: true });
-          answer("crash");
-          expect(card(yield* awaitOther((state) => state.status === "crashed"))).toEqual({
-            status: "crashed",
-            relativePath: "drawing.fcad",
-            recovery: false,
-          });
+        const awaitThis = yield* statesOf(service, threadId);
+        const awaitOther = yield* statesOf(service, otherThreadId);
+        yield* service.open({ threadId, relativePath: "sub/drawing.fcad" }, { profile: FAKECAD });
+        yield* awaitThis(isRunning);
+        yield* service.open(
+          { threadId: otherThreadId, relativePath: "drawing.fcad" },
+          { profile: FAKECAD },
+        );
+        yield* awaitOther(isRunning);
+        // The thread that opened it is deleted: the program is the other's from now on.
+        yield* service.forgetThread({ threadId });
+        yield* awaitThis((state) => state.status === "stopped");
+        expect(launchRecords(dir)).toMatchObject([
+          { threadId: otherThreadId, relativePath: "drawing.fcad", workspaceRoot: sub },
+        ]);
+        // T3 dies here, leaving the launch folder for the next start's salvage.
+        const launchName = NodeFS.readdirSync(launchesDir)[0]!;
+        NodeFS.cpSync(NodePath.join(launchesDir, launchName), left, { recursive: true });
+        answer("crash");
+        expect(card(yield* awaitOther((state) => state.status === "crashed"))).toEqual({
+          status: "crashed",
+          relativePath: "drawing.fcad",
+          recovery: false,
         });
         // Salvaged after a restart, the card names the file from its owner's root, and opens it.
         NodeFS.rmSync(NodePath.join(dir, "userdata", "hosted-programs", "blender", "recovery"), {
@@ -13054,8 +13051,8 @@ describe("Open modes and working copies for any program", () => {
         });
         NodeFS.cpSync(left, NodePath.join(launchesDir, launchName), { recursive: true });
         const restarted = yield* serviceFor(layer);
-        const awaitOther = yield* statesOf(restarted, otherThreadId);
-        const crashed = yield* awaitOther((state) => state.status === "crashed");
+        const awaitRestarted = yield* statesOf(restarted, otherThreadId);
+        const crashed = yield* awaitRestarted((state) => state.status === "crashed");
         expect(card(crashed)).toEqual({
           status: "crashed",
           relativePath: "drawing.fcad",
@@ -13071,7 +13068,7 @@ describe("Open modes and working copies for any program", () => {
           },
           { profile: FAKECAD },
         );
-        yield* awaitOther(isRunning);
+        yield* awaitRestarted(isRunning);
         expect(launches().at(-1)?.program.slice(1)).toEqual([
           NodeFS.realpathSync(NodePath.join(sub, "drawing.fcad")),
         ]);
@@ -15478,7 +15475,9 @@ const centreOf = (points: ReadonlyArray<{ readonly x: number; readonly y: number
 const CHOP_TAB = ["56,84,38", "75,102,60"];
 const CHOP_TAB_CHOSEN = ["106,182,55", "119,186,74"];
 /** How often a real program's frames are asked again for what they should show. */
-const framePoll = Schedule.spaced("250 millis");
+const framePoll = Schedule.spaced("250 millis").pipe(
+  Schedule.upTo({ duration: Duration.minutes(1) }),
+);
 /** The title bar labwc draws on TouchDesigner's save prompt. */
 const PROMPT_TITLE = ["225,222,219"];
 

@@ -35,7 +35,10 @@ export const desktopGone = (probe: Option.Option<DesktopBlenderProbe>) =>
 
 export class DesktopBlenderError extends Schema.TaggedError<DesktopBlenderError>()(
   "DesktopBlenderError",
-  { reason: Schema.Literals(["unreachable", "otherFile", "didNotQuit", "badReply"]) },
+  {
+    reason: Schema.Literals(["unreachable", "otherFile", "didNotQuit", "badReply"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {}
 
 class AddonUnreachable extends Schema.TaggedError<AddonUnreachable>()("AddonUnreachable", {}) {}
@@ -219,7 +222,7 @@ export const make = (options: {
       }),
       Effect.flatMap((value) =>
         decodeSaveResult(value).pipe(
-          Effect.mapError(() => new DesktopBlenderError({ reason: "badReply" })),
+          Effect.mapError((cause) => new DesktopBlenderError({ reason: "badReply", cause })),
         ),
       ),
     );

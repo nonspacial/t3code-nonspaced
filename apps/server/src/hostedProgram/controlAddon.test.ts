@@ -340,7 +340,7 @@ if _scenario.get("connect", True):
     _t3.sendall("".join(json.dumps(kind if isinstance(kind, dict) else {"type": kind}) + "\n" for kind in _scenario.get("send", ["grantAgentListener"])).encode())
     _tick()
     _steps.append(_report())
-_then = _scenario.get("then")
+_then = _scenario.get("ending")
 if _then == "settledWords":
     # Whether the strip may go in, as T3's words arrive: the capture's word, then sizes.
     import types as _types
@@ -881,7 +881,7 @@ const runAddon = (input: {
   readonly dirty?: boolean;
   /** Images edited and not saved, which saving the .blend leaves behind. */
   readonly dirtyImages?: ReadonlyArray<string>;
-  readonly then?:
+  readonly ending?:
     | "settledWords"
     | "revoke"
     | "drop"
@@ -1207,7 +1207,7 @@ describe("T3's control add-on and Blender Lab's MCP add-on", () => {
       enabled: [MCP],
       listen: false,
       gateSkipped: true,
-      then: "revert",
+      ending: "revert",
     });
     expect(result.calls).toContainEqual(["disable", MCP, true]);
     expect(
@@ -1235,14 +1235,19 @@ describe("T3's control add-on and Blender Lab's MCP add-on", () => {
   });
 
   it("ends the grant once Save and quit has saved, before Blender begins to quit", () => {
-    const saved = runAddon({ installed: [MCP], enabled: [MCP], listen: true, then: "saveAndQuit" });
+    const saved = runAddon({
+      installed: [MCP],
+      enabled: [MCP],
+      listen: true,
+      ending: "saveAndQuit",
+    });
     expect(saved.calls).toContainEqual(["quit", "off", false]);
     // A save that fails leaves Blender open, and the agent's access with it.
     const failed = runAddon({
       installed: [MCP],
       enabled: [MCP],
       listen: true,
-      then: "failedSaveAndQuit",
+      ending: "failedSaveAndQuit",
     });
     expect(failed.calls.some((call: ReadonlyArray<unknown>) => call[0] === "quit")).toBe(false);
     expect(after(failed)).toEqual({ listener: "ready", listening: failed.port, enabled: true });
@@ -1256,7 +1261,7 @@ describe("T3's control add-on and Blender Lab's MCP add-on", () => {
       installed: [MCP],
       enabled: [MCP],
       listen: true,
-      then: "saveInBlender",
+      ending: "saveInBlender",
     });
     expect(heardOf(result)).toEqual([["saved", "/work/hero.wip-1a2b3c4d.blend", false, false]]);
   });
@@ -1267,7 +1272,7 @@ describe("T3's control add-on and Blender Lab's MCP add-on", () => {
       enabled: [MCP],
       listen: true,
       dirty: true,
-      then: "discardOther",
+      ending: "discardOther",
     });
     expect(heardOf(refused)).toEqual(expect.arrayContaining(["discardRefused"]));
     expect(heardOf(refused)).not.toContain("quitting");
@@ -1278,7 +1283,7 @@ describe("T3's control add-on and Blender Lab's MCP add-on", () => {
       enabled: [MCP],
       listen: true,
       dirty: true,
-      then: "saveOther",
+      ending: "saveOther",
     });
     expect(heardOf(save)).toEqual(expect.arrayContaining(["quitFailed"]));
     expect(heardOf(save)).not.toContain("saving");
@@ -1296,19 +1301,19 @@ describe("T3's control add-on and Blender Lab's MCP add-on", () => {
 
   it.each(["revoke", "drop", "otherFile", "saveAs"] as const)(
     "ends the grant for good on %s: closed, disabled and out of these settings",
-    (then) => {
-      const result = runAddon({ installed: [MCP], enabled: [MCP], listen: true, then });
+    (ending) => {
+      const result = runAddon({ installed: [MCP], enabled: [MCP], listen: true, ending });
       // After the end, then after Start and Reload Scripts.
       expect(result.steps.slice(-2)).toEqual([off, off]);
       expect(result.calls.at(-1)).toEqual(["disable", MCP, true]);
       expect(result.inPrefs).toBe(false);
-      if (then === "otherFile") {
+      if (ending === "otherFile") {
         // The way back: reverting the working copy itself keeps access.
         const reverted = runAddon({
           installed: [MCP],
           enabled: [MCP],
           listen: true,
-          then: "revert",
+          ending: "revert",
         });
         expect(reverted.steps.at(-2), "the working copy reverted").toEqual({
           listener: "ready",

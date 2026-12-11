@@ -22,6 +22,9 @@ import { HostedBlenderToolkit, HostedProgramImageToolkit, HostedProgramToolkit }
 // The session's capability is fixed when it starts; the switch is read on every call.
 const requireHostedBlender = Effect.gen(function* () {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("hosted-programs").pipe(
+    Effect.tapError((cause) =>
+      Effect.logDebug("an agent without hosted programs called a hosted Blender tool", { cause }),
+    ),
     Effect.mapError(
       () =>
         new HostedBlenderToolError({
@@ -43,6 +46,9 @@ const requireHostedBlender = Effect.gen(function* () {
 /** The provider session calling, which an agent's access to a master is tied to. */
 const callerSession = McpInvocationContext.requireThreadMcpCapability("hosted-programs").pipe(
   Effect.map((scope) => scope.thread.providerSessionId),
+  Effect.tapError((cause) =>
+    Effect.logDebug("an agent without hosted programs called a hosted Blender tool", { cause }),
+  ),
   Effect.mapError(
     () => new HostedBlenderToolError({ reason: "Hosted Blender is not available to this agent." }),
   ),
@@ -129,6 +135,9 @@ const programCaller = McpInvocationContext.requireThreadMcpCapability("hosted-pr
     threadId: scope.thread.threadId,
     session: scope.thread.providerSessionId,
   })),
+  Effect.tapError((cause) =>
+    Effect.logDebug("an agent without hosted programs called a hosted program tool", { cause }),
+  ),
   Effect.mapError(
     () =>
       new HostedBlenderToolError({

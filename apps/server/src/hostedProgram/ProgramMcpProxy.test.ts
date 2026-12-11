@@ -206,7 +206,7 @@ const setup = Effect.fnUntraced(function* (options?: { readonly command?: string
           }),
           Layer.mock(HostedProgram.HostedProgram)({
             agentGrant: ({ threadId, role, session }) =>
-              Effect.gen(function* () {
+              Effect.sync(() => {
                 const grant = grants.get(`${threadId}:${role}`);
                 return grant !== undefined &&
                   (grant.session === undefined || grant.session === session)
