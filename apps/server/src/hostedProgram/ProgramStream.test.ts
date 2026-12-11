@@ -1,9 +1,9 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  AuthSessionId,
   AuthOrchestrationReadScope,
   AuthTerminalOperateScope,
   AuthTerminalReadScope,
@@ -14,16 +14,31 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Redacted from "effect/Redacted";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { HttpRouter, HttpServer } from "effect/http";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
-import * as SessionStore from "../auth/SessionStore.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as HostedProgram from "./HostedProgram.ts";
 import { routeLayer } from "./ProgramStream.ts";
 
 const platformLayer = NodeHttpPlatform.layer.pipe(Layer.provideMerge(NodeServices.layer));
+
+// The server's own auth over an in-memory database: each socket carries a real media ticket.
+const layerAuth = EnvironmentAuth.layer.pipe(
+  Layer.provide(ManagedPolicy.layerTest()),
+  Layer.provide(SqlitePersistence.layerMemory),
+  Layer.provide(ServerSecretStore.layer),
+  Layer.provide(ServerEnvironment.layerIdentity),
+  Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-program-stream-test-" })),
+  Layer.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+);
 
 const serve = (
   scopes: ReadonlyArray<AuthEnvironmentScope>,
@@ -72,22 +87,6 @@ const serve = (
       programGrant: () => Effect.succeed({ _tag: "none" }),
       withProgramAgentLock: (_target, effect) => effect,
     });
-    const auth = Layer.merge(
-      Layer.mock(EnvironmentAuth.EnvironmentAuth, {
-        authenticateWebSocketUpgrade: () =>
-          Effect.succeed({
-            sessionId: AuthSessionId.make("blender-stream-test"),
-            subject: "blender-stream-test",
-            method: "bearer-access-token",
-            scopes,
-          }),
-      }),
-      Layer.mock(SessionStore.SessionStore, {
-        cookieName: "test",
-        legacyCookieName: undefined,
-        awaitInvalidation: () => Effect.never,
-      }),
-    );
     const services = yield* Layer.build(
       HttpRouter.serve(
         routeLayer.pipe(
@@ -95,14 +94,17 @@ const serve = (
           Layer.provide(platformLayer),
         ),
         { disableListenLog: true },
-      ).pipe(Layer.provideMerge(NodeHttpServer.layerTest), Layer.provide(auth)),
+      ).pipe(Layer.provideMerge(NodeHttpServer.layerTest), Layer.provideMerge(layerAuth)),
     );
     const server = Context.get(services, HttpServer.HttpServer);
+    const auth = Context.get(services, EnvironmentAuth.EnvironmentAuth);
+    const session = yield* auth.issueSession({ scopes });
+    const { ticket } = yield* auth.issueWebSocketTicket(session, { use: "media" });
     const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
     return yield* Effect.acquireRelease(
       Effect.sync(() => {
         const socket = new WebSocket(
-          `${origin}${route}/ws?threadId=thread-1&wsTicket=ticket${query}`,
+          `${origin}${route}/ws?threadId=thread-1&wsTicket=${encodeURIComponent(Redacted.value(ticket))}${query}`,
         );
         socket.binaryType = "arraybuffer";
         return socket;

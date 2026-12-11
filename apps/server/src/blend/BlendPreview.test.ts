@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -6,26 +7,36 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ServerSettings from "../serverSettings.ts";
+import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as KnownWorkspaces from "../workspace/KnownWorkspaces.ts";
 import * as WorkspaceEntries from "../workspace/WorkspaceEntries.ts";
 import * as WorkspaceFileSystem from "../workspace/WorkspaceFileSystem.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as BlendPreview from "./BlendPreview.ts";
 
+// Previews only read, which asks neither of these: writes do.
+const layerKnownWorkspaces = KnownWorkspaces.layer.pipe(
+  Layer.provide(ProjectStore.layer),
+  Layer.provide(GitVcsDriver.layer),
+  Layer.provide(ServerSettings.layerTest()),
+  Layer.provide(SqlitePersistence.layerMemory),
+);
+
 const layerTest = BlendPreview.layer.pipe(
   Layer.provide(
     WorkspaceFileSystem.layer.pipe(
-      Layer.provide(
-        Layer.mock(KnownWorkspaces.KnownWorkspaces)({ assertContains: () => Effect.void }),
-      ),
-      Layer.provide(Layer.mock(WorkspaceEntries.WorkspaceEntries)({})),
+      Layer.provide(layerKnownWorkspaces),
+      Layer.provide(WorkspaceEntries.layer),
       Layer.provide(WorkspacePaths.layer),
     ),
   ),
   Layer.provideMerge(
     ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-blend-test-" }),
   ),
-  Layer.provideMerge(NodeServices.layer),
+  Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
 const workspaceWithFixture = Effect.gen(function* () {

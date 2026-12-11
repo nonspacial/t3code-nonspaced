@@ -100,7 +100,14 @@ const layerWith = (
   return HostedProgramProfileConfirmations.layer.pipe(
     // No setup thread waits on these profiles.
     Layer.provide(
-      Layer.mock(HostedProgramSetup.HostedProgramSetup)({ confirmed: () => Effect.void }),
+      Layer.succeed(
+        HostedProgramSetup.HostedProgramSetup,
+        HostedProgramSetup.HostedProgramSetup.of({
+          installWithAgent: () => Effect.die("not used"),
+          createWithAgent: () => Effect.die("not used"),
+          confirmed: () => Effect.void,
+        }),
+      ),
     ),
     Layer.provideMerge(HostedProgramProfiles.layer),
     Layer.provideMerge(options.emitting === true ? emittingSettings : testSettings),

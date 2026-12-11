@@ -135,7 +135,8 @@ const layerFor = (input: {
         McpProviderSessions.layer,
         input.probes === undefined
           ? NetService.layer
-          : Layer.mock(NetService.NetService)({
+          : Layer.succeed(NetService.NetService, {
+              ...NetService.make(),
               reserveLoopbackPort: () => Effect.sync(() => input.probes!.shift() ?? 0),
             }),
         ServerConfig.layerTest(process.cwd(), { prefix: "t3-hosted-blender-agents-" }),
