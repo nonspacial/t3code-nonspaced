@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - zlib provides deflate and the PNG chunk CRC.
 import * as NodeZlib from "node:zlib";
 
 const chunk = (type: string, data: Uint8Array) => {

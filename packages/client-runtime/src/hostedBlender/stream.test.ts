@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off globalDate:off - drives the browser transport under fake timers and a moved system clock.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- drives the browser transport under fake timers and a moved system clock.
 import { HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 

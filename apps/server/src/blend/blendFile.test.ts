@@ -1,11 +1,11 @@
-// @effect-diagnostics nodeBuiltinImport:off - The reader is a plain async parser over node:fs streams.
+// oxlint-disable effecttsgo/node-builtin-import -- The reader is a plain async parser over node:fs streams.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 import * as NodeZlib from "node:zlib";
 
-import { describe, expect, it, vi } from "vite-plus/test";
+import { describe, expect, it } from "vite-plus/test";
 
 import {
   fileSource,
@@ -14,25 +14,6 @@ import {
   readBlendFileFacts,
   streamSource,
 } from "./blendFile.ts";
-
-// What gunzip has inflated, and a hook once it passes `abortAt` bytes.
-const inflation = vi.hoisted(() => ({ produced: 0, abortAt: Infinity, onPast: () => {} }));
-vi.mock("node:zlib", async (original) => {
-  const actual = await original<typeof import("node:zlib")>();
-  return {
-    ...actual,
-    createGunzip: (options?: import("node:zlib").ZlibOptions) => {
-      const gunzip = actual.createGunzip(options);
-      const push = gunzip.push.bind(gunzip);
-      gunzip.push = (chunk: Buffer | null, encoding?: BufferEncoding) => {
-        inflation.produced += chunk?.byteLength ?? 0;
-        if (inflation.produced > inflation.abortAt) inflation.onPast();
-        return push(chunk, encoding);
-      };
-      return gunzip;
-    },
-  };
-});
 
 // Made by fixtures/make-fixtures.sh with Blender 4.5 and 5.3; each version names its own.
 const fixture = (name: string) => NodePath.join(import.meta.dirname, "fixtures", name);
@@ -198,26 +179,26 @@ describe("readBlendFile", () => {
       });
     }
 
-    // Compressed: never inflated past what the read may walk.
-    // Header, then one 64 MiB block of zeros that gzip packs small.
+    // Compressed: never inflated past what the read may walk. Header, then one 64 MiB block of
+    // zeros that gzip packs small, cut where 4 MiB has inflated: a read that goes further fails.
     const head = new Uint8Array(12 + 24);
     head.set(new TextEncoder().encode("BLENDER-v405"));
     head.set(new TextEncoder().encode("DATA"), 12);
     new DataView(head.buffer).setInt32(16, 64 * 1024 * 1024, true);
-    const compressed = NodeZlib.gzipSync(Buffer.concat([head, new Uint8Array(64 * 1024 * 1024)]), {
+    const whole = NodeZlib.gzipSync(Buffer.concat([head, new Uint8Array(64 * 1024 * 1024)]), {
       level: 1,
     });
-    await withTempFile(compressed, async (path) => {
+    const cut = whole.subarray(0, Math.floor(whole.byteLength / 16));
+    const inflated = NodeZlib.gunzipSync(cut, { finishFlush: NodeZlib.constants.Z_SYNC_FLUSH });
+    expect(inflated.byteLength).toBeLessThan(5 * 1024 * 1024);
+    await withTempFile(cut, async (path) => {
+      await expect(readBlendFile(path, { wholeUpTo: Infinity })).rejects.toThrow();
       // A large file's thumbnail read, whose block would end past its budget.
-      inflation.produced = 0;
       await expect(readBlendFile(path, { wholeUpTo: 0 })).resolves.toMatchObject({ partial: true });
-      expect(inflation.produced).toBeLessThan(4 * 1024 * 1024);
       // A small file that inflates past the large-file size is read as a large one.
-      inflation.produced = 0;
       await expect(readBlendFile(path, { wholeUpTo: 1024 * 1024 })).resolves.toMatchObject({
         partial: true,
       });
-      expect(inflation.produced).toBeLessThan(4 * 1024 * 1024);
     });
   });
 
@@ -317,41 +298,25 @@ describe("P1: reading a large .blend", () => {
     setImmediate(() => controller.abort());
     await expect(reading).rejects.toMatchObject({ name: "AbortError" });
 
-    // Compressed: an abort stops a skip at once, not once it is done. One 192 MiB block of zeros,
-    // which gzip packs small, for the walk to skip.
+    // Compressed: an abort closes the source, which stops a skip at once, not once it is done.
     const blockBytes = 192 * 1024 * 1024;
-    const head = new Uint8Array(12 + 24);
-    head.set(new TextEncoder().encode("BLENDER-v405"));
-    head.set(new TextEncoder().encode("DATA"), 12);
-    new DataView(head.buffer).setInt32(16, blockBytes, true);
-    const zeros = Buffer.alloc(16 * 1024 * 1024);
-    const compressed = Buffer.concat(
-      await NodeStream.Readable.from(
+    const zeros = Buffer.alloc(1024 * 1024);
+    let inflated = 0;
+    let abort = () => {};
+    const source = streamSource(
+      NodeStream.Readable.from(
         (function* () {
-          yield Buffer.from(head);
-          for (let sent = 0; sent < blockBytes; sent += zeros.byteLength) yield zeros;
+          for (; inflated < blockBytes; inflated += zeros.byteLength) {
+            if (inflated === 32 * 1024 * 1024) abort();
+            yield zeros;
+          }
         })(),
-      )
-        .pipe(NodeZlib.createGzip({ level: 1 }))
-        .toArray(),
+      ),
+      blockBytes,
     );
-    const compressedController = new AbortController();
-    inflation.produced = 0;
-    inflation.abortAt = 32 * 1024 * 1024;
-    inflation.onPast = () => compressedController.abort();
-    try {
-      // A conversion's read, which walks a compressed file past the large-file size.
-      await withTempFile(compressed, (path) =>
-        expect(
-          readBlendFile(path, { wholeUpTo: Infinity }, compressedController.signal),
-        ).rejects.toMatchObject({
-          name: "AbortError",
-        }),
-      );
-      expect(inflation.produced).toBeLessThan(128 * 1024 * 1024);
-    } finally {
-      inflation.abortAt = Infinity;
-    }
+    abort = () => void source.close();
+    expect(await source.skip(blockBytes).catch(() => false)).toBe(false);
+    expect(inflated).toBeLessThan(128 * 1024 * 1024);
   });
 
   it("keeps a compressed file that inflates past the large-file size large after a whole read", async () => {

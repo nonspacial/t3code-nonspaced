@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- SQLite's own file lock is the queue's admission lock, shared by every process on the machine.
 import * as NodeSqlite from "node:sqlite";
 
 export interface RunRow {

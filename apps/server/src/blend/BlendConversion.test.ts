@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the test packs a compressed .blend with Node's zstd, and makes .blend files with a real Blender.
+// oxlint-disable effecttsgo/node-builtin-import -- the test packs a compressed .blend with Node's zstd, and makes .blend files with a real Blender.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

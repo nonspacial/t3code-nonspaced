@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - a stand-in for Blender Lab's add-on listens on a real loopback port.
 import * as NodeNet from "node:net";
 
 import { describe, expect, it } from "@effect/vitest";

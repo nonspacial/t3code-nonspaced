@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Skips the official-server cases where Blender Lab is not installed.
+// oxlint-disable effecttsgo/node-builtin-import -- Skips the official-server cases where Blender Lab is not installed.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -206,7 +206,7 @@ const setup = Effect.fnUntraced(function* (options?: { readonly command?: string
           }),
           Layer.mock(HostedProgram.HostedProgram)({
             agentGrant: ({ threadId, role, session }) =>
-              Effect.gen(function* () {
+              Effect.sync(() => {
                 const grant = grants.get(`${threadId}:${role}`);
                 return grant !== undefined &&
                   (grant.session === undefined || grant.session === session)

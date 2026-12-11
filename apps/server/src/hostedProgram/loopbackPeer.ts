@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the kernel's word order is the host's, and a socket's inode comes from its fd.
+// oxlint-disable effecttsgo/node-builtin-import -- the kernel's word order is the host's, and a socket's inode comes from its fd.
 import * as NodeFS from "node:fs";
 import type * as NodeNet from "node:net";
 import * as NodeOS from "node:os";

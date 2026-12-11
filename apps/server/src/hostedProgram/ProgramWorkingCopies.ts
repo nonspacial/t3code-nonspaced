@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - names a copy's record by a hash of its thread and
+// oxlint-disable effecttsgo/node-builtin-import -- names a copy's record by a hash of its thread and
 // path, and removes a held copy's folder only while empty, which FileSystem's remove can't.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -981,7 +981,14 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
           );
           yield* withFiles(
             WorkingCopies.assertSeparateCopy(copyPath, [...masters, recorded.master]),
-          ).pipe(Effect.mapError(() => new HostedProgramError({ reason: "copyNotSeparate" })));
+          ).pipe(
+            Effect.tapError((cause) =>
+              Effect.logDebug("a hosted program's working copy failed its separate-copy check", {
+                cause,
+              }),
+            ),
+            Effect.mapError(() => new HostedProgramError({ reason: "copyNotSeparate" })),
+          );
         }
         return yield* opening;
       }),
@@ -1103,6 +1110,12 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
               // Read through the copy itself, never a link it has become, and a save of it while
               // it is staged would install its previous version.
               const opened = yield* openMediaFile(record.path).pipe(
+                Effect.tapError((cause) =>
+                  Effect.logWarning(
+                    "couldn't open a hosted program's working copy to copy it back",
+                    { cause },
+                  ),
+                ),
                 Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
               );
               if (opened === null) {
@@ -1136,9 +1149,15 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
                   }
                   const now = changed(yield* masterRevisionOf(record.master));
                   if (now !== null) return now;
-                  yield* fileSystem
-                    .rename(staged, record.master)
-                    .pipe(Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })));
+                  yield* fileSystem.rename(staged, record.master).pipe(
+                    Effect.tapError((cause) =>
+                      Effect.logWarning(
+                        "couldn't move a hosted program's copied-back file over its master",
+                        { cause },
+                      ),
+                    ),
+                    Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+                  );
                   return null;
                 }),
               );

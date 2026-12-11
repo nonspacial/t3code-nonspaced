@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - one native watch per folder, filtered by name in its callback.
+// oxlint-disable effecttsgo/node-builtin-import -- one native watch per folder, filtered by name in its callback.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

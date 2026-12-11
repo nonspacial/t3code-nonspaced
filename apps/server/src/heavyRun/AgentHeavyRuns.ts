@@ -46,6 +46,7 @@ export class AgentHeavyRunError extends Schema.TaggedError<AgentHeavyRunError>()
       "badCwd",
       "notOwnRun",
     ]),
+    cause: Schema.optional(Schema.Defect()),
   },
 ) {
   override get message(): string {
@@ -326,7 +327,7 @@ const make = Effect.gen(function* () {
   const access = Effect.fn("AgentHeavyRuns.access")(function* (threadId: ThreadId) {
     const shell = yield* threads
       .getThreadShell(threadId)
-      .pipe(Effect.mapError(() => new AgentHeavyRunError({ reason: "modeUnread" })));
+      .pipe(Effect.mapError((cause) => new AgentHeavyRunError({ reason: "modeUnread", cause })));
     if (shell === null || shell.deletedAt !== null || shell.archivedAt !== null) {
       return yield* new AgentHeavyRunError({ reason: "threadGone" });
     }
@@ -380,10 +381,10 @@ const make = Effect.gen(function* () {
     const realRoot = yield* fileSystem.realPath(root).pipe(Effect.orElseSucceed(() => root));
     const real = yield* fileSystem
       .realPath(candidate)
-      .pipe(Effect.mapError(() => new AgentHeavyRunError({ reason: "badCwd" })));
+      .pipe(Effect.mapError((cause) => new AgentHeavyRunError({ reason: "badCwd", cause })));
     const info = yield* fileSystem
       .stat(real)
-      .pipe(Effect.mapError(() => new AgentHeavyRunError({ reason: "badCwd" })));
+      .pipe(Effect.mapError((cause) => new AgentHeavyRunError({ reason: "badCwd", cause })));
     if (info.type !== "Directory" || !isWithinRoot(path, real, realRoot)) {
       return yield* new AgentHeavyRunError({ reason: "badCwd" });
     }
@@ -886,7 +887,7 @@ const make = Effect.gen(function* () {
       // Stopping takes less than starting: any mode may stop its own thread's run.
       const shell = yield* threads
         .getThreadShell(threadId)
-        .pipe(Effect.mapError(() => new AgentHeavyRunError({ reason: "modeUnread" })));
+        .pipe(Effect.mapError((cause) => new AgentHeavyRunError({ reason: "modeUnread", cause })));
       if (shell === null || shell.deletedAt !== null) {
         return yield* new AgentHeavyRunError({ reason: "threadGone" });
       }
@@ -997,26 +998,25 @@ const make = Effect.gen(function* () {
           ? {}
           : { ran: HeavyRunQueue.preciseDuration(Math.max(0, endedAt - startedAt)) }),
       });
-      const unknown = exitOf(files.exit).pipe(
-        Effect.flatMap(({ code, endedAt }) =>
-          fileTail(files.output).pipe(
-            Effect.map((output): Ended => ({
-              _tag: "result",
-              result: {
-                id: found.id,
-                status: "finished",
-                exitCode: code,
-                ...timesOf(endedAt),
-                // Its row is gone, so only the peak its journal kept is known.
-                peak:
-                  found.peakBytes === undefined
-                    ? "unknown"
-                    : HeavyRunQueue.describePeak(found.peakBytes, found.budgetBytes),
-                output,
-              },
-            })),
-          ),
-        ),
+      const unknown = Effect.zipWith(
+        exitOf(files.exit),
+        fileTail(files.output),
+        ({ code, endedAt }, output): Ended => ({
+          _tag: "result",
+          result: {
+            id: found.id,
+            status: "finished",
+            exitCode: code,
+            ...timesOf(endedAt),
+            // Its row is gone, so only the peak its journal kept is known.
+            peak:
+              found.peakBytes === undefined
+                ? "unknown"
+                : HeavyRunQueue.describePeak(found.peakBytes, found.budgetBytes),
+            output,
+          },
+        }),
+      ).pipe(
         Effect.orElseSucceed((): Ended => ({
           _tag: "result",
           result: { id: found.id, status: "cancelled", reason: RESTART_LOST },

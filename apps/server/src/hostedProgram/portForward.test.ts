@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - the forwarder is checked against real loopback sockets.
 import * as NodeNet from "node:net";
 
 import { describe, expect, it } from "@effect/vitest";
