@@ -33,6 +33,15 @@ vi.mock(import("../localApi"), async (original) => ({
   readLocalApi: () => ({ contextMenu: { show: showContextMenu } }) as never,
 }));
 
+const SIDE_CHAT_TITLE = "مراجعة صفحة الإعدادات قبل إطلاق النسخة الجديدة (v2)";
+vi.mock(import("../state/entities"), async (original) => ({
+  ...(await original()),
+  useQuietThreadShell: ((ref: { readonly threadId: string } | null) =>
+    ref?.threadId === "side-chat-1"
+      ? { title: SIDE_CHAT_TITLE, lineage: { sideChat: true }, runtime: null }
+      : null) as never,
+}));
+
 const BROWSER_SURFACE: RightPanelSurface = {
   id: "browser:tab-1",
   kind: "preview",
@@ -40,7 +49,11 @@ const BROWSER_SURFACE: RightPanelSurface = {
 };
 const DIFF_SURFACE: RightPanelSurface = { id: "diff", kind: "diff" };
 
-function panel(activeSurface: RightPanelSurface, extra: Partial<RightPanelTabsProps> = {}) {
+function panel(
+  activeSurface: RightPanelSurface,
+  surfaces: RightPanelSurface[] = [BROWSER_SURFACE, DIFF_SURFACE],
+  extra: Partial<RightPanelTabsProps> = {},
+) {
   const noop = () => {};
   const props: RightPanelTabsProps = {
     mode: "inline",
@@ -53,7 +66,7 @@ function panel(activeSurface: RightPanelSurface, extra: Partial<RightPanelTabsPr
       isWeb: true,
       isDesktop: false,
     }),
-    surfaces: [BROWSER_SURFACE, DIFF_SURFACE],
+    surfaces,
     environmentId: EnvironmentId.make("environment-local"),
     activeSurfaceId: activeSurface.id,
     pendingSurfaceIds: new Set(),
@@ -146,7 +159,10 @@ describe("the Programs surface", () => {
       threadId: ThreadId.make("thread-1"),
     };
     const ui = () =>
-      panel(programs, { surfaces: [DIFF_SURFACE, programs], blenderThreadRef: threadRef });
+      panel(programs, undefined, {
+        surfaces: [DIFF_SURFACE, programs],
+        blenderThreadRef: threadRef,
+      });
     await using screen = await render(ui());
     await expect
       .element(screen.getByRole("button", { name: "Programs, 1 running" }))
@@ -177,7 +193,7 @@ describe("the Programs surface", () => {
       threadId: ThreadId.make("thread-1"),
     };
     await using screen = await render(
-      panel(programs, { surfaces: [programs], blenderThreadRef: threadRef }),
+      panel(programs, undefined, { surfaces: [programs], blenderThreadRef: threadRef }),
       { locale: "de" },
     );
     await expect
@@ -198,7 +214,9 @@ describe("the Programs surface", () => {
       environmentId: EnvironmentId.make("environment-1"),
       threadId: ThreadId.make("thread-1"),
     };
-    await using screen = await render(panel(DIFF_SURFACE, { blenderThreadRef: threadRef }));
+    await using screen = await render(
+      panel(DIFF_SURFACE, undefined, { blenderThreadRef: threadRef }),
+    );
     expect(blender.watched.every((watched) => watched === null)).toBe(true);
     await userEvent.click(screen.getByRole("button", { name: "Add panel surface" }));
     await userEvent.click(page.getByRole("menuitem", { name: /Programs/ }));
@@ -207,14 +225,18 @@ describe("the Programs surface", () => {
     // An empty pane's launcher offers it too, with the same K.
     openPane.mockClear();
     await screen.rerender(
-      panel(DIFF_SURFACE, { blenderThreadRef: threadRef, surfaces: [], activeSurfaceId: null }),
+      panel(DIFF_SURFACE, undefined, {
+        blenderThreadRef: threadRef,
+        surfaces: [],
+        activeSurfaceId: null,
+      }),
     );
     await expect.element(screen.getByRole("button", { name: /Programs/ })).toBeInTheDocument();
     await userEvent.keyboard("k");
     expect(openPane).toHaveBeenCalledWith(threadRef, "programs");
 
     // Where Hosted Blender is off, the entry isn't offered.
-    await screen.rerender(panel(DIFF_SURFACE, { blenderThreadRef: null }));
+    await screen.rerender(panel(DIFF_SURFACE, undefined, { blenderThreadRef: null }));
     await userEvent.click(screen.getByRole("button", { name: "Add panel surface" }));
     await expect.element(page.getByRole("menuitem", { name: /Files/ })).toBeInTheDocument();
     await expect.element(page.getByRole("menuitem", { name: /Programs/ })).not.toBeInTheDocument();
@@ -327,5 +349,24 @@ describe("preview file tab context menu", () => {
     });
     const keptItems = showContextMenu.mock.calls[1]?.[0] as Array<{ id: string; label: string }>;
     expect(keptItems.some((item) => item.id === "keep-open")).toBe(false);
+  });
+});
+
+describe("side chat tab", () => {
+  it("lays a right-to-left title out right to left in its tooltip", async () => {
+    const sideChat: RightPanelSurface = {
+      id: "thread:side-chat-1",
+      kind: "thread",
+      threadId: ThreadId.make("side-chat-1"),
+    };
+    await using screen = await render(panel(sideChat, [sideChat, DIFF_SURFACE]));
+    await screen.getByText(SIDE_CHAT_TITLE, { exact: true }).hover();
+    await vi.waitFor(() => {
+      expect(page.getByText(SIDE_CHAT_TITLE, { exact: true }).all()).toHaveLength(2);
+    });
+    const tooltipTitle = page.getByText(SIDE_CHAT_TITLE, { exact: true }).last();
+    await expect.element(tooltipTitle).toBeVisible();
+    expect(tooltipTitle.element().closest("button")).toBeNull();
+    expect(tooltipTitle.element().getAttribute("dir")).toBe("rtl");
   });
 });
