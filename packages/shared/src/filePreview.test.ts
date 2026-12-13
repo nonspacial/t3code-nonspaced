@@ -84,6 +84,16 @@ describe("workspace file previews", () => {
     expect(filePreviewKind({ name: "scene.json", mimeType: "application/json" })).toBe("text");
     expect(filePreviewKind({ name: "chair.obj", mimeType: "image/png" })).toBe("image");
   });
+
+  it("previews a .woff font that Chromium labels application/font-woff", () => {
+    expect(filePreviewKind({ name: "Inter.woff", mimeType: "application/font-woff" })).toBe("font");
+    expect(
+      filePreviewKind(
+        { name: "Inter.woff", mimeType: "application/font-woff" },
+        { richDocuments: false },
+      ),
+    ).toBe("unsupported");
+  });
   it.each([
     [
       "quarterly-report.DOCX",
