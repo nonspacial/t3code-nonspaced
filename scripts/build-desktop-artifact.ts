@@ -1176,8 +1176,10 @@ export const LINUX_HOSTED_PROGRAM_DEPENDS = {
   rpm: [
     "dbus-daemon",
     "gstreamer1",
-    // Fedora ships no x264enc; openh264 is its software encoder.
+    // Fedora ships no x264enc; openh264 is its software encoder. Naming Cisco's openh264 keeps dnf
+    // from meeting libopenh264 with the noopenh264 stub, which cannot encode.
     "gstreamer1-plugin-openh264",
+    "openh264",
     "gstreamer1-plugins-bad-free",
     "gstreamer1-plugins-base",
     "labwc",
@@ -3195,6 +3197,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     };
     // electron-builder's own rpm and pacman lists are stale (Arch dropped libappindicator-gtk3).
     buildConfig.rpm = {
+      afterRemove: path.join(repoRoot, "apps/desktop/resources/linux/rpm-after-remove.tpl"),
       fpm: [
         `${path.join(repoRoot, "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml")}=/usr/share/metainfo/com.t3tools.t3code.metainfo.xml`,
         `${path.join(repoRoot, "LICENSE")}=/usr/share/licenses/t3code/LICENSE`,
