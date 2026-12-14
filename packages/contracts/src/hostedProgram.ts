@@ -917,7 +917,7 @@ export type HostedProgramGpu = typeof HostedProgramGpu.Type;
 
 /**
  * Who holds the memory an open needs: a hosted program or a heavy run, with what it holds now
- * (or, unmeasured, what it may grow to). Clients word the sentence; `name` is the program and its
+ * (or, unmeasured, its budget). Clients word the sentence; `name` is the program and its
  * file, or the run's job, as written.
  */
 export const HostedProgramMemoryHolder = Schema.Struct({

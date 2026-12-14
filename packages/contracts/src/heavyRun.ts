@@ -34,7 +34,7 @@ export const HeavyRunProgram = Schema.Struct({
   holder: Schema.String,
   /** The program, and its file when it has one. */
   program: Schema.String,
-  /** What it may grow to: its profile's learned peak, else its expected size. */
+  /** Its file's measured peak, else its expected size: counted until its use is first read. */
   budgetBytes: NonNegativeInt,
   /** Memory it uses now, once measured. */
   usedBytes: Schema.optionalKey(NonNegativeInt),

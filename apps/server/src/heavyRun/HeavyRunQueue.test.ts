@@ -192,43 +192,61 @@ const job = (holder: string, command: string, budgetBytes?: number) => ({
 });
 
 describe("HeavyRunQueue", () => {
-  it.effect("admits against the floor, counting what running runs may still grow into", () =>
-    withState((stateDir) =>
-      Effect.gen(function* () {
-        const machine = new FakeMachine();
-        const queue = yield* makeQueue(machine, stateDir, 1001);
+  it.effect(
+    "admits against the floor, counting a running run at its budget until read, then at its use",
+    () =>
+      withState((stateDir) =>
+        Effect.gen(function* () {
+          const machine = new FakeMachine();
+          const queue = yield* makeQueue(machine, stateDir, 1001);
 
-        const a = yield* start(queue, job("A", "job-a", 40 * GiB));
-        expect(yield* a.next).toMatchObject({ type: "started", budgetBytes: 40 * GiB });
-        machine.run("job-a").memory = {
-          current: 10 * GiB,
-          unreclaimable: 10 * GiB,
-          peak: 10 * GiB,
-        };
-        machine.available = 90 * GiB;
+          const a = yield* start(queue, job("A", "job-a", 40 * GiB));
+          expect(yield* a.next).toMatchObject({ type: "started", budgetBytes: 40 * GiB });
+          // A isn't read yet: 100 free - its 40 - 50 = 10, below the floor.
+          const b = yield* start(queue, job("B", "job-b", 50 * GiB));
+          expect(yield* b.next).toMatchObject({
+            type: "waiting",
+            reason: "memory",
+            spareBytes: 40 * GiB,
+          });
 
-        // 90 free - 30 that A may still take - 40 = 20: exactly the floor.
-        const b = yield* start(queue, job("B", "job-b", 40 * GiB));
-        expect(yield* b.next).toMatchObject({ type: "started" });
-        machine.run("job-b").memory = { current: 10 * GiB, unreclaimable: 10 * GiB };
-        machine.available = 80 * GiB;
+          // Read at 10 GB, already off free memory: 90 - 50 = 40. What A may still grow into
+          // isn't held back.
+          machine.run("job-a").memory = {
+            current: 10 * GiB,
+            unreclaimable: 10 * GiB,
+            peak: 10 * GiB,
+          };
+          machine.available = 90 * GiB;
+          yield* TestClock.adjust("2 seconds");
+          expect(yield* b.next).toMatchObject({ type: "started" });
+          machine.run("job-b").memory = { current: 10 * GiB, unreclaimable: 10 * GiB };
+          machine.available = 80 * GiB;
 
-        // 80 - 30 - 30 - 10 = 10, below the floor.
-        const c = yield* start(queue, job("C", "job-c", 10 * GiB));
-        const waiting = yield* c.next;
-        expect(waiting).toMatchObject({ type: "waiting", reason: "memory", spareBytes: 0 });
-        expect(waiting.type === "waiting" && waiting.holders.map((run) => run.holder)).toEqual([
-          "A",
-          "B",
-        ]);
+          // 80 - 65 = 15, below the floor.
+          const c = yield* start(queue, job("C", "job-c", 65 * GiB));
+          const waiting = yield* c.next;
+          expect(waiting).toMatchObject({
+            type: "waiting",
+            reason: "memory",
+            spareBytes: 60 * GiB,
+          });
+          expect(waiting.type === "waiting" && waiting.holders.map((run) => run.holder)).toEqual([
+            "A",
+            "B",
+          ]);
 
-        yield* machine.exit("job-a", 0);
-        expect(yield* a.next).toMatchObject({ type: "finished", exitCode: 0, peakBytes: 10 * GiB });
-        machine.available = 90 * GiB;
-        yield* TestClock.adjust("2 seconds");
-        expect(yield* c.next).toMatchObject({ type: "started", budgetBytes: 10 * GiB });
-      }),
-    ),
+          yield* machine.exit("job-a", 0);
+          expect(yield* a.next).toMatchObject({
+            type: "finished",
+            exitCode: 0,
+            peakBytes: 10 * GiB,
+          });
+          machine.available = 90 * GiB;
+          yield* TestClock.adjust("2 seconds");
+          expect(yield* c.next).toMatchObject({ type: "started", budgetBytes: 65 * GiB });
+        }),
+      ),
   );
 
   it.effect("runs a command from inside a heavy run at once, in that run's scope, unrecorded", () =>
@@ -718,39 +736,7 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
-  it.effect("counts neither memory a run frees nor memory it takes between reads twice", () =>
-    withState((stateDir) =>
-      Effect.gen(function* () {
-        const machine = new FakeMachine();
-        const queue = yield* makeQueue(machine, stateDir, 1001);
-        const a = yield* start(queue, job("A", "job-a", 40 * GiB));
-        yield* a.next;
-        const held = (unreclaimable: number) => ({ current: unreclaimable, unreclaimable });
-
-        // Truly 55 free with A holding 10: 55 - 30 - 10 = 15, below the floor. A frees 9 GB
-        // while MemAvailable is read: 64 free with A holding 1 is still 15.
-        machine.available = 55 * GiB;
-        machine.run("job-a").memory = held(10 * GiB);
-        machine.onAvailableRead = () => {
-          machine.available = 64 * GiB;
-          machine.run("job-a").memory = held(1 * GiB);
-        };
-        const b = yield* start(queue, job("B", "job-b", 10 * GiB));
-        expect(yield* b.next).toMatchObject({ type: "waiting" });
-
-        // Truly 64 free with A holding 1: 15. A takes 9 GB as MemAvailable is read.
-        machine.onAvailableRead = () => {
-          machine.run("job-a").memory = held(10 * GiB);
-        };
-        machine.available = 64 * GiB;
-        machine.run("job-a").memory = held(1 * GiB);
-        const c = yield* start(queue, job("C", "job-c", 10 * GiB));
-        expect(yield* c.next).toMatchObject({ type: "waiting" });
-      }),
-    ),
-  );
-
-  it.effect("credits a running run only with memory the kernel can't reclaim", () =>
+  it.effect("shows a running run using only memory the kernel can't reclaim", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
         const machine = new FakeMachine();
@@ -759,11 +745,6 @@ describe("HeavyRunQueue", () => {
         yield* a.next;
         // 9 of A's 10 GB is file cache, which MemAvailable already counts as free.
         machine.run("job-a").memory = { current: 10 * GiB, unreclaimable: 1 * GiB };
-        machine.available = 75 * GiB;
-        // 75 - 39 - 20 = 16, below the floor; crediting all 10 GB would wrongly give 25.
-        const b = yield* start(queue, job("B", "job-b", 20 * GiB));
-        expect(yield* b.next).toMatchObject({ type: "waiting" });
-        // And it is shown using what it holds, not its file cache.
         const shown = (yield* queue.status).running.find((run) => run.holder === "A");
         expect(shown?.usedBytes).toBe(1 * GiB);
       }),
@@ -1642,10 +1623,11 @@ describe("describeRun", () => {
       },
       now,
     );
-    expect(small).toContain("uses 3 MB of its 614 MB budget");
-    expect(
-      HeavyRunQueue.describeRun({ ...run, state: "running", usedBytes: 2 * GiB }, now),
-    ).toContain("uses 2.0 GB of its 14.0 GB budget");
+    expect(small).toContain("uses 3 MB, running");
+    // Its budget counts only until its use is read, and is shown only then.
+    expect(HeavyRunQueue.describeRun({ ...run, state: "running" }, now)).toContain(
+      "is counted at its 14.0 GB budget until its use is read",
+    );
   });
 });
 
@@ -1658,45 +1640,58 @@ describe("HeavyRunQueue hosted programs", () => {
     budgetBytes,
   });
 
-  it.effect("makes heavy runs wait for a hosted program, crediting what it already uses", () =>
-    withState((stateDir) =>
-      Effect.gen(function* () {
-        const machine = new FakeMachine();
-        const queue = yield* makeQueue(machine, stateDir, 1001);
-        const scope = yield* Scope.make();
-        const hold = yield* queue
-          .holdProgram(blender("p1", "thread-1", 40 * GiB))
-          .pipe(Scope.provide(scope));
+  it.effect(
+    "makes heavy runs wait for a hosted program, counting its budget until it is read",
+    () =>
+      withState((stateDir) =>
+        Effect.gen(function* () {
+          const machine = new FakeMachine();
+          const queue = yield* makeQueue(machine, stateDir, 1001);
+          const scope = yield* Scope.make();
+          const hold = yield* queue
+            .holdProgram(blender("p1", "thread-1", 40 * GiB))
+            .pipe(Scope.provide(scope));
 
-        // 100 free - 40 the program may grow into - 50 = 10, below the floor, though no run runs.
-        const a = yield* start(queue, job("A", "job-a", 50 * GiB));
-        const waiting = yield* a.next;
-        expect(waiting).toMatchObject({ type: "waiting", reason: "memory", spareBytes: 40 * GiB });
-        expect(waiting.type === "waiting" && waiting.programs.map((p) => p.holder)).toEqual([
-          "thread-1",
-        ]);
-        expect(
-          waiting.type === "waiting" &&
-            HeavyRunQueue.describeWaiting(waiting, Date.parse(waiting.programs[0]!.since)),
-        ).toContain("thread-1 (Blender (scene.blend)) is a hosted program with a 40.0 GB budget");
+          // Not read yet: 100 free - its 40 - 50 = 10, below the floor, though no run runs.
+          const a = yield* start(queue, job("A", "job-a", 50 * GiB));
+          const waiting = yield* a.next;
+          expect(waiting).toMatchObject({
+            type: "waiting",
+            reason: "memory",
+            spareBytes: 40 * GiB,
+          });
+          expect(waiting.type === "waiting" && waiting.programs.map((p) => p.holder)).toEqual([
+            "thread-1",
+          ]);
+          expect(
+            waiting.type === "waiting" &&
+              HeavyRunQueue.describeWaiting(waiting, Date.parse(waiting.programs[0]!.since)),
+          ).toContain(
+            "thread-1 (Blender (scene.blend)) is a hosted program counted at its 40.0 GB budget until its use is read",
+          );
 
-        // It now uses 30 of them: 70 free - 10 still to grow - 50 = 10, still waiting.
-        yield* hold.report({ usedBytes: 30 * GiB, gpuUsedBytes: 2 * GiB });
-        machine.available = 70 * GiB;
-        const status = yield* queue.status;
-        expect(status.programs).toMatchObject([
-          { id: "p1", holder: "thread-1", usedBytes: 30 * GiB, gpuUsedBytes: 2 * GiB },
-        ]);
-        yield* TestClock.adjust("2 seconds");
+          // Read at 30 GB, already off free memory: 70 - 50 = 20, the floor. What it may still
+          // grow into isn't held back.
+          yield* hold.report({ usedBytes: 30 * GiB, gpuUsedBytes: 2 * GiB });
+          machine.available = 70 * GiB;
+          const [program] = (yield* queue.status).programs ?? [];
+          expect(program).toMatchObject({
+            id: "p1",
+            holder: "thread-1",
+            usedBytes: 30 * GiB,
+            gpuUsedBytes: 2 * GiB,
+          });
+          expect(HeavyRunQueue.describeProgram(program!, Date.parse(program!.since))).toBe(
+            "thread-1 (Blender (scene.blend)) is a hosted program using 30.0 GB, 2.0 GB of GPU memory, open 0 min",
+          );
+          yield* TestClock.adjust("2 seconds");
+          expect(yield* a.next).toMatchObject({ type: "started" });
 
-        // It quits; nothing ever stopped it.
-        yield* Scope.close(scope, Exit.void);
-        machine.available = 100 * GiB;
-        yield* TestClock.adjust("2 seconds");
-        expect(yield* a.next).toMatchObject({ type: "started" });
-        expect((yield* queue.status).programs).toEqual([]);
-      }),
-    ),
+          // It quits; nothing ever stopped it.
+          yield* Scope.close(scope, Exit.void);
+          expect((yield* queue.status).programs).toEqual([]);
+        }),
+      ),
   );
 
   it.effect("learns each profile's peaks, keeping the largest of its recent runs", () =>
@@ -1841,32 +1836,54 @@ describe("HeavyRunQueue hosted programs", () => {
     ),
   );
 
-  it.effect("credits no GPU use once a reading turns unknown, and keeps the peak it saw", () =>
-    withState((stateDir) =>
-      Effect.gen(function* () {
-        const machine = new FakeMachine();
-        const queue = yield* makeQueue(machine, stateDir, 1001);
-        const gpu = Effect.succeed({ budgetBytes: 5 * GiB, room: 10 * GiB });
-        yield* Effect.scoped(
-          Effect.gen(function* () {
-            const hold = yield* queue.holdProgram({
-              ...blender("p1", "thread-1", GiB),
-              gpuBudgetBytes: 6 * GiB,
-            });
-            // Using 5 of its 6: 1 still to grow, so 9 of the GPU's 10 are spare.
-            yield* hold.report({ usedBytes: GiB, gpuUsedBytes: 5 * GiB });
-            // Unknown now: it may use none or all of its budget, so all 6 count again.
-            yield* hold.report({ usedBytes: GiB, gpuUsedBytes: undefined });
-            expect((yield* queue.status).programs).toMatchObject([{ id: "p1" }]);
-            expect((yield* queue.status).programs?.[0]?.gpuUsedBytes).toBeUndefined();
-            expect(
-              yield* queue.reserveProgram({ ...blender("r2", "thread-2", GiB), gpu }),
-            ).toMatchObject({ reserved: false, short: "gpuMemory" });
-          }),
-        );
-        expect(yield* queue.programPeaks("blender")).toMatchObject({ gpuPeakBytes: 5 * GiB });
-      }),
-    ),
+  it.effect(
+    "counts an open program's GPU budget until its use is read, then only what it uses",
+    () =>
+      withState((stateDir) =>
+        Effect.gen(function* () {
+          const machine = new FakeMachine();
+          const queue = yield* makeQueue(machine, stateDir, 1001);
+          // The card's room below 90%, as read now: what programs use is already off it.
+          const need = (budgetBytes: number) => Effect.succeed({ budgetBytes, room: 10 * GiB });
+          yield* Effect.scoped(
+            Effect.gen(function* () {
+              const holds = yield* Effect.forEach(["p1", "p2"], (id) =>
+                queue.holdProgram({ ...blender(id, `thread-${id}`, GiB), gpuBudgetBytes: 8 * GiB }),
+              );
+              // Not read yet, so not in the card's reading: their budgets count.
+              expect(
+                yield* queue.reserveProgram({ ...blender("r1", "thread-3", GiB), gpu: need(GiB) }),
+              ).toMatchObject({ reserved: false, short: "gpuMemory" });
+              // Read at 1 GB each, budgets of 8: their growth is no longer held back.
+              for (const hold of holds) yield* hold.report({ usedBytes: GiB, gpuUsedBytes: GiB });
+              expect(
+                yield* queue.reserveProgram({
+                  ...blender("r2", "thread-3", GiB),
+                  gpu: need(9 * GiB),
+                }),
+              ).toMatchObject({ reserved: true });
+              yield* queue.unreserveProgram("r2");
+              // An open past the card's actual room still waits.
+              expect(
+                yield* queue.reserveProgram({
+                  ...blender("r3", "thread-3", GiB),
+                  gpu: need(11 * GiB),
+                }),
+              ).toMatchObject({ reserved: false, short: "gpuMemory" });
+              // Unknown now: it may use none or all of its budget, so all 8 count again.
+              yield* holds[0]!.report({ usedBytes: GiB, gpuUsedBytes: undefined });
+              expect((yield* queue.status).programs?.[0]?.gpuUsedBytes).toBeUndefined();
+              expect(
+                yield* queue.reserveProgram({
+                  ...blender("r4", "thread-3", GiB),
+                  gpu: need(5 * GiB),
+                }),
+              ).toMatchObject({ reserved: false, short: "gpuMemory" });
+            }),
+          );
+          expect(yield* queue.programPeaks("blender")).toMatchObject({ gpuPeakBytes: GiB });
+        }),
+      ),
   );
 
   it.effect("reserves a person's open in one step, refusing a second that no longer fits", () =>

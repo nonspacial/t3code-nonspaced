@@ -16946,6 +16946,8 @@ const fakeBudgets = Effect.fn(function* (options: {
   const cancelled: Array<string> = [];
   const reserved: Array<string> = [];
   const unreserved: Array<string> = [];
+  /** What each reserved or admitted open is listed as in the queue. */
+  const labels: Array<string> = [];
   let short = options.short;
   const waitingSeen = yield* Deferred.make<string>();
   const reservedSeen = yield* Deferred.make<void>();
@@ -16954,6 +16956,7 @@ const fakeBudgets = Effect.fn(function* (options: {
     reserve: (input) =>
       Effect.sync(() => {
         reserved.push(input.id);
+        labels.push(input.program);
         return short;
       }).pipe(
         Effect.tap(() => Deferred.succeed(reservedSeen, undefined)),
@@ -16968,6 +16971,7 @@ const fakeBudgets = Effect.fn(function* (options: {
     admit: (input, onWaiting) =>
       Effect.gen(function* () {
         admitted.push(input.id);
+        labels.push(input.program);
         if (options.admitAtOnce === true) return "admitted" as const;
         const text = "waiting for memory: thread-9 (Blender (city.blend)) holds 30.0 GB";
         waitingTexts.set(input.id, text);
@@ -16997,6 +17001,7 @@ const fakeBudgets = Effect.fn(function* (options: {
     cancelled,
     reserved,
     unreserved,
+    labels,
     /** Memory frees up: a person's open fits from now on. */
     roomy: () => {
       short = undefined;
@@ -17039,6 +17044,10 @@ describe("Memory budgets", () => {
         .open({ threadId, relativePath: "drawing.fcad", workingCopy: true }, { profile: FAKECAD })
         .pipe(Effect.provideService(HostedProgram.MemoryCheck, "ask"), Effect.flip);
       expect(refusedCopy).toMatchObject({ reason: "notEnoughMemory" });
+      expect(budgets.labels).toEqual([
+        "FakeCAD (drawing.fcad)",
+        "FakeCAD (drawing.fcad, working copy)",
+      ]);
       expect(NodeFS.readdirSync(dir).filter((name) => name.endsWith(".fcad"))).toEqual([
         "drawing.fcad",
       ]);
@@ -17307,8 +17316,11 @@ describe("Memory budgets", () => {
           budgets: budgets.service,
           waitTimings: WAIT,
         });
-        const opening = yield* programs.open(budgetCall).pipe(Effect.forkScoped);
+        const opening = yield* programs
+          .open({ ...budgetCall, workingCopy: true })
+          .pipe(Effect.forkScoped);
         yield* budgets.waitingSeen;
+        expect(budgets.labels).toEqual(["FakeCAD (drawing.fcad, working copy)"]);
         expect((yield* programs.status({ threadId, session: "session-1" })).programs).toEqual([
           {
             profile: "fakecad",
@@ -17318,9 +17330,9 @@ describe("Memory budgets", () => {
           },
         ]);
         yield* TestClock.adjust(WAIT.callBudget);
-        expect(yield* Fiber.join(opening)).toEqual({
+        expect(yield* Fiber.join(opening)).toMatchObject({
           profile: "fakecad",
-          opened: "direct",
+          opened: "workingCopy",
           status: "waiting",
           waiting: "waiting for memory: thread-9 (Blender (city.blend)) holds 30.0 GB",
         });

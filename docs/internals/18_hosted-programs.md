@@ -304,8 +304,17 @@ by its own old socket.
 ## Memory and GPU budgets
 
 A running program holds memory in the machine's heavy-run queue for the threads using it, so every
-T3 home and `t3 heavy-run` sees it: heavy runs wait for the room it may still grow into, and nothing
-stops it for memory, since it may hold unsaved work. A shared program counts once.
+T3 home and `t3 heavy-run` sees it, and nothing stops it for memory, since it may hold unsaved work.
+A shared program counts once.
+
+Admission counts open programs and running runs at their actual use, which MemAvailable and the
+card's reading already exclude; room they may grow into is not held back (the owner's call, after
+reserves for growth kept opens waiting with gigabytes free). The only margins are the 5% RAM floor
+and the 90%-of-card GPU cap. One not read yet (an admitted open, a reservation, a launch before its
+first sample) counts at its whole budget instead, so two decisions back to back can't both take the
+room it is about to fill. A reading taken while a program is still loading its file counts low, and
+nothing covers that. An open needs its file's measured peaks with no margin added, else the
+profile's seed.
 
 An agent's open waits in the queue and, once admitted, the program's hold takes the row over under
 the same id, so it counts once with no gap. An open admitted after its call answered checks again

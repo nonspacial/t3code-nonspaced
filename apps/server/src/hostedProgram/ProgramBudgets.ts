@@ -19,7 +19,7 @@ import type * as Scope from "effect/Scope";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as GpuMemory from "./gpuMemory.ts";
 
-/** What a program may grow to: learned from its profile's runs, else what the profile expects. */
+/** What a program's open needs: its file's measured peaks, else what the profile expects. */
 export interface ProgramBudget {
   readonly memoryBytes: number;
   readonly gpuMemoryBytes: number;
@@ -53,7 +53,7 @@ export interface TrackedProgram {
 }
 
 /**
- * Hosted programs against the machine's memory and GPU memory: what each may grow to, whether
+ * Hosted programs against the machine's memory and GPU memory: what each open needs, whether
  * an open fits, an agent's open waiting in the heavy-run queue, and running programs counted as
  * holders. Nothing here stops a program for memory.
  */
@@ -111,7 +111,6 @@ export class ProgramBudgets extends Context.Service<
 const KiB = 1024;
 // What an unmeasured program with no expected size is budgeted: a modest app, no GPU room.
 const DEFAULT_MEMORY_BYTES = 2 * 1024 ** 3;
-const LEARNED_MARGIN = 1.1;
 // Opening waits or asks once the program's card would pass this share of its memory.
 const GPU_SHARE = 0.9;
 // Settings lists every program's use, so it is sampled whether or not anyone watches.
@@ -205,12 +204,12 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
       const measured = peaks.peakBytes !== undefined;
       return {
         memoryBytes: measured
-          ? Math.round(peaks.peakBytes! * LEARNED_MARGIN)
+          ? peaks.peakBytes!
           : (expected?.expectedMemory ?? DEFAULT_MEMORY_BYTES),
         // The GPU seed stands until a GPU reading replaces it, a learned memory peak or not.
         gpuMemoryBytes:
           peaks.gpuPeakBytes !== undefined
-            ? Math.round(peaks.gpuPeakBytes * LEARNED_MARGIN)
+            ? peaks.gpuPeakBytes
             : (expected?.expectedGpuMemory ?? 0),
         measured,
       };
@@ -444,7 +443,6 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
 
 export const layer = Layer.effect(ProgramBudgets, make({ procRoot: "/proc" }));
 
-/** `Blender (scene.blend)`: the program, and its file when it has one. */
 /**
  * What a program's peaks are learned under: its profile, and the file it opens with any working
  * copy's `.wip-<tag>` dropped, so every copy of one master shares the master's budget.
@@ -454,5 +452,15 @@ const learnedUnder = (profile: HostedProgramProfile, file: string | null) =>
     ? profile.id
     : `${profile.id}:${file.replace(/\.wip-[^./\\]+(?=\.[^./\\]*$|$)/, "")}`;
 
-export const programLabel = (profile: HostedProgramProfile, file: string | null) =>
-  file === null || file === "" ? profile.name : `${profile.name} (${file.split(/[\\/]/).pop()})`;
+/**
+ * `Blender (scene.blend)`: the program, and its file when it has one. An open whose working copy
+ * of `file` isn't made yet is `Blender (scene.blend, working copy)`, never read as the master's.
+ */
+export const programLabel = (
+  profile: HostedProgramProfile,
+  file: string | null,
+  options?: { readonly workingCopy?: boolean | undefined },
+) =>
+  file === null || file === ""
+    ? profile.name
+    : `${profile.name} (${file.split(/[\\/]/).pop()}${options?.workingCopy === true ? ", working copy" : ""})`;
