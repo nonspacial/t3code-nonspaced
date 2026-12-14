@@ -11,7 +11,6 @@ import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
-import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -66,7 +65,11 @@ export const launchSetupThread = Effect.fn("HostedProgramSetup.launchThread")(fu
   const commandId = CommandId.make(
     `hosted-program-setup:${yield* random.uuidV4().pipe(Effect.mapError(failLaunch))}`,
   );
-  const launched = yield* ThreadLaunch.ThreadLaunchService.pipe(
+  // Loaded on use: a static import closes a cycle back through ProviderSessionManager.
+  const { ThreadLaunchService } = yield* Effect.promise(
+    () => import("../orchestration-v2/ThreadLaunchService.ts"),
+  );
+  const launched = yield* ThreadLaunchService.pipe(
     Effect.flatMap((launches) =>
       launches.launch({
         commandId,
