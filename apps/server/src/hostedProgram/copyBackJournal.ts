@@ -5,6 +5,7 @@ import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
 import { readFileRevision } from "../assets/MediaFile.ts";
+import { processStartTime } from "../heavyRun/HeavyRunHost.ts";
 
 /**
  * An agent's copy-back, kept on disk from its start until its thread has heard how it went, so a
@@ -73,10 +74,19 @@ const outcomeOf = Effect.fnUntraced(function* (journal: CopyBackJournal) {
   return `T3 Code restarted during program_copy_back into ${master}, and the master has changed since, so T3 can't tell whether ${what} landed. Check the master before copying back again.`;
 });
 
+/** The process telling a journal: the claim is that process's until it has gone. */
+export interface JournalOwner {
+  readonly pid: number;
+  readonly startTime: string;
+}
+
+const CLAIM = /^(.+)\.reporting-(\d+)-(.+)$/;
+
 /**
  * Tells each thread how a copy-back left by an earlier server went, removes what it staged beside
- * the master, and forgets it once told. A journal is taken by renaming it first, so two servers of
- * one home never both tell it.
+ * the master, and forgets it once told. A journal is taken by renaming it to a name that says who
+ * took it, in one step, so two servers never both tell it, and a claim whose process has gone is
+ * taken again: its thread may not have heard, and the send's ids make a repeat a replay.
  */
 export const reconcileCopyBackJournals = Effect.fn("CopyBackJournal.reconcile")(function* (
   dir: string,
@@ -85,13 +95,17 @@ export const reconcileCopyBackJournals = Effect.fn("CopyBackJournal.reconcile")(
     readonly threadId: string;
     readonly text: string;
   }) => Effect.Effect<boolean>,
+  self: JournalOwner,
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const names = yield* fileSystem.readDirectory(dir).pipe(Effect.orElseSucceed(() => []));
-  for (const name of names.filter((each) => each.endsWith(".json"))) {
-    const id = name.slice(0, -".json".length);
-    const taken = path.join(dir, `${id}.reporting`);
+  for (const name of names) {
+    const claim = CLAIM.exec(name);
+    const id = name.endsWith(".json") ? name.slice(0, -".json".length) : claim?.[1];
+    if (id === undefined) continue;
+    if (claim !== null && (yield* processStartTime(Number(claim[2]))) === claim[3]) continue;
+    const taken = path.join(dir, `${id}.reporting-${self.pid}-${self.startTime}`);
     const claimed = yield* fileSystem.rename(path.join(dir, name), taken).pipe(Effect.option);
     if (Option.isNone(claimed)) continue;
     const journal = yield* fileSystem
@@ -116,7 +130,7 @@ export const reconcileCopyBackJournals = Effect.fn("CopyBackJournal.reconcile")(
       yield* fileSystem.remove(taken, { force: true }).pipe(Effect.ignore);
     } else {
       // Left for the next start to tell.
-      yield* fileSystem.rename(taken, path.join(dir, name)).pipe(Effect.ignore);
+      yield* fileSystem.rename(taken, path.join(dir, `${id}.json`)).pipe(Effect.ignore);
     }
   }
 });

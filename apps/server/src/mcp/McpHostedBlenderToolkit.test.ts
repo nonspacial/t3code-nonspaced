@@ -823,7 +823,7 @@ const programLayerFor = (input: {
   /** Each copy-back asked of the service, with a heavy-run queue to merge through. */
   readonly copyBacks?: Array<{ readonly merge: boolean; readonly backup: string | undefined }>;
   /** The service refuses each copy-back so; by default it copies. */
-  readonly copyBackRefused?: "masterOpen";
+  readonly copyBackRefused?: "masterOpen" | "copyUnsaved";
   /** A copy-back that reaches these steps, runs `after`, and never ends, as a server stops it. */
   readonly copyBackStops?: {
     readonly phases: ReadonlyArray<CopyBackPhase>;
@@ -1172,6 +1172,26 @@ describe("program_* tools", () => {
         };
         const before = (yield* readFileRevision(master))!;
 
+        // Refused within the call (its copy unsaved): the call said so, and nothing is left to tell.
+        const refused = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: ["Torus"] },
+          programsCaller,
+        ).pipe(
+          Effect.provide(
+            programLayerFor({
+              state: fakecadState,
+              copyBacks: [],
+              copyBackRefused: "copyUnsaved",
+              baseDir: NodePath.join(dir, "server"),
+              workspace: dir,
+              masterPath: "hero.blend",
+              sends,
+            }),
+          ),
+        );
+        expect(refused.isError).toBe(true);
+
         // Stopped as Blender merged: the master is as it was, and the staging folder goes.
         const merging = staging(".t3-copy-back-one");
         const running = yield* call(
@@ -1180,13 +1200,9 @@ describe("program_* tools", () => {
           programsCaller,
         ).pipe(Effect.provide(stopping([{ phase: "merging", staging: merging, before }])));
         expect(running.structuredContent).toMatchObject({ status: "running" });
-        yield* Effect.provide(Queue.take(sends), restarted).pipe(
-          Effect.map((sent) =>
-            expect(sent.text).toContain(
-              "before it replaced the master, so the master is as it was",
-            ),
-          ),
-        );
+        const stopped = yield* Effect.provide(Queue.take(sends), restarted);
+        expect(stopped.text).toContain("before it replaced the master, so the master is as it was");
+        expect(stopped.text).toContain("Cape");
         expect(NodeFS.existsSync(merging)).toBe(false);
         expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
 

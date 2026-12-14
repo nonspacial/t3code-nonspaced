@@ -1242,9 +1242,6 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
   }) {
     const { record } = input;
     const stagedRevision = yield* readFileRevision(input.staged);
-    // Asked again here, since a merge can take minutes: the desktop Blender's next save would
-    // undo the copy-back. Outside the claim lock, so its probe never holds up other opens.
-    yield* refuseOpenMaster(record);
     // Checked again as it is replaced: no hosted program claims a file meanwhile.
     const answer = yield* claimLock.withPermits(1)(
       Effect.gen(function* () {
@@ -1273,6 +1270,9 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
           input.backup === undefined
             ? undefined
             : yield* keepLastVersion(record.master, input.staged, input.backup);
+        // Last of all, as close to the rename as it can be: the desktop Blender's next save would
+        // undo the copy-back. Only its add-on could close the gap left after its answer.
+        yield* refuseDesktopMaster(record);
         yield* fileSystem.rename(input.staged, record.master).pipe(
           Effect.tapError((cause) =>
             Effect.logWarning("couldn't move a hosted program's copied-back file over its master", {
@@ -1411,6 +1411,10 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     if ((yield* claimedBy(record.master)) !== undefined) {
       return yield* new HostedProgramError({ reason: "masterOpen" });
     }
+    yield* refuseDesktopMaster(record);
+  });
+
+  const refuseDesktopMaster = Effect.fnUntraced(function* (record: WorkingCopyRecord) {
     const profile = profileNamed(record.profile);
     const extension = profile === null ? undefined : hookOf(profile).extension;
     if (extension !== undefined) yield* extension.refuseDesktopMaster(record.master);

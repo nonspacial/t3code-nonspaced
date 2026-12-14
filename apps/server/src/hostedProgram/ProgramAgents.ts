@@ -41,6 +41,7 @@ import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
+import { processStartTime } from "../heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -1363,12 +1364,14 @@ const make = Effect.gen(function* () {
         Effect.ensuring(Effect.sync(() => copyBacks.delete(key))),
         Effect.forkIn(layerScope, { startImmediately: true }),
       );
+      // Answered within the call, success or refusal, the agent has heard: nothing to keep.
       const answered = yield* Deferred.await(finished).pipe(
+        Effect.exit,
         Effect.timeoutOption(timings.callBudget),
       );
       if (Option.isSome(answered)) {
         yield* forget(id);
-        return answered.value;
+        return yield* answered.value;
       }
       // Past the call's budget: the thread hears how it went, as a heavy run's result reaches it,
       // and the journal keeps what it is told until it has been.
@@ -1436,7 +1439,16 @@ const make = Effect.gen(function* () {
       onNone: () => Effect.void,
       onSome: (found) => found.awaitCommandReady.pipe(Effect.ignore),
     }).pipe(
-      Effect.andThen(reconcileCopyBackJournals(journals.value, tellThread)),
+      Effect.andThen(
+        Effect.gen(function* () {
+          const self = {
+            pid: process.pid,
+            // Unknown off Linux: such a claim is taken again by any later start.
+            startTime: (yield* processStartTime(process.pid)) ?? "unknown",
+          };
+          yield* reconcileCopyBackJournals(journals.value, tellThread, self);
+        }),
+      ),
       Effect.provideContext(context),
       Effect.catchCause((cause) =>
         Effect.logWarning("couldn't tell threads about copy-backs a restart stopped", { cause }),

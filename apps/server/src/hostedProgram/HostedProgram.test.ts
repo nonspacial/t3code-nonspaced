@@ -8710,6 +8710,25 @@ describe("Master Blenders' endings", () => {
         .pipe(Effect.flip);
       expect(refused.reason).toBe("masterOpen");
       expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
+
+      // Or as the rename is about to happen, after everything else it waits on.
+      desktop.set({ _tag: "none" });
+      const late = yield* service
+        .copyBack(
+          { threadId },
+          {
+            merge: ({ out }) => Effect.sync(() => NodeFS.writeFileSync(out, "merged\n")),
+            onPhase: ({ phase }) =>
+              Effect.sync(() => {
+                if (phase === "installing") {
+                  desktop.set({ _tag: "open", filepath: master, dirty: false });
+                }
+              }),
+          },
+        )
+        .pipe(Effect.flip);
+      expect(late.reason).toBe("masterOpen");
+      expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
     }).pipe(Effect.scoped),
   );
 
