@@ -8133,6 +8133,47 @@ describe("Master Blenders", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.live("never keeps a master the pane left while its open waited to start", () =>
+    Effect.gen(function* () {
+      // It reports unsaved changes, but has none by the time it is asked to quit.
+      const host = yield* masterHost({ dirty: true });
+      const { service } = host;
+      const waiting = yield* Deferred.make<void>();
+      const gate = yield* Deferred.make<void>();
+      // Held at its prelaunch authorization, as an open waits on memory or the desktop probe.
+      const opening = yield* service
+        .openMaster(
+          { threadId, relativePath: "cube.blend" },
+          {
+            authorize: Deferred.succeed(waiting, undefined).pipe(
+              Effect.andThen(Deferred.await(gate)),
+            ),
+          },
+        )
+        .pipe(Effect.forkScoped);
+      yield* Deferred.await(waiting);
+      // The pane switches back to the working copy meanwhile: nothing runs yet to quit.
+      yield* service.quit({ threadId, save: false, role: "master" }, { profile: "blender" });
+      yield* Deferred.succeed(gate, undefined);
+      yield* Fiber.join(opening);
+      // What the open started goes again, and the pane holds nothing for a later copy-back.
+      yield* service.masterState(threadId).pipe(
+        Stream.filter((state) => state.status === "notOpen"),
+        Stream.runHead,
+      );
+      expect(host.launches()).toBe(1);
+      const agent = { agentSession: "session-1" };
+      yield* service.openMaster({ threadId, relativePath: "cube.blend" }, agent);
+      yield* service.masterState(threadId).pipe(
+        Stream.filter((state) => state.status === "running" && state.dirty),
+        Stream.runHead,
+      );
+      const stopped = yield* watchMaster(service, threadId);
+      expect(yield* service.closeMaster(threadId, agent)).toBe("closed");
+      yield* stopped;
+    }).pipe(Effect.scoped),
+  );
+
   it.live(
     "keeps an agent's access when its close finds unsaved changes, to save and close again",
     () =>

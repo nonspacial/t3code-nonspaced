@@ -931,6 +931,11 @@ const make = Effect.gen(function* () {
   };
   // Masters whose last start failed, by real path, until they are opened again.
   const failedMasters = new Map<string, HostedProgramProfileId>();
+  /**
+   * How often each thread's pane has left its Master side. A person's open that sees a release
+   * arrive while it waits never shows the master: the release ran first, with nothing yet to quit.
+   */
+  const paneReleases = new Map<ThreadId, number>();
   // By `programSlot`.
   const masterStates = yield* SubscriptionRef.make<ReadonlyMap<string, HostedBlenderMasterState>>(
     new Map(),
@@ -4937,6 +4942,10 @@ const make = Effect.gen(function* () {
   ) {
     const asked = options?.profile;
     yield* Effect.annotateCurrentSpan({ threadId, save, role, profile: asked });
+    // The pane leaving its Master side, counted as it arrives, so an open still waiting sees it.
+    if (role === "master" && master === undefined) {
+      paneReleases.set(threadId, (paneReleases.get(threadId) ?? 0) + 1);
+    }
     // A master by its own key, from the Running Blenders list: it may have no thread left.
     const byKey = master === undefined ? undefined : instances.get(master);
     const found = byKey?.role === "master" ? byKey : instanceFor(threadId, role, asked);
@@ -5642,6 +5651,7 @@ const make = Effect.gen(function* () {
       | undefined,
     recover: string | null | undefined,
   ) {
+    const releasesAtOpen = paneReleases.get(threadId) ?? 0;
     yield* afterSalvage;
     // The thread's known master opens in the program its working copy did.
     const profile =
@@ -5714,8 +5724,11 @@ const make = Effect.gen(function* () {
         );
         if (joined._tag === "desktop") return joined;
         // The person's open shows it in the pane, once it opened; an agent's holds it only for
-        // its copy-back.
-        if (options?.agentSession === undefined) known.shown = true;
+        // its copy-back. Left while it opened, it lets go of what it started.
+        if (options?.agentSession === undefined) {
+          if ((paneReleases.get(threadId) ?? 0) === releasesAtOpen) known.shown = true;
+          else yield* inMasterQueue(file.filePath)(releaseHold(known));
+        }
         return { ...joined, shown: known.shown };
       }),
     );
