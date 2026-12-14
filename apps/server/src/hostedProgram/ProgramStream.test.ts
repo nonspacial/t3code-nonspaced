@@ -61,6 +61,7 @@ const serve = (
       reopenMaster: () => Effect.die("unused"),
       knowMaster: () => Effect.die("unused"),
       releaseMaster: () => Effect.void,
+      closeMaster: () => Effect.succeed("notOpen" as const),
       moveIntoT3: () => Effect.die("unused"),
       masterState: () => Stream.empty,
       makeWorkingCopy: () => Effect.die("unused"),

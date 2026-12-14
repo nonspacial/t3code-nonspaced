@@ -457,7 +457,10 @@ export const HostedBlenderQuitInput = Schema.Struct({
    * Blender has another file open by then, so neither choice reaches another file.
    */
   openFile: Schema.optionalKey(HostedBlenderKeptFile),
-  /** Quitting the master Blender quits it for every thread sharing it. */
+  /**
+   * The thread's master Blender: the thread stops holding it, and it quits once no other thread or
+   * agent copy-back holds it. By `master` key it quits for every thread.
+   */
   role: Schema.optionalKey(HostedBlenderRole),
   /** A master Blender by its key from the Running Blenders list, which may have no thread. */
   master: Schema.optionalKey(Schema.String),
@@ -1045,6 +1048,8 @@ export const HostedBlenderToolMasterOpenResult = Schema.Struct({
   mcpServer: Schema.String,
   /** A desktop Blender is running that T3 couldn't ask; it may have the master open too. */
   desktopUnchecked: Schema.optionalKey(Schema.Boolean),
+  /** The user shows the master in the Programs pane, so it stays open after your copy-back. */
+  shownByUser: Schema.optionalKey(Schema.Boolean),
 });
 export type HostedBlenderToolMasterOpenResult = typeof HostedBlenderToolMasterOpenResult.Type;
 

@@ -122,6 +122,22 @@ function blenderRailItem(
 }
 
 /**
+ * Choosing the Master side opens the master: unless it runs for the thread, the desktop Blender
+ * has it (Move into T3 Code takes it from there), or a kept copy's card comes first.
+ */
+export const masterOpensWhenShown = (
+  master: HostedBlenderMasterState | null,
+): master is Extract<HostedBlenderMasterState, { readonly status: "failed" | "notOpen" }> =>
+  master !== null &&
+  (master.status === "failed" || (master.status === "notOpen" && master.desktop !== "open"));
+
+/** Switching away from the Master side closes the master Blender the thread has running. */
+export const masterClosesWhenHidden = (
+  master: HostedBlenderMasterState | null,
+): master is Extract<HostedBlenderMasterState, { readonly status: "running" | "starting" }> =>
+  master !== null && (master.status === "running" || master.status === "starting");
+
+/**
  * The thread's master if it is Blender's, else none: a master naming no program is from a server
  * before other programs had masters, and is Blender's.
  */

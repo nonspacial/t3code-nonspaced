@@ -39,8 +39,13 @@ export interface KnownMaster {
   desktopDirty: boolean;
   /** The desktop Blender's own path for the file, which may be another link to it. */
   desktopPath: string | null;
-  /** The provider session whose agent copies back through it, while that stays current. */
+  /**
+   * The provider session whose agent copies back through it, while that stays current. With
+   * `shown`, the only reasons the thread keeps its master program running.
+   */
   agentSession: string | null;
+  /** The person opened it in the pane, and hasn't switched away or quit it since. */
+  shown: boolean;
   /**
    * Opened by the person or an agent. Only known (its working copy was made from it), a
    * master is never joined to, nor moved with, a master Blender another thread starts.
@@ -339,8 +344,11 @@ export interface Instance {
   /** Where Blender Lab listens once granted; a master's agents reach it through `forwards`. */
   mcpPort: number | null;
   readonly forwardLock: Semaphore.Semaphore;
-  /** Its last thread left while T3 couldn't ask it to quit; asked again once it can. */
-  retryQuit: boolean;
+  /**
+   * Its last thread left (`leave`, forgetting the master) or stopped holding it (`release`, still
+   * knowing it) while T3 couldn't ask it to quit; asked again once it can.
+   */
+  retryQuit: false | "leave" | "release";
   /** A desktop Blender T3 couldn't ask was running when this master started. */
   desktopUnchecked: boolean;
   openFile: string | null | undefined;

@@ -10,6 +10,7 @@ import {
   blenderHosting,
   blenderUnsaved,
   blendFileName,
+  notEnoughMemoryQuestion,
   programOfThread,
   quitFileOf,
   servesHostedPrograms,
@@ -19,6 +20,8 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import {
   activeRailId,
   copyTargetFor,
+  masterClosesWhenHidden,
+  masterOpensWhenShown,
   shownCopyTarget,
   railItems,
   railTap,
@@ -27,6 +30,7 @@ import {
 import {
   BLENDER_PROFILE_ID,
   EnvironmentId,
+  HostedBlenderError,
   type HostedBlenderKeptCopy,
   type HostedBlenderMasterState,
   type HostedBlenderRole,
@@ -37,6 +41,8 @@ import {
   hostedProgramAllowsAgents,
   ThreadId,
 } from "@t3tools/contracts";
+import { formatBytes } from "@t3tools/shared/formatBytes";
+import * as Schema from "effect/Schema";
 import { useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
@@ -55,6 +61,7 @@ import { SheetCloseButton } from "../../components/ui/SheetHeader";
 import { useAppForeground } from "../../lib/appState";
 import { cn } from "../../lib/cn";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
+import { m } from "../../i18n/messages";
 import { formSheetDetents } from "../../native/sheet-surface";
 import {
   hostedProgramEnvironment,
@@ -79,7 +86,6 @@ import { RailLayout } from "../layout/RailLayout";
 import { openSettings } from "../settings/settings-navigation";
 import { useAppearancePreferences } from "../settings/appearance/AppearancePreferencesProvider";
 import { CopiesSheet } from "./CopiesSheet";
-import { askOpenAnyway } from "./openAnyway";
 import { ProgramRail } from "./ProgramRail";
 import { useCopyBack } from "./useCopyBack";
 import { type ProgramFrame, useProgramScreenshot } from "./useProgramScreenshot";
@@ -152,6 +158,30 @@ function ProgramsScreen(
     hostedProgramEnvironment.copyBack.permissionAtom(props.environmentId),
   );
   const copyBack = useCopyBack(props);
+  const opener = useOpenMaster(props);
+  // Switching to the working copy closes the master Blender, through the save prompt.
+  const masterQuit = useQuitProgram({
+    environmentId: props.environmentId,
+    threadId: props.threadId,
+    program: BLENDER,
+    role: "master",
+    onQuit: () => props.onShow({ program: BLENDER_PROFILE_ID, role: "working" }),
+  });
+  // Master opens the master Blender, which runs only while shown or while an agent copies back.
+  const showCopy = (role: HostedBlenderRole) => {
+    const program = activeId ?? BLENDER_PROFILE_ID;
+    if (program !== BLENDER_PROFILE_ID || role === props.role) {
+      return props.onShow({ program, role });
+    }
+    if (role === "master") {
+      props.onShow({ program, role });
+      if (masterOpensWhenShown(master)) void opener.open(master.relativePath);
+      return;
+    }
+    opener.dismiss();
+    if (masterClosesWhenHidden(master)) return masterQuit.askToQuit(master);
+    props.onShow({ program, role });
+  };
   const target = activeId === null ? undefined : copyTargetFor(working.data, activeId);
   const onTap = (item: RailItem) => {
     switch (railTap({ activeId, copiesOpen }, item)) {
@@ -204,6 +234,7 @@ function ProgramsScreen(
           workingError={working.error}
           onRetry={working.refresh}
           master={master}
+          opener={opener}
           activeId={activeId}
           copies={active?.copies !== null && active?.copies !== undefined}
         />
@@ -213,7 +244,7 @@ function ProgramsScreen(
         open={copiesOpen}
         onClose={() => setCopiesOpen(false)}
         // Only Blender has a master to show; another program's sheet offers its working copy alone.
-        onShowCopy={(role) => props.onShow({ program: activeId ?? BLENDER_PROFILE_ID, role })}
+        onShowCopy={showCopy}
         {...(serves && canCopyBack && target !== undefined
           ? { onCopyBack: () => copyBack(target) }
           : {})}
@@ -229,6 +260,7 @@ function ProgramContent(
     readonly workingError: string | null;
     readonly onRetry: () => void;
     readonly master: HostedBlenderMasterState | null;
+    readonly opener: MasterOpener;
     readonly activeId: string | null;
     readonly role: HostedBlenderRole;
     readonly copies: boolean;
@@ -292,6 +324,7 @@ function ProgramContent(
           environmentId={props.environmentId}
           threadId={props.threadId}
           state={props.master}
+          opener={props.opener}
         />
       ) : working.status === "running" ? (
         <RunningProgram
@@ -315,7 +348,12 @@ function ProgramContent(
   );
 }
 
-function MasterBlender(props: Thread & { readonly state: HostedBlenderMasterState | null }) {
+function MasterBlender(
+  props: Thread & {
+    readonly state: HostedBlenderMasterState | null;
+    readonly opener: MasterOpener;
+  },
+) {
   const gt = useGT();
   const state = props.state;
   const lead = (
@@ -351,7 +389,7 @@ function MasterBlender(props: Thread & { readonly state: HostedBlenderMasterStat
     return (
       <>
         {lead}
-        <MasterCard {...props} state={state} />
+        <MasterCard {...props} state={state} opener={props.opener} />
       </>
     );
   }
@@ -368,45 +406,75 @@ function MasterBlender(props: Thread & { readonly state: HostedBlenderMasterStat
   );
 }
 
+const isHostedBlenderError = Schema.is(HostedBlenderError);
+
+type MasterOpener = ReturnType<typeof useOpenMaster>;
+
+/**
+ * Opens the thread's master, as choosing the Master side does. A refusal stays on that side (memory
+ * with who holds it, offering Open anyway), never an alert that goes.
+ */
+function useOpenMaster(props: Thread) {
+  const locale = useFormattingLocale();
+  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<{
+    readonly text: string;
+    readonly openAnyway: boolean;
+  } | null>(null);
+  const open = async (relativePath: string, openAnyway = false) => {
+    setBusy(true);
+    const result = await openMaster({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, ...(openAnyway ? { openAnyway } : {}) },
+    }).finally(() => setBusy(false));
+    if (result._tag === "Success") return setRefusal(null);
+    const error = squashAtomCommandFailure(result);
+    // A kept copy of the master comes first: its card is the answer.
+    if (isHostedBlenderError(error) && error.reason === "recoveryPending") return setRefusal(null);
+    const list = new Intl.ListFormat(locale, { type: "conjunction" });
+    const memory = notEnoughMemoryQuestion(error, formatBytes, m, (items) => list.format(items));
+    setRefusal({
+      text:
+        memory ??
+        stillSavingText(result.cause, fileName(relativePath)) ??
+        formatEnvironmentQueryError(result.cause),
+      openAnyway: memory !== null,
+    });
+  };
+  return { open, busy, refusal, dismiss: () => setRefusal(null) };
+}
+
 /** A master T3 Code isn't running: open it here, or move it in from the desktop Blender. */
 function MasterCard(
   props: Thread & {
     readonly state: Extract<HostedBlenderMasterState, { status: "notOpen" | "failed" }>;
+    readonly opener: MasterOpener;
   },
 ) {
   const gt = useGT();
-  const locale = useFormattingLocale();
   const canOpen = useAtomValue(
     hostedProgramEnvironment.openMaster.permissionAtom(props.environmentId),
   );
   const canMove = useAtomValue(
     hostedProgramEnvironment.moveIntoT3.permissionAtom(props.environmentId),
   );
-  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, { reportFailure: false });
   const moveIntoT3 = useAtomCommand(hostedProgramEnvironment.moveIntoT3, { reportFailure: false });
-  const [busy, setBusy] = useState(false);
-  const { state } = props;
+  const [moving, setMoving] = useState(false);
+  const { state, opener } = props;
+  const busy = moving || opener.busy;
   const name = fileName(state.relativePath);
-  const run = async (action: "open" | "move", openAnyway = false) => {
-    setBusy(true);
+  const run = async (action: "open" | "move") => {
+    if (action === "open") return opener.open(state.relativePath);
+    setMoving(true);
     // Move names the master shown, so a stale tap can't move a different one.
-    const result = await (
-      action === "open"
-        ? openMaster({
-            environmentId: props.environmentId,
-            input: { threadId: props.threadId, ...(openAnyway ? { openAnyway } : {}) },
-          })
-        : moveIntoT3({
-            environmentId: props.environmentId,
-            input: { threadId: props.threadId, relativePath: state.relativePath },
-          })
-    ).finally(() => setBusy(false));
+    const result = await moveIntoT3({
+      environmentId: props.environmentId,
+      input: { threadId: props.threadId, relativePath: state.relativePath },
+    }).finally(() => setMoving(false));
     if (result._tag === "Success") return;
-    if (askOpenAnyway(squashAtomCommandFailure(result), locale, () => void run(action, true))) {
-      return;
-    }
     Dialog.alert(
-      action === "open" ? gt`Couldn't open the master` : gt`Couldn't move into T3 Code`,
+      gt`Couldn't move into T3 Code`,
       stillSavingText(result.cause, name) ?? formatEnvironmentQueryError(result.cause),
     );
   };
@@ -427,8 +495,28 @@ function MasterCard(
         : state.desktop === "noAddon"
           ? gt`A desktop Blender is running, but T3 Code can't reach its MCP add-on to see whether it has ${{ name }} open. Save and close the file there before opening it here.`
           : gt`${{ name }} isn't open in a master Blender. Agents copy their proven changes into it there.`;
+  const refusal = opener.refusal;
   return (
     <StateMessage>
+      {refusal === null ? null : (
+        <View className="gap-2 self-stretch">
+          <Notice
+            tone="danger"
+            message={gt`The master didn't open: ${{ reason: refusal.text }}`}
+            onDismiss={opener.dismiss}
+          />
+          {refusal.openAnyway ? (
+            <View className="self-center">
+              <Button
+                label={gt`Open anyway`}
+                tone="secondary"
+                disabled={busy}
+                onPress={() => void opener.open(state.relativePath, true)}
+              />
+            </View>
+          ) : null}
+        </View>
+      )}
       <AppText className="text-center font-t3-medium text-base">{title}</AppText>
       <AppText className="text-center text-sm text-foreground-muted">{detail}</AppText>
       {/* Android's Button starts itself on its line; a content-wide box centres it. */}

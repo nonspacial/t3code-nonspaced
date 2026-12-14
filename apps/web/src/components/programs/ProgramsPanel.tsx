@@ -8,10 +8,17 @@ import {
 import {
   activeRailId,
   copyTargetFor,
+  masterClosesWhenHidden,
+  masterOpensWhenShown,
   profileOpenable,
   railItems,
 } from "@t3tools/client-runtime/state/hosted-programs";
-import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
+import {
+  BLENDER_PROFILE_ID,
+  type HostedBlenderRole,
+  type ProjectId,
+  type ScopedThreadRef,
+} from "@t3tools/contracts";
 import { BotIcon, PlusIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { Fragment, useState } from "react";
@@ -41,7 +48,9 @@ import {
 } from "~/state/hostedProgram";
 
 import { ProgramPanel } from "./ProgramPane";
+import { useOpenMaster } from "../blender/BlenderMaster";
 import { useProgramRoleStore } from "../blender/blenderRole";
+import { useQuitHostedBlender } from "../blender/useQuitHostedBlender";
 import { ProfileIcon } from "./ProfileIcon";
 import { ProgramRail } from "./ProgramRail";
 import { useCopyBack } from "./useCopyBack";
@@ -79,17 +88,18 @@ export function ProgramsPanel(props: {
     hostedProgramEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
   );
   const copyBack = useCopyBack(props.threadRef);
+  const showCopy = useShowBlenderCopy(props.threadRef);
   return (
     <div className="flex h-full min-h-0">
       {copyBack.dialog}
+      {showCopy.dialog}
       <ProgramRail
         programs={programs}
         activeId={activeId}
         onSwitch={(id) => useProgramRoleStore.getState().setProgram(props.threadRef, id)}
         // Only Blender has a master to show; another program shows its working copy alone.
         onShowCopy={(id, next) => {
-          if (id === BLENDER_PROFILE_ID)
-            useProgramRoleStore.getState().setRole(props.threadRef, next);
+          if (id === BLENDER_PROFILE_ID) showCopy.show(next);
         }}
         {...(serves && canCopyBack
           ? {
@@ -126,6 +136,38 @@ export function ProgramsPanel(props: {
       </div>
     </div>
   );
+}
+
+/**
+ * The copies menu's choice of Blender's side. Master opens the master Blender, which runs only
+ * while shown or while an agent copies back; the working copy closes it again, through the save
+ * prompt when it has unsaved changes, staying on the master if the person cancels.
+ */
+function useShowBlenderCopy(threadRef: ScopedThreadRef) {
+  const master = useHostedBlenderMasterState(threadRef);
+  const opener = useOpenMaster(threadRef);
+  const setRole = (role: HostedBlenderRole) =>
+    useProgramRoleStore.getState().setRole(threadRef, role);
+  const running = masterClosesWhenHidden(master) ? master : null;
+  const relativePath = master !== null && "relativePath" in master ? master.relativePath : "";
+  const quit = useQuitHostedBlender(
+    threadRef,
+    running ?? { relativePath },
+    { role: "master" },
+    () => setRole("working"),
+  );
+  const show = (next: HostedBlenderRole) => {
+    const shown = useProgramRoleStore.getState().roles[scopedThreadKey(threadRef)] ?? "working";
+    if (next === shown) return;
+    if (next === "master") {
+      setRole("master");
+      if (masterOpensWhenShown(master)) void opener.open(master.relativePath);
+      return;
+    }
+    if (running === null) return setRole("working");
+    quit.request(running.dirty);
+  };
+  return { show, dialog: quit.dialog };
 }
 
 /** `+` at the rail's foot: the programs this host can open here. */

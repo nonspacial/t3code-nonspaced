@@ -824,7 +824,11 @@ export const make: (
           yield* host.publishNow();
           // The threads that still chose this master go with it, the mover first if it did.
           const mover = host.masterOf(threadId, BLENDER_PROFILE.id);
-          if (mover?.filePath === blendPath) mover.chosen = true;
+          // The person moved it from the Master side, which shows it from now on.
+          if (mover?.filePath === blendPath) {
+            mover.chosen = true;
+            mover.shown = true;
+          }
           const movers = [...host.masters()]
             .filter(
               (other) =>

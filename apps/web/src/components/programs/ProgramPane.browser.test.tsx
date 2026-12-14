@@ -54,6 +54,8 @@ const stream = vi.hoisted(() => ({
   openFileChanged: false,
   /** A Save and quit never ends, as in a busy Blender. */
   saveHangs: false,
+  /** Opening the master is refused: the GPU's memory is short. */
+  masterRefused: false,
   // The annotation tests: the real canvas sink, one grey frame, and Blender's answers.
   annotating: false,
   target: "window" as "window" | "output",
@@ -129,6 +131,22 @@ vi.mock(import("~/state/use-atom-command"), () => ({
       return {
         _tag: "Failure",
         cause: Cause.fail(new HostedBlenderError({ reason: "openFileChanged" })),
+      };
+    }
+    if (stream.masterRefused && command.label.endsWith(":open-master")) {
+      const { HostedBlenderError } = await import("@t3tools/contracts");
+      const Cause = await import("effect/Cause");
+      return {
+        _tag: "Failure",
+        cause: Cause.fail(
+          new HostedBlenderError({
+            reason: "notEnoughMemory",
+            memoryShort: "gpuMemory",
+            memoryHolders: [
+              { kind: "program", name: "Blender", holder: "Rig", gpuBytes: 2 * 1024 ** 3 },
+            ],
+          }),
+        ),
       };
     }
     if (stream.imagesHold && command.label.endsWith(":quit") && input?.discard !== true) {
@@ -265,7 +283,8 @@ const startup = (): Disposable => {
   stream.imagesHold = false;
   stream.openFileChanged = false;
   stream.saveHangs = false;
-  useProgramRoleStore.setState({ roles: {}, programs: {} });
+  stream.masterRefused = false;
+  useProgramRoleStore.setState({ roles: {}, programs: {}, masterRefusals: {} });
   usePreviewMiniPlayerStore.setState({ byThreadKey: {} });
   useKeptCopySelection.setState({ byThread: {}, dismissedReloads: {} });
   stream.master = { status: "none" };
@@ -1503,9 +1522,27 @@ it("switches between the working copy and the master from the rail, each with it
     .element(screen.getByRole("group", { name: "Blender status" }).getByRole("status"))
     .toHaveTextContent("Agent is working: input refused");
   expect(stream.targets.at(-1)).toMatchObject({ threadId: "thread-1", master: true });
+  // Switching away closes the master Blender, asking first about its unsaved changes; Cancel
+  // keeps it shown.
+  const closes = () =>
+    stream.commands.filter((command) => command.label.endsWith(":quit")).map(({ value }) => value);
   await showCopy(screen, "Working copy");
+  await expect
+    .element(screen.getByText("Save changes to hero.blend before quitting?"))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  await expect.element(screen.getByText("hero.blend", { exact: true })).toBeInTheDocument();
+  expect(closes()).toEqual([]);
+  await showCopy(screen, "Working copy");
+  await screen.getByRole("button", { name: "Save and quit" }).click();
   await expect.element(screen.getByText("hero.wip-1a2b3c4d.blend")).toBeInTheDocument();
   expect(stream.targets.at(-1)).toMatchObject({ master: false });
+  expect(closes()).toEqual([
+    {
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, save: true, profile: "blender", role: "master" },
+    },
+  ]);
 });
 
 it("N8: marks an agent's working copy whose master is only known, its menu offering the master's Open in T3 Code", async () => {
@@ -1534,9 +1571,22 @@ it("N8: marks an agent's working copy whose master is only known, its menu offer
   };
   await screen.rerender(ui());
   expect(screen.container.querySelector("[data-copies-marker]")).not.toBeNull();
+  // Choosing the Master side opens the master Blender.
+  stream.masterRefused = true;
   await showCopy(screen, "Master");
   await expect.element(screen.getByText("Master not open in T3 Code")).toBeInTheDocument();
   await expect.element(screen.getByRole("button", { name: "Open in T3 Code" })).toBeVisible();
+  expect(stream.commands.filter((command) => command.label.endsWith(":open-master"))).toHaveLength(
+    1,
+  );
+  // Refused, it says why on the pane, with who holds the memory, until it opens.
+  await expect
+    .element(screen.getByText(/The master didn't open: Not enough GPU memory: Blender holds 2/))
+    .toBeVisible();
+  stream.masterRefused = false;
+  await screen.getByRole("button", { name: "Open anyway" }).click();
+  await vi.waitFor(() => expect(screen.container.querySelector("[role=alert]")).toBeNull());
+  expect(stream.commands.at(-1)?.value).toMatchObject({ input: { openAnyway: true } });
   // Nothing streams a master Blender that isn't open.
   expect(stream.clients).toBe(1);
 });

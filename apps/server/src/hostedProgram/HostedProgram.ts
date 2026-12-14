@@ -628,7 +628,12 @@ export class HostedProgram extends Context.Service<
       },
     ) => Effect.Effect<
       | { readonly _tag: "desktop" }
-      | { readonly _tag: "hosted"; readonly desktopUnchecked: boolean },
+      | {
+          readonly _tag: "hosted";
+          readonly desktopUnchecked: boolean;
+          /** The person shows it in the pane, so an agent's copy-back leaves it open. */
+          readonly shown: boolean;
+        },
       HostedProgramError
     >;
     /** The thread's known master, opened again as `openMaster` would. */
@@ -651,6 +656,17 @@ export class HostedProgram extends Context.Service<
      * thread uses it. One with unsaved changes stays open until someone quits it.
      */
     readonly releaseMaster: (threadId: ThreadId) => Effect.Effect<void>;
+    /**
+     * The agent session's copy-back is done: its access to the thread's master ends, and the
+     * master program quits if clean unless the pane shows it or another thread holds it.
+     * `unsaved` when it stays for unsaved changes; `uncertain` when Blender didn't answer.
+     */
+    readonly closeMaster: (
+      threadId: ThreadId,
+      options: { readonly agentSession: string; readonly profile?: HostedProgramProfileId },
+    ) => Effect.Effect<
+      "closed" | "shown" | "held" | "unsaved" | "uncertain" | "desktop" | "notOpen"
+    >;
     /**
      * Has the desktop Blender save and quit the thread's master, then opens it here for every
      * thread that chose it. `relativePath` is the master the user saw; a changed one is refused.
@@ -2101,6 +2117,9 @@ const make = Effect.gen(function* () {
     quitAsked: (instance) => quitAsked(instance),
     cancelOwedClose: (instance) => cancelOwedClose(instance),
     publishNow,
+    // Defined below: revocations arrive only once programs run.
+    agentHoldEnded: (known) =>
+      inMasterQueue(known.filePath)(Effect.suspend(() => releaseHold(known))).pipe(Effect.asVoid),
   });
 
   /**
@@ -3274,6 +3293,13 @@ const make = Effect.gen(function* () {
               else failedMasters.set(instance.filePath, instance.profile.id);
             }
             instance.agentThreads.clear();
+            // An ended master is shown again only by opening it again, so nothing keeps the
+            // next one running for a pane that may be gone.
+            if (instance.role === "master") {
+              for (const known of threadMasters.values()) {
+                if (masterKey(known.filePath) === instance.key) known.shown = false;
+              }
+            }
             yield* syncForwards(instance);
             yield* Effect.forEach(
               instance.viewers,
@@ -3940,6 +3966,7 @@ const make = Effect.gen(function* () {
           desktopDirty: false,
           desktopPath: null,
           agentSession: null,
+          shown: false,
           chosen: false,
           profile,
         });
@@ -4977,6 +5004,26 @@ const make = Effect.gen(function* () {
         }
         if (yield* leaveShared(instance, threadId)) return;
       }
+      // The thread's pane stops showing its master: it quits only once nothing else holds it,
+      // another thread or an agent's copy-back, which keep it open, saved first if asked.
+      const known =
+        instance.role === "master" && master === undefined
+          ? masterOf(threadId, instance.profile.id)
+          : undefined;
+      if (known !== undefined && masterInstanceOf(known) === instance) {
+        known.shown = false;
+        const others = [...instance.masterThreads].some((id) => id !== threadId);
+        if (others || holdsMaster(known)) {
+          const saved = save ? yield* saveWithHook(instance) : "saved";
+          if (saved !== "saved") {
+            return yield* new HostedProgramError({
+              reason: saved === "failed" ? "saveFailed" : "saveNotConfirmed",
+            });
+          }
+          yield* inMasterQueue(instance.filePath)(releaseHold(known));
+          return;
+        }
+      }
       return yield* quitInstance(instance, save, discard === true, openFile);
     });
     // An agent's save sends keys; nobody else's may land among them.
@@ -5638,10 +5685,13 @@ const make = Effect.gen(function* () {
           desktopDirty: false,
           desktopPath: null,
           agentSession: null,
+          shown: false,
           chosen: true,
           profile: file.profile,
         };
         known.chosen = true;
+        // The person's open shows it in the pane; an agent's holds it only for its copy-back.
+        if (options?.agentSession === undefined) known.shown = true;
         if (options?.agentSession !== undefined) {
           const before = known.agentSession;
           known.agentSession = options.agentSession;
@@ -5654,9 +5704,10 @@ const make = Effect.gen(function* () {
         setMaster(known);
         markHeldStale();
         yield* checkMasters(file.filePath).pipe(Effect.forkIn(serviceScope));
-        return yield* inMasterQueue(file.filePath)(
+        const joined = yield* inMasterQueue(file.filePath)(
           joinMaster(threadId, file, recover, options?.desktopOnly === true, authorizeOf(options)),
         );
+        return joined._tag === "hosted" ? { ...joined, shown: known.shown } : joined;
       }),
     );
   });
@@ -5773,10 +5824,15 @@ const make = Effect.gen(function* () {
     cancelOwedClose(instance);
     for (const known of threadMasters.values()) {
       const id = known.threadId;
+      // A Blender that starts takes the other threads still holding the file, none merely
+      // knowing it: a thread keeps it running only while its pane shows it or an agent copies back.
       if (
         known.filePath !== file.filePath ||
         known.profile.id !== instance.profile.id ||
-        (id !== threadId && (existing !== undefined || !known.chosen))
+        (id !== threadId &&
+          (existing !== undefined ||
+            !known.chosen ||
+            (!known.shown && known.agentSession === null)))
       ) {
         continue;
       }
@@ -5878,16 +5934,59 @@ const make = Effect.gen(function* () {
    * changes, and asked again once T3 can reach it if it couldn't be asked.
    */
   // Runs in the master's queue.
-  const decideQuit = Effect.fnUntraced(function* (instance: Instance, threadId: ThreadId) {
+  const decideQuit = Effect.fnUntraced(function* (
+    instance: Instance,
+    threadId: ThreadId,
+    /** `leave` forgets the master once it quits; `release` keeps it known, for the pane to offer. */
+    by: "leave" | "release",
+  ) {
     // A hook that quits if clean is asked to; any other program is closed if known clean,
     // through its hook's close if it quits, otherwise as its ✕ closes it.
     const outcome = instance.hook.quitsIfClean
       ? yield* quitIfClean(instance)
       : yield* closeIfClean(instance);
-    instance.retryQuit = outcome === "uncertain";
+    instance.retryQuit = outcome === "uncertain" ? by : false;
     const known = masterOf(threadId, instance.profile.id);
-    if (outcome === "quit" && known?.filePath === instance.filePath) dropMaster(known);
+    if (outcome === "quit" && by === "leave" && known?.filePath === instance.filePath) {
+      dropMaster(known);
+    }
     yield* publishNow();
+    return outcome;
+  });
+
+  /** The thread still keeps the master program running: its pane shows it, or an agent copies back. */
+  const holdsMaster = (known: KnownMaster) => known.shown || known.agentSession !== null;
+
+  /**
+   * The thread stops holding its master program once neither holds it: it leaves, and the last
+   * to leave quits it if clean. Unlike `leave`, the thread keeps its master, which the pane still
+   * offers. `unsaved` when it stays for unsaved changes.
+   */
+  // Runs in the master's queue. Typed, since `quit` uses it and is used by what it calls.
+  const releaseHold: (
+    known: KnownMaster,
+  ) => Effect.Effect<"closed" | "held" | "unsaved" | "uncertain"> = Effect.fnUntraced(function* (
+    known: KnownMaster,
+  ) {
+    const threadId = known.threadId;
+    const instance = masterInstanceOf(known);
+    if (instance === undefined || !instance.masterThreads.has(threadId)) {
+      return "closed" as const;
+    }
+    if (holdsMaster(known)) return "held" as const;
+    instance.agentThreads.delete(threadId);
+    yield* syncForwards(instance);
+    if (instance.masterThreads.size > 1) {
+      instance.masterThreads.delete(threadId);
+      yield* publishNow();
+      return "closed" as const;
+    }
+    const outcome = yield* decideQuit(instance, threadId, "release");
+    return outcome === "quit"
+      ? ("closed" as const)
+      : outcome === "refused"
+        ? ("unsaved" as const)
+        : ("uncertain" as const);
   });
 
   /** The thread leaves `known`, in the master's queue, finished even when the caller stops waiting. */
@@ -5912,7 +6011,7 @@ const make = Effect.gen(function* () {
           dropMaster(known);
           return yield* publishNow();
         }
-        yield* decideQuit(instance, threadId);
+        yield* decideQuit(instance, threadId, "leave");
       }),
     );
     // Takes its place in the queue now, as called, and finishes even if the caller goes.
@@ -5925,9 +6024,14 @@ const make = Effect.gen(function* () {
     yield* inMasterQueue(instance.filePath)(
       Effect.suspend(() => {
         const [only] = instance.masterThreads;
-        return instance.retryQuit && instance.masterThreads.size === 1 && only !== undefined
-          ? decideQuit(instance, only)
-          : Effect.void;
+        const by = instance.retryQuit;
+        if (by === false || instance.masterThreads.size !== 1 || only === undefined) {
+          return Effect.void;
+        }
+        // Shown again, or an agent's copy-back took it, since: it stays theirs.
+        const known = masterOf(only, instance.profile.id);
+        if (by === "release" && known !== undefined && holdsMaster(known)) return Effect.void;
+        return decideQuit(instance, only, by);
       }),
     );
   });
@@ -5936,6 +6040,45 @@ const make = Effect.gen(function* () {
     "HostedProgram.releaseMaster",
   )(function* (threadId) {
     yield* inThreadQueue(threadId)(Effect.forEach(mastersOf(threadId), leave, { discard: true }));
+  });
+
+  /** The agent session stops holding `known`: its access ends, and the hold is released. */
+  // Runs in the master's queue.
+  const endAgentHold = Effect.fnUntraced(function* (known: KnownMaster, session: string) {
+    const threadId = known.threadId;
+    if (known.agentSession === session) known.agentSession = null;
+    const instance = masterInstanceOf(known);
+    if (instance !== undefined) {
+      yield* endProgramAccess(instance, { threadId, role: "master", session });
+      if (known.agentSession === null) instance.agentThreads.delete(threadId);
+      yield* syncForwards(instance);
+      yield* syncProgramAgentAccess(instance);
+    }
+    return yield* releaseHold(known);
+  });
+
+  const closeMaster: HostedProgram["Service"]["closeMaster"] = Effect.fn(
+    "HostedProgram.closeMaster",
+  )(function* (threadId, { agentSession, profile }) {
+    yield* Effect.annotateCurrentSpan({ threadId });
+    const known = masterOf(threadId, profile ?? BLENDER_PROFILE_ID);
+    if (known === undefined) return "notOpen";
+    const step = inMasterQueue(known.filePath)(
+      Effect.gen(function* () {
+        const released = yield* endAgentHold(known, agentSession);
+        if (known.desktop === "open") return "desktop" as const;
+        if (released === "held") return known.shown ? ("shown" as const) : ("held" as const);
+        // Closed for this thread, even while another thread still holds it.
+        return released;
+      }),
+    );
+    // Finished even if the agent's call goes, so a hold is never left half released.
+    return yield* inThreadQueue(threadId)(
+      Effect.flatMap(
+        step.pipe(Effect.forkIn(serviceScope, { startImmediately: true })),
+        Fiber.join,
+      ),
+    );
   });
 
   const knownMaster = (threadId: ThreadId, profileId: string = BLENDER_PROFILE_ID) => {
@@ -5979,6 +6122,7 @@ const make = Effect.gen(function* () {
           desktopDirty: false,
           desktopPath: null,
           agentSession: null,
+          shown: false,
           chosen: false,
           profile: file.profile,
         });
@@ -6044,6 +6188,7 @@ const make = Effect.gen(function* () {
     reopenMaster,
     knowMaster,
     releaseMaster,
+    closeMaster,
     moveIntoT3: blender.moveIntoT3,
     masterState,
     open,

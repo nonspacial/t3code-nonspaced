@@ -7993,6 +7993,55 @@ describe("Master Blenders", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("runs only while its pane shows it or an agent copies back through it", () =>
+    Effect.gen(function* () {
+      const revoked = yield* Queue.unbounded<HostedBlenderAgents.HostedBlenderRevocation | null>();
+      // It reports unsaved changes, but has none by the time it is asked to quit.
+      const host = yield* masterHost({ revocations: Stream.fromQueue(revoked), dirty: true });
+      const { service } = host;
+      const status = () => firstMaster(service, threadId).pipe(Effect.map((state) => state.status));
+      // Its control connection is up once Blender's report arrives.
+      const reported = service.masterState(threadId).pipe(
+        Stream.filter((state) => state.status === "running" && state.dirty),
+        Stream.runHead,
+      );
+      // An agent's copy-back opens it, and closing ends it: nothing else holds it.
+      yield* service.openMaster(
+        { threadId, relativePath: "cube.blend" },
+        { agentSession: "session-1" },
+      );
+      yield* reported;
+      let stopped = yield* watchMaster(service, threadId);
+      expect(yield* service.closeMaster(threadId, { agentSession: "session-1" })).toBe("closed");
+      yield* stopped;
+      // Still the thread's master, which the Master side offers again.
+      expect(yield* status()).toBe("notOpen");
+
+      // Shown in the pane, it outlives the agent's copy-back.
+      yield* service.openMaster({ threadId, relativePath: "cube.blend" });
+      yield* reported;
+      yield* service.openMaster(
+        { threadId, relativePath: "cube.blend" },
+        { agentSession: "session-1" },
+      );
+      expect(yield* service.closeMaster(threadId, { agentSession: "session-1" })).toBe("shown");
+      expect(yield* status()).toBe("running");
+
+      // Switched away from mid copy-back, it stays the agent's until its session ends.
+      yield* service.openMaster(
+        { threadId, relativePath: "cube.blend" },
+        { agentSession: "session-2" },
+      );
+      yield* service.quit({ threadId, save: false, role: "master" });
+      expect(yield* status()).toBe("running");
+      stopped = yield* watchMaster(service, threadId);
+      yield* Queue.offer(revoked, { threadId, session: "session-2" });
+      yield* stopped;
+      expect(yield* status()).toBe("notOpen");
+      expect(host.launches()).toBe(2);
+    }).pipe(Effect.scoped),
+  );
+
   it.live(
     "N8: a master blender_start only knows starts nothing, joins no other thread's master Blender, and settles into nothing",
     () =>
@@ -8282,6 +8331,8 @@ describe("Master Blenders", () => {
             );
             expect((yield* service.agentListener(id, { role: "master" }))?.state).toBe("ready");
           });
+        // The person shows it in the thread's pane, so it outlives every agent session below.
+        yield* service.openMaster({ threadId, relativePath: "cube.blend" });
         yield* join(threadId, "session-1");
         expect(yield* ping(ports.get(threadId)!)).toBe("pong");
         // Blender Lab loads from a snapshot taken for this launch.
@@ -8721,7 +8772,7 @@ describe("Move into T3", () => {
       expect(
         yield* service.openMaster({ threadId, relativePath: "cube.blend" }),
         "another file open on the desktop",
-      ).toEqual({ _tag: "hosted", desktopUnchecked: false });
+      ).toEqual({ _tag: "hosted", desktopUnchecked: false, shown: true });
       yield* service.quit({ threadId, save: false, role: "master" });
     }).pipe(Effect.scoped),
   );

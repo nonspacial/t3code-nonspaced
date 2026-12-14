@@ -38,6 +38,8 @@ export function useQuitProgram(props: {
   readonly threadId: ThreadId;
   readonly program: HostedProgram;
   readonly role?: "master";
+  /** Called as the person commits to a quit: at once for a clean one, else on their choice. */
+  readonly onQuit?: () => void;
 }) {
   const gt = useGT();
   const registry = useContext(RegistryContext);
@@ -94,6 +96,7 @@ export function useQuitProgram(props: {
     state: HostedBlenderRunningState,
     choice: { readonly save: boolean; readonly discard?: boolean },
   ) => {
+    props.onQuit?.();
     setQuitting(true);
     const named =
       (choice.save || choice.discard === true) && state.openFile !== undefined
