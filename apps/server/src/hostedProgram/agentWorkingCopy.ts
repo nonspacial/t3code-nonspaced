@@ -72,13 +72,14 @@ export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingC
       return yield* new HostedProgramToolError({
         reason: "This thread has no workspace to open files from.",
       });
-    const realRoot = yield* fileSystem
-      .realPath(root)
-      .pipe(
-        Effect.mapError(
-          () => new HostedProgramToolError({ reason: "This thread's workspace was not found." }),
-        ),
-      );
+    const realRoot = yield* fileSystem.realPath(root).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("an agent's hosted program workspace was not found", { cause }),
+      ),
+      Effect.mapError(
+        () => new HostedProgramToolError({ reason: "This thread's workspace was not found." }),
+      ),
+    );
     const requested = path.resolve(root, input.path);
     if (!isWithinRoot(path, requested, root) && !isWithinRoot(path, requested, realRoot)) {
       return yield* new HostedProgramToolError({
@@ -127,13 +128,12 @@ export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingC
       ).pipe(Effect.mapError((failure) => toolError(requested, input.path)(failure.reason)));
     }
     // A symlink inside the workspace must not reach a master outside it.
-    const master = yield* fileSystem
-      .realPath(requested)
-      .pipe(
-        Effect.mapError(
-          () => new HostedProgramToolError({ reason: `${input.path} was not found.` }),
-        ),
-      );
+    const master = yield* fileSystem.realPath(requested).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("an agent's hosted program file was not found", { cause }),
+      ),
+      Effect.mapError(() => new HostedProgramToolError({ reason: `${input.path} was not found.` })),
+    );
     if (!isWithinRoot(path, master, realRoot)) {
       return yield* new HostedProgramToolError({
         reason: `T3 opens only files in this thread's workspace, ${root}.`,
@@ -144,13 +144,12 @@ export const startAgentWorkingCopy = Effect.fn("HostedProgram.startAgentWorkingC
         reason: `${input.path} is a working copy T3 holds for a finished thread, not a project file. Don't open it; the user manages held working copies in Settings › Hosted programs.`,
       });
     }
-    const info = yield* fileSystem
-      .stat(master)
-      .pipe(
-        Effect.mapError(
-          () => new HostedProgramToolError({ reason: `${input.path} was not found.` }),
-        ),
-      );
+    const info = yield* fileSystem.stat(master).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("an agent's hosted program file was not found", { cause }),
+      ),
+      Effect.mapError(() => new HostedProgramToolError({ reason: `${input.path} was not found.` })),
+    );
     if (info.type !== "File")
       return yield* new HostedProgramToolError({ reason: `${input.path} was not found.` });
 

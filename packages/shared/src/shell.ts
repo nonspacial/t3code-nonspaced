@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- shell and PATH probing is synchronous: execFileSync, accessSync and win32/posix path rules
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeChildProcess from "node:child_process";
@@ -85,6 +85,16 @@ function isExplicitCommandPath(command: string, platform: NodeJS.Platform): bool
   return command.includes("/") || (platform === "win32" && command.includes("\\"));
 }
 
+export async function isExecutableFileWithNode(filePath: string): Promise<boolean> {
+  try {
+    if (!(await NodeFS.promises.stat(filePath)).isFile()) return false;
+    await NodeFS.promises.access(filePath, NodeFS.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function resolveSpawnExecutableWithNode(
   command: string,
   platform: NodeJS.Platform,
@@ -99,13 +109,10 @@ async function resolveSpawnExecutableWithNode(
     path.extname,
   );
   const isExecutable = async (candidate: string) => {
+    if (platform !== "win32") return isExecutableFileWithNode(candidate);
     try {
       if (!(await NodeFS.promises.stat(candidate)).isFile()) return false;
-      if (platform === "win32") {
-        return windowsPathExtensions.includes(path.extname(candidate).toUpperCase());
-      }
-      await NodeFS.promises.access(candidate, NodeFS.constants.X_OK);
-      return true;
+      return windowsPathExtensions.includes(path.extname(candidate).toUpperCase());
     } catch {
       return false;
     }
@@ -840,7 +847,7 @@ async function listResolverPathDirectory(
   if (cached?.modified === modified) return cached.listing;
   resolverPathDirectoryListings.delete(directory);
   // This resolver runs outside Effect, so it has no Clock to read.
-  // @effect-diagnostics-next-line globalDate:off
+  // oxlint-disable-next-line effecttsgo/global-date
   const listedAtMs = Date.now();
   let listing: ResolverPathDirectoryListing;
   try {

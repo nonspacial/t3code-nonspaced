@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Finds the real CLI entrypoint and checks for a systemd user manager before the suite runs.
+// oxlint-disable effecttsgo/node-builtin-import -- Finds the real CLI entrypoint and checks for a systemd user manager before the suite runs.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

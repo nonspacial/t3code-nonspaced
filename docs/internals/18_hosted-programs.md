@@ -292,7 +292,12 @@ The server keeps a few frames per viewer unacked and sends nothing after a keyfr
 acked ([`ViewerFlow.ts`](../../apps/server/src/hostedProgram/ViewerFlow.ts)); every client acks each
 frame once its decoder can take more ([`stream.ts`](../../packages/client-runtime/src/hostedBlender/stream.ts)).
 Change one only with the other: a folded ack takes a slot out of the window for good, and a dropped
-delta smears the picture until the next keyframe, which encoders send only on request. Clients ping,
+delta smears the picture until the next keyframe, which encoders send only on request. The lead
+viewer's ack delay sets the bitrate ([`Bitrate.ts`](../../apps/server/src/hostedProgram/Bitrate.ts)),
+and only frames encoded at that rate count: once the screen stops, the helper encodes it again as
+settle frames, above the live rate on NVENC (the one encoder measured to spend a raised rate on the
+next frame) so a still screen sharpens even at the floor, and flags them so their slow acks are not
+read as congestion. Clients ping,
 and the server drops a viewer that falls silent, so a phone that changed networks isn't locked out
 by its own old socket.
 
@@ -362,11 +367,48 @@ own for the program's lifetime, or the launch fails: never the person's bus in i
 
 A window rule (title and app-id match, the same in labwc and the helper) picks the main window;
 dialogs are never made fullscreen. Wine hangs a window made fullscreen as it maps, so TouchDesigner
-goes fullscreen after it appears, and every Wine window shares one app id, so it is matched by
-title. TouchDesigner runs in the person's own Wine prefix, where its licence lives, so it shares
-their preferences and startup components, and an MCP inside it is reachable by any local process,
-outside the agent lock and Allow agents; Settings says so. FreeCAD must never get
-`--single-instance`, which hands the file to the person's desktop FreeCAD.
+goes fullscreen after it appears. TouchDesigner runs in the person's own Wine prefix, where its
+licence lives, so it shares their preferences and startup components, and an MCP inside it is
+reachable by any local process, outside the agent lock and Allow agents; Settings says so. FreeCAD
+must never get `--single-instance`, which hands the file to the person's desktop FreeCAD.
+
+### A Wine program gets a desktop of its own
+
+Every Wine program in a prefix shares one wineserver and one default desktop, bound to the X display
+of the program that started it. A second program in that prefix on another hidden display is handed
+the first one's desktop window and exits on X's BadWindow. So a Wine profile (`launch.wineDesktop`,
+on by itself when the command runs `wine` or `wine64`) starts each instance in a named desktop of its
+own, sized to its display: T3 puts `explorer /desktop=` into a Wine command (replacing one the
+command names itself, which every instance would share), and a launcher that
+runs Wine itself gets the desktop in `T3_WINE_DESKTOP` and must pass it on. A desktop's name never
+holds a comma or a space, which Wine's `/desktop=` cuts at.
+
+That desktop is the program's only X window, so the helper takes it as the main window beside the
+profile's rule, which still finds the program's own windows when a launcher ignores the desktop. Wine's
+app id says little (TouchDesigner's Wine gives every window the same one, the desktop's included),
+so a Wine program is matched by title. Its
+title names only the desktop: the program's title, unsaved marker included, is drawn inside it, so
+unsaved is unknown and no title says which file is open, and another thread can't join it.
+
+A program starts at the size the last pane on this server asked for (1280x720 before any has).
+
+A Wine desktop's size is its display mode. When the X display changes size, Wine rebuilds its
+display list and puts the desktop back to its stored mode, the launch size unless something set
+the mode since. Wine 11 also sizes the desktop to its X window, so which lands last decides the
+size; Wine 9 and 10 only reset. `explorer /desktop=` run again does resize Wine 9's desktop, but
+its window isn't redrawn until the display changes size again, so T3 doesn't use it.
+
+So the helper writes the display's size to the file `T3_DISPLAY_SIZE_FILE` names, and T3's
+`t3-wine-fit.exe` (`native/wine-fit`, beside the helper) sets the desktop's mode to it, which also
+stores it: on Wine 11 the desktop ends at the pane's size. Wine 9 often refuses the size, its mode
+list rarely following the display, and keeps its launch size. Wine 11 lists a portrait display's
+size swapped unless `HKCU\Software\Wine\Explorer\Desktops\Default` is landscape, so the fitter
+writes one when the prefix has none (winecfg's virtual-desktop size; it only lists modes).
+
+Wine never resizes the windows inside a desktop, so the fitter also keeps the program's main
+window covering it, without a frame. A Wine command's program starts through it; a launcher gets
+its path in `T3_WINE_FIT` and must start the program through it itself. It needs MinGW to build;
+without it T3 ships none and Wine programs run unfitted.
 
 ## Blender
 

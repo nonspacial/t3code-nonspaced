@@ -131,6 +131,7 @@ import {
   ReloadedNotice,
   useOpenMaster,
 } from "../blender/BlenderMaster";
+import { LastOutput } from "./LastOutput";
 import { useProgramRoleStore } from "../blender/blenderRole";
 import {
   attachBlenderInput,
@@ -241,7 +242,13 @@ function ShownProgram(
     case "crashed":
       return <ProgramReopenCard threadRef={props.threadRef} state={other} />;
     case "failed":
-      return <ProgramFailedCard threadRef={props.threadRef} program={other.program} />;
+      return (
+        <ProgramFailedCard
+          threadRef={props.threadRef}
+          program={other.program}
+          lastOutput={other.lastOutput}
+        />
+      );
   }
 }
 
@@ -2177,6 +2184,8 @@ function ProgramReopenCard(props: {
 function ProgramFailedCard(props: {
   readonly threadRef: ScopedThreadRef;
   readonly program: HostedProgram;
+  /** The program's last lines of output, which usually say why. */
+  readonly lastOutput: ReadonlyArray<string> | undefined;
 }) {
   const gt = useGT();
   const environmentId = props.threadRef.environmentId;
@@ -2185,6 +2194,9 @@ function ProgramFailedCard(props: {
   return (
     <StateCard
       title={gt`${{ program: props.program.name }} didn't start`}
+      description={
+        props.lastOutput === undefined ? undefined : <LastOutput lines={props.lastOutput} />
+      }
       action={
         canOperate ? (
           <Button

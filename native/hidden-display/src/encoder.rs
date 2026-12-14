@@ -1,5 +1,6 @@
 //! H.264 encoding with GStreamer: the encoder order, the startup probe, and the live pipeline.
 
+use std::collections::VecDeque;
 use std::io::Write;
 use std::os::fd::OwnedFd;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -65,6 +66,13 @@ impl EncoderKind {
     /// Encodes on the CPU: what the pane and status call software encode.
     pub fn software(self) -> bool {
         matches!(self, EncoderKind::X264 | EncoderKind::OpenH264)
+    }
+
+    /// Settle frames are encoded above the live rate only where that was measured to work: NVENC
+    /// spends a raised rate on the next frame. x264 spent it on the moving frames after the settle
+    /// ones (15 times their size) and openh264 barely used it; VA-API is unmeasured.
+    fn boosts_settle(self) -> bool {
+        self == EncoderKind::Nvidia
     }
 
     /// Only NVENC takes captured DMABufs directly (through `glupload`).
@@ -273,6 +281,86 @@ impl Frame<'_> {
 
 pub type SharedOutput = Arc<Mutex<Box<dyn Write + Send>>>;
 
+/// Settle frames are encoded at this rate on NVENC, whatever the live one. At the 1 Mbps floor a
+/// still screen re-encoded at the live rate stays blocky; one frame at this rate makes it sharp.
+pub const SETTLE_KBPS: u32 = 40_000;
+
+/// The stream's live rate, and the settle frames on their way through the encoder.
+struct Rate {
+    live: u32,
+    applied: u32,
+    /// Settle frames pushed but not yet at the encoder, by timestamp.
+    settles: Vec<gst::ClockTime>,
+    /// Each frame in the encoder, oldest first: its timestamp, and whether it is a settle frame.
+    encoding: VecDeque<(gst::ClockTime, bool)>,
+    /// How far the encoder moves each frame's timestamp: NVENC moves them all by the same amount,
+    /// learned from its first frame out. A frame lost inside the encoder is skipped by it.
+    shift: Option<i128>,
+}
+
+impl Rate {
+    fn new(kbps: u32) -> Rate {
+        Rate {
+            live: kbps,
+            applied: kbps,
+            settles: Vec::new(),
+            encoding: VecDeque::new(),
+            shift: None,
+        }
+    }
+
+    /// A new pipeline starts at the live rate with nothing in it. Returns that rate.
+    fn restart(&mut self) -> u32 {
+        *self = Rate::new(self.live);
+        self.live
+    }
+
+    /// A frame stamped `pts` reached `kind`: the rate to encode it at.
+    fn frame_in(&mut self, kind: EncoderKind, pts: Option<gst::ClockTime>) -> u32 {
+        let settle = match self.settles.iter().position(|settle| Some(*settle) == pts) {
+            Some(index) => {
+                self.settles.remove(index);
+                true
+            }
+            None => false,
+        };
+        if let Some(pts) = pts {
+            if self.encoding.len() >= MAX_ENCODING {
+                self.encoding.pop_front();
+            }
+            self.encoding.push_back((pts, settle));
+        }
+        if settle && kind.boosts_settle() {
+            SETTLE_KBPS.max(self.live)
+        } else {
+            self.live
+        }
+    }
+
+    /// A frame stamped `pts` came out of the encoder: whether it is a settle frame.
+    fn frame_out(&mut self, pts: Option<gst::ClockTime>) -> bool {
+        let (Some(pts), Some((first, _))) = (pts, self.encoding.front()) else {
+            return false;
+        };
+        let out = i128::from(pts.nseconds());
+        let shift = *self.shift.get_or_insert(out - i128::from(first.nseconds()));
+        let Some(index) = self
+            .encoding
+            .iter()
+            .position(|(entered, _)| i128::from(entered.nseconds()) + shift == out)
+        else {
+            return false;
+        };
+        self.encoding
+            .drain(..=index)
+            .next_back()
+            .is_some_and(|(_, settle)| settle)
+    }
+}
+
+/// More than any encoder here holds at once.
+const MAX_ENCODING: usize = 8;
+
 /// The encoder's live pipeline, the elements it drives, and whether it has encoded a frame.
 struct Pipeline {
     pipeline: gst::Pipeline,
@@ -324,7 +412,7 @@ pub struct Encoder {
     t0: Instant,
     caps: Option<gst::Caps>,
     last: Option<gst::Buffer>,
-    kbps: u32,
+    rate: Arc<Mutex<Rate>>,
     output: SharedOutput,
     output_closed: Arc<AtomicBool>,
     errors: Arc<dyn Fn(String) + Send + Sync>,
@@ -354,7 +442,7 @@ impl Encoder {
             t0: Instant::now(),
             caps: None,
             last: None,
-            kbps,
+            rate: Arc::new(Mutex::new(Rate::new(kbps))),
             output,
             output_closed,
             errors: Arc::new(errors),
@@ -380,7 +468,7 @@ impl Encoder {
         for kind in self.order[from..].to_vec() {
             match launch(
                 kind,
-                self.kbps,
+                &self.rate,
                 &self.output,
                 &self.output_closed,
                 &self.errors,
@@ -558,13 +646,32 @@ impl Encoder {
         resized
     }
 
-    /// Encodes the last frame again: a settle frame, or the carrier for a requested keyframe.
+    /// Encodes the last frame again, at the live rate: the carrier for a requested keyframe.
     pub fn repeat_last(&mut self) -> bool {
+        self.repeat(false)
+    }
+
+    /// Encodes the last frame again as a settle frame, at `SETTLE_KBPS` where the encoder can, so
+    /// a still screen turns sharp at any live rate. It is marked as one in what the helper sends:
+    /// it is large by design, so the server keeps its ack out of the bitrate.
+    pub fn settle(&mut self) -> bool {
+        self.repeat(true)
+    }
+
+    fn repeat(&mut self, settle: bool) -> bool {
         let (Some(last), Some(pipeline)) = (self.last.as_ref(), self.pipeline.as_ref()) else {
             return false;
         };
         let mut buffer = last.copy();
         self.stamp(&mut buffer);
+        if settle && let Some(pts) = buffer.pts() {
+            let mut rate = self.rate.lock().unwrap();
+            // One that `appsrc` dropped for a newer frame never reaches the encoder.
+            if rate.settles.len() >= SETTLE_FRAMES as usize * 2 {
+                rate.settles.remove(0);
+            }
+            rate.settles.push(pts);
+        }
         let _ = pipeline.src.push_buffer(buffer);
         true
     }
@@ -583,13 +690,9 @@ impl Encoder {
         }
     }
 
+    /// The live rate, from the next frame that isn't a settle frame on.
     pub fn set_bitrate(&mut self, kbps: u32) {
-        self.kbps = kbps.max(1);
-        if let Some(pipeline) = self.pipeline.as_ref() {
-            pipeline
-                .encoder
-                .set_property("bitrate", self.kind.bitrate_value(self.kbps));
-        }
+        self.rate.lock().unwrap().live = kbps.max(1);
     }
 
     fn stamp(&self, buffer: &mut gst::Buffer) {
@@ -600,11 +703,12 @@ impl Encoder {
 
 fn launch(
     kind: EncoderKind,
-    kbps: u32,
+    rate: &Arc<Mutex<Rate>>,
     output: &SharedOutput,
     output_closed: &Arc<AtomicBool>,
     errors: &Arc<dyn Fn(String) + Send + Sync>,
 ) -> Result<Pipeline, String> {
+    let kbps = rate.lock().unwrap().restart();
     let pipeline = gst::parse::launch(&kind.pipeline_description(kbps))
         .map_err(|error| error.to_string())?
         .downcast::<gst::Pipeline>()
@@ -618,6 +722,31 @@ fn launch(
         .and_then(|element| element.downcast::<gst_app::AppSink>().ok())
         .ok_or("missing appsink")?;
     let encoder = pipeline.by_name("enc").ok_or("missing encoder")?;
+    // Each frame's rate is set as it reaches the encoder, not as it is queued, so a frame still
+    // in `appsrc` never takes the rate meant for the next. NVENC applies a `bitrate` changed
+    // while playing from its next frame.
+    let rate_at_input = Arc::clone(rate);
+    let element = encoder.downgrade();
+    encoder
+        .static_pad("sink")
+        .ok_or("missing encoder sink pad")?
+        .add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+            let (Some(buffer), Some(encoder)) = (info.buffer(), element.upgrade()) else {
+                return gst::PadProbeReturn::Ok;
+            };
+            let kbps = {
+                let mut rate = rate_at_input.lock().unwrap();
+                let kbps = rate.frame_in(kind, buffer.pts());
+                if kbps == rate.applied {
+                    return gst::PadProbeReturn::Ok;
+                }
+                rate.applied = kbps;
+                kbps
+            };
+            encoder.set_property("bitrate", kind.bitrate_value(kbps));
+            gst::PadProbeReturn::Ok
+        });
+    let rate_at_output = Arc::clone(rate);
     let output = Arc::clone(output);
     let output_closed = Arc::clone(output_closed);
     let encoded = Arc::new(AtomicBool::new(false));
@@ -630,10 +759,11 @@ fn launch(
                     return Ok(gst::FlowSuccess::Ok);
                 };
                 let key = !buffer.flags().contains(gst::BufferFlags::DELTA_UNIT);
+                let settle = rate_at_output.lock().unwrap().frame_out(buffer.pts());
                 let pts_us = buffer.pts().map(|pts| pts.useconds()).unwrap_or(0);
                 let map = buffer.map_readable().map_err(|_| gst::FlowError::Error)?;
                 let mut out = output.lock().unwrap();
-                if control::write_video(&mut *out, key, pts_us, &map).is_err() {
+                if control::write_video(&mut *out, key, settle, pts_us, &map).is_err() {
                     output_closed.store(true, Ordering::Relaxed);
                     return Err(gst::FlowError::Eos);
                 }
@@ -754,6 +884,9 @@ impl Settle {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The server's lowest bitrate (`BITRATE.minKbps` in apps/server/src/hostedProgram/Bitrate.ts).
+    const BITRATE_FLOOR_KBPS: u32 = 1000;
 
     /// Counts the bytes the encoder writes, as the helper's stdout would carry them.
     struct Counter(Arc<std::sync::atomic::AtomicUsize>);
@@ -1157,6 +1290,232 @@ mod tests {
             Some(EncoderKind::OpenH264)
         );
         assert_eq!(EncoderKind::from_name("ffmpeg"), None);
+    }
+
+    /// Hands on each video packet the encoder writes, once it is whole.
+    struct Packets {
+        bytes: Vec<u8>,
+        videos: std::sync::mpsc::Sender<Video>,
+    }
+    impl Write for Packets {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.bytes.extend_from_slice(data);
+            let mut reader = self.bytes.as_slice();
+            while let Ok(Some(packet)) = control::read_packet(&mut reader) {
+                if let control::Packet::Video {
+                    settle,
+                    access_unit,
+                    ..
+                } = packet
+                {
+                    let _ = self.videos.send(Video {
+                        settle,
+                        access_unit,
+                    });
+                }
+                let read = self.bytes.len() - reader.len();
+                self.bytes.drain(..read);
+                reader = self.bytes.as_slice();
+            }
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    const PANE_W: u32 = 1040;
+    const PANE_H: u32 = 1330;
+
+    /// A gray screen of panels, shading and grain, zoomed in `step` times: motion no encoder
+    /// predicts cheaply, so 1 Mbps leaves it blocky, as an orbiting textured viewport is.
+    fn screen(step: u32) -> Vec<u8> {
+        let zoom = 1.0 + step as f32 * 0.01;
+        let (cx, cy) = (PANE_W as f32 / 2.0, PANE_H as f32 / 2.0);
+        let mut pixels = vec![0u8; (PANE_W * PANE_H * 4) as usize];
+        for y in 0..PANE_H {
+            for x in 0..PANE_W {
+                let u = (x as f32 - cx) / zoom + cx;
+                let v = (y as f32 - cy) / zoom + cy;
+                let panel = (((u / 130.0) as i32 + (v / 90.0) as i32) % 4) * 30;
+                let shading = ((u / 6.0).sin() * (v / 8.0).cos() * 14.0) as i32;
+                let cell =
+                    (u as u32).wrapping_mul(73_856_093) ^ (v as u32).wrapping_mul(19_349_663);
+                let grain = (cell.wrapping_mul(2_654_435_761) >> 30) as i32 - 2;
+                let gray = (60 + panel + shading + grain).clamp(0, 255) as u8;
+                let at = ((y * PANE_W + x) * 4) as usize;
+                pixels[at..at + 3].fill(gray);
+            }
+        }
+        pixels
+    }
+
+    struct Video {
+        settle: bool,
+        access_unit: Vec<u8>,
+    }
+
+    /// The next frame the encoder writes. The timeout only stops a hung encoder hanging the test.
+    fn next_video(videos: &std::sync::mpsc::Receiver<Video>) -> Video {
+        videos
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the encoder wrote the frame")
+    }
+
+    /// Decodes the stream back to the screen's own format, one frame per access unit.
+    fn decode(videos: &[Video]) -> Vec<Vec<u8>> {
+        let pipeline = gst::parse::launch(
+            "appsrc name=src caps=video/x-h264,stream-format=byte-stream,alignment=au ! \
+             h264parse ! avdec_h264 ! videoconvert ! video/x-raw,format=BGRx ! \
+             appsink name=sink sync=false",
+        )
+        .unwrap()
+        .downcast::<gst::Pipeline>()
+        .unwrap();
+        let src = pipeline
+            .by_name("src")
+            .unwrap()
+            .downcast::<gst_app::AppSrc>()
+            .unwrap();
+        let sink = pipeline
+            .by_name("sink")
+            .unwrap()
+            .downcast::<gst_app::AppSink>()
+            .unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        for video in videos {
+            src.push_buffer(gst::Buffer::from_slice(video.access_unit.clone()))
+                .unwrap();
+        }
+        src.end_of_stream().unwrap();
+        let mut frames = Vec::new();
+        while let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_seconds(5)) {
+            let info = gst_video::VideoInfo::from_caps(sample.caps().unwrap()).unwrap();
+            let map = sample.buffer().unwrap().map_readable().unwrap();
+            let stride = info.stride()[0] as usize;
+            let row_bytes = PANE_W as usize * 4;
+            let mut pixels = Vec::with_capacity(row_bytes * PANE_H as usize);
+            for row in 0..PANE_H as usize {
+                pixels.extend_from_slice(&map[row * stride..row * stride + row_bytes]);
+            }
+            frames.push(pixels);
+        }
+        pipeline.set_state(gst::State::Null).unwrap();
+        frames
+    }
+
+    /// How close a decoded frame is to the screen, leaving out an even shift in brightness:
+    /// NVENC's RGB input comes back about 2 levels darker everywhere, which isn't blockiness.
+    fn psnr(decoded: &[u8], screen: &[u8]) -> f64 {
+        let errors: Vec<f64> = decoded
+            .chunks(4)
+            .zip(screen.chunks(4))
+            .map(|(a, b)| f64::from(a[1]) - f64::from(b[1]))
+            .collect();
+        let shift = errors.iter().sum::<f64>() / errors.len() as f64;
+        let mse = errors
+            .iter()
+            .map(|error| (error - shift).powi(2))
+            .sum::<f64>()
+            / errors.len() as f64;
+        if mse == 0.0 {
+            99.0
+        } else {
+            10.0 * (255.0 * 255.0 / mse).log10()
+        }
+    }
+
+    #[test]
+    fn a_still_screen_settles_sharp_at_the_lowest_live_rate_and_motion_goes_back_to_it() {
+        gst::init().unwrap();
+        if gst::ElementFactory::find("avdec_h264").is_none() {
+            eprintln!("skipped: avdec_h264 is not installed");
+            return;
+        }
+        for kind in ENCODER_ORDER {
+            if gst::ElementFactory::find(kind.element()).is_none() {
+                eprintln!("{}: not installed", kind.element());
+                continue;
+            }
+            let (sender, receiver) = std::sync::mpsc::channel();
+            let output: SharedOutput = Arc::new(Mutex::new(Box::new(Packets {
+                bytes: Vec::new(),
+                videos: sender,
+            })));
+            let mut encoder = Encoder::new(
+                &[kind],
+                BITRATE_FLOOR_KBPS,
+                output,
+                Arc::new(AtomicBool::new(false)),
+                |error| eprintln!("{error}"),
+            )
+            .unwrap();
+            encoder.recover();
+            if encoder.pipeline.is_none() {
+                eprintln!("{}: would not start here", kind.element());
+                continue;
+            }
+            let push = |encoder: &mut Encoder, pixels: &[u8]| {
+                encoder.push(&Frame::System {
+                    data: pixels,
+                    format: "BGRx",
+                    width: PANE_W,
+                    height: PANE_H,
+                    stride: PANE_W * 4,
+                });
+            };
+            // Moving at the floor's rate. Each frame is written before the next is captured, so
+            // `appsrc` never drops one for a newer.
+            let moves = 30;
+            let mut videos = Vec::new();
+            let mut last = Vec::new();
+            for step in 0..moves {
+                last = screen(step);
+                push(&mut encoder, &last);
+                videos.push(next_video(&receiver));
+            }
+            // The server raises the rate as the screen stops: the settle frames are still encoded
+            // above it, and the next moving frame at it.
+            let raised = BITRATE_FLOOR_KBPS * 2;
+            encoder.set_bitrate(raised);
+            for _ in 0..SETTLE_FRAMES {
+                assert!(encoder.settle());
+                videos.push(next_video(&receiver));
+            }
+            push(&mut encoder, &screen(moves));
+            videos.push(next_video(&receiver));
+            let settles: Vec<bool> = videos.iter().map(|video| video.settle).collect();
+            let mut expected = vec![false; moves as usize];
+            expected.extend([true; SETTLE_FRAMES as usize]);
+            expected.push(false);
+            assert_eq!(settles, expected, "only settle frames are marked");
+            if kind.boosts_settle() {
+                // NVENC's low-latency CBR keeps each frame near the rate's share of a second.
+                let share = (raised as usize * 1000 / 8) / 60;
+                let moving = videos.last().unwrap().access_unit.len();
+                assert!(
+                    moving <= share * 3,
+                    "{}: the next moving frame is back at the live rate: {moving} bytes",
+                    kind.element()
+                );
+            }
+
+            let frames = decode(&videos);
+            assert_eq!(frames.len(), videos.len());
+            let moving = psnr(&frames[moves as usize - 1], &last);
+            let settled: Vec<(f64, usize)> = (moves as usize
+                ..moves as usize + SETTLE_FRAMES as usize)
+                .map(|index| (psnr(&frames[index], &last), videos[index].access_unit.len()))
+                .collect();
+            eprintln!(
+                "{}: moving {moving:.1} dB, settle frames (dB, bytes) {settled:?}",
+                kind.element()
+            );
+            if kind.boosts_settle() {
+                let (sharpest, _) = settled.last().unwrap();
+                assert!(*sharpest >= 45.0, "{}: {settled:?}", kind.element());
+            }
+        }
     }
 
     #[test]

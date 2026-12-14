@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A plain async parser: files are read positionally, compressed ones through node:zlib.
+// oxlint-disable effecttsgo/node-builtin-import -- A plain async parser: files are read positionally, compressed ones through node:zlib.
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeZlib from "node:zlib";

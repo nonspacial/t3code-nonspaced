@@ -1,4 +1,4 @@
-// @effect-diagnostics globalFetch:off - This browser-only loader fetches signed companion files without an Effect runtime, like the device model.
+// oxlint-disable effecttsgo/global-fetch -- This browser-only loader fetches signed companion files without an Effect runtime, like the device model.
 import {
   Box3,
   type CompressedTexture,

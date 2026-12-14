@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - a byte-for-byte TCP relay needs node:net's sockets.
 import * as NodeNet from "node:net";
 
 import * as Effect from "effect/Effect";

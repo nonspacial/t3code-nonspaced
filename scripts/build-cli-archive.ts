@@ -22,8 +22,10 @@ import rootPackageJson from "../package.json" with { type: "json" };
 import serverPackageJson from "../apps/server/package.json" with { type: "json" };
 
 import {
+  assertStagedPathWithinStageDir,
   createStagePatchedDependencies,
   createStageWorkspaceConfig,
+  pruneOnnxBindings,
   resolveFffNativeDependencies,
   STAGE_INSTALL_ARGS,
 } from "./build-desktop-artifact.ts";
@@ -47,6 +49,7 @@ const WorkspaceConfig = Schema.Struct({
 const decodeWorkspaceConfig = Schema.decodeEffect(fromYaml(WorkspaceConfig));
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const StageWorkspaceConfig = Schema.Struct({
+  enableGlobalVirtualStore: Schema.optional(Schema.Boolean),
   supportedArchitectures: Schema.Struct({
     os: Schema.Array(Schema.String),
     cpu: Schema.Array(Schema.String),
@@ -204,6 +207,7 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
     "vp install --prod (cli archive runtime externals)",
   );
 
+  yield* pruneOnnxBindings(input.stageDir, input.platform, input.arch);
   const platformKey = cliArchivePlatformKey(input.platform, input.arch);
   const prebuildsDir = path.join(input.stageDir, "node_modules/node-pty/prebuilds");
   const foreignPrebuilds = (yield* fs
@@ -211,6 +215,9 @@ const stageRuntimeExternals = Effect.fn("stageRuntimeExternals")(function* (inpu
     .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []))).filter(
     (entry) => entry !== platformKey,
   );
+  if (foreignPrebuilds.length > 0) {
+    yield* assertStagedPathWithinStageDir(input.stageDir, prebuildsDir, "prune node-pty prebuilds");
+  }
   for (const entry of [
     "package.json",
     "pnpm-workspace.yaml",
@@ -239,6 +246,9 @@ const removeNestedBinDirectories = Effect.fn("build-cli-archive.removeNestedBinD
       const child = path.join(root, entry);
       if (entry === ".bin") {
         yield* fs.remove(child, { recursive: true, force: true });
+        continue;
+      }
+      if (Option.isSome(yield* fs.readLink(child).pipe(Effect.option))) {
         continue;
       }
       const info = yield* fs.stat(child).pipe(Effect.option);
@@ -326,6 +336,7 @@ const bundleLinuxLibatomic = Effect.fn("bundleLinuxLibatomic")(function* (input:
 
 const MacSigningConfig = Config.all({
   identity: Config.String("T3CODE_CLI_MAC_SIGN_IDENTITY").pipe(Config.option),
+  // oxlint-disable-next-line t3code/prefer-redacted-config -- not the key: notarytool's --key takes the path of the .p8 file
   appleApiKey: Config.String("APPLE_API_KEY").pipe(Config.option),
   appleApiKeyId: Config.String("APPLE_API_KEY_ID").pipe(Config.option),
   appleApiIssuer: Config.String("APPLE_API_ISSUER").pipe(Config.option),
@@ -589,7 +600,7 @@ const LINUX_RUST_TARGETS = { x64: "x86_64-unknown-linux-gnu", arm64: "aarch64-un
 /**
  * Native helpers staged beside the executable as `<name>/<platform-arch>/<binary>`. A helper is
  * either a pre-staged directory in that layout (`dir`) or a Cargo build of it (`binary`); the
- * first candidate that exists is used.
+ * first candidate that exists is used. A binary's `companions` go beside it when they were built.
  */
 export function cliNativeHelpers(input: {
   readonly platform: BuildPlatform;
@@ -604,6 +615,7 @@ export function cliNativeHelpers(input: {
   readonly name: string;
   readonly kind: "dir" | "binary";
   readonly candidates: ReadonlyArray<string>;
+  readonly companions?: ReadonlyArray<string>;
   readonly hint: string;
 }> {
   const resourceMonitor = {
@@ -625,6 +637,8 @@ export function cliNativeHelpers(input: {
         `${crateTarget}/${LINUX_RUST_TARGETS[input.arch]}/release/t3-hidden-display`,
         ...(input.hostBuildFits ? [`${crateTarget}/release/t3-hidden-display`] : []),
       ],
+      // Built only where MinGW is installed; without it Wine programs run unfitted.
+      companions: [`${input.repoRoot}/native/wine-fit/target/t3-wine-fit.exe`],
     }),
   });
   return [
@@ -713,6 +727,10 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
       yield* fs.makeDirectory(directory, { recursive: true });
       yield* fs.copyFile(source, path.join(directory, path.basename(source)));
       yield* fs.chmod(path.join(directory, path.basename(source)), 0o755);
+      for (const companion of helper.companions ?? []) {
+        if (!(yield* fs.exists(companion).pipe(Effect.orElseSucceed(() => false)))) continue;
+        yield* fs.copyFile(companion, path.join(directory, path.basename(companion)));
+      }
     }
   }
   yield* stageRuntimeExternals({
@@ -727,7 +745,6 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   if (input.platform === "linux") {
     yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
   }
-  // TEMPORARY one-time Node fix. Remove when fixed: https://github.com/nodejs/node/issues/67048
   if (input.platform === "linux" && input.arch === "arm64") {
     const bytes = yield* fs.readFile(executablePath);
     yield* Effect.try({

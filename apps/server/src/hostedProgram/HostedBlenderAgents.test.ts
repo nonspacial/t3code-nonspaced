@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the fake MCP is a script file the capture runs.
+// oxlint-disable effecttsgo/node-builtin-import -- the fake MCP is a script file the capture runs.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import {
@@ -135,7 +135,8 @@ const layerFor = (input: {
         McpProviderSessions.layer,
         input.probes === undefined
           ? NetService.layer
-          : Layer.mock(NetService.NetService)({
+          : Layer.succeed(NetService.NetService, {
+              ...NetService.make(),
               reserveLoopbackPort: () => Effect.sync(() => input.probes!.shift() ?? 0),
             }),
         ServerConfig.layerTest(process.cwd(), { prefix: "t3-hosted-blender-agents-" }),

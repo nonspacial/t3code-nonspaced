@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Checks for a systemd user manager before the suite runs, and makes real folders.
+// oxlint-disable effecttsgo/node-builtin-import -- Checks for a systemd user manager before the suite runs, and makes real folders.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

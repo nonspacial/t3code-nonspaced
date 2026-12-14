@@ -34,12 +34,19 @@ import type {
 } from "@t3tools/contracts";
 import { mFallback, msg, plural as gtPlural, part, select } from "gt-react";
 import { upgradeLegacyContextMessage } from "@t3tools/shared/composerContextLegacy";
+import { graphemeCutIndex, trimCutPrefix } from "@t3tools/shared/String";
 import { encodeComposerContextFragment } from "@t3tools/shared/composerContextClipboard";
 import {
   collectComposerContextReferences,
   sanitizeComposerContextLabel,
   toKindScopedComposerContextId,
 } from "@t3tools/shared/composerContextReferences";
+import {
+  clampReviewCommentFenceLanguage,
+  clampReviewCommentSectionId,
+  clampReviewCommentShortString,
+  clampReviewCommentText,
+} from "@t3tools/shared/reviewCommentFormat";
 
 import {
   type ComposerContextReference,
@@ -60,7 +67,8 @@ import {
   type TerminalContextDraft,
 } from "./terminalContext";
 import type { ReviewCommentContext } from "~/reviewCommentContext";
-import type { MessageResolver } from "~/i18n/messages";
+import { m, type MessageResolver } from "~/i18n/messages";
+import { voiceMessageDuration } from "@t3tools/shared/speech";
 import { changeRequestTermKind } from "~/components/pullRequest/changeRequestTerm";
 
 const PREVIEW_LABEL_MAX_CHARS = 48;
@@ -127,6 +135,7 @@ export function reviewCommentContextLabel(
 
 const REVIEW_SECTION_TITLES: ReadonlyMap<string, string> = new Map([
   ["File comment", msg("File comment")],
+  ["File excerpt", msg("File excerpt")],
   ["Review guide", msg("Review guide")],
 ]);
 
@@ -150,6 +159,17 @@ export function reviewCommentRangeText(rangeLabel: string, resolve: MessageResol
       );
 }
 
+// Older records keep region and drawing counts only in the English summary.
+function previewAnnotationShapeCounts(
+  record: Pick<PreviewAnnotationContextRecord, "targetSummary" | "regionCount" | "strokeCount">,
+) {
+  const summaryCount = (pattern: RegExp) => Number(pattern.exec(record.targetSummary)?.[1] ?? 0);
+  return {
+    regions: record.regionCount ?? summaryCount(/(?:^|, )(\d+) marked regions?\b/),
+    strokes: record.strokeCount ?? summaryCount(/(?:^|, )(\d+) drawings?\b/),
+  };
+}
+
 /** A preview annotation record's `targetSummary` rebuilt in the UI language when it has counts. */
 export function previewAnnotationTargetText(
   record: Pick<
@@ -163,10 +183,7 @@ export function previewAnnotationTargetText(
   const summaryElements = /^(\d+) selected elements?\b/.exec(record.targetSummary)?.[1];
   const elements =
     summaryElements === undefined ? (record.elementIds?.length ?? 0) : Number(summaryElements);
-  // Older records keep region and drawing counts only in the English summary.
-  const summaryCount = (pattern: RegExp) => Number(pattern.exec(record.targetSummary)?.[1] ?? 0);
-  const regions = record.regionCount ?? summaryCount(/(?:^|, )(\d+) marked regions?\b/);
-  const strokes = record.strokeCount ?? summaryCount(/(?:^|, )(\d+) drawings?\b/);
+  const { regions, strokes } = previewAnnotationShapeCounts(record);
   if (elements > 0) {
     parts.push(
       resolve(
@@ -315,11 +332,13 @@ export function previewAnnotationContextLabel(
   const comment = annotation.comment.trim().replace(/\s+/g, " ");
   if (comment) {
     if (comment.length <= PREVIEW_LABEL_MAX_CHARS) return comment;
-    let end = PREVIEW_LABEL_MAX_CHARS - 1;
-    const previous = comment.charCodeAt(end - 1);
-    const next = comment.charCodeAt(end);
-    if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end -= 1;
-    return `${comment.slice(0, end).trimEnd()}…`;
+    const characters = Array.from(comment);
+    let end = 0;
+    for (let units = 0; units + characters[end]!.length < PREVIEW_LABEL_MAX_CHARS; end++) {
+      units += characters[end]!.length;
+    }
+    end = graphemeCutIndex(characters, end);
+    return `${trimCutPrefix(characters.slice(0, end).join(""), characters[end] ?? "")}…`;
   }
   const fallback = msg("Preview annotation");
   return annotation.pageTitle?.trim() || (resolve ?? mFallback)(fallback);
@@ -455,15 +474,17 @@ export function reviewCommentContextRecord(
     contextId: reviewCommentContextId(comment.id),
     kind: "review-comment",
     label: sanitizeComposerContextLabel(reviewCommentContextLabel(comment), "review-comment"),
-    sectionId: comment.sectionId,
-    sectionTitle: comment.sectionTitle,
-    filePath: comment.filePath,
+    sectionId: clampReviewCommentSectionId(comment.sectionId),
+    sectionTitle: clampReviewCommentShortString(comment.sectionTitle),
+    filePath: clampReviewCommentShortString(comment.filePath),
     startIndex: comment.startIndex,
     endIndex: comment.endIndex,
-    rangeLabel: comment.rangeLabel,
-    text: clampContextText(comment.text, COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS),
-    diff: clampContextText(comment.diff, COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS),
-    ...(comment.fenceLanguage !== undefined ? { fenceLanguage: comment.fenceLanguage } : {}),
+    rangeLabel: clampReviewCommentShortString(comment.rangeLabel),
+    text: clampReviewCommentText(comment.text, COMPOSER_CONTEXT_REVIEW_TEXT_MAX_CHARS),
+    diff: clampReviewCommentText(comment.diff, COMPOSER_CONTEXT_REVIEW_DIFF_MAX_CHARS),
+    ...(comment.fenceLanguage !== undefined
+      ? { fenceLanguage: clampReviewCommentFenceLanguage(comment.fenceLanguage) }
+      : {}),
     ...(comment.pullRequest !== undefined ? { pullRequest: comment.pullRequest } : {}),
   };
 }
@@ -558,7 +579,7 @@ export function fileContextReference(file: ComposerFileAttachment): ComposerCont
   return {
     kind: "file",
     contextId: toKindScopedComposerContextId("file", file.id),
-    label: file.name,
+    label: voiceMessageDuration(file) === null ? file.name : m(msg("Voice")),
   };
 }
 
@@ -758,9 +779,15 @@ export function reviewCommentFromRecord(record: ReviewCommentContextRecord): Rev
   };
 }
 
+const PREVIEW_ANNOTATION_SHAPES_MAX = 500;
+
 export function previewAnnotationFromRecord(
   record: PreviewAnnotationContextRecord,
 ): PreviewAnnotationPayload {
+  // Pasted records are untrusted and placeholders only carry the count, so cap the allocation.
+  const counts = previewAnnotationShapeCounts(record);
+  const regions = Math.min(counts.regions, PREVIEW_ANNOTATION_SHAPES_MAX);
+  const strokes = Math.min(counts.strokes, PREVIEW_ANNOTATION_SHAPES_MAX);
   const hitFor = (mark: "region" | "drawing", index: number) => {
     const hit = record.hits?.find((entry) => entry.mark === mark && entry.index === index + 1);
     return hit ? { hit: { object: hit.object, point: hit.point } } : {};
@@ -777,12 +804,12 @@ export function previewAnnotationFromRecord(
       rect: { x: 0, y: 0, width: 0, height: 0 },
       element: { ...element, stack: [], pickedAt: new Date().toISOString() },
     })),
-    regions: Array.from({ length: record.regionCount ?? 0 }, (_unused, index) => ({
+    regions: Array.from({ length: regions }, (_unused, index) => ({
       id: `${record.contextId}-region-${index + 1}`,
       rect: { x: 0, y: 0, width: 0, height: 0 },
       ...hitFor("region", index),
     })),
-    strokes: Array.from({ length: record.strokeCount ?? 0 }, (_unused, index) => ({
+    strokes: Array.from({ length: strokes }, (_unused, index) => ({
       id: `${record.contextId}-stroke-${index + 1}`,
       color: "",
       width: 0,

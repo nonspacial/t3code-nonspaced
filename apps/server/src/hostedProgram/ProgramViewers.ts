@@ -12,7 +12,7 @@ import type * as Scope from "effect/Scope";
 
 import { isRelease } from "./HeldInput.ts";
 import { type HelperCommand, helperCommandForInput } from "./HelperProtocol.ts";
-import { displaySize } from "./helperLaunch.ts";
+import { displaySize, LAUNCH_SIZE } from "./helperLaunch.ts";
 import type { HostedProgram, ProgramViewerOutput } from "./HostedProgram.ts";
 import { agentLocked, type Instance, type ViewerEntry } from "./programInstance.ts";
 import { ViewerFlow } from "./ViewerFlow.ts";
@@ -57,6 +57,9 @@ export const makeViewers = (host: ViewersHost) => {
   } = host;
   let nextViewerId = 0;
   let nextShownAt = 0;
+  // The size the last pane asked for, any program's: a program starts at it, so one whose window
+  // never follows its display (Wine 9 and 10's desktops) still fits a pane that size.
+  let lastPaneSize = LAUNCH_SIZE;
 
   const broadcast = (instance: Instance, message: HostedBlenderStreamServerMessage) =>
     Effect.forEach(
@@ -308,10 +311,10 @@ export const makeViewers = (host: ViewersHost) => {
   // Acks arrive for every frame; they share the viewer's stream span.
   const ackFrame = Effect.fnUntraced(function* (instance: Instance, entry: ViewerEntry) {
     const now = yield* Clock.currentTimeMillis;
-    const { send, latencyMs, requestKeyframe: wantsKeyframe } = entry.flow.ack(now);
+    const { send, latencyMs, measuresLink, requestKeyframe: wantsKeyframe } = entry.flow.ack(now);
     for (const frame of send) yield* Queue.offer(entry.queue, { _tag: "frame", data: frame.data });
     if (wantsKeyframe) yield* requestKeyframe(instance);
-    if (latencyMs === null || leadViewer(instance) !== entry) return;
+    if (latencyMs === null || !measuresLink || leadViewer(instance) !== entry) return;
     if (instance.bitrateLead !== entry.id) {
       instance.bitrateLead = entry.id;
       instance.bitrate.reset();
@@ -363,6 +366,7 @@ export const makeViewers = (host: ViewersHost) => {
         resize: (width, height) =>
           Effect.suspend(() => {
             entry.size = { width, height };
+            lastPaneSize = displaySize(width, height);
             return applySize(instance);
           }),
         setVisible: (visible) => setVisible(instance, entry, visible),
@@ -380,5 +384,6 @@ export const makeViewers = (host: ViewersHost) => {
     requestKeyframe,
     applyCapture,
     attachViewer,
+    launchSize: () => lastPaneSize,
   };
 };

@@ -540,6 +540,20 @@ function LaunchValueText(props: {
       return <T>the MCP server T3 Code's setup check finds</T>;
     case "mcpTemp":
       return <T>a private temporary folder for the MCP server</T>;
+    case "wineDesktop":
+      return (
+        <T>
+          this launch's own Wine desktop: its name, then the size the last pane asked for (1280x720
+          before any has)
+        </T>
+      );
+    case "wineFit":
+      return (
+        <T>
+          T3 Code's program that keeps the main window filling the Wine desktop, when this install
+          has it
+        </T>
+      );
   }
 }
 

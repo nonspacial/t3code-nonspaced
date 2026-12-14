@@ -1,7 +1,7 @@
 import * as Schema from "effect/Schema";
 
 import { ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
-import { HostedProgram, HostedProgramProfileId } from "./hostedProgram.ts";
+import { HostedProgram, HostedProgramLastOutput, HostedProgramProfileId } from "./hostedProgram.ts";
 import {
   PreviewAnnotationCameraViewSchema,
   PreviewAnnotationHitSchema,
@@ -303,7 +303,11 @@ export type HostedProgramCopyTarget = typeof HostedProgramCopyTarget.Type;
  */
 export const HostedProgramState = Schema.Union([
   Schema.Struct({ ...HostedBlenderRunningState.fields, program: HostedProgram }),
-  Schema.Struct({ status: Schema.Literal("failed"), program: HostedProgram }),
+  Schema.Struct({
+    status: Schema.Literal("failed"),
+    program: HostedProgram,
+    lastOutput: HostedProgramLastOutput,
+  }),
   Schema.Struct({
     status: Schema.Literals(["closed", "crashed"]),
     copies: Schema.NonEmptyArray(HostedBlenderKeptCopy),
@@ -383,6 +387,7 @@ export const HostedBlenderMasterState = Schema.Union([
     status: Schema.Literal("failed"),
     relativePath: TrimmedNonEmptyString,
     profile: MasterProfile,
+    lastOutput: HostedProgramLastOutput,
   }),
   /** No master Blender running, and the one copy the last one left of the master file. */
   Schema.Struct({

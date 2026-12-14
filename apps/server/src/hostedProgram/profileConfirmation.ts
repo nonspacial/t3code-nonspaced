@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - a profile's revision is a synchronous hash of it.
+// oxlint-disable effecttsgo/node-builtin-import -- a profile's revision is a synchronous hash of it.
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 

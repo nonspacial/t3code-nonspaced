@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the tests write stand-in Blender scripts to a temp folder.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests write stand-in Blender scripts to a temp folder.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
