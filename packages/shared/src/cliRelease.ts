@@ -3,7 +3,21 @@ import * as Schema from "effect/Schema";
 
 import { compareSemverVersions } from "./semver.ts";
 
-const CLI_RELEASE_REPOSITORY = "pingdotgg/t3code";
+declare const __T3CODE_BUILD_RELEASE_REPOSITORY__: string | undefined;
+
+const UPSTREAM_RELEASE_REPOSITORY = "pingdotgg/t3code";
+const configuredReleaseRepository =
+  typeof __T3CODE_BUILD_RELEASE_REPOSITORY__ === "undefined"
+    ? ""
+    : __T3CODE_BUILD_RELEASE_REPOSITORY__.trim();
+/** The GitHub `owner/repo` whose releases this build updates from: a fork's T3CODE_RELEASE_REPOSITORY. */
+export const CLI_RELEASE_REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(
+  configuredReleaseRepository,
+)
+  ? configuredReleaseRepository
+  : UPSTREAM_RELEASE_REPOSITORY;
+/** Upstream's releases also ship to npm and t3.codes; a fork's exist only on its GitHub releases. */
+export const usesUpstreamReleases = CLI_RELEASE_REPOSITORY === UPSTREAM_RELEASE_REPOSITORY;
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
@@ -104,6 +118,7 @@ export function desktopUpdateChannelOf(version: string): "latest" | "nightly" {
 }
 
 export function desktopDownloadPage(channel: "latest" | "nightly"): string {
+  if (!usesUpstreamReleases) return CLI_RELEASES_PAGE_URL;
   return channel === "nightly"
     ? "https://t3.codes/download?channel=nightly"
     : "https://t3.codes/download";

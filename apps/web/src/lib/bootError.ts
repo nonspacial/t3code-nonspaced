@@ -2,6 +2,7 @@ import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 
 const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";
 const DOWNLOAD_URL = "https://t3.codes/download";
+declare const __T3CODE_BUILD_RELEASE_REPOSITORY__: string | undefined;
 const ISSUE_URL = "https://github.com/pingdotgg/t3code/issues/new";
 const LAST_FAILURE_KEY = "t3code:boot-failed-at";
 const REPEAT_FAILURE_MS = 5 * 60_000;
@@ -128,6 +129,18 @@ function clientPlatform(bridge: DesktopBridge | undefined) {
   } catch {
     return navigator.platform;
   }
+}
+
+// cliRelease's desktopDownloadPage, inlined: this page must not need the app's shared chunks.
+function reinstallUrl(nightly: boolean): string {
+  const repository =
+    typeof __T3CODE_BUILD_RELEASE_REPOSITORY__ === "undefined"
+      ? ""
+      : __T3CODE_BUILD_RELEASE_REPOSITORY__.trim();
+  if (/^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(repository) && repository !== "pingdotgg/t3code") {
+    return `https://github.com/${repository}/releases`;
+  }
+  return nightly ? `${DOWNLOAD_URL}?channel=nightly` : DOWNLOAD_URL;
 }
 
 function readEnvironment(bridge: DesktopBridge | undefined): BootErrorEnvironment {
@@ -365,7 +378,7 @@ export function showBootError(error: unknown) {
     ...(bridge
       ? [
           link(
-            nightly ? `${DOWNLOAD_URL}?channel=nightly` : DOWNLOAD_URL,
+            reinstallUrl(nightly),
             nightly
               ? "Download and reinstall the latest nightly build"
               : "Download and reinstall T3 Code",
