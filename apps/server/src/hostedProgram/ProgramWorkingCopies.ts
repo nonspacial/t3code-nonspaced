@@ -1144,6 +1144,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
                 staged,
                 stillOk: (now) => changed(record, now),
                 backup: options?.backup,
+                onPhase: options?.onPhase,
               });
             }),
           ),
@@ -1183,6 +1184,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
               Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
             );
           const out = path.join(staging, path.basename(record.master));
+          yield* options?.onPhase?.({ phase: "merging", staging, before }) ?? Effect.void;
           const merged = yield* merge({
             master: record.master,
             copy: record.path,
@@ -1201,6 +1203,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
               staged: out,
               stillOk: (now) => (now === before ? null : masterChanged(record, id, now)),
               backup: options?.backup,
+              onPhase: options?.onPhase,
             }),
           );
           return installed.status === "copied" ? { ...installed, merged } : installed;
@@ -1235,9 +1238,13 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     /** The question to ask instead, given the master's revision now, or null to go ahead. */
     readonly stillOk: (now: string) => ReturnType<typeof masterChanged> | null;
     readonly backup: CopyBackOptions<unknown, unknown>["backup"];
+    readonly onPhase: CopyBackOptions<unknown, unknown>["onPhase"];
   }) {
     const { record } = input;
     const stagedRevision = yield* readFileRevision(input.staged);
+    // Asked again here, since a merge can take minutes: the desktop Blender's next save would
+    // undo the copy-back. Outside the claim lock, so its probe never holds up other opens.
+    yield* refuseOpenMaster(record);
     // Checked again as it is replaced: no hosted program claims a file meanwhile.
     const answer = yield* claimLock.withPermits(1)(
       Effect.gen(function* () {
@@ -1251,8 +1258,17 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         if ((yield* claimedBy(record.master)) !== undefined) {
           return yield* new HostedProgramError({ reason: "masterOpen" });
         }
-        const now = input.stillOk(yield* masterRevisionOf(record.master));
+        const current = yield* masterRevisionOf(record.master);
+        const now = input.stillOk(current);
         if (now !== null) return now;
+        yield* (
+          input.onPhase?.({
+            phase: "installing",
+            staging: path.dirname(input.staged),
+            before: current,
+            staged: stagedRevision,
+          }) ?? Effect.void
+        );
         const backup =
           input.backup === undefined
             ? undefined
@@ -1303,27 +1319,38 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     const iso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
     const stamp = `${iso.slice(0, 10)}-${iso.slice(11, 19).replaceAll(":", "")}Z`;
     const extension = path.extname(master);
-    const backup =
-      kind === "previous"
-        ? `${master}1`
-        : path.join(
-            path.dirname(master),
-            `${path.basename(master, extension)}.backup-${stamp}${extension}`,
-          );
+    const timestamped = (attempt: number) =>
+      path.join(
+        path.dirname(master),
+        `${path.basename(master, extension)}.backup-${stamp}${attempt === 1 ? "" : `-${attempt}`}${extension}`,
+      );
     const partial = path.join(path.dirname(staged), "backup");
-    yield* fileSystem.link(master, partial).pipe(
+    // A link only ever adds a name: a timestamped backup takes the first name nothing has, so
+    // two copy-backs in one second each keep their own. Blender's `<name>1` is replaced.
+    const linkFree = (attempt: number): Effect.Effect<string, PlatformError> =>
+      fileSystem.link(partial, timestamped(attempt)).pipe(
+        Effect.as(timestamped(attempt)),
+        Effect.catchIf(
+          (error) => attempt < 100 && error.reason._tag === "AlreadyExists",
+          () => linkFree(attempt + 1),
+        ),
+      );
+    return yield* fileSystem.link(master, partial).pipe(
       Effect.catch(() =>
         fileSystem
           .copyFile(master, partial)
           .pipe(Effect.andThen(withFiles(WorkingCopies.takeMasterAccess(master, partial)))),
       ),
-      Effect.andThen(fileSystem.rename(partial, backup)),
+      Effect.andThen(
+        kind === "previous"
+          ? fileSystem.rename(partial, `${master}1`).pipe(Effect.as(`${master}1`))
+          : linkFree(1),
+      ),
       Effect.tapError((cause) =>
         Effect.logWarning("couldn't keep the master's last version before copy-back", { cause }),
       ),
       Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
     );
-    return backup;
   });
 
   /**

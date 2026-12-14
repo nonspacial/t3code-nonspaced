@@ -8633,7 +8633,7 @@ const fakeDesktop = (initial: DesktopBlender.DesktopBlenderProbe, quits = true) 
 
 const desktopHost = Effect.fn(function* (
   desktopFor: (blendPath: string) => ReturnType<typeof fakeDesktop>,
-  host: Pick<Host, "masterPorts" | "revocations" | "endedSessions"> = {},
+  host: Pick<Host, "masterPorts" | "revocations" | "endedSessions" | "threadSettled"> = {},
 ) {
   const dir = yield* tempDir("move");
   const bin = fakeTools(dir);
@@ -8681,6 +8681,38 @@ const masterCopyIn = (dir: string, blendPath: string) =>
   );
 
 describe("Master Blenders' endings", () => {
+  it.live("a copy-back never replaces a master the desktop Blender opened while it merged", () =>
+    Effect.gen(function* () {
+      // An active thread: quitting its Blender leaves its copy in the project.
+      const host = yield* desktopHost(() => fakeDesktop({ _tag: "none" }), {
+        threadSettled: () => false,
+      });
+      const { service, desktop, dir } = host;
+      const master = NodePath.join(dir, "cube.blend");
+      NodeFS.writeFileSync(master, "master\n");
+      const awaitState = yield* statesOf(service, threadId);
+      yield* service.open({ threadId, relativePath: "cube.blend" });
+      yield* awaitState((state) => state.status === "running");
+      yield* service.quit({ threadId, save: false, discard: true });
+      yield* awaitState((state) => state.status !== "running" && state.status !== "starting");
+      const refused = yield* service
+        .copyBack(
+          { threadId },
+          {
+            merge: ({ out }) =>
+              Effect.sync(() => {
+                // The person opens the master in their desktop Blender as the merge runs.
+                desktop.set({ _tag: "open", filepath: master, dirty: false });
+                NodeFS.writeFileSync(out, "merged\n");
+              }),
+          },
+        )
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("masterOpen");
+      expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
+    }).pipe(Effect.scoped),
+  );
+
   const openRunning = Effect.fn(function* (
     service: HostedProgram.HostedProgram["Service"],
     id: ThreadId,
@@ -13184,7 +13216,15 @@ describe("Open modes and working copies for any program", () => {
           [],
         );
 
-        // The whole copy over the master, once agreed, keeps the old master under its time.
+        // The whole copy over the master, once agreed, keeps the old master under its time,
+        // never over a backup already there: one made this second, or the next.
+        const now = yield* Clock.currentTimeMillis;
+        const earlier = [0, 1, 2].map((ahead) => {
+          const iso = DateTime.formatIso(DateTime.makeUnsafe(now + ahead * 1000));
+          const name = `drawing.backup-${iso.slice(0, 10)}-${iso.slice(11, 19).replaceAll(":", "")}Z.fcad`;
+          NodeFS.writeFileSync(NodePath.join(dir, name), "an earlier backup\n");
+          return NodePath.join(dir, name);
+        });
         const whole = yield* service.copyBack(
           { profile: "fakecad", threadId, masterRevision: asked.masterRevision },
           { backup: "timestamped" },
@@ -13192,9 +13232,10 @@ describe("Open modes and working copies for any program", () => {
         assert(whole.status === "copied" && whole.backup !== undefined);
         expect(read(master)).toBe("edited\n");
         expect(NodePath.basename(whole.backup)).toMatch(
-          /^drawing\.backup-\d{4}-\d\d-\d\d-\d{6}Z\.fcad$/,
+          /^drawing\.backup-\d{4}-\d\d-\d\d-\d{6}Z(-\d+)?\.fcad$/,
         );
         expect(read(whole.backup)).toBe("saved meanwhile\n");
+        expect(earlier.map(read)).toEqual(earlier.map(() => "an earlier backup\n"));
       }).pipe(Effect.scoped),
   );
 

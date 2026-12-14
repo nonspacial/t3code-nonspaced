@@ -57,16 +57,29 @@ kinds = [
     p.identifier
     for p in bpy.data.bl_rna.properties
     if p.type == "COLLECTION"
-    and p.identifier not in ("all_ids", "window_managers", "libraries", "workspaces", "screens")
+    and p.identifier
+    not in ("all_ids", "window_managers", "libraries", "workspaces", "screens", "scenes")
 ]
+
+with bpy.data.libraries.load(copy, link=False) as (source, loaded):
+    in_copy = {kind: set(getattr(source, kind, [])) for kind in kinds}
+missing = [name for name in names if name not in in_copy["objects"]]
+if missing:
+    finish({"status": "notInCopy", "objects": missing})
+
+# The master's datablocks named as one in the copy step aside first, so everything appended
+# keeps its name in the copy, suffix and all, and is matched to the master's by that name.
+aside = {}
+for kind in kinds:
+    for item in list(getattr(bpy.data, kind)):
+        if item.library is None and item.name in in_copy[kind]:
+            original = item.name
+            item.name = "⁣t3-" + str(len(aside))
+            aside[(kind, original)] = item
 before = {kind: {item.as_pointer() for item in getattr(bpy.data, kind)} for kind in kinds}
 
 with bpy.data.libraries.load(copy, link=False) as (source, loaded):
-    missing = [name for name in names if name not in source.objects]
-    loaded.objects = [] if missing else list(names)
-if missing:
-    finish({"status": "notInCopy", "objects": missing})
-named = dict(zip(names, loaded.objects))
+    loaded.objects = list(names)
 
 # Each object's collections in the copy, by name; None is its scene's own collection.
 places = {}
@@ -82,37 +95,33 @@ with bpy.data.temp_data() as temp:
 
 # Everything the objects use comes with them. The master hasn't changed since the copy was
 # made, so its datablock of the same name is the one the copy started from: the copy's replaces it.
-arrived = []
-for kind in kinds:
-    for item in getattr(bpy.data, kind):
-        if item.as_pointer() in before[kind] or item.library is not None:
-            continue
-        original = next((name for name, ob in named.items() if ob == item), None)
-        if original is None and item.library_weak_reference is not None:
-            original = item.library_weak_reference.id_name[2:]
-        arrived.append((kind, item, original or item.name))
-
+arrived = [
+    (kind, item)
+    for kind in kinds
+    for item in getattr(bpy.data, kind)
+    if item.as_pointer() not in before[kind] and item.library is None
+]
 replaced, added, also = [], [], []
-for kind, item, original in arrived:
-    data = getattr(bpy.data, kind)
-    old = data.get(original)
-    if old is not None and old != item and old.as_pointer() in before[kind]:
+for kind, item in arrived:
+    old = aside.pop((kind, item.name), None)
+    if old is not None:
         old.user_remap(item)
-        data.remove(old)
-        item.name = original
-        if kind == "objects" and original in named:
-            replaced.append(original)
+        getattr(bpy.data, kind).remove(old)
+        if kind == "objects" and item.name in names:
+            replaced.append(item.name)
         else:
-            also.append(kind + ":" + original)
-    else:
-        item.name = original
-        if kind == "objects":
-            added.append(original)
+            also.append(kind + ":" + item.name)
+    elif kind == "objects":
+        added.append(item.name)
+# The master's own that nothing replaced get their names back.
+for (kind, original), item in aside.items():
+    item.name = original
 
 scene_collection = []
-for kind, ob, original in arrived:
+for kind, ob in arrived:
     if kind != "objects":
         continue
+    original = ob.name
     wanted = places.get(original) or []
     targets = [
         scene.collection if name is None else bpy.data.collections.get(name) for name in wanted
@@ -141,10 +150,10 @@ bpy.ops.wm.save_as_mainfile(
 finish(
     {
         "status": "copied",
-        "replaced": replaced,
-        "added": added,
-        "alsoReplaced": also,
-        "sceneCollection": scene_collection,
+        "replaced": sorted(replaced),
+        "added": sorted(added),
+        "alsoReplaced": sorted(also),
+        "sceneCollection": sorted(scene_collection),
     }
 )
 `;

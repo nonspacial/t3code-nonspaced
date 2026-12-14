@@ -191,8 +191,11 @@ copy was made, which the revision check proves before Blender starts; T3 can't t
 a master that moved, so it asks rather than guess. The run waits in the heavy-run queue under a
 budget scaled to the two files, holding no lock while it waits or runs, so it never blocks the pane:
 the rename goes ahead only while the master is still the revision Blender read and no program has
-claimed it since. The master's last version is kept as Blender's own `<name>1`, since a headless
-Blender leaves no undo history. A master a Blender has open is left to that Blender: the agent
+claimed it since, the desktop Blender's included, which is asked again then. The master's last
+version is kept as Blender's own `<name>1`, since a headless Blender leaves no undo history. Each
+agent copy-back keeps a journal from its start until its thread has heard how it went, so the next
+start of a server that stopped meanwhile tells the thread from the journal's phase and the master's
+revision whether the master is as it was or has the change, and removes the staging folder. A master a Blender has open is left to that Blender: the agent
 copies back inside it, through its MCP and its profile's instructions.
 
 ## Quits

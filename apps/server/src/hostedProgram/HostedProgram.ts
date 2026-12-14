@@ -473,6 +473,22 @@ export interface CopyBackOptions<R, E> {
    * own backup name, or `timestamped` as `<stem>.backup-<time><extension>`.
    */
   readonly backup?: "previous" | "timestamped";
+  /**
+   * Told as the copy-back reaches each step that leaves something on disk, for a record that
+   * outlives this process: `merging` once its staging folder exists, `installing` just before
+   * the staged file is renamed over the master.
+   */
+  readonly onPhase?: (phase: CopyBackPhase) => Effect.Effect<void>;
+}
+
+export interface CopyBackPhase {
+  readonly phase: "merging" | "installing";
+  /** The folder beside the master the staged file is written in, gone with the copy-back. */
+  readonly staging: string;
+  /** The master's revision the copy-back read, which an install replaces. */
+  readonly before: string;
+  /** With `installing`: the staged file's revision, which the master has once renamed. */
+  readonly staged?: string | null;
 }
 
 export type CopyBackResult<R> =

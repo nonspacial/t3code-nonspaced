@@ -27,12 +27,18 @@ const inBlender = (file: string, python: string) => {
   return JSON.parse(line.slice("RESULT ".length));
 };
 
-// The default scene's Cube (with its Material) and Light, a Monkey, and a collection only the
-// copy has, as a person's master and an agent's working copy of it.
+// The default scene's Cube (with its Material) and Light, a Monkey, a Body rigged to and parented
+// on a Rig, and a collection only the copy has, as a person's master and an agent's copy of it.
 const MAKE_MASTER = String.raw`
 import bpy
 bpy.ops.mesh.primitive_monkey_add(location=(0, -3, 0))
 bpy.context.active_object.name = "Monkey"
+rig = bpy.data.objects.new("Rig", bpy.data.armatures.new("Rig"))
+body = bpy.data.objects.new("Body", bpy.data.meshes.new("Body"))
+body.modifiers.new("Armature", "ARMATURE").object = rig
+body.parent = rig
+for ob in (rig, body):
+    bpy.data.collections["Collection"].objects.link(ob)
 bpy.ops.wm.save_as_mainfile(filepath=bpy.path.abspath("//master.blend"))
 print("RESULT {}")
 `;
@@ -49,6 +55,7 @@ bpy.context.scene.collection.children.link(props)
 post = bpy.data.objects.new("Lamp Post", None)
 props.objects.link(post)
 bpy.data.objects["Monkey"].location = (9, 9, 9)
+bpy.data.objects["Body"].location = (0, 5, 0)
 bpy.ops.wm.save_as_mainfile(filepath=bpy.path.abspath("//master.wip-1a2b3c4d.blend"), copy=True)
 print("RESULT {}")
 `;
@@ -60,6 +67,8 @@ print("RESULT " + json.dumps({
     "meshes": sorted(m.name for m in bpy.data.meshes),
     "red": list(bpy.data.materials["Material"].diffuse_color)[:3],
     "libraries": [l.filepath for l in bpy.data.libraries],
+    "armatures": sorted(a.name for a in bpy.data.armatures),
+    "body": {"rig": bpy.data.objects["Body"].modifiers["Armature"].object.name, "parent": bpy.data.objects["Body"].parent.name},
     "marker": bpy.data.scenes[0].get("t3_copy_back"),
 }))
 `;
@@ -120,12 +129,18 @@ describe.skipIf(!blender)("Blender's headless copy-back", () => {
           });
 
         const out = NodePath.join(dir, "merged.blend");
-        const report = yield* copyBack(["Cube", "Cone", "Lamp Post"], out);
+        const report = yield* copyBack(["Cube", "Cone", "Lamp Post", "Body"], out);
         expect(report).toEqual({
           status: "copied",
-          replaced: ["Cube"],
+          replaced: ["Body", "Cube"],
           added: ["Cone", "Lamp Post"],
-          alsoReplaced: ["materials:Material", "meshes:Cube"],
+          alsoReplaced: [
+            "armatures:Rig",
+            "materials:Material",
+            "meshes:Body",
+            "meshes:Cube",
+            "objects:Rig",
+          ],
           sceneCollection: ["Lamp Post"],
         });
         const merged = inBlender(out, DESCRIBE);
@@ -138,9 +153,24 @@ describe.skipIf(!blender)("Blender's headless copy-back", () => {
         });
         expect(merged.red).toEqual([1, 0, 0]);
         expect(merged.materials).toEqual(["Cone Paint", "Material"]);
-        expect(merged.meshes).toEqual(["Cone", "Cube", "Suzanne"]);
+        expect(merged.meshes).toEqual(["Body", "Cone", "Cube", "Suzanne"]);
         expect(merged.libraries).toEqual([]);
         expect(merged.marker).toBeNull();
+        // What the objects use comes back as the master's own, never as a second Rig.
+        expect(merged.body).toEqual({ rig: "Rig", parent: "Rig" });
+        expect(merged.armatures).toEqual(["Rig"]);
+
+        // Copied back again, over a master that already has them: still one of each.
+        NodeFS.copyFileSync(out, master);
+        const again = NodePath.join(dir, "again.blend");
+        yield* copyBack(["Body"], again);
+        const twice = inBlender(again, DESCRIBE);
+        expect(Object.keys(twice.objects).filter((name) => /\.\d{3}$/.test(name))).toEqual([]);
+        expect(
+          [...twice.meshes, ...twice.armatures].filter((name) => /\.\d{3}$/.test(name)),
+        ).toEqual([]);
+        expect(twice.body).toEqual({ rig: "Rig", parent: "Rig" });
+        expect(twice.objects.Body.at).toEqual([0, 5, 0]);
 
         // A name the copy lacks, or another copy-back's fresh marker, stops before anything saves.
         const missing = yield* copyBack(

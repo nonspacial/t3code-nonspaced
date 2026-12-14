@@ -25,7 +25,7 @@ import {
   hostedProgramMcpServers,
   CommandId,
   MessageId,
-  type ThreadId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -54,6 +54,15 @@ import {
 } from "./agentMaster.ts";
 import { startAgentWorkingCopy, workingAccessHelp } from "./agentWorkingCopy.ts";
 import { type BlenderCopyBackReport, runBlenderCopyBack } from "./blenderCopyBack.ts";
+import {
+  type CopyBackJournal,
+  copyBackJournalDir,
+  reconcileCopyBackJournals,
+  removeCopyBackJournal,
+  writeCopyBackJournal,
+} from "./copyBackJournal.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import { hookSupports } from "./controlHook.ts";
 import { hasHookExtension, hookFactsOf } from "./programHooks.ts";
 import * as HostedProgram from "./HostedProgram.ts";
@@ -1194,7 +1203,29 @@ const make = Effect.gen(function* () {
 
   /** Copy-backs still running, by thread and profile: a second call hears about the first. */
   const copyBacks = new Map<string, { readonly master: string | undefined }>();
-  let told = 0;
+  let copyBackCount = 0;
+  // Without a state folder (as in tests) a copy-back keeps no journal.
+  const journals = Option.map(yield* Effect.serviceOption(ServerConfig.ServerConfig), (config) =>
+    copyBackJournalDir(path, config.stateDir),
+  );
+  /** Keeps the journal in step; a write that fails only means a restart can't tell the thread. */
+  const journal = (id: string, entry: CopyBackJournal) =>
+    Option.match(journals, {
+      onNone: () => Effect.void,
+      onSome: (dir) =>
+        writeCopyBackJournal(dir, id, entry).pipe(
+          Effect.provideContext(context),
+          Effect.catch((cause) =>
+            Effect.logWarning("couldn't keep a copy-back's journal", { cause }),
+          ),
+        ),
+    });
+  const forget = (id: string) =>
+    Option.match(journals, {
+      onNone: () => Effect.void,
+      onSome: (dir) =>
+        removeCopyBackJournal(dir, id).pipe(Effect.provideContext(context), Effect.ignore),
+    });
 
   const copyBack: ProgramAgents["Service"]["copyBack"] = Effect.fn("ProgramAgents.copyBack")(
     function* (call) {
@@ -1251,6 +1282,19 @@ const make = Effect.gen(function* () {
             "This T3 server has no heavy-run queue (its state folder could not be opened), so it can't copy back without opening Blender. Ask the user to open the master in the Programs pane, then call program_master_open.",
         });
       }
+      // Unique to this server's process, and never reused across restarts.
+      const id = `${process.pid}-${yield* Clock.currentTimeMillis}-${++copyBackCount}`;
+      let entry: CopyBackJournal = {
+        threadId: call.threadId,
+        ...(master === undefined ? {} : { master }),
+        ...(wholeFile ? {} : { objects }),
+        phase: "started",
+      };
+      yield* journal(id, entry);
+      const onPhase = (phase: HostedProgram.CopyBackPhase) => {
+        entry = { ...entry, ...phase };
+        return journal(id, entry);
+      };
       const work = hostedPrograms
         .copyBack<BlenderCopyBackReport | undefined, HostedProgramToolError>(
           {
@@ -1259,9 +1303,10 @@ const make = Effect.gen(function* () {
             ...(call.masterRevision === undefined ? {} : { masterRevision: call.masterRevision }),
           },
           wholeFile
-            ? { backup: "timestamped" }
+            ? { backup: "timestamped", onPhase }
             : {
                 backup: "previous",
+                onPhase,
                 merge: (input) =>
                   merge!(input).pipe(
                     Effect.mapError(
@@ -1321,14 +1366,20 @@ const make = Effect.gen(function* () {
       const answered = yield* Deferred.await(finished).pipe(
         Effect.timeoutOption(timings.callBudget),
       );
-      if (Option.isSome(answered)) return answered.value;
-      // Past the call's budget: the thread hears how it went, as a heavy run's result reaches it.
+      if (Option.isSome(answered)) {
+        yield* forget(id);
+        return answered.value;
+      }
+      // Past the call's budget: the thread hears how it went, as a heavy run's result reaches it,
+      // and the journal keeps what it is told until it has been.
       yield* Deferred.await(finished).pipe(
         Effect.match({
           onSuccess: (done) => copyBackText(done),
           onFailure: (refused) => `program_copy_back stopped: ${refused.reason}`,
         }),
-        Effect.flatMap((text) => tellThread(call.threadId, text)),
+        Effect.tap((text) => journal(id, { ...entry, phase: "done", text })),
+        Effect.flatMap((text) => tellThread({ id, threadId: call.threadId, text })),
+        Effect.flatMap((told) => (told ? forget(id) : Effect.void)),
         Effect.forkIn(layerScope, { startImmediately: true }),
       );
       return result({
@@ -1339,13 +1390,21 @@ const make = Effect.gen(function* () {
     Effect.provideContext(context),
   );
 
-  /** A copy-back's end, told to its thread after the call that asked returned. */
-  const tellThread = Effect.fnUntraced(function* (threadId: ThreadId, text: string) {
+  /**
+   * A copy-back's end, told to its thread after the call that asked returned. Its ids come from
+   * the copy-back's, so a send repeated after a restart replays instead of telling twice. True
+   * once told, or once there is no thread left to tell.
+   */
+  const tellThread = Effect.fn("ProgramAgents.tellCopyBack")(function* (input: {
+    readonly id: string;
+    readonly threadId: string;
+    readonly text: string;
+  }) {
+    const threadId = ThreadId.make(input.threadId);
     const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
-    if (shell === null || shell.deletedAt != null || shell.archivedAt != null) return;
-    // Unique to this server's process: ids are never reused, even across restarts.
-    const id = `${process.pid}-${yield* Clock.currentTimeMillis}-${++told}`;
-    yield* threads
+    if (shell === null || shell.deletedAt != null || shell.archivedAt != null) return true;
+    const { id, text } = input;
+    return yield* threads
       .sendToThread({
         projectId: shell.projectId,
         commandId: CommandId.make(`program-copy-back:${id}`),
@@ -1360,11 +1419,31 @@ const make = Effect.gen(function* () {
       })
       .pipe(
         Effect.retry({ times: 4, schedule: Schedule.exponential("1 second") }),
+        Effect.as(true),
         Effect.catch((cause) =>
-          Effect.logWarning("couldn't tell a thread how its copy-back went", { cause }),
+          Effect.logWarning("couldn't tell a thread how its copy-back went", { cause }).pipe(
+            Effect.as(false),
+          ),
         ),
       );
   });
+
+  // A server that stopped during a copy-back left its journal: its thread hears how it went once
+  // T3 takes commands, as heavy runs' results do after a restart.
+  if (Option.isSome(journals)) {
+    const startup = yield* Effect.serviceOption(ServerRuntimeStartup.ServerRuntimeStartup);
+    yield* Option.match(startup, {
+      onNone: () => Effect.void,
+      onSome: (found) => found.awaitCommandReady.pipe(Effect.ignore),
+    }).pipe(
+      Effect.andThen(reconcileCopyBackJournals(journals.value, tellThread)),
+      Effect.provideContext(context),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("couldn't tell threads about copy-backs a restart stopped", { cause }),
+      ),
+      Effect.forkIn(layerScope, { startImmediately: true }),
+    );
+  }
 
   const status: ProgramAgents["Service"]["status"] = Effect.fn("ProgramAgents.status")(function* (
     call,
