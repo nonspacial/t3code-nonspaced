@@ -24,18 +24,30 @@ export default async function afterPack(context: AfterPackContext): Promise<void
   await removeSharedWriteAccess(context.appOutDir);
   const { minimum } = await scanGlibcNeeds(context.appOutDir);
   for (const target of context.targets) {
-    if (target.name !== "deb") continue;
+    const glibc = GLIBC_DEPENDENCY[target.name];
+    if (glibc === undefined) continue;
     if (!target.options || !Array.isArray(target.options.depends)) {
-      throw new Error("Linux deb target must configure its dependencies before afterPack");
+      throw new Error(
+        `Linux ${target.name} target must configure its dependencies before afterPack`,
+      );
     }
     // FPM snapshots config when targets are created; update the target's resolved options.
     // Targets are shared across arches, so replace any entry an earlier arch added.
     target.options.depends = [
-      ...target.options.depends.filter((dependency) => !dependency.startsWith("libc6 ")),
-      `libc6 (>= ${minimum})`,
+      ...target.options.depends.filter((dependency) => !dependency.startsWith(glibc.prefix)),
+      glibc.format(minimum),
     ];
   }
 }
+
+const GLIBC_DEPENDENCY: Record<
+  string,
+  { readonly prefix: string; readonly format: (minimum: string) => string }
+> = {
+  deb: { prefix: "libc6 ", format: (minimum) => `libc6 (>= ${minimum})` },
+  rpm: { prefix: "glibc ", format: (minimum) => `glibc >= ${minimum}` },
+  pacman: { prefix: "glibc>=", format: (minimum) => `glibc>=${minimum}` },
+};
 
 // Walks by hand: recursive readdir follows directory symlinks out of the app folder.
 export async function removeSharedWriteAccess(path: string): Promise<void> {
