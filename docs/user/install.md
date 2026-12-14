@@ -53,10 +53,14 @@ Choose your installer on the [download page](https://t3.codes/download) or insta
 | macOS                   | `brew install --cask t3-code`                                    |
 | Windows                 | `winget install T3Tools.T3Code` or `scoop install extras/t3code` |
 | Debian / Ubuntu         | `sudo apt install ./T3-Code-*.deb`                               |
-| Arch Linux              | `yay -S t3code-bin` (or `yay -S t3code-nightly-bin`)             |
+| Fedora                  | `sudo dnf install ./T3-Code-*.rpm`                               |
+| Arch Linux              | `sudo pacman -U ./T3-Code-*.pacman`                              |
+| Arch Linux (AUR)        | `yay -S t3code-bin` (or `yay -S t3code-nightly-bin`)             |
 | Nix (flakes, Nix 2.30+) | `nix profile add github:NixOS/nixpkgs/nixos-unstable#t3code`     |
 
 If you haven't added the Extras bucket, run `scoop bucket add extras` before installing with Scoop.
+
+The `.deb`, `.rpm` and `.pacman` packages support Ubuntu 24.04 and newer, Debian 13 and newer, Fedora 43 and newer, and Arch Linux. Hosted programs need labwc, XWayland and GStreamer 1.24 or newer; the packages install them for you. On Fedora, the H.264 encoder comes from the `fedora-cisco-openh264` repository, which is enabled by default.
 
 - **Ubuntu and Debian**: Install the `.deb` package. T3 Code asks for your password when it installs an update.
 - **Linux AppImage**: Make the file executable and run it directly (`chmod +x ./T3-Code-*.AppImage && ./T3-Code-*.AppImage`). Extracted copies cannot update themselves. If you already extracted the app, point your shortcut to the original AppImage. On Ubuntu or Debian, you can also install the `.deb` and use its launcher.

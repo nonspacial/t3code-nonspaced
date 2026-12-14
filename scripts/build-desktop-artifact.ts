@@ -1159,41 +1159,42 @@ export const LINUX_REQUIRED_RESOURCE_EXECUTABLES = [
 // The hidden display runs labwc (with XWayland) and encodes through GStreamer (appsrc,
 // videoconvert, glupload, h264parse, then nvh264enc, vah264enc, x264enc or openh264enc); the
 // setup check reads `gst-inspect-1.0` and `labwc --version`, and a private bus needs dbus-daemon.
+// GStreamer 1.24 is the setup check's floor.
 export const LINUX_HOSTED_PROGRAM_DEPENDS = {
   deb: [
     "dbus",
-    "gstreamer1.0-gl",
-    "gstreamer1.0-plugins-bad",
-    "gstreamer1.0-plugins-base",
-    "gstreamer1.0-plugins-ugly",
-    "gstreamer1.0-tools",
+    "gstreamer1.0-gl (>= 1.24)",
+    "gstreamer1.0-plugins-bad (>= 1.24)",
+    "gstreamer1.0-plugins-base (>= 1.24)",
+    "gstreamer1.0-plugins-ugly (>= 1.24)",
+    "gstreamer1.0-tools (>= 1.24)",
     "labwc",
-    "libgstreamer-plugins-base1.0-0",
-    "libgstreamer1.0-0",
+    "libgstreamer-plugins-base1.0-0 (>= 1.24)",
+    "libgstreamer1.0-0 (>= 1.24)",
     "libxkbcommon0",
     "xwayland",
   ],
   rpm: [
     "dbus-daemon",
-    "gstreamer1",
+    "gstreamer1 >= 1.24",
     // Fedora ships no x264enc; openh264 is its software encoder. Naming Cisco's openh264 keeps dnf
     // from meeting libopenh264 with the noopenh264 stub, which cannot encode.
-    "gstreamer1-plugin-openh264",
+    "gstreamer1-plugin-openh264 >= 1.24",
     "openh264",
-    "gstreamer1-plugins-bad-free",
-    "gstreamer1-plugins-base",
+    "gstreamer1-plugins-bad-free >= 1.24",
+    "gstreamer1-plugins-base >= 1.24",
     "labwc",
     "libxkbcommon",
     "xorg-x11-server-Xwayland",
   ],
   pacman: [
     "dbus",
-    "gst-plugin-va",
-    "gst-plugins-bad",
-    "gst-plugins-base",
-    "gst-plugins-base-libs",
-    "gst-plugins-ugly",
-    "gstreamer",
+    "gst-plugin-va>=1.24",
+    "gst-plugins-bad>=1.24",
+    "gst-plugins-base>=1.24",
+    "gst-plugins-base-libs>=1.24",
+    "gst-plugins-ugly>=1.24",
+    "gstreamer>=1.24",
     "labwc",
     "libxkbcommon",
     "xorg-xwayland",
@@ -4597,7 +4598,7 @@ const buildDesktopArtifactCli = Command.make("build-desktop-artifact", {
   ),
   target: Flag.String("target").pipe(
     Flag.withDescription(
-      "Artifact target, for example dmg/AppImage/nsis (env: T3CODE_DESKTOP_TARGET).",
+      "Artifact target, for example dmg/AppImage/nsis; on Linux a comma list such as AppImage,deb,rpm,pacman (env: T3CODE_DESKTOP_TARGET).",
     ),
     Flag.optional,
   ),
