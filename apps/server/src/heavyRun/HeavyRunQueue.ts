@@ -567,6 +567,12 @@ interface Facts {
   /** Hosted programs read, and those whose process, or server before it is known, still lives. */
   readonly seenPrograms: ReadonlySet<string>;
   readonly livePrograms: ReadonlySet<string>;
+  /**
+   * Programs whose use, and GPU use, was read before the machine was: only their use is in the
+   * machine's reading. One whose first sample lands later is still charged its whole budget.
+   */
+  readonly readPrograms: ReadonlySet<string>;
+  readonly gpuReadPrograms: ReadonlySet<string>;
 }
 
 const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettings) {
@@ -660,6 +666,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   // A run that appears after this read counts as alive and unread, at its whole budget.
   const observe = Effect.fn("HeavyRunQueue.observe")(function* () {
     const rows = yield* use((state) => state.runs());
+    // Before MemAvailable and, in its callers, the GPU: see `readPrograms`.
+    const programs = yield* use((state) => state.programs());
     // An owner that died before saving its run's cgroup leaves the scope findable by name.
     const groups = yield* Effect.forEach(rows, (row) =>
       row.controlGroup !== null || row.state !== "running"
@@ -670,7 +678,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       group === undefined ? Effect.succeed<HeavyRunHost.RunMemory>({}) : host.readMemory(group),
     );
     const available = yield* host.availableMemory;
-    const programs = yield* use((state) => state.programs());
     const livePrograms = new Set<string>();
     for (const program of programs) {
       const alive = yield* host.isAlive(
@@ -698,7 +705,16 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       byId.set(row.id, { alive, stopped, memory });
     }
     const seenPrograms = new Set(programs.map((program) => program.id));
-    return { available, byId, seenPrograms, livePrograms } satisfies Facts;
+    const readWith = (key: "used" | "gpuUsed") =>
+      new Set(programs.filter((program) => program[key] !== null).map((program) => program.id));
+    return {
+      available,
+      byId,
+      seenPrograms,
+      livePrograms,
+      readPrograms: readWith("used"),
+      gpuReadPrograms: readWith("gpuUsed"),
+    } satisfies Facts;
   });
 
   const sweep = (state: HeavyRunState, facts: Facts) =>
@@ -766,11 +782,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         (total, row) =>
           total + (facts.byId.get(row.id)?.memory.unreclaimable === undefined ? row.budget : 0),
         0,
-      ) + programs.reduce((total, row) => total + (row.used === null ? row.budget : 0), 0);
+      ) +
+      programs.reduce(
+        (total, row) =>
+          total + (row.used === null || !facts.readPrograms.has(row.id) ? row.budget : 0),
+        0,
+      );
     // A program's card isn't known, so its unread budget counts against the roomiest card's room.
     const gpuHolders = programs.filter((row) => (row.gpuBudget ?? 0) > 0 || (row.gpuUsed ?? 0) > 0);
     const gpuUnread = gpuHolders.reduce(
-      (total, row) => total + (row.gpuUsed === null ? (row.gpuBudget ?? 0) : 0),
+      (total, row) =>
+        total +
+        (row.gpuUsed === null || !facts.gpuReadPrograms.has(row.id) ? (row.gpuBudget ?? 0) : 0),
       0,
     );
     return {

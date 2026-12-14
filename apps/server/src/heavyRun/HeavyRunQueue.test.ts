@@ -1837,6 +1837,61 @@ describe("HeavyRunQueue hosted programs", () => {
   );
 
   it.effect(
+    "keeps a program's budget counted when its first reading lands after the machine is read",
+    () =>
+      withState((stateDir) =>
+        Effect.gen(function* () {
+          const machine = new FakeMachine();
+          const queue = yield* makeQueue(machine, stateDir, 1001);
+          const p1 = yield* queue.holdProgram({
+            ...blender("p1", "thread-1", 50 * GiB),
+            gpuBudgetBytes: 8 * GiB,
+          });
+          // Free memory and the card are read with p1 holding none; it takes 40 GB and 6 GB of
+          // them, and reports its first sample, before the decision is made. The GPU reading is
+          // the gate: it comes after free memory is read and before the decision.
+          const firstSampleDuringRead = (room: number) =>
+            p1
+              .report({ usedBytes: 40 * GiB, gpuUsedBytes: 6 * GiB })
+              .pipe(Effect.as({ budgetBytes: 6 * GiB, room }));
+          expect(
+            yield* queue.reserveProgram({
+              ...blender("r1", "thread-2", 70 * GiB),
+              gpu: firstSampleDuringRead(10 * GiB),
+            }),
+          ).toMatchObject({ reserved: false, short: "memory" });
+
+          // The same for the GPU alone, and for an agent's open, which waits.
+          yield* queue.unreserveProgram("r1");
+          machine.available = 60 * GiB;
+          const p2 = yield* queue.holdProgram({
+            ...blender("p2", "thread-3", GiB),
+            gpuBudgetBytes: 8 * GiB,
+          });
+          let reads = 0;
+          const gpu = Effect.suspend(() =>
+            reads++ === 0
+              ? p2
+                  .report({ usedBytes: GiB, gpuUsedBytes: 6 * GiB })
+                  .pipe(Effect.as({ budgetBytes: 6 * GiB, room: 10 * GiB }))
+              : Effect.succeed({ budgetBytes: 6 * GiB, room: 4 * GiB }),
+          );
+          const events = yield* Queue.unbounded<HeavyRunQueue.HeavyRunProgress>();
+          const opening = yield* queue
+            .admitProgram({ ...blender("a1", "thread-4", GiB), gpu }, (event) =>
+              Queue.offer(events, event).pipe(Effect.asVoid),
+            )
+            .pipe(Effect.scoped, Effect.forkScoped);
+          const first = yield* Effect.raceFirst(
+            Queue.take(events),
+            Fiber.join(opening).pipe(Effect.map((answer) => ({ type: answer }))),
+          );
+          expect(first).toMatchObject({ type: "waiting", reason: "gpuMemory" });
+        }),
+      ),
+  );
+
+  it.effect(
     "counts an open program's GPU budget until its use is read, then only what it uses",
     () =>
       withState((stateDir) =>
