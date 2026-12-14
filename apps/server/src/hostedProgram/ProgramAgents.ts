@@ -823,6 +823,7 @@ const make = Effect.gen(function* () {
           {
             id,
             profile: target.profile,
+            file: target.file ?? null,
             program: ProgramBudgets.programLabel(target.profile, target.file ?? null),
             holder: target.threadId,
           },

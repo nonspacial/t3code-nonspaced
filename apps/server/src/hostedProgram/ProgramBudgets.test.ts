@@ -127,6 +127,7 @@ const setup = Effect.fnUntraced(function* () {
     profile: HostedProgramProfile,
     root: number,
     holder = "thread-1",
+    file: string | null = null,
   ) {
     const scope = yield* Scope.make();
     const samples = yield* Queue.unbounded<ProgramBudgets.ProgramSample>();
@@ -134,6 +135,7 @@ const setup = Effect.fnUntraced(function* () {
       .track({
         id,
         profile,
+        file,
         program: `${profile.name} (show)`,
         holder: () => holder,
         root: () => root,
@@ -150,7 +152,7 @@ const run = <A, E>(body: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path |
 
 describe("ProgramBudgets", () => {
   it.effect(
-    "budgets on the profile's expected sizes until a run is measured, then on its peaks",
+    "budgets on the profile's expected sizes until a file is measured, then on that file's peaks",
     () =>
       run(
         Effect.gen(function* () {
@@ -170,16 +172,24 @@ describe("ProgramBudgets", () => {
           yield* process(100, [101], 1024 * 1024);
           yield* process(101, [], 3 * 1024 * 1024, 1024 * 1024);
           gpus.byPid.set(101, 2 * GiB);
-          const tracked = yield* track("td-1", TOUCHDESIGNER, 100);
+          const tracked = yield* track(
+            "td-1",
+            TOUCHDESIGNER,
+            100,
+            "thread-1",
+            "/w/city.wip-1a2b.toe",
+          );
           yield* Queue.take(tracked.samples);
           yield* Scope.close(tracked.scope, Exit.void);
 
-          // 1 + 3 + 1 GB measured, with a tenth more to spare.
-          expect(yield* budgets.budgetOf(TOUCHDESIGNER)).toEqual({
+          // 1 + 3 + 1 GB measured on the working copy, with a tenth more to spare, for its master.
+          expect(yield* budgets.budgetOf(TOUCHDESIGNER, "/w/city.toe")).toEqual({
             memoryBytes: Math.round(5 * GiB * 1.1),
             gpuMemoryBytes: Math.round(2 * GiB * 1.1),
             measured: true,
           });
+          // One heavy file doesn't budget another.
+          expect((yield* budgets.budgetOf(TOUCHDESIGNER, "/w/park.toe")).measured).toBe(false);
         }),
       ),
   );
@@ -258,7 +268,13 @@ describe("ProgramBudgets", () => {
       Effect.gen(function* () {
         const { budgets, queue, host } = yield* setup();
         const open = (id: string) =>
-          budgets.reserve({ id, profile: TOUCHDESIGNER, program: "TouchDesigner", holder: "t-1" });
+          budgets.reserve({
+            id,
+            profile: TOUCHDESIGNER,
+            file: null,
+            program: "TouchDesigner",
+            holder: "t-1",
+          });
         expect(yield* open("a")).toBeUndefined();
         // Reserved at once: counted before the program has started.
         expect((yield* queue.status).programs?.map((program) => program.id)).toEqual(["a"]);
@@ -291,7 +307,7 @@ describe("ProgramBudgets", () => {
         const { budgets, queue, gpus } = yield* setup();
         const BIG_GPU = { ...TOUCHDESIGNER, resources: { expectedGpuMemory: 12 * GiB } };
         const open = (id: string, profile: HostedProgramProfile) =>
-          budgets.reserve({ id, profile, program: profile.name, holder: "t-1" });
+          budgets.reserve({ id, profile, file: null, program: profile.name, holder: "t-1" });
         // Two cards with 10.4 GB of room each: 20.8 together, but no one card fits 12 GB.
         gpus.cards = [0, 1].map((index) => ({
           name: `NVIDIA GeForce RTX 4090${index === 0 ? "" : " #2"}`,
@@ -349,7 +365,13 @@ describe("ProgramBudgets", () => {
         const said = yield* Queue.unbounded<string>();
         const admitted = yield* budgets
           .admit(
-            { id: "td-2", profile: TOUCHDESIGNER, program: "TouchDesigner", holder: "thread-1" },
+            {
+              id: "td-2",
+              profile: TOUCHDESIGNER,
+              file: null,
+              program: "TouchDesigner",
+              holder: "thread-1",
+            },
             (text) => Queue.offer(said, text).pipe(Effect.asVoid),
           )
           .pipe(Effect.scoped, Effect.forkScoped);
@@ -385,7 +407,13 @@ describe("ProgramBudgets", () => {
         const said = yield* Queue.unbounded<string>();
         yield* budgets
           .admit(
-            { id: "td-3", profile: TOUCHDESIGNER, program: "TouchDesigner", holder: "thread-1" },
+            {
+              id: "td-3",
+              profile: TOUCHDESIGNER,
+              file: null,
+              program: "TouchDesigner",
+              holder: "thread-1",
+            },
             (text) => Queue.offer(said, text).pipe(Effect.asVoid),
           )
           .pipe(Effect.scoped, Effect.forkScoped);
