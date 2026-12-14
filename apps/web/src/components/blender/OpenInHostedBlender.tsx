@@ -33,7 +33,7 @@ import { useServerConfigs } from "~/state/entities";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { useProgramRoleStore } from "./blenderRole";
+import { openBlenderPane, useProgramRoleStore } from "./blenderRole";
 import { useOpenAnyway } from "./OpenAnyway";
 import { fileName } from "./useQuitHostedBlender";
 
@@ -77,13 +77,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
   const canOpen = useAtomValue(
     hostedProgramEnvironment.open.permissionAtom(threadRef.environmentId),
   );
-  const canOpenMaster = useAtomValue(
-    hostedProgramEnvironment.openMaster.permissionAtom(threadRef.environmentId),
-  );
   const open = useAtomCommand(hostedProgramEnvironment.open, { reportFailure: false });
-  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, {
-    reportFailure: false,
-  });
   const [pending, setPending] = useState(false);
   const memory = useOpenAnyway();
   // The desktop Blender has the file open: whether with unsaved changes, while the person chooses.
@@ -98,44 +92,9 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
   const available = canOpen && state !== null && state.status !== "unavailable";
 
   const showPane = () => useRightPanelStore.getState().open(threadRef, "programs");
-  const showMaster = async (relativePath: string, openAnyway = false) => {
-    useProgramRoleStore.getState().setRole(threadRef, "master");
-    // As the Master side's Open in T3 Code; one on the desktop is left for that side to move.
-    if (
-      canOpenMaster &&
-      (master?.status === "failed" || (master?.status === "notOpen" && master.desktop !== "open"))
-    ) {
-      setPending(true);
-      const result = await openMaster({
-        environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId, ...(openAnyway ? { openAnyway } : {}) },
-      });
-      setPending(false);
-      const error = result._tag === "Failure" ? squashAtomCommandFailure(result) : null;
-      // A yes opens it as this request would have, and settles it the same way when done.
-      const yes = () =>
-        void showMaster(relativePath, true).then((asked) => {
-          if (asked !== true) onSettled?.();
-        });
-      if (memory.ask(error, yes, onSettled)) return true;
-      // A copy of the master was kept meanwhile: the Master side shows its card first.
-      if (
-        result._tag === "Failure" &&
-        !(isHostedBlenderError(error) && error.reason === "recoveryPending")
-      ) {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Couldn't open the master`,
-            description:
-              stillSavingText(result.cause, fileName(relativePath), m) ??
-              formatEnvironmentQueryError(result.cause, m),
-          }),
-        );
-      }
-    }
-    showPane();
-  };
+  // As choosing the Master side, which the pane carries to the server: it opens the master, or
+  // joins the one an agent's copy-back runs; a refusal shows on the Master side.
+  const showMaster = () => openBlenderPane(threadRef, "master");
   /** `workingCopy`: how it opens; without it, the profile's default. */
   const openFile = async (
     relativePath: string,
@@ -169,7 +128,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
       master.status !== "none" &&
       master.relativePath === relativePath
     ) {
-      return showMaster(relativePath);
+      return showMaster();
     }
     // Switched off, the pane says so. Otherwise opening checks the server, the first time or
     // again once when it wasn't ready (a busy GPU fails the test encode); it needs the same
@@ -195,7 +154,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     // Moved, the file is the thread's master, open in its master Blender; otherwise the pane
     // shows the working Blender that opened it, whichever side it was on.
     if (result._tag === "Success") {
-      useProgramRoleStore.getState().setRole(threadRef, desktop === "move" ? "master" : "working");
+      useProgramRoleStore.getState().showSide(threadRef, desktop === "move" ? "master" : "working");
     }
     if (desktop === "openHere" && desktopDirty && result._tag === "Success") {
       toastManager.add(
@@ -234,7 +193,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     // A copy of this file was kept meanwhile: its card comes first, on the side that kept it.
     if (isHostedBlenderError(error) && error.reason === "recoveryPending") {
       if (desktop === "move") {
-        useProgramRoleStore.getState().setRole(threadRef, "master");
+        useProgramRoleStore.getState().showSide(threadRef, "master");
       } else {
         showKeptCopy(threadRef, state, relativePath);
       }

@@ -1,4 +1,5 @@
 {
+  "dad91c67583376a5": ["The master didn't open: ", ["reason"]],
   "50b334d6f70f8d11": "Raw audio",
   "e5b62c3f63ffccc9": "Attach a recording instead of transcribing it when the model supports audio.",
   "a412efdadf33bfca": "This model accepts audio. You can turn on raw audio in Voice settings.",
@@ -11556,7 +11557,6 @@
   "4ee8d31c6228e8c5": "Close programs",
   "4b31d93e30e2b7f8": "Programs",
   "f3424581bef13657": "A desktop Blender T3 Code couldn't ask was running when the master opened, and may have it open too. Whichever saves second overwrites the other's work.",
-  "13b826832e3d2943": "Couldn't open the master",
   "34390d281c7b2c37": "Open in your desktop Blender",
   "cec6864d4dde0e8d": "Master not open in T3 Code",
   "676103d12010540c": [

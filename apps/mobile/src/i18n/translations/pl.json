@@ -1,4 +1,5 @@
 {
+  "dad91c67583376a5": ["Plik główny się nie otworzył: ", ["reason"]],
   "50b334d6f70f8d11": "Oryginalne audio",
   "e5b62c3f63ffccc9": "Jeśli model obsługuje dźwięk, załącz nagranie zamiast je transkrybować.",
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",
@@ -12818,7 +12819,6 @@
   "4ee8d31c6228e8c5": "Zamknij programy",
   "4b31d93e30e2b7f8": "Programy",
   "f3424581bef13657": "Gdy otwierano wzorzec, działał Blender na komputerze, o który T3 Code nie mógł zapytać, i może on mieć go również otwartego. Ten, który zapisze jako drugi, nadpisze pracę drugiego.",
-  "13b826832e3d2943": "Nie udało się otworzyć pliku głównego",
   "34390d281c7b2c37": "Otwórz w swoim desktopowym Blenderze",
   "cec6864d4dde0e8d": "Plik główny nie jest otwarty w T3 Code",
   "676103d12010540c": [

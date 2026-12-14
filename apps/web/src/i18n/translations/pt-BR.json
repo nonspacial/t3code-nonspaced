@@ -1,4 +1,5 @@
 {
+  "46385a94f7106184": ["O arquivo mestre não abriu: ", { "i": 1, "v": "v" }],
   "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",
   "86e2b95d33827ca8": "Configurações de voz",
   "fb3692e31c480e22": "Gravar áudio",
@@ -23453,7 +23454,6 @@
   "8b290ab856b8f02b": "Sair do Blender",
   "7ba8b4e91b621320": "Não foi possível restaurar as alterações",
   "ab03f1ebb486c2b5": ["Substituir as alterações não salvas de ", ["name"], "?"],
-  "13b826832e3d2943": "Não foi possível abrir o arquivo mestre",
   "208242a967273119": "Não foi possível mover para o T3 Code",
   "8fc9ef73a784da09": "Um Blender de desktop que o T3 Code não conseguiu verificar também pode estar com este arquivo aberto. Salve e feche-o lá para que um não sobrescreva o outro.",
   "3dea95770909898c": [

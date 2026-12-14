@@ -48,6 +48,8 @@ export interface AgentAccessHost {
   /** An agent used the program: a settle's close owed to it no longer runs. */
   readonly cancelOwedClose: (instance: Instance) => void;
   readonly publishNow: () => Effect.Effect<void>;
+  /** An ended session's copy-back no longer holds the thread's master program open. */
+  readonly agentHoldEnded: (known: KnownMaster) => Effect.Effect<void>;
 }
 
 /**
@@ -67,6 +69,7 @@ export const makeAgentAccess = Effect.fn("ProgramAgentAccess.make")(function* (
     quitAsked,
     cancelOwedClose,
     publishNow,
+    agentHoldEnded,
   } = host;
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -374,9 +377,13 @@ export const makeAgentAccess = Effect.fn("ProgramAgentAccess.make")(function* (
           // An ended session's request is forgotten wherever it waits: desktop, stopped or joined.
           // Blender's switch (null) is for its own listeners; another program's grants end on
           // its own.
+          const released: Array<KnownMaster> = [];
           for (const known of threadMasters.values()) {
             if (revocation === null && !hookOf(known.profile).ownsAgentListener) continue;
-            if (forThread(known.threadId) && ended(known.agentSession)) known.agentSession = null;
+            if (forThread(known.threadId) && ended(known.agentSession)) {
+              if (known.agentSession !== null) released.push(known);
+              known.agentSession = null;
+            }
           }
           yield* Effect.forEach(
             [...instances.values()],
@@ -404,6 +411,13 @@ export const makeAgentAccess = Effect.fn("ProgramAgentAccess.make")(function* (
           yield* Effect.forEach([...instances.values()], syncProgramAgentAccess, {
             discard: true,
           });
+          // A copy-back the agent never closed ends with its session; a master quitting waits
+          // in its own queue, never holding up the next revocation.
+          yield* Effect.forEach(
+            released,
+            (known) => agentHoldEnded(known).pipe(Effect.forkIn(serviceScope)),
+            { discard: true },
+          );
         }),
       ),
       Effect.forkIn(serviceScope),

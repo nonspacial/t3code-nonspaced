@@ -1,4 +1,5 @@
 {
+  "46385a94f7106184": ["Huvudfilen öppnades inte: ", { "i": 1, "v": "v" }],
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",
   "86e2b95d33827ca8": "Röstinställningar",
   "fb3692e31c480e22": "Spela in ljud",
@@ -23280,7 +23281,6 @@
   "8b290ab856b8f02b": "Avsluta Blender",
   "7ba8b4e91b621320": "Det gick inte att återställa ändringarna",
   "ab03f1ebb486c2b5": ["Ersätta de osparade ändringarna i ", ["name"], "?"],
-  "13b826832e3d2943": "Det gick inte att öppna huvudfilen",
   "208242a967273119": "Det gick inte att flytta till T3 Code",
   "8fc9ef73a784da09": "En Blender på skrivbordet som T3 Code inte kunde kontrollera kan också ha den här filen öppen. Spara och stäng den där så att de inte skriver över varandra.",
   "3dea95770909898c": [

@@ -840,6 +840,8 @@ export const make: (
           if (opened._tag === "desktop") {
             return yield* new HostedBlenderError({ reason: "desktopDidNotQuit" });
           }
+          // The person moved it from the Master side, which shows it from now on.
+          if (mover?.filePath === blendPath) mover.shown = true;
         }),
       );
     },

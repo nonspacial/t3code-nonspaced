@@ -4,7 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
-import { loadRepoEnv } from "./public-config.ts";
+import { loadRepoEnv, resolveReleaseRepository } from "./public-config.ts";
 
 const temporaryDirectories: string[] = [];
 
@@ -50,6 +50,30 @@ describe("loadRepoEnv", () => {
       T3CODE_RELAY_URL: "https://ci.example.test",
       VITE_T3CODE_RELAY_URL: "https://ci.example.test",
     });
+  });
+});
+
+describe("resolveReleaseRepository", () => {
+  it("is empty for upstream's releases when neither variable is set", () => {
+    expect(resolveReleaseRepository({})).toBe("");
+  });
+
+  it("takes the desktop update repository before the CI repository", () => {
+    expect(resolveReleaseRepository({ GITHUB_REPOSITORY: "pingdotgg/t3code" })).toBe(
+      "pingdotgg/t3code",
+    );
+    expect(
+      resolveReleaseRepository({
+        T3CODE_DESKTOP_UPDATE_REPOSITORY: " nonspacial/t3code-nonspaced ",
+        GITHUB_REPOSITORY: "pingdotgg/t3code",
+      }),
+    ).toBe("nonspacial/t3code-nonspaced");
+  });
+
+  it.each(["not a repository", "nonspacial/.."])("fails the build when set to %j", (value) => {
+    expect(() => resolveReleaseRepository({ T3CODE_DESKTOP_UPDATE_REPOSITORY: value })).toThrow(
+      /owner\/repo/,
+    );
   });
 });
 

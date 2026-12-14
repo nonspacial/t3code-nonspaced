@@ -11,6 +11,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
+import { afterEach, vi } from "vite-plus/test";
 
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
@@ -867,5 +868,52 @@ describe("DesktopUpdates under a managed policy", () => {
         assert.equal(harness.checkCount(), 1);
       }),
     ).pipe(Effect.provide(Layer.merge(TestClock.layer(), harness.layer)));
+  });
+});
+
+describe("DesktopUpdates release repository", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const githubFeed = (owner: string, repo: string) =>
+    `provider: github\nowner: ${owner}\nrepo: ${repo}\nchannel: nightly\n`;
+  const forkFeed = githubFeed("nonspacial", "t3code-nonspaced");
+
+  // Whether an extracted AppImage on `feed` checks for updates, in a build whose
+  // T3CODE_DESKTOP_UPDATE_REPOSITORY is `repository` ("" when unset).
+  const checksExtractedAppImage = async (repository: string, feed: string) => {
+    vi.stubGlobal("__T3CODE_BUILD_RELEASE_REPOSITORY__", repository);
+    vi.resetModules();
+    const [EffectModule, Updates, Harness] = await Promise.all([
+      import("effect/Effect"),
+      import("./DesktopUpdates.ts"),
+      import("./updatesTestHarness.ts"),
+    ]);
+    const harness = Harness.makeHarness({
+      platform: "linux",
+      extractedAppImage: true,
+      appUpdateYml: feed,
+      env: { T3CODE_DESKTOP_MOCK_UPDATES: "false" },
+    });
+    return EffectModule.runPromise(
+      EffectModule.scoped(
+        EffectModule.gen(function* () {
+          const updates = yield* Updates.DesktopUpdates;
+          yield* updates.configure;
+          return (yield* updates.check("menu")).checked;
+        }),
+      ).pipe(EffectModule.provide(harness.layer)),
+    );
+  };
+
+  it("leaves another repository's feed alone in a build of upstream's releases", async () => {
+    assert.isTrue(await checksExtractedAppImage("", githubFeed("pingdotgg", "t3code")));
+    assert.isFalse(await checksExtractedAppImage("", forkFeed));
+  });
+
+  it("treats the configured repository's feed as this build's own", async () => {
+    assert.isTrue(await checksExtractedAppImage("nonspacial/t3code-nonspaced", forkFeed));
   });
 });

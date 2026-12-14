@@ -1,4 +1,5 @@
 {
+  "46385a94f7106184": ["Le fichier maître ne s’est pas ouvert : ", { "i": 1, "v": "v" }],
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",
   "86e2b95d33827ca8": "Paramètres vocaux",
   "fb3692e31c480e22": "Enregistrer un son",
@@ -23541,7 +23542,6 @@
   "8b290ab856b8f02b": "Quitter Blender",
   "7ba8b4e91b621320": "Impossible de restaurer les modifications",
   "ab03f1ebb486c2b5": ["Remplacer les modifications non enregistrées de ", ["name"], " ?"],
-  "13b826832e3d2943": "Impossible d’ouvrir le fichier maître",
   "208242a967273119": "Impossible de déplacer vers T3 Code",
   "8fc9ef73a784da09": "Un Blender de bureau que T3 Code n’a pas pu vérifier a peut-être aussi ce fichier ouvert. Enregistrez-le et fermez-le là-bas pour que les deux ne s’écrasent pas mutuellement.",
   "3dea95770909898c": [

@@ -352,8 +352,8 @@ const MAY_START_TIMEOUT = "T3 could not recheck whether this run may start.";
 const BRIEF_HOLDERS = 3;
 const BRIEF_NAME_LENGTH = 60;
 
-/** About 20 GB on a 125 GB machine. */
-const defaultFloorBytes = (totalBytes: number) => Math.max(Math.round(totalBytes * 0.16), 8 * GiB);
+/** 5% of the machine's memory, about 6 GB on a 125 GB machine. */
+const defaultFloorBytes = (totalBytes: number) => Math.round(totalBytes * 0.05);
 
 const baseName = (file: string) => file.split(/[\\/]/).pop() ?? file;
 

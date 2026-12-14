@@ -38,6 +38,8 @@ export function useQuitProgram(props: {
   readonly threadId: ThreadId;
   readonly program: HostedProgram;
   readonly role?: "master";
+  /** The person cancelled the save prompt: the program stays as it was. */
+  readonly onCancel?: () => void;
 }) {
   const gt = useGT();
   const registry = useContext(RegistryContext);
@@ -144,7 +146,7 @@ export function useQuitProgram(props: {
       gt`Save changes to ${{ name }} before quitting?`,
       opened === null ? detail : `${opened} ${detail}`,
       [
-        { text: gt`Cancel`, style: "cancel" },
+        { text: gt`Cancel`, style: "cancel", onPress: () => props.onCancel?.() },
         discards
           ? {
               text: gt`Quit without saving`,

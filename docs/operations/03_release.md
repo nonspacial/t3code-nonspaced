@@ -25,6 +25,7 @@ The desktop updater takes the higher version from GitHub's `releases.atom` and t
 - **Pointer failure.** Each nightly and unpaused scheduled run checks `nightly.json` against the highest published nightly version and verifies repairs at the public download URL. Check the download and the GitHub release assets if verification fails. The next scheduled run retries the repair.
 - **Atom warning.** Older installs rely on the first nightly among GitHub's ten most recent tags. GitHub can lag just after publication. If the warning persists, inspect the tags in the job log. Only remove confirmed stray tags. Converting a release to a draft leaves its tag in place.
 - **To pull a bad nightly:** delete its release and tag, run `gh release delete-asset update-feed nightly.json` (so installs fall back until the next tick rewrites it), and move npm's `nightly` dist-tag back with `npm dist-tag add t3@<last-good> nightly`.
+- **Forks.** Set `T3CODE_DESKTOP_UPDATE_REPOSITORY=<owner>/<repo>` in the build's environment (not `.env`; `GITHUB_REPOSITORY` is the fallback) to point the desktop feed, `t3 update`, runtime downloads and release links at that repository's `v<version>` releases. A malformed value fails the build.
 
 ## T3 Connect relay deployment
 

@@ -1,4 +1,5 @@
 {
+  "dad91c67583376a5": ["Le fichier maître ne s’est pas ouvert : ", ["reason"]],
   "50b334d6f70f8d11": "Audio brut",
   "e5b62c3f63ffccc9": "Joignez un enregistrement sans le transcrire si le modèle accepte les fichiers audio.",
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",
@@ -11827,7 +11828,6 @@
   "4ee8d31c6228e8c5": "Fermer les programmes",
   "4b31d93e30e2b7f8": "Programmes",
   "f3424581bef13657": "Un Blender de bureau que T3 Code n’a pas pu interroger était lancé quand le maître s’est ouvert, et l’a peut-être ouvert aussi. Celui qui enregistre en second écrase le travail de l’autre.",
-  "13b826832e3d2943": "Impossible d’ouvrir le fichier maître",
   "34390d281c7b2c37": "Ouvert dans votre Blender de bureau",
   "cec6864d4dde0e8d": "Fichier maître non ouvert dans T3 Code",
   "676103d12010540c": [

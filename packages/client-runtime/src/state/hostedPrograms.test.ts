@@ -9,8 +9,10 @@ import { EnvironmentScopeRequiredError } from "@t3tools/contracts";
 
 import { RemoteEnvironmentAuthFetchError } from "../rpc/http.ts";
 import {
+  createMasterSideTracker,
   fileProgramOf,
   launchText,
+  masterSideStep,
   profileInstalled,
   profileOpenable,
   programsEntry,
@@ -283,5 +285,36 @@ describe("fileProgramOf", () => {
         .filter((entry) => profileOpenable(entry, blenderCheck("missing")))
         .map((entry) => entry.profile.id),
     ).toEqual(["freecad", "touchdesigner", "anything"]);
+  });
+});
+
+describe("masterSideStep", () => {
+  const running = {
+    status: "running",
+    relativePath: "models/hero.blend",
+    dirty: false,
+  } as const satisfies HostedBlenderMasterState;
+
+  it("tells the server only when the pane leaves or chooses Master", () => {
+    // Already on the working copy, a pill or link there leaves another client's master alone.
+    expect(masterSideStep("working", "working", running)).toBe("none");
+    expect(masterSideStep("master", "working", running)).toBe("close");
+    // Choosing Master again joins a master an agent's copy-back runs.
+    expect(masterSideStep("master", "master", running)).toBe("open");
+  });
+
+  it("starts each thread afresh when one screen moves to another thread", () => {
+    const step = createMasterSideTracker();
+    expect(step.next("env:a", "master", running)).toBe("open");
+    // Thread B's first Working render sends nothing, whatever thread A showed.
+    expect(step.next("env:b", "working", running)).toBe("none");
+    // Back on thread A, its earlier history is gone: Master opens it again.
+    expect(step.next("env:a", "master", running)).toBe("open");
+    // Thread B's first Master render opens B's master.
+    expect(step.next("env:b", "master", running)).toBe("open");
+    // Nothing changed: nothing is told again.
+    expect(step.next("env:b", "master", running)).toBe("none");
+    // Thread A's first Working render after B closes nothing of A's.
+    expect(step.next("env:a", "working", running)).toBe("none");
   });
 });

@@ -1,4 +1,5 @@
 {
+  "dad91c67583376a5": ["Die Masterdatei wurde nicht geöffnet: ", ["reason"]],
   "50b334d6f70f8d11": "Originalaudio",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
@@ -11805,7 +11806,6 @@
   "4ee8d31c6228e8c5": "Programme schließen",
   "4b31d93e30e2b7f8": "Programme",
   "f3424581bef13657": "Ein Desktop-Blender, den T3 Code nicht fragen konnte, lief, als der Master geöffnet wurde, und hat ihn vielleicht auch geöffnet. Wer als Zweites speichert, überschreibt die Arbeit des anderen.",
-  "13b826832e3d2943": "Die Masterdatei konnte nicht geöffnet werden",
   "34390d281c7b2c37": "Im Desktop-Blender geöffnet",
   "cec6864d4dde0e8d": "Masterdatei nicht in T3 Code geöffnet",
   "676103d12010540c": [

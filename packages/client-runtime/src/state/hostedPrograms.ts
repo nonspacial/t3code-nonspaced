@@ -122,6 +122,88 @@ function blenderRailItem(
 }
 
 /**
+ * Choosing the Master side opens the master, or joins the one an agent's copy-back runs, so the
+ * server keeps it open for the pane: unless the desktop Blender has it (Move into T3 Code takes it
+ * from there), or a kept copy's card comes first.
+ */
+export const masterOpensWhenShown = (
+  master: HostedBlenderMasterState | null,
+): master is Extract<
+  HostedBlenderMasterState,
+  { readonly status: "failed" | "notOpen" | "starting" | "running" }
+> =>
+  master !== null &&
+  (master.status === "failed" ||
+    master.status === "starting" ||
+    master.status === "running" ||
+    (master.status === "notOpen" && master.desktop !== "open"));
+
+/**
+ * Switching away from the Master side tells the server the pane no longer shows it, whatever its
+ * state, so an open still on its way never keeps it running for nobody. A failed start has nothing
+ * to release.
+ */
+const masterReleasedWhenHidden = (master: HostedBlenderMasterState | null): boolean =>
+  master !== null && master.status !== "none" && master.status !== "failed";
+
+/** What the server hears as the pane's Blender side goes from one copy to another. */
+export type MasterSideStep = "open" | "close" | "release" | "none";
+
+/**
+ * Every switch of the pane's Blender side goes through this: choosing Master opens or joins it
+ * (again too, to count an agent's as shown); leaving Master closes or releases it. Staying on the
+ * working copy tells nothing: the hold is the thread's, and another client may be showing it.
+ */
+export const masterSideStep = (
+  from: HostedBlenderRole,
+  to: HostedBlenderRole,
+  master: HostedBlenderMasterState | null,
+): MasterSideStep =>
+  to === "master"
+    ? masterOpensWhenShown(master)
+      ? "open"
+      : "none"
+    : from !== "master"
+      ? "none"
+      : masterClosesWhenHidden(master)
+        ? "close"
+        : masterReleasedWhenHidden(master)
+          ? "release"
+          : "none";
+
+/**
+ * The side a screen last told the server about, kept with the thread it was for: a screen reused
+ * for another thread starts that thread afresh, where a first Working render sends nothing. Only
+ * a change is told, once the master's state is known.
+ */
+export const createMasterSideTracker = () => {
+  let told: { readonly scope: string; readonly side: HostedBlenderRole } | null = null;
+  return {
+    next: (
+      scope: string,
+      side: HostedBlenderRole,
+      master: HostedBlenderMasterState | null,
+    ): MasterSideStep => {
+      if (told?.scope !== scope) told = { scope, side: "working" };
+      const from = told.side;
+      if (master === null || from === side) return "none";
+      told = { scope, side };
+      return masterSideStep(from, side, master);
+    },
+    /** The server already knows `side`, as after a cancelled close went back to Master. */
+    tell: (scope: string, side: HostedBlenderRole) => {
+      told = { scope, side };
+    },
+  };
+};
+
+/** Switching away from the Master side closes the master Blender the thread has running. */
+export const masterClosesWhenHidden = (
+  master: HostedBlenderMasterState | null,
+): master is Extract<HostedBlenderMasterState, { readonly status: "running" | "starting" }> =>
+  master !== null && (master.status === "running" || master.status === "starting");
+
+/**
  * The thread's master if it is Blender's, else none: a master naming no program is from a server
  * before other programs had masters, and is Blender's.
  */

@@ -123,5 +123,29 @@ export const openAgentMaster = Effect.fn("HostedProgram.openAgentMaster")(functi
     status: state?.status === "running" ? "running" : "starting",
     mcpServer: BLENDER_MASTER_MCP_SERVER,
     ...(opened.desktopUnchecked ? { desktopUnchecked: true } : {}),
+    ...(opened.shown ? { shownByUser: true } : {}),
   } satisfies HostedBlenderToolMasterOpenResult;
+});
+
+/**
+ * `program_master_close`: the agent's copy-back is done. Its access to the master ends, and T3
+ * closes the master Blender unless the user shows it in the pane or another thread uses it.
+ */
+export const closeAgentMaster = Effect.fn("HostedProgram.closeAgentMaster")(function* (input: {
+  readonly threadId: ThreadId;
+  readonly agentSession: string;
+}) {
+  const hostedBlender = yield* HostedProgram.HostedProgram;
+  const closed = yield* hostedBlender.closeMaster(input.threadId, {
+    agentSession: input.agentSession,
+    profile: BLENDER_PROFILE.id,
+  });
+  // Another session of this thread still copying back keeps it open; for this one it is closed.
+  return closed === "held"
+    ? "closed"
+    : closed === "shown"
+      ? "shownByUser"
+      : closed === "uncertain"
+        ? "notAnswered"
+        : closed;
 });
