@@ -1266,13 +1266,15 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
             staged: stagedRevision,
           }) ?? Effect.void
         );
+        // Last of all, as close to the renames as it can be: the desktop Blender's next save would
+        // undo the copy-back. Only its add-on could close the gap left after its answer. The
+        // backup is made only once that passes: a refused copy-back changes none of the person's
+        // backups, and no link to the master moves its revision.
+        yield* refuseDesktopMaster(record);
         const backup =
           input.backup === undefined
             ? undefined
             : yield* keepLastVersion(record.master, input.staged, input.backup);
-        // Last of all, as close to the rename as it can be: the desktop Blender's next save would
-        // undo the copy-back. Only its add-on could close the gap left after its answer.
-        yield* refuseDesktopMaster(record);
         yield* fileSystem.rename(input.staged, record.master).pipe(
           Effect.tapError((cause) =>
             Effect.logWarning("couldn't move a hosted program's copied-back file over its master", {
@@ -1307,8 +1309,9 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
   });
 
   /**
-   * The master as it is now, kept beside it under its backup name: linked when its drive can,
-   * else copied, then renamed into place, so a backup of the same name is replaced whole.
+   * The master as it is now, kept beside it under its backup name: linked into the staging folder
+   * when its drive can, else copied, then renamed into place, so a backup of the same name is
+   * replaced whole; a failure leaves the temporary name in the staging folder, gone with it.
    */
   const keepLastVersion = Effect.fnUntraced(function* (
     master: string,
@@ -1335,21 +1338,30 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
           () => linkFree(attempt + 1),
         ),
       );
-    return yield* fileSystem.link(master, partial).pipe(
-      Effect.catch(() =>
-        fileSystem
-          .copyFile(master, partial)
-          .pipe(Effect.andThen(withFiles(WorkingCopies.takeMasterAccess(master, partial)))),
-      ),
-      Effect.andThen(
-        kind === "previous"
-          ? fileSystem.rename(partial, `${master}1`).pipe(Effect.as(`${master}1`))
-          : linkFree(1),
-      ),
-      Effect.tapError((cause) =>
-        Effect.logWarning("couldn't keep the master's last version before copy-back", { cause }),
-      ),
-      Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+    const failed = <A>(
+      effect: Effect.Effect<A, PlatformError | WorkingCopies.WorkingCopyFailure>,
+    ) =>
+      effect.pipe(
+        Effect.tapError((cause) =>
+          Effect.logWarning("couldn't keep the master's last version before copy-back", { cause }),
+        ),
+        Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+      );
+    yield* failed(
+      fileSystem
+        .link(master, partial)
+        .pipe(
+          Effect.catch(() =>
+            fileSystem
+              .copyFile(master, partial)
+              .pipe(Effect.andThen(withFiles(WorkingCopies.takeMasterAccess(master, partial)))),
+          ),
+        ),
+    );
+    return yield* failed(
+      kind === "previous"
+        ? fileSystem.rename(partial, `${master}1`).pipe(Effect.as(`${master}1`))
+        : linkFree(1),
     );
   });
 

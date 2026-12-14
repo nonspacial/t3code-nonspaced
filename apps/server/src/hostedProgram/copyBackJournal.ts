@@ -70,7 +70,8 @@ const outcomeOf = Effect.fnUntraced(function* (journal: CopyBackJournal) {
   if (now !== null && journal.staged != null && sameContents(now, journal.staged)) {
     return `T3 Code restarted as program_copy_back into ${master} finished: the master has ${what} now, and its last version is kept beside it. T3 couldn't record that the copy-back landed, so the next one asks the user first.`;
   }
-  if (now !== null && now === journal.before) return asWas;
+  if (now !== null && journal.before !== undefined && sameContents(now, journal.before))
+    return asWas;
   return `T3 Code restarted during program_copy_back into ${master}, and the master has changed since, so T3 can't tell whether ${what} landed. Check the master before copying back again.`;
 });
 

@@ -8729,6 +8729,32 @@ describe("Master Blenders' endings", () => {
         .pipe(Effect.flip);
       expect(late.reason).toBe("masterOpen");
       expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
+
+      // Refused there, no backup it would have kept replaces or joins the person's own.
+      NodeFS.writeFileSync(`${master}1`, "an older version\n");
+      const files = NodeFS.readdirSync(dir).toSorted();
+      for (const backup of ["previous", "timestamped"] as const) {
+        desktop.set({ _tag: "none" });
+        const refusedWithBackup = yield* service
+          .copyBack(
+            { threadId },
+            {
+              backup,
+              merge: ({ out }) => Effect.sync(() => NodeFS.writeFileSync(out, "merged\n")),
+              onPhase: ({ phase }) =>
+                Effect.sync(() => {
+                  if (phase === "installing") {
+                    desktop.set({ _tag: "open", filepath: master, dirty: false });
+                  }
+                }),
+            },
+          )
+          .pipe(Effect.flip);
+        expect(refusedWithBackup.reason).toBe("masterOpen");
+        expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
+        expect(NodeFS.readFileSync(`${master}1`, "utf8")).toBe("an older version\n");
+        expect(NodeFS.readdirSync(dir).toSorted()).toEqual(files);
+      }
     }).pipe(Effect.scoped),
   );
 
