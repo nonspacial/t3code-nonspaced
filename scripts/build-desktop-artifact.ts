@@ -1156,6 +1156,56 @@ export const LINUX_REQUIRED_RESOURCE_EXECUTABLES = [
   "hyprland-capture/t3-hyprland-snap-shot",
   "browser-secret/t3-browser-secret",
 ] as const;
+// The hidden display runs labwc (with XWayland) and encodes through GStreamer (appsrc,
+// videoconvert, glupload, h264parse, then nvh264enc, vah264enc, x264enc or openh264enc); the
+// setup check reads `gst-inspect-1.0` and `labwc --version`, and a private bus needs dbus-daemon.
+export const LINUX_HOSTED_PROGRAM_DEPENDS = {
+  deb: [
+    "dbus",
+    "gstreamer1.0-gl",
+    "gstreamer1.0-plugins-bad",
+    "gstreamer1.0-plugins-base",
+    "gstreamer1.0-plugins-ugly",
+    "gstreamer1.0-tools",
+    "labwc",
+    "libgstreamer-plugins-base1.0-0",
+    "libgstreamer1.0-0",
+    "libxkbcommon0",
+    "xwayland",
+  ],
+  rpm: [
+    "dbus-daemon",
+    "gstreamer1",
+    // Fedora ships no x264enc; openh264 is its software encoder.
+    "gstreamer1-plugin-openh264",
+    "gstreamer1-plugins-bad-free",
+    "gstreamer1-plugins-base",
+    "labwc",
+    "libxkbcommon",
+    "xorg-x11-server-Xwayland",
+  ],
+  pacman: [
+    "dbus",
+    "gst-plugin-va",
+    "gst-plugins-bad",
+    "gst-plugins-base",
+    "gst-plugins-base-libs",
+    "gst-plugins-ugly",
+    "gstreamer",
+    "labwc",
+    "libxkbcommon",
+    "xorg-xwayland",
+  ],
+} as const;
+
+/** A comma list (`AppImage,deb,rpm,pacman`) names each target; a bare AppImage also makes the deb. */
+export function resolveLinuxTargets(target: string): ReadonlyArray<string> {
+  const targets = target
+    .split(",")
+    .map((entry) => entry.trim())
+    .filter(Boolean);
+  return targets.length === 1 && targets[0] === "AppImage" ? ["AppImage", "deb"] : targets;
+}
 export const MAC_APPLE_SPEECH_EXTRA_RESOURCES = [
   { from: "apps/desktop/prod-resources/apple-speech", to: "apple-speech" },
 ] as const;
@@ -3095,7 +3145,7 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
     const repoRoot = yield* RepoRoot;
     buildConfig.afterPack = path.join(repoRoot, "scripts/linux-after-pack.ts");
     buildConfig.linux = {
-      target: target === "AppImage" ? [target, "deb"] : [target],
+      target: resolveLinuxTargets(target),
       executableName: "t3code",
       icon: "icons",
       category: "Development",
@@ -3140,6 +3190,51 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         "libxss1",
         "libxtst6",
         "xdg-utils",
+        ...LINUX_HOSTED_PROGRAM_DEPENDS.deb,
+      ],
+    };
+    // electron-builder's own rpm and pacman lists are stale (Arch dropped libappindicator-gtk3).
+    buildConfig.rpm = {
+      fpm: [
+        `${path.join(repoRoot, "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml")}=/usr/share/metainfo/com.t3tools.t3code.metainfo.xml`,
+        `${path.join(repoRoot, "LICENSE")}=/usr/share/licenses/t3code/LICENSE`,
+      ],
+      depends: [
+        "alsa-lib",
+        "at-spi2-core",
+        "cups-libs",
+        "gtk3",
+        "libnotify",
+        "libsecret",
+        "libuuid",
+        "libXScrnSaver",
+        "libXtst",
+        "mesa-libgbm",
+        "nss",
+        "xdg-utils",
+        ...LINUX_HOSTED_PROGRAM_DEPENDS.rpm,
+      ],
+    };
+    buildConfig.pacman = {
+      fpm: [
+        `${path.join(repoRoot, "apps/desktop/resources/linux/com.t3tools.t3code.metainfo.xml")}=/usr/share/metainfo/com.t3tools.t3code.metainfo.xml`,
+        `${path.join(repoRoot, "LICENSE")}=/usr/share/licenses/t3code/LICENSE`,
+      ],
+      depends: [
+        "alsa-lib",
+        "at-spi2-core",
+        "gtk3",
+        "hicolor-icon-theme",
+        "libcups",
+        "libnotify",
+        "libsecret",
+        "libxss",
+        "libxtst",
+        "mesa",
+        "nss",
+        "util-linux-libs",
+        "xdg-utils",
+        ...LINUX_HOSTED_PROGRAM_DEPENDS.pacman,
       ],
     };
   }

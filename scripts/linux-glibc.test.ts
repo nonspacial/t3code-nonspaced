@@ -95,10 +95,18 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("packaged ELF s
         await NodeFSP.symlink("../outside", NodePath.join(app, "symlink"));
         expect(await scanGlibcNeeds(app)).toEqual({ minimum: "2.34", elfCount: 2 });
         const deb = { name: "deb", options: { depends: ["libnss3"] } };
+        const rpm = { name: "rpm", options: { depends: ["nss"] } };
+        const pacman = { name: "pacman", options: { depends: ["nss"] } };
         for (let arch = 0; arch < 2; arch++) {
-          await afterPack({ appOutDir: app, electronPlatformName: "linux", targets: [deb] });
+          await afterPack({
+            appOutDir: app,
+            electronPlatformName: "linux",
+            targets: [deb, rpm, pacman],
+          });
         }
         expect(deb.options.depends).toEqual(["libnss3", "libc6 (>= 2.34)"]);
+        expect(rpm.options.depends).toEqual(["nss", "glibc >= 2.34"]);
+        expect(pacman.options.depends).toEqual(["nss", "glibc>=2.34"]);
         await NodeFSP.writeFile(NodePath.join(native, "helper"), elfFixture(machine, "2.40"));
         await expect(
           afterPack({ appOutDir: app, electronPlatformName: "linux", targets: [deb] }),
