@@ -86,6 +86,8 @@ class _Guard:
     acting_until = 0.0
     accept = None
     execute = None
+    # Saves of the open file, counted by the save handler, so a call that saved is known.
+    saves = 0
     # Deferred calls still running whose deferred part can write, each owing an undo step.
     deferred = []
 
@@ -274,6 +276,7 @@ def _guard_mcp_server(server):
         # What loaded must still be the file T3 authorized.
         if not _confirm_grant(server):
             return server._ExecResult({"status": "error", "message": ACCESS_ENDED_MESSAGE})
+        saves_before = _Guard.saves
         try:
             result = original_execute(code, strict_json)
         except BaseException:
@@ -285,7 +288,10 @@ def _guard_mcp_server(server):
         check = getattr(result, "check_fn", None)
         # The agent's own code gets its step now, so edits made while a deferred part runs never
         # fold into it. Blender Lab's own tool code only reads.
-        warning = None if strict_json else _push_agent_undo()
+        # A call that saved the open file gets no step: Blender's undo push marks the file
+        # modified, so the saved master would read as unsaved and never close.
+        saved = _Guard.saves != saves_before
+        warning = None if strict_json or saved else _push_agent_undo()
         if check is None:
             if not strict_json:
                 _with_undo_warning(result.response, warning)

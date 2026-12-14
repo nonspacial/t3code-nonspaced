@@ -1518,6 +1518,18 @@ describe("T3's control add-on and Blender Lab's MCP add-on", () => {
       if (!("strictJson" in call)) expect(result.calls).toContainEqual(["undo_push", "Agent edit"]);
     });
 
+    it("takes no step for a call that saved the open file, so a copied-back master stays saved", () => {
+      // As Blender: the save leaves the file clean and runs the save handlers, then the call ends.
+      const saves = `import bpy
+bpy.data.marker = None
+bpy.data.is_dirty = False
+for handler in bpy.app.handlers.save_post:
+    handler(bpy.data.filepath)
+result = {}`;
+      const result = runAddon({ ...granted, call: { code: saves } });
+      expect(result.call).toMatchObject({ reply: { status: "ok" }, dirty: false, undoPushes: 0 });
+    });
+
     it("marks the file unsaved again when deferred work writes after the user saved", () => {
       const result = runAddon({
         ...granted,

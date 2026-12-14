@@ -1,4 +1,5 @@
 {
+  "dad91c67583376a5": ["Huvudfilen öppnades inte: ", ["reason"]],
   "1cddd78588e82fc5": "Chattar",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Ärenden",
@@ -11814,7 +11815,6 @@
   "4ee8d31c6228e8c5": "Stäng program",
   "4b31d93e30e2b7f8": "Program",
   "f3424581bef13657": "En skrivbords-Blender som T3 Code inte kunde fråga var igång när mastern öppnades och kan ha den öppen också. Den som sparar sist skriver över den andras arbete.",
-  "13b826832e3d2943": "Det gick inte att öppna huvudfilen",
   "34390d281c7b2c37": "Öppen i din Blender på skrivbordet",
   "cec6864d4dde0e8d": "Huvudfilen är inte öppen i T3 Code",
   "676103d12010540c": [

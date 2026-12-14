@@ -1,11 +1,14 @@
 import { useAtomValue } from "@effect/atom-react";
 import {
   BLENDER_PROFILE_ID,
+  HostedBlenderError,
   type HostedBlenderMasterState,
   type HostedBlenderReloadBlocker,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { T, useGT, useMessages, Var } from "gt-react";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { T, useGT, useLocale, useMessages, Var } from "gt-react";
+import * as Schema from "effect/Schema";
 import { useState } from "react";
 
 import {
@@ -28,24 +31,27 @@ import {
 import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import {
   isRestoreReplacingUnsaved,
+  notEnoughMemoryQuestion,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-program-environment";
+import { formatBytes } from "~/lib/formatBytes";
 import { hostedProgramEnvironment } from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
-import { useOpenAnyway } from "./OpenAnyway";
+import { useProgramRoleStore } from "./blenderRole";
+import { PaneNotice } from "../programs/PaneNotice";
 
 /** Over a running master: a desktop Blender T3 Code couldn't ask may have the file open too. */
 export function DesktopUncheckedNotice() {
   return (
-    <div className="shrink-0 border-b border-border bg-warning/8 px-3 py-1.5 text-warning-foreground text-xs">
+    <PaneNotice tone="warning">
       <T>
         A desktop Blender T3 Code couldn't check may also have this file open. Save and close it
         there so the two don't overwrite each other.
       </T>
-    </div>
+    </PaneNotice>
   );
 }
 
@@ -99,7 +105,7 @@ export function ReloadedNotice(props: {
     }
   };
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-info/8 px-3 py-1.5 text-info-foreground text-xs">
+    <PaneNotice tone="info">
       <span className="min-w-0 flex-1">
         <T>
           <Var>{name}</Var> changed on disk, so Blender reloaded it. Its unsaved changes are kept as
@@ -135,7 +141,7 @@ export function ReloadedNotice(props: {
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
-    </div>
+    </PaneNotice>
   );
 }
 
@@ -146,7 +152,7 @@ export function ReloadBlockedNotice(props: {
 }) {
   const name = props.name;
   return (
-    <div className="shrink-0 border-b border-border bg-warning/8 px-3 py-1.5 text-warning-foreground text-xs">
+    <PaneNotice tone="warning">
       {props.blocker === "agentWork" ? (
         <T>
           <Var>{name}</Var> changed on disk. Blender loads it once the agent's work running in it
@@ -173,11 +179,88 @@ export function ReloadBlockedNotice(props: {
           again when the file changes.
         </T>
       )}
-    </div>
+    </PaneNotice>
   );
 }
 
 const fileName = (relativePath: string) => relativePath.slice(relativePath.lastIndexOf("/") + 1);
+
+const isHostedBlenderError = Schema.is(HostedBlenderError);
+
+/**
+ * Opens the thread's master in its master Blender, as choosing the Master side does. A refusal is
+ * kept for the Master side to show (memory with who holds it, offering Open anyway), never a
+ * toast that goes.
+ */
+export function useOpenMaster(threadRef: ScopedThreadRef) {
+  const m = useMessages();
+  const locale = useLocale();
+  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, { reportFailure: false });
+  const [busy, setBusy] = useState(false);
+  const open = async (relativePath: string, openAnyway = false) => {
+    const store = useProgramRoleStore.getState();
+    setBusy(true);
+    const result = await openMaster({
+      environmentId: threadRef.environmentId,
+      input: { threadId: threadRef.threadId, ...(openAnyway ? { openAnyway } : {}) },
+    });
+    setBusy(false);
+    if (result._tag === "Success") return store.setMasterRefusal(threadRef, null);
+    const error = squashAtomCommandFailure(result);
+    // A kept copy of the master comes first: its card is the answer.
+    if (isHostedBlenderError(error) && error.reason === "recoveryPending") {
+      return store.setMasterRefusal(threadRef, null);
+    }
+    const list = new Intl.ListFormat(locale, { type: "conjunction" });
+    const memory = notEnoughMemoryQuestion(error, formatBytes, m, (items) => list.format(items));
+    store.setMasterRefusal(threadRef, {
+      text:
+        memory ??
+        stillSavingText(result.cause, fileName(relativePath), m) ??
+        formatEnvironmentQueryError(result.cause, m),
+      openAnyway: memory !== null,
+    });
+  };
+  return { open, busy };
+}
+
+/** Over the Master side: why the master didn't open when the person chose it. */
+export function MasterRefusalNotice(props: {
+  readonly threadRef: ScopedThreadRef;
+  readonly relativePath: string;
+  readonly open: ReturnType<typeof useOpenMaster>;
+}) {
+  const refusal = useProgramRoleStore(
+    (store) => store.masterRefusals[scopedThreadKey(props.threadRef)],
+  );
+  if (refusal === undefined) return null;
+  return (
+    <PaneNotice tone="warning" role="alert">
+      <span className="min-w-0 flex-1">
+        <T>
+          The master didn't open: <Var>{refusal.text}</Var>
+        </T>
+      </span>
+      {refusal.openAnyway ? (
+        <Button
+          size="xs"
+          variant="outline"
+          disabled={props.open.busy}
+          onClick={() => void props.open.open(props.relativePath, true)}
+        >
+          <T>Open anyway</T>
+        </Button>
+      ) : null}
+      <Button
+        size="xs"
+        variant="ghost"
+        onClick={() => useProgramRoleStore.getState().setMasterRefusal(props.threadRef, null)}
+      >
+        <T>Dismiss</T>
+      </Button>
+    </PaneNotice>
+  );
+}
 
 /** The Master side while no master Blender shows it: open it, or move it from the desktop. */
 export function MasterCard(props: {
@@ -189,36 +272,25 @@ export function MasterCard(props: {
   const { environmentId, threadId } = props.threadRef;
   const canOpen = useAtomValue(hostedProgramEnvironment.openMaster.permissionAtom(environmentId));
   const canMove = useAtomValue(hostedProgramEnvironment.moveIntoT3.permissionAtom(environmentId));
-  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, { reportFailure: false });
+  const opener = useOpenMaster(props.threadRef);
   const moveIntoT3 = useAtomCommand(hostedProgramEnvironment.moveIntoT3, { reportFailure: false });
-  const [busy, setBusy] = useState(false);
-  const memory = useOpenAnyway();
+  const [moving, setMoving] = useState(false);
+  const busy = moving || opener.busy;
   const name = fileName(props.state.relativePath);
-  const run = async (action: "open" | "move", openAnyway = false) => {
-    setBusy(true);
+  const run = async (action: "open" | "move") => {
+    if (action === "open") return opener.open(props.state.relativePath);
+    setMoving(true);
     // Move names the master shown, so a stale click can't move a different one.
-    const result =
-      action === "open"
-        ? await openMaster({
-            environmentId,
-            input: { threadId, ...(openAnyway ? { openAnyway } : {}) },
-          })
-        : await moveIntoT3({
-            environmentId,
-            input: { threadId, relativePath: props.state.relativePath },
-          });
-    setBusy(false);
-    if (
-      result._tag === "Failure" &&
-      memory.ask(squashAtomCommandFailure(result), () => void run(action, true))
-    ) {
-      return;
-    }
+    const result = await moveIntoT3({
+      environmentId,
+      input: { threadId, relativePath: props.state.relativePath },
+    });
+    setMoving(false);
     if (result._tag === "Failure") {
       toastManager.add(
         stackedThreadToast({
           type: "error",
-          title: action === "open" ? gt`Couldn't open the master` : gt`Couldn't move into T3 Code`,
+          title: gt`Couldn't move into T3 Code`,
           description:
             stillSavingText(result.cause, name, m) ?? formatEnvironmentQueryError(result.cause, m),
         }),
@@ -238,24 +310,30 @@ export function MasterCard(props: {
     </Button>
   ) : null;
   return (
-    <Empty className="h-full">
-      <EmptyHeader>
-        <EmptyTitle>
-          {props.state.status === "failed" ? (
-            <T>Blender didn't start</T>
-          ) : onDesktop ? (
-            <T>Open in your desktop Blender</T>
-          ) : (
-            <T>Master not open in T3 Code</T>
-          )}
-        </EmptyTitle>
-        <EmptyDescription>
-          <MasterDescription state={props.state} name={name} />
-        </EmptyDescription>
-      </EmptyHeader>
-      {action ? <EmptyContent>{action}</EmptyContent> : null}
-      {memory.dialog}
-    </Empty>
+    <div className="flex h-full min-h-0 flex-col">
+      <MasterRefusalNotice
+        threadRef={props.threadRef}
+        relativePath={props.state.relativePath}
+        open={opener}
+      />
+      <Empty className="min-h-0 flex-1">
+        <EmptyHeader>
+          <EmptyTitle>
+            {props.state.status === "failed" ? (
+              <T>Blender didn't start</T>
+            ) : onDesktop ? (
+              <T>Open in your desktop Blender</T>
+            ) : (
+              <T>Master not open in T3 Code</T>
+            )}
+          </EmptyTitle>
+          <EmptyDescription>
+            <MasterDescription state={props.state} name={name} />
+          </EmptyDescription>
+        </EmptyHeader>
+        {action ? <EmptyContent>{action}</EmptyContent> : null}
+      </Empty>
+    </div>
   );
 }
 

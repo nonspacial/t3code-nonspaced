@@ -11,6 +11,7 @@ import {
   type HostedProgramProfile,
   type HostedProgramProfileDraft,
   type HostedProgramProfileId,
+  type HostedProgramToolMasterCloseResult,
   type HostedProgramToolMasterOpenResult,
   type HostedProgramToolOpenResult,
   type HostedProgramToolProfileDeleteResult,
@@ -41,7 +42,12 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as ProjectService from "../project/ProjectService.ts";
 import { threadWorkspaceRoot } from "../project/threadWorkspaceRoot.ts";
 import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
-import { DESKTOP_MCP_SERVER, masterAccessHelp, openAgentMaster } from "./agentMaster.ts";
+import {
+  closeAgentMaster,
+  DESKTOP_MCP_SERVER,
+  masterAccessHelp,
+  openAgentMaster,
+} from "./agentMaster.ts";
 import { startAgentWorkingCopy, workingAccessHelp } from "./agentWorkingCopy.ts";
 import { hookSupports } from "./controlHook.ts";
 import { hasHookExtension, hookFactsOf } from "./programHooks.ts";
@@ -356,6 +362,10 @@ export class ProgramAgents extends Context.Service<
     readonly masterOpen: (
       call: AgentCall & { readonly path: string },
     ) => Effect.Effect<HostedProgramToolMasterOpenResult, HostedProgramToolError>;
+    /** The agent's copy-back is done: the master closes unless the user shows it. */
+    readonly masterClose: (
+      call: AgentCall,
+    ) => Effect.Effect<HostedProgramToolMasterCloseResult, HostedProgramToolError>;
     /** Every program the thread runs or kept, and who holds the machine's memory. */
     readonly status: (call: {
       readonly threadId: ThreadId;
@@ -1106,6 +1116,22 @@ const make = Effect.gen(function* () {
     Effect.provideContext(context),
   );
 
+  // Only ever frees a master: no setting or Plan mode refuses it.
+  const masterClose: ProgramAgents["Service"]["masterClose"] = Effect.fn(
+    "ProgramAgents.masterClose",
+  )(function* (call) {
+    if (call.profile !== BLENDER_PROFILE_ID) {
+      return yield* new HostedProgramToolError({
+        reason: "Only Blender opens a master, so there is no master to close for this program.",
+      });
+    }
+    const status = yield* closeAgentMaster({
+      threadId: call.threadId,
+      agentSession: call.session,
+    }).pipe(Effect.provideContext(context));
+    return { profile: call.profile, status };
+  });
+
   const status: ProgramAgents["Service"]["status"] = Effect.fn("ProgramAgents.status")(function* (
     call,
   ) {
@@ -1394,6 +1420,7 @@ const make = Effect.gen(function* () {
   return ProgramAgents.of({
     open,
     masterOpen,
+    masterClose,
     status,
     quit,
     screenshot,

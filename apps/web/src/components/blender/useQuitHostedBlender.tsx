@@ -78,6 +78,8 @@ export function useQuitHostedBlender(
   threadRef: ScopedThreadRef,
   file: QuitFile,
   target: QuitTarget = {},
+  /** The person cancelled the save prompt: the program stays as it was. */
+  onCancel?: () => void,
 ) {
   const gt = useGT();
   const m = useMessages();
@@ -186,6 +188,7 @@ export function useQuitHostedBlender(
   const changeOpen = (open: boolean) => {
     setConfirming(open);
     if (!open) setHeld(null);
+    if (!open) onCancel?.();
   };
   return {
     quitting: saving || discarding,

@@ -1,4 +1,5 @@
 {
+  "dad91c67583376a5": ["The master didn't open: ", ["reason"]],
   "1cddd78588e82fc5": "Chats",
   "b6bcd5a674924f68": "Pull requests",
   "fa6d4078ba835d1f": "Issues",
@@ -11694,7 +11695,6 @@
   "4ee8d31c6228e8c5": "Close programs",
   "4b31d93e30e2b7f8": "Programs",
   "f3424581bef13657": "A desktop Blender T3 Code couldn't ask was running when the master opened, and may have it open too. Whichever saves second overwrites the other's work.",
-  "13b826832e3d2943": "Couldn't open the master",
   "34390d281c7b2c37": "Open in your desktop Blender",
   "cec6864d4dde0e8d": "Master not open in T3 Code",
   "676103d12010540c": [

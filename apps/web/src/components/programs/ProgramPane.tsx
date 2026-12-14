@@ -1,5 +1,4 @@
 import { useAtomValue } from "@effect/atom-react";
-import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { createCanvasFrameSink } from "@t3tools/client-runtime/device/frame";
 import {
   detectKeymap,
@@ -127,10 +126,11 @@ import { useBlenderAnnotation } from "../blender/BlenderAnnotationEditor";
 import {
   DesktopUncheckedNotice,
   MasterCard,
+  MasterRefusalNotice,
   ReloadBlockedNotice,
   ReloadedNotice,
+  useOpenMaster,
 } from "../blender/BlenderMaster";
-import { useOpenAnyway } from "../blender/OpenAnyway";
 import { useProgramRoleStore } from "../blender/blenderRole";
 import {
   attachBlenderInput,
@@ -144,6 +144,7 @@ import { HeldCopiesNotice } from "../blender/HeldCopiesNotice";
 import { createStatsFeed, type StatsFeed, type StatsUpdate } from "../blender/streamStats";
 import { reloadKey, selectionKey, useKeptCopySelection } from "../blender/keptCopies";
 import { fileName, useQuitHostedBlender } from "../blender/useQuitHostedBlender";
+import { PaneNotice } from "./PaneNotice";
 
 // Per device: the keyboard and mouse belong to the device, not the account.
 const KEYBOARD_LAYOUT_KEY = "t3code:hosted-blender:keyboard-layout";
@@ -480,8 +481,7 @@ function ReopenCard(props: {
   const canOpenMaster = useAtomValue(
     hostedProgramEnvironment.openMaster.permissionAtom(environmentId),
   );
-  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, { reportFailure: false });
-  const memory = useOpenAnyway();
+  const masterOpener = useOpenMaster(props.threadRef);
   const [pending, setPending] = useState(false);
   // The copy the open Discard dialog shows: a copy kept since is never discarded with it.
   const [confirmingDiscard, setConfirmingDiscard] = useState<{
@@ -541,232 +541,218 @@ function ReopenCard(props: {
     props.master && !reopenable && "relativePath" in props.state
       ? fileName(props.state.relativePath)
       : undefined;
-  const openTheMaster = async (openAnyway = false) => {
-    setPending(true);
-    const result = await openMaster({
-      environmentId,
-      input: { threadId: props.threadRef.threadId, ...(openAnyway ? { openAnyway } : {}) },
-    });
-    setPending(false);
-    if (
-      result._tag === "Failure" &&
-      memory.ask(squashAtomCommandFailure(result), () => void openTheMaster(true))
-    ) {
-      return;
-    }
-    if (result._tag === "Failure") {
-      toastManager.add(
-        stackedThreadToast({
-          type: "error",
-          title: gt`Couldn't open the master`,
-          description:
-            stillSavingText(result.cause, masterName ?? name, m) ??
-            formatEnvironmentQueryError(result.cause, m),
-        }),
-      );
-    }
-  };
+  // Refused, the reason shows over this card, as on the Master side's own card.
+  const openTheMaster = () =>
+    "relativePath" in props.state ? masterOpener.open(props.state.relativePath) : undefined;
   return (
-    <>
-      <StateCard
-        title={crashed ? <T>Blender crashed</T> : <T>Blender was closed</T>}
-        description={
-          // A master's copy is of its master file, unless Blender had another file open.
-          props.master && copy.file.kind === "outside" ? (
-            recovery ? (
+    <div className="flex h-full min-h-0 flex-col">
+      {props.master && "relativePath" in props.state ? (
+        <MasterRefusalNotice
+          threadRef={props.threadRef}
+          relativePath={props.state.relativePath}
+          open={masterOpener}
+        />
+      ) : null}
+      <div className="min-h-0 flex-1">
+        <StateCard
+          title={crashed ? <T>Blender crashed</T> : <T>Blender was closed</T>}
+          description={
+            // A master's copy is of its master file, unless Blender had another file open.
+            props.master && copy.file.kind === "outside" ? (
+              recovery ? (
+                <T>
+                  Blender had <Var>{name}</Var> open instead of the master file, so T3 Code can't
+                  reopen it here. Its unsaved changes are kept at <Var>{copyPath}</Var>.
+                </T>
+              ) : (
+                <T>
+                  Blender had <Var>{name}</Var> open instead of the master file, so T3 Code can't
+                  reopen it here.
+                </T>
+              )
+            ) : copy.file.kind === "outside" ? (
+              recovery ? (
+                <T>
+                  <Var>{name}</Var> is outside this project, so T3 Code can't reopen it. Its unsaved
+                  changes are kept at <Var>{copyPath}</Var>.
+                </T>
+              ) : (
+                <T>
+                  <Var>{name}</Var> is outside this project, so T3 Code can't reopen it.
+                </T>
+              )
+            ) : copy.file.kind === "untitled" ? (
+              recovery ? (
+                <T>
+                  T3 Code kept the unsaved changes to an untitled scene at <Var>{copyPath}</Var>.
+                </T>
+              ) : (
+                <T>Blender had an untitled scene open, which T3 Code can't reopen.</T>
+              )
+            ) : missing ? (
+              recovery ? (
+                <T>
+                  <Var>{name}</Var> is no longer in this project, so T3 Code can't reopen it. Its
+                  unsaved changes are kept at <Var>{copyPath}</Var>.
+                </T>
+              ) : (
+                <T>
+                  <Var>{name}</Var> is no longer in this project, so T3 Code can't reopen it.
+                </T>
+              )
+            ) : restoreFailed ? (
               <T>
-                Blender had <Var>{name}</Var> open instead of the master file, so T3 Code can't
-                reopen it here. Its unsaved changes are kept at <Var>{copyPath}</Var>.
+                Blender couldn't restore the copy of <Var>{name}</Var>. The copy is kept: try again,
+                open the file as last saved, or discard the copy.
+              </T>
+            ) : crashed ? (
+              recovery ? (
+                <T>
+                  <Var>{name}</Var> stopped unexpectedly. Restart opens the file as last saved, or
+                  restore its newest autosave.
+                </T>
+              ) : (
+                <T>
+                  <Var>{name}</Var> stopped unexpectedly. Restart opens the file as last saved.
+                </T>
+              )
+            ) : reloaded ? (
+              <T>
+                T3 Code kept these unsaved changes to <Var>{name}</Var> when Blender reloaded the
+                file after it changed on disk. The file on disk is newer than them.
+              </T>
+            ) : recovery ? (
+              <T>
+                T3 Code closed <Var>{name}</Var> when this thread settled or T3 Code stopped, and
+                kept its unsaved changes. Reopen restores them.
+              </T>
+            ) : copy.held === true ? (
+              <T>
+                T3 Code moved <Var>{name}</Var> out of this project when the thread finished, and
+                holds it for up to 30 days. Reopen puts it back and opens it.
               </T>
             ) : (
               <T>
-                Blender had <Var>{name}</Var> open instead of the master file, so T3 Code can't
-                reopen it here.
+                T3 Code closed <Var>{name}</Var> when this thread settled or T3 Code stopped.
               </T>
             )
-          ) : copy.file.kind === "outside" ? (
-            recovery ? (
-              <T>
-                <Var>{name}</Var> is outside this project, so T3 Code can't reopen it. Its unsaved
-                changes are kept at <Var>{copyPath}</Var>.
-              </T>
-            ) : (
-              <T>
-                <Var>{name}</Var> is outside this project, so T3 Code can't reopen it.
-              </T>
-            )
-          ) : copy.file.kind === "untitled" ? (
-            recovery ? (
-              <T>
-                T3 Code kept the unsaved changes to an untitled scene at <Var>{copyPath}</Var>.
-              </T>
-            ) : (
-              <T>Blender had an untitled scene open, which T3 Code can't reopen.</T>
-            )
-          ) : missing ? (
-            recovery ? (
-              <T>
-                <Var>{name}</Var> is no longer in this project, so T3 Code can't reopen it. Its
-                unsaved changes are kept at <Var>{copyPath}</Var>.
-              </T>
-            ) : (
-              <T>
-                <Var>{name}</Var> is no longer in this project, so T3 Code can't reopen it.
-              </T>
-            )
-          ) : restoreFailed ? (
-            <T>
-              Blender couldn't restore the copy of <Var>{name}</Var>. The copy is kept: try again,
-              open the file as last saved, or discard the copy.
-            </T>
-          ) : crashed ? (
-            recovery ? (
-              <T>
-                <Var>{name}</Var> stopped unexpectedly. Restart opens the file as last saved, or
-                restore its newest autosave.
-              </T>
-            ) : (
-              <T>
-                <Var>{name}</Var> stopped unexpectedly. Restart opens the file as last saved.
-              </T>
-            )
-          ) : reloaded ? (
-            <T>
-              T3 Code kept these unsaved changes to <Var>{name}</Var> when Blender reloaded the file
-              after it changed on disk. The file on disk is newer than them.
-            </T>
-          ) : recovery ? (
-            <T>
-              T3 Code closed <Var>{name}</Var> when this thread settled or T3 Code stopped, and kept
-              its unsaved changes. Reopen restores them.
-            </T>
-          ) : copy.held === true ? (
-            <T>
-              T3 Code moved <Var>{name}</Var> out of this project when the thread finished, and
-              holds it for up to 30 days. Reopen puts it back and opens it.
-            </T>
-          ) : (
-            <T>
-              T3 Code closed <Var>{name}</Var> when this thread settled or T3 Code stopped.
-            </T>
-          )
-        }
-        action={
-          canOperate ? (
-            <>
-              {copyPath === undefined ? null : (
-                <Button
-                  size="sm"
-                  variant={missing ? "default" : "outline"}
-                  onClick={() => copyToClipboard(copyPath, undefined)}
-                >
-                  {isCopied ? <T>Copied</T> : <T>Copy path</T>}
-                </Button>
-              )}
-              {masterName === undefined || !canOpenMaster ? null : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  disabled={pending}
-                  onClick={() => void openTheMaster()}
-                >
-                  <T>
-                    Open <Var>{masterName}</Var>
-                  </T>
-                </Button>
-              )}
-              {!reopenable ? null : missing ? (
-                recovery ? (
+          }
+          action={
+            canOperate ? (
+              <>
+                {copyPath === undefined ? null : (
+                  <Button
+                    size="sm"
+                    variant={missing ? "default" : "outline"}
+                    onClick={() => copyToClipboard(copyPath, undefined)}
+                  >
+                    {isCopied ? <T>Copied</T> : <T>Copy path</T>}
+                  </Button>
+                )}
+                {masterName === undefined || !canOpenMaster ? null : (
                   <Button
                     size="sm"
                     variant="outline"
-                    disabled={pending}
-                    onClick={() => void run("restore")}
+                    disabled={pending || masterOpener.busy}
+                    onClick={() => void openTheMaster()}
                   >
-                    {crashed ? <T>Restore autosave</T> : <T>Reopen</T>}
+                    <T>
+                      Open <Var>{masterName}</Var>
+                    </T>
                   </Button>
-                ) : null
-              ) : reloaded ? (
-                <>
-                  <Button size="sm" disabled={pending} onClick={() => void run("fresh")}>
-                    <T>Open as last saved</T>
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={pending}
-                    onClick={() => void run("restore")}
-                  >
-                    <T>Restore changes</T>
-                  </Button>
-                </>
-              ) : crashed ? (
-                <>
-                  <Button size="sm" disabled={pending} onClick={() => void run("fresh")}>
-                    <T>Restart</T>
-                  </Button>
-                  {recovery ? (
+                )}
+                {!reopenable ? null : missing ? (
+                  recovery ? (
                     <Button
                       size="sm"
                       variant="outline"
                       disabled={pending}
                       onClick={() => void run("restore")}
                     >
-                      <T>Restore autosave</T>
+                      {crashed ? <T>Restore autosave</T> : <T>Reopen</T>}
                     </Button>
-                  ) : null}
-                </>
-              ) : (
-                <>
-                  <Button size="sm" disabled={pending} onClick={() => void run("restore")}>
-                    <T>Reopen</T>
-                  </Button>
-                  {recovery ? (
+                  ) : null
+                ) : reloaded ? (
+                  <>
+                    <Button size="sm" disabled={pending} onClick={() => void run("fresh")}>
+                      <T>Open as last saved</T>
+                    </Button>
                     <Button
                       size="sm"
                       variant="outline"
                       disabled={pending}
-                      onClick={() => void run("fresh")}
+                      onClick={() => void run("restore")}
                     >
-                      <T>Open as last saved</T>
+                      <T>Restore changes</T>
                     </Button>
-                  ) : null}
-                </>
-              )}
-              {/* A held copy is deleted from Settings › Hosted programs, never dismissed here. */}
-              {copy.held === true && !recovery ? null : (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  disabled={pending}
-                  onClick={() =>
-                    recovery ? setConfirmingDiscard({ keptAt: copy.keptAt }) : void run("dismiss")
-                  }
-                >
-                  {recovery ? <T>Discard</T> : <T>Dismiss</T>}
-                </Button>
-              )}
-            </>
-          ) : null
-        }
-        footer={
-          <OtherKeptCopies
-            others={others}
-            untitled={untitled}
-            onSelect={(other) => select(props.threadRef, other.key)}
-          />
-        }
-      />
-      <DiscardDialog
-        name={name}
-        crashed={crashed}
-        open={confirmingDiscard !== null}
-        pending={pending}
-        onCancel={() => setConfirmingDiscard(null)}
-        onDiscard={() => void run("dismiss", confirmingDiscard?.keptAt)}
-      />
-      {memory.dialog}
-    </>
+                  </>
+                ) : crashed ? (
+                  <>
+                    <Button size="sm" disabled={pending} onClick={() => void run("fresh")}>
+                      <T>Restart</T>
+                    </Button>
+                    {recovery ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={pending}
+                        onClick={() => void run("restore")}
+                      >
+                        <T>Restore autosave</T>
+                      </Button>
+                    ) : null}
+                  </>
+                ) : (
+                  <>
+                    <Button size="sm" disabled={pending} onClick={() => void run("restore")}>
+                      <T>Reopen</T>
+                    </Button>
+                    {recovery ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={pending}
+                        onClick={() => void run("fresh")}
+                      >
+                        <T>Open as last saved</T>
+                      </Button>
+                    ) : null}
+                  </>
+                )}
+                {/* A held copy is deleted from Settings › Hosted programs, never dismissed here. */}
+                {copy.held === true && !recovery ? null : (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={pending}
+                    onClick={() =>
+                      recovery ? setConfirmingDiscard({ keptAt: copy.keptAt }) : void run("dismiss")
+                    }
+                  >
+                    {recovery ? <T>Discard</T> : <T>Dismiss</T>}
+                  </Button>
+                )}
+              </>
+            ) : null
+          }
+          footer={
+            <OtherKeptCopies
+              others={others}
+              untitled={untitled}
+              onSelect={(other) => select(props.threadRef, other.key)}
+            />
+          }
+        />
+        <DiscardDialog
+          name={name}
+          crashed={crashed}
+          open={confirmingDiscard !== null}
+          pending={pending}
+          onCancel={() => setConfirmingDiscard(null)}
+          onDiscard={() => void run("dismiss", confirmingDiscard?.keptAt)}
+        />
+      </div>
+    </div>
   );
 }
 
@@ -1116,7 +1102,7 @@ function QuitHeldNotice(props: {
 }) {
   const canQuit = useAtomValue(hostedProgramEnvironment.quit.permissionAtom(props.environmentId));
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-warning/8 px-3 py-1.5 text-warning-foreground text-xs">
+    <PaneNotice tone="warning">
       <span className="min-w-0 flex-1">
         {props.edits === "images" ? (
           <T>
@@ -1136,7 +1122,7 @@ function QuitHeldNotice(props: {
           <T context="opens the dialog to quit Blender">Quit…</T>
         </Button>
       ) : null}
-    </div>
+    </PaneNotice>
   );
 }
 

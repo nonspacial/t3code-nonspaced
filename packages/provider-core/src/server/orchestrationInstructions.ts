@@ -65,6 +65,7 @@ export const T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH = deviceToolInstr
 const T3_CODE_HOSTED_PROGRAM_TOOLS = [
   "program_open",
   "program_master_open",
+  "program_master_close",
   "program_status",
   "program_quit",
   "program_screenshot",

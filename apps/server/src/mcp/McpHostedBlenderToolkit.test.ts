@@ -175,7 +175,7 @@ const layerFor = (input: {
   readonly master?: HostedBlenderMasterState;
   readonly opened?:
     | { readonly _tag: "desktop" }
-    | { readonly _tag: "hosted"; readonly desktopUnchecked: boolean };
+    | { readonly _tag: "hosted"; readonly desktopUnchecked: boolean; readonly shown: boolean };
   readonly opens?: Array<readonly [HostedBlenderOpenInput, unknown]>;
   /** The machine's heavy-run queue; the server has none by default. */
   readonly heavyRuns?: HeavyRunQueueStatus | "unreadable";
@@ -218,7 +218,7 @@ const layerFor = (input: {
           openMaster: (open, options) =>
             Effect.sync(() => {
               input.opens?.push([open, options]);
-              return input.opened ?? { _tag: "hosted", desktopUnchecked: false };
+              return input.opened ?? { _tag: "hosted", desktopUnchecked: false, shown: false };
             }),
           agentListener: () =>
             Effect.succeed({
@@ -938,6 +938,7 @@ describe("program_* tools", () => {
         ).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
       expect((yield* visibleTo(programsCaller)).toSorted()).toEqual([
         "program_input",
+        "program_master_close",
         "program_master_open",
         "program_open",
         "program_profile_delete",
