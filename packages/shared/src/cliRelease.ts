@@ -11,7 +11,7 @@ const configuredReleaseRepository =
     ? ""
     : __T3CODE_BUILD_RELEASE_REPOSITORY__.trim();
 /** The GitHub `owner/repo` whose releases this build updates from: a fork's T3CODE_RELEASE_REPOSITORY. */
-export const CLI_RELEASE_REPOSITORY = /^[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(
+export const CLI_RELEASE_REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.\.?$)[A-Za-z0-9._-]+$/.test(
   configuredReleaseRepository,
 )
   ? configuredReleaseRepository

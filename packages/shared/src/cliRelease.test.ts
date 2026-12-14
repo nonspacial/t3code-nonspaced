@@ -56,7 +56,7 @@ describe("cliRelease", () => {
       return import("./cliRelease.ts");
     };
 
-    it.each(["", "not a repository"])(
+    it.each(["", "not a repository", "nonspacial/.", "nonspacial/.."])(
       "stays on upstream's releases when set to %j",
       async (value) => {
         const release = await loadBuiltWith(value);
