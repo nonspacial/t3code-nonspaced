@@ -1,4 +1,5 @@
 {
+  "46385a94f7106184": ["Plik główny się nie otworzył: ", { "i": 1, "v": "v" }],
   "a412efdadf33bfca": "Ten model obsługuje dźwięk. W ustawieniach głosu możesz włączyć oryginalne audio.",
   "86e2b95d33827ca8": "Ustawienia głosu",
   "fb3692e31c480e22": "Nagraj dźwięk",
@@ -25123,7 +25124,6 @@
   "8b290ab856b8f02b": "Zamknij Blendera",
   "7ba8b4e91b621320": "Nie udało się przywrócić zmian",
   "ab03f1ebb486c2b5": ["Zastąpić niezapisane zmiany w ", ["name"], "?"],
-  "13b826832e3d2943": "Nie udało się otworzyć pliku głównego",
   "208242a967273119": "Nie udało się przenieść do T3 Code",
   "8fc9ef73a784da09": "Ten plik może być też otwarty w desktopowym Blenderze, którego T3 Code nie mógł sprawdzić. Zapisz go i zamknij tam, aby oba Blendery nie nadpisywały się nawzajem.",
   "3dea95770909898c": [

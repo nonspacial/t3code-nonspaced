@@ -19,6 +19,7 @@ import { fileName } from "./useQuitHostedBlender";
 import { hostedProgramEnvironment } from "~/state/hostedProgram";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { PaneNotice } from "../programs/PaneNotice";
 
 /** The date a held copy goes anyway, in the host's regional format. */
 export const heldExpiryDate = (expiresAt: number) =>
@@ -123,7 +124,7 @@ export function HeldCopiesNotice(props: {
   const count = props.behind.copies.length;
   const master = fileName(props.behind.master);
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-info/8 px-3 py-1.5 text-info-foreground text-xs">
+    <PaneNotice tone="info">
       <span className="min-w-0 flex-1">
         {gt`${plural({ count }, { "=1": part`${{ master }} has changed since T3 Code held the working copy of it from ${{ threads }} (${{ size: formatBytes(props.behind.bytes) }}). T3 Code can't tell whether that thread's work reached the master. Delete it, or keep it until ${{ date: heldExpiryDate(props.behind.expiresAt) }}.`, other: part`${{ master }} has changed since T3 Code held ${{ count }} working copies of it from ${{ threads }} (${{ size: formatBytes(props.behind.bytes) }}). T3 Code can't tell whether those threads' work reached the master. Delete them, or keep them until ${{ date: heldExpiryDate(props.behind.expiresAt) }}.` })}`}
       </span>
@@ -157,6 +158,6 @@ export function HeldCopiesNotice(props: {
         pending={pending}
         onDelete={(shown) => void answer(false, shown.copies)}
       />
-    </div>
+    </PaneNotice>
   );
 }

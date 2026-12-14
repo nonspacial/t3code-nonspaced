@@ -1,4 +1,5 @@
 {
+  "dad91c67583376a5": ["O arquivo mestre não abriu: ", ["reason"]],
   "50b334d6f70f8d11": "Áudio original",
   "e5b62c3f63ffccc9": "Anexe a gravação sem transcrevê-la quando o modelo aceitar áudio.",
   "a412efdadf33bfca": "Este modelo aceita áudio. Você pode ativar o áudio original nas configurações de voz.",
@@ -11756,7 +11757,6 @@
   "4ee8d31c6228e8c5": "Fechar programas",
   "4b31d93e30e2b7f8": "Programas",
   "f3424581bef13657": "Um Blender de desktop que o T3 Code não conseguiu consultar estava em execução quando o mestre abriu e pode estar com ele aberto também. O que salvar por último sobrescreve o trabalho do outro.",
-  "13b826832e3d2943": "Não foi possível abrir o arquivo mestre",
   "34390d281c7b2c37": "Aberto no seu Blender de desktop",
   "cec6864d4dde0e8d": "Arquivo mestre não aberto no T3 Code",
   "676103d12010540c": [

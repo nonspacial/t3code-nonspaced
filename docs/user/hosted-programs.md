@@ -113,7 +113,7 @@ Only the working copy the agent started takes its calls. Opening another file in
 
 ### The master and copying back
 
-Once the agent's change is proven in its working copy, it copies the change back into the master itself, object by object, through whichever Blender has the master open: your desktop Blender, if it has the master open and runs Blender Lab's MCP add-on, or otherwise a master Blender, a hosted Blender T3 Code starts for the master. Threads working on the same master share it. The agent replaces only the objects it changed, and stops to ask you if any of them changed in the master meanwhile. Each copy back can be undone in that Blender, and is saved.
+Once the agent's change is proven in its working copy, it copies the change back into the master itself, object by object, through whichever Blender has the master open: your desktop Blender, if it has the master open and runs Blender Lab's MCP add-on, or otherwise a master Blender, a hosted Blender T3 Code starts for the master. Threads working on the same master share it. The agent replaces only the objects it changed, and stops to ask you if any of them changed in the master meanwhile. Each copy back is saved, and T3 Code closes the master Blender again once the agent is done, so it doesn't hold memory nobody is using. To watch a copy back, or to undo one in Blender, choose **Master** in the program's menu first: the master Blender then stays open until you switch back to **Working copy**, which closes it, asking first if it has unsaved changes. If the master can't open, the **Master** side says why, such as not enough memory and what holds it.
 
 ### Move into T3 Code
 

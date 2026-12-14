@@ -134,10 +134,14 @@ folder, and a backup is only a name made from the copy's whole name, never the m
 
 A program belongs to its thread: it quits when that thread settles, is archived or deleted, when T3
 stops, or when the person or agent quits it. A master program is the exception, shared by the
-threads that chose its master and kept until the last leaves, and then only if it has nothing
-unsaved. A master a thread only knows about (the pane offers it) is not membership: it never keeps a
-master program running or counts at settle. A master program's recovery copy belongs to the master
-file, for any thread whose master it is.
+threads holding its master and kept until the last lets go, and then only if it has nothing
+unsaved. A thread holds it only while its pane shows the Master side (the person opened it there)
+or an agent session copies back through it (from its open until `program_master_close` or the
+session ends); anything else would keep gigabytes of memory for nobody. Letting go keeps the master
+known, so the pane offers it again. The person's Quit from a thread lets go of that thread's hold;
+it quits only once nothing else holds it. A master a thread only knows about is not membership: it
+never keeps a master program running or counts at settle. A master program's recovery copy belongs
+to the master file, for any thread whose master it is.
 
 ### Held copies
 

@@ -77,8 +77,34 @@ export const HostedProgramToolMasterOpenResult = Schema.Struct({
   mcpServer: Schema.optionalKey(Schema.String),
   /** A desktop Blender is running that T3 couldn't ask; it may have the master open too. */
   desktopUnchecked: Schema.optionalKey(Schema.Boolean),
+  /** The user shows the master in the Programs pane, so it stays open after your copy-back. */
+  shownByUser: Schema.optionalKey(Schema.Boolean),
 });
 export type HostedProgramToolMasterOpenResult = typeof HostedProgramToolMasterOpenResult.Type;
+
+export const HostedProgramToolMasterCloseInput = Schema.Struct({
+  profile: Profile,
+});
+export type HostedProgramToolMasterCloseInput = typeof HostedProgramToolMasterCloseInput.Type;
+
+export const HostedProgramToolMasterCloseResult = Schema.Struct({
+  profile: HostedProgramProfileId,
+  /**
+   * `closed`: T3 closed it, or another thread still uses it. `shownByUser`: the user shows it in
+   * the Programs pane, so it stays open for them. `unsaved`: it has unsaved changes, so it stays
+   * open: save it and call again, or ask the user. `notAnswered`: Blender didn't answer the close.
+   * `desktop`: the user's desktop Blender has it, which T3 never closes. `notOpen`: nothing to close.
+   */
+  status: Schema.Literals([
+    "closed",
+    "shownByUser",
+    "unsaved",
+    "notAnswered",
+    "desktop",
+    "notOpen",
+  ]),
+});
+export type HostedProgramToolMasterCloseResult = typeof HostedProgramToolMasterCloseResult.Type;
 
 export const HostedProgramToolQuitInput = Schema.Struct({
   profile: Profile,

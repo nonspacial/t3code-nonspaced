@@ -1,4 +1,5 @@
 {
+  "46385a94f7106184": ["Die Masterdatei wurde nicht geöffnet: ", { "i": 1, "v": "v" }],
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
   "86e2b95d33827ca8": "Spracheinstellungen",
   "fb3692e31c480e22": "Audio aufnehmen",
@@ -23521,7 +23522,6 @@
   "8b290ab856b8f02b": "Blender beenden",
   "7ba8b4e91b621320": "Die Änderungen konnten nicht wiederhergestellt werden",
   "ab03f1ebb486c2b5": ["Die nicht gespeicherten Änderungen an ", ["name"], " ersetzen?"],
-  "13b826832e3d2943": "Die Masterdatei konnte nicht geöffnet werden",
   "208242a967273119": "Verschieben nach T3 Code fehlgeschlagen",
   "8fc9ef73a784da09": "Ein Desktop-Blender, den T3 Code nicht prüfen konnte, hat diese Datei womöglich ebenfalls geöffnet. Speichere und schließe sie dort, damit sich die beiden nicht gegenseitig überschreiben.",
   "3dea95770909898c": [
