@@ -136,11 +136,8 @@ function reinstallUrl(nightly: boolean): string {
   const repository =
     typeof __T3CODE_BUILD_RELEASE_REPOSITORY__ === "undefined"
       ? ""
-      : __T3CODE_BUILD_RELEASE_REPOSITORY__.trim();
-  if (
-    /^[A-Za-z0-9-]+\/(?!\.\.?$)[A-Za-z0-9._-]+$/.test(repository) &&
-    repository !== "pingdotgg/t3code"
-  ) {
+      : __T3CODE_BUILD_RELEASE_REPOSITORY__;
+  if (repository !== "" && repository !== "pingdotgg/t3code") {
     return `https://github.com/${repository}/releases`;
   }
   return nightly ? `${DOWNLOAD_URL}?channel=nightly` : DOWNLOAD_URL;

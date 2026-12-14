@@ -882,7 +882,7 @@ describe("DesktopUpdates release repository", () => {
   const forkFeed = githubFeed("nonspacial", "t3code-nonspaced");
 
   // Whether an extracted AppImage on `feed` checks for updates, in a build whose
-  // T3CODE_RELEASE_REPOSITORY is `repository` ("" when unset).
+  // T3CODE_DESKTOP_UPDATE_REPOSITORY is `repository` ("" when unset).
   const checksExtractedAppImage = async (repository: string, feed: string) => {
     vi.stubGlobal("__T3CODE_BUILD_RELEASE_REPOSITORY__", repository);
     vi.resetModules();

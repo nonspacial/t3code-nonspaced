@@ -21,6 +21,30 @@ type Environment = Readonly<Record<string, string | undefined>>;
 
 const REPO_ROOT = NodePath.resolve(NodeURL.fileURLToPath(import.meta.url), "../../..");
 
+/** Whether `value` is a GitHub `owner/repo`. */
+export function isGitHubRepository(value: string): boolean {
+  const segments = value.split("/");
+  return (
+    segments.length === 2 &&
+    segments.every(
+      (segment) => segment !== "." && segment !== ".." && /^[A-Za-z0-9._-]+$/.test(segment),
+    )
+  );
+}
+
+/**
+ * The `owner/repo` whose GitHub releases a build updates from, the same one its desktop feed
+ * names. Empty means upstream's. A value that is set but malformed fails the build rather than
+ * shipping a build that quietly updates from upstream.
+ */
+export function resolveReleaseRepository(env: Environment): string {
+  const value = env.T3CODE_DESKTOP_UPDATE_REPOSITORY?.trim() || env.GITHUB_REPOSITORY?.trim() || "";
+  if (value !== "" && !isGitHubRepository(value)) {
+    throw new Error(`T3CODE_DESKTOP_UPDATE_REPOSITORY must be owner/repo, got "${value}".`);
+  }
+  return value;
+}
+
 export function loadRepoEnv({
   baseEnv = process.env,
   repoRoot = REPO_ROOT,

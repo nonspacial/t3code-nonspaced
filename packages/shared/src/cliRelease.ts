@@ -6,16 +6,12 @@ import { compareSemverVersions } from "./semver.ts";
 declare const __T3CODE_BUILD_RELEASE_REPOSITORY__: string | undefined;
 
 const UPSTREAM_RELEASE_REPOSITORY = "pingdotgg/t3code";
-const configuredReleaseRepository =
-  typeof __T3CODE_BUILD_RELEASE_REPOSITORY__ === "undefined"
+/** The GitHub `owner/repo` whose releases this build updates from, its desktop feed's repository.
+ * The build checks the value (scripts/lib/public-config.ts); empty means upstream's. */
+export const CLI_RELEASE_REPOSITORY =
+  (typeof __T3CODE_BUILD_RELEASE_REPOSITORY__ === "undefined"
     ? ""
-    : __T3CODE_BUILD_RELEASE_REPOSITORY__.trim();
-/** The GitHub `owner/repo` whose releases this build updates from: a fork's T3CODE_RELEASE_REPOSITORY. */
-export const CLI_RELEASE_REPOSITORY = /^[A-Za-z0-9-]+\/(?!\.\.?$)[A-Za-z0-9._-]+$/.test(
-  configuredReleaseRepository,
-)
-  ? configuredReleaseRepository
-  : UPSTREAM_RELEASE_REPOSITORY;
+    : __T3CODE_BUILD_RELEASE_REPOSITORY__) || UPSTREAM_RELEASE_REPOSITORY;
 /** Upstream's releases also ship to npm and t3.codes; a fork's exist only on its GitHub releases. */
 export const usesUpstreamReleases = CLI_RELEASE_REPOSITORY === UPSTREAM_RELEASE_REPOSITORY;
 export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;

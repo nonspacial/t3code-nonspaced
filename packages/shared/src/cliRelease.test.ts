@@ -49,30 +49,27 @@ describe("cliRelease", () => {
       vi.resetModules();
     });
 
-    // Builds bake T3CODE_RELEASE_REPOSITORY in as this define; an unset setting arrives as "".
+    // Builds bake the checked T3CODE_DESKTOP_UPDATE_REPOSITORY in as this define; unset is "".
     const loadBuiltWith = async (repository: string) => {
       vi.stubGlobal("__T3CODE_BUILD_RELEASE_REPOSITORY__", repository);
       vi.resetModules();
       return import("./cliRelease.ts");
     };
 
-    it.each(["", "not a repository", "nonspacial/.", "nonspacial/.."])(
-      "stays on upstream's releases when set to %j",
-      async (value) => {
-        const release = await loadBuiltWith(value);
-        expect(release.CLI_RELEASES_PAGE_URL).toBe("https://github.com/pingdotgg/t3code/releases");
-        expect(release.cliReleaseIndexPageUrl(2)).toBe(
-          "https://api.github.com/repos/pingdotgg/t3code/releases?per_page=100&page=2",
-        );
-        expect(release.cliReleaseDownloadBaseUrl("1.2.3")).toBe(
-          "https://github.com/pingdotgg/t3code/releases/download/v1.2.3",
-        );
-        expect(release.desktopDownloadPage("nightly")).toBe(
-          "https://t3.codes/download?channel=nightly",
-        );
-        expect(release.usesUpstreamReleases).toBe(true);
-      },
-    );
+    it("stays on upstream's releases when unset", async () => {
+      const release = await loadBuiltWith("");
+      expect(release.CLI_RELEASES_PAGE_URL).toBe("https://github.com/pingdotgg/t3code/releases");
+      expect(release.cliReleaseIndexPageUrl(2)).toBe(
+        "https://api.github.com/repos/pingdotgg/t3code/releases?per_page=100&page=2",
+      );
+      expect(release.cliReleaseDownloadBaseUrl("1.2.3")).toBe(
+        "https://github.com/pingdotgg/t3code/releases/download/v1.2.3",
+      );
+      expect(release.desktopDownloadPage("nightly")).toBe(
+        "https://t3.codes/download?channel=nightly",
+      );
+      expect(release.usesUpstreamReleases).toBe(true);
+    });
 
     it("lists, downloads and links to the configured repository's releases", async () => {
       const release = await loadBuiltWith("nonspacial/t3code-nonspaced");
