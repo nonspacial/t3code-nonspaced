@@ -559,12 +559,14 @@ const make = Effect.gen(function* () {
         yield* PubSub.publish(routeEnded, { threadId, role, grant });
       },
     ),
-    blenderMcpCapture: Effect.fn("HostedBlenderAgents.blenderMcpCapture")(function* (command) {
-      const ready = readiness;
-      return ready?.status === "ok" && ready.blenderMcp === command
-        ? ready.blenderMcpCapture
-        : null;
-    }),
+    blenderMcpCapture: Effect.fn("HostedBlenderAgents.blenderMcpCapture")((command) =>
+      Effect.sync(() => {
+        const ready = readiness;
+        return ready?.status === "ok" && ready.blenderMcp === command
+          ? ready.blenderMcpCapture
+          : null;
+      }),
+    ),
     routeEnds: PubSub.subscribe(routeEnded).pipe(Effect.map(Stream.fromSubscription)),
     agentsAllowed,
     followSetup,

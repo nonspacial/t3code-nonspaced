@@ -38,6 +38,8 @@ const USAGE: &str = "usage:
                              both must match
       --fullscreen WHEN      on-appear (labwc's rule, as the window maps) or after-appear
                              (once it is listed; Wine needs it) (default on-appear)
+      --wine-desktop NAME    ... or the window of the Wine desktop named NAME, which a Wine
+                             program started in a desktop of its own shows alone
       --hide-first-window    keep the program's first window minimized and out of the
                              stream; otherwise windows with a parent never match
       --display KIND         wayland, x11 or both: which display the program is given
@@ -60,6 +62,9 @@ const USAGE: &str = "usage:
 
 const SHUTDOWN_GRACE: Duration = Duration::from_secs(5);
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(10);
+/// How long the exit report waits for the program's last lines, which a process it left behind
+/// holding its pipe would otherwise keep from arriving at all.
+const OUTPUT_DRAIN: Duration = Duration::from_millis(500);
 
 /// Which session bus the program is given: the person's own, or one only it uses.
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -144,6 +149,7 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
     }
     let mut window_title = None;
     let mut app_id = None;
+    let mut wine_desktop = None;
     let mut fullscreen = None;
     let mut hide_first_window = false;
     let mut run = RunArgs {
@@ -181,6 +187,7 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
             "--user-resources" => run.user_resources = Some(value()?.into()),
             "--window-title" => window_title = Some(value()?.to_string_lossy().into_owned()),
             "--app-id" => app_id = Some(value()?.to_string_lossy().into_owned()),
+            "--wine-desktop" => wine_desktop = Some(value()?.to_string_lossy().into_owned()),
             "--hide-first-window" => hide_first_window = true,
             "--audio" => run.audio = true,
             "--user-runtime" => run.user_runtime = Some(value()?.into()),
@@ -239,15 +246,19 @@ fn parse_args(args: Vec<OsString>) -> Result<Cli, String> {
             _ => return Err(format!("unknown option {flag}")),
         }
     }
-    if window_title.is_some() || app_id.is_some() {
+    if window_title.is_some() || app_id.is_some() || wine_desktop.is_some() {
         run.rule = Some(WindowRule {
             title: window_title,
             app_id,
             fullscreen: fullscreen.unwrap_or(Fullscreen::OnAppear),
             hide_first_window,
+            wine_desktop,
         });
     } else if fullscreen.is_some() || hide_first_window {
-        return Err("--fullscreen and --hide-first-window need --window-title or --app-id".into());
+        return Err(
+            "--fullscreen and --hide-first-window need --window-title, --app-id or --wine-desktop"
+                .into(),
+        );
     }
     if run.state_dir.as_os_str().is_empty() {
         return Err("--state-dir is required".into());
@@ -464,6 +475,7 @@ fn run(args: RunArgs) -> ExitCode {
             .is_some()
             .then_some(paths.user_resources.as_path()),
         session_bus: session_bus.as_deref(),
+        wine_desktop: wine_desktop_of(&args),
     };
     // A profile's variables pass the same isolation as the user's; T3's own are set after them.
     let program_env = display::program_env(
@@ -528,14 +540,22 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
-fn exited(process: ChildProcess, child: &mut Child) -> Event {
+fn exited(process: ChildProcess, child: &mut Child, output: Vec<String>) -> Event {
     use std::os::unix::process::ExitStatusExt;
     let status = child.wait().ok();
     Event::Exited {
         process,
         code: status.and_then(|status| status.code()),
         signal: status.and_then(|status| status.signal()),
+        output,
     }
+}
+
+/// A program in a Wine desktop of its own, which reads the display's size from a file.
+fn wine_desktop_of(args: &RunArgs) -> bool {
+    args.rule
+        .as_ref()
+        .is_some_and(|rule| rule.wine_desktop.is_some())
 }
 
 fn session(
@@ -570,6 +590,7 @@ fn session(
         closed: emitter.closed.clone(),
     };
     let options = wayland::Options {
+        display_size: wine_desktop_of(&args).then(|| display::display_size_path(&args.state_dir)),
         rule: args.rule.clone(),
         force_screencopy: args.force_screencopy,
         events: Arc::new(move |event| frame_events.emit(&event)),
@@ -613,8 +634,10 @@ fn session(
 
     let program = &args.command[0];
     let cwd = std::env::current_dir().map_err(|error| error.to_string())?;
-    let blender = display::spawn(program, &args.command[1..], program_env, &cwd)
-        .map_err(|error| format!("could not start {}: {error}", program.to_string_lossy()))?;
+    let output = display::OutputTail::default();
+    let blender =
+        display::spawn_program(program, &args.command[1..], program_env, &cwd, &output)
+            .map_err(|error| format!("could not start {}: {error}", program.to_string_lossy()))?;
     children.blender = Some(pidfd(&blender).map_err(|error| error.to_string())?);
     children.blender_process = Some(blender);
 
@@ -721,10 +744,9 @@ fn session(
 
         if fds[3].revents != 0 {
             children.blender = None;
-            let event = exited(
-                ChildProcess::Blender,
-                children.blender_process.as_mut().unwrap(),
-            );
+            let program = children.blender_process.as_mut().unwrap();
+            let _ = program.wait();
+            let event = exited(ChildProcess::Blender, program, output.drained(OUTPUT_DRAIN));
             children.blender_process = None;
             flush_events(&mut state, emitter);
             emitter.emit(&event);
@@ -732,7 +754,7 @@ fn session(
         }
         if fds[2].revents != 0 {
             children.labwc = None;
-            let event = exited(ChildProcess::Labwc, &mut children.labwc_process);
+            let event = exited(ChildProcess::Labwc, &mut children.labwc_process, Vec::new());
             flush_events(&mut state, emitter);
             emitter.emit(&event);
             return Ok(ExitCode::FAILURE);
@@ -800,13 +822,14 @@ fn demux(h264: Option<PathBuf>) -> ExitCode {
             }
             Ok(Some(control::Packet::Video {
                 key,
+                settle,
                 pts_us,
                 access_unit,
             })) => {
                 if let Some(file) = file.as_mut() {
                     let _ = file.write_all(&access_unit);
                 }
-                let line = serde_json::json!({"type": "video", "key": key, "ptsUs": pts_us, "bytes": access_unit.len()});
+                let line = serde_json::json!({"type": "video", "key": key, "settle": settle, "ptsUs": pts_us, "bytes": access_unit.len()});
                 let _ = writeln!(out, "{line}");
             }
             Err(error) => {
@@ -861,6 +884,7 @@ mod tests {
                     app_id: None,
                     fullscreen: Fullscreen::OnAppear,
                     hide_first_window: true,
+                    wine_desktop: None,
                 }),
                 display: DisplayMode::Wayland,
                 audio: false,
@@ -924,6 +948,7 @@ mod tests {
                 app_id: Some("steam_proton".into()),
                 fullscreen: Fullscreen::AfterAppear,
                 hide_first_window: false,
+                wine_desktop: None,
             })
         );
         assert_eq!((run.display, run.audio), (DisplayMode::X11, true));
@@ -936,6 +961,25 @@ mod tests {
         assert_eq!(
             app_id_only.rule.map(|rule| (rule.title, rule.fullscreen)),
             Some((None, Fullscreen::OnAppear))
+        );
+        let Cli::Run(desktop) = parse_args(args(&[
+            "--state-dir",
+            "/s",
+            "--wine-desktop",
+            "t3-1a2b",
+            "--fullscreen",
+            "after-appear",
+            "--",
+            "wine",
+        ]))
+        .unwrap() else {
+            panic!()
+        };
+        assert_eq!(
+            desktop
+                .rule
+                .map(|rule| (rule.title, rule.wine_desktop, rule.fullscreen)),
+            Some((None, Some("t3-1a2b".into()), Fullscreen::AfterAppear))
         );
         for display in ["wayland", "both"] {
             assert!(

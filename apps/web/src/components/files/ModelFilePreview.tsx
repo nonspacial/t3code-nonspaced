@@ -1,4 +1,3 @@
-// @effect-diagnostics globalFetch:off - The model's bytes stream from its signed URL outside an Effect runtime, like the other file previews.
 import {
   createModelViewer,
   isModelPreviewError,
@@ -36,7 +35,7 @@ import { PreviewAction, PreviewFacts, PreviewStatusChip } from "./previewChrome"
 import { useAttachModelAnnotation } from "./useAttachModelAnnotation";
 
 /** Models parse on the main thread; past this size the window can stall for seconds, so we ask first. */
-export const MODEL_CONFIRM_BYTES = 100 * 1024 * 1024;
+const MODEL_CONFIRM_BYTES = 100 * 1024 * 1024;
 const MODEL_MAX_BYTES = 1024 * 1024 * 1024;
 
 const FORMAT_LABELS: Record<ModelPreviewFormat, string> = {

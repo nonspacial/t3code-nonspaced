@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Runs the tail in its own Node, so a quadratic one is stopped instead of stalling the suite.
+// oxlint-disable effecttsgo/node-builtin-import -- Runs the tail in its own Node, so a quadratic one is stopped instead of stalling the suite.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeURL from "node:url";
 

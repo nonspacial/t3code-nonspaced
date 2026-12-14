@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Real-scope tests check for a systemd user manager and clean up their scopes synchronously.
+// oxlint-disable effecttsgo/node-builtin-import -- Real-scope tests check for a systemd user manager and clean up their scopes synchronously.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

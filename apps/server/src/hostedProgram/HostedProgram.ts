@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - names recovery folders by a hash of their file, and
+// oxlint-disable effecttsgo/node-builtin-import -- names recovery folders by a hash of their file, and
 // removes a held copy's folder only while empty, which FileSystem's recursive remove can't.
 import * as NodeCrypto from "node:crypto";
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
@@ -189,9 +189,9 @@ import {
 } from "./ProgramQuits.ts";
 import * as ProgramWorkingCopies from "./ProgramWorkingCopies.ts";
 import * as WorkingCopies from "./workingCopies.ts";
+import { wineDesktopName, wineDesktopValue, wineLaunchOf } from "./wineDesktop.ts";
 import { HELD_FOLDER, type WorkingCopyRecord } from "./workingCopies.ts";
 
-const INITIAL_SIZE = { width: 1280, height: 720 };
 const QUIT_TIMEOUT = Duration.seconds(20);
 /** How long a title that names no document yet keeps a program joinable on its launch file. */
 const TITLE_SPEAKS_WITHIN = Duration.seconds(10);
@@ -421,6 +421,8 @@ export interface KeptProgram {
   /** Where a held working copy goes back to. */
   readonly path?: string;
   readonly recovery?: boolean;
+  /** A failed start's program's last lines of output. */
+  readonly lastOutput?: ReadonlyArray<string> | undefined;
 }
 
 /** Which of the thread's programs an agent call means: its profile, and the working one by default. */
@@ -750,7 +752,7 @@ const masterFileOf = (filePath: string): KeptFile =>
 /** What a thread shows of one of its programs while it has something to show. */
 type ProgramState =
   | HostedBlenderRunningState
-  | { readonly status: "failed" }
+  | { readonly status: "failed"; readonly lastOutput?: ReadonlyArray<string> | undefined }
   | {
       readonly status: "closed" | "crashed";
       readonly copies: readonly [HostedBlenderKeptCopy, ...HostedBlenderKeptCopy[]];
@@ -865,10 +867,18 @@ const make = Effect.gen(function* () {
   let shuttingDown = false;
   const states = yield* SubscriptionRef.make<ReadonlyMap<string, PublishedState>>(new Map());
   const running = yield* SubscriptionRef.make<HostedBlenderRunningList>([]);
-  // Each thread's profiles whose last start failed, until they open a file again.
-  const failedStarts = new Map<string, Set<string>>();
-  const failStart = (threadId: string, profileId: string) =>
-    failedStarts.set(threadId, new Set([...(failedStarts.get(threadId) ?? []), profileId]));
+  // Each thread's profiles whose last start failed, with the program's last lines of output,
+  // until they open a file again.
+  const failedStarts = new Map<string, Map<string, ReadonlyArray<string> | undefined>>();
+  const failStart = (
+    threadId: string,
+    profileId: string,
+    lastOutput: ReadonlyArray<string> | undefined,
+  ) =>
+    failedStarts.set(
+      threadId,
+      new Map([...(failedStarts.get(threadId) ?? []), [profileId, lastOutput]]),
+    );
   /** True when it cleared one. */
   const clearFailedStart = (threadId: string, profileId: string) => {
     const profiles = failedStarts.get(threadId);
@@ -929,8 +939,15 @@ const make = Effect.gen(function* () {
     threadMasters.delete(slot);
     markHeldStale();
   };
-  // Masters whose last start failed, by real path, until they are opened again.
-  const failedMasters = new Map<string, HostedProgramProfileId>();
+  // Masters whose last start failed, by real path, with the program's last lines of output, until
+  // they are opened again.
+  const failedMasters = new Map<
+    string,
+    {
+      readonly profile: HostedProgramProfileId;
+      readonly lastOutput: ReadonlyArray<string> | undefined;
+    }
+  >();
   /**
    * How often each thread's pane has left its Master side. A person's open that sees a release
    * arrive while it waits never shows the master: the release ran first, with nothing yet to quit.
@@ -1207,8 +1224,14 @@ const make = Effect.gen(function* () {
         ],
       };
     }
-    if (failedMasters.has(known.filePath)) {
-      return { profile, status: "failed", relativePath: known.relativePath };
+    const failed = failedMasters.get(known.filePath);
+    if (failed !== undefined) {
+      return {
+        profile,
+        status: "failed",
+        relativePath: known.relativePath,
+        lastOutput: failed.lastOutput,
+      };
     }
     return {
       profile,
@@ -1242,7 +1265,9 @@ const make = Effect.gen(function* () {
       byThread.set(threadId, programs);
     };
     for (const [threadId, profiles] of failedStarts) {
-      for (const profileId of profiles) put(threadId, profileId, { status: "failed" });
+      for (const [profileId, lastOutput] of profiles) {
+        put(threadId, profileId, { status: "failed", lastOutput });
+      }
     }
     const held = heldCardsByThread();
     // Only threads with something to show: a recovery copy or a held copy.
@@ -1290,7 +1315,12 @@ const make = Effect.gen(function* () {
             const others = Array.from(programs)
               .filter(([profileId]) => profileId !== BLENDER_PROFILE_ID)
               .map(([profileId, state]) => ({ ...state, program: programOf(profileId) }));
-            return [threadId, { blender: programs.get(BLENDER_PROFILE_ID), others }];
+            const blender = programs.get(BLENDER_PROFILE_ID);
+            // Blender's own state names no output: its setup check says why it can't start.
+            return [
+              threadId,
+              { blender: blender?.status === "failed" ? { status: "failed" } : blender, others },
+            ];
           }),
         ),
       ).pipe(
@@ -1800,6 +1830,7 @@ const make = Effect.gen(function* () {
     requestKeyframe,
     applyCapture,
     attachViewer,
+    launchSize,
   } = ProgramViewers.makeViewers({
     serviceScope,
     runPromise,
@@ -1875,6 +1906,7 @@ const make = Effect.gen(function* () {
       case "exited":
         if (event.process === "blender") {
           instance.blenderExit = { code: event.code, signal: event.signal };
+          instance.lastOutput = event.output;
         }
         // labwc or Blender is gone; the helper has nothing left to show.
         return yield* instance.helper({ type: "quit" });
@@ -2908,11 +2940,27 @@ const make = Effect.gen(function* () {
    */
   const launchProgram = Effect.fnUntraced(function* (
     instance: Instance,
-    input: { readonly stateDir: string; readonly controlSocket: string; readonly program: string },
+    input: {
+      readonly stateDir: string;
+      readonly controlSocket: string;
+      readonly helper: string;
+      readonly program: string;
+      readonly size: { readonly width: number; readonly height: number };
+    },
   ) {
     yield* setAgentListener(instance, "off");
     instance.agentListenerGranted = false;
     instance.mcpPort = instance.profile.mcp === undefined ? null : yield* net.reserveLoopbackPort();
+    const name = wineDesktopName(instance.instanceId);
+    const desktop = wineLaunchOf(instance.profile, input.program).ownDesktop
+      ? { name, value: wineDesktopValue(name, input.size) }
+      : null;
+    const wineFit =
+      desktop === null
+        ? undefined
+        : yield* HiddenDisplayBinary.wineFitBeside(input.helper).pipe(
+            Effect.provideContext(lookupContext),
+          );
     const launch: HookLaunch = {
       startWithin: hooklessTimings.start,
       env: instance.profile.hook === undefined ? {} : { [CONTROL_SOCKET_ENV]: input.controlSocket },
@@ -2932,7 +2980,9 @@ const make = Effect.gen(function* () {
               : instance.filePath === ""
                 ? {}
                 : { file: instance.filePath }),
-            ...INITIAL_SIZE,
+            ...input.size,
+            ...(desktop === null ? {} : { wineDesktop: desktop }),
+            ...(wineFit === undefined ? {} : { wineFit }),
           }),
         ),
     };
@@ -3088,10 +3138,10 @@ const make = Effect.gen(function* () {
       instance.controlDir = controlDir;
       // An extension readies its own launch; any other profile's hook is reached over the
       // control socket.
-      const launchInput = { stateDir, controlSocket, program: tools.program, size: INITIAL_SIZE };
+      const launchInput = { stateDir, controlSocket, program: tools.program, size: launchSize() };
       const launch =
         instance.hook.extension === undefined
-          ? yield* launchProgram(instance, launchInput)
+          ? yield* launchProgram(instance, { ...launchInput, helper: tools.helper })
           : yield* instance.hook.extension.launch(instance, launchInput);
       const shell = yield* ThreadManagementService.ThreadManagementService.pipe(
         Effect.flatMap((threads) => threads.getThreadShell(instance.threadId)),
@@ -3294,8 +3344,14 @@ const make = Effect.gen(function* () {
             }
             yield* settle(instance.session.close());
             if (instance.status === "starting" && !quitAsked(instance)) {
-              if (instance.role === "working") failStart(instance.threadId, instance.profile.id);
-              else failedMasters.set(instance.filePath, instance.profile.id);
+              if (instance.role === "working") {
+                failStart(instance.threadId, instance.profile.id, instance.lastOutput);
+              } else {
+                failedMasters.set(instance.filePath, {
+                  profile: instance.profile.id,
+                  lastOutput: instance.lastOutput,
+                });
+              }
             }
             instance.agentThreads.clear();
             // An ended master is shown again only by opening it again, so nothing keeps the
@@ -3366,6 +3422,9 @@ const make = Effect.gen(function* () {
         : Option.isNone(hiddenDisplay)
           ? yield* new HostedProgramError({ reason: "notSetUp" })
           : yield* hiddenDisplay.value.resolve.pipe(
+              Effect.tapError((cause) =>
+                Effect.logWarning("couldn't resolve the hidden display helper", { cause }),
+              ),
               Effect.mapError(() => new HostedProgramError({ reason: "notSetUp" })),
             );
     return { helper, program: yield* findProgram(profile) };
@@ -3385,9 +3444,12 @@ const make = Effect.gen(function* () {
       const known = launched ?? profileNamed(id);
       return known ?? (yield* new HostedProgramError({ reason: "profileDeleted" }));
     }
-    const current = yield* profiles.value
-      .get(id)
-      .pipe(Effect.mapError(() => new HostedProgramError({ reason: "unavailable" })));
+    const current = yield* profiles.value.get(id).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("couldn't read a hosted program profile", { cause }),
+      ),
+      Effect.mapError(() => new HostedProgramError({ reason: "unavailable" })),
+    );
     if (current === undefined) return yield* new HostedProgramError({ reason: "profileDeleted" });
     knownProfiles.set(current.profile.id, current.profile);
     return current.profile;
@@ -3421,9 +3483,12 @@ const make = Effect.gen(function* () {
     if (root === undefined) return yield* new HostedProgramError({ reason: "threadNotFound" });
     // No project: it starts empty, named by its program, with no file of its own.
     if (kind === "none" || relativePath === undefined) {
-      const realRoot = yield* fileSystem
-        .realPath(root)
-        .pipe(Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })));
+      const realRoot = yield* fileSystem.realPath(root).pipe(
+        Effect.tapError((cause) =>
+          Effect.logDebug("a hosted program's workspace was not found", { cause }),
+        ),
+        Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })),
+      );
       return { tools, profile, relativePath: profile.name, filePath: "", root: realRoot };
     }
     // No cause on these: the error reaches the browser, and the reason says what was wrong.
@@ -3433,12 +3498,22 @@ const make = Effect.gen(function* () {
         ? { absolutePath: root, relativePath: "." }
         : yield* workspacePaths
             .resolveRelativePathWithinRoot({ workspaceRoot: root, relativePath })
-            .pipe(Effect.mapError(() => new HostedProgramError({ reason: "notInWorkspace" })));
+            .pipe(
+              Effect.tapError((cause) =>
+                Effect.logDebug("a hosted program's file is not in its workspace", { cause }),
+              ),
+              Effect.mapError(() => new HostedProgramError({ reason: "notInWorkspace" })),
+            );
     // A symlink inside the workspace must not reach a file outside it.
     const real = yield* Effect.all([
       fileSystem.realPath(root),
       fileSystem.realPath(resolved.absolutePath),
-    ]).pipe(Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })));
+    ]).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("a hosted program's file was not found", { cause }),
+      ),
+      Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })),
+    );
     // Held copies are T3's, never a file to open or a master.
     if (
       !isWithinRoot(path, real[1], real[0]) ||
@@ -3446,9 +3521,12 @@ const make = Effect.gen(function* () {
     ) {
       return yield* new HostedProgramError({ reason: "notInWorkspace" });
     }
-    const stat = yield* fileSystem
-      .stat(real[1])
-      .pipe(Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })));
+    const stat = yield* fileSystem.stat(real[1]).pipe(
+      Effect.tapError((cause) =>
+        Effect.logDebug("a hosted program's file was not found", { cause }),
+      ),
+      Effect.mapError(() => new HostedProgramError({ reason: "fileNotFound" })),
+    );
     if (stat.type !== (kind === "folder" ? "Directory" : "File")) {
       return yield* new HostedProgramError({ reason: "fileNotFound" });
     }
@@ -3674,6 +3752,7 @@ const make = Effect.gen(function* () {
       lastRequestId: 0,
       fiber: null,
       blenderExit: null,
+      lastOutput: undefined,
       recover: input.recover,
       saved: false,
       // A hook that reports loads says when it loaded the file; any other program's files count
@@ -4022,7 +4101,14 @@ const make = Effect.gen(function* () {
             named,
             recorded === undefined ? masters : [...masters, recorded.master],
           ),
-        ).pipe(Effect.mapError(() => new HostedProgramError({ reason: "copyNotSeparate" })));
+        ).pipe(
+          Effect.tapError((cause) =>
+            Effect.logDebug("a hosted program's working copy failed its separate-copy check", {
+              cause,
+            }),
+          ),
+          Effect.mapError(() => new HostedProgramError({ reason: "copyNotSeparate" })),
+        );
         return relativePath;
       }
     }
@@ -4978,7 +5064,7 @@ const make = Effect.gen(function* () {
         role === "master"
           ? known === undefined
             ? false
-            : asked === undefined || failedMasters.get(known.filePath) === asked
+            : asked === undefined || failedMasters.get(known.filePath)?.profile === asked
           : asked === undefined || failedStarts.get(threadId)?.has(asked) === true;
       if (asked !== undefined && !failed) {
         if (left !== undefined) return;
@@ -5321,6 +5407,9 @@ const make = Effect.gen(function* () {
     // The add-on answers null when Blender has no viewport window to read or move.
     if (answer.value === null) return yield* new HostedProgramError({ reason: "noViewport" });
     return yield* Schema.decodeEffect(result)(answer.value).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("a hosted program's add-on reply didn't decode", { cause }),
+      ),
       Effect.mapError(() => new HostedProgramError({ reason: "noReply" })),
     );
   });
@@ -5555,10 +5644,11 @@ const make = Effect.gen(function* () {
   )(function* (threadId) {
     yield* Effect.annotateCurrentSpan({ threadId });
     const working: Array<KeptProgram> = [
-      ...Array.from(failedStarts.get(threadId) ?? [], (failed) => ({
+      ...Array.from(failedStarts.get(threadId) ?? [], ([failed, lastOutput]) => ({
         role: "working" as const,
         status: "failed" as const,
         profile: failed,
+        lastOutput,
       })),
       ...Array.from(records.get(threadId)?.values() ?? [])
         .toSorted((a, b) => b.keptAt - a.keptAt)
@@ -5583,7 +5673,15 @@ const make = Effect.gen(function* () {
       if (instanceFor(threadId, "master", known.profile.id) !== undefined) return [];
       const failedMaster = failedMasters.get(known.filePath);
       if (failedMaster !== undefined) {
-        return [{ role: "master" as const, status: "failed" as const, profile: failedMaster }];
+        const { profile, lastOutput } = failedMaster;
+        return [
+          {
+            role: "master" as const,
+            status: "failed" as const,
+            profile,
+            lastOutput,
+          },
+        ];
       }
       const copy = masterCopyOf(known);
       if (copy === undefined) return [];
@@ -5742,7 +5840,7 @@ const make = Effect.gen(function* () {
   const joinMaster = Effect.fnUntraced(function* (
     threadId: ThreadId,
     file: Effect.Success<ReturnType<typeof checkedFile>>,
-    recover: string | null | undefined = undefined,
+    recover?: string | null,
     /** Starts and joins nothing unless the desktop Blender still has the file. */
     desktopOnly = false,
     /** Checked under the launch reservation, as an open's `authorize` is. */

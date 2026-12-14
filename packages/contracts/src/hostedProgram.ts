@@ -38,6 +38,12 @@ export const BLENDER_PROFILE_ID = "blender";
 /** TouchDesigner's shipped profile, which shares the person's own Wine prefix. */
 export const TOUCHDESIGNER_PROFILE_ID = "touchdesigner";
 
+/**
+ * A program's last few lines of output as it exited, which usually say why its start failed.
+ * Absent when it printed nothing.
+ */
+export const HostedProgramLastOutput = Schema.optional(Schema.Array(Schema.String));
+
 /** FreeCAD's shipped profile. */
 export const FREECAD_PROFILE_ID = "freecad";
 
@@ -101,6 +107,9 @@ const HOSTED_PROGRAM_RESERVED_ENV: ReadonlySet<string> = new Set([
   "T3_PROGRAM_PROFILE",
   "T3_PROGRAM_INSTANCE_ID",
   "T3_CONTROL_SOCKET",
+  "T3_WINE_DESKTOP",
+  "T3_WINE_FIT",
+  "T3_DISPLAY_SIZE_FILE",
   "WAYLAND_DISPLAY",
   "WAYLAND_SOCKET",
   "DISPLAY",
@@ -156,6 +165,12 @@ const launchFields = {
    * after a clean close, a discard or the thread's deletion.
    */
   tempDirEnv: Schema.optionalKey(Schema.Array(ProgramVariableName)),
+  /**
+   * Each instance in a Wine desktop of its own (one prefix otherwise shares one, and the next
+   * program fails). On when the command runs `wine` itself, which T3 starts in `explorer
+   * /desktop=…`; a launcher gets `T3_WINE_DESKTOP` (`<name>,<W>x<H>`) and `T3_WINE_FIT`.
+   */
+  wineDesktop: Schema.optionalKey(Schema.Boolean),
 };
 
 const windowFields = {
@@ -585,6 +600,8 @@ export const HostedProgramLaunchValue = Schema.Literals([
   "pulse",
   "mcpProgram",
   "mcpTemp",
+  "wineDesktop",
+  "wineFit",
 ]);
 export type HostedProgramLaunchValue = typeof HostedProgramLaunchValue.Type;
 

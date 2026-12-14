@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off -- the process's own pid, signal numbers and RAM size come from the host.
 import * as NodeOS from "node:os";
 
 import { agentScopeCommand } from "@t3tools/shared/AgentScope";

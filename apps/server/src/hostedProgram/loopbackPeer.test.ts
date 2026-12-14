@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - real loopback sockets and faked kernel tables.
+// oxlint-disable effecttsgo/node-builtin-import -- real loopback sockets and faked kernel tables.
 import * as NodeFS from "node:fs";
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";

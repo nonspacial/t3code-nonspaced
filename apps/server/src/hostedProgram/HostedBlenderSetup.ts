@@ -30,8 +30,8 @@ import type { ChildProcessSpawner } from "effect/process";
 
 import * as BlenderDetection from "../blend/BlenderDetection.ts";
 import { expandHome } from "../blend/BlenderDetection.ts";
-import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
-import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
+import type * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
+import type * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -633,7 +633,11 @@ export const makeWith = Effect.fn("HostedBlenderSetup.make")(function* (options:
     readonly projectId: ProjectId;
     readonly threadId: ThreadId;
   }) {
-    const threads = yield* ThreadManagement.ThreadManagementService;
+    // Loaded on use: a static import closes a cycle back through ProviderSessionManager.
+    const { ThreadManagementService } = yield* Effect.promise(
+      () => import("../orchestration-v2/ThreadManagementService.ts"),
+    );
+    const threads = yield* ThreadManagementService;
     yield* threads
       .waitForThread({
         projectId: input.projectId,

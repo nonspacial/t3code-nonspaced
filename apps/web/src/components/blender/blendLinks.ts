@@ -64,12 +64,9 @@ export async function openBlendLink(input: {
   readonly hostedBlenderEnabled?: boolean;
 }): Promise<void> {
   // Without Hosted Blender on, no Blender can have the file: no state is asked for.
-  if (
-    !(
-      input.hostedBlenderEnabled ??
-      readEnvironmentHostedBlenderEnabled(input.threadRef.environmentId)
-    )
-  ) {
+  if (!(
+    input.hostedBlenderEnabled ?? readEnvironmentHostedBlenderEnabled(input.threadRef.environmentId)
+  )) {
     input.openFile();
     return;
   }

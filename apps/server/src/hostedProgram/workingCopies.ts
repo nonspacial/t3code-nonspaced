@@ -434,7 +434,10 @@ export const removeBackups = Effect.fnUntraced(function* (
 /** Why a working copy couldn't be made or copied back: `notSeparate` is a file in its way. */
 export class WorkingCopyFailure extends Schema.TaggedError<WorkingCopyFailure>()(
   "WorkingCopyFailure",
-  { reason: Schema.Literals(["notSeparate", "couldNotCopy", "accessNotKept"]) },
+  {
+    reason: Schema.Literals(["notSeparate", "couldNotCopy", "accessNotKept"]),
+    cause: Schema.optional(Schema.Defect()),
+  },
 ) {}
 
 /**
@@ -537,7 +540,7 @@ export const createWorkingCopy = Effect.fnUntraced(function* (master: string, wo
       );
       return yield* publishAt(partial, workingCopy);
     }),
-  ).pipe(Effect.mapError(() => new WorkingCopyFailure({ reason: "couldNotCopy" })));
+  ).pipe(Effect.mapError((cause) => new WorkingCopyFailure({ reason: "couldNotCopy", cause })));
   if (published === "published") return true;
   yield* assertSeparateCopy(workingCopy, [master]);
   return false;
