@@ -27,7 +27,9 @@ export default async function afterPack(context: AfterPackContext): Promise<void
     const glibc = GLIBC_DEPENDENCY[target.name];
     if (glibc === undefined) continue;
     if (!target.options || !Array.isArray(target.options.depends)) {
-      throw new Error(`Linux ${target.name} target must configure its dependencies before afterPack`);
+      throw new Error(
+        `Linux ${target.name} target must configure its dependencies before afterPack`,
+      );
     }
     // FPM snapshots config when targets are created; update the target's resolved options.
     // Targets are shared across arches, so replace any entry an earlier arch added.
