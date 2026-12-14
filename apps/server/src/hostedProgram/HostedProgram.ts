@@ -4952,6 +4952,12 @@ const make = Effect.gen(function* () {
     const instance = found;
     // Nothing running: a stale Quit never touches what an ended Blender kept. Discard does.
     if (instance === undefined) {
+      // The pane left the Master side: whatever the master's state, the thread no longer shows it.
+      const left =
+        role === "master" && master === undefined
+          ? masterOf(threadId, asked ?? BLENDER_PROFILE_ID)
+          : undefined;
+      if (left !== undefined) left.shown = false;
       // The asked program's master, else the thread's master whose start failed.
       const known =
         role !== "master"
@@ -4966,6 +4972,7 @@ const make = Effect.gen(function* () {
             : asked === undefined || failedMasters.get(known.filePath) === asked
           : asked === undefined || failedStarts.get(threadId)?.has(asked) === true;
       if (asked !== undefined && !failed) {
+        if (left !== undefined) return;
         return yield* new HostedProgramError({ reason: "notRunning" });
       }
       const cleared =
@@ -5690,8 +5697,6 @@ const make = Effect.gen(function* () {
           profile: file.profile,
         };
         known.chosen = true;
-        // The person's open shows it in the pane; an agent's holds it only for its copy-back.
-        if (options?.agentSession === undefined) known.shown = true;
         if (options?.agentSession !== undefined) {
           const before = known.agentSession;
           known.agentSession = options.agentSession;
@@ -5707,7 +5712,11 @@ const make = Effect.gen(function* () {
         const joined = yield* inMasterQueue(file.filePath)(
           joinMaster(threadId, file, recover, options?.desktopOnly === true, authorizeOf(options)),
         );
-        return joined._tag === "hosted" ? { ...joined, shown: known.shown } : joined;
+        if (joined._tag === "desktop") return joined;
+        // The person's open shows it in the pane, once it opened; an agent's holds it only for
+        // its copy-back.
+        if (options?.agentSession === undefined) known.shown = true;
+        return { ...joined, shown: known.shown };
       }),
     );
   });
@@ -5974,10 +5983,10 @@ const make = Effect.gen(function* () {
       return "closed" as const;
     }
     if (holdsMaster(known)) return "held" as const;
-    instance.agentThreads.delete(threadId);
-    yield* syncForwards(instance);
     if (instance.masterThreads.size > 1) {
       instance.masterThreads.delete(threadId);
+      instance.agentThreads.delete(threadId);
+      yield* syncForwards(instance);
       yield* publishNow();
       return "closed" as const;
     }
@@ -6046,15 +6055,23 @@ const make = Effect.gen(function* () {
   // Runs in the master's queue.
   const endAgentHold = Effect.fnUntraced(function* (known: KnownMaster, session: string) {
     const threadId = known.threadId;
-    if (known.agentSession === session) known.agentSession = null;
     const instance = masterInstanceOf(known);
+    const ours = known.agentSession === session;
+    if (ours) known.agentSession = null;
+    const released = yield* releaseHold(known);
+    // Left open with unsaved changes, or unanswered: the session keeps its access, to save and
+    // close again.
+    if (ours && (released === "unsaved" || released === "uncertain")) {
+      known.agentSession = session;
+      return released;
+    }
     if (instance !== undefined) {
       yield* endProgramAccess(instance, { threadId, role: "master", session });
       if (known.agentSession === null) instance.agentThreads.delete(threadId);
       yield* syncForwards(instance);
       yield* syncProgramAgentAccess(instance);
     }
-    return yield* releaseHold(known);
+    return released;
   });
 
   const closeMaster: HostedProgram["Service"]["closeMaster"] = Effect.fn(

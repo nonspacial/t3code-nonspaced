@@ -122,14 +122,29 @@ function blenderRailItem(
 }
 
 /**
- * Choosing the Master side opens the master: unless it runs for the thread, the desktop Blender
- * has it (Move into T3 Code takes it from there), or a kept copy's card comes first.
+ * Choosing the Master side opens the master, or joins the one an agent's copy-back runs, so the
+ * server keeps it open for the pane: unless the desktop Blender has it (Move into T3 Code takes it
+ * from there), or a kept copy's card comes first.
  */
 export const masterOpensWhenShown = (
   master: HostedBlenderMasterState | null,
-): master is Extract<HostedBlenderMasterState, { readonly status: "failed" | "notOpen" }> =>
+): master is Extract<
+  HostedBlenderMasterState,
+  { readonly status: "failed" | "notOpen" | "starting" | "running" }
+> =>
   master !== null &&
-  (master.status === "failed" || (master.status === "notOpen" && master.desktop !== "open"));
+  (master.status === "failed" ||
+    master.status === "starting" ||
+    master.status === "running" ||
+    (master.status === "notOpen" && master.desktop !== "open"));
+
+/**
+ * Switching away from the Master side tells the server the pane no longer shows it, whatever its
+ * state, so an open still on its way never keeps it running for nobody. A failed start has nothing
+ * to release.
+ */
+export const masterReleasedWhenHidden = (master: HostedBlenderMasterState | null): boolean =>
+  master !== null && master.status !== "none" && master.status !== "failed";
 
 /** Switching away from the Master side closes the master Blender the thread has running. */
 export const masterClosesWhenHidden = (

@@ -10,6 +10,7 @@ import {
   copyTargetFor,
   masterClosesWhenHidden,
   masterOpensWhenShown,
+  masterReleasedWhenHidden,
   profileOpenable,
   railItems,
 } from "@t3tools/client-runtime/state/hosted-programs";
@@ -164,8 +165,10 @@ function useShowBlenderCopy(threadRef: ScopedThreadRef) {
       if (masterOpensWhenShown(master)) void opener.open(master.relativePath);
       return;
     }
-    if (running === null) return setRole("working");
-    quit.request(running.dirty);
+    // Released whatever its state, so an open still on its way can't keep it running for nobody.
+    if (running !== null) return quit.request(running.dirty);
+    if (masterReleasedWhenHidden(master)) return quit.request(false);
+    setRole("working");
   };
   return { show, dialog: quit.dialog };
 }

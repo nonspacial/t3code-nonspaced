@@ -1517,6 +1517,11 @@ it("switches between the working copy and the master from the rail, each with it
   expect(screen.container.textContent).not.toContain("Agent is working");
   await showCopy(screen, "Master");
   await expect.element(screen.getByText("hero.blend", { exact: true })).toBeInTheDocument();
+  // An agent's copy-back runs it: choosing it still tells the server the pane shows it, so the
+  // agent's close leaves it open.
+  await vi.waitFor(() =>
+    expect(stream.commands.filter(({ label }) => label.endsWith(":open-master"))).toHaveLength(1),
+  );
   // In the status row, where the eye goes, not the strip under the stream.
   await expect
     .element(screen.getByRole("group", { name: "Blender status" }).getByRole("status"))
@@ -1589,6 +1594,19 @@ it("N8: marks an agent's working copy whose master is only known, its menu offer
   expect(stream.commands.at(-1)?.value).toMatchObject({ input: { openAnyway: true } });
   // Nothing streams a master Blender that isn't open.
   expect(stream.clients).toBe(1);
+  // Switching away releases the master whatever its state: an open on its way, here, never
+  // keeps it running for nobody.
+  await showCopy(screen, "Working copy");
+  await vi.waitFor(() =>
+    expect(stream.commands.at(-1)).toEqual({
+      label: expect.stringMatching(/:quit$/),
+      value: {
+        environmentId: threadRef.environmentId,
+        input: { threadId: threadRef.threadId, save: false, profile: "blender", role: "master" },
+      },
+    }),
+  );
+  await expect.element(screen.getByText("hero.wip-1a2b3c4d.blend")).toBeInTheDocument();
 });
 
 it("shows a master's copy of another file it had open, with where it is and a way to open the master", async () => {
@@ -1629,6 +1647,13 @@ it("shows a master's copy of another file it had open, with where it is and a wa
   await expect.element(screen.getByRole("button", { name: "Copy path" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Open hero.blend" })).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Reopen" })).not.toBeInTheDocument();
+  // Refused, it says why over this card too, never a toast that goes.
+  stream.masterRefused = true;
+  await screen.getByRole("button", { name: "Open hero.blend" }).click();
+  await expect
+    .element(screen.getByText(/The master didn't open: Not enough GPU memory: Blender holds 2/))
+    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Open anyway" })).toBeVisible();
 });
 
 it("moves the master it shows, and warns without the desktop add-on or over a master a desktop Blender may share", async () => {

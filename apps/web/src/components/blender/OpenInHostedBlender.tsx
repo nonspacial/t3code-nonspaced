@@ -3,6 +3,7 @@ import {
   servesHostedPrograms,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-program-environment";
+import { masterOpensWhenShown } from "@t3tools/client-runtime/state/hosted-programs";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { HostedBlenderError, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -33,6 +34,7 @@ import { useServerConfigs } from "~/state/entities";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
+import { useOpenMaster } from "./BlenderMaster";
 import { useProgramRoleStore } from "./blenderRole";
 import { useOpenAnyway } from "./OpenAnyway";
 import { fileName } from "./useQuitHostedBlender";
@@ -81,9 +83,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     hostedProgramEnvironment.openMaster.permissionAtom(threadRef.environmentId),
   );
   const open = useAtomCommand(hostedProgramEnvironment.open, { reportFailure: false });
-  const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, {
-    reportFailure: false,
-  });
+  const masterOpener = useOpenMaster(threadRef);
   const [pending, setPending] = useState(false);
   const memory = useOpenAnyway();
   // The desktop Blender has the file open: whether with unsaved changes, while the person chooses.
@@ -98,43 +98,12 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
   const available = canOpen && state !== null && state.status !== "unavailable";
 
   const showPane = () => useRightPanelStore.getState().open(threadRef, "programs");
-  const showMaster = async (relativePath: string, openAnyway = false) => {
+  // As choosing the Master side: it opens the master, or joins the one an agent's copy-back
+  // runs, so the server knows the pane shows it; a refusal shows on the Master side.
+  const showMaster = async (relativePath: string) => {
     useProgramRoleStore.getState().setRole(threadRef, "master");
-    // As the Master side's Open in T3 Code; one on the desktop is left for that side to move.
-    if (
-      canOpenMaster &&
-      (master?.status === "failed" || (master?.status === "notOpen" && master.desktop !== "open"))
-    ) {
-      setPending(true);
-      const result = await openMaster({
-        environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId, ...(openAnyway ? { openAnyway } : {}) },
-      });
-      setPending(false);
-      const error = result._tag === "Failure" ? squashAtomCommandFailure(result) : null;
-      // A yes opens it as this request would have, and settles it the same way when done.
-      const yes = () =>
-        void showMaster(relativePath, true).then((asked) => {
-          if (asked !== true) onSettled?.();
-        });
-      if (memory.ask(error, yes, onSettled)) return true;
-      // A copy of the master was kept meanwhile: the Master side shows its card first.
-      if (
-        result._tag === "Failure" &&
-        !(isHostedBlenderError(error) && error.reason === "recoveryPending")
-      ) {
-        toastManager.add(
-          stackedThreadToast({
-            type: "error",
-            title: gt`Couldn't open the master`,
-            description:
-              stillSavingText(result.cause, fileName(relativePath), m) ??
-              formatEnvironmentQueryError(result.cause, m),
-          }),
-        );
-      }
-    }
     showPane();
+    if (canOpenMaster && masterOpensWhenShown(master)) await masterOpener.open(relativePath);
   };
   /** `workingCopy`: how it opens; without it, the profile's default. */
   const openFile = async (

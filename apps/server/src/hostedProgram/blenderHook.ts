@@ -824,11 +824,7 @@ export const make: (
           yield* host.publishNow();
           // The threads that still chose this master go with it, the mover first if it did.
           const mover = host.masterOf(threadId, BLENDER_PROFILE.id);
-          // The person moved it from the Master side, which shows it from now on.
-          if (mover?.filePath === blendPath) {
-            mover.chosen = true;
-            mover.shown = true;
-          }
+          if (mover?.filePath === blendPath) mover.chosen = true;
           const movers = [...host.masters()]
             .filter(
               (other) =>
@@ -844,6 +840,8 @@ export const make: (
           if (opened._tag === "desktop") {
             return yield* new HostedBlenderError({ reason: "desktopDidNotQuit" });
           }
+          // The person moved it from the Master side, which shows it from now on.
+          if (mover?.filePath === blendPath) mover.shown = true;
         }),
       );
     },

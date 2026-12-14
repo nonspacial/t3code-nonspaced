@@ -22,6 +22,7 @@ import {
   copyTargetFor,
   masterClosesWhenHidden,
   masterOpensWhenShown,
+  masterReleasedWhenHidden,
   shownCopyTarget,
   railItems,
   railTap,
@@ -159,6 +160,7 @@ function ProgramsScreen(
   );
   const copyBack = useCopyBack(props);
   const opener = useOpenMaster(props);
+  const releaseMaster = useAtomCommand(hostedProgramEnvironment.quit, { reportFailure: false });
   // Switching to the working copy closes the master Blender, through the save prompt.
   const masterQuit = useQuitProgram({
     environmentId: props.environmentId,
@@ -180,6 +182,18 @@ function ProgramsScreen(
     }
     opener.dismiss();
     if (masterClosesWhenHidden(master)) return masterQuit.askToQuit(master);
+    // Released whatever its state, so an open still on its way can't keep it running for nobody.
+    if (masterReleasedWhenHidden(master)) {
+      void releaseMaster({
+        environmentId: props.environmentId,
+        input: {
+          threadId: props.threadId,
+          save: false,
+          role: "master",
+          profile: BLENDER_PROFILE_ID,
+        },
+      });
+    }
     props.onShow({ program, role });
   };
   const target = activeId === null ? undefined : copyTargetFor(working.data, activeId);

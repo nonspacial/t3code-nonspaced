@@ -1518,6 +1518,7 @@ def _on_save_post(*args):
     target = args[0] if args and isinstance(args[0], str) else ""
     if not target or target != bpy.data.filepath:
         return
+    _Guard.saves += 1
     # The one fact of this save: what is on disk now is Blender's own.
     _record_disk(target, _revision(target))
     _State.stale = None

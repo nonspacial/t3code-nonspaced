@@ -224,7 +224,7 @@ export function useOpenMaster(threadRef: ScopedThreadRef) {
 }
 
 /** Over the Master side: why the master didn't open when the person chose it. */
-function MasterRefusalNotice(props: {
+export function MasterRefusalNotice(props: {
   readonly threadRef: ScopedThreadRef;
   readonly relativePath: string;
   readonly open: ReturnType<typeof useOpenMaster>;

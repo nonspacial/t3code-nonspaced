@@ -8092,6 +8092,72 @@ describe("Master Blenders", () => {
       }).pipe(Effect.scoped),
   );
 
+  it.live(
+    "counts the pane as showing the master only once it opened, and once chosen while an agent's runs",
+    () =>
+      Effect.gen(function* () {
+        // It reports unsaved changes, but has none by the time it is asked to quit.
+        const host = yield* masterHost({ dirty: true });
+        const { service } = host;
+        const reported = service.masterState(threadId).pipe(
+          Stream.filter((state) => state.status === "running" && state.dirty),
+          Stream.runHead,
+        );
+        const agent = { agentSession: "session-1" };
+        // Refused, as for memory: the pane isn't showing a master, so it holds nothing later.
+        const refused = yield* service
+          .openMaster(
+            { threadId, relativePath: "cube.blend" },
+            { authorize: Effect.fail(new HostedBlenderError({ reason: "notEnoughMemory" })) },
+          )
+          .pipe(Effect.flip);
+        expect(refused.reason).toBe("notEnoughMemory");
+        yield* service.openMaster({ threadId, relativePath: "cube.blend" }, agent);
+        yield* reported;
+        let stopped = yield* watchMaster(service, threadId);
+        expect(yield* service.closeMaster(threadId, agent)).toBe("closed");
+        yield* stopped;
+        // Switching back to the working copy with nothing running releases it, never an error.
+        yield* service.quit({ threadId, save: false, role: "master" }, { profile: "blender" });
+
+        // Choosing the Master side while an agent's copy-back runs it shows it from then on.
+        yield* service.openMaster({ threadId, relativePath: "cube.blend" }, agent);
+        yield* reported;
+        yield* service.openMaster({ threadId, relativePath: "cube.blend" });
+        expect(yield* service.closeMaster(threadId, agent)).toBe("shown");
+        expect((yield* firstMaster(service, threadId)).status).toBe("running");
+        expect(host.launches()).toBe(2);
+        stopped = yield* watchMaster(service, threadId);
+        yield* service.quit({ threadId, save: false, role: "master" });
+        yield* stopped;
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "keeps an agent's access when its close finds unsaved changes, to save and close again",
+    () =>
+      Effect.gen(function* () {
+        const net = yield* NetService.NetService;
+        const host = yield* masterHost({
+          masterPorts: new Map([[threadId, yield* net.reserveLoopbackPort()]]),
+          unsaved: true,
+          stayOnStop: true,
+        });
+        const { service } = host;
+        yield* service.openMaster(
+          { threadId, relativePath: "cube.blend" },
+          { agentSession: "session-1" },
+        );
+        expect((yield* service.agentListener(threadId, { role: "master" }))?.state).toBe("ready");
+        expect(yield* service.closeMaster(threadId, { agentSession: "session-1" })).toBe("unsaved");
+        expect((yield* firstMaster(service, threadId)).status).toBe("running");
+        expect(
+          (yield* service.agentGrant({ threadId, role: "master", session: "session-1" }))._tag,
+          "its relay still reaches the master",
+        ).toBe("granted");
+      }).pipe(Effect.scoped, Effect.provide(NetService.layer)),
+  );
+
   it.live("stays open with unsaved changes after the last thread leaves", () =>
     Effect.gen(function* () {
       const net = yield* NetService.NetService;
