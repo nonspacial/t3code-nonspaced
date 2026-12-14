@@ -150,10 +150,9 @@ const masterReleasedWhenHidden = (master: HostedBlenderMasterState | null): bool
 export type MasterSideStep = "open" | "close" | "release" | "none";
 
 /**
- * Every switch of the pane's Blender side, from the copies menu, a link or a pill, goes through
- * this, so the master runs only while shown: choosing Master opens or joins it (again too, so a
- * master an agent's copy-back runs counts as shown), leaving a running master closes it through
- * the save prompt, and anything else releases the pane's hold.
+ * Every switch of the pane's Blender side goes through this: choosing Master opens or joins it
+ * (again too, to count an agent's as shown); leaving Master closes or releases it. Staying on the
+ * working copy tells nothing: the hold is the thread's, and another client may be showing it.
  */
 export const masterSideStep = (
   from: HostedBlenderRole,
@@ -164,11 +163,38 @@ export const masterSideStep = (
     ? masterOpensWhenShown(master)
       ? "open"
       : "none"
-    : from === "master" && masterClosesWhenHidden(master)
-      ? "close"
-      : masterReleasedWhenHidden(master)
-        ? "release"
-        : "none";
+    : from !== "master"
+      ? "none"
+      : masterClosesWhenHidden(master)
+        ? "close"
+        : masterReleasedWhenHidden(master)
+          ? "release"
+          : "none";
+
+/**
+ * The side a screen last told the server about, kept with the thread it was for: a screen reused
+ * for another thread starts that thread afresh, where a first Working render sends nothing. Only
+ * a change is told, once the master's state is known.
+ */
+export const createMasterSideTracker = () => {
+  let told: { readonly scope: string; readonly side: HostedBlenderRole } | null = null;
+  return {
+    next: (
+      scope: string,
+      side: HostedBlenderRole,
+      master: HostedBlenderMasterState | null,
+    ): MasterSideStep => {
+      const from = told?.scope === scope ? told.side : "working";
+      if (master === null || from === side) return "none";
+      told = { scope, side };
+      return masterSideStep(from, side, master);
+    },
+    /** The server already knows `side`, as after a cancelled close went back to Master. */
+    tell: (scope: string, side: HostedBlenderRole) => {
+      told = { scope, side };
+    },
+  };
+};
 
 /** Switching away from the Master side closes the master Blender the thread has running. */
 export const masterClosesWhenHidden = (

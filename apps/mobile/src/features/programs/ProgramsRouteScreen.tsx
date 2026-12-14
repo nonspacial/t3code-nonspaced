@@ -21,8 +21,8 @@ import {
   activeRailId,
   copyTargetFor,
   masterClosesWhenHidden,
+  createMasterSideTracker,
   masterOpensWhenShown,
-  masterSideStep,
   shownCopyTarget,
   railItems,
   railTap,
@@ -161,10 +161,12 @@ function ProgramsScreen(
   const copyBack = useCopyBack(props);
   const opener = useOpenMaster(props);
   const releaseMaster = useAtomCommand(hostedProgramEnvironment.quit, { reportFailure: false });
-  // Blender's side as the server last heard it: a deep link to Master opens it too.
-  const told = useRef<HostedBlenderRole>("working");
+  // Blender's side as the server last heard it, per thread, since a link can move this screen to
+  // another thread: a deep link to Master opens it too.
+  const [told] = useState(createMasterSideTracker);
+  const scope = `${props.environmentId}:${props.threadId}`;
   const backToMaster = () => {
-    told.current = "master";
+    told.tell(scope, "master");
     props.onShow({ program: BLENDER_PROFILE_ID, role: "master" });
   };
   const masterQuit = useQuitProgram({
@@ -176,11 +178,9 @@ function ProgramsScreen(
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the server which side the screen shows, once it knows the master, whoever switched it (the copies sheet, a file open, a deep link)
   useEffect(() => {
-    const from = told.current;
-    if (master === null || from === props.role) return;
-    told.current = props.role;
+    const step = told.next(scope, props.role, master);
     if (props.role === "working") opener.dismiss();
-    switch (masterSideStep(from, props.role, master)) {
+    switch (step) {
       case "open":
         if (masterOpensWhenShown(master)) void opener.open(master.relativePath);
         return;
@@ -203,7 +203,17 @@ function ProgramsScreen(
       case "none":
         return;
     }
-  }, [props.role, master, opener, masterQuit, releaseMaster, props.environmentId, props.threadId]);
+  }, [
+    told,
+    scope,
+    props.role,
+    master,
+    opener,
+    masterQuit,
+    releaseMaster,
+    props.environmentId,
+    props.threadId,
+  ]);
   const showCopy = (role: HostedBlenderRole) =>
     props.onShow({ program: activeId ?? BLENDER_PROFILE_ID, role });
   const target = activeId === null ? undefined : copyTargetFor(working.data, activeId);
