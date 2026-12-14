@@ -800,6 +800,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       running,
       programs,
       unread,
+      /** A program unread at the snapshot has a reading now: fresh readings may find room. */
+      readSince: programs.some(
+        (row) =>
+          (row.used !== null && !facts.readPrograms.has(row.id)) ||
+          (row.gpuUsed !== null && !facts.gpuReadPrograms.has(row.id)),
+      ),
       // With nothing of T3's holding memory, waiting would free none: a job larger than free
       // memory still runs.
       fits: (budget: number) =>
@@ -1881,29 +1887,35 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     "HeavyRunQueue.reserveProgram",
   )(function* (input) {
     if (state === undefined) return { reserved: true } as const;
-    const facts = yield* observe();
-    const gpu = yield* input.gpu;
-    const now = yield* Clock.currentTimeMillis;
-    return yield* use((opened) =>
-      opened.transaction((): ProgramReservation => {
-        const spare = spareFor(opened, facts, sweep(opened, facts));
-        const short = !spare.fits(input.budgetBytes)
-          ? "memory"
-          : spare.gpuShort(gpu) !== undefined
-            ? "gpuMemory"
-            : undefined;
-        if (short === undefined) {
-          opened.holdProgram(reservedRowOf(input, gpu, now));
-          return { reserved: true };
-        }
-        return {
-          reserved: false,
-          short,
-          holders: spare.running.map((row) => toHeavyRun(opened, row, facts)),
-          programs: spare.programs.map(toProgram),
-        };
-      }),
-    );
+    // A person's refusal is final, so one charged a budget its holder has since read is decided
+    // again, once, on fresh readings. An agent's open recovers on its next poll instead.
+    for (let attempt = 0; ; attempt++) {
+      const facts = yield* observe();
+      const gpu = yield* input.gpu;
+      const now = yield* Clock.currentTimeMillis;
+      const reservation = yield* use((opened) =>
+        opened.transaction((): ProgramReservation | "again" => {
+          const spare = spareFor(opened, facts, sweep(opened, facts));
+          const short = !spare.fits(input.budgetBytes)
+            ? "memory"
+            : spare.gpuShort(gpu) !== undefined
+              ? "gpuMemory"
+              : undefined;
+          if (short === undefined) {
+            opened.holdProgram(reservedRowOf(input, gpu, now));
+            return { reserved: true };
+          }
+          if (attempt === 0 && spare.readSince) return "again";
+          return {
+            reserved: false,
+            short,
+            holders: spare.running.map((row) => toHeavyRun(opened, row, facts)),
+            programs: spare.programs.map(toProgram),
+          };
+        }),
+      );
+      if (reservation !== "again") return reservation;
+    }
   });
 
   const unreserveProgram: HeavyRunQueue["Service"]["unreserveProgram"] = (id) =>

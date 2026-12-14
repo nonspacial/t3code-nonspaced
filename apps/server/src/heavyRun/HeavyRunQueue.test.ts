@@ -1849,17 +1849,42 @@ describe("HeavyRunQueue hosted programs", () => {
           });
           // Free memory and the card are read with p1 holding none; it takes 40 GB and 6 GB of
           // them, and reports its first sample, before the decision is made. The GPU reading is
-          // the gate: it comes after free memory is read and before the decision.
-          const firstSampleDuringRead = (room: number) =>
-            p1
-              .report({ usedBytes: 40 * GiB, gpuUsedBytes: 6 * GiB })
-              .pipe(Effect.as({ budgetBytes: 6 * GiB, room }));
+          // the gate: it comes after free memory is read and before the decision. Read again,
+          // the machine shows what p1 took.
+          let p1Reads = 0;
+          const firstSampleDuringRead = Effect.suspend(() => {
+            if (p1Reads++ > 0) return Effect.succeed({ budgetBytes: 6 * GiB, room: 4 * GiB });
+            return p1.report({ usedBytes: 40 * GiB, gpuUsedBytes: 6 * GiB }).pipe(
+              Effect.tap(() => Effect.sync(() => (machine.available = 60 * GiB))),
+              Effect.as({ budgetBytes: 6 * GiB, room: 10 * GiB }),
+            );
+          });
           expect(
             yield* queue.reserveProgram({
               ...blender("r1", "thread-2", 70 * GiB),
-              gpu: firstSampleDuringRead(10 * GiB),
+              gpu: firstSampleDuringRead,
             }),
           ).toMatchObject({ reserved: false, short: "memory" });
+
+          // Its first sample lands after the snapshot but before the card is read, which is
+          // already net of it: decided again on fresh readings, a file that fits opens.
+          const p3 = yield* queue.holdProgram({
+            ...blender("p3", "thread-5", GiB),
+            gpuBudgetBytes: 8 * GiB,
+          });
+          let p3Reads = 0;
+          const sampleBeforeCardRead = Effect.suspend(() =>
+            (p3Reads++ === 0 ? p3.report({ usedBytes: GiB, gpuUsedBytes: GiB }) : Effect.void).pipe(
+              Effect.as({ budgetBytes: 6 * GiB, room: 10 * GiB }),
+            ),
+          );
+          expect(
+            yield* queue.reserveProgram({
+              ...blender("r2", "thread-6", GiB),
+              gpu: sampleBeforeCardRead,
+            }),
+          ).toMatchObject({ reserved: true });
+          yield* queue.unreserveProgram("r2");
 
           // The same for the GPU alone, and for an agent's open, which waits.
           yield* queue.unreserveProgram("r1");
