@@ -2924,6 +2924,7 @@ const make = Effect.gen(function* () {
         yield* budgets.value.track({
           id: instance.holdId,
           profile: instance.profile,
+          file: instance.filePath,
           program: ProgramBudgets.programLabel(instance.profile, instance.filePath),
           holder: () => holdersOf(instance),
           root: () => instance.helperPid,
@@ -3481,6 +3482,7 @@ const make = Effect.gen(function* () {
     const shortfall = yield* budgets.value.reserve({
       id,
       profile,
+      file: file ?? null,
       program: ProgramBudgets.programLabel(profile, file ?? null),
       holder: threadId,
     });

@@ -42,6 +42,7 @@ export interface TrackedProgram {
   /** Its place in the queue: the instance id, or the id its admitted open waited under. */
   readonly id: string;
   readonly profile: HostedProgramProfile;
+  readonly file: string | null;
   /** The program, and its file when it has one. */
   readonly program: string;
   /** The threads using it, read at each sample: a shared program is one holder naming them. */
@@ -59,7 +60,11 @@ export interface TrackedProgram {
 export class ProgramBudgets extends Context.Service<
   ProgramBudgets,
   {
-    readonly budgetOf: (profile: HostedProgramProfile) => Effect.Effect<ProgramBudget>;
+    /** With `file`, what that file has peaked at: one heavy file doesn't budget every other. */
+    readonly budgetOf: (
+      profile: HostedProgramProfile,
+      file?: string | null,
+    ) => Effect.Effect<ProgramBudget>;
     /**
      * A person's open, never queued: reserved under `id` in the same step that finds it fits,
      * until the program's own hold under that id takes it over or `unreserve`. Why it doesn't
@@ -68,6 +73,7 @@ export class ProgramBudgets extends Context.Service<
     readonly reserve: (input: {
       readonly id: string;
       readonly profile: HostedProgramProfile;
+      readonly file: string | null;
       readonly program: string;
       readonly holder: string;
     }) => Effect.Effect<ProgramShortfall | undefined>;
@@ -82,6 +88,7 @@ export class ProgramBudgets extends Context.Service<
       input: {
         readonly id: string;
         readonly profile: HostedProgramProfile;
+        readonly file: string | null;
         readonly program: string;
         readonly holder: string;
       },
@@ -188,10 +195,12 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
     );
 
   const budgetOf: ProgramBudgets["Service"]["budgetOf"] = Effect.fn("ProgramBudgets.budgetOf")(
-    function* (profile) {
+    function* (profile, file) {
       const peaks = Option.isNone(queue)
         ? {}
-        : yield* queue.value.programPeaks(profile.id).pipe(logged("read learned peaks", {}));
+        : yield* queue.value
+            .programPeaks(learnedUnder(profile, file ?? null))
+            .pipe(logged("read learned peaks", {}));
       const expected = profile.resources;
       const measured = peaks.peakBytes !== undefined;
       return {
@@ -220,13 +229,13 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
   const reserve: ProgramBudgets["Service"]["reserve"] = Effect.fn("ProgramBudgets.reserve")(
     function* (input) {
       if (Option.isNone(queue)) return undefined;
-      const budget = yield* budgetOf(input.profile);
+      const budget = yield* budgetOf(input.profile, input.file);
       const reservation = yield* queue.value
         .reserveProgram({
           id: input.id,
           holder: input.holder,
           program: input.program,
-          profile: input.profile.id,
+          profile: learnedUnder(input.profile, input.file),
           budgetBytes: budget.memoryBytes,
           gpu: gpuNeed(budget.gpuMemoryBytes),
         })
@@ -248,7 +257,7 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
   const admit: ProgramBudgets["Service"]["admit"] = Effect.fn("ProgramBudgets.admit")(
     function* (input, onWaiting) {
       if (Option.isNone(queue)) return "admitted" as const;
-      const budget = yield* budgetOf(input.profile);
+      const budget = yield* budgetOf(input.profile, input.file);
       yield* Effect.addFinalizer(() => Effect.sync(() => waitingTexts.delete(input.id)));
       return yield* queue.value
         .admitProgram(
@@ -256,7 +265,7 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
             id: input.id,
             holder: input.holder,
             program: input.program,
-            profile: input.profile.id,
+            profile: learnedUnder(input.profile, input.file),
             budgetBytes: budget.memoryBytes,
             gpuBudgetBytes: budget.gpuMemoryBytes,
             gpu: gpuNeed(budget.gpuMemoryBytes),
@@ -392,7 +401,7 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
 
   const track: ProgramBudgets["Service"]["track"] = Effect.fn("ProgramBudgets.track")(
     function* (program) {
-      const budget = yield* budgetOf(program.profile);
+      const budget = yield* budgetOf(program.profile, program.file);
       const hold = Option.isNone(queue)
         ? undefined
         : yield* queue.value
@@ -400,7 +409,7 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
               id: program.id,
               holder: program.holder(),
               program: program.program,
-              profile: program.profile.id,
+              profile: learnedUnder(program.profile, program.file),
               budgetBytes: budget.memoryBytes,
               gpuBudgetBytes: budget.gpuMemoryBytes,
             })
@@ -436,5 +445,14 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
 export const layer = Layer.effect(ProgramBudgets, make({ procRoot: "/proc" }));
 
 /** `Blender (scene.blend)`: the program, and its file when it has one. */
+/**
+ * What a program's peaks are learned under: its profile, and the file it opens with any working
+ * copy's `.wip-<tag>` dropped, so every copy of one master shares the master's budget.
+ */
+const learnedUnder = (profile: HostedProgramProfile, file: string | null) =>
+  file === null || file === ""
+    ? profile.id
+    : `${profile.id}:${file.replace(/\.wip-[^./\\]+(?=\.[^./\\]*$|$)/, "")}`;
+
 export const programLabel = (profile: HostedProgramProfile, file: string | null) =>
   file === null || file === "" ? profile.name : `${profile.name} (${file.split(/[\\/]/).pop()})`;
