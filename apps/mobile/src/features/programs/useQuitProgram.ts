@@ -38,8 +38,8 @@ export function useQuitProgram(props: {
   readonly threadId: ThreadId;
   readonly program: HostedProgram;
   readonly role?: "master";
-  /** Called as the person commits to a quit: at once for a clean one, else on their choice. */
-  readonly onQuit?: () => void;
+  /** The person cancelled the save prompt: the program stays as it was. */
+  readonly onCancel?: () => void;
 }) {
   const gt = useGT();
   const registry = useContext(RegistryContext);
@@ -96,7 +96,6 @@ export function useQuitProgram(props: {
     state: HostedBlenderRunningState,
     choice: { readonly save: boolean; readonly discard?: boolean },
   ) => {
-    props.onQuit?.();
     setQuitting(true);
     const named =
       (choice.save || choice.discard === true) && state.openFile !== undefined
@@ -147,7 +146,7 @@ export function useQuitProgram(props: {
       gt`Save changes to ${{ name }} before quitting?`,
       opened === null ? detail : `${opened} ${detail}`,
       [
-        { text: gt`Cancel`, style: "cancel" },
+        { text: gt`Cancel`, style: "cancel", onPress: () => props.onCancel?.() },
         discards
           ? {
               text: gt`Quit without saving`,

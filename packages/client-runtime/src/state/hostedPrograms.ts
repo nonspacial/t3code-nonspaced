@@ -143,8 +143,32 @@ export const masterOpensWhenShown = (
  * state, so an open still on its way never keeps it running for nobody. A failed start has nothing
  * to release.
  */
-export const masterReleasedWhenHidden = (master: HostedBlenderMasterState | null): boolean =>
+const masterReleasedWhenHidden = (master: HostedBlenderMasterState | null): boolean =>
   master !== null && master.status !== "none" && master.status !== "failed";
+
+/** What the server hears as the pane's Blender side goes from one copy to another. */
+export type MasterSideStep = "open" | "close" | "release" | "none";
+
+/**
+ * Every switch of the pane's Blender side, from the copies menu, a link or a pill, goes through
+ * this, so the master runs only while shown: choosing Master opens or joins it (again too, so a
+ * master an agent's copy-back runs counts as shown), leaving a running master closes it through
+ * the save prompt, and anything else releases the pane's hold.
+ */
+export const masterSideStep = (
+  from: HostedBlenderRole,
+  to: HostedBlenderRole,
+  master: HostedBlenderMasterState | null,
+): MasterSideStep =>
+  to === "master"
+    ? masterOpensWhenShown(master)
+      ? "open"
+      : "none"
+    : from === "master" && masterClosesWhenHidden(master)
+      ? "close"
+      : masterReleasedWhenHidden(master)
+        ? "release"
+        : "none";
 
 /** Switching away from the Master side closes the master Blender the thread has running. */
 export const masterClosesWhenHidden = (

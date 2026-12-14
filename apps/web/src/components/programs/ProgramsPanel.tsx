@@ -10,19 +10,14 @@ import {
   copyTargetFor,
   masterClosesWhenHidden,
   masterOpensWhenShown,
-  masterReleasedWhenHidden,
+  masterSideStep,
   profileOpenable,
   railItems,
 } from "@t3tools/client-runtime/state/hosted-programs";
-import {
-  BLENDER_PROFILE_ID,
-  type HostedBlenderRole,
-  type ProjectId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { BLENDER_PROFILE_ID, type ProjectId, type ScopedThreadRef } from "@t3tools/contracts";
 import { BotIcon, PlusIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
-import { Fragment, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { openCommandPalette } from "~/commandPaletteBus";
@@ -40,6 +35,7 @@ import {
 } from "~/components/ui/menu";
 import type { ActiveProjectTarget } from "~/hooks/useActiveProjectTarget";
 import { useServerConfigs } from "~/state/entities";
+import { useAtomCommand } from "~/state/use-atom-command";
 import {
   hostedProgramEnvironment,
   useHostedBlenderMasterState,
@@ -89,18 +85,19 @@ export function ProgramsPanel(props: {
     hostedProgramEnvironment.copyBack.permissionAtom(props.threadRef.environmentId),
   );
   const copyBack = useCopyBack(props.threadRef);
-  const showCopy = useShowBlenderCopy(props.threadRef);
+  const blenderSide = useBlenderSide(props.threadRef);
   return (
     <div className="flex h-full min-h-0">
       {copyBack.dialog}
-      {showCopy.dialog}
+      {blenderSide}
       <ProgramRail
         programs={programs}
         activeId={activeId}
         onSwitch={(id) => useProgramRoleStore.getState().setProgram(props.threadRef, id)}
         // Only Blender has a master to show; another program shows its working copy alone.
         onShowCopy={(id, next) => {
-          if (id === BLENDER_PROFILE_ID) showCopy.show(next);
+          if (id === BLENDER_PROFILE_ID)
+            useProgramRoleStore.getState().showSide(props.threadRef, next);
         }}
         {...(serves && canCopyBack
           ? {
@@ -140,37 +137,55 @@ export function ProgramsPanel(props: {
 }
 
 /**
- * The copies menu's choice of Blender's side. Master opens the master Blender, which runs only
- * while shown or while an agent copies back; the working copy closes it again, through the save
- * prompt when it has unsaved changes, staying on the master if the person cancels.
+ * Tells the server each switch of Blender's side, whoever made it (the copies menu, a link, a
+ * pill): Master opens or joins the master Blender, which runs only while shown or while an agent
+ * copies back; leaving it closes it, through the save prompt when it has unsaved changes, back on
+ * the master if the person cancels.
  */
-function useShowBlenderCopy(threadRef: ScopedThreadRef) {
+function useBlenderSide(threadRef: ScopedThreadRef) {
   const master = useHostedBlenderMasterState(threadRef);
   const opener = useOpenMaster(threadRef);
-  const setRole = (role: HostedBlenderRole) =>
-    useProgramRoleStore.getState().setRole(threadRef, role);
+  const canOpen = useAtomValue(
+    hostedProgramEnvironment.openMaster.permissionAtom(threadRef.environmentId),
+  );
+  const release = useAtomCommand(hostedProgramEnvironment.quit, { reportFailure: false });
   const running = masterClosesWhenHidden(master) ? master : null;
   const relativePath = master !== null && "relativePath" in master ? master.relativePath : "";
   const quit = useQuitHostedBlender(
     threadRef,
     running ?? { relativePath },
     { role: "master" },
-    () => setRole("working"),
+    () => useProgramRoleStore.getState().setRole(threadRef, "master"),
   );
-  const show = (next: HostedBlenderRole) => {
-    const shown = useProgramRoleStore.getState().roles[scopedThreadKey(threadRef)] ?? "working";
-    if (next === shown) return;
-    if (next === "master") {
-      setRole("master");
-      if (masterOpensWhenShown(master)) void opener.open(master.relativePath);
-      return;
+  const request = useProgramRoleStore((store) => store.sideRequests[scopedThreadKey(threadRef)]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the server which side the pane shows, once it knows the master, whichever way the side was switched
+  useEffect(() => {
+    if (request === undefined || master === null) return;
+    useProgramRoleStore.getState().takeSideRequest(threadRef);
+    switch (masterSideStep(request.from, request.to, master)) {
+      case "open":
+        if (canOpen && masterOpensWhenShown(master)) void opener.open(master.relativePath);
+        return;
+      case "close":
+        if (running !== null) quit.request(running.dirty);
+        return;
+      case "release":
+        // Released whatever its state, so an open on its way can't keep it running for nobody.
+        void release({
+          environmentId: threadRef.environmentId,
+          input: {
+            threadId: threadRef.threadId,
+            save: false,
+            role: "master",
+            profile: BLENDER_PROFILE_ID,
+          },
+        });
+        return;
+      case "none":
+        return;
     }
-    // Released whatever its state, so an open still on its way can't keep it running for nobody.
-    if (running !== null) return quit.request(running.dirty);
-    if (masterReleasedWhenHidden(master)) return quit.request(false);
-    setRole("working");
-  };
-  return { show, dialog: quit.dialog };
+  }, [request, master, canOpen, opener, running, quit, release, threadRef]);
+  return quit.dialog;
 }
 
 /** `+` at the rail's foot: the programs this host can open here. */

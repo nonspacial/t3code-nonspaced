@@ -144,6 +144,7 @@ import { HeldCopiesNotice } from "../blender/HeldCopiesNotice";
 import { createStatsFeed, type StatsFeed, type StatsUpdate } from "../blender/streamStats";
 import { reloadKey, selectionKey, useKeptCopySelection } from "../blender/keptCopies";
 import { fileName, useQuitHostedBlender } from "../blender/useQuitHostedBlender";
+import { PaneNotice } from "./PaneNotice";
 
 // Per device: the keyboard and mouse belong to the device, not the account.
 const KEYBOARD_LAYOUT_KEY = "t3code:hosted-blender:keyboard-layout";
@@ -1101,7 +1102,7 @@ function QuitHeldNotice(props: {
 }) {
   const canQuit = useAtomValue(hostedProgramEnvironment.quit.permissionAtom(props.environmentId));
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-warning/8 px-3 py-1.5 text-warning-foreground text-xs">
+    <PaneNotice tone="warning">
       <span className="min-w-0 flex-1">
         {props.edits === "images" ? (
           <T>
@@ -1121,7 +1122,7 @@ function QuitHeldNotice(props: {
           <T context="opens the dialog to quit Blender">Quit…</T>
         </Button>
       ) : null}
-    </div>
+    </PaneNotice>
   );
 }
 

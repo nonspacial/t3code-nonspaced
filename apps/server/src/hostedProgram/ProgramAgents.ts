@@ -1121,7 +1121,9 @@ const make = Effect.gen(function* () {
     "ProgramAgents.masterClose",
   )(function* (call) {
     if (call.profile !== BLENDER_PROFILE_ID) {
-      return yield* new HostedProgramToolError({ reason: "Only Blender opens a master." });
+      return yield* new HostedProgramToolError({
+        reason: "Only Blender opens a master, so there is no master to close for this program.",
+      });
     }
     const status = yield* closeAgentMaster({
       threadId: call.threadId,

@@ -3,7 +3,6 @@ import {
   servesHostedPrograms,
   stillSavingText,
 } from "@t3tools/client-runtime/state/hosted-program-environment";
-import { masterOpensWhenShown } from "@t3tools/client-runtime/state/hosted-programs";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { HostedBlenderError, type ScopedThreadRef } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -34,8 +33,7 @@ import { useServerConfigs } from "~/state/entities";
 import { formatEnvironmentQueryError } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
 
-import { useOpenMaster } from "./BlenderMaster";
-import { useProgramRoleStore } from "./blenderRole";
+import { openBlenderPane, useProgramRoleStore } from "./blenderRole";
 import { useOpenAnyway } from "./OpenAnyway";
 import { fileName } from "./useQuitHostedBlender";
 
@@ -79,11 +77,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
   const canOpen = useAtomValue(
     hostedProgramEnvironment.open.permissionAtom(threadRef.environmentId),
   );
-  const canOpenMaster = useAtomValue(
-    hostedProgramEnvironment.openMaster.permissionAtom(threadRef.environmentId),
-  );
   const open = useAtomCommand(hostedProgramEnvironment.open, { reportFailure: false });
-  const masterOpener = useOpenMaster(threadRef);
   const [pending, setPending] = useState(false);
   const memory = useOpenAnyway();
   // The desktop Blender has the file open: whether with unsaved changes, while the person chooses.
@@ -98,13 +92,9 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
   const available = canOpen && state !== null && state.status !== "unavailable";
 
   const showPane = () => useRightPanelStore.getState().open(threadRef, "programs");
-  // As choosing the Master side: it opens the master, or joins the one an agent's copy-back
-  // runs, so the server knows the pane shows it; a refusal shows on the Master side.
-  const showMaster = async (relativePath: string) => {
-    useProgramRoleStore.getState().setRole(threadRef, "master");
-    showPane();
-    if (canOpenMaster && masterOpensWhenShown(master)) await masterOpener.open(relativePath);
-  };
+  // As choosing the Master side, which the pane carries to the server: it opens the master, or
+  // joins the one an agent's copy-back runs; a refusal shows on the Master side.
+  const showMaster = () => openBlenderPane(threadRef, "master");
   /** `workingCopy`: how it opens; without it, the profile's default. */
   const openFile = async (
     relativePath: string,
@@ -138,7 +128,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
       master.status !== "none" &&
       master.relativePath === relativePath
     ) {
-      return showMaster(relativePath);
+      return showMaster();
     }
     // Switched off, the pane says so. Otherwise opening checks the server, the first time or
     // again once when it wasn't ready (a busy GPU fails the test encode); it needs the same
@@ -164,7 +154,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     // Moved, the file is the thread's master, open in its master Blender; otherwise the pane
     // shows the working Blender that opened it, whichever side it was on.
     if (result._tag === "Success") {
-      useProgramRoleStore.getState().setRole(threadRef, desktop === "move" ? "master" : "working");
+      useProgramRoleStore.getState().showSide(threadRef, desktop === "move" ? "master" : "working");
     }
     if (desktop === "openHere" && desktopDirty && result._tag === "Success") {
       toastManager.add(
@@ -203,7 +193,7 @@ export function useOpenInHostedBlender(threadRef: ScopedThreadRef, onSettled?: (
     // A copy of this file was kept meanwhile: its card comes first, on the side that kept it.
     if (isHostedBlenderError(error) && error.reason === "recoveryPending") {
       if (desktop === "move") {
-        useProgramRoleStore.getState().setRole(threadRef, "master");
+        useProgramRoleStore.getState().showSide(threadRef, "master");
       } else {
         showKeptCopy(threadRef, state, relativePath);
       }

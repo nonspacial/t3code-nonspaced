@@ -41,16 +41,17 @@ import { useAtomCommand } from "~/state/use-atom-command";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 
 import { useProgramRoleStore } from "./blenderRole";
+import { PaneNotice } from "../programs/PaneNotice";
 
 /** Over a running master: a desktop Blender T3 Code couldn't ask may have the file open too. */
 export function DesktopUncheckedNotice() {
   return (
-    <div className="shrink-0 border-b border-border bg-warning/8 px-3 py-1.5 text-warning-foreground text-xs">
+    <PaneNotice tone="warning">
       <T>
         A desktop Blender T3 Code couldn't check may also have this file open. Save and close it
         there so the two don't overwrite each other.
       </T>
-    </div>
+    </PaneNotice>
   );
 }
 
@@ -104,7 +105,7 @@ export function ReloadedNotice(props: {
     }
   };
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-info/8 px-3 py-1.5 text-info-foreground text-xs">
+    <PaneNotice tone="info">
       <span className="min-w-0 flex-1">
         <T>
           <Var>{name}</Var> changed on disk, so Blender reloaded it. Its unsaved changes are kept as
@@ -140,7 +141,7 @@ export function ReloadedNotice(props: {
           </AlertDialogFooter>
         </AlertDialogPopup>
       </AlertDialog>
-    </div>
+    </PaneNotice>
   );
 }
 
@@ -151,7 +152,7 @@ export function ReloadBlockedNotice(props: {
 }) {
   const name = props.name;
   return (
-    <div className="shrink-0 border-b border-border bg-warning/8 px-3 py-1.5 text-warning-foreground text-xs">
+    <PaneNotice tone="warning">
       {props.blocker === "agentWork" ? (
         <T>
           <Var>{name}</Var> changed on disk. Blender loads it once the agent's work running in it
@@ -178,7 +179,7 @@ export function ReloadBlockedNotice(props: {
           again when the file changes.
         </T>
       )}
-    </div>
+    </PaneNotice>
   );
 }
 
@@ -234,10 +235,7 @@ export function MasterRefusalNotice(props: {
   );
   if (refusal === undefined) return null;
   return (
-    <div
-      role="alert"
-      className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border bg-warning/8 px-3 py-1.5 text-warning-foreground text-xs"
-    >
+    <PaneNotice tone="warning" role="alert">
       <span className="min-w-0 flex-1">
         <T>
           The master didn't open: <Var>{refusal.text}</Var>
@@ -260,7 +258,7 @@ export function MasterRefusalNotice(props: {
       >
         <T>Dismiss</T>
       </Button>
-    </div>
+    </PaneNotice>
   );
 }
 

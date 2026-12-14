@@ -22,7 +22,7 @@ import {
   copyTargetFor,
   masterClosesWhenHidden,
   masterOpensWhenShown,
-  masterReleasedWhenHidden,
+  masterSideStep,
   shownCopyTarget,
   railItems,
   railTap,
@@ -161,41 +161,51 @@ function ProgramsScreen(
   const copyBack = useCopyBack(props);
   const opener = useOpenMaster(props);
   const releaseMaster = useAtomCommand(hostedProgramEnvironment.quit, { reportFailure: false });
-  // Switching to the working copy closes the master Blender, through the save prompt.
+  // Blender's side as the server last heard it: a deep link to Master opens it too.
+  const told = useRef<HostedBlenderRole>("working");
+  const backToMaster = () => {
+    told.current = "master";
+    props.onShow({ program: BLENDER_PROFILE_ID, role: "master" });
+  };
   const masterQuit = useQuitProgram({
     environmentId: props.environmentId,
     threadId: props.threadId,
     program: BLENDER,
     role: "master",
-    onQuit: () => props.onShow({ program: BLENDER_PROFILE_ID, role: "working" }),
+    onCancel: backToMaster,
   });
-  // Master opens the master Blender, which runs only while shown or while an agent copies back.
-  const showCopy = (role: HostedBlenderRole) => {
-    const program = activeId ?? BLENDER_PROFILE_ID;
-    if (program !== BLENDER_PROFILE_ID || role === props.role) {
-      return props.onShow({ program, role });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the server which side the screen shows, once it knows the master, whoever switched it (the copies sheet, a file open, a deep link)
+  useEffect(() => {
+    const from = told.current;
+    if (master === null || from === props.role) return;
+    told.current = props.role;
+    if (props.role === "working") opener.dismiss();
+    switch (masterSideStep(from, props.role, master)) {
+      case "open":
+        if (masterOpensWhenShown(master)) void opener.open(master.relativePath);
+        return;
+      case "close":
+        // Shown on the working copy already; Cancel goes back to the master.
+        if (masterClosesWhenHidden(master)) masterQuit.askToQuit(master);
+        return;
+      case "release":
+        // Released whatever its state, so an open on its way can't keep it running for nobody.
+        void releaseMaster({
+          environmentId: props.environmentId,
+          input: {
+            threadId: props.threadId,
+            save: false,
+            role: "master",
+            profile: BLENDER_PROFILE_ID,
+          },
+        });
+        return;
+      case "none":
+        return;
     }
-    if (role === "master") {
-      props.onShow({ program, role });
-      if (masterOpensWhenShown(master)) void opener.open(master.relativePath);
-      return;
-    }
-    opener.dismiss();
-    if (masterClosesWhenHidden(master)) return masterQuit.askToQuit(master);
-    // Released whatever its state, so an open still on its way can't keep it running for nobody.
-    if (masterReleasedWhenHidden(master)) {
-      void releaseMaster({
-        environmentId: props.environmentId,
-        input: {
-          threadId: props.threadId,
-          save: false,
-          role: "master",
-          profile: BLENDER_PROFILE_ID,
-        },
-      });
-    }
-    props.onShow({ program, role });
-  };
+  }, [props.role, master, opener, masterQuit, releaseMaster, props.environmentId, props.threadId]);
+  const showCopy = (role: HostedBlenderRole) =>
+    props.onShow({ program: activeId ?? BLENDER_PROFILE_ID, role });
   const target = activeId === null ? undefined : copyTargetFor(working.data, activeId);
   const onTap = (item: RailItem) => {
     switch (railTap({ activeId, copiesOpen }, item)) {

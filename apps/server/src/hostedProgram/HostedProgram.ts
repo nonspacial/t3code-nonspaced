@@ -5984,12 +5984,11 @@ const make = Effect.gen(function* () {
    * to leave quits it if clean. Unlike `leave`, the thread keeps its master, which the pane still
    * offers. `unsaved` when it stays for unsaved changes.
    */
-  // Runs in the master's queue. Typed, since `quit` uses it and is used by what it calls.
-  const releaseHold: (
+  // Runs in the master's queue, untraced: a step of the quit, close, open or revocation whose
+  // span it shares. Its return is written out, since `quit` uses it and is used by what it calls.
+  const releaseHold = Effect.fnUntraced(function* (
     known: KnownMaster,
-  ) => Effect.Effect<"closed" | "held" | "unsaved" | "uncertain"> = Effect.fnUntraced(function* (
-    known: KnownMaster,
-  ) {
+  ): Effect.fn.Return<"closed" | "held" | "unsaved" | "uncertain"> {
     const threadId = known.threadId;
     const instance = masterInstanceOf(known);
     if (instance === undefined || !instance.masterThreads.has(threadId)) {
@@ -6065,7 +6064,7 @@ const make = Effect.gen(function* () {
   });
 
   /** The agent session stops holding `known`: its access ends, and the hold is released. */
-  // Runs in the master's queue.
+  // Runs in the master's queue, untraced: a step of `closeMaster`, whose span it shares.
   const endAgentHold = Effect.fnUntraced(function* (known: KnownMaster, session: string) {
     const threadId = known.threadId;
     const instance = masterInstanceOf(known);

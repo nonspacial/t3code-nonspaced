@@ -15,22 +15,46 @@ export interface MasterRefusal {
   readonly openAnyway: boolean;
 }
 
+/** A switch of the pane's Blender side the pane still has to tell the server about. */
+export interface SideRequest {
+  readonly from: HostedBlenderRole;
+  readonly to: HostedBlenderRole;
+}
+
 /**
  * Which of a thread's programs its Programs pane shows, by profile, and which of its Blenders: a
  * link to the master's file picks the master. A refused open of the master stays on the Master
- * side until it opens or the person switches away.
+ * side until it opens or the person switches away. `showSide` is every switch the person makes,
+ * which the pane then carries to the server; `setRole` alone only shows.
  */
 export const useProgramRoleStore = create<{
   readonly roles: Readonly<Record<string, HostedBlenderRole>>;
   readonly programs: Readonly<Record<string, HostedProgramProfileId>>;
   readonly masterRefusals: Readonly<Record<string, MasterRefusal>>;
+  readonly sideRequests: Readonly<Record<string, SideRequest>>;
   readonly setRole: (threadRef: ScopedThreadRef, role: HostedBlenderRole) => void;
+  readonly showSide: (threadRef: ScopedThreadRef, role: HostedBlenderRole) => void;
+  readonly takeSideRequest: (threadRef: ScopedThreadRef) => void;
   readonly setProgram: (threadRef: ScopedThreadRef, program: HostedProgramProfileId) => void;
   readonly setMasterRefusal: (threadRef: ScopedThreadRef, refusal: MasterRefusal | null) => void;
 }>()((set) => ({
   roles: {},
   programs: {},
   masterRefusals: {},
+  sideRequests: {},
+  showSide: (threadRef, role) => {
+    const key = scopedThreadKey(threadRef);
+    const state = useProgramRoleStore.getState();
+    // Switches before the pane applied the first are one: from where the server last heard.
+    const from = state.sideRequests[key]?.from ?? state.roles[key] ?? "working";
+    state.setRole(threadRef, role);
+    set((current) => ({ sideRequests: { ...current.sideRequests, [key]: { from, to: role } } }));
+  },
+  takeSideRequest: (threadRef) =>
+    set((state) => {
+      const { [scopedThreadKey(threadRef)]: _taken, ...sideRequests } = state.sideRequests;
+      return { sideRequests };
+    }),
   setRole: (threadRef, role) =>
     set((state) => {
       const key = scopedThreadKey(threadRef);
@@ -50,9 +74,9 @@ export const useProgramRoleStore = create<{
     set((state) => ({ programs: { ...state.programs, [scopedThreadKey(threadRef)]: program } })),
 }));
 
-/** Opens the thread's Blender pane on `role`'s Blender. */
+/** Opens the thread's Blender pane on `role`'s Blender, as the copies menu would switch to it. */
 export function openBlenderPane(threadRef: ScopedThreadRef, role: HostedBlenderRole): void {
-  useProgramRoleStore.getState().setRole(threadRef, role);
+  useProgramRoleStore.getState().showSide(threadRef, role);
   useRightPanelStore.getState().open(threadRef, "programs");
 }
 

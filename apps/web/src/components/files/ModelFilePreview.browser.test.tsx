@@ -1,6 +1,6 @@
 import "~/index.css";
 
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   type AssetResource,
   type BlendPreview,
@@ -127,7 +127,7 @@ function setup(files: Record<string, BlobPart> = {}) {
   hosted.open.mockReset().mockImplementation(async () => ({ _tag: "Success", value: undefined }));
   state.queries = [];
   state.status = null;
-  useProgramRoleStore.setState({ roles: {} });
+  useProgramRoleStore.setState({ roles: {}, sideRequests: {} });
   mint.mockReset();
   mint.mockImplementation(async (resource) => {
     const path = resource._tag === "media-file" ? resource.path : undefined;
@@ -697,24 +697,21 @@ const workingOnCopy: HostedBlenderThreadState = {
 
 it.each([
   {
-    label: "shows the running master's own Blender, opening nothing",
+    label: "the running master",
     master: { status: "running", relativePath: "models/hero.blend", dirty: false },
-    opened: [],
   },
   {
-    label: "opens the thread's known master in its master Blender when none has it open",
+    label: "the thread's known master none has open",
     master: {
       status: "notOpen",
       relativePath: "models/hero.blend",
       desktop: null,
       desktopDirty: false,
     },
-    // As the Master side's Open in T3 Code: the thread's master, not a working open of it.
-    opened: [[{ environmentId: threadRef.environmentId, input: { threadId: threadRef.threadId } }]],
   },
-] satisfies ReadonlyArray<{ label: string; master: HostedBlenderMasterState; opened: unknown[] }>)(
-  "for the master's file, $label",
-  async ({ master, opened }) => {
+] satisfies ReadonlyArray<{ label: string; master: HostedBlenderMasterState }>)(
+  "for the master's file, shows the Master side for $label, as choosing it there would",
+  async ({ master }) => {
     setup();
     hosted.thread = workingOnCopy;
     hosted.master = master;
@@ -726,7 +723,12 @@ it.each([
     await userEvent.click(page.getByRole("button", { name: "Open in hosted Blender" }));
     await vi.waitFor(() => expect(showPane).toHaveBeenCalledWith(threadRef, "programs"));
     expect(blenderRoleFor(threadRef)).toBe("master");
-    expect(hosted.open.mock.calls).toEqual(opened);
+    // The pane opens or joins it, as its copies menu does; nothing opens a working copy of it.
+    expect(useProgramRoleStore.getState().sideRequests[scopedThreadKey(threadRef)]).toEqual({
+      from: "working",
+      to: "master",
+    });
+    expect(hosted.open.mock.calls).toEqual([]);
   },
 );
 

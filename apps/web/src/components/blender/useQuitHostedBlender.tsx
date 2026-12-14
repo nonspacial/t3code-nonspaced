@@ -78,8 +78,8 @@ export function useQuitHostedBlender(
   threadRef: ScopedThreadRef,
   file: QuitFile,
   target: QuitTarget = {},
-  /** Called as the person commits to a quit: at once for a clean one, else on their choice. */
-  onQuit?: () => void,
+  /** The person cancelled the save prompt: the program stays as it was. */
+  onCancel?: () => void,
 ) {
   const gt = useGT();
   const m = useMessages();
@@ -142,7 +142,6 @@ export function useQuitHostedBlender(
     setAsked((current) => (current === null ? null : { ...current, changed: true }));
   };
   const saveAndQuit = async () => {
-    onQuit?.();
     setSaving(true);
     discarded.current = false;
     const result = await quit({
@@ -161,7 +160,6 @@ export function useQuitHostedBlender(
   // `discard` only from the dialog's Quit without saving: a file believed clean may have changed
   // since its last report, and the server then keeps what Blender says is unsaved.
   const quitWithoutSaving = async (discard: boolean) => {
-    onQuit?.();
     setDiscarding(true);
     discarded.current = discard;
     const result = await quit({
@@ -190,6 +188,7 @@ export function useQuitHostedBlender(
   const changeOpen = (open: boolean) => {
     setConfirming(open);
     if (!open) setHeld(null);
+    if (!open) onCancel?.();
   };
   return {
     quitting: saving || discarding,

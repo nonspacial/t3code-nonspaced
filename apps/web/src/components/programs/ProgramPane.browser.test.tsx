@@ -232,7 +232,7 @@ import { ProgramsPanel } from "./ProgramsPanel";
 import { BlenderDetails } from "../blender/BlenderDetails";
 import { ProgramPanel, FloatingProgram } from "./ProgramPane";
 import { createStatsFeed } from "../blender/streamStats";
-import { useProgramRoleStore } from "../blender/blenderRole";
+import { openBlenderPane, useProgramRoleStore } from "../blender/blenderRole";
 import { usePreviewMiniPlayerStore } from "~/previewMiniPlayerStore";
 import { useKeptCopySelection } from "../blender/keptCopies";
 
@@ -284,7 +284,7 @@ const startup = (): Disposable => {
   stream.openFileChanged = false;
   stream.saveHangs = false;
   stream.masterRefused = false;
-  useProgramRoleStore.setState({ roles: {}, programs: {}, masterRefusals: {} });
+  useProgramRoleStore.setState({ roles: {}, programs: {}, masterRefusals: {}, sideRequests: {} });
   usePreviewMiniPlayerStore.setState({ byThreadKey: {} });
   useKeptCopySelection.setState({ byThread: {}, dismissedReloads: {} });
   stream.master = { status: "none" };
@@ -1500,6 +1500,11 @@ it("floats watch-only: no size for the display, no control, and the frame size f
 
 it("switches between the working copy and the master from the rail, each with its own stream and agent lock", async () => {
   using _app = startup();
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
+  const { Atom } = await import("effect/reactivity");
+  using _openMaster = vi
+    .spyOn(hostedProgramEnvironment.openMaster, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
   stream.master = {
     status: "running",
     relativePath: "models/hero.blend",
@@ -1548,6 +1553,41 @@ it("switches between the working copy and the master from the rail, each with it
       input: { threadId: threadRef.threadId, save: true, profile: "blender", role: "master" },
     },
   ]);
+});
+
+it("tells the server when a link or the chat pill switches Blender's side, as the copies menu does", async () => {
+  using _app = startup();
+  const { hostedProgramEnvironment } = await import("~/state/hostedProgram");
+  const { Atom } = await import("effect/reactivity");
+  using _openMaster = vi
+    .spyOn(hostedProgramEnvironment.openMaster, "permissionAtom")
+    .mockReturnValue(Atom.make(true) as never);
+  // An agent's copy-back runs the master; the pane shows the working copy.
+  stream.master = { status: "running", relativePath: "models/hero.blend", dirty: false };
+  stream.state = {
+    status: "running",
+    relativePath: "models/hero.wip-1a2b3c4d.blend",
+    dirty: false,
+  };
+  await using screen = await render(programsPane());
+  await expect.element(screen.getByText("hero.wip-1a2b3c4d.blend")).toBeInTheDocument();
+  const sent = (suffix: string) =>
+    stream.commands.filter(({ label }) => label.endsWith(suffix)).map(({ value }) => value);
+  // A chat link to the master's file joins it, so the agent's close leaves it to the pane.
+  await act(() => openBlenderPane(threadRef, "master"));
+  await expect.element(screen.getByText("hero.blend", { exact: true })).toBeInTheDocument();
+  await vi.waitFor(() => expect(sent(":open-master")).toHaveLength(1));
+  // The working copy's pill leaves the Master side, which closes the master.
+  await act(() => openBlenderPane(threadRef, "working"));
+  await expect.element(screen.getByText("hero.wip-1a2b3c4d.blend")).toBeInTheDocument();
+  await vi.waitFor(() =>
+    expect(sent(":quit")).toEqual([
+      {
+        environmentId: threadRef.environmentId,
+        input: { threadId: threadRef.threadId, save: false, profile: "blender", role: "master" },
+      },
+    ]),
+  );
 });
 
 it("N8: marks an agent's working copy whose master is only known, its menu offering the master's Open in T3 Code", async () => {
