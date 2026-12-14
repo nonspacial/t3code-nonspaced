@@ -137,7 +137,9 @@ stops, or when the person or agent quits it. A master program is the exception, 
 threads holding its master and kept until the last lets go, and then only if it has nothing
 unsaved. A thread holds it only while its pane shows the Master side (the person opened it there)
 or an agent session copies back through it (from its open until `program_master_close` or the
-session ends); anything else would keep gigabytes of memory for nobody. Letting go keeps the master
+session ends); anything else would keep gigabytes of memory for nobody. An agent only joins a
+master a Blender already has open: its copy-back otherwise runs headless (see Copy-back), so an
+agent never queues a Blender, its GPU and its viewport for one. Letting go keeps the master
 known, so the pane offers it again. The person's Quit from a thread lets go of that thread's hold;
 it quits only once nothing else holds it. A master a thread only knows about is not membership: it
 never keeps a master program running or counts at settle. A master program's recovery copy belongs
@@ -176,8 +178,22 @@ has open, so copy-back from it needs the program closed. It goes ahead only whil
 still the revision the copy was made from (or last copied back over); otherwise it replaces only the
 revision the person saw, once they agree, so a change made meanwhile is never overwritten unseen. A
 save of the copy between staging and the rename leaves the master alone. A hosted program with the
-master open refuses it, since its next save would undo it. Blender's object-by-object copy-back is
-the agent's, through its MCP and its profile's instructions.
+master open refuses it, since its next save would undo it. An agent saves the copy over the master
+only on the person's word (`program_copy_back` with `wholeFile`), keeping the old master beside it
+under a timestamped name.
+
+Blender's object-by-object copy-back (`program_copy_back` with `objects`) takes the same checks and
+the same rename. What it renames over the master is a file `blender -b` writes
+([`blenderCopyBack.ts`](../../apps/server/src/hostedProgram/blenderCopyBack.ts)): the master with
+the named objects, and everything they use, appended from the saved copy over those of the same
+name. Taking what they use from the copy is safe only because the master hasn't changed since the
+copy was made, which the revision check proves before Blender starts; T3 can't tell what changed in
+a master that moved, so it asks rather than guess. The run waits in the heavy-run queue under a
+budget scaled to the two files, holding no lock while it waits or runs, so it never blocks the pane:
+the rename goes ahead only while the master is still the revision Blender read and no program has
+claimed it since. The master's last version is kept as Blender's own `<name>1`, since a headless
+Blender leaves no undo history. A master a Blender has open is left to that Blender: the agent
+copies back inside it, through its MCP and its profile's instructions.
 
 ## Quits
 

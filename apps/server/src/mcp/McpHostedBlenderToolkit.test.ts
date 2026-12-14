@@ -8,6 +8,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   type HeavyRunQueueStatus,
+  HostedBlenderError,
   type HostedBlenderMasterState,
   type HostedBlenderOpenInput,
   type HostedBlenderQuitInput,
@@ -621,7 +622,7 @@ const statusRows: ReadonlyArray<{
             role: "master",
             agentAccess: false,
             agentAccessRefused: "untestedBlenderLab",
-            agentAccessHelp: expect.stringContaining("blender_master_open again"),
+            agentAccessHelp: expect.stringContaining("then call program_copy_back"),
           },
         ],
       }),
@@ -813,9 +814,18 @@ const programLayerFor = (input: {
   readonly programs?: ReadonlyArray<HostedProgram.RunningProgram>;
   /** What Blender's setup check found of Blender; unchecked by default. */
   readonly blenderCheck?: "ok" | "missing";
+  /** Each copy-back asked of the service, with a heavy-run queue to merge through. */
+  readonly copyBacks?: Array<{ readonly merge: boolean; readonly backup: string | undefined }>;
+  /** The service refuses each copy-back so; by default it copies. */
+  readonly copyBackRefused?: "masterOpen";
 }) =>
   McpHttpServer.layerHostedProgramToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(
+      input.copyBacks === undefined
+        ? Layer.empty
+        : Layer.mock(HeavyRunQueue.HeavyRunQueue)({ stateDir: "/state" }),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         Layer.mock(HostedProgram.HostedProgram)({
@@ -835,6 +845,16 @@ const programLayerFor = (input: {
               ),
             ),
           programs: () => Effect.succeed(input.programs ?? []),
+          copyBack: (_copy, options) =>
+            Effect.suspend(() => {
+              input.copyBacks?.push({
+                merge: options?.merge !== undefined,
+                backup: options?.backup,
+              });
+              return input.copyBackRefused === undefined
+                ? Effect.succeed({ status: "copied" as const, backup: `${workspace}/hero.blend1` })
+                : Effect.fail(new HostedBlenderError({ reason: input.copyBackRefused }));
+            }),
           // The caller's session holds a live grant, as it does while its MCP reaches Blender.
           agentGrant: () => Effect.succeed({ _tag: "granted", grant: "launch-1", port: 41234 }),
           keptPrograms: () => Effect.succeed([]),
@@ -937,6 +957,7 @@ describe("program_* tools", () => {
             .map(({ tool }) => tool.name),
         ).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
       expect((yield* visibleTo(programsCaller)).toSorted()).toEqual([
+        "program_copy_back",
         "program_input",
         "program_master_close",
         "program_master_open",
@@ -1005,6 +1026,52 @@ describe("program_* tools", () => {
         expect(planned.isError).toBe(true);
         expect(JSON.stringify(planned.content)).toContain("Plan mode");
         expect(inputs).toHaveLength(1);
+      });
+    },
+  );
+
+  it.effect(
+    "copy back without opening a master Blender, and leave a master a Blender has open to it",
+    () => {
+      const copyBacks: Array<{ readonly merge: boolean; readonly backup: string | undefined }> = [];
+      const opens: Array<{ readonly profile: string }> = [];
+      return Effect.gen(function* () {
+        const copied = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: ["Cube", "Cube"] },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        expect(copied.structuredContent).toMatchObject({ status: "copied" });
+        // Merged headless, keeping the master's last version; the whole file only on request.
+        const whole = yield* call(
+          "program_copy_back",
+          { profile: "blender", wholeFile: true },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        expect(whole.isError).toBe(false);
+        expect(copyBacks).toEqual([
+          { merge: true, backup: "previous" },
+          { merge: false, backup: "timestamped" },
+        ]);
+        expect(opens, "no Blender opened for it").toEqual([]);
+        const open = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: ["Cube"] },
+          programsCaller,
+        ).pipe(
+          Effect.provide(
+            programLayerFor({ state: fakecadState, copyBacks, copyBackRefused: "masterOpen" }),
+          ),
+        );
+        expect(open.structuredContent).toMatchObject({ status: "masterOpen" });
+        expect(JSON.stringify(open.structuredContent)).toContain("program_master_open");
+        const planned = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: ["Cube"] },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, plan: true })));
+        expect(planned.isError).toBe(true);
+        expect(copyBacks).toHaveLength(3);
       });
     },
   );

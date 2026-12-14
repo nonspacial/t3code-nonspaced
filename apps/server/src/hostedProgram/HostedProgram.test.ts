@@ -8005,6 +8005,17 @@ describe("Master Blenders", () => {
         Stream.filter((state) => state.status === "running" && state.dirty),
         Stream.runHead,
       );
+      // An agent's copy-back joins only a master a Blender has open: with none it starts nothing,
+      // and the thread's master stays as it was.
+      const unopened = yield* service
+        .openMaster(
+          { threadId, relativePath: "cube.blend" },
+          { agentSession: "session-1", joinOnly: true },
+        )
+        .pipe(Effect.flip);
+      expect(unopened.reason).toBe("notRunning");
+      expect(yield* firstMaster(service, threadId)).toEqual({ status: "none" });
+      expect(host.launches()).toBe(0);
       // An agent's copy-back opens it, and closing ends it: nothing else holds it.
       yield* service.openMaster(
         { threadId, relativePath: "cube.blend" },
@@ -8017,12 +8028,12 @@ describe("Master Blenders", () => {
       // Still the thread's master, which the Master side offers again.
       expect(yield* status()).toBe("notOpen");
 
-      // Shown in the pane, it outlives the agent's copy-back.
+      // Shown in the pane, it outlives the agent's copy-back, which joins it.
       yield* service.openMaster({ threadId, relativePath: "cube.blend" });
       yield* reported;
       yield* service.openMaster(
         { threadId, relativePath: "cube.blend" },
-        { agentSession: "session-1" },
+        { agentSession: "session-1", joinOnly: true },
       );
       expect(yield* service.closeMaster(threadId, { agentSession: "session-1" })).toBe("shown");
       expect(yield* status()).toBe("running");
@@ -13121,6 +13132,70 @@ describe("Open modes and working copies for any program", () => {
         answers[0].status === "copied" ? "first\n" : "second\n",
       );
     }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a merged copy-back replaces only the master its merge read, keeping the master's last version",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, awaitState } = yield* fakecad(
+          "copy-back-merge",
+          { hook: {} },
+          HOOKED,
+        );
+        yield* service.open(
+          { threadId, relativePath: "drawing.fcad", workingCopy: true },
+          { profile: HOOKED },
+        );
+        yield* awaitState(knownClean);
+        const master = NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad");
+        const read = (file: string) => NodeFS.readFileSync(file, "utf8");
+        NodeFS.writeFileSync(NodePath.join(dir, copyName), "edited\n");
+        // A stand-in for Blender's merge: the master and the copy, read as it runs.
+        const merging = (said: string, meanwhile = () => {}) => ({
+          backup: "previous" as const,
+          merge: (input: {
+            readonly master: string;
+            readonly copy: string;
+            readonly out: string;
+          }) =>
+            Effect.sync(() => {
+              const text = `${read(input.master).trim()}+${read(input.copy).trim()}\n`;
+              meanwhile();
+              NodeFS.writeFileSync(input.out, text);
+              return said;
+            }),
+        });
+        expect(
+          yield* service.copyBack({ profile: "fakecad", threadId }, merging("merged")),
+        ).toEqual({ status: "copied", merged: "merged", backup: `${master}1` });
+        expect(read(master)).toBe("drawing+edited\n");
+        expect(read(`${master}1`)).toBe("drawing\n");
+
+        // Saved while the merge ran, the master is never replaced: the person is asked first.
+        const asked = yield* service.copyBack(
+          { profile: "fakecad", threadId },
+          merging("late", () => NodeFS.writeFileSync(master, "saved meanwhile\n")),
+        );
+        assert(asked.status === "masterChanged");
+        expect(read(master)).toBe("saved meanwhile\n");
+        expect(read(`${master}1`)).toBe("drawing\n");
+        expect(NodeFS.readdirSync(dir).filter((name) => name.startsWith(".t3-copy-back-"))).toEqual(
+          [],
+        );
+
+        // The whole copy over the master, once agreed, keeps the old master under its time.
+        const whole = yield* service.copyBack(
+          { profile: "fakecad", threadId, masterRevision: asked.masterRevision },
+          { backup: "timestamped" },
+        );
+        assert(whole.status === "copied" && whole.backup !== undefined);
+        expect(read(master)).toBe("edited\n");
+        expect(NodePath.basename(whole.backup)).toMatch(
+          /^drawing\.backup-\d{4}-\d\d-\d\d-\d{6}Z\.fcad$/,
+        );
+        expect(read(whole.backup)).toBe("saved meanwhile\n");
+      }).pipe(Effect.scoped),
   );
 
   it.live("a shared program's quit by one thread leaves it to the others", () =>

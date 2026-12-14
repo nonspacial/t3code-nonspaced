@@ -6,6 +6,8 @@ import {
   HostedBlenderToolStartInput,
   HostedBlenderToolStartResult,
   HostedBlenderToolStatusResult,
+  HostedProgramToolCopyBackInput,
+  HostedProgramToolCopyBackResult,
   HostedProgramToolInputInput,
   HostedProgramToolMasterCloseInput,
   HostedProgramToolMasterCloseResult,
@@ -71,13 +73,13 @@ const BlenderStartTool = Tool.make("blender_start", {
 
 const BlenderMasterOpenTool = Tool.make("blender_master_open", {
   description:
-    "Open the master before copying proven changes back into it. Returns the MCP server to copy back through: `blender` if the user's desktop Blender has it open, else `blender-master`, the master Blender T3 starts and shares between threads. It stays open only for your copy-back: once you have saved it, call `program_master_close`. `shownByUser` means the user has it open in the pane, so it stays open for them.",
+    "Reach a master a Blender already has open, to copy back inside it when `program_copy_back` says `masterOpen`. Returns the MCP server to copy back through: `blender` if the user's desktop Blender has it open, else `blender-master`, the master the user opened in the pane. It never opens a master: with none open, copy back with `program_copy_back`. Once you have saved it, call `program_master_close`.",
   parameters: HostedBlenderToolMasterOpenInput,
   success: HostedBlenderToolMasterOpenResult,
   failure: HostedBlenderToolFailure,
   dependencies: openingDependencies,
 })
-  .annotate(Tool.Title, "Open master in Blender")
+  .annotate(Tool.Title, "Reach the master in Blender")
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
@@ -143,15 +145,30 @@ const ProgramOpenTool = Tool.make("program_open", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutHostedBlender);
 
+const ProgramCopyBackTool = Tool.make("program_copy_back", {
+  description:
+    "Copy proven changes from your working copy back into its master. Blender: pass the names of the objects you changed or added as `objects`. T3 copies them, with everything they use, from the saved working copy into the master with Blender in the background (no window, queued for memory with the machine's heavy runs) and keeps the master's last version as `<name>.blend1`. Copy-back never deletes an object. `masterChanged`: the master changed since your copy was made, so nothing was copied; tell the user, and only if they agree call again with its `masterRevision`. `masterOpen`: a Blender has the master open (the user's Master in the Programs pane, or their desktop Blender), so copy back inside it with `program_master_open`. `running`: T3 tells this thread how it went. `wholeFile: true` saves the whole working copy over the master, keeping the old master as `<name>.backup-<time>`: only when the user asks for that.",
+  parameters: HostedProgramToolCopyBackInput,
+  success: HostedProgramToolCopyBackResult,
+  failure: HostedBlenderToolFailure,
+  dependencies: programDependencies,
+})
+  .annotate(Tool.Title, "Copy back into the master")
+  .annotate(Tool.Readonly, false)
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.Idempotent, false)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutHostedBlender);
+
 const ProgramMasterOpenTool = Tool.make("program_master_open", {
   description:
-    "Blender only: open the master of your working copy before copying proven changes back into it. Returns the MCP server to copy back through: `blender` if the user's desktop Blender has it open, else `blender-master`. It stays open only for your copy-back: once you have saved it, call `program_master_close`. `shownByUser` means the user has it open in the pane, so it stays open for them. Other programs' copies go back by the user's Copy back in the Programs pane.",
+    "Blender only: reach a master a Blender already has open, to copy back inside it when `program_copy_back` says `masterOpen`. Returns the MCP server to copy back through: `blender` if the user's desktop Blender has it open, else `blender-master`, the master the user opened in the Programs pane. It never opens a master: with none open, copy back with `program_copy_back`. Once you have saved it, call `program_master_close`.",
   parameters: HostedProgramToolMasterOpenInput,
   success: HostedProgramToolMasterOpenResult,
   failure: HostedBlenderToolFailure,
   dependencies: programDependencies,
 })
-  .annotate(Tool.Title, "Open master in hosted program")
+  .annotate(Tool.Title, "Reach the master in a hosted program")
   .annotate(Tool.Readonly, false)
   .annotate(Tool.Destructive, false)
   .annotate(Tool.Idempotent, true)
@@ -160,7 +177,7 @@ const ProgramMasterOpenTool = Tool.make("program_master_open", {
 
 const ProgramMasterCloseTool = Tool.make("program_master_close", {
   description:
-    "Blender only: end your copy-back once you have saved the master, or when you stop without copying. Your access to the master ends and T3 closes the master Blender, unless the user shows it in the Programs pane or another thread uses it. `unsaved`: it has unsaved changes, so it stays open; save it and call again, or ask the user.",
+    "Blender only: end a copy-back inside a master you reached with `program_master_open`, once you have saved it, or when you stop without copying. Your access to it ends, and T3 closes it unless the user shows it in the Programs pane or another thread uses it. `unsaved`: it has unsaved changes, so it stays open; save it and call again, or ask the user.",
   parameters: HostedProgramToolMasterCloseInput,
   success: HostedProgramToolMasterCloseResult,
   failure: HostedBlenderToolFailure,
@@ -279,6 +296,7 @@ const ProgramProfileDeleteTool = Tool.make("program_profile_delete", {
 
 export const HostedProgramToolkit = Toolkit.make(
   ProgramOpenTool,
+  ProgramCopyBackTool,
   ProgramMasterOpenTool,
   ProgramMasterCloseTool,
   ProgramStatusTool,

@@ -153,6 +153,11 @@ export const layerPrograms = McpToolAccess.toLayer(HostedProgramToolkit, {
       Effect.flatMap(ProgramAgents, (programs) => programs.open({ ...caller, ...input })),
     ),
   ),
+  program_copy_back: McpToolAccess.actsAsCaller((input) =>
+    Effect.flatMap(programCaller, (caller) =>
+      Effect.flatMap(ProgramAgents, (programs) => programs.copyBack({ ...caller, ...input })),
+    ),
+  ),
   program_master_open: McpToolAccess.actsAsCaller((input) =>
     Effect.flatMap(programCaller, (caller) =>
       Effect.flatMap(ProgramAgents, (programs) => programs.masterOpen({ ...caller, ...input })),

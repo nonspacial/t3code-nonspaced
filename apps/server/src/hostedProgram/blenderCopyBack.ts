@@ -1,0 +1,308 @@
+// An agent's copy-back of Blender objects without a hosted Blender: `blender -b` opens the master,
+// appends the named objects from the working copy over it, and saves the result for T3 to put in
+// the master's place. Kept as a string so it ships inside the server bundle.
+import type { ThreadId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
+
+import type * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
+
+const COPY_BACK_RESULT_PREFIX = "T3_COPY_BACK_RESULT ";
+
+// Python, run with `--python` after the master loads. `args` comes after `--` as JSON.
+const BLENDER_COPY_BACK_SOURCE = String.raw`
+import datetime
+import json
+import os
+import re
+import sys
+
+import bpy
+
+MARKER = "t3_copy_back"
+
+
+def finish(result):
+    print("${COPY_BACK_RESULT_PREFIX}" + json.dumps(result), flush=True)
+    os._exit(0)
+
+
+args = json.loads(sys.argv[sys.argv.index("--") + 1])
+master, copy, names = args["master"], args["copy"], args["objects"]
+
+# The file open is the master.
+if os.path.realpath(bpy.data.filepath) != os.path.realpath(master):
+    finish({"status": "notMaster", "open": bpy.data.filepath})
+
+# The marker: another copy-back's, under 10 minutes old, still holds the master.
+scene = bpy.data.scenes[0]
+marker = scene.get(MARKER)
+if marker:
+    found = re.search(r"\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:?\d{2})?", str(marker))
+    try:
+        taken = datetime.datetime.fromisoformat(found.group(0)).timestamp()
+    except Exception:
+        taken = os.path.getmtime(master)
+    if datetime.datetime.now().timestamp() - taken < args["markerSeconds"]:
+        finish({"status": "busy", "marker": str(marker)})
+now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+scene[MARKER] = args["copyName"] + " " + now
+
+# T3 ran the clash check before starting Blender: the master is still the version the copy was
+# made from, or the one the user agreed to copy back over.
+kinds = [
+    p.identifier
+    for p in bpy.data.bl_rna.properties
+    if p.type == "COLLECTION"
+    and p.identifier not in ("all_ids", "window_managers", "libraries", "workspaces", "screens")
+]
+before = {kind: {item.as_pointer() for item in getattr(bpy.data, kind)} for kind in kinds}
+
+with bpy.data.libraries.load(copy, link=False) as (source, loaded):
+    missing = [name for name in names if name not in source.objects]
+    loaded.objects = [] if missing else list(names)
+if missing:
+    finish({"status": "notInCopy", "objects": missing})
+named = dict(zip(names, loaded.objects))
+
+# Each object's collections in the copy, by name; None is its scene's own collection.
+places = {}
+with bpy.data.temp_data() as temp:
+    with temp.libraries.load(copy, link=True) as (source, linked):
+        linked.scenes = list(source.scenes)
+    for collection in temp.collections:
+        for ob in collection.objects:
+            places.setdefault(ob.name, []).append(collection.name)
+    for each in temp.scenes:
+        for ob in each.collection.objects:
+            places.setdefault(ob.name, []).append(None)
+
+# Everything the objects use comes with them. The master hasn't changed since the copy was
+# made, so its datablock of the same name is the one the copy started from: the copy's replaces it.
+arrived = []
+for kind in kinds:
+    for item in getattr(bpy.data, kind):
+        if item.as_pointer() in before[kind] or item.library is not None:
+            continue
+        original = next((name for name, ob in named.items() if ob == item), None)
+        if original is None and item.library_weak_reference is not None:
+            original = item.library_weak_reference.id_name[2:]
+        arrived.append((kind, item, original or item.name))
+
+replaced, added, also = [], [], []
+for kind, item, original in arrived:
+    data = getattr(bpy.data, kind)
+    old = data.get(original)
+    if old is not None and old != item and old.as_pointer() in before[kind]:
+        old.user_remap(item)
+        data.remove(old)
+        item.name = original
+        if kind == "objects" and original in named:
+            replaced.append(original)
+        else:
+            also.append(kind + ":" + original)
+    else:
+        item.name = original
+        if kind == "objects":
+            added.append(original)
+
+scene_collection = []
+for kind, ob, original in arrived:
+    if kind != "objects":
+        continue
+    wanted = places.get(original) or []
+    targets = [
+        scene.collection if name is None else bpy.data.collections.get(name) for name in wanted
+    ]
+    if wanted and None not in targets:
+        for collection in list(ob.users_collection):
+            if collection not in targets:
+                collection.objects.unlink(ob)
+        for collection in targets:
+            if ob.name not in collection.objects:
+                collection.objects.link(ob)
+    elif not ob.users_collection:
+        scene.collection.objects.link(ob)
+        scene_collection.append(original)
+
+for library in list(bpy.data.libraries):
+    if os.path.realpath(bpy.path.abspath(library.filepath)) == os.path.realpath(copy):
+        bpy.data.libraries.remove(library)
+
+# No undo step: a headless Blender keeps no undo history. T3 keeps the master's last version
+# beside it instead.
+del scene[MARKER]
+bpy.ops.wm.save_as_mainfile(
+    filepath=args["out"], copy=True, relative_remap=False, check_existing=False
+)
+finish(
+    {
+        "status": "copied",
+        "replaced": replaced,
+        "added": added,
+        "alsoReplaced": also,
+        "sceneCollection": scene_collection,
+    }
+)
+`;
+
+const ScriptResult = Schema.Union([
+  Schema.Struct({
+    status: Schema.Literal("copied"),
+    replaced: Schema.Array(Schema.String),
+    added: Schema.Array(Schema.String),
+    alsoReplaced: Schema.Array(Schema.String),
+    sceneCollection: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({ status: Schema.Literal("notMaster"), open: Schema.String }),
+  Schema.Struct({ status: Schema.Literal("busy"), marker: Schema.String }),
+  Schema.Struct({ status: Schema.Literal("notInCopy"), objects: Schema.Array(Schema.String) }),
+]);
+const decodeResult = Schema.decodeUnknownOption(Schema.fromJsonString(ScriptResult));
+
+/** What the script reads after `--`. */
+const encodeArgs = Schema.encodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      master: Schema.String,
+      copy: Schema.String,
+      objects: Schema.Array(Schema.String),
+      out: Schema.String,
+      copyName: Schema.String,
+      markerSeconds: Schema.Number,
+    }),
+  ),
+);
+
+export type BlenderCopyBackReport = Extract<typeof ScriptResult.Type, { status: "copied" }>;
+
+/** Why a copy-back stopped before anything replaced the master, each in the agent's words. */
+export class BlenderCopyBackStopped extends Schema.TaggedError<BlenderCopyBackStopped>()(
+  "BlenderCopyBackStopped",
+  { reason: Schema.String },
+) {
+  override get message(): string {
+    return this.reason;
+  }
+}
+
+const KEPT_OUTPUT = 4 * 1024;
+
+/**
+ * The memory a copy-back holds: Blender itself, the master open, the copy read twice (its
+ * objects appended, its collections linked to place them). Measured on Blender 5.3.1: 0.4 GB
+ * for a 120 KB master, 1.8 GB for a 250 MB master and its copy.
+ */
+const copyBackBudget = (masterBytes: number, copyBytes: number) =>
+  512 * 1024 ** 2 + 4 * (masterBytes + copyBytes);
+
+/**
+ * Runs the copy-back script on `master` through the machine's heavy-run queue, held by the
+ * thread, and answers what it copied. The script and its saved file go in `out`'s folder.
+ */
+export const runBlenderCopyBack = Effect.fn("BlenderCopyBack.run")(function* (input: {
+  readonly queue: Pick<HeavyRunQueue.HeavyRunQueue["Service"], "request">;
+  readonly holder: ThreadId;
+  readonly program: string;
+  readonly master: string;
+  readonly copy: string;
+  readonly out: string;
+  readonly objects: ReadonlyArray<string>;
+}) {
+  const fileSystem = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const failed = (cause: unknown) =>
+    Effect.logWarning("an agent's Blender copy-back couldn't run", { cause }).pipe(
+      Effect.andThen(
+        Effect.fail(
+          new BlenderCopyBackStopped({
+            reason: "T3 couldn't run Blender to copy back, so the master is as it was.",
+          }),
+        ),
+      ),
+    );
+  const script = path.join(path.dirname(input.out), "t3_copy_back.py");
+  yield* fileSystem.writeFileString(script, BLENDER_COPY_BACK_SOURCE).pipe(Effect.catch(failed));
+  const sizeOf = (file: string) =>
+    fileSystem.stat(file).pipe(
+      Effect.map((info) => Number(info.size)),
+      Effect.catch(failed),
+    );
+  const budgetBytes = copyBackBudget(yield* sizeOf(input.master), yield* sizeOf(input.copy));
+  const args = yield* encodeArgs({
+    master: input.master,
+    copy: input.copy,
+    objects: input.objects,
+    out: input.out,
+    copyName: path.basename(input.copy),
+    markerSeconds: 10 * 60,
+  }).pipe(Effect.catch(failed));
+  let output = "";
+  const decoder = new TextDecoder();
+  const ended = yield* input.queue
+    .request({
+      holder: input.holder,
+      command: input.program,
+      args: [
+        "-b",
+        // Nothing of the user's Blender runs: no add-ons, no startup file, no scripts in the file.
+        "--factory-startup",
+        "--disable-autoexec",
+        "-noaudio",
+        input.master,
+        "--python-exit-code",
+        "2",
+        "--python",
+        script,
+        "--",
+        args,
+      ],
+      cwd: path.dirname(input.master),
+      budgetBytes,
+      label: `copy back ${path.basename(input.master)}`,
+      onOutput: (chunk) =>
+        Effect.sync(() => {
+          output = (output + decoder.decode(chunk, { stream: true })).slice(-64 * 1024);
+        }),
+    })
+    .pipe(Stream.runLast, Effect.catch(failed));
+  const last = ended._tag === "Some" ? ended.value : undefined;
+  if (last?.type !== "finished" || last.cancelled) {
+    return yield* new BlenderCopyBackStopped({
+      reason:
+        last?.type === "cancelled" && last.refused !== undefined
+          ? `The copy-back was cancelled before it started: ${last.refused}. The master is as it was.`
+          : "The copy-back was cancelled, so the master is as it was.",
+    });
+  }
+  const line = output
+    .split("\n")
+    .findLast((each) => each.startsWith(COPY_BACK_RESULT_PREFIX))
+    ?.slice(COPY_BACK_RESULT_PREFIX.length);
+  const result = line === undefined ? undefined : decodeResult(line);
+  if (result === undefined || result._tag === "None" || last.exitCode !== 0) {
+    return yield* new BlenderCopyBackStopped({
+      reason: `Blender stopped before it saved (exit code ${last.exitCode}), so the master is as it was. The end of its output:\n${output.slice(-KEPT_OUTPUT)}`,
+    });
+  }
+  const report = result.value;
+  switch (report.status) {
+    case "copied":
+      return report;
+    case "notMaster":
+      return yield* new BlenderCopyBackStopped({
+        reason: `Blender opened ${report.open}, not the master, so nothing was copied.`,
+      });
+    case "busy":
+      return yield* new BlenderCopyBackStopped({
+        reason: `Another copy-back holds the master (its marker says "${report.marker}"). Wait for it to finish, then call program_copy_back again.`,
+      });
+    case "notInCopy":
+      return yield* new BlenderCopyBackStopped({
+        reason: `Your working copy has no object named ${report.objects.map((name) => `"${name}"`).join(", ")}, so nothing was copied. Pass the names as your working copy has them. Copy-back never deletes an object from the master: ask the user to do that.`,
+      });
+  }
+});
