@@ -308,10 +308,13 @@ describe("masterSideStep", () => {
     expect(step.next("env:a", "master", running)).toBe("open");
     // Thread B's first Working render sends nothing, whatever thread A showed.
     expect(step.next("env:b", "working", running)).toBe("none");
-    step.next("env:a", "master", running);
+    // Back on thread A, its earlier history is gone: Master opens it again.
+    expect(step.next("env:a", "master", running)).toBe("open");
     // Thread B's first Master render opens B's master.
     expect(step.next("env:b", "master", running)).toBe("open");
     // Nothing changed: nothing is told again.
     expect(step.next("env:b", "master", running)).toBe("none");
+    // Thread A's first Working render after B closes nothing of A's.
+    expect(step.next("env:a", "working", running)).toBe("none");
   });
 });

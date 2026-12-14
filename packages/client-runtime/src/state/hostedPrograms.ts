@@ -184,7 +184,8 @@ export const createMasterSideTracker = () => {
       side: HostedBlenderRole,
       master: HostedBlenderMasterState | null,
     ): MasterSideStep => {
-      const from = told?.scope === scope ? told.side : "working";
+      if (told?.scope !== scope) told = { scope, side: "working" };
+      const from = told.side;
       if (master === null || from === side) return "none";
       told = { scope, side };
       return masterSideStep(from, side, master);
