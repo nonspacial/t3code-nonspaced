@@ -59,20 +59,39 @@ export const removeCopyBackJournal = Effect.fn("CopyBackJournal.remove")(functio
 const sameContents = (a: string, b: string) =>
   a.split(":").slice(0, 4).join(":") === b.split(":").slice(0, 4).join(":");
 
-/** What a copy-back a server died during did to its master, read from the master as it is now. */
+/**
+ * The name, in a copy-back's staging folder, of the `<name>1` it is about to replace, so a restart
+ * before the master's own rename puts it back.
+ */
+export const PREVIOUS_KEPT = "previous-backup";
+
+/**
+ * What a copy-back a server died during did to its master, read from the master as it is now:
+ * `asWas` only while the master is exactly the revision it read.
+ */
 const outcomeOf = Effect.fnUntraced(function* (journal: CopyBackJournal) {
-  if (journal.phase === "done") return journal.text ?? "program_copy_back finished.";
+  if (journal.phase === "done") {
+    return { text: journal.text ?? "program_copy_back finished.", asWas: false };
+  }
   const master = journal.master ?? "the master";
   const what = journal.objects === undefined ? "your working copy" : journal.objects.join(", ");
-  const asWas = `T3 Code restarted during program_copy_back into ${master}, before it replaced the master, so the master is as it was and nothing of ${what} was copied. Call program_copy_back again.`;
+  const asWas = {
+    text: `T3 Code restarted during program_copy_back into ${master}, before it replaced the master, so the master is as it was and nothing of ${what} was copied. Call program_copy_back again.`,
+    asWas: true,
+  };
   if (journal.phase !== "installing" || journal.master === undefined) return asWas;
   const now = yield* readFileRevision(journal.master);
   if (now !== null && journal.staged != null && sameContents(now, journal.staged)) {
-    return `T3 Code restarted as program_copy_back into ${master} finished: the master has ${what} now, and its last version is kept beside it. T3 couldn't record that the copy-back landed, so the next one asks the user first.`;
+    return {
+      text: `T3 Code restarted as program_copy_back into ${master} finished: the master has ${what} now, and its last version is kept beside it. T3 couldn't record that the copy-back landed, so the next one asks the user first.`,
+      asWas: false,
+    };
   }
-  if (now !== null && journal.before !== undefined && sameContents(now, journal.before))
-    return asWas;
-  return `T3 Code restarted during program_copy_back into ${master}, and the master has changed since, so T3 can't tell whether ${what} landed. Check the master before copying back again.`;
+  if (now !== null && now === journal.before) return asWas;
+  return {
+    text: `T3 Code restarted during program_copy_back into ${master}, and the master has changed since, so T3 can't tell whether ${what} landed. Check the master before copying back again.`,
+    asWas: false,
+  };
 });
 
 /** The process telling a journal: the claim is that process's until it has gone. */
@@ -117,6 +136,7 @@ export const reconcileCopyBackJournals = Effect.fn("CopyBackJournal.reconcile")(
       continue;
     }
     const { staging, master } = journal.value;
+    const { text, asWas } = yield* outcomeOf(journal.value);
     // Only a folder copy-back makes: one of its own name, beside the master it wrote for.
     if (
       staging !== undefined &&
@@ -124,9 +144,14 @@ export const reconcileCopyBackJournals = Effect.fn("CopyBackJournal.reconcile")(
       path.basename(staging).startsWith(".t3-copy-back-") &&
       path.dirname(staging) === path.dirname(master)
     ) {
+      // The master wasn't replaced: the `<name>1` its copy-back had just replaced goes back.
+      if (asWas) {
+        yield* fileSystem
+          .rename(path.join(staging, PREVIOUS_KEPT), `${master}1`)
+          .pipe(Effect.ignore);
+      }
       yield* fileSystem.remove(staging, { recursive: true, force: true }).pipe(Effect.ignore);
     }
-    const text = yield* outcomeOf(journal.value);
     if (yield* tell({ id, threadId: journal.value.threadId, text })) {
       yield* fileSystem.remove(taken, { force: true }).pipe(Effect.ignore);
     } else {

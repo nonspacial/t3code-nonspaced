@@ -17,6 +17,7 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -40,6 +41,7 @@ import {
 import * as ServerConfig from "../config.ts";
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
+import { PREVIOUS_KEPT } from "./copyBackJournal.ts";
 import { heldRecordsRootOf, stateRootOf } from "./stateDirs.ts";
 import { hookSupports, type ProgramHook } from "./controlHook.ts";
 import { copyKeyOf } from "./Recovery.ts";
@@ -106,6 +108,12 @@ export interface WorkingCopiesHost {
   ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   readonly realPathOr: (file: string) => Effect.Effect<string>;
 }
+
+/** Runs once a copy-back's backup of the master is made; tests hold it to act meanwhile. */
+export const AfterBackupCopy = Context.Reference<Effect.Effect<void>>(
+  "t3/hostedProgram/ProgramWorkingCopies/AfterBackupCopy",
+  { defaultValue: () => Effect.void },
+);
 
 /**
  * The working copies T3 makes beside a master: their records, holding a finished thread's copy
@@ -1242,6 +1250,12 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
   }) {
     const { record } = input;
     const stagedRevision = yield* readFileRevision(input.staged);
+    // A private copy, made before the claim lock since it may take a while for a large master,
+    // that never touches the master's file: its revision is checked again under the lock.
+    const lastVersion =
+      input.backup === undefined
+        ? undefined
+        : yield* copyLastVersion(record.master, path.dirname(input.staged));
     // Checked again as it is replaced: no hosted program claims a file meanwhile.
     const answer = yield* claimLock.withPermits(1)(
       Effect.gen(function* () {
@@ -1258,6 +1272,9 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         const current = yield* masterRevisionOf(record.master);
         const now = input.stillOk(current);
         if (now !== null) return now;
+        if (lastVersion !== undefined && current !== lastVersion.of) {
+          return masterChanged(record, input.id, current);
+        }
         yield* (
           input.onPhase?.({
             phase: "installing",
@@ -1266,15 +1283,14 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
             staged: stagedRevision,
           }) ?? Effect.void
         );
-        // Last of all, as close to the renames as it can be: the desktop Blender's next save would
-        // undo the copy-back. Only its add-on could close the gap left after its answer. The
-        // backup is made only once that passes: a refused copy-back changes none of the person's
-        // backups, and no link to the master moves its revision.
+        // Last of all, straight before the renames: the desktop Blender's next save would undo
+        // the copy-back. Only its add-on could close the gap left after its answer. Refused, the
+        // copy goes with the staging folder and the person's backups stay as they were.
         yield* refuseDesktopMaster(record);
         const backup =
-          input.backup === undefined
+          lastVersion === undefined || input.backup === undefined
             ? undefined
-            : yield* keepLastVersion(record.master, input.staged, input.backup);
+            : yield* placeLastVersion(record.master, lastVersion.file, input.backup);
         yield* fileSystem.rename(input.staged, record.master).pipe(
           Effect.tapError((cause) =>
             Effect.logWarning("couldn't move a hosted program's copied-back file over its master", {
@@ -1309,13 +1325,34 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
   });
 
   /**
-   * The master as it is now, kept beside it under its backup name: linked into the staging folder
-   * when its drive can, else copied, then renamed into place, so a backup of the same name is
-   * replaced whole; a failure leaves the temporary name in the staging folder, gone with it.
+   * The master as it is now, copied into the staging folder as a reflink where its drive can and
+   * a plain copy otherwise, never a link to it, so the master's revision stays as it was: `of`.
    */
-  const keepLastVersion = Effect.fnUntraced(function* (
+  const copyLastVersion = Effect.fnUntraced(function* (master: string, staging: string) {
+    const file = path.join(staging, "backup");
+    const of = yield* masterRevisionOf(master);
+    yield* Effect.tryPromise({
+      try: () => NodeFSP.copyFile(master, file, NodeFSP.constants.COPYFILE_FICLONE),
+      catch: (cause) => new WorkingCopies.WorkingCopyFailure({ reason: "couldNotCopy", cause }),
+    }).pipe(
+      Effect.andThen(withFiles(WorkingCopies.takeMasterAccess(master, file))),
+      Effect.tapError((cause) =>
+        Effect.logWarning("couldn't keep the master's last version before copy-back", { cause }),
+      ),
+      Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+    );
+    yield* yield* AfterBackupCopy;
+    return { file, of };
+  });
+
+  /**
+   * Puts the copy beside the master under its backup name: over Blender's `<name>1`, whose
+   * earlier version is first linked into the staging folder for a restart to put back, or under
+   * the first timestamped name nothing has, so two copy-backs in one second each keep their own.
+   */
+  const placeLastVersion = Effect.fnUntraced(function* (
     master: string,
-    staged: string,
+    copy: string,
     kind: "previous" | "timestamped",
   ) {
     // UTC, as `2026-12-14-153000Z`: sorts by time, and means the same on every machine.
@@ -1327,41 +1364,30 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         path.dirname(master),
         `${path.basename(master, extension)}.backup-${stamp}${attempt === 1 ? "" : `-${attempt}`}${extension}`,
       );
-    const partial = path.join(path.dirname(staged), "backup");
-    // A link only ever adds a name: a timestamped backup takes the first name nothing has, so
-    // two copy-backs in one second each keep their own. Blender's `<name>1` is replaced.
     const linkFree = (attempt: number): Effect.Effect<string, PlatformError> =>
-      fileSystem.link(partial, timestamped(attempt)).pipe(
+      fileSystem.link(copy, timestamped(attempt)).pipe(
         Effect.as(timestamped(attempt)),
         Effect.catchIf(
           (error) => attempt < 100 && error.reason._tag === "AlreadyExists",
           () => linkFree(attempt + 1),
         ),
       );
-    const failed = <A>(
-      effect: Effect.Effect<A, PlatformError | WorkingCopies.WorkingCopyFailure>,
-    ) =>
-      effect.pipe(
-        Effect.tapError((cause) =>
-          Effect.logWarning("couldn't keep the master's last version before copy-back", { cause }),
+    const previous = `${master}1`;
+    const replacePrevious = fileSystem
+      .link(previous, path.join(path.dirname(copy), PREVIOUS_KEPT))
+      .pipe(
+        Effect.catchIf(
+          (error) => error.reason._tag === "NotFound",
+          () => Effect.void,
         ),
-        Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+        Effect.andThen(fileSystem.rename(copy, previous)),
+        Effect.as(previous),
       );
-    yield* failed(
-      fileSystem
-        .link(master, partial)
-        .pipe(
-          Effect.catch(() =>
-            fileSystem
-              .copyFile(master, partial)
-              .pipe(Effect.andThen(withFiles(WorkingCopies.takeMasterAccess(master, partial)))),
-          ),
-        ),
-    );
-    return yield* failed(
-      kind === "previous"
-        ? fileSystem.rename(partial, `${master}1`).pipe(Effect.as(`${master}1`))
-        : linkFree(1),
+    return yield* (kind === "previous" ? replacePrevious : linkFree(1)).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("couldn't keep the master's last version before copy-back", { cause }),
+      ),
+      Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
     );
   });
 

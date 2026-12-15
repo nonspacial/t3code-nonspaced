@@ -65,6 +65,7 @@ import {
 } from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
+import { AfterBackupCopy } from "./ProgramWorkingCopies.ts";
 import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
 import * as BlenderHook from "./blenderHook.ts";
 import * as HostedProgram from "./HostedProgram.ts";
@@ -8755,6 +8756,28 @@ describe("Master Blenders' endings", () => {
         expect(NodeFS.readFileSync(`${master}1`, "utf8")).toBe("an older version\n");
         expect(NodeFS.readdirSync(dir).toSorted()).toEqual(files);
       }
+
+      // Opened while the backup is copied, as a large master's copy takes a while: refused too.
+      desktop.set({ _tag: "none" });
+      const whileCopying = yield* service
+        .copyBack(
+          { threadId },
+          {
+            backup: "previous",
+            merge: ({ out }) => Effect.sync(() => NodeFS.writeFileSync(out, "merged\n")),
+          },
+        )
+        .pipe(
+          Effect.provideService(
+            AfterBackupCopy,
+            Effect.sync(() => desktop.set({ _tag: "open", filepath: master, dirty: false })),
+          ),
+          Effect.flip,
+        );
+      expect(whileCopying.reason).toBe("masterOpen");
+      expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
+      expect(NodeFS.readFileSync(`${master}1`, "utf8")).toBe("an older version\n");
+      expect(NodeFS.readdirSync(dir).toSorted()).toEqual(files);
     }).pipe(Effect.scoped),
   );
 
