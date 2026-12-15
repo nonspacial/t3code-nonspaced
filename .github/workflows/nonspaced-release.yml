@@ -1,0 +1,274 @@
+name: nonspaced release
+
+# Fork-only: builds and publishes a nonspaced nightly when its tag is pushed. Leave this file and
+# .github/nonspaced/ out of any upstream PR. Rules: t3-fork-build/RELEASES.md on the owner's PC.
+# Push a tag v0.1.<minor>-nightly.<YYYYMMDD>.<n> at a commit on nonspaced; this does the rest.
+
+on:
+  push:
+    tags: ["v*-nightly.*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nonspaced-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  T3CODE_DESKTOP_UPDATE_REPOSITORY: nonspacial/t3code-nonspaced
+
+jobs:
+  check:
+    name: Check tag
+    if: github.repository == 'nonspacial/t3code-nonspaced'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prev: ${{ steps.prev.outputs.tag }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github
+      - id: v
+        name: Version and commit
+        run: |
+          V=${GITHUB_REF_NAME#v}
+          [[ $V =~ ^0\.1\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$ ]] || { echo "::error::$GITHUB_REF_NAME is not v0.1.<minor>-nightly.<YYYYMMDD>.<n>"; exit 1; }
+          git fetch -q origin nonspaced
+          git merge-base --is-ancestor "$GITHUB_SHA" origin/nonspaced || { echo "::error::$GITHUB_SHA is not on nonspaced"; exit 1; }
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+      - id: prev
+        name: Previous release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          prev=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 30 --json tagName,isDraft \
+            -q "[.[] | select(.isDraft | not) | .tagName | select(test(\"^v.*-nightly\\\\.\")) | select(. != \"$GITHUB_REF_NAME\")][0] // \"\"")
+          echo "tag=$prev" >> "$GITHUB_OUTPUT"
+          echo "previous release: ${prev:-none}"
+
+  linux:
+    name: Build linux-${{ matrix.arch }}
+    needs: check
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - name: T3 Connect settings
+        env:
+          T3CONNECT_PUBLIC_ENV: ${{ secrets.T3CONNECT_PUBLIC_ENV }}
+        run: |
+          [ -n "$T3CONNECT_PUBLIC_ENV" ] || { echo "::error::secret T3CONNECT_PUBLIC_ENV is missing"; exit 1; }
+          printf '%s\n' "$T3CONNECT_PUBLIC_ENV" > .env
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          extra=; [ "${{ matrix.arch }}" = x64 ] && extra=gcc-mingw-w64-x86-64
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
+            build-essential pkg-config file patchelf libatomic1 libsecret-1-dev libfuse2t64 squashfs-tools \
+            libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev libgbm-dev libxkbcommon-dev libwayland-dev libdrm-dev \
+            imagemagick rpm libarchive-tools zstd $extra
+      - name: Rust target
+        run: |
+          rustup target add "$(rustc -vV | sed -n 's/^host: //p')"
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Build
+        run: bash .github/nonspaced/build-linux.sh "${{ needs.check.outputs.version }}" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: ${{ runner.temp }}/out/*
+          compression-level: 0
+          retention-days: 7
+
+  apk:
+    name: Build Android APK
+    needs: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+      - name: T3 Connect settings
+        env:
+          T3CONNECT_PUBLIC_ENV: ${{ secrets.T3CONNECT_PUBLIC_ENV }}
+        run: |
+          [ -n "$T3CONNECT_PUBLIC_ENV" ] || { echo "::error::secret T3CONNECT_PUBLIC_ENV is missing"; exit 1; }
+          printf '%s\n' "$T3CONNECT_PUBLIC_ENV" > .env
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: ./.github/actions/setup-ci-deps
+      - name: Build
+        run: bash .github/nonspaced/build-apk.sh "${{ needs.check.outputs.version }}" "$RUNNER_TEMP/out"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: apk
+          path: ${{ runner.temp }}/out/*
+          compression-level: 0
+          retention-days: 7
+
+  install-test:
+    name: Install test ${{ matrix.case }}
+    needs: [check, linux]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { case: ubuntu, image: "ubuntu:24.04" }
+          - { case: debian, image: "debian:13" }
+          - { case: fedora, image: "fedora:latest" }
+          - { case: arch, image: "archlinux:latest" }
+          - { case: ubuntu-appimage, image: "ubuntu:24.04" }
+          - { case: fedora-appimage, image: "fedora:latest" }
+          - { case: debian12, image: "debian:12" }
+          - { case: debian12-appimage, image: "debian:12" }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          sparse-checkout: .github/nonspaced
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: linux-x64
+          path: ${{ runner.temp }}/rel
+      - name: Previous release's packages
+        if: needs.check.outputs.prev != '' && contains(fromJSON('["ubuntu","debian","fedora","arch"]'), matrix.case)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/prev"
+          gh release download "${{ needs.check.outputs.prev }}" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/prev" \
+            -p '*-amd64.deb' -p '*-x86_64.rpm' -p '*-x64.pacman' ||
+            echo "::warning::${{ needs.check.outputs.prev }} has no x64 packages; this is a fresh install, not an upgrade"
+      - name: Install and run
+        run: |
+          extra=()
+          # Arch's labwc carries cap_sys_nice; Docker leaves that out of a container's bounding set.
+          [ "${{ matrix.case }}" = arch ] && extra+=(--cap-add SYS_NICE)
+          [ -d "$RUNNER_TEMP/prev" ] && extra+=(-v "$RUNNER_TEMP/prev:/prev:ro")
+          docker run "${extra[@]}" --rm --hostname t3rel-test --shm-size 1g \
+            -e CASE="${{ matrix.case }}" -e V="${{ needs.check.outputs.version }}" \
+            -v "$RUNNER_TEMP/rel:/rel:ro" -v "$PWD/.github/nonspaced/install-test.sh:/test.sh:ro" \
+            "${{ matrix.image }}" bash /test.sh 2>&1 | tee install.log
+          ! grep -q '^FAIL' install.log
+
+  publish:
+    name: Publish
+    needs: [check, linux, apk, install-test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          sparse-checkout: .github
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/rel
+          merge-multiple: true
+      - name: Checksums
+        working-directory: ${{ runner.temp }}/rel
+        run: |
+          rm -f SHA256SUMS
+          sha256sum * > "$RUNNER_TEMP/SHA256SUMS" && mv "$RUNNER_TEMP/SHA256SUMS" .
+          cat SHA256SUMS
+          V=${{ needs.check.outputs.version }}
+          for f in "t3-$V-linux-x64.tar.gz" "t3-$V-linux-arm64.tar.gz" T3-Code-Nightly-x86_64.AppImage T3-Code-Nightly-arm64.AppImage \
+            nightly-linux.yml nightly-linux-arm64.yml "T3-Code-$V-amd64.deb" "T3-Code-$V-arm64.deb" "T3-Code-$V-x86_64.rpm" \
+            "T3-Code-$V-aarch64.rpm" "T3-Code-$V-x64.pacman" "T3-Code-$V-aarch64.pacman" "T3-Code-Dev-$V-t3connect-arm64.apk"; do
+            grep -q "  $f\$" SHA256SUMS || { echo "::error::$f is missing"; exit 1; }
+          done
+      - name: Nothing identifying
+        env:
+          PRIVACY_PATTERNS: ${{ secrets.PRIVACY_PATTERNS }}
+        run: |
+          [ -n "$PRIVACY_PATTERNS" ] || { echo "::error::secret PRIVACY_PATTERNS is missing"; exit 1; }
+          P=$RUNNER_TEMP/patterns && printf '%s\n' "$PRIVACY_PATTERNS" | sed '/^$/d' > "$P"
+          S=$RUNNER_TEMP/scan && mkdir -p "$S" && cd "$RUNNER_TEMP/rel"
+          for f in *; do
+            d=$S/$f && mkdir -p "$d"
+            case $f in
+              *.AppImage) (cd "$d" && "$RUNNER_TEMP/rel/$f" --appimage-extract >/dev/null) ;;
+              *.tar.gz) tar -xzf "$f" -C "$d"; tar -tvzf "$f" | awk '{print $2}' | sort -u | grep -vx '0/0' && { echo "::error::$f has non-neutral owners"; exit 1; } || true ;;
+              *.deb) dpkg-deb -x "$f" "$d" ;;
+              *.rpm|*.pacman|*.apk) bsdtar -xf "$f" -C "$d" 2>/dev/null || true ;;
+              *) cp "$f" "$d/" ;;
+            esac
+          done
+          chmod -R u+rwX "$S"
+          if hits=$(grep -rlaiF -f "$P" "$S"); then
+            echo "::error::identifying strings in: $(echo "$hits" | sed "s|$S/||" | head -20 | tr '\n' ' ')"; exit 1
+          fi
+          grep -rlqaF relay.t3.codes "$S/t3-${{ needs.check.outputs.version }}-linux-x64.tar.gz" || { echo "::error::T3 Connect is missing"; exit 1; }
+          echo "clean"
+      - name: Notes
+        env:
+          PREV: ${{ needs.check.outputs.prev }}
+          V: ${{ needs.check.outputs.version }}
+        run: |
+          git fetch -q origin main nonspaced --tags
+          up=$(git merge-base "$GITHUB_SHA" origin/main)
+          {
+            echo "nonspaced builds of a T3 Code fork with hosted programs. Not releases from the T3 team."
+            echo
+            echo "**Base:** \`${GITHUB_SHA:0:10}\` on \`nonspaced\`, carrying upstream nightly \`${up:0:10}\` ($(git log -1 --format=%cs "$up"))."
+            echo
+            echo "**Changes:**"
+            if [ -n "$PREV" ] && git rev-parse -q --verify "$PREV^{commit}" >/dev/null; then
+              git log --first-parent --format='- %s' "$PREV..$GITHUB_SHA"
+            else
+              echo "- first release built here"
+            fi
+            echo
+            echo "**Install:**"
+            echo "- Ubuntu 24.04+, Debian 13+: \`sudo apt install ./T3-Code-$V-amd64.deb\`"
+            echo "- Fedora 43+: \`sudo dnf install ./T3-Code-$V-x86_64.rpm\` (needs the \`fedora-cisco-openh264\` repo, on by default)"
+            echo "- Arch: \`sudo pacman -U T3-Code-$V-x64.pacman\`"
+            echo "- Other distros: the AppImage, only on a system that provides labwc, XWayland and GStreamer 1.24+ (check Settings › Hosted programs after starting it)."
+            echo "- arm64: the same commands with the arm64 files. They are built and checked, but not install-tested."
+            echo "- Updating: the AppImage updates itself from these releases (Settings › Updates, Nightly). \`t3 update\` moves the server. Packages: install the newer one the same way."
+            echo "- Android: sideload the APK."
+            echo
+            echo "Ubuntu 22.04 and Debian 12 are not supported: hosted programs need labwc and GStreamer 1.24+."
+            echo
+            echo "**Checksums:** see \`SHA256SUMS\`."
+          } > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.check.outputs.version }}
+        working-directory: ${{ runner.temp }}/rel
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --clobber *
+          else
+            gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --target "$GITHUB_SHA" \
+              --prerelease --title "nonspaced $V" --notes-file "$RUNNER_TEMP/notes.md" *
+          fi
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json url,assets -q '.url, (.assets[] | "\(.state) \(.name)")'
