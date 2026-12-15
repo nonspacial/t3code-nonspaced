@@ -13238,7 +13238,7 @@ describe("Open modes and working copies for any program", () => {
     "a merged copy-back replaces only the master its merge read, keeping the master's last version",
     () =>
       Effect.gen(function* () {
-        const { dir, service, awaitState } = yield* fakecad(
+        const { dir, service, awaitState, launches } = yield* fakecad(
           "copy-back-merge",
           { hook: {} },
           HOOKED,
@@ -13248,6 +13248,8 @@ describe("Open modes and working copies for any program", () => {
           { profile: HOOKED },
         );
         yield* awaitState(knownClean);
+        // Only the working copy's program runs: a copy-back starts none.
+        const programsBefore = launches().length;
         const master = NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad");
         const read = (file: string) => NodeFS.readFileSync(file, "utf8");
         NodeFS.writeFileSync(NodePath.join(dir, copyName), "edited\n");
@@ -13304,6 +13306,7 @@ describe("Open modes and working copies for any program", () => {
         );
         expect(read(whole.backup)).toBe("saved meanwhile\n");
         expect(earlier.map(read)).toEqual(earlier.map(() => "an earlier backup\n"));
+        expect(launches()).toHaveLength(programsBefore);
       }).pipe(Effect.scoped),
   );
 

@@ -41,6 +41,7 @@ import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
+import { SPENT_ID } from "../heavyRun/AgentHeavyRuns.ts";
 import { processStartTime } from "../heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -445,12 +446,12 @@ export class ProgramAgents extends Context.Service<
       readonly session: string;
       readonly path: string;
     }) => Effect.Effect<Opening<HostedBlenderToolStartResult>, HostedProgramToolError>;
-    /** `blender_master_open`: the thread's master, while a Blender has it open. */
+    /** `blender_master_open`: the thread's master, while a Blender has it open; it never waits. */
     readonly openBlenderMaster: (call: {
       readonly threadId: ThreadId;
       readonly session: string;
       readonly path: string;
-    }) => Effect.Effect<Opening<HostedBlenderToolMasterOpenResult>, HostedProgramToolError>;
+    }) => Effect.Effect<HostedBlenderToolMasterOpenResult, HostedProgramToolError>;
   }
 >()("t3/hostedProgram/ProgramAgents") {}
 
@@ -559,17 +560,6 @@ const waitingOpen = (
   profile: profile.id,
   opened,
   ...(master === undefined ? {} : { master }),
-  status: "waiting",
-  waiting,
-});
-
-const waitingMaster = (
-  profile: HostedProgramProfile,
-  master: string,
-  waiting: string,
-): HostedProgramToolMasterOpenResult => ({
-  profile: profile.id,
-  master,
   status: "waiting",
   waiting,
 });
@@ -1046,12 +1036,11 @@ const make = Effect.gen(function* () {
   )(function* (call) {
     yield* blenderTarget(call, "master", "blender_master_open");
     // It only joins a Blender that has the master open, so it never waits for memory.
-    const opened = yield* openAgentMaster({
+    return yield* openAgentMaster({
       threadId: call.threadId,
       path: call.path,
       agentSession: call.session,
     }).pipe(Effect.provideContext(context));
-    return { _tag: "opened" as const, value: opened };
   }, Effect.provideContext(context));
 
   const open: ProgramAgents["Service"]["open"] = Effect.fn("ProgramAgents.open")(function* (call) {
@@ -1177,11 +1166,10 @@ const make = Effect.gen(function* () {
       }
       const start = yield* starting(call, "program_master_open");
       const { profile } = start;
-      const room = yield* openBlenderMaster(call);
-      if (room._tag === "waiting") return waitingMaster(profile, call.path, room.waiting);
+      const opened = yield* openBlenderMaster(call);
       // The desktop server is the person's own; `blender-master` only if this session has it.
       const held = yield* sessionMcpServer(call.threadId, call.session, profile, "master");
-      const { mcpServer, ...rest } = room.value;
+      const { mcpServer, ...rest } = opened;
       return {
         profile: profile.id,
         ...rest,
@@ -1318,7 +1306,13 @@ const make = Effect.gen(function* () {
                 merge: (input) =>
                   merge!(input).pipe(
                     Effect.mapError(
-                      (stopped) => new HostedProgramToolError({ reason: stopped.reason }),
+                      (stopped) =>
+                        new HostedProgramToolError({
+                          reason:
+                            stopped.output === undefined
+                              ? stopped.message
+                              : `${stopped.message} The end of Blender's output:\n${stopped.output}`,
+                        }),
                     ),
                   ),
               },
@@ -1329,7 +1323,7 @@ const make = Effect.gen(function* () {
               ? result({
                   status: "masterChanged",
                   masterRevision: done.masterRevision,
-                  next: "The master changed since your working copy was made, so nothing was copied: T3 can't tell what changed in it. Tell the user, and only if they agree, call program_copy_back again with this masterRevision.",
+                  next: "The master changed since your working copy was made, so nothing was copied: T3 can't tell what changed in it. Tell the user, and only if they agree, call program_copy_back again with this masterRevision: your objects and the data they use then replace the master's, even where the master changed them.",
                 })
               : result({
                   status: "copied",
@@ -1414,28 +1408,41 @@ const make = Effect.gen(function* () {
     const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
     if (shell === null || shell.deletedAt != null || shell.archivedAt != null) return true;
     const { id, text } = input;
-    return yield* threads
-      .sendToThread({
-        projectId: shell.projectId,
-        commandId: CommandId.make(`program-copy-back:${id}`),
-        threadId,
-        messageId: MessageId.make(`program-copy-back-message:${id}`),
-        text,
-        attachments: [],
-        // Steers a running turn and starts an idle one, as a heavy run's result does.
-        mode: "auto",
-        createdBy: "system",
-        creationSource: "server",
-      })
-      .pipe(
-        Effect.retry({ times: 4, schedule: Schedule.exponential("1 second") }),
-        Effect.as(true),
-        Effect.catch((cause) =>
-          Effect.logWarning("couldn't tell a thread how its copy-back went", { cause }).pipe(
-            Effect.as(false),
+    // A send T3 rejected holds its ids as rejected, so the next try takes fresh ones; any other
+    // failure tries the same ids again, which replays a send that landed.
+    let attempt = 0;
+    const send = Effect.suspend(() => {
+      const key = attempt === 0 ? id : `${id}:${attempt}`;
+      return threads
+        .sendToThread({
+          projectId: shell.projectId,
+          commandId: CommandId.make(`program-copy-back:${key}`),
+          threadId,
+          messageId: MessageId.make(`program-copy-back-message:${key}`),
+          text,
+          attachments: [],
+          // Steers a running turn and starts an idle one, as a heavy run's result does.
+          mode: "auto",
+          createdBy: "system",
+          creationSource: "server",
+        })
+        .pipe(
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              if (SPENT_ID.has(error._tag)) attempt += 1;
+            }),
           ),
+        );
+    });
+    return yield* send.pipe(
+      Effect.retry({ times: 4, schedule: Schedule.exponential("1 second") }),
+      Effect.as(true),
+      Effect.catch((cause) =>
+        Effect.logWarning("couldn't tell a thread how its copy-back went", { cause }).pipe(
+          Effect.as(false),
         ),
-      );
+      ),
+    );
   });
 
   // A server that stopped during a copy-back left its journal: its thread hears how it went once

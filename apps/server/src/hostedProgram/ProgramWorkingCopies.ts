@@ -37,6 +37,7 @@ import {
   openMediaFile,
   readFileRevision,
   readOwnFileRevision,
+  sameRevisionContents,
 } from "../assets/MediaFile.ts";
 import * as ServerConfig from "../config.ts";
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -506,7 +507,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         Option.isSome(there) &&
         Option.isSome(payload) &&
         there.value.size === payload.value.size &&
-        (yield* withFiles(WorkingCopies.sameContents(record.path, payloadOf(id, record))));
+        (yield* withFiles(WorkingCopies.sameBytes(record.path, payloadOf(id, record))));
       if (linked || copiedBack) {
         // Live only once the held name is gone: a second name would make it no copy of T3's.
         yield* removeHeldFile(id, record);
@@ -1133,7 +1134,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
                     { cause },
                   ),
                 ),
-                Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+                Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
               );
               if (opened === null) {
                 return yield* new HostedProgramError({ reason: "copyNotSeparate" });
@@ -1149,7 +1150,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
                 record,
                 source: mediaFileRevision(opened.info),
                 staged,
-                stillOk: (now) => changed(record, now),
+                askInstead: (now) => changed(record, now),
                 backup: options?.backup,
                 onPhase: options?.onPhase,
               });
@@ -1188,7 +1189,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
                   cause,
                 }),
               ),
-              Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+              Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
             );
           const out = path.join(staging, path.basename(record.master));
           yield* options?.onPhase?.({ phase: "merging", staging, before }) ?? Effect.void;
@@ -1208,7 +1209,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
               record,
               source,
               staged: out,
-              stillOk: (now) => (now === before ? null : masterChanged(record, id, now)),
+              askInstead: (now) => (now === before ? null : masterChanged(record, id, now)),
               backup: options?.backup,
               onPhase: options?.onPhase,
             }),
@@ -1229,13 +1230,14 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
   const stagingError = (failure: WorkingCopies.WorkingCopyFailure) =>
     new HostedProgramError({
       reason: failure.reason === "accessNotKept" ? "masterAccessNotKept" : "copyFailed",
+      cause: failure,
     });
 
   /**
    * Renames the staged file over the master under the claim lock, while the copy is still as
    * read and nothing has opened the master since, keeping its last version first if asked.
    */
-  const install = Effect.fnUntraced(function* (input: {
+  const install = Effect.fn("ProgramWorkingCopies.install")(function* (input: {
     readonly id: string;
     readonly slot: string;
     readonly record: WorkingCopyRecord;
@@ -1243,7 +1245,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     readonly source: string;
     readonly staged: string;
     /** The question to ask instead, given the master's revision now, or null to go ahead. */
-    readonly stillOk: (now: string) => ReturnType<typeof masterChanged> | null;
+    readonly askInstead: (now: string) => ReturnType<typeof masterChanged> | null;
     readonly backup: CopyBackOptions<unknown, unknown>["backup"];
     readonly onPhase: CopyBackOptions<unknown, unknown>["onPhase"];
   }) {
@@ -1269,7 +1271,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
           return yield* new HostedProgramError({ reason: "masterOpen" });
         }
         const current = yield* masterRevisionOf(record.master);
-        const now = input.stillOk(current);
+        const now = input.askInstead(current);
         if (now !== null) return now;
         if (lastVersion !== undefined && current !== lastVersion.of) {
           return masterChanged(record, input.id, current);
@@ -1296,7 +1298,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
               cause,
             }),
           ),
-          Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+          Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
         );
         return { backup };
       }),
@@ -1306,7 +1308,9 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     // the rename leaves no revision, so the next copy-back asks first.
     const installed = yield* readFileRevision(record.master);
     const ours =
-      installed !== null && stagedRevision !== null && sameContents(installed, stagedRevision);
+      installed !== null &&
+      stagedRevision !== null &&
+      sameRevisionContents(installed, stagedRevision);
     // The master was replaced whatever follows: a record that can't be written only
     // means the next copy-back asks first.
     yield* writeWorkingCopy({ ...record, copiedFrom: ours ? installed : null }).pipe(
@@ -1327,7 +1331,10 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
    * The master as it is now, copied into the staging folder as a reflink where its drive can and
    * a plain copy otherwise, never a link to it, so the master's revision stays as it was: `of`.
    */
-  const copyLastVersion = Effect.fnUntraced(function* (master: string, staging: string) {
+  const copyLastVersion = Effect.fn("ProgramWorkingCopies.copyLastVersion")(function* (
+    master: string,
+    staging: string,
+  ) {
     const file = path.join(staging, "backup");
     const of = yield* masterRevisionOf(master);
     yield* Effect.tryPromise({
@@ -1338,7 +1345,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
       Effect.tapError((cause) =>
         Effect.logWarning("couldn't keep the master's last version before copy-back", { cause }),
       ),
-      Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+      Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
     );
     yield* yield* AfterBackupCopy;
     return { file, of };
@@ -1348,7 +1355,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
    * Puts the copy beside the master under its backup name: over Blender's `<name>1`, or under the
    * first timestamped name nothing has, so two copy-backs in one second each keep their own.
    */
-  const placeLastVersion = Effect.fnUntraced(function* (
+  const placeLastVersion = Effect.fn("ProgramWorkingCopies.placeLastVersion")(function* (
     master: string,
     copy: string,
     kind: "previous" | "timestamped",
@@ -1379,7 +1386,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
       Effect.tapError((cause) =>
         Effect.logWarning("couldn't keep the master's last version before copy-back", { cause }),
       ),
-      Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+      Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
     );
   });
 
@@ -1424,10 +1431,6 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     }
   });
 
-  /** Revisions of the same file with the same size and modification time: its contents. */
-  const sameContents = (a: string, b: string) =>
-    a.split(":").slice(0, 4).join(":") === b.split(":").slice(0, 4).join(":");
-
   const masterRevisionOf = (master: string) =>
     readFileRevision(master).pipe(
       Effect.filterOrFail(
@@ -1444,7 +1447,9 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     yield* refuseDesktopMaster(record);
   });
 
-  const refuseDesktopMaster = Effect.fnUntraced(function* (record: WorkingCopyRecord) {
+  const refuseDesktopMaster = Effect.fn("ProgramWorkingCopies.refuseDesktopMaster")(function* (
+    record: WorkingCopyRecord,
+  ) {
     const profile = profileNamed(record.profile);
     const extension = profile === null ? undefined : hookOf(profile).extension;
     if (extension !== undefined) yield* extension.refuseDesktopMaster(record.master);

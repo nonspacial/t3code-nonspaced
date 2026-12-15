@@ -107,6 +107,13 @@ export const readFileRevision = (filePath: string) =>
     NodeFSP.stat(filePath, { bigint: true }).then(mediaFileRevision, () => null),
   );
 
+/**
+ * Two revisions of the same file with the same size and modification time: its contents, though
+ * a rename or a link since moved its change time.
+ */
+export const sameRevisionContents = (a: string, b: string) =>
+  a.split(":").slice(0, 4).join(":") === b.split(":").slice(0, 4).join(":");
+
 /** As `readFileRevision`, of the path itself: null unless it is a regular file, never a link. */
 export const readOwnFileRevision = (filePath: string) =>
   Effect.promise(() =>

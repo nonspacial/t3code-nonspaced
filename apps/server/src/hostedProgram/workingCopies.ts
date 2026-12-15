@@ -274,7 +274,7 @@ const sameFile = (a: FileSystem.File.Info, b: FileSystem.File.Info) =>
   Option.isSome(a.ino) && Option.isSome(b.ino) && a.dev === b.dev && a.ino.value === b.ino.value;
 
 /** Whether two files hold the same bytes; false when either can't be read through. */
-export const sameContents = Effect.fnUntraced(function* (a: string, b: string) {
+export const sameBytes = Effect.fnUntraced(function* (a: string, b: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   return yield* Effect.scoped(
     Effect.gen(function* () {

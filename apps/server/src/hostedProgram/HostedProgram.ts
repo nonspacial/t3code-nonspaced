@@ -450,10 +450,6 @@ export interface LaunchOptions {
   readonly authorize?: Effect.Effect<void, HostedProgramError>;
 }
 
-/**
- * A thread's hosted Blender: labwc, Blender and T3's control add-on, run by the hidden display
- * helper, and the viewers watching its viewport window.
- */
 /** What a copy-back writes over the master, and what it keeps of the master's last version. */
 export interface CopyBackOptions<R, E> {
   /**
@@ -501,6 +497,10 @@ export type CopyBackResult<R> =
       readonly backup?: string;
     };
 
+/**
+ * A thread's hosted Blender: labwc, Blender and T3's control add-on, run by the hidden display
+ * helper, and the viewers watching its viewport window.
+ */
 export class HostedProgram extends Context.Service<
   HostedProgram,
   {
@@ -6045,7 +6045,7 @@ const make = Effect.gen(function* () {
   });
 
   /** `notRunning` unless a hosted Blender or the desktop Blender has the master open now. */
-  const agentMayJoin = Effect.fnUntraced(function* (
+  const agentMayJoin = Effect.fn("HostedProgram.agentMayJoin")(function* (
     file: Effect.Success<ReturnType<typeof checkedFile>>,
   ) {
     if (instances.get(masterKey(file.filePath)) !== undefined) return;

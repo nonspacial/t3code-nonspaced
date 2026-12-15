@@ -494,7 +494,7 @@ describe("ProgramMcpProxy", () => {
         const [working] = yield* t.callTool(a, "working", "echo");
         assert.include(working?.error.message, "blender_quit with save: true");
         const [master] = yield* t.callTool(a, "master", "echo");
-        assert.include(master?.error.message, "blender_master_open");
+        assert.include(master?.error.message, "program_copy_back");
         assert.deepStrictEqual(t.spawned, []);
       }),
     ),

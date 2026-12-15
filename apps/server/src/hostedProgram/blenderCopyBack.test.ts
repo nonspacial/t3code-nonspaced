@@ -172,20 +172,13 @@ describe.skipIf(!blender)("Blender's headless copy-back", () => {
         expect(twice.body).toEqual({ rig: "Rig", parent: "Rig" });
         expect(twice.objects.Body.at).toEqual([0, 5, 0]);
 
-        // A name the copy lacks, or another copy-back's fresh marker, stops before anything saves.
+        // A name the copy lacks stops before anything saves.
         const missing = yield* copyBack(
           ["Cube", "Torus"],
           NodePath.join(dir, "missing.blend"),
         ).pipe(Effect.flip);
-        expect(missing.reason).toContain('"Torus"');
-        inBlender(
-          master,
-          `import bpy, datetime; bpy.data.scenes[0]["t3_copy_back"] = "other.wip-9z.blend " + datetime.datetime.now(datetime.timezone.utc).isoformat(); bpy.ops.wm.save_mainfile(); print("RESULT {}")`,
-        );
-        const busy = yield* copyBack(["Cube"], NodePath.join(dir, "busy.blend")).pipe(Effect.flip);
-        expect(busy.reason).toContain("Another copy-back holds the master");
+        expect(missing).toMatchObject({ reason: "notInCopy", objects: ["Torus"] });
         expect(NodeFS.existsSync(NodePath.join(dir, "missing.blend"))).toBe(false);
-        expect(NodeFS.existsSync(NodePath.join(dir, "busy.blend"))).toBe(false);
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 });

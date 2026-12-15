@@ -4,7 +4,7 @@ import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
 
-import { readFileRevision } from "../assets/MediaFile.ts";
+import { readFileRevision, sameRevisionContents } from "../assets/MediaFile.ts";
 import { processStartTime } from "../heavyRun/HeavyRunHost.ts";
 
 /**
@@ -55,22 +55,18 @@ export const removeCopyBackJournal = Effect.fn("CopyBackJournal.remove")(functio
   yield* fileSystem.remove(path.join(dir, `${id}.json`), { force: true });
 });
 
-/** Revisions of one file with the same identity, size and modification time: its contents. */
-const sameContents = (a: string, b: string) =>
-  a.split(":").slice(0, 4).join(":") === b.split(":").slice(0, 4).join(":");
-
 /**
  * What a copy-back a server died during did to its master, read from the master as it is now:
  * as it was only while it is exactly the revision the copy-back read.
  */
-const outcomeOf = Effect.fnUntraced(function* (journal: CopyBackJournal) {
+const outcomeOf = Effect.fn("CopyBackJournal.outcome")(function* (journal: CopyBackJournal) {
   if (journal.phase === "done") return journal.text ?? "program_copy_back finished.";
   const master = journal.master ?? "the master";
   const what = journal.objects === undefined ? "your working copy" : journal.objects.join(", ");
   const asWas = `T3 Code restarted during program_copy_back into ${master}, before it replaced the master, so the master is as it was and nothing of ${what} was copied. Call program_copy_back again.`;
   if (journal.phase !== "installing" || journal.master === undefined) return asWas;
   const now = yield* readFileRevision(journal.master);
-  if (now !== null && journal.staged != null && sameContents(now, journal.staged)) {
+  if (now !== null && journal.staged != null && sameRevisionContents(now, journal.staged)) {
     return `T3 Code restarted as program_copy_back into ${master} finished: the master has ${what} now, and its last version is kept beside it. T3 couldn't record that the copy-back landed, so the next one asks the user first.`;
   }
   if (now !== null && now === journal.before) return asWas;

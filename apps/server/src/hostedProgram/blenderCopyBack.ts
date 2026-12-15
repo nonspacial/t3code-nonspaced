@@ -14,15 +14,11 @@ const COPY_BACK_RESULT_PREFIX = "T3_COPY_BACK_RESULT ";
 
 // Python, run with `--python` after the master loads. `args` comes after `--` as JSON.
 const BLENDER_COPY_BACK_SOURCE = String.raw`
-import datetime
 import json
 import os
-import re
 import sys
 
 import bpy
-
-MARKER = "t3_copy_back"
 
 
 def finish(result):
@@ -37,22 +33,11 @@ master, copy, names = args["master"], args["copy"], args["objects"]
 if os.path.realpath(bpy.data.filepath) != os.path.realpath(master):
     finish({"status": "notMaster", "open": bpy.data.filepath})
 
-# The marker: another copy-back's, under 10 minutes old, still holds the master.
 scene = bpy.data.scenes[0]
-marker = scene.get(MARKER)
-if marker:
-    found = re.search(r"\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:?\d{2})?", str(marker))
-    try:
-        taken = datetime.datetime.fromisoformat(found.group(0)).timestamp()
-    except Exception:
-        taken = os.path.getmtime(master)
-    if datetime.datetime.now().timestamp() - taken < args["markerSeconds"]:
-        finish({"status": "busy", "marker": str(marker)})
-now = datetime.datetime.now(datetime.timezone.utc).isoformat()
-scene[MARKER] = args["copyName"] + " " + now
 
-# T3 ran the clash check before starting Blender: the master is still the version the copy was
-# made from, or the one the user agreed to copy back over.
+# No marker: this Blender only writes a file of its own beside the master. T3 checked before
+# starting it that the master is still the version the copy was made from, or the one the user
+# agreed to copy back over, and replaces the master only while it still is.
 kinds = [
     p.identifier
     for p in bpy.data.bl_rna.properties
@@ -143,7 +128,6 @@ for library in list(bpy.data.libraries):
 
 # No undo step: a headless Blender keeps no undo history. T3 keeps the master's last version
 # beside it instead.
-del scene[MARKER]
 bpy.ops.wm.save_as_mainfile(
     filepath=args["out"], copy=True, relative_remap=False, check_existing=False
 )
@@ -167,7 +151,6 @@ const ScriptResult = Schema.Union([
     sceneCollection: Schema.Array(Schema.String),
   }),
   Schema.Struct({ status: Schema.Literal("notMaster"), open: Schema.String }),
-  Schema.Struct({ status: Schema.Literal("busy"), marker: Schema.String }),
   Schema.Struct({ status: Schema.Literal("notInCopy"), objects: Schema.Array(Schema.String) }),
 ]);
 const decodeResult = Schema.decodeUnknownOption(Schema.fromJsonString(ScriptResult));
@@ -180,8 +163,6 @@ const encodeArgs = Schema.encodeEffect(
       copy: Schema.String,
       objects: Schema.Array(Schema.String),
       out: Schema.String,
-      copyName: Schema.String,
-      markerSeconds: Schema.Number,
     }),
   ),
 );
@@ -191,14 +172,59 @@ export type BlenderCopyBackReport = Extract<typeof ScriptResult.Type, { status: 
 /** Why a copy-back stopped before anything replaced the master, each in the agent's words. */
 export class BlenderCopyBackStopped extends Schema.TaggedError<BlenderCopyBackStopped>()(
   "BlenderCopyBackStopped",
-  { reason: Schema.String },
+  {
+    reason: Schema.Literals([
+      "scriptUnwritten",
+      "sizeUnread",
+      "argsUnencoded",
+      "queueFailed",
+      "cancelled",
+      "blenderFailed",
+      "notMaster",
+      "notInCopy",
+    ]),
+    /** With `cancelled`: why the queue didn't start it. */
+    refused: Schema.optionalKey(Schema.String),
+    exitCode: Schema.optionalKey(Schema.Number),
+    /** With `notMaster`: the file Blender opened. */
+    open: Schema.optionalKey(Schema.String),
+    /** With `notInCopy`: the names the working copy lacks. */
+    objects: Schema.optionalKey(Schema.Array(Schema.String)),
+    /**
+     * With `blenderFailed`: the end of Blender's output, at most 2,000 characters, so the agent
+     * sees why it stopped (the one exception to keeping output out of errors).
+     */
+    output: Schema.optionalKey(Schema.String),
+    cause: Schema.optionalKey(Schema.Defect()),
+  },
 ) {
   override get message(): string {
-    return this.reason;
+    const couldNot = (what: string) =>
+      `T3 couldn't run Blender to copy back (it couldn't ${what}), so the master is as it was.`;
+    switch (this.reason) {
+      case "scriptUnwritten":
+        return couldNot("write the copy-back script beside the master");
+      case "sizeUnread":
+        return couldNot("read the size of the master or the working copy");
+      case "argsUnencoded":
+        return couldNot("encode what to copy back");
+      case "queueFailed":
+        return couldNot("queue or follow the run in the machine's heavy-run queue");
+      case "cancelled":
+        return this.refused === undefined
+          ? "The copy-back was cancelled, so the master is as it was."
+          : `The copy-back was cancelled before it started: ${this.refused}. The master is as it was.`;
+      case "blenderFailed":
+        return `Blender stopped before it saved (exit code ${this.exitCode ?? "unknown"}), so the master is as it was.`;
+      case "notMaster":
+        return `Blender opened ${this.open ?? "another file"}, not the master, so nothing was copied.`;
+      case "notInCopy":
+        return `Your working copy has no object named ${(this.objects ?? []).map((name) => `"${name}"`).join(", ")}, so nothing was copied. Pass the names as your working copy has them. Copy-back never deletes an object from the master: ask the user to do that.`;
+    }
   }
 }
 
-const KEPT_OUTPUT = 4 * 1024;
+const KEPT_OUTPUT = 2_000;
 
 /**
  * The memory a copy-back holds: Blender itself, the master open, the copy read twice (its
@@ -223,22 +249,16 @@ export const runBlenderCopyBack = Effect.fn("BlenderCopyBack.run")(function* (in
 }) {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
-  const failed = (cause: unknown) =>
-    Effect.logWarning("an agent's Blender copy-back couldn't run", { cause }).pipe(
-      Effect.andThen(
-        Effect.fail(
-          new BlenderCopyBackStopped({
-            reason: "T3 couldn't run Blender to copy back, so the master is as it was.",
-          }),
-        ),
-      ),
-    );
+  const stopped = (reason: BlenderCopyBackStopped["reason"]) => (cause: unknown) =>
+    new BlenderCopyBackStopped({ reason, cause });
   const script = path.join(path.dirname(input.out), "t3_copy_back.py");
-  yield* fileSystem.writeFileString(script, BLENDER_COPY_BACK_SOURCE).pipe(Effect.catch(failed));
+  yield* fileSystem
+    .writeFileString(script, BLENDER_COPY_BACK_SOURCE)
+    .pipe(Effect.mapError(stopped("scriptUnwritten")));
   const sizeOf = (file: string) =>
     fileSystem.stat(file).pipe(
       Effect.map((info) => Number(info.size)),
-      Effect.catch(failed),
+      Effect.mapError(stopped("sizeUnread")),
     );
   const budgetBytes = copyBackBudget(yield* sizeOf(input.master), yield* sizeOf(input.copy));
   const args = yield* encodeArgs({
@@ -246,9 +266,7 @@ export const runBlenderCopyBack = Effect.fn("BlenderCopyBack.run")(function* (in
     copy: input.copy,
     objects: input.objects,
     out: input.out,
-    copyName: path.basename(input.copy),
-    markerSeconds: 10 * 60,
-  }).pipe(Effect.catch(failed));
+  }).pipe(Effect.mapError(stopped("argsUnencoded")));
   let output = "";
   const decoder = new TextDecoder();
   const ended = yield* input.queue
@@ -277,14 +295,14 @@ export const runBlenderCopyBack = Effect.fn("BlenderCopyBack.run")(function* (in
           output = (output + decoder.decode(chunk, { stream: true })).slice(-64 * 1024);
         }),
     })
-    .pipe(Stream.runLast, Effect.catch(failed));
+    .pipe(Stream.runLast, Effect.mapError(stopped("queueFailed")));
   const last = ended._tag === "Some" ? ended.value : undefined;
   if (last?.type !== "finished" || last.cancelled) {
     return yield* new BlenderCopyBackStopped({
-      reason:
-        last?.type === "cancelled" && last.refused !== undefined
-          ? `The copy-back was cancelled before it started: ${last.refused}. The master is as it was.`
-          : "The copy-back was cancelled, so the master is as it was.",
+      reason: "cancelled",
+      ...(last?.type === "cancelled" && last.refused !== undefined
+        ? { refused: last.refused }
+        : {}),
     });
   }
   const line = output
@@ -294,7 +312,9 @@ export const runBlenderCopyBack = Effect.fn("BlenderCopyBack.run")(function* (in
   const result = line === undefined ? undefined : decodeResult(line);
   if (result === undefined || result._tag === "None" || last.exitCode !== 0) {
     return yield* new BlenderCopyBackStopped({
-      reason: `Blender stopped before it saved (exit code ${last.exitCode}), so the master is as it was. The end of its output:\n${output.slice(-KEPT_OUTPUT)}`,
+      reason: "blenderFailed",
+      exitCode: last.exitCode,
+      output: output.slice(-KEPT_OUTPUT),
     });
   }
   const report = result.value;
@@ -302,16 +322,8 @@ export const runBlenderCopyBack = Effect.fn("BlenderCopyBack.run")(function* (in
     case "copied":
       return report;
     case "notMaster":
-      return yield* new BlenderCopyBackStopped({
-        reason: `Blender opened ${report.open}, not the master, so nothing was copied.`,
-      });
-    case "busy":
-      return yield* new BlenderCopyBackStopped({
-        reason: `Another copy-back holds the master (its marker says "${report.marker}"). Wait for it to finish, then call program_copy_back again.`,
-      });
+      return yield* new BlenderCopyBackStopped({ reason: "notMaster", open: report.open });
     case "notInCopy":
-      return yield* new BlenderCopyBackStopped({
-        reason: `Your working copy has no object named ${report.objects.map((name) => `"${name}"`).join(", ")}, so nothing was copied. Pass the names as your working copy has them. Copy-back never deletes an object from the master: ask the user to do that.`,
-      });
+      return yield* new BlenderCopyBackStopped({ reason: "notInCopy", objects: report.objects });
   }
 });

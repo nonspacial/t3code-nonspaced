@@ -123,7 +123,7 @@ export const HostedProgramToolCopyBackInput = Schema.Struct({
   masterRevision: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "Only after `masterChanged`, once the user agrees to copy back anyway: the `masterRevision` it gave.",
+        "Only after `masterChanged`, once the user agrees to copy back anyway: the `masterRevision` it gave. Your objects and the data they use then replace the master's, even where the master changed them.",
     }),
   ),
 });

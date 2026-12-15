@@ -48,6 +48,7 @@ import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.t
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { readFileRevision } from "../assets/MediaFile.ts";
+import { OrchestratorCommandPreviouslyRejectedError } from "../orchestration-v2/Orchestrator.ts";
 import * as ServerConfig from "../config.ts";
 import { AgentWaitTimings } from "../hostedProgram/ProgramAgents.ts";
 import type { CopyBackPhase } from "../hostedProgram/HostedProgram.ts";
@@ -417,8 +418,8 @@ const statusRows: ReadonlyArray<{
       expect(result.structuredContent).toEqual({
         ...workingOnly,
         heavyRuns: [
-          "[a1] this thread (rig_chain.py) uses 12.0 GB of its 30.0 GB budget, running 14 min, about 26 min left",
-          "[b2] thread-other (render.py) uses 40.0 GB of its 48.0 GB budget, running 5 min",
+          "[a1] this thread (rig_chain.py) uses 12.0 GB, running 14 min, about 26 min left",
+          "[b2] thread-other (render.py) uses 40.0 GB, running 5 min",
           `[c3] check-suite ${"x".repeat(47)}… (check_all.py) needs 64.0 GB, waiting 3 min`,
         ],
       }),
@@ -836,6 +837,8 @@ const programLayerFor = (input: {
   readonly masterPath?: string;
   /** Each message T3 sends a thread. */
   readonly sends?: Queue.Queue<{ readonly commandId: string; readonly text: string }>;
+  /** T3 holds the first message id it is sent as rejected, as it does a spent one. */
+  readonly spentFirstId?: { first?: string };
 }) =>
   McpHttpServer.layerHostedProgramToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
@@ -971,11 +974,26 @@ const programLayerFor = (input: {
               }),
               worktreePath: input.workspace ?? workspace,
             }),
-          sendToThread: (send) =>
-            (input.sends === undefined
-              ? Effect.void
-              : Queue.offer(input.sends, { commandId: send.commandId, text: send.text })
-            ).pipe(Effect.as({} as ThreadManagement.ThreadManagementSendResult)),
+          sendToThread: (send) => {
+            const spent = input.spentFirstId;
+            if (spent !== undefined) {
+              spent.first ??= send.commandId;
+              if (spent.first === send.commandId) {
+                return Effect.fail(
+                  new OrchestratorCommandPreviouslyRejectedError({
+                    commandId: send.commandId,
+                    commandType: "thread.send",
+                    detail: "spent",
+                  }),
+                );
+              }
+            }
+            return (
+              input.sends === undefined
+                ? Effect.void
+                : Queue.offer(input.sends, { commandId: send.commandId, text: send.text })
+            ).pipe(Effect.as({} as ThreadManagement.ThreadManagementSendResult));
+          },
         }),
         Layer.mock(ProjectService.ProjectService)({}),
       ),
@@ -1158,11 +1176,13 @@ describe("program_* tools", () => {
             masterPath: "hero.blend",
             sends,
           });
+        const spent: { first?: string } = {};
         const restarted = programLayerFor({
           state: fakecadState,
           baseDir: NodePath.join(dir, "server"),
           workspace: dir,
           sends,
+          spentFirstId: spent,
         });
         const staging = (name: string) => {
           const folder = NodePath.join(dir, name);
@@ -1200,7 +1220,9 @@ describe("program_* tools", () => {
           programsCaller,
         ).pipe(Effect.provide(stopping([{ phase: "merging", staging: merging, before }])));
         expect(running.structuredContent).toMatchObject({ status: "running" });
+        // Its first id held as rejected, the report goes again under a fresh one.
         const stopped = yield* Effect.provide(Queue.take(sends), restarted);
+        expect(stopped.commandId).not.toBe(spent.first);
         expect(stopped.text).toContain("before it replaced the master, so the master is as it was");
         expect(stopped.text).toContain("Cape");
         expect(NodeFS.existsSync(merging)).toBe(false);
