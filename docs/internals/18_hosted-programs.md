@@ -312,9 +312,12 @@ card's reading already exclude; room they may grow into is not held back (the ow
 reserves for growth kept opens waiting with gigabytes free). The only margins are the 5% RAM floor
 and the 90%-of-card GPU cap. One not read yet (an admitted open, a reservation, a launch before its
 first sample) counts at its whole budget instead, so two decisions back to back can't both take the
-room it is about to fill. A reading taken while a program is still loading its file counts low, and
-nothing covers that. An open needs its file's measured peaks with no margin added, else the
-profile's seed.
+room it is about to fill. Once read, a program's later unknown GPU reading (N/A from the driver)
+counts nothing beyond the card's own reading, which already holds its use. A program's open that
+fits is never held back by a heavy run's age; age orders heavy runs among themselves. A reading
+taken while a program is still loading its file counts low, and nothing covers that. An open needs
+its file's measured peaks with no margin added, else the profile's seed, as a heavy run needs its
+job's.
 
 An agent's open waits in the queue and, once admitted, the program's hold takes the row over under
 the same id, so it counts once with no gap. An open admitted after its call answered checks again

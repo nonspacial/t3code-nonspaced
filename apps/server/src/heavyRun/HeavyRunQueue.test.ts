@@ -316,26 +316,26 @@ describe("HeavyRunQueue", () => {
 
           // Killed for running out of memory: exactly the peak that matters.
           expect(yield* run(rigFix(), 10 * GiB, 137)).toBe(64 * GiB);
-          expect(yield* run(rigFix(), 1 * GiB)).toBe(Math.round(11 * GiB));
+          expect(yield* run(rigFix(), 1 * GiB)).toBe(10 * GiB);
           // A smaller peak since doesn't shrink the budget.
-          expect(yield* run(rigFix(), 1 * GiB)).toBe(Math.round(11 * GiB));
+          expect(yield* run(rigFix(), 1 * GiB)).toBe(10 * GiB);
           expect(yield* run(blender("T", ["--python", "rig_fix.py"], "/work"), 1 * GiB)).toBe(
-            Math.round(11 * GiB),
+            10 * GiB,
           );
           expect(yield* run(blender("T", ["--python", "/elsewhere/rig_fix.py"]), 1 * GiB)).toBe(
             64 * GiB,
           );
           // U borrows T's recent 1 GiB peak, then its own smaller one replaces it.
-          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(1.1 * GiB));
-          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(0.55 * GiB));
+          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(GiB);
+          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(0.5 * GiB));
           // Quick failures can't push a real peak out of the recent ones.
           for (let crash = 0; crash < 3; crash++) {
-            expect(yield* run(rigFix("U"), 0.01 * GiB, 1)).toBe(Math.round(0.55 * GiB));
+            expect(yield* run(rigFix("U"), 0.01 * GiB, 1)).toBe(Math.round(0.5 * GiB));
           }
           // A larger failed run, such as one that ran out of memory, still raises it.
-          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(0.55 * GiB));
+          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(0.5 * GiB));
           yield* run(rigFix("U"), 2 * GiB, 137);
-          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(Math.round(2.2 * GiB));
+          expect(yield* run(rigFix("U"), 0.5 * GiB)).toBe(2 * GiB);
 
           // Inline code or a bare executable has no file to learn from.
           for (const request of [
@@ -355,7 +355,7 @@ describe("HeavyRunQueue", () => {
           yield* run({ holder: "T", command: "python3", args: ["/work/bake.py"] }, 10 * GiB);
           expect(
             yield* run({ holder: "T", command: "python3", args: ["/work/bake.py", "--fast"] }, 0),
-          ).toBe(Math.round(11 * GiB));
+          ).toBe(10 * GiB);
 
           const explicit = yield* start(queue, { ...rigFix(), budgetBytes: 5 * GiB });
           expect(yield* explicit.next).toMatchObject({ budgetBytes: 5 * GiB });
@@ -385,16 +385,12 @@ describe("HeavyRunQueue", () => {
         expect(
           yield* run({ holder: "T", command: "./chain.sh", args: [], cwd: stateDir }, 10 * GiB),
         ).toBe(64 * GiB);
-        expect(yield* run({ holder: "T", command: chain, args: ["--again"] }, 0)).toBe(
-          Math.round(11 * GiB),
-        );
+        expect(yield* run({ holder: "T", command: chain, args: ["--again"] }, 0)).toBe(10 * GiB);
         // A script named like Blender is still a script.
         const render = path.join(stateDir, "blender-render.sh");
         yield* fs.writeFileString(render, "#!/bin/sh\n");
         yield* run({ holder: "T", command: render, args: [] }, 10 * GiB);
-        expect(yield* run({ holder: "T", command: render, args: [] }, 0)).toBe(
-          Math.round(11 * GiB),
-        );
+        expect(yield* run({ holder: "T", command: render, args: [] }, 0)).toBe(10 * GiB);
         // The same name in another project is another job.
         const projects = ["projA", "projB"].map((name) => path.join(stateDir, name));
         for (const project of projects) {
@@ -415,8 +411,8 @@ describe("HeavyRunQueue", () => {
         expect(
           yield* queue.seed({ holder: "V", script: "run.sh", peakBytes: 20 * GiB, durationMs: 0 }),
         ).toBe(true);
-        expect(yield* run(runSh("U", projB), 0)).toBe(22 * GiB);
-        expect(yield* run(runSh("U", projA), 0)).toBe(Math.round(1.1 * GiB));
+        expect(yield* run(runSh("U", projB), 0)).toBe(20 * GiB);
+        expect(yield* run(runSh("U", projA), 0)).toBe(GiB);
         // A name measured by the queue itself never stands in for another folder's script.
         expect(
           yield* run({ holder: "U", command: "python3", args: ["run.sh"], cwd: projB }, 0),
@@ -463,7 +459,7 @@ describe("HeavyRunQueue", () => {
         yield* machine.exit("blender", 0);
         yield* first.next;
         const second = yield* start(queue, rig(path.join(drive, "rig.py")));
-        expect(yield* second.next).toMatchObject({ budgetBytes: Math.round(11 * GiB) });
+        expect(yield* second.next).toMatchObject({ budgetBytes: 10 * GiB });
       }),
     ),
   );
@@ -499,7 +495,7 @@ describe("HeavyRunQueue", () => {
           args: [],
           cwd: project,
         });
-        expect(yield* chain.next).toMatchObject({ budgetBytes: 22 * GiB });
+        expect(yield* chain.next).toMatchObject({ budgetBytes: 20 * GiB });
         // An older measurement by name lends nothing.
         const other = yield* start(queue, {
           holder: "U",
@@ -536,7 +532,7 @@ describe("HeavyRunQueue", () => {
         });
         expect(yield* first.next).toMatchObject({
           type: "started",
-          budgetBytes: Math.round(55 * GiB),
+          budgetBytes: 50 * GiB,
         });
 
         // A holder label holding the separator still lends its script's peak.
@@ -546,7 +542,7 @@ describe("HeavyRunQueue", () => {
           command: "blender",
           args: ["-b", "model.blend", "--python", "/work/b.py"],
         });
-        expect(yield* other.next).toMatchObject({ budgetBytes: Math.round(55 * GiB) });
+        expect(yield* other.next).toMatchObject({ budgetBytes: 50 * GiB });
       }),
     ),
   );
@@ -577,7 +573,7 @@ describe("HeavyRunQueue", () => {
           });
         expect(yield* render("T", "city.blend", 20 * GiB)).toBe(64 * GiB);
         // Another thread's frame of the same scene, by another spelling of its path.
-        expect(yield* render("U", path.join(stateDir, "city.blend"), 0)).toBe(22 * GiB);
+        expect(yield* render("U", path.join(stateDir, "city.blend"), 0)).toBe(20 * GiB);
         expect(yield* render("T", "forest.blend", 0)).toBe(64 * GiB);
       }),
     ),
@@ -599,12 +595,12 @@ describe("HeavyRunQueue", () => {
           args: ["-b", "--python", script],
         });
         const measured = yield* start(queue, bake("T"));
-        expect(yield* measured.next).toMatchObject({ budgetBytes: Math.round(52.8 * GiB) });
+        expect(yield* measured.next).toMatchObject({ budgetBytes: 48 * GiB });
         machine.run("blender").memory = { peak: 8 * GiB };
         yield* machine.exit("blender", 0);
         yield* measured.next;
         const next = yield* start(queue, bake("U"));
-        expect(yield* next.next).toMatchObject({ budgetBytes: Math.round(8.8 * GiB) });
+        expect(yield* next.next).toMatchObject({ budgetBytes: 8 * GiB });
       }),
     ),
   );
@@ -767,7 +763,7 @@ describe("HeavyRunQueue", () => {
         expect(yield* first.next).toMatchObject({ type: "finished", peakBytes: GiB });
 
         const second = yield* start(queue, write);
-        expect(yield* second.next).toMatchObject({ budgetBytes: Math.round(1.1 * GiB) });
+        expect(yield* second.next).toMatchObject({ budgetBytes: GiB });
       }),
     ),
   );
@@ -797,12 +793,10 @@ describe("HeavyRunQueue", () => {
         yield* TestClock.adjust("2 seconds");
         expect(yield* second.next).toMatchObject({
           type: "started",
-          budgetBytes: Math.round(4.4 * GiB),
+          budgetBytes: 4 * GiB,
         });
         const status = yield* queue.status;
-        expect(status.running.find((run) => run.holder === "T")?.budgetBytes).toBe(
-          Math.round(4.4 * GiB),
-        );
+        expect(status.running.find((run) => run.holder === "T")?.budgetBytes).toBe(4 * GiB);
       }),
     ),
   );
@@ -1024,7 +1018,7 @@ describe("HeavyRunQueue", () => {
 
         const next = yield* start(second, { ...rig, detached: undefined });
         expect(yield* next.next).toMatchObject({
-          budgetBytes: kept && !partial ? Math.round(12 * GiB * 1.1) : 64 * GiB,
+          budgetBytes: kept && !partial ? 12 * GiB : 64 * GiB,
         });
       }),
     ),
@@ -1091,7 +1085,7 @@ describe("HeavyRunQueue", () => {
         yield* adopt;
         yield* adopt;
         const next = yield* start(second, rig);
-        expect(yield* next.next).toMatchObject({ budgetBytes: Math.round(72 * GiB * 1.1) });
+        expect(yield* next.next).toMatchObject({ budgetBytes: 72 * GiB });
         expect(yield* recordsOf(stateDir, "partial80")).toHaveLength(1);
       }),
     ),
@@ -1119,7 +1113,7 @@ describe("HeavyRunQueue", () => {
               return event.type === "started" ? event.budgetBytes : undefined;
             });
           yield* run("A", 48 * GiB, 0);
-          expect(yield* run("B", 128 * 1024 ** 2, 1)).toBe(Math.round(52.8 * GiB));
+          expect(yield* run("B", 128 * 1024 ** 2, 1)).toBe(48 * GiB);
           // And when its end is recovered after a restart.
           const recovered = (id: string, code: number, peakBytes: number) =>
             queue
@@ -1131,7 +1125,7 @@ describe("HeavyRunQueue", () => {
                   job: "bake.py",
                   askedAt: 0,
                   startedAt: 0,
-                  budgetBytes: Math.round(52.8 * GiB),
+                  budgetBytes: 48 * GiB,
                   jobKey: jobKeyOf("C", "/work/bake.py"),
                 },
                 peakBytes,
@@ -1139,10 +1133,10 @@ describe("HeavyRunQueue", () => {
               .pipe(Stream.runDrain);
           yield* recovered("crashC", 1, 128 * 1024 ** 2);
           for (const holder of ["B", "C"]) {
-            expect(yield* run(holder, 48 * GiB, 0)).toBe(Math.round(52.8 * GiB));
+            expect(yield* run(holder, 48 * GiB, 0)).toBe(48 * GiB);
           }
           yield* recovered("oomC", 137, 60 * GiB);
-          expect(yield* run("C", 1 * GiB, 0)).toBe(Math.round(66 * GiB));
+          expect(yield* run("C", 1 * GiB, 0)).toBe(60 * GiB);
         }),
       ),
   );
@@ -1755,21 +1749,26 @@ describe("HeavyRunQueue hosted programs", () => {
         const machine = new FakeMachine();
         const queue = yield* makeQueue(machine, stateDir, 1001);
         const admission = yield* Scope.make();
+        const waitedAs = {
+          ...blender("p7", "thread-7", 6 * GiB),
+          program: "Blender (scene.blend, working copy)",
+        };
         expect(
-          yield* queue
-            .admitProgram(blender("p7", "thread-7", 6 * GiB), () => Effect.void)
-            .pipe(Scope.provide(admission)),
+          yield* queue.admitProgram(waitedAs, () => Effect.void).pipe(Scope.provide(admission)),
         ).toBe("admitted");
         // Admitted, it counts at once, before the program has started.
         expect((yield* queue.status).programs?.map((program) => program.id)).toEqual(["p7"]);
         const run = yield* Scope.make();
+        // Running, it is named by the copy it opened; the queue keeps the name it waited under.
         const hold = yield* queue
-          .holdProgram(blender("p7", "thread-7", 6 * GiB))
+          .holdProgram({ ...waitedAs, program: "Blender (scene.wip-1a2b.blend)" })
           .pipe(Scope.provide(run));
         yield* hold.report({ usedBytes: GiB });
         // The admission ends; the program's hold keeps the one place.
         yield* Scope.close(admission, Exit.void);
-        expect((yield* queue.status).programs).toMatchObject([{ id: "p7", usedBytes: GiB }]);
+        expect((yield* queue.status).programs).toMatchObject([
+          { id: "p7", program: "Blender (scene.blend, working copy)", usedBytes: GiB },
+        ]);
         yield* Scope.close(run, Exit.void);
         expect((yield* queue.status).programs).toEqual([]);
 
@@ -1950,15 +1949,16 @@ describe("HeavyRunQueue hosted programs", () => {
                   gpu: need(11 * GiB),
                 }),
               ).toMatchObject({ reserved: false, short: "gpuMemory" });
-              // Unknown now: it may use none or all of its budget, so all 8 count again.
+              // Unknown now (N/A from the driver), though read before: the card's reading already
+              // holds what it uses, so its budget never counts again.
               yield* holds[0]!.report({ usedBytes: GiB, gpuUsedBytes: undefined });
               expect((yield* queue.status).programs?.[0]?.gpuUsedBytes).toBeUndefined();
               expect(
                 yield* queue.reserveProgram({
                   ...blender("r4", "thread-3", GiB),
-                  gpu: need(5 * GiB),
+                  gpu: need(9 * GiB),
                 }),
-              ).toMatchObject({ reserved: false, short: "gpuMemory" });
+              ).toMatchObject({ reserved: true });
             }),
           );
           expect(yield* queue.programPeaks("blender")).toMatchObject({ gpuPeakBytes: GiB });
@@ -2001,27 +2001,50 @@ describe("HeavyRunQueue hosted programs", () => {
     ),
   );
 
-  it.effect("never lets a waiting program open hold back other runs by its age", () =>
-    withState((stateDir) =>
-      Effect.gen(function* () {
-        const machine = new FakeMachine();
-        const queue = yield* makeQueue(machine, stateDir, 1001);
-        yield* queue.holdProgram({ ...blender("held", "thread-0", 2 * GiB), gpuBudgetBytes: GiB });
-        // Only the GPU keeps it waiting, past the aging limit.
-        yield* queue
-          .admitProgram(
-            {
-              ...blender("g5", "thread-5", 2 * GiB),
-              gpu: Effect.succeed({ budgetBytes: 8 * GiB, room: 4 * GiB }),
-            },
-            () => Effect.void,
-          )
-          .pipe(Effect.scoped, Effect.forkScoped);
-        yield* TestClock.adjust("21 minutes");
-        const run = yield* start(queue, job("A", "job-a", 10 * GiB));
-        expect(yield* run.next).toMatchObject({ type: "started" });
-      }),
-    ),
+  it.effect(
+    "never lets age hold back a run or a program open that fits behind a program open",
+    () =>
+      withState((stateDir) =>
+        Effect.gen(function* () {
+          const machine = new FakeMachine();
+          const queue = yield* makeQueue(machine, stateDir, 1001);
+          yield* queue.holdProgram({
+            ...blender("held", "thread-0", 2 * GiB),
+            gpuBudgetBytes: GiB,
+          });
+          // Only the GPU keeps it waiting, past the aging limit.
+          yield* queue
+            .admitProgram(
+              {
+                ...blender("g5", "thread-5", 2 * GiB),
+                gpu: Effect.succeed({ budgetBytes: 8 * GiB, room: 4 * GiB }),
+              },
+              () => Effect.void,
+            )
+            .pipe(Effect.scoped, Effect.forkScoped);
+          yield* TestClock.adjust("21 minutes");
+          const run = yield* start(queue, job("A", "job-a", 10 * GiB));
+          expect(yield* run.next).toMatchObject({ type: "started" });
+
+          // A run waiting past the aging limit goes before newer runs, never before an open
+          // that fits: if there is room for the file, it opens.
+          const big = yield* start(queue, job("B", "job-b", 90 * GiB));
+          expect(yield* big.next).toMatchObject({ type: "waiting", reason: "memory" });
+          yield* TestClock.adjust("21 minutes");
+          const events = yield* Queue.unbounded<HeavyRunQueue.HeavyRunProgress>();
+          const opening = yield* queue
+            .admitProgram(blender("g6", "thread-6", 2 * GiB), (event) =>
+              Queue.offer(events, event).pipe(Effect.asVoid),
+            )
+            .pipe(Effect.scoped, Effect.forkScoped);
+          expect(
+            yield* Effect.raceFirst(
+              Fiber.join(opening),
+              Queue.take(events).pipe(Effect.map((event) => event.type)),
+            ),
+          ).toBe("admitted");
+        }),
+      ),
   );
 
   it.effect("works on a queue file an earlier build of hosted programs made", () =>

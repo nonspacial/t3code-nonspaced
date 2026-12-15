@@ -277,12 +277,11 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
                 event.holders,
                 event.programs,
               );
+              // A program's open never waits behind an older run by age: it waits only for room.
               const text =
-                event.reason === "aging" && event.ahead !== undefined
-                  ? `waiting for memory: ${event.ahead.holder} (${event.ahead.job}) has waited longer and goes first`
-                  : holders.length === 0
-                    ? `waiting for ${gpu ? "GPU memory" : "memory"}: other programs on this computer hold it`
-                    : `waiting for ${gpu ? "GPU memory" : "memory"}: ${holdsText(holders, gpu)}`;
+                holders.length === 0
+                  ? `waiting for ${gpu ? "GPU memory" : "memory"}: other programs on this computer hold it`
+                  : `waiting for ${gpu ? "GPU memory" : "memory"}: ${holdsText(holders, gpu)}`;
               waitingTexts.set(input.id, text);
               yield* onWaiting(text);
             }),

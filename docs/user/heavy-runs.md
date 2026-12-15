@@ -29,8 +29,8 @@ Together, heavy runs can't take more than about all but 4 GB of the computer's m
 Each run has a memory budget:
 
 1. The size given with `--mem` or the tool, if any.
-2. Otherwise, about 10% more than the most this holder's recent runs of the job used.
-3. Otherwise, if this holder hasn't run the job before, about 10% more than the most anyone's recent runs of the same script used, from any thread.
+2. Otherwise, the most this holder's recent runs of the job used.
+3. Otherwise, if this holder hasn't run the job before, the most anyone's recent runs of the same script used, from any thread.
 4. Otherwise, a budget imported from the old stopgap wrapper with `t3 heavy-run --import-stopgap <folder>` for the same script, or, for a script run by its path such as `./chain.sh`, for a script of that name. A measured run always comes first.
 5. Otherwise, about half of the computer's memory, until the job has run once.
 
@@ -47,7 +47,7 @@ Other commands, such as a program run by name or inline code, are budgeted at ab
 
 A run starts when free memory, less its budget, stays above a floor. The runs and programs already going count at what they use now; one that has only just started counts at its budget until its use is first read. The floor keeps T3 Code, hosted programs and your desktop responsive. It's 5% of the computer's memory (about 6 GB on a 128 GB computer). A run also starts when nothing else is running, even if it's larger than the free memory.
 
-A run that has waited more than about 20 minutes goes first: newer runs wait behind it even if they would fit, so a large run isn't held up by a stream of small ones.
+A run that has waited more than about 20 minutes goes first: newer runs wait behind it even if they would fit, so a large run isn't held up by a stream of small ones. Opening a program never waits behind it: a file that fits opens.
 
 A run keeps its place until all of its processes have ended, including ones its command left running in the background.
 

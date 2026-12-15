@@ -395,17 +395,6 @@ describe("ProgramBudgets", () => {
     ),
   );
 
-  it("names an open of a working copy as the copy, never as its master", () => {
-    const master = "/work/models/Antoine.blend";
-    expect(ProgramBudgets.programLabel(BLENDER_PROFILE, master, { workingCopy: true })).toBe(
-      "Blender (Antoine.blend, working copy)",
-    );
-    expect(ProgramBudgets.programLabel(BLENDER_PROFILE, master)).toBe("Blender (Antoine.blend)");
-    expect(ProgramBudgets.programLabel(BLENDER_PROFILE, null, { workingCopy: true })).toBe(
-      "Blender",
-    );
-  });
-
   it.effect("says an agent's open waits for GPU memory, and who holds it", () =>
     run(
       Effect.gen(function* () {

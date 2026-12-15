@@ -320,7 +320,6 @@ const AGING_LIMIT = "20 minutes";
 const POLL_INTERVAL = "2 seconds";
 // A scope's counters vanish when its last process exits, so the peak is read while it runs.
 const SAMPLE_INTERVAL = "1 second";
-const LEARNED_MARGIN = 1.1;
 // A rise in a run's peak worth passing on: a twentieth of it, or 256 MB, whichever is less.
 const PEAK_STEP = 0.05;
 const PEAK_STEP_BYTES = 256 * 1024 ** 2;
@@ -568,11 +567,10 @@ interface Facts {
   readonly seenPrograms: ReadonlySet<string>;
   readonly livePrograms: ReadonlySet<string>;
   /**
-   * Programs whose use, and GPU use, was read before the machine was: only their use is in the
-   * machine's reading. One whose first sample lands later is still charged its whole budget.
+   * Programs read before the machine was: only their use is in the machine's reading. One whose
+   * first sample lands later is still charged its whole budget, of memory and of the GPU.
    */
   readonly readPrograms: ReadonlySet<string>;
-  readonly gpuReadPrograms: ReadonlySet<string>;
 }
 
 const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettings) {
@@ -705,16 +703,11 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       byId.set(row.id, { alive, stopped, memory });
     }
     const seenPrograms = new Set(programs.map((program) => program.id));
-    const readWith = (key: "used" | "gpuUsed") =>
-      new Set(programs.filter((program) => program[key] !== null).map((program) => program.id));
-    return {
-      available,
-      byId,
-      seenPrograms,
-      livePrograms,
-      readPrograms: readWith("used"),
-      gpuReadPrograms: readWith("gpuUsed"),
-    } satisfies Facts;
+    // Every sample reads memory, so a program with a memory reading has been read.
+    const readPrograms = new Set(
+      programs.filter((program) => program.used !== null).map((program) => program.id),
+    );
+    return { available, byId, seenPrograms, livePrograms, readPrograms } satisfies Facts;
   });
 
   const sweep = (state: HeavyRunState, facts: Facts) =>
@@ -777,23 +770,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const spareFor = (state: HeavyRunState, facts: Facts, rows: ReadonlyArray<RunRow>) => {
     const running = rows.filter((row) => row.state === "running");
     const programs = sweepPrograms(state, facts);
+    const readAtSnapshot = (row: ProgramRow) => row.used !== null && facts.readPrograms.has(row.id);
     const unread =
       running.reduce(
         (total, row) =>
           total + (facts.byId.get(row.id)?.memory.unreclaimable === undefined ? row.budget : 0),
         0,
-      ) +
-      programs.reduce(
-        (total, row) =>
-          total + (row.used === null || !facts.readPrograms.has(row.id) ? row.budget : 0),
-        0,
-      );
+      ) + programs.reduce((total, row) => total + (readAtSnapshot(row) ? 0 : row.budget), 0);
     // A program's card isn't known, so its unread budget counts against the roomiest card's room.
+    // Once read, the card's reading holds its use, even when its own GPU reading turns unknown.
     const gpuHolders = programs.filter((row) => (row.gpuBudget ?? 0) > 0 || (row.gpuUsed ?? 0) > 0);
     const gpuUnread = gpuHolders.reduce(
-      (total, row) =>
-        total +
-        (row.gpuUsed === null || !facts.gpuReadPrograms.has(row.id) ? (row.gpuBudget ?? 0) : 0),
+      (total, row) => total + (readAtSnapshot(row) ? 0 : (row.gpuBudget ?? 0)),
       0,
     );
     return {
@@ -801,11 +789,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       programs,
       unread,
       /** A program unread at the snapshot has a reading now: fresh readings may find room. */
-      readSince: programs.some(
-        (row) =>
-          (row.used !== null && !facts.readPrograms.has(row.id)) ||
-          (row.gpuUsed !== null && !facts.gpuReadPrograms.has(row.id)),
-      ),
+      readSince: programs.some((row) => row.used !== null && !readAtSnapshot(row)),
       // With nothing of T3's holding memory, waiting would free none: a job larger than free
       // memory still runs.
       fits: (budget: number) =>
@@ -852,7 +836,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         now - row.askedAt > agingMs &&
         facts.byId.get(row.id)?.stopped !== true,
     );
-    const ahead = aged !== undefined && aged.id !== id ? aged : undefined;
+    // Age orders heavy runs among themselves; a program's open that fits opens.
+    const ahead = aged !== undefined && aged.id !== id && !isProgramWait(mine) ? aged : undefined;
     const roomy = ahead === undefined && fits(budget);
     const gpuBlocked = roomy ? gpuShort(gpu) : undefined;
     if (roomy && gpuBlocked === undefined) {
@@ -998,7 +983,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
             state.largestPeakOf(script.path) ??
             state.largestSeedPeakOf(script.path) ??
             (script.seedName === undefined ? undefined : state.largestSeedPeakOf(script.seedName)));
-      return peak === undefined ? unmeasured : Math.round(peak * LEARNED_MARGIN);
+      return peak ?? unmeasured;
     };
     let budgetBytes = yield* use(budgetOf);
     const localCancel = yield* Deferred.make<void>();
@@ -1732,10 +1717,17 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       gpuUsed: null as number | null,
       pid: null as number | null,
     };
-    // Takes over the place an admitted open under the same id kept, in one write: no gap.
+    // Takes over the place an admitted open under the same id kept, in one write: no gap. It
+    // keeps the name it waited under, so a working copy is never listed as its master's file.
     let row = programRowOf(input, startedAt, 1);
     yield* Effect.acquireRelease(
-      use((opened) => opened.transaction(() => opened.holdProgram(row))),
+      use((opened) =>
+        opened.transaction(() => {
+          const waited = opened.programs().find((program) => program.id === input.id);
+          row = { ...row, program: waited?.program ?? row.program };
+          opened.holdProgram(row);
+        }),
+      ),
       () =>
         use((opened) =>
           opened.transaction(() => {
@@ -1758,7 +1750,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           ...row,
           holder: sample.holder ?? row.holder,
           used: sample.usedBytes ?? row.used,
-          // Unknown is null, never the last reading: admission credits no use it can't see.
+          // Unknown is null, never the last reading; admission goes by the card's reading then.
           gpuUsed: sample.gpuUsedBytes ?? null,
           pid: sample.process?.pid ?? row.pid,
           pidStart: sample.process?.startTime ?? row.pidStart,
