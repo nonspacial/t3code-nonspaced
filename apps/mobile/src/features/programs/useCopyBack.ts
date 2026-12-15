@@ -7,7 +7,7 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { hostedProgramEnvironment } from "../../state/hostedBlender";
@@ -31,6 +31,7 @@ export function useCopyBack(thread: {
   readonly threadId: ThreadId;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const run = useAtomCommand(hostedProgramEnvironment.copyBack, { reportFailure: false });
 
   const attempt = async (target: CopyToCopyBack, answer: Asked | null) => {
@@ -52,7 +53,7 @@ export function useCopyBack(thread: {
       return Dialog.alert(
         gt`Couldn't copy back to ${{ master }}`,
         open === undefined
-          ? formatEnvironmentQueryError(result.cause)
+          ? formatEnvironmentQueryError(result.cause, m)
           : gt`Quit ${{ program: open }} first: T3 Code can't tell what it has open.`,
       );
     }

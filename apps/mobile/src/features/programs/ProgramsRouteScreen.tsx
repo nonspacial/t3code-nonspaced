@@ -62,7 +62,6 @@ import { SheetCloseButton } from "../../components/ui/SheetHeader";
 import { useAppForeground } from "../../lib/appState";
 import { cn } from "../../lib/cn";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
-import { m } from "../../i18n/messages";
 import { formSheetDetents } from "../../native/sheet-surface";
 import {
   hostedProgramEnvironment,
@@ -450,6 +449,7 @@ type MasterOpener = ReturnType<typeof useOpenMaster>;
  */
 function useOpenMaster(props: Thread) {
   const locale = useFormattingLocale();
+  const m = useMessages();
   const openMaster = useAtomCommand(hostedProgramEnvironment.openMaster, { reportFailure: false });
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<{
@@ -471,8 +471,8 @@ function useOpenMaster(props: Thread) {
     setRefusal({
       text:
         memory ??
-        stillSavingText(result.cause, fileName(relativePath)) ??
-        formatEnvironmentQueryError(result.cause),
+        stillSavingText(result.cause, fileName(relativePath), m) ??
+        formatEnvironmentQueryError(result.cause, m),
       openAnyway: memory !== null,
     });
   };
@@ -487,6 +487,7 @@ function MasterCard(
   },
 ) {
   const gt = useGT();
+  const m = useMessages();
   const canOpen = useAtomValue(
     hostedProgramEnvironment.openMaster.permissionAtom(props.environmentId),
   );
@@ -509,7 +510,7 @@ function MasterCard(
     if (result._tag === "Success") return;
     Dialog.alert(
       gt`Couldn't move into T3 Code`,
-      stillSavingText(result.cause, name) ?? formatEnvironmentQueryError(result.cause),
+      stillSavingText(result.cause, name, m) ?? formatEnvironmentQueryError(result.cause, m),
     );
   };
   const onDesktop = state.status === "notOpen" && state.desktop === "open";
@@ -647,6 +648,7 @@ function OtherReopenCard(
   },
 ) {
   const gt = useGT();
+  const m = useMessages();
   const canOperate = useAtomValue(
     hostedProgramEnvironment.reopen.permissionAtom(props.environmentId),
   );
@@ -681,7 +683,7 @@ function OtherReopenCard(
     if (result._tag === "Failure") {
       Dialog.alert(
         gt`Couldn't reopen ${{ program: program.name }}`,
-        formatEnvironmentQueryError(result.cause),
+        formatEnvironmentQueryError(result.cause, m),
       );
     }
   };

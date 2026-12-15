@@ -19,11 +19,10 @@ import {
 } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
-import { msg, useGT } from "gt-react-native";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { useContext, useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
-import { m } from "../../i18n/messages";
 import { hostedProgramEnvironment } from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -42,6 +41,7 @@ export function useQuitProgram(props: {
   readonly onCancel?: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const registry = useContext(RegistryContext);
   const canQuit = useAtomValue(hostedProgramEnvironment.quit.permissionAtom(props.environmentId));
   const quit = useAtomCommand(hostedProgramEnvironment.quit, { reportFailure: false });
@@ -87,7 +87,7 @@ export function useQuitProgram(props: {
                 "Blender didn't answer, so it stays open with its changes. If it still doesn't answer, choosing Quit without saving again stops it and keeps what Blender last autosaved.",
               ),
             )
-          : formatEnvironmentQueryError(cause),
+          : formatEnvironmentQueryError(cause, m),
     );
 
   // `discard` only from the dialog's Quit without saving. Both choices name the file the dialog

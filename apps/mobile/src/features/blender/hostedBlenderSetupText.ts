@@ -1,12 +1,12 @@
 import type { HostedBlenderRequirement } from "@t3tools/contracts";
-import { msg } from "gt-react-native";
+import { mSource, msg } from "gt-react-native";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 /** Why a phone can't show a hosted Blender yet; setting it up happens on web or desktop. */
 export function notSetUpDetail(
   missing: ReadonlyArray<HostedBlenderRequirement>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (missing.includes("enabled")) {
     return resolve(

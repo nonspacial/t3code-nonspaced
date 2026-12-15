@@ -1,5 +1,5 @@
 import type { BlendPreview } from "@t3tools/contracts";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import { formatAttachmentSize } from "../state/attachments.ts";
@@ -15,7 +15,7 @@ export interface BlendFactRow {
 /** The scene facts web and mobile list for a `.blend`. */
 export function blendFactRows(
   preview: BlendPreview,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   locale?: string,
 ): ReadonlyArray<BlendFactRow> {
   const row = (label: string, ...values: string[]) => ({ label, values });

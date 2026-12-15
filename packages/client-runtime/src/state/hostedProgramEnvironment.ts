@@ -23,7 +23,7 @@ import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";
 import { AsyncResult, Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { mFallback, msg } from "gt-i18n";
+import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
@@ -246,7 +246,7 @@ export const isQuitUnanswered = (cause: Cause.Cause<unknown>) => {
 export const stillSavingText = (
   cause: Cause.Cause<unknown>,
   name: string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): string | null => {
   const error = Cause.squash(cause);
   return isHostedBlenderError(error) && error.reason === "stillSaving"
@@ -264,7 +264,7 @@ export const stillSavingText = (
 export const notEnoughMemoryQuestion = (
   error: unknown,
   formatSize: (bytes: number) => string,
-  resolve: M = mFallback,
+  resolve: M = mSource,
   list: (items: ReadonlyArray<string>) => string = (items) => items.join(", "),
 ): string | null => {
   if (!isHostedBlenderError(error) || error.reason !== "notEnoughMemory") return null;

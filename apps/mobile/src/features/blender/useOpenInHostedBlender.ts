@@ -10,12 +10,11 @@ import {
 } from "@t3tools/contracts";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { msg, useGT } from "gt-react-native";
+import { msg, useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
-import { m } from "../../i18n/messages";
 import { hostedProgramEnvironment, useHostedProgramState } from "../../state/hostedBlender";
 import { formatEnvironmentQueryError } from "../../state/query";
 import { useAtomCommand } from "../../state/use-atom-command";
@@ -37,6 +36,7 @@ export function useOpenInHostedBlender(
   } | null,
 ) {
   const gt = useGT();
+  const m = useMessages();
   const locale = useFormattingLocale();
   const navigation = useNavigation();
   const state = useHostedProgramState(target).data;
@@ -97,7 +97,7 @@ export function useOpenInHostedBlender(
     if (result._tag === "Success") return showBlender();
     const error = squashAtomCommandFailure(result);
     // The machine can't fit it: asked, never queued, as on web.
-    if (askOpenAnyway(error, locale, () => void openFile(desktop, desktopDirty, true))) return;
+    if (askOpenAnyway(error, locale, m, () => void openFile(desktop, desktopDirty, true))) return;
     // The desktop Blender has the file open: the person chooses, as on web.
     if (
       isHostedBlenderError(error) &&
@@ -119,7 +119,7 @@ export function useOpenInHostedBlender(
       desktop === "move"
         ? m(msg("Couldn't move into T3 Code"))
         : m(msg("Couldn't open in hosted Blender")),
-      stillSavingText(result.cause, name, m) ?? formatEnvironmentQueryError(result.cause),
+      stillSavingText(result.cause, name, m) ?? formatEnvironmentQueryError(result.cause, m),
     );
   };
   const askAboutDesktop = (dirty: boolean) =>

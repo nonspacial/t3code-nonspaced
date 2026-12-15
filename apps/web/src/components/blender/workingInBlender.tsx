@@ -1,8 +1,8 @@
 import type { RunId } from "@t3tools/contracts";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 import { BoxIcon } from "lucide-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import type { TimelineEntry } from "../../session-logic";
 import type { ComposerBannerStackItem } from "../chat/ComposerBannerStack";
 import { Button } from "../ui/button";
@@ -40,7 +40,7 @@ export function agentWorkingInBlender(
 /** "Working in Blender" while the agent's Blender call runs, with Stop for whoever may stop it. */
 export function workingInBlenderBannerItem(
   input: { readonly onStop: (() => void) | null },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ComposerBannerStackItem {
   const onStop = input.onStop;
   return {

@@ -9,7 +9,7 @@ import {
 import { useNavigation } from "@react-navigation/native";
 import { Atom } from "effect/reactivity";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 
 import * as Dialog from "../../components/ui/Dialog";
@@ -35,6 +35,7 @@ export function useOpenInProgram(
   } | null,
 ) {
   const gt = useGT();
+  const m = useMessages();
   const locale = useFormattingLocale();
   const navigation = useNavigation();
   const canOpen = useAtomValue(
@@ -67,7 +68,7 @@ export function useOpenInProgram(
     }).finally(() => setPending(false));
     if (result._tag === "Success") return showProgram();
     const error = squashAtomCommandFailure(result);
-    if (askOpenAnyway(error, locale, () => void openFile(true))) return;
+    if (askOpenAnyway(error, locale, m, () => void openFile(true))) return;
     // Switched off, or the hidden display is missing: the Programs screen says what.
     if (
       isHostedProgramError(error) &&
@@ -75,7 +76,7 @@ export function useOpenInProgram(
     ) {
       return showProgram();
     }
-    Dialog.alert(gt`Couldn't open in ${{ program }}`, formatEnvironmentQueryError(result.cause));
+    Dialog.alert(gt`Couldn't open in ${{ program }}`, formatEnvironmentQueryError(result.cause, m));
   };
   return {
     title: gt`Open in ${{ program }}`,
