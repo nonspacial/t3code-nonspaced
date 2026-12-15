@@ -527,7 +527,9 @@ const copyBackText = (done: HostedProgramToolCopyBackResult) => {
   switch (done.status) {
     case "copied":
       return [
-        `program_copy_back copied back into ${done.master ?? "the master"}.`,
+        done.mode === "objects"
+          ? `program_copy_back copied your objects back into ${done.master ?? "the master"}.`
+          : `program_copy_back saved your working copy whole over ${done.master ?? "the master"}.`,
         ...(done.replaced === undefined
           ? []
           : [
@@ -541,6 +543,7 @@ const copyBackText = (done: HostedProgramToolCopyBackResult) => {
         ...(done.backup === undefined
           ? []
           : [`The master's last version is kept as ${done.backup}.`]),
+        ...(done.next === undefined ? [] : [done.next]),
       ].join(" ");
     default:
       return `program_copy_back: ${done.status}. ${done.next ?? ""}${done.masterRevision === undefined ? "" : ` masterRevision: ${done.masterRevision}`}`;
@@ -1288,7 +1291,12 @@ const make = Effect.gen(function* () {
       };
       yield* journal(id, entry);
       const onPhase = (phase: HostedProgram.CopyBackPhase) => {
-        entry = { ...entry, ...phase };
+        // An install no merge came before puts the whole working copy over the master.
+        const { objects: _objects, ...whole } = entry;
+        entry = {
+          ...(phase.phase === "installing" && entry.phase !== "merging" ? whole : entry),
+          ...phase,
+        };
         return journal(id, entry);
       };
       const work = hostedPrograms
@@ -1323,10 +1331,13 @@ const make = Effect.gen(function* () {
               ? result({
                   status: "masterChanged",
                   masterRevision: done.masterRevision,
-                  next: "The master changed since your working copy was made, so nothing was copied: T3 can't tell what changed in it. Tell the user, and only if they agree, call program_copy_back again with this masterRevision: your objects and the data they use then replace the master's, even where the master changed them.",
+                  next: wholeFile
+                    ? "The master changed since your working copy was made, so nothing was copied. Tell the user, and only if they agree, call program_copy_back again with wholeFile and this masterRevision: your working copy then replaces the master whole, and the master as it is now is kept as a timestamped backup."
+                    : "The master changed since your working copy was made, so nothing was copied: T3 can't tell what changed in it. Tell the user, and only if they agree, call program_copy_back again with this masterRevision: your objects and the data they use then replace the master's, even where the master changed them, in a background Blender.",
                 })
               : result({
                   status: "copied",
+                  mode: done.merged === undefined ? "wholeFile" : "objects",
                   ...(done.merged === undefined
                     ? {}
                     : {
@@ -1338,6 +1349,17 @@ const make = Effect.gen(function* () {
                           : { sceneCollection: done.merged.sceneCollection }),
                       }),
                   ...(done.backup === undefined ? {} : { backup: done.backup }),
+                  next: [
+                    done.merged === undefined
+                      ? "The master is now your working copy as saved, and you keep working in this copy."
+                      : "Only the objects in replaced and added, with what they use, reached the master.",
+                    ...(profile.id === BLENDER_PROFILE_ID
+                      ? ["Reload the master's library in any open Blender linking it."]
+                      : []),
+                    done.merged === undefined
+                      ? "Tell the user the whole file was copied back."
+                      : "Tell the user which objects were copied back.",
+                  ].join(" "),
                 }),
           ),
           Effect.catchTags({

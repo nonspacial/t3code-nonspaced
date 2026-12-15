@@ -178,21 +178,23 @@ has open, so copy-back from it needs the program closed. It goes ahead only whil
 still the revision the copy was made from (or last copied back over); otherwise it replaces only the
 revision the person saw, once they agree, so a change made meanwhile is never overwritten unseen. A
 save of the copy between staging and the rename leaves the master alone. A hosted program with the
-master open refuses it, since its next save would undo it. An agent saves the copy over the master
-only on the person's word (`program_copy_back` with `wholeFile`), keeping the old master beside it
-under a timestamped name.
+master open refuses it, since its next save would undo it. An agent's Blender copy-back
+(`program_copy_back` with `objects`) takes this path whenever the master is still that revision:
+nobody else wrote it, so the copy as approved, deletions and scene settings included, is exactly what
+the master should be, and no Blender starts. Only on the person's word does an agent save the copy
+over a master that changed (`wholeFile`), keeping the old master beside it under a timestamped name.
 
-Blender's object-by-object copy-back (`program_copy_back` with `objects`) takes the same checks and
-the same rename. What it renames over the master is a file `blender -b` writes
+Blender's object-by-object copy-back runs only for a master that changed, once the person agrees
+(`objects` with `masterRevision`). It takes the same checks and the same rename. What it renames
+over the master is a file `blender -b` writes
 ([`blenderCopyBack.ts`](../../apps/server/src/hostedProgram/blenderCopyBack.ts)): the master with
 the named objects, and everything they use, appended from the saved copy over those of the same
-name. Taking what they use from the copy is safe only because the master hasn't changed since the
-copy was made, which the revision check proves before Blender starts; T3 can't tell what changed in
-a master that moved, so it asks rather than guess. The run waits in the heavy-run queue under a
+name, which can undo the master's own changes to them; T3 can't tell what changed in a master that
+moved, so it asks rather than guess. The run waits in the heavy-run queue under a
 budget scaled to the two files, holding no lock while it waits or runs, so it never blocks the pane:
 the rename goes ahead only while the master is still the revision Blender read and no program has
-claimed it since, the desktop Blender's included, which is asked again then. The master's last
-version is kept as Blender's own `<name>1`, since a headless Blender leaves no undo history: a copy
+claimed it since, the desktop Blender's included, which is asked again then. On both paths the
+master's last version is kept as Blender's own `<name>1`, since neither leaves undo history: a copy
 (a reflink where the drive can), never a link to the master, whose ctime a link moves, so the
 revision checks would read an untouched master as changed. Each
 agent copy-back keeps a journal from its start until its thread has heard how it went, so the next

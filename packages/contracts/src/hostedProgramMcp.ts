@@ -111,13 +111,13 @@ export const HostedProgramToolCopyBackInput = Schema.Struct({
   objects: Schema.optionalKey(
     Schema.Array(TrimmedNonEmptyString).annotate({
       description:
-        "Blender: the objects you changed or added. Each, with everything it uses, replaces the master's of the same name.",
+        "Blender, always: the objects you changed or added. Used only when the master changed since your copy and you pass `masterRevision`: each, with everything it uses, then replaces the master's of the same name.",
     }),
   ),
   wholeFile: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "Only when the user asks: save the whole working copy over the master, keeping the old one as `<name>.backup-<time>`.",
+        "Only when the user asks: save the whole working copy over the master even where it changed, keeping the old one as `<name>.backup-<time>`.",
     }),
   ),
   masterRevision: Schema.optionalKey(
@@ -139,6 +139,11 @@ export const HostedProgramToolCopyBackResult = Schema.Struct({
    * copying back; T3 tells this thread how it went.
    */
   status: Schema.Literals(["copied", "masterChanged", "masterOpen", "running"]),
+  /**
+   * With `copied`: `wholeFile`, the working copy as saved replaced the master; `objects`, only the
+   * named objects and what they use did, as the master had changed.
+   */
+  mode: Schema.optionalKey(Schema.Literals(["wholeFile", "objects"])),
   /** Objects that replaced the master's of the same name. */
   replaced: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Objects the master didn't have, in the collections they are in in your copy. */

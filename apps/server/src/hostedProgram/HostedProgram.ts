@@ -453,9 +453,9 @@ export interface LaunchOptions {
 /** What a copy-back writes over the master, and what it keeps of the master's last version. */
 export interface CopyBackOptions<R, E> {
   /**
-   * Writes the file that replaces the master at `out`, from the master and the copy as saved, with
-   * no lock held, so it may take as long as it needs; the master is replaced only while it is still
-   * the revision it was as `merge` began. Without it, the copy itself replaces the master.
+   * Writes the file that replaces a master changed since the copy (once `masterRevision` agrees) at
+   * `out`, with no lock held; the master is replaced only while it is still the revision it was as
+   * `merge` began. An unchanged master, or none given, gets the copy itself.
    */
   readonly merge?: (input: {
     readonly master: string;
@@ -491,7 +491,7 @@ export type CopyBackResult<R> =
   | Extract<HostedProgramCopyBackResult, { status: "masterChanged" }>
   | {
       readonly status: "copied";
-      /** What `merge` said it wrote. */
+      /** What `merge` said it wrote; none when the copy itself replaced the master. */
       readonly merged?: R;
       /** Where the master's last version is kept. */
       readonly backup?: string;
