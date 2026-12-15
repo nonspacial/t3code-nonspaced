@@ -30,7 +30,7 @@ export const HostedProgramToolOpenInput = Schema.Struct({
   workingCopy: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "Open a working copy beside the file instead of the file itself. Set it when the user asks for a copy; omit it to use the profile's default.",
+        "A working copy beside the file instead of the file itself. Set it when the user asks for a copy; omit it for the profile's default.",
     }),
   ),
 });
@@ -111,19 +111,19 @@ export const HostedProgramToolCopyBackInput = Schema.Struct({
   objects: Schema.optionalKey(
     Schema.Array(TrimmedNonEmptyString).annotate({
       description:
-        "Blender: the names of the objects you changed or added in your working copy. Each comes back with everything it uses, replacing the master's object and data of the same name.",
+        "Blender: the objects you changed or added. Each, with everything it uses, replaces the master's of the same name.",
     }),
   ),
   wholeFile: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "Save the whole working copy over the master instead. Only when the user asks for that.",
+        "Only when the user asks: save the whole working copy over the master, keeping the old one as `<name>.backup-<time>`.",
     }),
   ),
   masterRevision: Schema.optionalKey(
     Schema.String.annotate({
       description:
-        "Only after `masterChanged`, once the user agrees to copy back anyway: the `masterRevision` it gave. Your objects and the data they use then replace the master's, even where the master changed them.",
+        "Only after `masterChanged` and the user agrees: the `masterRevision` it gave. Your objects and what they use then replace the master's even where it changed them.",
     }),
   ),
 });
@@ -161,7 +161,7 @@ export const HostedProgramToolQuitInput = Schema.Struct({
   save: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "Save first. Without a hook T3 saves with the program's save shortcut and says when it can't confirm the save.",
+        "Save first, through its hook or else its save shortcut; an error says when T3 couldn't confirm the save.",
     }),
   ),
 });
@@ -239,7 +239,7 @@ export const HostedProgramToolScreenshotInput = Schema.Struct({
 });
 export type HostedProgramToolScreenshotInput = typeof HostedProgramToolScreenshotInput.Type;
 
-const Coordinate = Schema.Number.check(Schema.isGreaterThanOrEqualTo(0));
+const Coordinate = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 const Button = Schema.Literals(["left", "right", "middle"]).annotate({
   description: "Default `left`.",
 });
@@ -290,8 +290,7 @@ export const HostedProgramToolInputInput = Schema.Struct({
   profile: Profile,
   role: Schema.optionalKey(Role),
   actions: Schema.NonEmptyArray(HostedProgramInputAction).annotate({
-    description:
-      "Done in order: click, doubleClick, drag, scroll, type, key. Coordinates are pixels of your latest program_screenshot.",
+    description: "Done in order.",
   }),
 });
 export type HostedProgramToolInputInput = typeof HostedProgramToolInputInput.Type;

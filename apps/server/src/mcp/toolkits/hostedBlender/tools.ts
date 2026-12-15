@@ -58,7 +58,7 @@ const HostedBlenderToolFailure = Schema.Union([HostedBlenderToolError, Orchestra
 
 const BlenderStartTool = Tool.make("blender_start", {
   description:
-    "Open a working copy of a `.blend` in this thread's hosted Blender, which the user can watch in the Blender pane. Pass the master, the file the user wants changed, as `path` relative to the thread's workspace root or absolute inside it; with only a file name, find it inside the workspace, never across the disk. T3 copies it to `<name>.wip-<id>.blend` beside it, keeping an earlier copy (held outside the project once the thread finishes, and put back here), and starts Blender on the copy. Edit it with the `blender-hosted` MCP tools. Call again to restart after a crash.",
+    "Open a working copy of a `.blend` in this thread's hosted Blender, which the user can watch in the Blender pane. `path`: the master, the file the user wants changed, relative to the workspace root or absolute inside it; with only a file name, find it inside the workspace, never across the disk. T3 copies it to `<name>.wip-<id>.blend` beside it, keeping an earlier copy (held outside the project once the thread finishes, and put back here), and starts Blender on it. Edit it with the `blender-hosted` MCP tools. Call again to restart after a crash.",
   parameters: HostedBlenderToolStartInput,
   success: HostedBlenderToolStartResult,
   failure: HostedBlenderToolFailure,
@@ -73,7 +73,7 @@ const BlenderStartTool = Tool.make("blender_start", {
 
 const BlenderMasterOpenTool = Tool.make("blender_master_open", {
   description:
-    "Reach a master a Blender already has open, to copy back inside it when `program_copy_back` says `masterOpen`. Returns the MCP server to copy back through: `blender` if the user's desktop Blender has it open, else `blender-master`, the master the user opened in the pane. It never opens a master: with none open, copy back with `program_copy_back`. Once you have saved it, call `program_master_close`.",
+    "When `program_copy_back` says `masterOpen`, reach the Blender that has the master open, to copy back inside it. Returns its MCP server: `blender` for the user's desktop Blender, else `blender-master`, their Master in the pane. It never opens a master. Once you have saved it, call `program_master_close`.",
   parameters: HostedBlenderToolMasterOpenInput,
   success: HostedBlenderToolMasterOpenResult,
   failure: HostedBlenderToolFailure,
@@ -88,7 +88,7 @@ const BlenderMasterOpenTool = Tool.make("blender_master_open", {
 
 const BlenderStatusTool = Tool.make("blender_status", {
   description:
-    "List this thread's hosted Blenders (working copy and master): the file, its status, any recovery copy or held working copy, unsaved changes, and whether your MCP entry reaches it. `heavyRuns` lists every heavy run on the machine, running or waiting: who holds how much memory, and for how long.",
+    "List this thread's hosted Blenders (working copy and master): the file, its status, any recovery copy or held working copy, unsaved changes, and whether your MCP entry reaches it. `heavyRuns`: every heavy run on the machine, running or waiting, with who holds how much memory and for how long.",
   // No `parameters`: an explicit empty struct is not a valid MCP input schema.
   success: HostedBlenderToolStatusResult,
   failure: HostedBlenderToolFailure,
@@ -103,7 +103,7 @@ const BlenderStatusTool = Tool.make("blender_status", {
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenWithoutHostedBlender);
 
 const BlenderQuitTool = Tool.make("blender_quit", {
-  description: "Quit this thread's working Blender. `save: true` saves the working copy first.",
+  description: "Quit this thread's working Blender.",
   parameters: HostedBlenderToolQuitInput,
   success: Schema.Record(Schema.String, Schema.Never),
   failure: HostedBlenderToolFailure,
@@ -132,7 +132,7 @@ const programDependencies = [
 
 const ProgramOpenTool = Tool.make("program_open", {
   description:
-    "Open a program in this thread's Programs pane, on a hidden display the user watches and can take control of. `profile` names the program (\"blender\" for Blender). `path` is the file or folder, absolute or relative to the thread's workspace; with only a name, find it inside the workspace, never across the disk. Each profile opens files its own way by default (Blender: a working copy beside the file; most others: the file itself). Set `workingCopy: true` when the user asks for a copy; Blender always opens a working copy and refuses `workingCopy: false`. Drive the program through the MCP server this returns; with none, use `program_screenshot` and `program_input`. Call again after a crash.",
+    "Open a program in this thread's Programs pane, on a hidden display the user watches and can take control of. `profile` names the program (\"blender\" for Blender). `path` is the file or folder, absolute or relative to the thread's workspace; with only a name, find it inside the workspace, never across the disk. By default Blender opens a working copy beside the file, most others the file itself; Blender refuses `workingCopy: false`. Drive the program through the MCP server this returns; with none, use `program_screenshot` and `program_input`. Call again after a crash.",
   parameters: HostedProgramToolOpenInput,
   success: HostedProgramToolOpenResult,
   failure: HostedBlenderToolFailure,
@@ -147,7 +147,7 @@ const ProgramOpenTool = Tool.make("program_open", {
 
 const ProgramCopyBackTool = Tool.make("program_copy_back", {
   description:
-    "Copy proven changes from your working copy back into its master. Blender: pass the names of the objects you changed or added as `objects`. T3 copies them, with everything they use, from the saved working copy into the master with Blender in the background (no window, queued for memory with the machine's heavy runs) and keeps the master's last version as `<name>.blend1`. Copy-back never deletes an object. `masterChanged`: the master changed since your copy was made, so nothing was copied; tell the user, and only if they agree call again with its `masterRevision`, which replaces your objects and what they use even where the master changed them. `masterOpen`: a Blender has the master open (the user's Master in the Programs pane, or their desktop Blender), so copy back inside it with `program_master_open`. `running`: T3 tells this thread how it went. `wholeFile: true` saves the whole working copy over the master, keeping the old master as `<name>.backup-<time>`: only when the user asks for that.",
+    "Copy proven changes from your working copy into its master. Blender: T3 copies `objects` from the saved working copy in a background Blender (no window, queued with the machine's heavy runs) and keeps the master's last version as `<name>.blend1`. It never deletes objects. `masterChanged`: the master changed since your copy, so nothing was copied; tell the user, and pass `masterRevision` only if they agree. `masterOpen`: a Blender has the master open (the user's Master in the Programs pane, or their desktop Blender); copy back inside it with `program_master_open`. `running`: T3 tells this thread how it went.",
   parameters: HostedProgramToolCopyBackInput,
   success: HostedProgramToolCopyBackResult,
   failure: HostedBlenderToolFailure,
@@ -162,7 +162,7 @@ const ProgramCopyBackTool = Tool.make("program_copy_back", {
 
 const ProgramMasterOpenTool = Tool.make("program_master_open", {
   description:
-    "Blender only: reach a master a Blender already has open, to copy back inside it when `program_copy_back` says `masterOpen`. Returns the MCP server to copy back through: `blender` if the user's desktop Blender has it open, else `blender-master`, the master the user opened in the Programs pane. It never opens a master: with none open, copy back with `program_copy_back`. Once you have saved it, call `program_master_close`.",
+    "Blender only: when `program_copy_back` says `masterOpen`, reach the Blender that has the master open, to copy back inside it. Returns its MCP server: `blender` for the user's desktop Blender, else `blender-master`, their Master in the Programs pane. It never opens a master. Once you have saved it, call `program_master_close`.",
   parameters: HostedProgramToolMasterOpenInput,
   success: HostedProgramToolMasterOpenResult,
   failure: HostedBlenderToolFailure,
@@ -177,7 +177,7 @@ const ProgramMasterOpenTool = Tool.make("program_master_open", {
 
 const ProgramMasterCloseTool = Tool.make("program_master_close", {
   description:
-    "Blender only: end a copy-back inside a master you reached with `program_master_open`, once you have saved it, or when you stop without copying. Your access to it ends, and T3 closes it unless the user shows it in the Programs pane or another thread uses it. `unsaved`: it has unsaved changes, so it stays open; save it and call again, or ask the user.",
+    "Blender only: end a copy-back inside a master reached with `program_master_open`, after saving it or when you stop without copying. Your access ends, and T3 closes it unless the user shows it in the Programs pane or another thread uses it. `unsaved`: it stays open; save it and call again, or ask the user.",
   parameters: HostedProgramToolMasterCloseInput,
   success: HostedProgramToolMasterCloseResult,
   failure: HostedBlenderToolFailure,
@@ -192,7 +192,7 @@ const ProgramMasterCloseTool = Tool.make("program_master_close", {
 
 const ProgramStatusTool = Tool.make("program_status", {
   description:
-    "List this thread's hosted programs (working copy or file, and master): profile, file, folder, whether it has unsaved changes (`unknown` when T3 can't tell: never treat that as saved), whether it waits at its own save prompt, what its control hook supports, its MCP server, port and instance id (also in the program's `T3_PROGRAM_INSTANCE_ID`), your access, and recovery copies. `heavyRuns` lists who holds the machine's memory.",
+    "List this thread's hosted programs (working copy or file, and master): profile, file, folder, unsaved changes (`unknown`: T3 can't tell, never treat it as saved), whether it waits at its own save prompt, what its hook supports, its MCP server, port and instance id (also the program's `T3_PROGRAM_INSTANCE_ID`), your access, and recovery copies. `heavyRuns` lists who holds the machine's memory.",
   success: HostedProgramToolStatusResult,
   failure: HostedBlenderToolFailure,
   dependencies: programDependencies,
@@ -206,7 +206,7 @@ const ProgramStatusTool = Tool.make("program_status", {
 
 const ProgramQuitTool = Tool.make("program_quit", {
   description:
-    "Quit this thread's program. `save: true` saves first, through its hook or its save shortcut; an error says when T3 couldn't confirm the save. Without a hook it closes as its window's ✕ does, so the program may show its own save prompt in the pane for the user to answer (`waitingAtPrompt`).",
+    "Quit this thread's program. Without a hook it closes as its window's ✕ does, so the program may show its own save prompt in the pane for the user to answer (`waitingAtPrompt`).",
   parameters: HostedProgramToolQuitInput,
   success: HostedProgramToolQuitResult,
   failure: HostedBlenderToolFailure,
