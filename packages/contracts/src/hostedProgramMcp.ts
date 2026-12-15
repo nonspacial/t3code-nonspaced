@@ -106,6 +106,56 @@ export const HostedProgramToolMasterCloseResult = Schema.Struct({
 });
 export type HostedProgramToolMasterCloseResult = typeof HostedProgramToolMasterCloseResult.Type;
 
+export const HostedProgramToolCopyBackInput = Schema.Struct({
+  profile: Profile,
+  objects: Schema.optionalKey(
+    Schema.Array(TrimmedNonEmptyString).annotate({
+      description:
+        "Blender: the names of the objects you changed or added in your working copy. Each comes back with everything it uses, replacing the master's object and data of the same name.",
+    }),
+  ),
+  wholeFile: Schema.optionalKey(
+    Schema.Boolean.annotate({
+      description:
+        "Save the whole working copy over the master instead. Only when the user asks for that.",
+    }),
+  ),
+  masterRevision: Schema.optionalKey(
+    Schema.String.annotate({
+      description:
+        "Only after `masterChanged`, once the user agrees to copy back anyway: the `masterRevision` it gave. Your objects and the data they use then replace the master's, even where the master changed them.",
+    }),
+  ),
+});
+export type HostedProgramToolCopyBackInput = typeof HostedProgramToolCopyBackInput.Type;
+
+export const HostedProgramToolCopyBackResult = Schema.Struct({
+  profile: HostedProgramProfileId,
+  /** The master, absolute. */
+  master: Schema.optionalKey(Schema.String),
+  /**
+   * `copied`: done. `masterChanged`: the master changed since your copy was made, so nothing was
+   * copied. `masterOpen`: a Blender has the master open, so copy back inside it. `running`: still
+   * copying back; T3 tells this thread how it went.
+   */
+  status: Schema.Literals(["copied", "masterChanged", "masterOpen", "running"]),
+  /** Objects that replaced the master's of the same name. */
+  replaced: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Objects the master didn't have, in the collections they are in in your copy. */
+  added: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Objects whose collection in your copy the master doesn't have: they went into the scene's. */
+  sceneCollection: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Data your objects use (`kind:name`) that replaced the master's of the same name. */
+  alsoReplaced: Schema.optionalKey(Schema.Array(Schema.String)),
+  /** Where the master's last version is kept. */
+  backup: Schema.optionalKey(Schema.String),
+  /** With `masterChanged`: the master's version now, for a copy-back the user agreed to. */
+  masterRevision: Schema.optionalKey(Schema.String),
+  /** What to do next. */
+  next: Schema.optionalKey(Schema.String),
+});
+export type HostedProgramToolCopyBackResult = typeof HostedProgramToolCopyBackResult.Type;
+
 export const HostedProgramToolQuitInput = Schema.Struct({
   profile: Profile,
   save: Schema.optionalKey(

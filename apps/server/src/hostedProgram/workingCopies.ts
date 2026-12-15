@@ -274,7 +274,7 @@ const sameFile = (a: FileSystem.File.Info, b: FileSystem.File.Info) =>
   Option.isSome(a.ino) && Option.isSome(b.ino) && a.dev === b.dev && a.ino.value === b.ino.value;
 
 /** Whether two files hold the same bytes; false when either can't be read through. */
-export const sameContents = Effect.fnUntraced(function* (a: string, b: string) {
+export const sameBytes = Effect.fnUntraced(function* (a: string, b: string) {
   const fileSystem = yield* FileSystem.FileSystem;
   return yield* Effect.scoped(
     Effect.gen(function* () {
@@ -567,6 +567,12 @@ export const stageBesideMaster = Effect.fnUntraced(function* (copy: OpenMediaFil
   yield* keepAccess(master, partial).pipe(Effect.mapError(accessNotKept));
   return partial;
 });
+
+/** Gives a file written beside the master the master's access, as a staged copy gets it. */
+export const takeMasterAccess = (master: string, target: string) =>
+  keepAccess(master, target).pipe(
+    Effect.mapError((cause) => new WorkingCopyFailure({ reason: "accessNotKept", cause })),
+  );
 
 /**
  * Gives `target` exactly `source`'s access, checked after: its owner and group, then its mode,

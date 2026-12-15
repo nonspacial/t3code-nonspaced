@@ -130,6 +130,18 @@ const parseStartTime = (stat: string) => {
   return fields[0] === "Z" || fields[0] === "X" ? undefined : fields[19];
 };
 
+/**
+ * A Linux process's start time, which tells it apart from a later one that reuses its pid, as a
+ * `ProcessRef` keeps it; undefined once it has exited.
+ */
+export const processStartTime = (pid: number) =>
+  Effect.flatMap(FileSystem.FileSystem, (fileSystem) =>
+    fileSystem.readFileString(`/proc/${pid}/stat`).pipe(
+      Effect.map(parseStartTime),
+      Effect.orElseSucceed(() => undefined),
+    ),
+  );
+
 const parseMemAvailable = (meminfo: string) => {
   const kib = /^MemAvailable:\s+(\d+) kB$/m.exec(meminfo)?.[1];
   return kib === undefined ? undefined : Number(kib) * 1024;
@@ -192,10 +204,7 @@ const make = Effect.gen(function* () {
 
   const readStartTime = (pid: number) =>
     linux
-      ? fileSystem.readFileString(`/proc/${pid}/stat`).pipe(
-          Effect.map(parseStartTime),
-          Effect.orElseSucceed(() => undefined),
-        )
+      ? processStartTime(pid).pipe(Effect.provideService(FileSystem.FileSystem, fileSystem))
       : Effect.succeed("");
 
   // systemd-run reaches the user manager through D-Bus or the runtime dir; supply the

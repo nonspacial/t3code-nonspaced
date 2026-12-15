@@ -8,6 +8,7 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
   type HeavyRunQueueStatus,
+  HostedBlenderError,
   type HostedBlenderMasterState,
   type HostedBlenderOpenInput,
   type HostedBlenderQuitInput,
@@ -20,9 +21,11 @@ import {
 } from "@t3tools/contracts";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import type * as Scope from "effect/Scope";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
@@ -44,6 +47,11 @@ import { AgentProfiles, fixedProfiles, ShippedProfiles } from "../hostedProgram/
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import { readFileRevision } from "../assets/MediaFile.ts";
+import { OrchestratorCommandPreviouslyRejectedError } from "../orchestration-v2/Orchestrator.ts";
+import * as ServerConfig from "../config.ts";
+import { AgentWaitTimings } from "../hostedProgram/ProgramAgents.ts";
+import type { CopyBackPhase } from "../hostedProgram/HostedProgram.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 import * as McpToolAccessTestkit from "./McpToolAccess.testkit.ts";
@@ -410,8 +418,8 @@ const statusRows: ReadonlyArray<{
       expect(result.structuredContent).toEqual({
         ...workingOnly,
         heavyRuns: [
-          "[a1] this thread (rig_chain.py) uses 12.0 GB of its 30.0 GB budget, running 14 min, about 26 min left",
-          "[b2] thread-other (render.py) uses 40.0 GB of its 48.0 GB budget, running 5 min",
+          "[a1] this thread (rig_chain.py) uses 12.0 GB, running 14 min, about 26 min left",
+          "[b2] thread-other (render.py) uses 40.0 GB, running 5 min",
           `[c3] check-suite ${"x".repeat(47)}… (check_all.py) needs 64.0 GB, waiting 3 min`,
         ],
       }),
@@ -621,7 +629,7 @@ const statusRows: ReadonlyArray<{
             role: "master",
             agentAccess: false,
             agentAccessRefused: "untestedBlenderLab",
-            agentAccessHelp: expect.stringContaining("blender_master_open again"),
+            agentAccessHelp: expect.stringContaining("then call program_copy_back"),
           },
         ],
       }),
@@ -813,9 +821,44 @@ const programLayerFor = (input: {
   readonly programs?: ReadonlyArray<HostedProgram.RunningProgram>;
   /** What Blender's setup check found of Blender; unchecked by default. */
   readonly blenderCheck?: "ok" | "missing";
+  /** Each copy-back asked of the service, with a heavy-run queue to merge through. */
+  readonly copyBacks?: Array<{ readonly merge: boolean; readonly backup: string | undefined }>;
+  /** The service refuses each copy-back so; by default it copies. */
+  readonly copyBackRefused?: "masterOpen" | "copyUnsaved";
+  /** A copy-back that reaches these steps, runs `after`, and never ends, as a server stops it. */
+  readonly copyBackStops?: {
+    readonly phases: ReadonlyArray<CopyBackPhase>;
+    readonly after?: () => void;
+  };
+  /** The server's own folder, which keeps copy-back journals; none by default. */
+  readonly baseDir?: string;
+  /** The thread's workspace and its master there. */
+  readonly workspace?: string;
+  readonly masterPath?: string;
+  /** Each message T3 sends a thread. */
+  readonly sends?: Queue.Queue<{ readonly commandId: string; readonly text: string }>;
+  /** T3 holds the first message id it is sent as rejected, as it does a spent one. */
+  readonly spentFirstId?: { first?: string };
 }) =>
   McpHttpServer.layerHostedProgramToolkit.pipe(
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+    Layer.provide(
+      input.copyBacks === undefined
+        ? Layer.empty
+        : Layer.mock(HeavyRunQueue.HeavyRunQueue)({ stateDir: "/state" }),
+    ),
+    Layer.provide(
+      input.baseDir === undefined
+        ? Layer.empty
+        : ServerConfig.layerTest(process.cwd(), input.baseDir),
+    ),
+    // A call past its budget answers at once.
+    Layer.provide(
+      Layer.succeed(AgentWaitTimings, {
+        callBudget: input.copyBackStops === undefined ? Duration.seconds(30) : Duration.millis(20),
+        recheck: Duration.seconds(10),
+      }),
+    ),
     Layer.provideMerge(
       Layer.mergeAll(
         Layer.mock(HostedProgram.HostedProgram)({
@@ -835,10 +878,41 @@ const programLayerFor = (input: {
               ),
             ),
           programs: () => Effect.succeed(input.programs ?? []),
+          copyBack: (_copy, options) =>
+            Effect.suspend(() => {
+              const stops = input.copyBackStops;
+              if (stops !== undefined) {
+                return Effect.forEach(
+                  stops.phases,
+                  (phase) => options?.onPhase?.(phase) ?? Effect.void,
+                ).pipe(
+                  Effect.andThen(Effect.sync(() => stops.after?.())),
+                  Effect.andThen(Effect.never),
+                );
+              }
+              input.copyBacks?.push({
+                merge: options?.merge !== undefined,
+                backup: options?.backup,
+              });
+              return input.copyBackRefused === undefined
+                ? Effect.succeed({ status: "copied" as const, backup: `${workspace}/hero.blend1` })
+                : Effect.fail(new HostedBlenderError({ reason: input.copyBackRefused }));
+            }),
           // The caller's session holds a live grant, as it does while its MCP reaches Blender.
           agentGrant: () => Effect.succeed({ _tag: "granted", grant: "launch-1", port: 41234 }),
           keptPrograms: () => Effect.succeed([]),
-          masterState: () => Stream.succeed({ status: "none" }),
+          masterState: () =>
+            Stream.succeed(
+              input.masterPath === undefined
+                ? { status: "none" }
+                : {
+                    profile: "blender",
+                    status: "notOpen",
+                    relativePath: input.masterPath,
+                    desktop: null,
+                    desktopDirty: false,
+                  },
+            ),
           agentListener: () =>
             Effect.succeed({
               state: "ready",
@@ -898,8 +972,28 @@ const programLayerFor = (input: {
                           : input.runtimeMode,
                     }),
               }),
-              worktreePath: workspace,
+              worktreePath: input.workspace ?? workspace,
             }),
+          sendToThread: (send) => {
+            const spent = input.spentFirstId;
+            if (spent !== undefined) {
+              spent.first ??= send.commandId;
+              if (spent.first === send.commandId) {
+                return Effect.fail(
+                  new OrchestratorCommandPreviouslyRejectedError({
+                    commandId: send.commandId,
+                    commandType: "thread.send",
+                    detail: "spent",
+                  }),
+                );
+              }
+            }
+            return (
+              input.sends === undefined
+                ? Effect.void
+                : Queue.offer(input.sends, { commandId: send.commandId, text: send.text })
+            ).pipe(Effect.as({} as ThreadManagement.ThreadManagementSendResult));
+          },
         }),
         Layer.mock(ProjectService.ProjectService)({}),
       ),
@@ -937,6 +1031,7 @@ describe("program_* tools", () => {
             .map(({ tool }) => tool.name),
         ).pipe(Effect.provideService(McpInvocationContext.McpInvocationContext, scope));
       expect((yield* visibleTo(programsCaller)).toSorted()).toEqual([
+        "program_copy_back",
         "program_input",
         "program_master_close",
         "program_master_open",
@@ -1007,6 +1102,161 @@ describe("program_* tools", () => {
         expect(inputs).toHaveLength(1);
       });
     },
+  );
+
+  it.effect(
+    "copy back without opening a master Blender, and leave a master a Blender has open to it",
+    () => {
+      const copyBacks: Array<{ readonly merge: boolean; readonly backup: string | undefined }> = [];
+      const opens: Array<{ readonly profile: string }> = [];
+      return Effect.gen(function* () {
+        const copied = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: ["Cube", "Cube"] },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        expect(copied.structuredContent).toMatchObject({ status: "copied" });
+        // Merged headless, keeping the master's last version; the whole file only on request.
+        const whole = yield* call(
+          "program_copy_back",
+          { profile: "blender", wholeFile: true },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        expect(whole.isError).toBe(false);
+        expect(copyBacks).toEqual([
+          { merge: true, backup: "previous" },
+          { merge: false, backup: "timestamped" },
+        ]);
+        expect(opens, "no Blender opened for it").toEqual([]);
+        const open = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: ["Cube"] },
+          programsCaller,
+        ).pipe(
+          Effect.provide(
+            programLayerFor({ state: fakecadState, copyBacks, copyBackRefused: "masterOpen" }),
+          ),
+        );
+        expect(open.structuredContent).toMatchObject({ status: "masterOpen" });
+        expect(JSON.stringify(open.structuredContent)).toContain("program_master_open");
+        const planned = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: ["Cube"] },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, plan: true })));
+        expect(planned.isError).toBe(true);
+        expect(copyBacks).toHaveLength(3);
+      });
+    },
+  );
+
+  it.live(
+    "tell the thread how a copy-back a server stop ended went, and clear what it staged",
+    () =>
+      Effect.gen(function* () {
+        const dir = NodeFS.realpathSync(
+          NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-copy-back-journal-")),
+        );
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+        );
+        const master = NodePath.join(dir, "hero.blend");
+        NodeFS.writeFileSync(master, "master\n");
+        const sends = yield* Queue.unbounded<{
+          readonly commandId: string;
+          readonly text: string;
+        }>();
+        const stopping = (phases: ReadonlyArray<CopyBackPhase>, after?: () => void) =>
+          programLayerFor({
+            state: fakecadState,
+            copyBacks: [],
+            copyBackStops: { phases, ...(after === undefined ? {} : { after }) },
+            baseDir: NodePath.join(dir, "server"),
+            workspace: dir,
+            masterPath: "hero.blend",
+            sends,
+          });
+        const spent: { first?: string } = {};
+        const restarted = programLayerFor({
+          state: fakecadState,
+          baseDir: NodePath.join(dir, "server"),
+          workspace: dir,
+          sends,
+          spentFirstId: spent,
+        });
+        const staging = (name: string) => {
+          const folder = NodePath.join(dir, name);
+          NodeFS.mkdirSync(folder);
+          NodeFS.writeFileSync(NodePath.join(folder, "hero.blend"), "merged\n");
+          return folder;
+        };
+        const before = (yield* readFileRevision(master))!;
+
+        // Refused within the call (its copy unsaved): the call said so, and nothing is left to tell.
+        const refused = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: ["Torus"] },
+          programsCaller,
+        ).pipe(
+          Effect.provide(
+            programLayerFor({
+              state: fakecadState,
+              copyBacks: [],
+              copyBackRefused: "copyUnsaved",
+              baseDir: NodePath.join(dir, "server"),
+              workspace: dir,
+              masterPath: "hero.blend",
+              sends,
+            }),
+          ),
+        );
+        expect(refused.isError).toBe(true);
+
+        // Stopped as Blender merged: the master is as it was, and the staging folder goes.
+        const merging = staging(".t3-copy-back-one");
+        const running = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: ["Cape"] },
+          programsCaller,
+        ).pipe(Effect.provide(stopping([{ phase: "merging", staging: merging, before }])));
+        expect(running.structuredContent).toMatchObject({ status: "running" });
+        // Its first id held as rejected, the report goes again under a fresh one.
+        const stopped = yield* Effect.provide(Queue.take(sends), restarted);
+        expect(stopped.commandId).not.toBe(spent.first);
+        expect(stopped.text).toContain("before it replaced the master, so the master is as it was");
+        expect(stopped.text).toContain("Cape");
+        expect(NodeFS.existsSync(merging)).toBe(false);
+        expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
+
+        // Stopped just after the rename: the thread hears the copy-back landed.
+        const installing = staging(".t3-copy-back-two");
+        const staged = NodePath.join(installing, "hero.blend");
+        yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: ["Cape"] },
+          programsCaller,
+        ).pipe(
+          Effect.provide(
+            stopping(
+              [
+                {
+                  phase: "installing",
+                  staging: installing,
+                  before,
+                  staged: yield* readFileRevision(staged),
+                },
+              ],
+              () => NodeFS.renameSync(staged, master),
+            ),
+          ),
+        );
+        const landed = yield* Effect.provide(Queue.take(sends), restarted);
+        expect(landed.text).toContain("the master has Cape now");
+        expect(NodeFS.existsSync(installing)).toBe(false);
+        // Told once: a later start finds nothing left to tell.
+        yield* Effect.provide(Effect.void, restarted);
+        expect(yield* Queue.size(sends)).toBe(0);
+      }).pipe(Effect.scoped),
   );
 
   it.effect("never name Blender's private listener port in status", () =>

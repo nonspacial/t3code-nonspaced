@@ -11,6 +11,7 @@ import {
   type HostedProgramProfile,
   type HostedProgramProfileDraft,
   type HostedProgramProfileId,
+  type HostedProgramToolCopyBackResult,
   type HostedProgramToolMasterCloseResult,
   type HostedProgramToolMasterOpenResult,
   type HostedProgramToolOpenResult,
@@ -22,7 +23,9 @@ import {
   type HostedProgramToolScreenshotResult,
   type HostedProgramToolStatusResult,
   hostedProgramMcpServers,
-  type ThreadId,
+  CommandId,
+  MessageId,
+  ThreadId,
 } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -35,8 +38,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
+import { SPENT_ID } from "../heavyRun/AgentHeavyRuns.ts";
+import { processStartTime } from "../heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
@@ -49,6 +55,16 @@ import {
   openAgentMaster,
 } from "./agentMaster.ts";
 import { startAgentWorkingCopy, workingAccessHelp } from "./agentWorkingCopy.ts";
+import { type BlenderCopyBackReport, runBlenderCopyBack } from "./blenderCopyBack.ts";
+import {
+  type CopyBackJournal,
+  copyBackJournalDir,
+  reconcileCopyBackJournals,
+  removeCopyBackJournal,
+  writeCopyBackJournal,
+} from "./copyBackJournal.ts";
+import * as ServerConfig from "../config.ts";
+import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
 import { hookSupports } from "./controlHook.ts";
 import { hasHookExtension, hookFactsOf } from "./programHooks.ts";
 import * as HostedProgram from "./HostedProgram.ts";
@@ -364,6 +380,19 @@ export class ProgramAgents extends Context.Service<
     readonly masterOpen: (
       call: AgentCall & { readonly path: string },
     ) => Effect.Effect<HostedProgramToolMasterOpenResult, HostedProgramToolError>;
+    /**
+     * The agent's changes into the master of its working copy: Blender's named objects, through a
+     * headless Blender in the heavy-run queue, or the whole copy on the user's word. A master a
+     * Blender has open is left to that Blender. Past the call's budget it answers `running`, and
+     * the thread hears how it went.
+     */
+    readonly copyBack: (
+      call: AgentCall & {
+        readonly objects?: ReadonlyArray<string> | undefined;
+        readonly wholeFile?: boolean | undefined;
+        readonly masterRevision?: string | undefined;
+      },
+    ) => Effect.Effect<HostedProgramToolCopyBackResult, HostedProgramToolError>;
     /** The agent's copy-back is done: the master closes unless the user shows it. */
     readonly masterClose: (
       call: AgentCall,
@@ -417,12 +446,12 @@ export class ProgramAgents extends Context.Service<
       readonly session: string;
       readonly path: string;
     }) => Effect.Effect<Opening<HostedBlenderToolStartResult>, HostedProgramToolError>;
-    /** `blender_master_open`: the thread's master, once the machine has room for it. */
+    /** `blender_master_open`: the thread's master, while a Blender has it open; it never waits. */
     readonly openBlenderMaster: (call: {
       readonly threadId: ThreadId;
       readonly session: string;
       readonly path: string;
-    }) => Effect.Effect<Opening<HostedBlenderToolMasterOpenResult>, HostedProgramToolError>;
+    }) => Effect.Effect<HostedBlenderToolMasterOpenResult, HostedProgramToolError>;
   }
 >()("t3/hostedProgram/ProgramAgents") {}
 
@@ -475,6 +504,49 @@ const programError = (profile: HostedProgramProfile, tool: string) => (error: Ho
                 : error.message,
   });
 
+/** A copy-back refused before anything was copied, in the agent's words. */
+const copyBackRefusal = (profile: HostedProgramProfile, error: HostedProgramError) =>
+  new HostedProgramToolError({
+    reason:
+      error.reason === "noWorkingCopy"
+        ? `This thread has no working copy of a ${profile.name} file to copy back. Copy-back takes the working copy program_open made last in this thread.`
+        : error.reason === "copyUnsaved"
+          ? `Your working copy has unsaved changes, and copy-back takes it as saved. Save it (in Blender, bpy.ops.wm.save_mainfile() through blender-hosted), then call program_copy_back again.`
+          : error.reason === "copyUnsavedUnknown"
+            ? `T3 can't tell yet whether your working copy is saved. Save it, then call program_copy_back again in a moment.`
+            : error.reason === "copyChanged"
+              ? "Your working copy was saved again while copying back, so nothing was copied. Call program_copy_back again."
+              : error.reason === "copyFailed" || error.reason === "masterAccessNotKept"
+                ? `${error.message} The master is as it was.`
+                : programError(profile, "program_copy_back")(error).reason,
+  });
+
+const copyBackText = (done: HostedProgramToolCopyBackResult) => {
+  const list = (names: ReadonlyArray<string> | undefined) =>
+    names === undefined || names.length === 0 ? "none" : names.join(", ");
+  switch (done.status) {
+    case "copied":
+      return [
+        `program_copy_back copied back into ${done.master ?? "the master"}.`,
+        ...(done.replaced === undefined
+          ? []
+          : [
+              `Replaced: ${list(done.replaced)}. Added: ${list(done.added)}. Data they use that replaced the master's: ${list(done.alsoReplaced)}.`,
+            ]),
+        ...(done.sceneCollection === undefined
+          ? []
+          : [
+              `In the scene's own collection, since the master has none of the collection they are in in your copy: ${list(done.sceneCollection)}.`,
+            ]),
+        ...(done.backup === undefined
+          ? []
+          : [`The master's last version is kept as ${done.backup}.`]),
+      ].join(" ");
+    default:
+      return `program_copy_back: ${done.status}. ${done.next ?? ""}${done.masterRevision === undefined ? "" : ` masterRevision: ${done.masterRevision}`}`;
+  }
+};
+
 /** How a launch refuses an open let through to join a program, once it would start one. */
 const NEEDS_ADMISSION = new HostedProgramError({ reason: "needsAdmission" }).message;
 
@@ -488,17 +560,6 @@ const waitingOpen = (
   profile: profile.id,
   opened,
   ...(master === undefined ? {} : { master }),
-  status: "waiting",
-  waiting,
-});
-
-const waitingMaster = (
-  profile: HostedProgramProfile,
-  master: string,
-  waiting: string,
-): HostedProgramToolMasterOpenResult => ({
-  profile: profile.id,
-  master,
   status: "waiting",
   waiting,
 });
@@ -973,15 +1034,13 @@ const make = Effect.gen(function* () {
   const openBlenderMaster: ProgramAgents["Service"]["openBlenderMaster"] = Effect.fn(
     "ProgramAgents.openBlenderMaster",
   )(function* (call) {
-    const target = yield* blenderTarget(call, "master", "blender_master_open");
-    return yield* whenRoom(
-      target,
-      openAgentMaster({
-        threadId: call.threadId,
-        path: call.path,
-        agentSession: call.session,
-      }).pipe(Effect.provideContext(context)),
-    );
+    yield* blenderTarget(call, "master", "blender_master_open");
+    // It only joins a Blender that has the master open, so it never waits for memory.
+    return yield* openAgentMaster({
+      threadId: call.threadId,
+      path: call.path,
+      agentSession: call.session,
+    }).pipe(Effect.provideContext(context));
   }, Effect.provideContext(context));
 
   const open: ProgramAgents["Service"]["open"] = Effect.fn("ProgramAgents.open")(function* (call) {
@@ -997,7 +1056,7 @@ const make = Effect.gen(function* () {
       if (call.workingCopy === false) {
         return yield* new HostedProgramToolError({
           reason:
-            "An agent's Blender always opens a working copy of the .blend. To change the master itself, copy proven changes back with program_master_open.",
+            "An agent's Blender always opens a working copy of the .blend. To change the master itself, copy proven changes back with program_copy_back.",
         });
       }
       const room = yield* startBlender({
@@ -1107,11 +1166,10 @@ const make = Effect.gen(function* () {
       }
       const start = yield* starting(call, "program_master_open");
       const { profile } = start;
-      const room = yield* openBlenderMaster(call);
-      if (room._tag === "waiting") return waitingMaster(profile, call.path, room.waiting);
+      const opened = yield* openBlenderMaster(call);
       // The desktop server is the person's own; `blender-master` only if this session has it.
       const held = yield* sessionMcpServer(call.threadId, call.session, profile, "master");
-      const { mcpServer, ...rest } = room.value;
+      const { mcpServer, ...rest } = opened;
       return {
         profile: profile.id,
         ...rest,
@@ -1138,6 +1196,280 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.provideContext(context));
     return { profile: call.profile, status };
   });
+
+  /** Copy-backs still running, by thread and profile: a second call hears about the first. */
+  const copyBacks = new Map<string, { readonly master: string | undefined }>();
+  let copyBackCount = 0;
+  // Without a state folder (as in tests) a copy-back keeps no journal.
+  const journals = Option.map(yield* Effect.serviceOption(ServerConfig.ServerConfig), (config) =>
+    copyBackJournalDir(path, config.stateDir),
+  );
+  /** Keeps the journal in step; a write that fails only means a restart can't tell the thread. */
+  const journal = (id: string, entry: CopyBackJournal) =>
+    Option.match(journals, {
+      onNone: () => Effect.void,
+      onSome: (dir) =>
+        writeCopyBackJournal(dir, id, entry).pipe(
+          Effect.provideContext(context),
+          Effect.catch((cause) =>
+            Effect.logWarning("couldn't keep a copy-back's journal", { cause }),
+          ),
+        ),
+    });
+  const forget = (id: string) =>
+    Option.match(journals, {
+      onNone: () => Effect.void,
+      onSome: (dir) =>
+        removeCopyBackJournal(dir, id).pipe(Effect.provideContext(context), Effect.ignore),
+    });
+
+  const copyBack: ProgramAgents["Service"]["copyBack"] = Effect.fn("ProgramAgents.copyBack")(
+    function* (call) {
+      const { profile } = yield* changing(call, "program_copy_back");
+      const objects = [...new Set(call.objects ?? [])];
+      const wholeFile = call.wholeFile === true;
+      if (wholeFile === objects.length > 0) {
+        return yield* new HostedProgramToolError({
+          reason:
+            "Pass `objects`, the names of the objects you changed, or `wholeFile: true` when the user asked to save the working copy over the master; one of them.",
+        });
+      }
+      if (!wholeFile && profile.id !== BLENDER_PROFILE_ID) {
+        return yield* new HostedProgramToolError({
+          reason: `Only Blender copies back objects. For ${profile.name}, pass \`wholeFile: true\` once the user asks to save the working copy over the master, or ask them to use Copy back in the Programs pane.`,
+        });
+      }
+      const root = yield* threadWorkspaceRoot(call.threadId);
+      const known = Option.getOrUndefined(
+        yield* Stream.runHead(hostedPrograms.masterState(call.threadId, profile.id)),
+      );
+      const master =
+        root === undefined || known === undefined || known.status === "none"
+          ? undefined
+          : path.join(root, known.relativePath);
+      const key = `${call.threadId}\u0000${profile.id}`;
+      if (copyBacks.has(key)) {
+        return {
+          profile: profile.id,
+          ...(copyBacks.get(key)!.master === undefined
+            ? {}
+            : { master: copyBacks.get(key)!.master! }),
+          status: "running" as const,
+          next: "Your earlier copy-back is still running. T3 tells this thread how it went when it ends.",
+        } satisfies HostedProgramToolCopyBackResult;
+      }
+      const result = (fields: Omit<HostedProgramToolCopyBackResult, "profile" | "master">) =>
+        ({
+          profile: profile.id,
+          ...(master === undefined ? {} : { master }),
+          ...fields,
+        }) satisfies HostedProgramToolCopyBackResult;
+      const merge = Option.match(queue, {
+        onNone: () => undefined,
+        onSome:
+          (found) => (input: { master: string; copy: string; out: string; program: string }) =>
+            runBlenderCopyBack({ queue: found, holder: call.threadId, objects, ...input }).pipe(
+              Effect.provideContext(context),
+            ),
+      });
+      if (!wholeFile && merge === undefined) {
+        return yield* new HostedProgramToolError({
+          reason:
+            "This T3 server has no heavy-run queue (its state folder could not be opened), so it can't copy back without opening Blender. Ask the user to open the master in the Programs pane, then call program_master_open.",
+        });
+      }
+      // Unique to this server's process, and never reused across restarts.
+      const id = `${process.pid}-${yield* Clock.currentTimeMillis}-${++copyBackCount}`;
+      let entry: CopyBackJournal = {
+        threadId: call.threadId,
+        ...(master === undefined ? {} : { master }),
+        ...(wholeFile ? {} : { objects }),
+        phase: "started",
+      };
+      yield* journal(id, entry);
+      const onPhase = (phase: HostedProgram.CopyBackPhase) => {
+        entry = { ...entry, ...phase };
+        return journal(id, entry);
+      };
+      const work = hostedPrograms
+        .copyBack<BlenderCopyBackReport | undefined, HostedProgramToolError>(
+          {
+            threadId: call.threadId,
+            profile: profile.id,
+            ...(call.masterRevision === undefined ? {} : { masterRevision: call.masterRevision }),
+          },
+          wholeFile
+            ? { backup: "timestamped", onPhase }
+            : {
+                backup: "previous",
+                onPhase,
+                merge: (input) =>
+                  merge!(input).pipe(
+                    Effect.mapError(
+                      (stopped) =>
+                        new HostedProgramToolError({
+                          reason:
+                            stopped.output === undefined
+                              ? stopped.message
+                              : `${stopped.message} The end of Blender's output:\n${stopped.output}`,
+                        }),
+                    ),
+                  ),
+              },
+        )
+        .pipe(
+          Effect.map((done) =>
+            done.status === "masterChanged"
+              ? result({
+                  status: "masterChanged",
+                  masterRevision: done.masterRevision,
+                  next: "The master changed since your working copy was made, so nothing was copied: T3 can't tell what changed in it. Tell the user, and only if they agree, call program_copy_back again with this masterRevision: your objects and the data they use then replace the master's, even where the master changed them.",
+                })
+              : result({
+                  status: "copied",
+                  ...(done.merged === undefined
+                    ? {}
+                    : {
+                        replaced: done.merged.replaced,
+                        added: done.merged.added,
+                        alsoReplaced: done.merged.alsoReplaced,
+                        ...(done.merged.sceneCollection.length === 0
+                          ? {}
+                          : { sceneCollection: done.merged.sceneCollection }),
+                      }),
+                  ...(done.backup === undefined ? {} : { backup: done.backup }),
+                }),
+          ),
+          Effect.catchTags({
+            HostedBlenderError: (error) =>
+              error.reason === "masterOpen"
+                ? Effect.succeed(
+                    result({
+                      status: "masterOpen",
+                      next: wholeFile
+                        ? "A Blender has the master open (the user's Master in the Programs pane, or their desktop Blender), and T3 never saves over it there. Ask the user to close it first, or copy your objects back inside it with program_master_open."
+                        : "A Blender has the master open (the user's Master in the Programs pane, or their desktop Blender), so copy back inside it: call program_master_open and follow Blender's copy-back steps.",
+                    }),
+                  )
+                : Effect.fail(copyBackRefusal(profile, error)),
+          }),
+        );
+      const finished = yield* Deferred.make<
+        HostedProgramToolCopyBackResult,
+        HostedProgramToolError
+      >();
+      copyBacks.set(key, { master });
+      yield* work.pipe(
+        Effect.exit,
+        Effect.flatMap((exit) => Deferred.done(finished, exit)),
+        Effect.ensuring(Effect.sync(() => copyBacks.delete(key))),
+        Effect.forkIn(layerScope, { startImmediately: true }),
+      );
+      // Answered within the call, success or refusal, the agent has heard: nothing to keep.
+      const answered = yield* Deferred.await(finished).pipe(
+        Effect.exit,
+        Effect.timeoutOption(timings.callBudget),
+      );
+      if (Option.isSome(answered)) {
+        yield* forget(id);
+        return yield* answered.value;
+      }
+      // Past the call's budget: the thread hears how it went, as a heavy run's result reaches it,
+      // and the journal keeps what it is told until it has been.
+      yield* Deferred.await(finished).pipe(
+        Effect.match({
+          onSuccess: (done) => copyBackText(done),
+          onFailure: (refused) => `program_copy_back stopped: ${refused.reason}`,
+        }),
+        Effect.tap((text) => journal(id, { ...entry, phase: "done", text })),
+        Effect.flatMap((text) => tellThread({ id, threadId: call.threadId, text })),
+        Effect.flatMap((told) => (told ? forget(id) : Effect.void)),
+        Effect.forkIn(layerScope, { startImmediately: true }),
+      );
+      return result({
+        status: "running",
+        next: "Still copying back (a large master, or waiting for memory). T3 tells this thread how it went when it ends; carry on meanwhile.",
+      });
+    },
+    Effect.provideContext(context),
+  );
+
+  /**
+   * A copy-back's end, told to its thread after the call that asked returned. Its ids come from
+   * the copy-back's, so a send repeated after a restart replays instead of telling twice. True
+   * once told, or once there is no thread left to tell.
+   */
+  const tellThread = Effect.fn("ProgramAgents.tellCopyBack")(function* (input: {
+    readonly id: string;
+    readonly threadId: string;
+    readonly text: string;
+  }) {
+    const threadId = ThreadId.make(input.threadId);
+    const shell = yield* threads.getThreadShell(threadId).pipe(Effect.orElseSucceed(() => null));
+    if (shell === null || shell.deletedAt != null || shell.archivedAt != null) return true;
+    const { id, text } = input;
+    // A send T3 rejected holds its ids as rejected, so the next try takes fresh ones; any other
+    // failure tries the same ids again, which replays a send that landed.
+    let attempt = 0;
+    const send = Effect.suspend(() => {
+      const key = attempt === 0 ? id : `${id}:${attempt}`;
+      return threads
+        .sendToThread({
+          projectId: shell.projectId,
+          commandId: CommandId.make(`program-copy-back:${key}`),
+          threadId,
+          messageId: MessageId.make(`program-copy-back-message:${key}`),
+          text,
+          attachments: [],
+          // Steers a running turn and starts an idle one, as a heavy run's result does.
+          mode: "auto",
+          createdBy: "system",
+          creationSource: "server",
+        })
+        .pipe(
+          Effect.tapError((error) =>
+            Effect.sync(() => {
+              if (SPENT_ID.has(error._tag)) attempt += 1;
+            }),
+          ),
+        );
+    });
+    return yield* send.pipe(
+      Effect.retry({ times: 4, schedule: Schedule.exponential("1 second") }),
+      Effect.as(true),
+      Effect.catch((cause) =>
+        Effect.logWarning("couldn't tell a thread how its copy-back went", { cause }).pipe(
+          Effect.as(false),
+        ),
+      ),
+    );
+  });
+
+  // A server that stopped during a copy-back left its journal: its thread hears how it went once
+  // T3 takes commands, as heavy runs' results do after a restart.
+  if (Option.isSome(journals)) {
+    const startup = yield* Effect.serviceOption(ServerRuntimeStartup.ServerRuntimeStartup);
+    yield* Option.match(startup, {
+      onNone: () => Effect.void,
+      onSome: (found) => found.awaitCommandReady.pipe(Effect.ignore),
+    }).pipe(
+      Effect.andThen(
+        Effect.gen(function* () {
+          const self = {
+            pid: process.pid,
+            // Unknown off Linux: such a claim is taken again by any later start.
+            startTime: (yield* processStartTime(process.pid)) ?? "unknown",
+          };
+          yield* reconcileCopyBackJournals(journals.value, tellThread, self);
+        }),
+      ),
+      Effect.provideContext(context),
+      Effect.catchCause((cause) =>
+        Effect.logWarning("couldn't tell threads about copy-backs a restart stopped", { cause }),
+      ),
+      Effect.forkIn(layerScope, { startImmediately: true }),
+    );
+  }
 
   const status: ProgramAgents["Service"]["status"] = Effect.fn("ProgramAgents.status")(function* (
     call,
@@ -1427,6 +1759,7 @@ const make = Effect.gen(function* () {
 
   return ProgramAgents.of({
     open,
+    copyBack,
     masterOpen,
     masterClose,
     status,

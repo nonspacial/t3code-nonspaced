@@ -65,6 +65,7 @@ import {
 } from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
+import { AfterBackupCopy } from "./ProgramWorkingCopies.ts";
 import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
 import * as BlenderHook from "./blenderHook.ts";
 import * as HostedProgram from "./HostedProgram.ts";
@@ -8005,6 +8006,17 @@ describe("Master Blenders", () => {
         Stream.filter((state) => state.status === "running" && state.dirty),
         Stream.runHead,
       );
+      // An agent's copy-back joins only a master a Blender has open: with none it starts nothing,
+      // and the thread's master stays as it was.
+      const unopened = yield* service
+        .openMaster(
+          { threadId, relativePath: "cube.blend" },
+          { agentSession: "session-1", joinOnly: true },
+        )
+        .pipe(Effect.flip);
+      expect(unopened.reason).toBe("notRunning");
+      expect(yield* firstMaster(service, threadId)).toEqual({ status: "none" });
+      expect(host.launches()).toBe(0);
       // An agent's copy-back opens it, and closing ends it: nothing else holds it.
       yield* service.openMaster(
         { threadId, relativePath: "cube.blend" },
@@ -8017,12 +8029,12 @@ describe("Master Blenders", () => {
       // Still the thread's master, which the Master side offers again.
       expect(yield* status()).toBe("notOpen");
 
-      // Shown in the pane, it outlives the agent's copy-back.
+      // Shown in the pane, it outlives the agent's copy-back, which joins it.
       yield* service.openMaster({ threadId, relativePath: "cube.blend" });
       yield* reported;
       yield* service.openMaster(
         { threadId, relativePath: "cube.blend" },
-        { agentSession: "session-1" },
+        { agentSession: "session-1", joinOnly: true },
       );
       expect(yield* service.closeMaster(threadId, { agentSession: "session-1" })).toBe("shown");
       expect(yield* status()).toBe("running");
@@ -8622,7 +8634,7 @@ const fakeDesktop = (initial: DesktopBlender.DesktopBlenderProbe, quits = true) 
 
 const desktopHost = Effect.fn(function* (
   desktopFor: (blendPath: string) => ReturnType<typeof fakeDesktop>,
-  host: Pick<Host, "masterPorts" | "revocations" | "endedSessions"> = {},
+  host: Pick<Host, "masterPorts" | "revocations" | "endedSessions" | "threadSettled"> = {},
 ) {
   const dir = yield* tempDir("move");
   const bin = fakeTools(dir);
@@ -8670,6 +8682,105 @@ const masterCopyIn = (dir: string, blendPath: string) =>
   );
 
 describe("Master Blenders' endings", () => {
+  it.live("a copy-back never replaces a master the desktop Blender opened while it merged", () =>
+    Effect.gen(function* () {
+      // An active thread: quitting its Blender leaves its copy in the project.
+      const host = yield* desktopHost(() => fakeDesktop({ _tag: "none" }), {
+        threadSettled: () => false,
+      });
+      const { service, desktop, dir } = host;
+      const master = NodePath.join(dir, "cube.blend");
+      NodeFS.writeFileSync(master, "master\n");
+      const awaitState = yield* statesOf(service, threadId);
+      yield* service.open({ threadId, relativePath: "cube.blend" });
+      yield* awaitState((state) => state.status === "running");
+      yield* service.quit({ threadId, save: false, discard: true });
+      yield* awaitState((state) => state.status !== "running" && state.status !== "starting");
+      const refused = yield* service
+        .copyBack(
+          { threadId },
+          {
+            merge: ({ out }) =>
+              Effect.sync(() => {
+                // The person opens the master in their desktop Blender as the merge runs.
+                desktop.set({ _tag: "open", filepath: master, dirty: false });
+                NodeFS.writeFileSync(out, "merged\n");
+              }),
+          },
+        )
+        .pipe(Effect.flip);
+      expect(refused.reason).toBe("masterOpen");
+      expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
+
+      // Or as the rename is about to happen, after everything else it waits on.
+      desktop.set({ _tag: "none" });
+      const late = yield* service
+        .copyBack(
+          { threadId },
+          {
+            merge: ({ out }) => Effect.sync(() => NodeFS.writeFileSync(out, "merged\n")),
+            onPhase: ({ phase }) =>
+              Effect.sync(() => {
+                if (phase === "installing") {
+                  desktop.set({ _tag: "open", filepath: master, dirty: false });
+                }
+              }),
+          },
+        )
+        .pipe(Effect.flip);
+      expect(late.reason).toBe("masterOpen");
+      expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
+
+      // Refused there, no backup it would have kept replaces or joins the person's own.
+      NodeFS.writeFileSync(`${master}1`, "an older version\n");
+      const files = NodeFS.readdirSync(dir).toSorted();
+      for (const backup of ["previous", "timestamped"] as const) {
+        desktop.set({ _tag: "none" });
+        const refusedWithBackup = yield* service
+          .copyBack(
+            { threadId },
+            {
+              backup,
+              merge: ({ out }) => Effect.sync(() => NodeFS.writeFileSync(out, "merged\n")),
+              onPhase: ({ phase }) =>
+                Effect.sync(() => {
+                  if (phase === "installing") {
+                    desktop.set({ _tag: "open", filepath: master, dirty: false });
+                  }
+                }),
+            },
+          )
+          .pipe(Effect.flip);
+        expect(refusedWithBackup.reason).toBe("masterOpen");
+        expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
+        expect(NodeFS.readFileSync(`${master}1`, "utf8")).toBe("an older version\n");
+        expect(NodeFS.readdirSync(dir).toSorted()).toEqual(files);
+      }
+
+      // Opened while the backup is copied, as a large master's copy takes a while: refused too.
+      desktop.set({ _tag: "none" });
+      const whileCopying = yield* service
+        .copyBack(
+          { threadId },
+          {
+            backup: "previous",
+            merge: ({ out }) => Effect.sync(() => NodeFS.writeFileSync(out, "merged\n")),
+          },
+        )
+        .pipe(
+          Effect.provideService(
+            AfterBackupCopy,
+            Effect.sync(() => desktop.set({ _tag: "open", filepath: master, dirty: false })),
+          ),
+          Effect.flip,
+        );
+      expect(whileCopying.reason).toBe("masterOpen");
+      expect(NodeFS.readFileSync(master, "utf8")).toBe("master\n");
+      expect(NodeFS.readFileSync(`${master}1`, "utf8")).toBe("an older version\n");
+      expect(NodeFS.readdirSync(dir).toSorted()).toEqual(files);
+    }).pipe(Effect.scoped),
+  );
+
   const openRunning = Effect.fn(function* (
     service: HostedProgram.HostedProgram["Service"],
     id: ThreadId,
@@ -13121,6 +13232,82 @@ describe("Open modes and working copies for any program", () => {
         answers[0].status === "copied" ? "first\n" : "second\n",
       );
     }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a merged copy-back replaces only the master its merge read, keeping the master's last version",
+    () =>
+      Effect.gen(function* () {
+        const { dir, service, awaitState, launches } = yield* fakecad(
+          "copy-back-merge",
+          { hook: {} },
+          HOOKED,
+        );
+        yield* service.open(
+          { threadId, relativePath: "drawing.fcad", workingCopy: true },
+          { profile: HOOKED },
+        );
+        yield* awaitState(knownClean);
+        // Only the working copy's program runs: a copy-back starts none.
+        const programsBefore = launches().length;
+        const master = NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad");
+        const read = (file: string) => NodeFS.readFileSync(file, "utf8");
+        NodeFS.writeFileSync(NodePath.join(dir, copyName), "edited\n");
+        // A stand-in for Blender's merge: the master and the copy, read as it runs.
+        const merging = (said: string, meanwhile = () => {}) => ({
+          backup: "previous" as const,
+          merge: (input: {
+            readonly master: string;
+            readonly copy: string;
+            readonly out: string;
+          }) =>
+            Effect.sync(() => {
+              const text = `${read(input.master).trim()}+${read(input.copy).trim()}\n`;
+              meanwhile();
+              NodeFS.writeFileSync(input.out, text);
+              return said;
+            }),
+        });
+        expect(
+          yield* service.copyBack({ profile: "fakecad", threadId }, merging("merged")),
+        ).toEqual({ status: "copied", merged: "merged", backup: `${master}1` });
+        expect(read(master)).toBe("drawing+edited\n");
+        expect(read(`${master}1`)).toBe("drawing\n");
+
+        // Saved while the merge ran, the master is never replaced: the person is asked first.
+        const asked = yield* service.copyBack(
+          { profile: "fakecad", threadId },
+          merging("late", () => NodeFS.writeFileSync(master, "saved meanwhile\n")),
+        );
+        assert(asked.status === "masterChanged");
+        expect(read(master)).toBe("saved meanwhile\n");
+        expect(read(`${master}1`)).toBe("drawing\n");
+        expect(NodeFS.readdirSync(dir).filter((name) => name.startsWith(".t3-copy-back-"))).toEqual(
+          [],
+        );
+
+        // The whole copy over the master, once agreed, keeps the old master under its time,
+        // never over a backup already there: one made this second, or the next.
+        const now = yield* Clock.currentTimeMillis;
+        const earlier = [0, 1, 2].map((ahead) => {
+          const iso = DateTime.formatIso(DateTime.makeUnsafe(now + ahead * 1000));
+          const name = `drawing.backup-${iso.slice(0, 10)}-${iso.slice(11, 19).replaceAll(":", "")}Z.fcad`;
+          NodeFS.writeFileSync(NodePath.join(dir, name), "an earlier backup\n");
+          return NodePath.join(dir, name);
+        });
+        const whole = yield* service.copyBack(
+          { profile: "fakecad", threadId, masterRevision: asked.masterRevision },
+          { backup: "timestamped" },
+        );
+        assert(whole.status === "copied" && whole.backup !== undefined);
+        expect(read(master)).toBe("edited\n");
+        expect(NodePath.basename(whole.backup)).toMatch(
+          /^drawing\.backup-\d{4}-\d\d-\d\d-\d{6}Z(-\d+)?\.fcad$/,
+        );
+        expect(read(whole.backup)).toBe("saved meanwhile\n");
+        expect(earlier.map(read)).toEqual(earlier.map(() => "an earlier backup\n"));
+        expect(launches()).toHaveLength(programsBefore);
+      }).pipe(Effect.scoped),
   );
 
   it.live("a shared program's quit by one thread leaves it to the others", () =>

@@ -77,12 +77,11 @@ const handlers = {
     Effect.gen(function* () {
       const threadId = yield* requireHostedBlender;
       const programs = yield* ProgramAgents;
-      const room = yield* programs.openBlenderMaster({
+      return yield* programs.openBlenderMaster({
         threadId,
         session: yield* callerSession,
         path: input.path,
       });
-      return room._tag === "opened" ? room.value : yield* stillWaiting(room.waiting);
     }),
   ),
   blender_status: McpToolAccess.readsAsCaller(() =>
@@ -93,7 +92,7 @@ const handlers = {
         threadId,
         providerSessionId: yield* callerSession,
       });
-      // Its blender_start or blender_master_open still waiting for memory, first.
+      // Its blender_start still waiting for memory, first.
       const waiting = (yield* ProgramAgents)
         .waitingOpens(threadId)
         .filter((open) => open.profile === BLENDER_PROFILE_ID)
@@ -151,6 +150,11 @@ export const layerPrograms = McpToolAccess.toLayer(HostedProgramToolkit, {
   program_open: McpToolAccess.actsAsCaller((input) =>
     Effect.flatMap(programCaller, (caller) =>
       Effect.flatMap(ProgramAgents, (programs) => programs.open({ ...caller, ...input })),
+    ),
+  ),
+  program_copy_back: McpToolAccess.actsAsCaller((input) =>
+    Effect.flatMap(programCaller, (caller) =>
+      Effect.flatMap(ProgramAgents, (programs) => programs.copyBack({ ...caller, ...input })),
     ),
   ),
   program_master_open: McpToolAccess.actsAsCaller((input) =>

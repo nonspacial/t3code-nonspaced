@@ -388,7 +388,7 @@ const make = Effect.gen(function* () {
       const name = none.relativePath === null ? null : path.basename(none.relativePath);
       if (role === "master") {
         return name === null
-          ? "This thread has no master Blender open for you. Call blender_master_open with the master's path, then call this tool again."
+          ? "This thread has no master Blender open for you. Copy back with program_copy_back, which needs no master open; only when it answers masterOpen, call program_master_open with the master's path, then call this tool again."
           : masterAccessHelp(name, none.listener);
       }
       if (name === null) {
@@ -537,7 +537,7 @@ const make = Effect.gen(function* () {
     });
     const noGrant = (role: HostedBlenderAgents.HostedBlenderRole) =>
       role === "master"
-        ? `This thread has no master ${name} open for you. Call program_master_open with profile "${profile.id}" and the master's path, then call this tool again.`
+        ? `This thread has no master ${name} open for you. Copy back with program_copy_back, which needs no master open; only when it answers masterOpen, call program_master_open with profile "${profile.id}" and the master's path, then call this tool again.`
         : `No ${name} is open for you in this thread. Call program_open with profile "${profile.id}", then call this tool again.`;
     const planRefusal = (tool: unknown) =>
       readOnlyTools.length === 0

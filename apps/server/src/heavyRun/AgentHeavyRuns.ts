@@ -121,7 +121,7 @@ const DELIVERY_RETRIES = 8;
  * dispatch error is not among them: it can follow a commit, or a failed read of an accepted
  * receipt, so it is retried with the same ids, and a rejection behind it then shows as one of these.
  */
-const SPENT_ID = new Set([
+export const SPENT_ID: ReadonlySet<string> = new Set([
   "OrchestratorCommandRejectedError",
   "OrchestratorCommandPreviouslyRejectedError",
   "OrchestratorCommandIdConflictError",

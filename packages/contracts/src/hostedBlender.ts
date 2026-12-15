@@ -684,6 +684,8 @@ export class HostedBlenderError extends Schema.TaggedError<HostedBlenderError>()
     memoryHolders: Schema.optionalKey(Schema.Array(HostedProgramMemoryHolder)),
     /** With `notEnoughMemory`: whether system memory or the GPU's is short. */
     memoryShort: Schema.optionalKey(Schema.Literals(["memory", "gpuMemory"])),
+    /** The underlying failure, where one was wrapped. */
+    cause: Schema.optionalKey(Schema.Defect()),
   },
 ) {
   override get message(): string {
@@ -999,7 +1001,7 @@ export const HostedBlenderToolStatusResult = Schema.Struct({
       role: HostedBlenderRole,
       /**
        * `held`: the working copy is held outside the project; `blender_start` puts it back.
-       * `waiting`: a `blender_start` or `blender_master_open` waiting for memory.
+       * `waiting`: a `blender_start` waiting for memory.
        */
       status: Schema.Literals([
         "waiting",

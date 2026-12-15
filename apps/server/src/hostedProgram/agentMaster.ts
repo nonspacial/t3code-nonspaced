@@ -29,13 +29,14 @@ export const masterAccessHelp = (
     ? untestedBlenderLabReason(
         name,
         listener.mcpVersion,
-        "Then ask the user to quit the master Blender from the Blender pane's Master view, and call blender_master_open again.",
+        "Or ask the user to quit the master Blender from the Blender pane's Master view, then call program_copy_back, which copies back without it.",
       )
-    : `Call blender_master_open with ${name} to reach the master Blender from this session. If that says your access ended, ask the user to quit the master Blender from the Blender pane's Master view, then call blender_master_open again.`;
+    : `Call blender_master_open with ${name} to reach the master Blender from this session. If that says your access ended, ask the user to quit the master Blender from the Blender pane's Master view, then call program_copy_back, which copies back without it.`;
 
 /**
  * `blender_master_open`: names the master the agent copies back into and says which Blender has
- * it: the user's desktop Blender, or the master Blender this thread shares, started if needed.
+ * it: the user's desktop Blender, or the master Blender this thread shares. It never starts one:
+ * with neither open, `program_copy_back` copies back headless.
  */
 export const openAgentMaster = Effect.fn("HostedProgram.openAgentMaster")(function* (input: {
   readonly threadId: ThreadId;
@@ -73,7 +74,7 @@ export const openAgentMaster = Effect.fn("HostedProgram.openAgentMaster")(functi
     .openMaster(
       { threadId: input.threadId, relativePath },
       // Blender's, whatever program the thread's master was known by.
-      { agentSession: input.agentSession, profile: BLENDER_PROFILE },
+      { agentSession: input.agentSession, profile: BLENDER_PROFILE, joinOnly: true },
     )
     .pipe(
       Effect.mapError(
@@ -82,7 +83,9 @@ export const openAgentMaster = Effect.fn("HostedProgram.openAgentMaster")(functi
             reason:
               error.reason === "stillSaving"
                 ? `A Blender from before T3 Code restarted is still saving its last copy of ${path.basename(relativePath)}. Wait a moment, then call blender_master_open again.`
-                : error.message,
+                : error.reason === "notRunning"
+                  ? `No Blender has ${path.basename(relativePath)} open, and T3 doesn't open one for a copy-back. Call program_copy_back with the objects you changed: it copies them back without opening Blender.`
+                  : error.message,
           }),
       ),
     );
@@ -98,7 +101,7 @@ export const openAgentMaster = Effect.fn("HostedProgram.openAgentMaster")(functi
   const listener = yield* hostedBlender.agentListener(input.threadId, { role: "master" });
   if (listener?.state === "off") {
     return yield* new HostedBlenderToolError({
-      reason: `The master Blender with ${name} doesn't take your calls: your access ended or agents were off when it started. Ask the user to quit it from the Blender pane's Master view, then call blender_master_open again.`,
+      reason: `The master Blender with ${name} doesn't take your calls: your access ended or agents were off when it started. Ask the user to quit it from the Blender pane's Master view, then call program_copy_back, which copies back without it.`,
     });
   }
   if (listener?.state === "untested") {
@@ -106,13 +109,13 @@ export const openAgentMaster = Effect.fn("HostedProgram.openAgentMaster")(functi
       reason: untestedBlenderLabReason(
         name,
         listener.mcpVersion,
-        "Then ask the user to quit the master Blender from the Blender pane's Master view, and call blender_master_open again.",
+        "Or ask the user to quit the master Blender from the Blender pane's Master view, then call program_copy_back, which copies back without it.",
       ),
     });
   }
   if (listener?.state !== "ready") {
     return yield* new HostedBlenderToolError({
-      reason: `${name} is open in a master Blender, but Blender Lab's MCP add-on did not start listening for you. Check that the MCP extension is installed in the user's Blender, then ask the user to quit the master Blender and call blender_master_open again.`,
+      reason: `${name} is open in a master Blender, but Blender Lab's MCP add-on did not start listening for you. Ask the user to quit the master Blender from the Blender pane's Master view, then call program_copy_back, which copies back without it.`,
     });
   }
   const state = Option.getOrUndefined(

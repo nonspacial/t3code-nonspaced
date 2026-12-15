@@ -10,18 +10,20 @@ To change a \`.blend\` file, work in a hosted working copy unless the user says 
 2. Edit the copy with the \`blender-hosted\` MCP tools.
 3. When you finish, or the user asks to watch, post the working copy as a file link; it opens the Blender pane. To point at something, add \`#view=x,y,z,tx,ty,tz\` (camera position, then target, in scene coordinates), as in \`[hero](/abs/models/hero.wip-1a2b3c4d.blend#view=4,-6,3,0,0,1)\`.
 
-To copy proven changes back, call \`program_master_open\` with \`profile: "blender"\` and the master's path, and use the MCP server it names (\`blender\` or \`blender-master\`); if it says \`desktopUnchecked\`, warn the user their desktop Blender may have the master open too. The master stays open only for your copy-back. Then, in this order:
-1. Check \`bpy.data.filepath\` is the master; stop if not. Repeat in every later request.
-2. Take the marker: set \`bpy.data.scenes[0]["t3_copy_back"]\` to your copy's name and the time, only if unset or over 10 minutes old; else wait.
-3. Clash check: if any object you changed also changed in the master since your copy was made, or you can't tell, clear the marker, call \`program_master_close\`, and ask the user.
-4. Replace only the objects you changed.
-5. \`bpy.ops.ed.undo_push(message="…")\`.
-6. Clear the marker and save the master, in one request.
-7. Redraw every window; reload its library in any open Blender linking it.
-8. Call \`program_master_close\` with \`profile: "blender"\`. T3 closes the master unless the user shows it in the Programs pane; if it says \`unsaved\`, save the master and call it again.
-9. Say what you copied back.
+To copy proven changes back, call \`program_copy_back\` with \`profile: "blender"\` and \`objects\`, the names of the objects you changed or added. T3 copies them, with everything they use, from the saved working copy into the master with Blender in the background, so no master opens, and keeps the master's last version as \`<name>.blend1\`. Reload the master's library in any open Blender linking it, and say what you copied back.
+- \`masterChanged\`: the master changed since your copy was made. Tell the user that copying back anyway replaces your objects and what they use even where the master changed them; only if they agree, call it again with the \`masterRevision\` it gave.
+- \`masterOpen\`: a Blender has the master open (the user's Master in the Programs pane, or their desktop Blender), so copy back inside it. Call \`program_master_open\` with \`profile: "blender"\` and the master's path, and use the MCP server it names (\`blender\` or \`blender-master\`); if it says \`desktopUnchecked\`, warn the user their desktop Blender may have the master open too. Then, in this order:
+  1. Check \`bpy.data.filepath\` is the master; stop if not. Repeat in every later request.
+  2. Take the marker: set \`bpy.data.scenes[0]["t3_copy_back"]\` to your copy's name and the time, only if unset or over 10 minutes old; else wait.
+  3. Clash check: if any object you changed also changed in the master since your copy was made, or you can't tell, clear the marker, call \`program_master_close\`, and ask the user.
+  4. Replace only the objects you changed.
+  5. \`bpy.ops.ed.undo_push(message="…")\`.
+  6. Clear the marker and save the master, in one request.
+  7. Redraw every window; reload its library in any open Blender linking it.
+  8. Call \`program_master_close\` with \`profile: "blender"\`; if it says \`unsaved\`, save the master and call it again.
+  9. Say what you copied back.
 
-The same goes when the user asks you to copy back, or to save the working copy over the master.
+To save the working copy over the master, only when the user asks for that, call \`program_copy_back\` with \`wholeFile: true\`; T3 keeps the old master as \`<name>.backup-<time>.blend\`.
 
 After you edit a file open in the user's desktop Blender, run \`bpy.ops.ed.undo_push(message="…")\` so the change can be undone and counts as unsaved.`;
 

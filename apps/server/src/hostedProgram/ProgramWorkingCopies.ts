@@ -17,6 +17,8 @@ import {
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -35,6 +37,7 @@ import {
   openMediaFile,
   readFileRevision,
   readOwnFileRevision,
+  sameRevisionContents,
 } from "../assets/MediaFile.ts";
 import * as ServerConfig from "../config.ts";
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -53,7 +56,7 @@ import {
   workspaceRootOf,
   type WorkingCopyRecord,
 } from "./workingCopies.ts";
-import type { HostedProgram } from "./HostedProgram.ts";
+import type { CopyBackOptions, HostedProgram } from "./HostedProgram.ts";
 
 const isHostedProgramError = Schema.is(HostedProgramError);
 
@@ -105,6 +108,12 @@ export interface WorkingCopiesHost {
   ) => <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   readonly realPathOr: (file: string) => Effect.Effect<string>;
 }
+
+/** Runs once a copy-back's backup of the master is made; tests hold it to act meanwhile. */
+export const AfterBackupCopy = Context.Reference<Effect.Effect<void>>(
+  "t3/hostedProgram/ProgramWorkingCopies/AfterBackupCopy",
+  { defaultValue: () => Effect.void },
+);
 
 /**
  * The working copies T3 makes beside a master: their records, holding a finished thread's copy
@@ -498,7 +507,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         Option.isSome(there) &&
         Option.isSome(payload) &&
         there.value.size === payload.value.size &&
-        (yield* withFiles(WorkingCopies.sameContents(record.path, payloadOf(id, record))));
+        (yield* withFiles(WorkingCopies.sameBytes(record.path, payloadOf(id, record))));
       if (linked || copiedBack) {
         // Live only once the held name is gone: a second name would make it no copy of T3's.
         yield* removeHeldFile(id, record);
@@ -1065,8 +1074,16 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
   });
 
   const copyBack: HostedProgram["Service"]["copyBack"] = Effect.fn("HostedProgram.copyBack")(
-    function* ({ threadId, masterRevision, copy, profile = BLENDER_PROFILE_ID }) {
-      yield* Effect.annotateCurrentSpan({ threadId, profile });
+    function* <R = never, E = never>(
+      {
+        threadId,
+        masterRevision,
+        copy,
+        profile = BLENDER_PROFILE_ID,
+      }: Parameters<HostedProgram["Service"]["copyBack"]>[0],
+      options?: CopyBackOptions<R, E>,
+    ) {
+      yield* Effect.annotateCurrentSpan({ threadId, profile, merge: options?.merge !== undefined });
       yield* afterSalvage;
       // The working copy the thread opened last in the named program, running or not, and only
       // that one: a request naming one program never copies another's back.
@@ -1077,36 +1094,37 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         return yield* new HostedProgramError({ reason: "noWorkingCopy" });
       }
       // The person chose this copy's copy-back, and answered about it: another is never taken.
-      if (copy !== id) return yield* new HostedProgramError({ reason: "copyNotCurrent" });
+      if (copy !== undefined && copy !== id) {
+        return yield* new HostedProgramError({ reason: "copyNotCurrent" });
+      }
       const agreed = masterRevision;
-      return yield* inMasterQueue(selected.master)(
-        copyLocks.withLock(
-          selected.path,
+      const changed = (record: WorkingCopyRecord, now: string) =>
+        now !== record.copiedFrom && now !== agreed ? masterChanged(record, id, now) : null;
+      const locked = <A, E2, R2>(effect: Effect.Effect<A, E2, R2>) =>
+        inMasterQueue(selected.master)(copyLocks.withLock(selected.path, effect));
+
+      // Before anything is written: the copy saved, the master not open and not moved on.
+      const prepare = Effect.gen(function* () {
+        const record = workingCopies.get(id);
+        if (record?.state !== "live" || record.master !== selected.master) {
+          return yield* new HostedProgramError({ reason: "noWorkingCopy" });
+        }
+        if (record.profile !== profile) {
+          return yield* new HostedProgramError({ reason: "copyNotCurrent" });
+        }
+        yield* refuseUnsavedCopy(record);
+        yield* refuseOpenMaster(record);
+        const before = yield* masterRevisionOf(record.master);
+        return { record, before, asked: changed(record, before) };
+      });
+
+      const merge = options?.merge;
+      if (merge === undefined) {
+        return yield* locked(
           Effect.scoped(
             Effect.gen(function* () {
-              const record = workingCopies.get(id);
-              if (record?.state !== "live" || record.master !== selected.master) {
-                return yield* new HostedProgramError({ reason: "noWorkingCopy" });
-              }
-              if (record.profile !== profile) {
-                return yield* new HostedProgramError({ reason: "copyNotCurrent" });
-              }
-              const changed = (now: string) =>
-                now !== record.copiedFrom && now !== agreed
-                  ? {
-                      status: "masterChanged" as const,
-                      masterRevision: now,
-                      copy: id,
-                      master: path.relative(
-                        workspaceRootOf(record) ?? path.dirname(record.master),
-                        record.master,
-                      ),
-                    }
-                  : null;
-              yield* refuseUnsavedCopy(record);
-              yield* refuseOpenMaster(record);
-              const before = changed(yield* masterRevisionOf(record.master));
-              if (before !== null) return before;
+              const { record, asked } = yield* prepare;
+              if (asked !== null) return asked;
               // Read through the copy itself, never a link it has become, and a save of it while
               // it is staged would install its previous version.
               const opened = yield* openMediaFile(record.path).pipe(
@@ -1116,76 +1134,261 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
                     { cause },
                   ),
                 ),
-                Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
+                Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
               );
               if (opened === null) {
                 return yield* new HostedProgramError({ reason: "copyNotSeparate" });
               }
-              const source = mediaFileRevision(opened.info);
               const staged = yield* WorkingCopies.stageBesideMaster(opened, record.master).pipe(
                 Effect.provideService(FileSystem.FileSystem, fileSystem),
                 Effect.provideService(Path.Path, path),
-                Effect.mapError(
-                  (failure) =>
-                    new HostedProgramError({
-                      reason:
-                        failure.reason === "accessNotKept" ? "masterAccessNotKept" : "copyFailed",
-                    }),
-                ),
+                Effect.mapError(stagingError),
               );
-              const stagedRevision = yield* readFileRevision(staged);
-              // Checked again as it is replaced: no hosted program claims a file meanwhile.
-              const answer = yield* claimLock.withPermits(1)(
-                Effect.gen(function* () {
-                  if (selectedCopies.get(slot) !== id) {
-                    return yield* new HostedProgramError({ reason: "copyNotCurrent" });
-                  }
-                  yield* refuseUnsavedCopy(record);
-                  if ((yield* readOwnFileRevision(record.path)) !== source) {
-                    return yield* new HostedProgramError({ reason: "copyChanged" });
-                  }
-                  if ((yield* claimedBy(record.master)) !== undefined) {
-                    return yield* new HostedProgramError({ reason: "masterOpen" });
-                  }
-                  const now = changed(yield* masterRevisionOf(record.master));
-                  if (now !== null) return now;
-                  yield* fileSystem.rename(staged, record.master).pipe(
-                    Effect.tapError((cause) =>
-                      Effect.logWarning(
-                        "couldn't move a hosted program's copied-back file over its master",
-                        { cause },
-                      ),
-                    ),
-                    Effect.mapError(() => new HostedProgramError({ reason: "copyFailed" })),
-                  );
-                  return null;
-                }),
-              );
-              if (answer !== null) return answer;
-              // Only the file T3 put there counts as the copy's: a save landing straight after
-              // the rename leaves no revision, so the next copy-back asks first.
-              const installed = yield* readFileRevision(record.master);
-              const ours =
-                installed !== null &&
-                stagedRevision !== null &&
-                sameContents(installed, stagedRevision);
-              // The master was replaced whatever follows: a record that can't be written only
-              // means the next copy-back asks first.
-              yield* writeWorkingCopy({ ...record, copiedFrom: ours ? installed : null }).pipe(
-                Effect.catch((cause) =>
-                  Effect.logWarning("copied back, but couldn't record the master's revision", {
-                    cause,
-                  }),
-                ),
-              );
-              yield* checkMasters(record.master).pipe(Effect.forkIn(serviceScope));
-              return { status: "copied" as const };
+              return yield* install({
+                id,
+                slot,
+                record,
+                source: mediaFileRevision(opened.info),
+                staged,
+                askInstead: (now) => changed(record, now),
+                backup: options?.backup,
+                onPhase: options?.onPhase,
+              });
             }),
           ),
-        ),
+        );
+      }
+
+      // A merge may take minutes, and holds nothing other copy-backs or opens wait on: only what
+      // it read is replaced, so the master's revision then is checked again as it is.
+      return yield* Effect.scoped(
+        Effect.gen(function* () {
+          const ready = yield* locked(
+            prepare.pipe(
+              Effect.flatMap((prepared) =>
+                readOwnFileRevision(prepared.record.path).pipe(
+                  Effect.map((source) => ({ ...prepared, source })),
+                ),
+              ),
+            ),
+          );
+          if (ready.asked !== null) return ready.asked;
+          const { record, before, source } = ready;
+          if (source === null) return yield* new HostedProgramError({ reason: "copyNotSeparate" });
+          const program = profileNamed(record.profile);
+          if (program === null) return yield* new HostedProgramError({ reason: "programNotFound" });
+          const { program: executable } = yield* toolsFor(program);
+          const staging = yield* fileSystem
+            .makeTempDirectoryScoped({
+              directory: path.dirname(record.master),
+              prefix: ".t3-copy-back-",
+            })
+            .pipe(
+              Effect.tapError((cause) =>
+                Effect.logWarning("couldn't make a folder beside the master to copy back in", {
+                  cause,
+                }),
+              ),
+              Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
+            );
+          const out = path.join(staging, path.basename(record.master));
+          yield* options?.onPhase?.({ phase: "merging", staging, before }) ?? Effect.void;
+          const merged = yield* merge({
+            master: record.master,
+            copy: record.path,
+            out,
+            program: executable,
+          });
+          yield* withFiles(WorkingCopies.takeMasterAccess(record.master, out)).pipe(
+            Effect.mapError(stagingError),
+          );
+          const installed = yield* locked(
+            install({
+              id,
+              slot,
+              record,
+              source,
+              staged: out,
+              askInstead: (now) => (now === before ? null : masterChanged(record, id, now)),
+              backup: options?.backup,
+              onPhase: options?.onPhase,
+            }),
+          );
+          return installed.status === "copied" ? { ...installed, merged } : installed;
+        }),
       );
     },
   );
+
+  const masterChanged = (record: WorkingCopyRecord, copy: string, now: string) => ({
+    status: "masterChanged" as const,
+    masterRevision: now,
+    copy,
+    master: path.relative(workspaceRootOf(record) ?? path.dirname(record.master), record.master),
+  });
+
+  const stagingError = (failure: WorkingCopies.WorkingCopyFailure) =>
+    new HostedProgramError({
+      reason: failure.reason === "accessNotKept" ? "masterAccessNotKept" : "copyFailed",
+      cause: failure,
+    });
+
+  /**
+   * Renames the staged file over the master under the claim lock, while the copy is still as
+   * read and nothing has opened the master since, keeping its last version first if asked.
+   */
+  const install = Effect.fn("ProgramWorkingCopies.install")(function* (input: {
+    readonly id: string;
+    readonly slot: string;
+    readonly record: WorkingCopyRecord;
+    /** The copy's revision as read: a save since means the master would get the older one. */
+    readonly source: string;
+    readonly staged: string;
+    /** The question to ask instead, given the master's revision now, or null to go ahead. */
+    readonly askInstead: (now: string) => ReturnType<typeof masterChanged> | null;
+    readonly backup: CopyBackOptions<unknown, unknown>["backup"];
+    readonly onPhase: CopyBackOptions<unknown, unknown>["onPhase"];
+  }) {
+    const { record } = input;
+    const stagedRevision = yield* readFileRevision(input.staged);
+    // A private copy, made before the claim lock since it may take a while for a large master,
+    // that never touches the master's file: its revision is checked again under the lock.
+    const lastVersion =
+      input.backup === undefined
+        ? undefined
+        : yield* copyLastVersion(record.master, path.dirname(input.staged));
+    // Checked again as it is replaced: no hosted program claims a file meanwhile.
+    const answer = yield* claimLock.withPermits(1)(
+      Effect.gen(function* () {
+        if (selectedCopies.get(input.slot) !== input.id) {
+          return yield* new HostedProgramError({ reason: "copyNotCurrent" });
+        }
+        yield* refuseUnsavedCopy(record);
+        if ((yield* readOwnFileRevision(record.path)) !== input.source) {
+          return yield* new HostedProgramError({ reason: "copyChanged" });
+        }
+        if ((yield* claimedBy(record.master)) !== undefined) {
+          return yield* new HostedProgramError({ reason: "masterOpen" });
+        }
+        const current = yield* masterRevisionOf(record.master);
+        const now = input.askInstead(current);
+        if (now !== null) return now;
+        if (lastVersion !== undefined && current !== lastVersion.of) {
+          return masterChanged(record, input.id, current);
+        }
+        yield* (
+          input.onPhase?.({
+            phase: "installing",
+            staging: path.dirname(input.staged),
+            before: current,
+            staged: stagedRevision,
+          }) ?? Effect.void
+        );
+        // Last of all, straight before the renames: the desktop Blender's next save would undo
+        // the copy-back. Only its add-on could close the gap left after its answer. Refused, the
+        // copy goes with the staging folder and the person's backups stay as they were.
+        yield* refuseDesktopMaster(record);
+        const backup =
+          lastVersion === undefined || input.backup === undefined
+            ? undefined
+            : yield* placeLastVersion(record.master, lastVersion.file, input.backup);
+        yield* fileSystem.rename(input.staged, record.master).pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("couldn't move a hosted program's copied-back file over its master", {
+              cause,
+            }),
+          ),
+          Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
+        );
+        return { backup };
+      }),
+    );
+    if ("status" in answer) return answer;
+    // Only the file T3 put there counts as the copy's: a save landing straight after
+    // the rename leaves no revision, so the next copy-back asks first.
+    const installed = yield* readFileRevision(record.master);
+    const ours =
+      installed !== null &&
+      stagedRevision !== null &&
+      sameRevisionContents(installed, stagedRevision);
+    // The master was replaced whatever follows: a record that can't be written only
+    // means the next copy-back asks first.
+    yield* writeWorkingCopy({ ...record, copiedFrom: ours ? installed : null }).pipe(
+      Effect.catch((cause) =>
+        Effect.logWarning("copied back, but couldn't record the master's revision", {
+          cause,
+        }),
+      ),
+    );
+    yield* checkMasters(record.master).pipe(Effect.forkIn(serviceScope));
+    return {
+      status: "copied" as const,
+      ...(answer.backup === undefined ? {} : { backup: answer.backup }),
+    };
+  });
+
+  /**
+   * The master as it is now, copied into the staging folder as a reflink where its drive can and
+   * a plain copy otherwise, never a link to it, so the master's revision stays as it was: `of`.
+   */
+  const copyLastVersion = Effect.fn("ProgramWorkingCopies.copyLastVersion")(function* (
+    master: string,
+    staging: string,
+  ) {
+    const file = path.join(staging, "backup");
+    const of = yield* masterRevisionOf(master);
+    yield* Effect.tryPromise({
+      try: () => NodeFSP.copyFile(master, file, NodeFSP.constants.COPYFILE_FICLONE),
+      catch: (cause) => new WorkingCopies.WorkingCopyFailure({ reason: "couldNotCopy", cause }),
+    }).pipe(
+      Effect.andThen(withFiles(WorkingCopies.takeMasterAccess(master, file))),
+      Effect.tapError((cause) =>
+        Effect.logWarning("couldn't keep the master's last version before copy-back", { cause }),
+      ),
+      Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
+    );
+    yield* yield* AfterBackupCopy;
+    return { file, of };
+  });
+
+  /**
+   * Puts the copy beside the master under its backup name: over Blender's `<name>1`, or under the
+   * first timestamped name nothing has, so two copy-backs in one second each keep their own.
+   */
+  const placeLastVersion = Effect.fn("ProgramWorkingCopies.placeLastVersion")(function* (
+    master: string,
+    copy: string,
+    kind: "previous" | "timestamped",
+  ) {
+    // UTC, as `2026-12-14-153000Z`: sorts by time, and means the same on every machine.
+    const iso = DateTime.formatIso(DateTime.makeUnsafe(yield* Clock.currentTimeMillis));
+    const stamp = `${iso.slice(0, 10)}-${iso.slice(11, 19).replaceAll(":", "")}Z`;
+    const extension = path.extname(master);
+    const timestamped = (attempt: number) =>
+      path.join(
+        path.dirname(master),
+        `${path.basename(master, extension)}.backup-${stamp}${attempt === 1 ? "" : `-${attempt}`}${extension}`,
+      );
+    const linkFree = (attempt: number): Effect.Effect<string, PlatformError> =>
+      fileSystem.link(copy, timestamped(attempt)).pipe(
+        Effect.as(timestamped(attempt)),
+        Effect.catchIf(
+          (error) => attempt < 100 && error.reason._tag === "AlreadyExists",
+          () => linkFree(attempt + 1),
+        ),
+      );
+    const previous = `${master}1`;
+    return yield* (
+      kind === "previous"
+        ? fileSystem.rename(copy, previous).pipe(Effect.as(previous))
+        : linkFree(1)
+    ).pipe(
+      Effect.tapError((cause) =>
+        Effect.logWarning("couldn't keep the master's last version before copy-back", { cause }),
+      ),
+      Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
+    );
+  });
 
   /**
    * The working copy as saved is all copy-back takes. Blender's add-on and a hook that reports
@@ -1228,10 +1431,6 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     }
   });
 
-  /** Revisions of the same file with the same size and modification time: its contents. */
-  const sameContents = (a: string, b: string) =>
-    a.split(":").slice(0, 4).join(":") === b.split(":").slice(0, 4).join(":");
-
   const masterRevisionOf = (master: string) =>
     readFileRevision(master).pipe(
       Effect.filterOrFail(
@@ -1245,6 +1444,12 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     if ((yield* claimedBy(record.master)) !== undefined) {
       return yield* new HostedProgramError({ reason: "masterOpen" });
     }
+    yield* refuseDesktopMaster(record);
+  });
+
+  const refuseDesktopMaster = Effect.fn("ProgramWorkingCopies.refuseDesktopMaster")(function* (
+    record: WorkingCopyRecord,
+  ) {
     const profile = profileNamed(record.profile);
     const extension = profile === null ? undefined : hookOf(profile).extension;
     if (extension !== undefined) yield* extension.refuseDesktopMaster(record.master);

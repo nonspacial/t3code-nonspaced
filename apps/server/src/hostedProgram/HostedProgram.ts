@@ -450,6 +450,53 @@ export interface LaunchOptions {
   readonly authorize?: Effect.Effect<void, HostedProgramError>;
 }
 
+/** What a copy-back writes over the master, and what it keeps of the master's last version. */
+export interface CopyBackOptions<R, E> {
+  /**
+   * Writes the file that replaces the master at `out`, from the master and the copy as saved, with
+   * no lock held, so it may take as long as it needs; the master is replaced only while it is still
+   * the revision it was as `merge` began. Without it, the copy itself replaces the master.
+   */
+  readonly merge?: (input: {
+    readonly master: string;
+    readonly copy: string;
+    readonly out: string;
+    /** The program the copy's profile runs. */
+    readonly program: string;
+  }) => Effect.Effect<R, E>;
+  /**
+   * Keeps the master's last version beside it as it is replaced: `previous` as `<name>1`, Blender's
+   * own backup name, or `timestamped` as `<stem>.backup-<time><extension>`.
+   */
+  readonly backup?: "previous" | "timestamped";
+  /**
+   * Told as the copy-back reaches each step that leaves something on disk, for a record that
+   * outlives this process: `merging` once its staging folder exists, `installing` just before
+   * the staged file is renamed over the master.
+   */
+  readonly onPhase?: (phase: CopyBackPhase) => Effect.Effect<void>;
+}
+
+export interface CopyBackPhase {
+  readonly phase: "merging" | "installing";
+  /** The folder beside the master the staged file is written in, gone with the copy-back. */
+  readonly staging: string;
+  /** The master's revision the copy-back read, which an install replaces. */
+  readonly before: string;
+  /** With `installing`: the staged file's revision, which the master has once renamed. */
+  readonly staged?: string | null;
+}
+
+export type CopyBackResult<R> =
+  | Extract<HostedProgramCopyBackResult, { status: "masterChanged" }>
+  | {
+      readonly status: "copied";
+      /** What `merge` said it wrote. */
+      readonly merged?: R;
+      /** Where the master's last version is kept. */
+      readonly backup?: string;
+    };
+
 /**
  * A thread's hosted Blender: labwc, Blender and T3's control add-on, run by the hidden display
  * helper, and the viewers watching its viewport window.
@@ -470,11 +517,17 @@ export class HostedProgram extends Context.Service<
      * Copies the thread's working copy, as saved, whole over its master. Asks (`masterChanged`)
      * when the master changed since the copy was made, unless `masterRevision` names the version
      * there now; refused while the copy has unsaved changes or a hosted program has the master.
+     * `copy` names the copy the person was asked about; without it, the thread's copy-back target.
      */
     /** `profile`: the program whose copy it names, Blender's unless named. */
-    readonly copyBack: (
-      input: HostedProgramCopyBackInput & { readonly profile?: HostedProgramProfileId },
-    ) => Effect.Effect<HostedProgramCopyBackResult, HostedProgramError>;
+    readonly copyBack: <R = never, E = never>(
+      input: Omit<HostedProgramCopyBackInput, "copy"> & {
+        readonly copy?: string | undefined;
+        readonly profile?: HostedProgramProfileId;
+      },
+      options?: CopyBackOptions<R, E>,
+      // Only `merge` says what it adds: a caller's context never widens them.
+    ) => Effect.Effect<CopyBackResult<NoInfer<R>>, HostedProgramError | NoInfer<E>>;
     /**
      * The thread's agent listener, or null with no hosted Blender. `wait` waits for a starting
      * listener to settle; one that never does counts as failed.
@@ -627,6 +680,11 @@ export class HostedProgram extends Context.Service<
       options?: LaunchOptions & {
         /** The provider session whose agent asked; access lasts only while it is current. */
         readonly agentSession?: string;
+        /**
+         * Joins only a master a hosted or the desktop Blender has open, and starts none
+         * (`notRunning`); refused, the thread's masters stay as they were.
+         */
+        readonly joinOnly?: boolean;
       },
     ) => Effect.Effect<
       | { readonly _tag: "desktop" }
@@ -5748,6 +5806,7 @@ const make = Effect.gen(function* () {
       | (LaunchOptions & {
           readonly agentSession?: string;
           readonly desktopOnly?: boolean;
+          readonly joinOnly?: boolean;
         })
       | undefined,
     recover: string | null | undefined,
@@ -5784,6 +5843,9 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         // A refused Move leaves the thread's master as it was.
         if (options?.desktopOnly === true) yield* blender.desktopMoveTarget(file.filePath);
+        // An agent copies back into a master only while a Blender has it open; otherwise its
+        // copy-back runs headless. Checked before the thread's master changes.
+        if (options?.joinOnly === true) yield* agentMayJoin(file);
         // A remembered master reserves nothing: only a running master of the file in another
         // program refuses it, as `joinMaster` checks.
         const previous = masterOf(threadId, file.profile.id);
@@ -5821,7 +5883,14 @@ const make = Effect.gen(function* () {
         markHeldStale();
         yield* checkMasters(file.filePath).pipe(Effect.forkIn(serviceScope));
         const joined = yield* inMasterQueue(file.filePath)(
-          joinMaster(threadId, file, recover, options?.desktopOnly === true, authorizeOf(options)),
+          joinMaster(
+            threadId,
+            file,
+            recover,
+            options?.desktopOnly === true,
+            authorizeOf(options),
+            options?.joinOnly === true,
+          ),
         );
         if (joined._tag === "desktop") return joined;
         // The person's open shows it in the pane, once it opened; an agent's holds it only for
@@ -5848,6 +5917,8 @@ const make = Effect.gen(function* () {
     desktopOnly = false,
     /** Checked under the launch reservation, as an open's `authorize` is. */
     authorize: Effect.Effect<void, HostedProgramError> = Effect.void,
+    /** Joins a master that runs, in a hosted or the desktop Blender, and never starts one. */
+    joinOnly = false,
   ) {
     // Switched off while it waited in the master's queue.
     if (switchedOff) return yield* new HostedProgramError({ reason: "notSetUp" });
@@ -5911,6 +5982,7 @@ const make = Effect.gen(function* () {
       if (desktopOnly) {
         return yield* new HostedProgramError({ reason: DesktopBlender.desktopGone(probe) });
       }
+      if (joinOnly) return yield* new HostedProgramError({ reason: "notRunning" });
       failedMasters.delete(file.filePath);
       const instance = yield* claimLock.withPermits(1)(
         Effect.andThen(
@@ -5970,6 +6042,22 @@ const make = Effect.gen(function* () {
     yield* syncProgramAgentAccess(instance);
     yield* publishNow();
     return { _tag: "hosted" as const, desktopUnchecked: instance.desktopUnchecked };
+  });
+
+  /** `notRunning` unless a hosted Blender or the desktop Blender has the master open now. */
+  const agentMayJoin = Effect.fn("HostedProgram.agentMayJoin")(function* (
+    file: Effect.Success<ReturnType<typeof checkedFile>>,
+  ) {
+    if (instances.get(masterKey(file.filePath)) !== undefined) return;
+    const probe = yield* hookOf(file.profile).extension?.probeDesktop ?? Effect.succeedNone;
+    if (
+      Option.isSome(probe) &&
+      probe.value._tag === "open" &&
+      (yield* sameFile(probe.value.filepath, file.filePath))
+    ) {
+      return;
+    }
+    return yield* new HostedProgramError({ reason: "notRunning" });
   });
 
   type QuitOutcome = "quit" | "refused" | "uncertain";
