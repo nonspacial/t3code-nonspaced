@@ -45,7 +45,6 @@ import { Notice } from "../../components/ui/Notice";
 import { cn } from "../../lib/cn";
 import { uuidv4 } from "../../lib/uuid";
 import { useFormattingLocale } from "../../i18n/formattingLocale";
-import { m } from "../../i18n/messages";
 import { hostedProgramEnvironment, useHostedBlenderStreamAccess } from "../../state/hostedBlender";
 import { useEnvironmentScopeDenied } from "../../state/session";
 import { formatEnvironmentQueryError } from "../../state/query";
@@ -106,6 +105,7 @@ export function ReloadNotices(props: {
   readonly state: HostedBlenderRunningState;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const canRestore = useAtomValue(
     hostedProgramEnvironment.reopen.permissionAtom(props.environmentId),
   );
@@ -144,7 +144,10 @@ export function ReloadNotices(props: {
       );
       return;
     }
-    Dialog.alert(m(msg("Couldn't restore the changes")), formatEnvironmentQueryError(result.cause));
+    Dialog.alert(
+      m(msg("Couldn't restore the changes")),
+      formatEnvironmentQueryError(result.cause, m),
+    );
   };
   const blockedText =
     blocked === undefined
@@ -222,8 +225,8 @@ export function HeldCopiesNotice(props: {
     );
     if (result._tag === "Failure") {
       Dialog.alert(
-        m(msg("Couldn't change the held working copies")),
-        formatEnvironmentQueryError(result.cause),
+        messages(msg("Couldn't change the held working copies")),
+        formatEnvironmentQueryError(result.cause, messages),
       );
     }
   };
@@ -350,6 +353,7 @@ export function KeptCopyCard(props: {
   readonly role?: "master";
 }) {
   const gt = useGT();
+  const m = useMessages();
   const canOperate = useAtomValue(
     hostedProgramEnvironment.reopen.permissionAtom(props.environmentId),
   );
@@ -391,7 +395,7 @@ export function KeptCopyCard(props: {
     if (result._tag === "Failure") {
       Dialog.alert(
         crashed ? m(msg("Couldn't restart Blender")) : m(msg("Couldn't reopen Blender")),
-        stillSavingText(result.cause, name, m) ?? formatEnvironmentQueryError(result.cause),
+        stillSavingText(result.cause, name, m) ?? formatEnvironmentQueryError(result.cause, m),
       );
     }
   };

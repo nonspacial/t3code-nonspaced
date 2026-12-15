@@ -20,7 +20,7 @@ import {
 } from "@t3tools/contracts";
 import type * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";
-import { useGT } from "gt-react-native";
+import { useGT, useMessages } from "gt-react-native";
 import { type ReactNode, useState } from "react";
 import { Image, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -538,6 +538,7 @@ function ProfileDetails(props: {
  */
 function CreateWithAgent(props: { readonly environmentId: EnvironmentId }) {
   const gt = useGT();
+  const m = useMessages();
   const openThread = useOpenThread();
   const canStart = useAtomValue(
     hostedProgramEnvironment.createWithAgent.permissionAtom(props.environmentId),
@@ -572,7 +573,7 @@ function CreateWithAgent(props: { readonly environmentId: EnvironmentId }) {
       setOpen(false);
       return openThread({ environmentId: props.environmentId, threadId: result.value.threadId });
     }
-    Dialog.alert(gt`Couldn't start the setup thread`, formatEnvironmentQueryError(result.cause));
+    Dialog.alert(gt`Couldn't start the setup thread`, formatEnvironmentQueryError(result.cause, m));
   };
   return (
     <View className="gap-3 px-4 py-3">
@@ -662,6 +663,7 @@ function InstallWithAgent(props: {
   readonly hostingOn: boolean;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const openThread = useOpenThread();
   const canStart = useAtomValue(
     hostedProgramEnvironment.installProgramWithAgent.permissionAtom(props.environmentId),
@@ -689,7 +691,7 @@ function InstallWithAgent(props: {
     if (result._tag === "Success") {
       return openThread({ environmentId: props.environmentId, threadId: result.value.threadId });
     }
-    Dialog.alert(gt`Couldn't start the setup thread`, formatEnvironmentQueryError(result.cause));
+    Dialog.alert(gt`Couldn't start the setup thread`, formatEnvironmentQueryError(result.cause, m));
   };
   return (
     <View className="gap-2">
@@ -715,6 +717,7 @@ function ProfileReview(props: {
   readonly onChanged: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const canConfirm = useAtomValue(
     hostedProgramEnvironment.confirmProfile.permissionAtom(props.environmentId),
   );
@@ -731,7 +734,7 @@ function ProfileReview(props: {
       environmentId: props.environmentId,
       input: { profile: profile.id, revision, ...(program === undefined ? {} : { program }) },
     });
-    if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause));
+    if (result._tag === "Failure") setError(formatEnvironmentQueryError(result.cause, m));
     props.onChanged();
   };
   const changed = props.listing.changedSinceConfirmed === true;
@@ -778,6 +781,7 @@ function ProfileActions(props: {
   readonly onDeleted: () => void;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const { listing, environmentId } = props;
   const { profile } = listing;
   const shipped = profile.origin === "shipped";
@@ -864,7 +868,7 @@ function ProfileActions(props: {
     });
     if (result._tag === "Failure") {
       setPreviewed(null);
-      return setError(formatEnvironmentQueryError(result.cause));
+      return setError(formatEnvironmentQueryError(result.cause, m));
     }
     setError(null);
     setPreviewed({ text: asked, listing: result.value });
@@ -887,7 +891,7 @@ function ProfileActions(props: {
     if (result._tag === "Failure") {
       // Refused as changed: what it would run now needs another look.
       setPreviewed(null);
-      return setError(formatEnvironmentQueryError(result.cause));
+      return setError(formatEnvironmentQueryError(result.cause, m));
     }
     setError(null);
     setEditing(false);
@@ -898,7 +902,7 @@ function ProfileActions(props: {
       | { readonly _tag: "Failure"; readonly cause: Cause.Cause<unknown> },
   ) => {
     if (result._tag === "Failure") {
-      Dialog.alert(gt`Couldn't change the profile`, formatEnvironmentQueryError(result.cause));
+      Dialog.alert(gt`Couldn't change the profile`, formatEnvironmentQueryError(result.cause, m));
     }
   };
 
