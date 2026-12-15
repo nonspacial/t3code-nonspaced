@@ -11,7 +11,9 @@ APP_VARIANT=development EXPO_NO_GIT_STATUS=1 CI=1 ./node_modules/.bin/expo prebu
 # would make Android refuse the update over an installed APK.
 echo "221e0a3106aa4c3ccc154e0a418b55020b3f9ea6e84f92e8749cd9e2f39f5e58  android/app/debug.keystore" | sha256sum -c -
 cd android
-APP_VARIANT=development ./gradlew app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon
+# One retry: Gradle's plugin and Maven downloads sometimes fail on a runner.
+gradle() { APP_VARIANT=development ./gradlew app:assembleRelease -PreactNativeArchitectures=arm64-v8a --no-daemon; }
+gradle || { echo "::warning::Gradle failed; retrying once"; sleep 20; gradle; }
 cp app/build/outputs/apk/release/app-release.apk "$O/T3-Code-Dev-$V-t3connect-arm64.apk"
 cd ../../..
 git checkout -q -- .
