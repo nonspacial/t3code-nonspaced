@@ -154,13 +154,13 @@ it.live.skipIf(!userScopes)(
       const stateDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-heavy-run-cli-" });
       const release = path.join(stateDir, "release");
 
-      // Larger than any machine's RAM, so nothing else fits beside it. The command returns at
-      // once, leaving a child in its scope that holds on, as a suite's background Blenders do.
+      // The command returns at once, leaving a child in its scope that holds on, as a suite's
+      // background Blenders do.
       const holder = yield* cli(stateDir, [
         "--who",
         "holder thread",
         "--mem",
-        "100000G",
+        "1G",
         ...job(
           `require("node:child_process")
              .spawn(process.execPath, ["-e", process.argv[2], process.argv[1]], {
@@ -179,11 +179,12 @@ it.live.skipIf(!userScopes)(
       ]);
       yield* Deferred.await(yield* holder.seen("stdout", "holding"));
 
+      // Larger than any machine's RAM: it fits beside nothing, so it waits until the holder ends.
       const waiter = yield* cli(stateDir, [
         "--who",
         "waiter",
         "--mem",
-        "1G",
+        "100000G",
         ...job(`console.log("waiter ran")`),
       ]);
       const waited = yield* waiter.seen("stderr", "Waiting");
@@ -193,7 +194,7 @@ it.live.skipIf(!userScopes)(
       expect(waiter.output.stderr).toContain("holder thread (node) uses");
 
       // A waiting run can be found by its id in --status and cancelled from another shell.
-      const quitter = yield* cli(stateDir, ["--who", "quitter", "--mem", "1G", ...job("1")]);
+      const quitter = yield* cli(stateDir, ["--who", "quitter", "--mem", "100000G", ...job("1")]);
       yield* Deferred.await(yield* quitter.seen("stderr", "Waiting"));
       const status = yield* cli(stateDir, ["--status"]);
       yield* Deferred.await(yield* status.seen("stdout", "quitter"));

@@ -182,10 +182,10 @@ describe("ProgramBudgets", () => {
           yield* Queue.take(tracked.samples);
           yield* Scope.close(tracked.scope, Exit.void);
 
-          // 1 + 3 + 1 GB measured on the working copy, with a tenth more to spare, for its master.
+          // 1 + 3 + 1 GB measured on the working copy, for its master, with nothing added.
           expect(yield* budgets.budgetOf(TOUCHDESIGNER, "/w/city.toe")).toEqual({
-            memoryBytes: Math.round(5 * GiB * 1.1),
-            gpuMemoryBytes: Math.round(2 * GiB * 1.1),
+            memoryBytes: 5 * GiB,
+            gpuMemoryBytes: 2 * GiB,
             measured: true,
           });
           // One heavy file doesn't budget another.
@@ -213,7 +213,7 @@ describe("ProgramBudgets", () => {
           yield* Scope.close(tracked.scope, Exit.void);
           // Its memory peak is learned; its GPU seed stands.
           expect(yield* budgets.budgetOf(TOUCHDESIGNER)).toEqual({
-            memoryBytes: Math.round(2 * GiB * 1.1),
+            memoryBytes: 2 * GiB,
             gpuMemoryBytes: 800 * MiB,
             measured: true,
           });
@@ -288,9 +288,14 @@ describe("ProgramBudgets", () => {
           budgetBytes: 60 * GiB,
         });
         yield* hold.report({ usedBytes: 30 * GiB });
+        // Blender's 30 GB is already off the 50 free, and the 30 it may still grow into isn't
+        // held back: 50 - 3 = 47.
         host.available = 50 * GiB;
-        // 50 free - 30 Blender may still take - 3 = 17: below the 20 floor.
-        expect(yield* open("b")).toEqual({
+        expect(yield* open("b")).toBeUndefined();
+        yield* budgets.unreserve("b");
+        // 22 - 3 = 19: below the 20 floor.
+        host.available = 22 * GiB;
+        expect(yield* open("c")).toEqual({
           short: "memory",
           holders: [
             { kind: "program", name: "Blender (city.blend)", holder: "thread-9", bytes: 30 * GiB },

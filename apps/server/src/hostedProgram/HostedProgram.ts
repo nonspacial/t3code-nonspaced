@@ -3644,13 +3644,14 @@ const make = Effect.gen(function* () {
     id: string,
     threadId: ThreadId,
     file: string | undefined,
+    workingCopy: boolean,
   ) {
     if (Option.isNone(budgets)) return;
     const shortfall = yield* budgets.value.reserve({
       id,
       profile,
       file: file ?? null,
-      program: ProgramBudgets.programLabel(profile, file ?? null),
+      program: ProgramBudgets.programLabel(profile, file ?? null, { workingCopy }),
       holder: threadId,
     });
     if (shortfall !== undefined) {
@@ -3672,13 +3673,15 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     file: string | undefined,
     effect: Effect.Effect<A, E, R>,
+    /** `file` is the master a working copy is about to be made of. */
+    workingCopy = false,
   ): Effect.Effect<A, E | HostedProgramError, R> =>
     Option.isNone(budgets)
       ? effect
       : Effect.acquireUseRelease(
           Effect.gen(function* () {
             const id = `reserved-${NodeCrypto.randomUUID()}`;
-            yield* reserveFor(profile, id, threadId, file);
+            yield* reserveFor(profile, id, threadId, file, workingCopy);
             return id;
           }),
           (id) =>
@@ -3934,14 +3937,14 @@ const make = Effect.gen(function* () {
       (!copy &&
         relativePath !== undefined &&
         (yield* joinsRunning({ threadId, profile, role: "working", relativePath })));
-    if (!reused) return yield* reserving(profile, threadId, relativePath, rest);
+    if (!reused) return yield* reserving(profile, threadId, relativePath, rest, copy);
     // Expected to reuse a running program, which the launch confirms under its locks: one that
     // has gone meanwhile is opened again, on memory reserved before its copy is touched.
     return yield* rest.pipe(
       Effect.provideService(MemoryCheck, "join"),
       Effect.catchIf(
         (error) => error.reason === "needsAdmission",
-        () => reserving(profile, threadId, relativePath, rest),
+        () => reserving(profile, threadId, relativePath, rest, copy),
       ),
     );
   });
