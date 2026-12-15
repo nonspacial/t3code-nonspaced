@@ -41,7 +41,6 @@ import {
 import * as ServerConfig from "../config.ts";
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { BLENDER_PROFILE } from "./blenderProfile.ts";
-import { PREVIOUS_KEPT } from "./copyBackJournal.ts";
 import { heldRecordsRootOf, stateRootOf } from "./stateDirs.ts";
 import { hookSupports, type ProgramHook } from "./controlHook.ts";
 import { copyKeyOf } from "./Recovery.ts";
@@ -1346,9 +1345,8 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
   });
 
   /**
-   * Puts the copy beside the master under its backup name: over Blender's `<name>1`, whose
-   * earlier version is first linked into the staging folder for a restart to put back, or under
-   * the first timestamped name nothing has, so two copy-backs in one second each keep their own.
+   * Puts the copy beside the master under its backup name: over Blender's `<name>1`, or under the
+   * first timestamped name nothing has, so two copy-backs in one second each keep their own.
    */
   const placeLastVersion = Effect.fnUntraced(function* (
     master: string,
@@ -1373,17 +1371,11 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         ),
       );
     const previous = `${master}1`;
-    const replacePrevious = fileSystem
-      .link(previous, path.join(path.dirname(copy), PREVIOUS_KEPT))
-      .pipe(
-        Effect.catchIf(
-          (error) => error.reason._tag === "NotFound",
-          () => Effect.void,
-        ),
-        Effect.andThen(fileSystem.rename(copy, previous)),
-        Effect.as(previous),
-      );
-    return yield* (kind === "previous" ? replacePrevious : linkFree(1)).pipe(
+    return yield* (
+      kind === "previous"
+        ? fileSystem.rename(copy, previous).pipe(Effect.as(previous))
+        : linkFree(1)
+    ).pipe(
       Effect.tapError((cause) =>
         Effect.logWarning("couldn't keep the master's last version before copy-back", { cause }),
       ),

@@ -197,8 +197,11 @@ version is kept as Blender's own `<name>1`, since a headless Blender leaves no u
 revision checks would read an untouched master as changed. Each
 agent copy-back keeps a journal from its start until its thread has heard how it went, so the next
 start of a server that stopped meanwhile tells the thread from the journal's phase and the master's
-revision whether the master is as it was or has the change, and removes the staging folder. A master a Blender has open is left to that Blender: the agent
-copies back inside it, through its MCP and its profile's instructions.
+revision whether the master is as it was or has the change, and removes the staging folder. It
+never touches `<name>1`: a stop between replacing `<name>1` and replacing the master leaves
+`<name>1` already replaced while the master is untouched, a known limit. A master a Blender has open
+is left to that Blender: the agent copies back inside it, through its MCP and its profile's
+instructions.
 
 ## Quits
 

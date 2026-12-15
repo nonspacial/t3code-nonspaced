@@ -12,11 +12,7 @@ import * as Fiber from "effect/Fiber";
 
 import { readFileRevision } from "../assets/MediaFile.ts";
 import { processStartTime } from "../heavyRun/HeavyRunHost.ts";
-import {
-  PREVIOUS_KEPT,
-  reconcileCopyBackJournals,
-  writeCopyBackJournal,
-} from "./copyBackJournal.ts";
+import { reconcileCopyBackJournals, writeCopyBackJournal } from "./copyBackJournal.ts";
 
 it.live("a copy-back report a stopped server was telling is told by the next start", () =>
   Effect.gen(function* () {
@@ -74,7 +70,7 @@ it.live("a copy-back report a stopped server was telling is told by the next sta
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
-it.live("a restart reads the master's exact revision, and puts back the backup it replaced", () =>
+it.live("a restart reads the master's exact revision", () =>
   Effect.gen(function* () {
     const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-copy-back-revision-"));
     yield* Effect.addFinalizer(() =>
@@ -83,7 +79,6 @@ it.live("a restart reads the master's exact revision, and puts back the backup i
     const dir = NodePath.join(root, "journals");
     const master = NodePath.join(root, "hero.blend");
     NodeFS.writeFileSync(master, "master\n");
-    NodeFS.writeFileSync(`${master}1`, "an older version\n");
     const self = { pid: process.pid, startTime: (yield* processStartTime(process.pid))! };
     const told: Array<string> = [];
     const tell = ({ text }: { readonly text: string }) =>
@@ -103,17 +98,6 @@ it.live("a restart reads the master's exact revision, and puts back the backup i
         };
       });
 
-    // Stopped between replacing `<name>1` and the master: the master is as it was, and so is it.
-    const one = NodePath.join(root, ".t3-copy-back-one");
-    yield* writeCopyBackJournal(dir, "copy-1", yield* installing(one));
-    NodeFS.linkSync(`${master}1`, NodePath.join(one, PREVIOUS_KEPT));
-    NodeFS.writeFileSync(`${master}1.new`, "master\n");
-    NodeFS.renameSync(`${master}1.new`, `${master}1`);
-    yield* reconcileCopyBackJournals(dir, tell, self);
-    expect(told[0]).toContain("the master is as it was");
-    expect(NodeFS.readFileSync(`${master}1`, "utf8")).toBe("an older version\n");
-    expect(NodeFS.existsSync(one)).toBe(false);
-
     // Put back meanwhile with the same size and time, the master is no longer what it read.
     // A whole second, which utimes can set again exactly.
     const second = 1_700_000_000;
@@ -123,7 +107,7 @@ it.live("a restart reads the master's exact revision, and puts back the backup i
     NodeFS.writeFileSync(master, "MASTER\n");
     NodeFS.utimesSync(master, second, second);
     yield* reconcileCopyBackJournals(dir, tell, self);
-    expect(told[1]).not.toContain("the master is as it was");
-    expect(told[1]).toContain("can't tell");
+    expect(told[0]).not.toContain("the master is as it was");
+    expect(told[0]).toContain("can't tell");
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
