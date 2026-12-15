@@ -121,7 +121,7 @@ export const heavyRunCommand = Command.make("heavy-run", {
   ),
   mem: Flag.String("mem").pipe(
     Flag.withDescription(
-      "Memory the run needs, such as 13G. Default: the job's last measured peak plus 10%, else half of RAM.",
+      "Memory the run needs, such as 13G. Default: the job's last measured peak, else half of RAM.",
     ),
     Flag.optional,
   ),

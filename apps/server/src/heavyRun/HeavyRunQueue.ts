@@ -105,7 +105,7 @@ export type HeavyRunProgress =
        */
       readonly reason: "memory" | "aging" | "gpuMemory";
       readonly budgetBytes: number;
-      /** Memory above the floor that running runs and hosted programs won't grow into. */
+      /** Free memory above the floor, less what runs and programs not read yet are budgeted. */
       readonly spareBytes: number;
       readonly floorBytes: number;
       readonly holders: ReadonlyArray<HeavyRun>;
@@ -167,7 +167,7 @@ export interface SeededJob {
   readonly durationMs: number;
 }
 
-/** A hosted program as a holder of memory: what it may grow to, under the profile it learns for. */
+/** A hosted program as a holder of memory: its budget, under the profile it learns for. */
 export interface ProgramHoldInput {
   /** The program's instance id; an open admitted under it hands its place on to its hold. */
   readonly id: string;
@@ -320,7 +320,6 @@ const AGING_LIMIT = "20 minutes";
 const POLL_INTERVAL = "2 seconds";
 // A scope's counters vanish when its last process exits, so the peak is read while it runs.
 const SAMPLE_INTERVAL = "1 second";
-const LEARNED_MARGIN = 1.1;
 // A rise in a run's peak worth passing on: a twentieth of it, or 256 MB, whichever is less.
 const PEAK_STEP = 0.05;
 const PEAK_STEP_BYTES = 256 * 1024 ** 2;
@@ -461,8 +460,8 @@ export function describeRun(
         : `, about ${Math.max(1, minutes(leftMs))} min left`;
   const use =
     run.usedBytes === undefined
-      ? `has a ${formatSize(run.budgetBytes)} budget (use not measured yet)`
-      : `uses ${formatSize(run.usedBytes)} of its ${formatSize(run.budgetBytes)} budget`;
+      ? `is counted at its ${formatSize(run.budgetBytes)} budget until its use is read`
+      : `uses ${formatSize(run.usedBytes)}`;
   return `${run.holder} (${run.job}) ${use}, running ${elapsed}${left}`;
 }
 
@@ -475,13 +474,13 @@ export const briefly = (run: HeavyRun): HeavyRun => ({
   job: clip(run.job),
 });
 
-/** A hosted program holding memory: who, what, how much now, and what it may grow to. */
+/** A hosted program holding memory: who, what, and how much now, or its budget until read. */
 export function describeProgram(program: HeavyRunProgram, nowMs: number): string {
   const elapsed = minutes(nowMs - Date.parse(program.since));
   const use =
     program.usedBytes === undefined
-      ? `is a hosted program with a ${formatSize(program.budgetBytes)} budget (use not measured yet)`
-      : `is a hosted program using ${formatSize(program.usedBytes)} of its ${formatSize(program.budgetBytes)} budget`;
+      ? `is a hosted program counted at its ${formatSize(program.budgetBytes)} budget until its use is read`
+      : `is a hosted program using ${formatSize(program.usedBytes)}`;
   const gpu =
     program.gpuUsedBytes === undefined ? "" : `, ${formatSize(program.gpuUsedBytes)} of GPU memory`;
   return `${program.holder} (${program.program}) ${use}${gpu}, open ${elapsed} min`;
@@ -559,8 +558,6 @@ interface RunFacts {
   /** A waiting run whose owner is stopped (Ctrl-Z) can't start, so it doesn't hold others back. */
   readonly stopped: boolean;
   readonly memory: HeavyRunHost.RunMemory;
-  /** Use that may be taken off the run's budget: see `observe`. */
-  readonly credited: number;
 }
 
 interface Facts {
@@ -569,6 +566,11 @@ interface Facts {
   /** Hosted programs read, and those whose process, or server before it is known, still lives. */
   readonly seenPrograms: ReadonlySet<string>;
   readonly livePrograms: ReadonlySet<string>;
+  /**
+   * Programs read before the machine was: only their use is in the machine's reading. One whose
+   * first sample lands later is still charged its whole budget, of memory and of the GPU.
+   */
+  readonly readPrograms: ReadonlySet<string>;
 }
 
 const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettings) {
@@ -659,25 +661,21 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       : Effect.try({ try: () => body(state), catch: stateError });
 
   // Liveness and memory are read before the lock is taken, so the lock never waits on I/O.
-  // A run that appears after this read counts as alive with all of its budget still to grow.
+  // A run that appears after this read counts as alive and unread, at its whole budget.
   const observe = Effect.fn("HeavyRunQueue.observe")(function* () {
     const rows = yield* use((state) => state.runs());
+    // Before MemAvailable and, in its callers, the GPU: see `readPrograms`.
+    const programs = yield* use((state) => state.programs());
     // An owner that died before saving its run's cgroup leaves the scope findable by name.
     const groups = yield* Effect.forEach(rows, (row) =>
       row.controlGroup !== null || row.state !== "running"
         ? Effect.succeed(row.controlGroup ?? undefined)
         : host.findScope(unitOf(row.id)),
     );
-    const readRuns = Effect.forEach(groups, (group) =>
+    const runMemory = yield* Effect.forEach(groups, (group) =>
       group === undefined ? Effect.succeed<HeavyRunHost.RunMemory>({}) : host.readMemory(group),
     );
-    // MemAvailable and a run's use can't be read at one instant. Reading the use on both
-    // sides and crediting the smaller means memory a run frees or takes between the reads
-    // is never counted both as free and as already used.
-    const before = yield* readRuns;
     const available = yield* host.availableMemory;
-    const after = yield* readRuns;
-    const programs = yield* use((state) => state.programs());
     const livePrograms = new Set<string>();
     for (const program of programs) {
       const alive = yield* host.isAlive(
@@ -689,7 +687,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     }
     const byId = new Map<string, RunFacts>();
     for (const [index, row] of rows.entries()) {
-      const memory = after[index] ?? {};
+      const memory = runMemory[index] ?? {};
       // A running run outlives its owner (a restarted server), and its children outlive the
       // command (a suite's background Blenders), so it counts until its scope is empty.
       const alive =
@@ -699,14 +697,17 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
             ? { pid: row.ownerPid, startTime: row.ownerStart }
             : { pid: row.runPid, startTime: row.runStart ?? "" },
         ));
-      const credited = Math.min(before[index]?.unreclaimable ?? 0, memory.unreclaimable ?? 0);
       const stopped =
         row.state === "waiting" &&
         (yield* host.isStopped({ pid: row.ownerPid, startTime: row.ownerStart }));
-      byId.set(row.id, { alive, stopped, memory, credited });
+      byId.set(row.id, { alive, stopped, memory });
     }
     const seenPrograms = new Set(programs.map((program) => program.id));
-    return { available, byId, seenPrograms, livePrograms } satisfies Facts;
+    // Every sample reads memory, so a program with a memory reading has been read.
+    const readPrograms = new Set(
+      programs.filter((program) => program.used !== null).map((program) => program.id),
+    );
+    return { available, byId, seenPrograms, livePrograms, readPrograms } satisfies Facts;
   });
 
   const sweep = (state: HeavyRunState, facts: Facts) =>
@@ -719,7 +720,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   /** Live hosted programs; one whose process ended with no server left to say so is dropped. */
   const sweepPrograms = (state: HeavyRunState, facts: Facts) =>
     state.programs().filter((row) => {
-      // Held since this read: counted, all of its budget still to grow.
+      // Held since this read: counted, at its whole budget until it is read.
       if (facts.livePrograms.has(row.id) || !facts.seenPrograms.has(row.id)) return true;
       state.releaseProgram(row.id);
       return false;
@@ -735,10 +736,6 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     ...(row.gpuUsed === null ? {} : { gpuUsedBytes: row.gpuUsed }),
     since: iso(row.startedAt),
   });
-
-  /** What hosted programs may still grow into: their budgets less what they already use. */
-  const programHeadroom = (programs: ReadonlyArray<ProgramRow>) =>
-    programs.reduce((total, row) => total + Math.max(0, row.budget - (row.used ?? 0)), 0);
 
   const toHeavyRun = (state: HeavyRunState, row: RunRow, facts: Facts): HeavyRun => {
     const memory = facts.byId.get(row.id)?.memory ?? {};
@@ -764,36 +761,45 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     };
   };
 
-  /** Whether `budget` fits now beside running runs and hosted programs, without asking for it. */
+  /**
+   * Whether `budget` fits now beside running runs and hosted programs, without asking for it.
+   * What they use is already off free memory and the card's room, and what they may grow into
+   * later is not held back. One not read yet counts at its budget, so two decisions back to back
+   * can't both take the room it is about to fill.
+   */
   const spareFor = (state: HeavyRunState, facts: Facts, rows: ReadonlyArray<RunRow>) => {
     const running = rows.filter((row) => row.state === "running");
     const programs = sweepPrograms(state, facts);
-    const headroom =
+    const readAtSnapshot = (row: ProgramRow) => row.used !== null && facts.readPrograms.has(row.id);
+    const unread =
       running.reduce(
-        (total, row) => total + Math.max(0, row.budget - (facts.byId.get(row.id)?.credited ?? 0)),
+        (total, row) =>
+          total + (facts.byId.get(row.id)?.memory.unreclaimable === undefined ? row.budget : 0),
         0,
-      ) + programHeadroom(programs);
-    // What hosted programs may still grow into on the GPU. A program's card isn't known, so it
-    // counts against the roomiest card's room.
+      ) + programs.reduce((total, row) => total + (readAtSnapshot(row) ? 0 : row.budget), 0);
+    // A program's card isn't known, so its unread budget counts against the roomiest card's room.
+    // Once read, the card's reading holds its use, even when its own GPU reading turns unknown.
     const gpuHolders = programs.filter((row) => (row.gpuBudget ?? 0) > 0 || (row.gpuUsed ?? 0) > 0);
-    const gpuHeadroom = gpuHolders.reduce(
-      (total, row) => total + Math.max(0, (row.gpuBudget ?? 0) - (row.gpuUsed ?? 0)),
+    const gpuUnread = gpuHolders.reduce(
+      (total, row) => total + (readAtSnapshot(row) ? 0 : (row.gpuBudget ?? 0)),
       0,
     );
     return {
       running,
       programs,
-      headroom,
+      unread,
+      /** A program unread at the snapshot has a reading now: fresh readings may find room. */
+      readSince: programs.some((row) => row.used !== null && !readAtSnapshot(row)),
       // With nothing of T3's holding memory, waiting would free none: a job larger than free
       // memory still runs.
       fits: (budget: number) =>
         (running.length === 0 && programs.length === 0) ||
-        facts.available - headroom - budget >= floor,
+        facts.available - unread - budget >= floor,
       /** Why the GPU has no room for `gpu`, or nothing; as for memory, none of T3's on it fits. */
       gpuShort: (gpu: GpuNeed | undefined) => {
         if (gpu === undefined || gpu.room === undefined || gpu.budgetBytes === 0) return undefined;
         if (gpuHolders.length === 0) return undefined;
-        const spare = Math.max(0, gpu.room - gpuHeadroom);
+        const spare = Math.max(0, gpu.room - gpuUnread);
         return gpu.budgetBytes <= spare
           ? undefined
           : `needs ${formatSize(gpu.budgetBytes)} of GPU memory, and ${formatSize(spare)} is spare below 90% of a GPU`;
@@ -822,7 +828,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     // A run that finished while this one waited may have taught the job a new budget.
     const budget = budgetOf(state);
     if (budget !== mine.budget) state.setBudget(id, budget);
-    const { running, programs, headroom, fits, gpuShort } = spareFor(state, facts, rows);
+    const { running, programs, unread, fits, gpuShort } = spareFor(state, facts, rows);
     const aged = rows.find(
       (row) =>
         row.state === "waiting" &&
@@ -830,7 +836,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         now - row.askedAt > agingMs &&
         facts.byId.get(row.id)?.stopped !== true,
     );
-    const ahead = aged !== undefined && aged.id !== id ? aged : undefined;
+    // Age orders heavy runs among themselves; a program's open that fits opens.
+    const ahead = aged !== undefined && aged.id !== id && !isProgramWait(mine) ? aged : undefined;
     const roomy = ahead === undefined && fits(budget);
     const gpuBlocked = roomy ? gpuShort(gpu) : undefined;
     if (roomy && gpuBlocked === undefined) {
@@ -842,7 +849,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       budget,
       reason: ahead !== undefined ? "aging" : roomy ? "gpuMemory" : "memory",
       ...(roomy ? { detail: gpuBlocked } : {}),
-      spareBytes: Math.max(0, facts.available - headroom - floor),
+      spareBytes: Math.max(0, facts.available - unread - floor),
       holders: running.map((row) => toHeavyRun(state, row, facts)),
       programs: programs.map(toProgram),
       ahead: ahead === undefined ? undefined : toHeavyRun(state, ahead, facts),
@@ -976,7 +983,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
             state.largestPeakOf(script.path) ??
             state.largestSeedPeakOf(script.path) ??
             (script.seedName === undefined ? undefined : state.largestSeedPeakOf(script.seedName)));
-      return peak === undefined ? unmeasured : Math.round(peak * LEARNED_MARGIN);
+      return peak ?? unmeasured;
     };
     let budgetBytes = yield* use(budgetOf);
     const localCancel = yield* Deferred.make<void>();
@@ -1710,10 +1717,17 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       gpuUsed: null as number | null,
       pid: null as number | null,
     };
-    // Takes over the place an admitted open under the same id kept, in one write: no gap.
+    // Takes over the place an admitted open under the same id kept, in one write: no gap. It
+    // keeps the name it waited under, so a working copy is never listed as its master's file.
     let row = programRowOf(input, startedAt, 1);
     yield* Effect.acquireRelease(
-      use((opened) => opened.transaction(() => opened.holdProgram(row))),
+      use((opened) =>
+        opened.transaction(() => {
+          const waited = opened.programs().find((program) => program.id === input.id);
+          row = { ...row, program: waited?.program ?? row.program };
+          opened.holdProgram(row);
+        }),
+      ),
       () =>
         use((opened) =>
           opened.transaction(() => {
@@ -1736,7 +1750,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           ...row,
           holder: sample.holder ?? row.holder,
           used: sample.usedBytes ?? row.used,
-          // Unknown is null, never the last reading: admission credits no use it can't see.
+          // Unknown is null, never the last reading; admission goes by the card's reading then.
           gpuUsed: sample.gpuUsedBytes ?? null,
           pid: sample.process?.pid ?? row.pid,
           pidStart: sample.process?.startTime ?? row.pidStart,
@@ -1865,29 +1879,35 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     "HeavyRunQueue.reserveProgram",
   )(function* (input) {
     if (state === undefined) return { reserved: true } as const;
-    const facts = yield* observe();
-    const gpu = yield* input.gpu;
-    const now = yield* Clock.currentTimeMillis;
-    return yield* use((opened) =>
-      opened.transaction((): ProgramReservation => {
-        const spare = spareFor(opened, facts, sweep(opened, facts));
-        const short = !spare.fits(input.budgetBytes)
-          ? "memory"
-          : spare.gpuShort(gpu) !== undefined
-            ? "gpuMemory"
-            : undefined;
-        if (short === undefined) {
-          opened.holdProgram(reservedRowOf(input, gpu, now));
-          return { reserved: true };
-        }
-        return {
-          reserved: false,
-          short,
-          holders: spare.running.map((row) => toHeavyRun(opened, row, facts)),
-          programs: spare.programs.map(toProgram),
-        };
-      }),
-    );
+    // A person's refusal is final, so one charged a budget its holder has since read is decided
+    // again, once, on fresh readings. An agent's open recovers on its next poll instead.
+    for (let attempt = 0; ; attempt++) {
+      const facts = yield* observe();
+      const gpu = yield* input.gpu;
+      const now = yield* Clock.currentTimeMillis;
+      const reservation = yield* use((opened) =>
+        opened.transaction((): ProgramReservation | "again" => {
+          const spare = spareFor(opened, facts, sweep(opened, facts));
+          const short = !spare.fits(input.budgetBytes)
+            ? "memory"
+            : spare.gpuShort(gpu) !== undefined
+              ? "gpuMemory"
+              : undefined;
+          if (short === undefined) {
+            opened.holdProgram(reservedRowOf(input, gpu, now));
+            return { reserved: true };
+          }
+          if (attempt === 0 && spare.readSince) return "again";
+          return {
+            reserved: false,
+            short,
+            holders: spare.running.map((row) => toHeavyRun(opened, row, facts)),
+            programs: spare.programs.map(toProgram),
+          };
+        }),
+      );
+      if (reservation !== "again") return reservation;
+    }
   });
 
   const unreserveProgram: HeavyRunQueue["Service"]["unreserveProgram"] = (id) =>

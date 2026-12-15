@@ -29,8 +29,8 @@ Together, heavy runs can't take more than about all but 4 GB of the computer's m
 Each run has a memory budget:
 
 1. The size given with `--mem` or the tool, if any.
-2. Otherwise, about 10% more than the most this holder's recent runs of the job used.
-3. Otherwise, if this holder hasn't run the job before, about 10% more than the most anyone's recent runs of the same script used, from any thread.
+2. Otherwise, the most this holder's recent runs of the job used.
+3. Otherwise, if this holder hasn't run the job before, the most anyone's recent runs of the same script used, from any thread.
 4. Otherwise, a budget imported from the old stopgap wrapper with `t3 heavy-run --import-stopgap <folder>` for the same script, or, for a script run by its path such as `./chain.sh`, for a script of that name. A measured run always comes first.
 5. Otherwise, about half of the computer's memory, until the job has run once.
 
@@ -45,28 +45,28 @@ A run that fails counts only when it used more than the job's recent runs, as on
 
 Other commands, such as a program run by name or inline code, are budgeted at about half of memory every time. Give `t3 heavy-run` a `--mem`, or the `heavy_run` tool a `mem`; an agent's own `blender -b` can't take a size, so run it with `--python` and a script file, or through `heavy_run`. A `heavy_run` line with pipes, `&&`, redirects or variables is never measured either: pass `mem`, or run the script itself (`./x.sh`, `blender -b … --python x.py`).
 
-A run starts when, after its budget and what the runs already going might still grow into, free memory stays above a floor. The floor keeps T3 Code, hosted programs and your desktop responsive. It's about a sixth of the computer's memory (around 20 GB on a 128 GB computer), and at least 8 GB. A run also starts when nothing else is running, even if it's larger than the free memory.
+A run starts when free memory, less its budget, stays above a floor. The runs and programs already going count at what they use now; one that has only just started counts at its budget until its use is first read. The floor keeps T3 Code, hosted programs and your desktop responsive. It's 5% of the computer's memory (about 6 GB on a 128 GB computer). A run also starts when nothing else is running, even if it's larger than the free memory.
 
-A run that has waited more than about 20 minutes goes first: newer runs wait behind it even if they would fit, so a large run isn't held up by a stream of small ones.
+A run that has waited more than about 20 minutes goes first: newer runs wait behind it even if they would fit, so a large run isn't held up by a stream of small ones. Opening a program never waits behind it: a file that fits opens.
 
 A run keeps its place until all of its processes have ended, including ones its command left running in the background.
 
 ## Hosted programs hold memory too
 
-A program open in the [Programs pane](./hosted-programs.md), such as a hosted Blender, counts as a holder: heavy runs wait for the room it may still grow into, beside what it already uses. A program several threads share counts once. T3 Code never stops a hosted program to free memory, since it may hold unsaved work. Quit one yourself to make room.
+A program open in the [Programs pane](./hosted-programs.md), such as a hosted Blender, counts as a holder at what it uses now. Room it might grow into later isn't held back. A program several threads share counts once. T3 Code never stops a hosted program to free memory, since it may hold unsaved work. Quit one yourself to make room.
 
-Each program's room is learned from its profile's recent runs, about 10% above the most it used. Before its first run, the profile's expected size is used, if it gives one.
+What a program needs to open is the most that file used on its recent runs, in memory and in GPU memory. Before the file's first run, the profile's expected size is used, if it gives one.
 
 Opening a program is checked against the computer's memory, and its GPU memory where T3 Code can read it:
 
 - **An agent's open** waits in the queue like a heavy run, and says who holds the memory. It opens once there's room. Quitting the program cancels an open that is still waiting.
 - **Your own open** never waits. When it doesn't fit, you're asked "Not enough memory: … Open anyway?"
 
-GPU memory counts as its own budget: an open waits or asks when it would take a GPU past about 90%. T3 Code reads NVIDIA cards with `nvidia-smi`, and AMD and Intel cards from the kernel. An integrated GPU's memory is system memory, so it's counted there. Settings › Hosted programs lists each GPU, how it's read, and what T3 Code can't read; where a GPU can't be read, only system memory counts.
+GPU memory counts as its own budget: an open waits or asks when what the card uses now plus what the file needs would take it past 90%. T3 Code reads NVIDIA cards with `nvidia-smi`, and AMD and Intel cards from the kernel. An integrated GPU's memory is system memory, so it's counted there. Settings › Hosted programs lists each GPU, how it's read, and what T3 Code can't read; where a GPU can't be read, only system memory counts.
 
 An agent's open that waits keeps its place, and opens once there's room, if the agent may still open it then. Its wait ends if its thread is archived or deleted, or its session ends. Opening a file another thread already has open in a program, or a master already open, never waits.
 
-While a run waits, it says why and who holds the memory: each running run's holder, how much it uses of its budget, and roughly how long it has left, going by how long its last run took.
+While a run waits, it says why and who holds the memory: each running run's holder, how much it uses, and roughly how long it has left, going by how long its last run took.
 
 ## See the queue
 

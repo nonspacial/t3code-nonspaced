@@ -303,6 +303,8 @@ interface OpenTarget {
   readonly role: HostedBlenderRole;
   /** As the agent named it, for the queue to show. */
   readonly file?: string | undefined;
+  /** Opens a working copy of `file`, so the queue lists it as one. */
+  readonly workingCopy?: boolean | undefined;
   /** Under the thread's workspace, to tell whether it joins a program already running. */
   readonly relativePath?: string | undefined;
   /** The tool that asked, for a refusal's words. */
@@ -834,7 +836,9 @@ const make = Effect.gen(function* () {
             id,
             profile: target.profile,
             file: target.file ?? null,
-            program: ProgramBudgets.programLabel(target.profile, target.file ?? null),
+            program: ProgramBudgets.programLabel(target.profile, target.file ?? null, {
+              workingCopy: target.workingCopy,
+            }),
             holder: target.threadId,
           },
           (text) => Deferred.succeed(waited, text).pipe(Effect.asVoid),
@@ -947,6 +951,8 @@ const make = Effect.gen(function* () {
       profile,
       role,
       file: call.path,
+      // An agent's Blender always works in a working copy; a master is itself.
+      workingCopy: role === "working",
       ...(Option.isSome(at) ? { relativePath: at.value.relativePath } : {}),
       tool,
     } satisfies OpenTarget;
@@ -1035,6 +1041,7 @@ const make = Effect.gen(function* () {
         profile,
         role: "working",
         file: call.path,
+        workingCopy,
         // Only an open of the file itself can join another thread's program.
         ...(at === undefined || workingCopy ? {} : { relativePath: at.relativePath }),
         tool: "program_open",
