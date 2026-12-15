@@ -208,12 +208,14 @@ jobs:
           PRIVACY_PATTERNS: ${{ secrets.PRIVACY_PATTERNS }}
         run: |
           [ -n "$PRIVACY_PATTERNS" ] || { echo "::error::secret PRIVACY_PATTERNS is missing"; exit 1; }
+          command -v unsquashfs >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq squashfs-tools; }
           P=$RUNNER_TEMP/patterns && printf '%s\n' "$PRIVACY_PATTERNS" | sed '/^$/d' > "$P"
           S=$RUNNER_TEMP/scan && mkdir -p "$S" && cd "$RUNNER_TEMP/rel"
           for f in *; do
             d=$S/$f && mkdir -p "$d"
             case $f in
-              *.AppImage) (cd "$d" && "$RUNNER_TEMP/rel/$f" --appimage-extract >/dev/null) ;;
+              # Unpacked without running it: artifacts lose the execute bit, and the arm64 one can't run here.
+              *.AppImage) unsquashfs -q -n -d "$d/root" -o "$(python3 "$GITHUB_WORKSPACE/.github/nonspaced/elf-end.py" "$f")" "$f" >/dev/null ;;
               *.tar.gz) tar -xzf "$f" -C "$d"; tar -tvzf "$f" | awk '{print $2}' | sort -u | grep -vx '0/0' && { echo "::error::$f has non-neutral owners"; exit 1; } || true ;;
               *.deb) dpkg-deb -x "$f" "$d" ;;
               *.rpm|*.pacman|*.apk) bsdtar -xf "$f" -C "$d" 2>/dev/null || true ;;
