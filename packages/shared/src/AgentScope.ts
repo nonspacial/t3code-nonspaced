@@ -96,8 +96,11 @@ export interface AgentControlGroups {
     /** What launched it, such as `claude` or `codex`. */
     readonly agent: string;
   }>;
-  /** Threads whose agent runs in a scope other threads share, so their own memory is unknown. */
-  readonly sharedThreads: ReadonlyArray<string>;
+  /**
+   * How each thread's agent last ran: in its own scope, or in one other threads share. A thread
+   * missing has no known scope, so its agent can't be measured.
+   */
+  readonly threadScopes: ReadonlyMap<string, "own" | "shared">;
 }
 
 export interface AgentScopeCommand {

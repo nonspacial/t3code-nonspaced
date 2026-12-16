@@ -172,17 +172,17 @@ export function threadGpuLoad(
   const memory = usageSplit(gpu.usedMemoryBytes, gpu.totalMemoryBytes, mineMemory);
   if (memory === null) return null;
   const cardPercent = gpu.utilization === null ? null : unroundedPercentOf(gpu.utilization);
-  const minePercent = mineBusy === undefined ? null : unroundedPercentOf(mineBusy);
   return {
     names: gpu.names,
     busy:
       cardPercent === null
         ? null
         : {
-            // Card and thread come from separate nvidia-smi calls, which can disagree; the card
-            // is never less busy than one of its threads.
-            usedPercent: Math.max(cardPercent, minePercent ?? 0),
-            minePercent,
+            // The server keeps the card's figure the same for every thread; the thread's share
+            // is never longer than it, as with memory.
+            usedPercent: cardPercent,
+            minePercent:
+              mineBusy === undefined ? null : Math.min(cardPercent, unroundedPercentOf(mineBusy)),
           },
     memory,
   };

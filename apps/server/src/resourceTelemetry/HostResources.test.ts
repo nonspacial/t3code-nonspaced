@@ -235,7 +235,7 @@ describe("HostResources.layer", () => {
               controlGroups: Effect.succeed({
                 slice: "/t3-agents.slice",
                 scopes: [],
-                sharedThreads: [],
+                threadScopes: new Map(),
               }),
             }),
           ),
@@ -741,7 +741,7 @@ describe("HostResources pressure on Linux", () => {
           controlGroups: Effect.succeed({
             slice: "/agents",
             scopes: [{ path: scope, threadId: "thread-1", agent: "claude" }],
-            sharedThreads: [],
+            threadScopes: new Map(),
           }),
         }),
       ),

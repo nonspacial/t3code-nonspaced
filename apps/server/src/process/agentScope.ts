@@ -323,10 +323,9 @@ export const make = Effect.gen(function* () {
   // continue old runs while a previous server's providers can still execute.
   yield* systemd;
 
-  // `shared` scopes serve other threads too: tracked only for OOM diagnosis on old systemd.
+  // Each thread's last agent scope. `shared` ones serve other threads too, so they count to no
+  // thread, and only old systemd's are read for OOM diagnosis.
   const scopeByThread = new Map<string, { unit: string; oomKilled: boolean; shared: boolean }>();
-  // Threads that launched a shared scope, which a continuing one leaves out of `scopeByThread`.
-  const sharedThreads = new Set<string>();
 
   const readScope = Effect.fn("agentScope.readScope")(function* (systemctl: string, unit: string) {
     const shown = yield* run(systemctl, [
@@ -405,6 +404,8 @@ export const make = Effect.gen(function* () {
       if (tracked.oomKilled) return true;
       const scope = yield* systemd;
       if (scope === undefined) return false;
+      // A continuing shared scope can't attribute a tool's OOM to one thread.
+      if (tracked.shared && scope.supportsOomPolicy) return false;
       for (let attempt = 0; attempt < STOPPING_POLL_ATTEMPTS; attempt++) {
         const state = yield* readScope(scope.systemctl, tracked.unit);
         if (state === undefined) return false;
@@ -521,7 +522,12 @@ export const make = Effect.gen(function* () {
     );
     return {
       slice: sliceControlGroup,
-      sharedThreads: [...sharedThreads],
+      threadScopes: new Map(
+        [...scopeByThread].map(([threadId, tracked]) => [
+          threadId,
+          tracked.shared ? ("shared" as const) : ("own" as const),
+        ]),
+      ),
       scopes: entries.flatMap((unit) => {
         const agent = /^t3code-(.+)-[0-9a-f]{8}\.scope$/.exec(unit)?.[1];
         return agent === undefined
@@ -532,7 +538,6 @@ export const make = Effect.gen(function* () {
   });
 
   const clear: AgentScopeShape["clear"] = Effect.fn("agentScope.clear")(function* (threadId) {
-    sharedThreads.delete(threadId);
     if (!scopeByThread.has(threadId)) return;
     const scope = yield* systemd;
     if (scope !== undefined) yield* track(scope.systemctl, threadId, undefined);
@@ -555,18 +560,10 @@ export const make = Effect.gen(function* () {
       if (scope === undefined) return agentScopeCommand({ command: resolved, args, shell });
       yield* scope.applyMemoryLimits;
       const unit = unitName(name, "scope");
-      // A continuing shared scope cannot attribute a tool's OOM to one thread.
-      // Clear the launch thread's previous scope instead.
+      // A continuing shared scope records no OOM result, so nothing reads it.
       const continuing = shared === true && scope.supportsOomPolicy;
       const owned = threadId !== undefined && !continuing;
-      if (threadId !== undefined) {
-        yield* track(scope.systemctl, threadId, owned ? unit : undefined, shared === true);
-        sharedThreads.delete(threadId);
-        if (shared === true) sharedThreads.add(threadId);
-        if (sharedThreads.size > MAX_TRACKED_THREADS) {
-          sharedThreads.delete(sharedThreads.values().next().value!);
-        }
-      }
+      if (threadId !== undefined) yield* track(scope.systemctl, threadId, unit, shared === true);
       const systemdScope: AgentSystemdScope = {
         systemdRun: scope.systemdRun,
         runtimeDir: scope.runtimeDir,
