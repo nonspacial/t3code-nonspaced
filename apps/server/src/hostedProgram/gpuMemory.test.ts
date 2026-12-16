@@ -105,6 +105,12 @@ const machine = Effect.fnUntraced(function* (options?: {
       yield* fs.makeDirectory(path.join(sysRoot, "class", "drm", card), { recursive: true });
       yield* fs.symlink(device, path.join(sysRoot, "class", "drm", card, "device"));
     }),
+    /** The kernel has powered down the PCI device at `pdev`. */
+    asleep: (pdev: string) =>
+      write(
+        path.join(sysRoot, "bus", "pci", "devices", pdev, "power", "runtime_status"),
+        "suspended\n",
+      ),
     /** A connector or a virtual card, which isn't a GPU. */
     virtualCard: Effect.fnUntraced(function* (card: string) {
       yield* fs.makeDirectory(path.join(sysRoot, "class", "drm", card, "device"), {
@@ -258,6 +264,12 @@ describe("GpuMemory", () => {
             busyByPid: new Map([[70670, 0.15 + 0.4]]),
             omitted: false,
           });
+          // A listing that leaves a card out would read that card's processes as idle: unknown.
+          pmon = pmon
+            .split("\n")
+            .filter((line) => !/^\s+1\s/.test(line))
+            .join("\n");
+          expect((yield* gpus.load).busyByPid).toBeUndefined();
           // A listing cut short before its header is unknown, never idle.
           pmon = "";
           expect((yield* gpus.load).busyByPid).toBeUndefined();
@@ -266,6 +278,27 @@ describe("GpuMemory", () => {
           expect((yield* gpus.load).omitted).toBe(true);
         }),
       ),
+  );
+
+  it.effect("doesn't wake a sleeping card: no nvidia-smi or sysfs reads, nothing on it", () =>
+    run(
+      Effect.gen(function* () {
+        const fake = yield* machine({ nvidiaSmi: () => "" });
+        yield* fake.nvidiaDriver;
+        yield* fake.card("card0", "0000:01:00.0", "nvidia");
+        yield* fake.card("card1", "0000:03:00.0", "amdgpu", {
+          mem_info_vram_total: `${8 * GiB}\n`,
+          mem_info_vram_used: `${1 * GiB}\n`,
+        });
+        const gpus = yield* fake.gpus();
+        yield* fake.asleep("0000:01:00.0");
+        yield* fake.asleep("0000:03:00.0");
+        // The amdgpu counters would read if asked; a sleeping card isn't asked.
+        expect(yield* gpus.load).toEqual({ cards: [], omitted: false });
+        expect(yield* gpus.processes([10])).toEqual(new Map());
+        expect(fake.smiCalls).toEqual([]);
+      }),
+    ),
   );
 
   it.effect("states an NVIDIA card nvidia-smi can't read, and reads no processes from it", () =>

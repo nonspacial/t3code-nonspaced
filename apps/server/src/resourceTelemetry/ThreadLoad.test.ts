@@ -1,15 +1,19 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import { type HostResourcesSnapshot, ThreadId } from "@t3tools/contracts";
+import * as AgentScope from "@t3tools/shared/AgentScope";
+import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as GpuMemory from "../hostedProgram/gpuMemory.ts";
 import * as ProgramBudgets from "../hostedProgram/ProgramBudgets.ts";
 import * as HostResources from "./HostResources.ts";
@@ -92,53 +96,104 @@ describe("ThreadLoad.read", () => {
     availableMemoryBytes: 4 * GiB,
     totalMemoryBytes: 16 * GiB,
   };
+  const input = { threadId: ThreadId.make("thread-a") };
+  const SCOPE = "/sys/fs/cgroup/t3.slice/agent-a.scope";
+
+  /**
+   * ThreadLoad on a fake NVIDIA machine where thread-a's agent scope holds `procs` and 1 GiB, and
+   * nvidia-smi answers as told.
+   */
+  const threadLoadOn = Effect.fnUntraced(function* (options: {
+    readonly nvidiaSmi: (args: ReadonlyArray<string>) => Effect.Effect<string, string>;
+    readonly procs?: string;
+    /** False leaves the heavy-run queue out, as when its state folder can't be opened. */
+    readonly queue?: boolean;
+  }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-load-test-" });
+    yield* fs.makeDirectory(path.join(root, "driver", "nvidia"), { recursive: true });
+    yield* fs.writeFileString(path.join(root, "driver", "nvidia", "version"), "NVRM 580\n");
+    const smiCalls: Array<ReadonlyArray<string>> = [];
+    const gpus = Layer.effect(
+      GpuMemory.GpuMemory,
+      GpuMemory.make({
+        procRoot: root,
+        sysRoot: root,
+        nvidiaSmi: (args) => Effect.suspend(() => (smiCalls.push(args), options.nvidiaSmi(args))),
+      }),
+    );
+    const cgroupFiles = new Map([
+      [`${SCOPE}/cgroup.procs`, options.procs ?? "10\n"],
+      [`${SCOPE}/memory.stat`, `anon ${1 * GiB}\nshmem 0\n`],
+    ]);
+    const cgroups = FileSystem.FileSystem.of({
+      ...fs,
+      readFileString: (file, encoding) => {
+        const text = cgroupFiles.get(file);
+        return text === undefined ? fs.readFileString(file, encoding) : Effect.succeed(text);
+      },
+    });
+    const layerThreadLoad = layer.pipe(
+      // Only ThreadLoad reads the fake cgroup.
+      Layer.provide(Layer.succeed(FileSystem.FileSystem, cgroups)),
+      Layer.provide(
+        Layer.mergeAll(
+          Layer.succeed(
+            HostResources.HostResources,
+            HostResources.HostResources.of({
+              read: Effect.succeed(machine),
+              pressure: Stream.empty,
+              readPressure: Effect.die("not used"),
+            }),
+          ),
+          Layer.effect(ProgramBudgets.ProgramBudgets, ProgramBudgets.make({ procRoot: root })),
+          Layer.succeed(AgentScope.AgentScope, {
+            ...AgentScope.AgentScope.defaultValue(),
+            controlGroups: Effect.succeed({
+              slice: "/t3.slice",
+              scopes: [{ path: "/t3.slice/agent-a.scope", threadId: "thread-a", agent: "claude" }],
+            }),
+          }),
+          options.queue === false
+            ? Layer.empty
+            : Layer.succeed(HeavyRunQueue.HeavyRunQueue, {
+                runningGroups: Effect.succeed([]),
+              } as unknown as HeavyRunQueue.HeavyRunQueue["Service"]),
+        ).pipe(Layer.provideMerge(gpus)),
+      ),
+    );
+    const { read } = yield* Layer.build(layerThreadLoad).pipe(Effect.map(Context.get(ThreadLoad)));
+    return { read, smiCalls };
+  });
+
+  const run = <A, E>(body: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path | Scope.Scope>) =>
+    body.pipe(Effect.scoped, Effect.provide(NodeServices.layer));
+
+  /** `nvidia-smi -q -d PIDS` with thread-a's agent holding 512 MiB. */
+  const PIDS =
+    "Attached GPUs : 1\nGPU 00000000:01:00.0\n    Process ID : 10\n    Used GPU Memory : 512 MiB\n";
 
   it.effect(
     "answers with the machine alone while the GPU is slow, then with its last reading",
     () =>
-      Effect.gen(function* () {
-        const gpuAnswers = yield* Deferred.make<void>();
-        const laterAnswers = yield* Deferred.make<void>();
-        let readings = 0;
-        const fs = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-thread-load-test-" });
-        yield* fs.makeDirectory(path.join(root, "driver", "nvidia"), { recursive: true });
-        yield* fs.writeFileString(path.join(root, "driver", "nvidia", "version"), "NVRM 580\n");
-        const gpus = Layer.effect(
-          GpuMemory.GpuMemory,
-          GpuMemory.make({
-            procRoot: root,
-            sysRoot: root,
+      run(
+        Effect.gen(function* () {
+          const gpuAnswers = yield* Deferred.make<void>();
+          const laterAnswers = yield* Deferred.make<void>();
+          let readings = 0;
+          const { read } = yield* threadLoadOn({
             // The card reading waits until the test lets it answer.
             nvidiaSmi: (args) =>
               args[0] === "pmon"
                 ? Effect.succeed("")
-                : Effect.suspend(() => {
-                    readings += 1;
-                    return Deferred.await(readings === 1 ? gpuAnswers : laterAnswers);
-                  }).pipe(Effect.as("GPU, 8192, 2048, 25\n")),
-          }),
-        );
-        // No agent scopes here, so the machine's own files are never read.
-        const threadLoad = layer.pipe(
-          Layer.provide(
-            Layer.mergeAll(
-              Layer.succeed(
-                HostResources.HostResources,
-                HostResources.HostResources.of({
-                  read: Effect.succeed(machine),
-                  pressure: Stream.empty,
-                  readPressure: Effect.die("not used"),
-                }),
-              ),
-              Layer.effect(ProgramBudgets.ProgramBudgets, ProgramBudgets.make({ procRoot: root })),
-            ).pipe(Layer.provideMerge(gpus)),
-          ),
-        );
-        yield* Effect.gen(function* () {
-          const { read } = yield* ThreadLoad;
-          const input = { threadId: ThreadId.make("thread-a") };
+                : args[0] === "-q"
+                  ? Effect.succeed(PIDS)
+                  : Effect.suspend(() => {
+                      readings += 1;
+                      return Deferred.await(readings === 1 ? gpuAnswers : laterAnswers);
+                    }).pipe(Effect.as("GPU, 8192, 2048, 25\n")),
+          });
           const first = yield* Effect.forkChild(read(input));
           yield* TestClock.adjust("2 seconds");
           expect(yield* Fiber.join(first)).toEqual(machine);
@@ -151,6 +206,7 @@ describe("ThreadLoad.read", () => {
               totalMemoryBytes: 8 * GiB,
               utilization: 0.25,
             },
+            thread: { memoryBytes: 1 * GiB, gpuMemoryBytes: 512 * 1024 ** 2 },
           });
           // The first reading kept going rather than starting over.
           expect(readings).toBe(1);
@@ -160,7 +216,61 @@ describe("ThreadLoad.read", () => {
           yield* TestClock.adjust("2 seconds");
           expect((yield* Fiber.join(later)).gpu?.usedMemoryBytes).toBe(2 * GiB);
           expect(readings).toBe(2);
-        }).pipe(Effect.provide(threadLoad));
-      }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+        }),
+      ),
+  );
+
+  it.effect("reads no GPU while no thread could be given any of it", () =>
+    run(
+      Effect.gen(function* () {
+        const { read, smiCalls } = yield* threadLoadOn({
+          nvidiaSmi: () => Effect.die("not used"),
+          procs: "",
+        });
+        // The thread's memory is still known.
+        expect(yield* read(input)).toEqual({ ...machine, thread: { memoryBytes: 1 * GiB } });
+        expect(smiCalls).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("knows no thread's share without the heavy-run queue", () =>
+    run(
+      Effect.gen(function* () {
+        const { read, smiCalls } = yield* threadLoadOn({
+          nvidiaSmi: () => Effect.die("not used"),
+          queue: false,
+        });
+        expect(yield* read(input)).toEqual({ ...machine, thread: {} });
+        expect(smiCalls).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("leaves the thread's GPU share out while a card is left out of the totals", () =>
+    run(
+      Effect.gen(function* () {
+        const { read } = yield* threadLoadOn({
+          nvidiaSmi: (args) =>
+            Effect.succeed(
+              args[0] === "pmon"
+                ? "# gpu pid type sm mem\n    0  10  C  40  5\n    1  -  -  -  -\n"
+                : args[0] === "-q"
+                  ? PIDS
+                  : "GPU, 8192, 2048, 25\nGPU, [N/A], [N/A], 0\n",
+            ),
+        });
+        expect(yield* read(input)).toEqual({
+          ...machine,
+          gpu: {
+            names: ["GPU"],
+            usedMemoryBytes: 2 * GiB,
+            totalMemoryBytes: 8 * GiB,
+            utilization: 0.25,
+          },
+          thread: { memoryBytes: 1 * GiB },
+        });
+      }),
+    ),
   );
 });

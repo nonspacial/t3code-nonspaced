@@ -1,7 +1,7 @@
 import type { HostGpuSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { threadGpuLoad } from "./ThreadDetailsMachineLoad.logic";
+import { percentText, threadGpuLoad } from "./ThreadDetailsMachineLoad.logic";
 
 const GiB = 1024 ** 3;
 const gpu: HostGpuSnapshot = {
@@ -34,5 +34,15 @@ describe("threadGpuLoad", () => {
     expect(load?.memory.minePercent).toBeGreaterThan(0);
     expect(load?.busy?.minePercent).toBeGreaterThan(0);
     expect(load?.busy?.usedPercent).toBeCloseTo(40.5);
+  });
+
+  it("never shows the card less busy than the thread, nor float noise as under 1%", () => {
+    // Two nvidia-smi calls can disagree.
+    const load = threadGpuLoad({
+      gpu: { ...gpu, utilization: 0.3 },
+      thread: { gpuUtilization: 0.35 },
+    });
+    expect(load?.busy).toEqual({ usedPercent: 35, minePercent: 35 });
+    expect(percentText(0.08 * 100 - 0.07 * 100)).toBe("1");
   });
 });
