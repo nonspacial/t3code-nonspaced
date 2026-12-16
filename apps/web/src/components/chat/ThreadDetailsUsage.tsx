@@ -583,6 +583,7 @@ function LimitRow({
 export function UsageRow({
   label,
   fill,
+  lead = null,
   tone,
   tick = null,
   value,
@@ -595,6 +596,8 @@ export function UsageRow({
   readonly label: string;
   /** Bar fill from 0 to 100. Null hides the bar. */
   readonly fill: number | null;
+  /** The first part of the fill in the primary color, from 0 to `fill`, such as this thread's share. */
+  readonly lead?: number | null;
   readonly tone: UsageTone;
   /** A marker on the bar, from 0 to 100. */
   readonly tick?: number | null;
@@ -647,6 +650,15 @@ export function UsageRow({
                         : "bg-foreground/80",
                 )}
                 style={{ width: `max(${fill}%, 6px)` }}
+              />
+            ) : null}
+            {lead !== null && lead > 0 ? (
+              <span
+                className={cn(
+                  "absolute inset-y-0 left-0 bg-primary forced-colors:bg-[Highlight]",
+                  lead >= fill ? "rounded-full" : "rounded-s-full",
+                )}
+                style={{ width: `max(${Math.min(lead, fill)}%, 3px)` }}
               />
             ) : null}
             {tick !== null ? (

@@ -132,6 +132,30 @@ export const HostDiskSnapshot = Schema.Struct({
 });
 export type HostDiskSnapshot = typeof HostDiskSnapshot.Type;
 
+const UnitInterval = Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
+
+/** The machine's discrete GPUs whose memory can be read, summed. */
+export const HostGpuSnapshot = Schema.Struct({
+  names: Schema.Array(TrimmedNonEmptyString),
+  usedMemoryBytes: NonNegativeInt,
+  totalMemoryBytes: NonNegativeInt,
+  /** How busy the cards are, averaged over them; null when unreadable. */
+  utilization: Schema.NullOr(UnitInterval),
+});
+export type HostGpuSnapshot = typeof HostGpuSnapshot.Type;
+
+/**
+ * What the asking thread's own processes use: its agent, and the hosted programs and heavy runs
+ * only it holds. A field is absent where it can't be measured, never zero.
+ */
+export const HostThreadShare = Schema.Struct({
+  memoryBytes: Schema.optionalKey(NonNegativeInt),
+  gpuMemoryBytes: Schema.optionalKey(NonNegativeInt),
+  /** Of all the cards' time, as `HostGpuSnapshot.utilization`. */
+  gpuUtilization: Schema.optionalKey(UnitInterval),
+});
+export type HostThreadShare = typeof HostThreadShare.Type;
+
 export const HostResourcesSnapshot = Schema.Struct({
   sampledAt: NonNegativeInt,
   cpuUtilization: Schema.NullOr(Schema.Number.check(Schema.isBetween({ minimum: 0, maximum: 1 }))),
@@ -143,8 +167,18 @@ export const HostResourcesSnapshot = Schema.Struct({
   diskTotalBytes: Schema.optionalKey(Schema.NullOr(NonNegativeInt)),
   /** Mounted local storage volumes on the host; absent from older servers or when unreadable. */
   disks: Schema.optionalKey(Schema.Array(HostDiskSnapshot)),
+  /** Only for a read that names a thread, and only where a GPU can be read. */
+  gpu: Schema.optionalKey(HostGpuSnapshot),
+  /** Only for a read that names a thread, where its processes can be told apart. */
+  thread: Schema.optionalKey(HostThreadShare),
 });
 export type HostResourcesSnapshot = typeof HostResourcesSnapshot.Type;
+
+/** Older servers ignore `threadId` and answer for the machine alone. */
+export const HostResourcesInput = Schema.Struct({
+  threadId: Schema.optionalKey(ThreadId),
+});
+export type HostResourcesInput = typeof HostResourcesInput.Type;
 
 export const ResourceTelemetryIoSemantics = Schema.Literals([
   "storage",

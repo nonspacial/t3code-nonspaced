@@ -30,8 +30,27 @@ export class GpuMemory extends Context.Service<
     ) => Effect.Effect<ReadonlyMap<number, number | null> | undefined>;
     /** Every GPU with its size and use where they can be read, for an admission or Settings. */
     readonly cards: Effect.Effect<ReadonlyArray<HostedProgramGpu>>;
+    /** The discrete cards whose memory can be read, how busy they are, and who keeps them busy. */
+    readonly load: Effect.Effect<GpuLoad>;
   }
 >()("t3/hostedProgram/gpuMemory") {}
+
+export interface GpuLoadCard {
+  readonly name: string;
+  readonly totalBytes: number;
+  readonly usedBytes: number;
+  /** 0 to 1; null when the driver doesn't say. */
+  readonly busy: number | null;
+}
+
+export interface GpuLoad {
+  readonly cards: ReadonlyArray<GpuLoadCard>;
+  /**
+   * Each process's share of one card's time, 0 to 1, summed over the cards it uses; a process
+   * missing kept no card busy. Absent where it can't be read (NVIDIA only, through `pmon`).
+   */
+  readonly busyByPid?: ReadonlyMap<number, number>;
+}
 
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
@@ -97,6 +116,28 @@ const cardName = (card: DrmCard) =>
 // Graphics clients too, which `--query-compute-apps` leaves out: a viewport is one.
 const PROCESSES = ["-q", "-d", "PIDS"];
 const CARD_TOTALS = ["--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"];
+const CARD_LOAD = [
+  "--query-gpu=name,memory.total,memory.used,utilization.gpu",
+  "--format=csv,noheader,nounits",
+];
+// One sample of each process's SM use; about 60 ms on an RTX 4090.
+const PROCESS_LOAD = ["pmon", "-c", "1", "-s", "u"];
+
+/**
+ * `nvidia-smi pmon -s u` rows: `gpu pid type sm mem ...`, `-` where a process was idle. A
+ * listing with no header was cut short: unknown, not idle.
+ */
+const processBusy = (text: string) => {
+  if (!/^#\s*gpu\s+pid\s+type\s+sm\b/m.test(text)) return undefined;
+  const byPid = new Map<number, number>();
+  for (const line of text.split("\n")) {
+    const match = /^\s*\d+\s+(\d+)\s+\S+\s+(\d+|-)\s/.exec(line);
+    if (match === null || match[2] === "-") continue;
+    const pid = Number(match[1]);
+    byPid.set(pid, (byPid.get(pid) ?? 0) + Number(match[2]) / 100);
+  }
+  return byPid;
+};
 
 /**
  * Each process's memory in `nvidia-smi -q -d PIDS`, over every GPU; null where the driver says
@@ -368,7 +409,59 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
     });
   }).pipe(Effect.withSpan("GpuMemory.cards"));
 
-  return GpuMemory.of({ processes, cards });
+  const nvidiaLoad = Effect.gen(function* () {
+    const [rows, busyByPid] = yield* Effect.all(
+      [
+        settings.nvidiaSmi(CARD_LOAD).pipe(
+          Effect.map(csvRows),
+          Effect.orElseSucceed(() => []),
+        ),
+        settings.nvidiaSmi(PROCESS_LOAD).pipe(
+          Effect.map(processBusy),
+          Effect.orElseSucceed(() => undefined),
+        ),
+      ],
+      { concurrency: "unbounded" },
+    );
+    const cards = rows.flatMap(([name, total, used, busy]): ReadonlyArray<GpuLoadCard> => {
+      const totalBytes = mibField(total);
+      const usedBytes = mibField(used);
+      if (name === undefined || totalBytes === undefined || usedBytes === undefined) return [];
+      const percent = busy !== undefined && /^\d+$/.test(busy) ? Number(busy) : undefined;
+      return [{ name, totalBytes, usedBytes, busy: percent === undefined ? null : percent / 100 }];
+    });
+    return { cards, busyByPid };
+  });
+
+  /** amdgpu's card-wide counters; xe and i915 say nothing of use, so they don't count. */
+  const drmLoad = Effect.fn("GpuMemory.drmLoad")(function* (card: DrmCard) {
+    if (card.driver !== "amdgpu") return undefined;
+    const device = path.join(drm, card.card, "device");
+    const [totalBytes, usedBytes, busy] = yield* Effect.all([
+      readNumber(path.join(device, "mem_info_vram_total")),
+      readNumber(path.join(device, "mem_info_vram_used")),
+      readNumber(path.join(device, "gpu_busy_percent")),
+    ]);
+    if (totalBytes === undefined || usedBytes === undefined) return undefined;
+    return {
+      name: cardName(card),
+      totalBytes,
+      usedBytes,
+      busy: busy === undefined ? null : busy / 100,
+    } satisfies GpuLoadCard;
+  });
+
+  const load: GpuMemory["Service"]["load"] = Effect.gen(function* () {
+    const nvidiaPart = nvidia ? yield* nvidiaLoad : { cards: [], busyByPid: undefined };
+    const drmCards = yield* Effect.forEach([...counted.values()], drmLoad);
+    const cards = [...nvidiaPart.cards, ...drmCards.filter((card) => card !== undefined)];
+    // Per-process use is known only where every counted card is NVIDIA's.
+    return nvidiaPart.busyByPid !== undefined && drmCards.length === 0
+      ? { cards, busyByPid: nvidiaPart.busyByPid }
+      : { cards };
+  }).pipe(Effect.withSpan("GpuMemory.load"));
+
+  return GpuMemory.of({ processes, cards, load });
 });
 
 /** The machine's own /proc and /sys, and its nvidia-smi. */

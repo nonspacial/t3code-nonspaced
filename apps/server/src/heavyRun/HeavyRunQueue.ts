@@ -311,6 +311,14 @@ export class HeavyRunQueue extends Context.Service<
     readonly unreserveProgram: (id: string) => Effect.Effect<void, HeavyRunStateError>;
     /** A profile's learned peaks; empty until one of its programs has run. */
     readonly programPeaks: (profile: string) => Effect.Effect<ProgramPeaks, HeavyRunStateError>;
+    /**
+     * Running runs' cgroups, relative to the cgroup root, with who holds each: read from the
+     * queue alone, without the liveness checks `status` makes. Empty without scopes.
+     */
+    readonly runningGroups: Effect.Effect<
+      ReadonlyArray<{ readonly holder: string; readonly controlGroup: string }>,
+      HeavyRunStateError
+    >;
   }
 >()("t3/heavyRun/HeavyRunQueue") {}
 
@@ -1918,6 +1926,19 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const programPeaks: HeavyRunQueue["Service"]["programPeaks"] = (profile) =>
     state === undefined ? Effect.succeed({}) : use((opened) => opened.programPeaks(profile));
 
+  const runningGroups: HeavyRunQueue["Service"]["runningGroups"] =
+    state === undefined
+      ? Effect.succeed([])
+      : use((opened) =>
+          opened
+            .runs()
+            .flatMap((row) =>
+              row.state === "running" && row.controlGroup !== null
+                ? [{ holder: row.holder, controlGroup: row.controlGroup }]
+                : [],
+            ),
+        );
+
   return HeavyRunQueue.of({
     request,
     status,
@@ -1932,6 +1953,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     reserveProgram,
     unreserveProgram,
     programPeaks,
+    runningGroups,
   });
 });
 

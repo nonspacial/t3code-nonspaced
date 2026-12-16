@@ -233,6 +233,7 @@ const roomyBudgets = ProgramBudgets.ProgramBudgets.of({
   cancel: () => Effect.succeed(false),
   track: (program) => program.onSample({ memoryBytes: 64 * 1024 ** 2 }),
   report: () => Effect.die("not used"),
+  uses: Effect.succeed([]),
 });
 
 const layerFor = (host: Host) =>
@@ -17303,6 +17304,7 @@ const fakeBudgets = Effect.fn(function* (options: {
         yield* program.onSample({ memoryBytes: 300 * 1024 ** 2, gpuMemoryBytes: 64 * 1024 ** 2 });
       }),
     report: () => Effect.die("not used"),
+    uses: Effect.succeed([]),
   });
   return {
     service,
@@ -17369,7 +17371,7 @@ describe("Memory budgets", () => {
       yield* awaitState((state) => state.status === "running");
       const [tracked] = budgets.tracked;
       expect(tracked?.program).toBe("FakeCAD (drawing.fcad)");
-      expect(tracked?.holder()).toBe(threadId);
+      expect(tracked?.holders()).toEqual([threadId]);
       // Counted by its whole process tree, from the helper down.
       expect(tracked?.root()).toEqual(expect.any(Number));
       const running = yield* service.runningPrograms.pipe(

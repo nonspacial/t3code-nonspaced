@@ -82,6 +82,7 @@ import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
 import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as HostResources from "../resourceTelemetry/HostResources.ts";
+import * as ThreadLoad from "../resourceTelemetry/ThreadLoad.ts";
 import * as NativeTelemetryClient from "../resourceTelemetry/NativeTelemetryClient.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlBuiltInDrivers from "../sourceControl/builtInDrivers.ts";
@@ -205,7 +206,7 @@ const layerIdentityAndStores = Layer.mergeAll(
   AnalyticsService.layer,
   DocumentText.layer,
   EnvironmentThemeService.layer,
-  HostResources.layer,
+  ThreadLoad.layerTest.pipe(Layer.provideMerge(HostResources.layer)),
   ProjectStore.layer,
   ProjectionStoreV2.layer,
   PendingSettleScripts.layer,

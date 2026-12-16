@@ -2983,14 +2983,13 @@ const make = Effect.gen(function* () {
   });
 
   /** Every thread using the program, which counts once however many share it. */
-  const holdersOf = (instance: Instance) =>
-    [
-      ...new Set([
-        ...(instance.role === "working" ? [instance.threadId] : []),
-        ...instance.sharers.keys(),
-        ...instance.masterThreads,
-      ]),
-    ].join(", ");
+  const holdersOf = (instance: Instance) => [
+    ...new Set([
+      ...(instance.role === "working" ? [instance.threadId] : []),
+      ...instance.sharers.keys(),
+      ...instance.masterThreads,
+    ]),
+  ];
 
   /**
    * A launch without an extension: the profile's own command, its MCP on a port of this launch,
@@ -3058,7 +3057,7 @@ const make = Effect.gen(function* () {
           profile: instance.profile,
           file: instance.filePath,
           program: ProgramBudgets.programLabel(instance.profile, instance.filePath),
-          holder: () => holdersOf(instance),
+          holders: () => holdersOf(instance),
           root: () => instance.helperPid,
           onSample: (sample) =>
             showMemory(instance, sample.memoryBytes, sample.gpuMemoryBytes ?? null),
