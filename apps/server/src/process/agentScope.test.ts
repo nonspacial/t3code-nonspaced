@@ -208,8 +208,17 @@ describe("AgentScope service", () => {
     () =>
       withFakeSystemd(({ scope, units, calls }) =>
         Effect.gen(function* () {
+          units.set("app-t3code-agents.slice", {
+            activeState: "active",
+            result: "success",
+            controlGroup: "/agents.slice",
+          });
+          const threadScopes = scope.controlGroups.pipe(
+            Effect.map((groups) => groups?.threadScopes),
+          );
           const agent = yield* scope.wrap({ command: "agent", args: [], name: "t", threadId: "a" });
           expect(agent.args).toContain("--property=OOMPolicy=stop");
+          expect(yield* threadScopes).toEqual(new Map([["a", "own"]]));
           units.set(unitOf(agent), { activeState: "failed", result: "oom-kill" });
           expect(yield* scope.oomKilled("a")).toBe(true);
 
@@ -225,6 +234,7 @@ describe("AgentScope service", () => {
           expect(codex.args).not.toContain("--property=OOMPolicy=stop");
           expect(codex.args).toContain("--property=TimeoutStopSec=10s");
           expect(codex.args).toContain("--collect");
+          expect(yield* threadScopes).toEqual(new Map([["a", "shared"]]));
           units.set(unitOf(codex), { activeState: "active", result: "success" });
           expect(yield* scope.oomKilled("a")).toBe(false);
           units.set(unitOf(codex), { activeState: "failed", result: "oom-kill" });
@@ -232,6 +242,9 @@ describe("AgentScope service", () => {
           expect(
             calls.filter(([, verb, unit]) => verb === "show" && unit === unitOf(codex)),
           ).toEqual([]);
+          // A thread that joins the session launches nothing: no known scope.
+          yield* scope.clear("a");
+          expect(yield* threadScopes).toEqual(new Map());
         }),
       ),
   );

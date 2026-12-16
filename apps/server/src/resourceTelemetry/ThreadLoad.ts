@@ -64,17 +64,32 @@ const gpuSnapshot = (cards: ReadonlyArray<GpuMemory.GpuLoadCard>): HostGpuSnapsh
 };
 
 /**
- * Each thread's share. A thread's processes are its agent's scope, and the hosted programs and
- * heavy runs it alone holds; shared ones count to no thread. One unreadable part leaves that
- * field out rather than reading smaller.
+ * The cards' busy figure, never below what their processes kept them busy: the two come from
+ * separate nvidia-smi calls, which can disagree. Every thread then reads one machine figure.
+ */
+const withProcessBusy = (
+  gpu: HostGpuSnapshot,
+  busyByPid: ReadonlyMap<number, number> | undefined,
+): HostGpuSnapshot => {
+  if (gpu.utilization === null || busyByPid === undefined) return gpu;
+  const processes = [...busyByPid.values()].reduce((sum, busy) => sum + busy, 0);
+  return {
+    ...gpu,
+    utilization: Math.min(1, Math.max(gpu.utilization, processes / gpu.names.length)),
+  };
+};
+
+/**
+ * Each thread's share: its agent's own scope, and the programs and heavy runs it alone holds. One
+ * unreadable part leaves that field out rather than reading smaller. An agent in a shared scope
+ * counts nothing, so memory shows only while the thread holds something; with no scope, never.
  */
 export const threadShares = (input: {
   readonly agents: ReadonlyArray<ProcessUse>;
   readonly programs: ReadonlyArray<ProgramBudgets.ProgramUse>;
   /** Undefined when the queue can't be read: then no thread's share is known. */
   readonly heavyRuns: ReadonlyArray<ProcessUse> | undefined;
-  /** Threads whose agent runs in a scope other threads share: their memory is unknown. */
-  readonly sharedThreads: ReadonlyArray<string>;
+  readonly threadScopes: AgentScope.AgentControlGroups["threadScopes"];
   /** Undefined where no GPU's per-process memory can be read. */
   readonly gpuMemoryByPid: ReadonlyMap<number, number | null> | undefined;
   /** Undefined where per-process GPU time can't be read. */
@@ -83,12 +98,15 @@ export const threadShares = (input: {
 }): ((threadId: string) => HostThreadShare) => {
   interface Sum {
     memory: number | undefined;
+    /** Programs and heavy runs the thread alone holds. */
+    held: number;
     gpuMemory: number | undefined;
     busy: number | undefined;
   }
   const runsKnown = input.heavyRuns !== undefined;
   const emptySum = (): Sum => ({
     memory: runsKnown ? 0 : undefined,
+    held: 0,
     gpuMemory: runsKnown && input.gpuMemoryByPid !== undefined ? 0 : undefined,
     busy: runsKnown ? 0 : undefined,
   });
@@ -140,20 +158,30 @@ export const threadShares = (input: {
       sum.gpuMemory += bytes ?? 0;
     }
   };
-  for (const owned of [...input.agents, ...(input.heavyRuns ?? [])]) {
-    if (owned.threadId !== undefined) add(sumOf(owned.threadId), owned, "fromPids");
+  for (const agent of input.agents) {
+    if (agent.threadId !== undefined) add(sumOf(agent.threadId), agent, "fromPids");
+  }
+  for (const run of input.heavyRuns ?? []) {
+    if (run.threadId === undefined) continue;
+    const sum = sumOf(run.threadId);
+    sum.held += 1;
+    add(sum, run, "fromPids");
   }
   for (const program of input.programs) {
     const [only, ...others] = program.holders;
-    if (only !== undefined && others.length === 0) add(sumOf(only), program, "given");
+    if (only === undefined || others.length > 0) continue;
+    const sum = sumOf(only);
+    sum.held += 1;
+    add(sum, program, "given");
   }
 
   const busyKnown = input.busyByPid !== undefined && input.cardCount > 0;
-  const shared = new Set(input.sharedThreads);
   return (threadId) => {
     const sum = sums.get(threadId) ?? emptySum();
+    const scope = input.threadScopes.get(threadId);
+    const measured = scope === "own" || (scope === "shared" && sum.held > 0);
     return {
-      ...(sum.memory === undefined || shared.has(threadId) ? {} : { memoryBytes: sum.memory }),
+      ...(sum.memory === undefined || !measured ? {} : { memoryBytes: sum.memory }),
       ...(sum.gpuMemory === undefined ? {} : { gpuMemoryBytes: sum.gpuMemory }),
       ...(busyKnown && sum.busy !== undefined
         ? { gpuUtilization: Math.min(1, sum.busy / input.cardCount) }
@@ -257,7 +285,7 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
     return {
       agents: agents.filter((use) => use !== undefined),
       heavyRuns: heavyRuns?.filter((use) => use !== undefined),
-      sharedThreads: groups.sharedThreads,
+      threadScopes: groups.threadScopes,
     };
   });
 
@@ -304,13 +332,14 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
       );
     if (!holdsGpu) return withoutGpu();
     const load = yield* gpus.load;
-    const gpu = gpuSnapshot(load.cards);
+    const cards = gpuSnapshot(load.cards);
     // Process readings cover every card the readers see, so with one left out of the totals a
     // thread's GPU share would count against the others.
-    const whole = gpu !== undefined && !load.omitted && gpu.names.length === load.cards.length;
-    if (gpu !== undefined && !whole) {
+    const whole = cards !== undefined && !load.omitted && cards.names.length === load.cards.length;
+    if (cards !== undefined && !whole) {
       yield* Effect.logDebug("A GPU can't be read; threads' GPU shares are unknown");
     }
+    const gpu = cards !== undefined && whole ? withProcessBusy(cards, load.busyByPid) : cards;
     const shareOf = threadShares({
       ...processes,
       programs,

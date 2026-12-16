@@ -223,19 +223,24 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       Effect.map((status) => status?.trim() === "suspended"),
     );
   const nvidiaDrm = cardsFound.filter((card) => card.driver === "nvidia");
+  const nvidia =
+    nvidiaDrm.length > 0 ||
+    (yield* fileSystem
+      .exists(path.join(procRoot, "driver", "nvidia", "version"))
+      .pipe(Effect.orElseSucceed(() => false)));
   // Without nvidia_drm there are no DRM cards, so NVIDIA's display controllers are found on PCI.
   const pciDevices = path.join(sysRoot, "bus", "pci", "devices");
-  const nvidiaPci =
-    nvidiaDrm.length > 0
+  const nvidiaPci = !nvidia
+    ? []
+    : nvidiaDrm.length > 0
       ? nvidiaDrm.map((card) => card.pdev)
       : (yield* Effect.forEach(
           yield* fileSystem.readDirectory(pciDevices).pipe(Effect.orElseSucceed(() => [])),
           Effect.fnUntraced(function* (pdev) {
             const vendor = yield* readText(path.join(pciDevices, pdev, "vendor"));
+            if (vendor?.trim() !== "0x10de") return [];
             const pciClass = yield* readText(path.join(pciDevices, pdev, "class"));
-            return vendor?.trim() === "0x10de" && pciClass?.trim().startsWith("0x03") === true
-              ? [pdev]
-              : [];
+            return pciClass?.trim().startsWith("0x03") === true ? [pdev] : [];
           }),
         )).flat();
   // nvidia-smi reads every card, so it waits until one is awake.
@@ -243,11 +248,6 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
     nvidiaPci.length === 0
       ? Effect.succeed(false)
       : Effect.forEach(nvidiaPci, asleep).pipe(Effect.map((states) => states.every(Boolean)));
-  const nvidia =
-    cardsFound.some((card) => card.driver === "nvidia") ||
-    (yield* fileSystem
-      .exists(path.join(procRoot, "driver", "nvidia", "version"))
-      .pipe(Effect.orElseSucceed(() => false)));
 
   /** A non-NVIDIA card: what sysfs says of its size and use, or what can't be read. */
   const drmCard = Effect.fnUntraced(function* (card: DrmCard) {
@@ -383,9 +383,12 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       }
       if (counted.size > 0) {
         const seen = new Set<string>();
-        const clientsByPid = yield* Effect.forEach(pids, drmClientsOf, { concurrency: 8 });
-        for (const [index, pid] of pids.entries()) {
-          const clients = clientsByPid[index]!;
+        const clientsByPid = yield* Effect.forEach(
+          pids,
+          (pid) => drmClientsOf(pid).pipe(Effect.map((clients) => ({ pid, clients }))),
+          { concurrency: 8 },
+        );
+        for (const { pid, clients } of clientsByPid) {
           if (clients === null) {
             add(pid, null);
             continue;

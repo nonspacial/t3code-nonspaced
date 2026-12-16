@@ -3,6 +3,7 @@ import { describe, expect, it } from "@effect/vitest";
 import { type HostResourcesSnapshot, ThreadId } from "@t3tools/contracts";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -13,6 +14,7 @@ import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as HeavyRunHost from "../heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as GpuMemory from "../hostedProgram/gpuMemory.ts";
 import * as ProgramBudgets from "../hostedProgram/ProgramBudgets.ts";
@@ -20,6 +22,30 @@ import * as HostResources from "./HostResources.ts";
 import { ThreadLoad, layer, threadShares } from "./ThreadLoad.ts";
 
 const GiB = 1024 ** 3;
+
+/** The real queue with nothing running, on a host that launches nothing. */
+const idleQueue = (stateDir: string) =>
+  HeavyRunQueue.layer({ stateDir }).pipe(
+    Layer.provide(
+      Layer.succeed(
+        HeavyRunHost.HeavyRunHost,
+        HeavyRunHost.HeavyRunHost.of({
+          scopes: true,
+          insideHeavyRun: false,
+          totalMemory: 16 * GiB,
+          availableMemory: Effect.succeed(4 * GiB),
+          self: { pid: 1001, startTime: "boot" },
+          isAlive: () => Effect.succeed(true),
+          isStopped: () => Effect.succeed(false),
+          readMemory: () => Effect.succeed({}),
+          findScope: () => Effect.undefined,
+          stopScope: () => Effect.succeed(true),
+          launch: () => Effect.die("no heavy runs launch in these tests"),
+        }),
+      ),
+    ),
+    Layer.provide(SecureRandom.layerWebCrypto),
+  );
 
 describe("threadShares", () => {
   it("counts a thread's own agent, programs and runs, and nothing several threads share", () => {
@@ -61,7 +87,12 @@ describe("threadShares", () => {
         [60, 0.2],
       ]),
       cardCount: 2,
-      sharedThreads: [],
+      threadScopes: new Map([
+        ["thread-a", "own"],
+        ["thread-b", "own"],
+        ["thread-c", "own"],
+        ["thread-e", "own"],
+      ]),
     });
     expect(shareOf("thread-a")).toEqual({
       memoryBytes: 12 * GiB,
@@ -72,7 +103,8 @@ describe("threadShares", () => {
     // A process the driver can't measure leaves GPU memory unknown, never smaller.
     expect(shareOf("thread-b")).toEqual({ memoryBytes: 2 * GiB, gpuUtilization: 0 });
     expect(shareOf("thread-c")).toEqual({ gpuMemoryBytes: 0, gpuUtilization: 0 });
-    expect(shareOf("thread-d")).toEqual({ memoryBytes: 0, gpuMemoryBytes: 0, gpuUtilization: 0 });
+    // No known scope: its agent can't be measured.
+    expect(shareOf("thread-d")).toEqual({ gpuMemoryBytes: 0, gpuUtilization: 0 });
     expect(shareOf("thread-e")).toEqual({ memoryBytes: 1 * GiB });
   });
 
@@ -84,27 +116,53 @@ describe("threadShares", () => {
       gpuMemoryByPid: new Map(),
       busyByPid: new Map(),
       cardCount: 1,
-      sharedThreads: [],
+      threadScopes: new Map([["thread-a", "own"]]),
     });
     expect(shareOf("thread-a")).toEqual({});
   });
 
-  it("knows no memory for a thread whose agent shares its scope, but keeps its GPU use", () => {
+  it("counts only what a thread alone holds while its agent shares a scope, and no agent memory without one", () => {
     const shareOf = threadShares({
       // A Codex app-server: its scope names no thread.
       agents: [{ threadId: undefined, pids: [20], memoryBytes: 3 * GiB }],
-      programs: [{ holders: ["thread-a"], pids: [40], memoryBytes: GiB, gpuMemoryBytes: 2 * GiB }],
+      programs: [
+        { holders: ["thread-a"], pids: [40], memoryBytes: GiB, gpuMemoryBytes: 2 * GiB },
+        { holders: ["thread-n"], pids: [41], memoryBytes: 2 * GiB, gpuMemoryBytes: GiB },
+      ],
       heavyRuns: [
         // Launched, its cgroup not saved yet.
         { threadId: "thread-b", pids: undefined, memoryBytes: undefined },
+        { threadId: "thread-r", pids: [60], memoryBytes: 3 * GiB },
       ],
-      gpuMemoryByPid: new Map(),
-      busyByPid: new Map([[40, 0.5]]),
+      gpuMemoryByPid: new Map([[60, GiB]]),
+      busyByPid: new Map([
+        [40, 0.5],
+        [41, 0.25],
+      ]),
       cardCount: 1,
-      sharedThreads: ["thread-a"],
+      threadScopes: new Map([
+        ["thread-a", "shared"],
+        ["thread-b", "shared"],
+        ["thread-r", "shared"],
+        ["thread-s", "shared"],
+      ]),
     });
-    expect(shareOf("thread-a")).toEqual({ gpuMemoryBytes: 2 * GiB, gpuUtilization: 0.5 });
+    expect(shareOf("thread-a")).toEqual({
+      memoryBytes: GiB,
+      gpuMemoryBytes: 2 * GiB,
+      gpuUtilization: 0.5,
+    });
+    expect(shareOf("thread-r")).toEqual({
+      memoryBytes: 3 * GiB,
+      gpuMemoryBytes: GiB,
+      gpuUtilization: 0,
+    });
+    // A held run of unknown size leaves memory unknown, never smaller.
     expect(shareOf("thread-b")).toEqual({});
+    // Holding nothing, a shared-scope thread's memory is unknown, not 0 B.
+    expect(shareOf("thread-s")).toEqual({ gpuMemoryBytes: 0, gpuUtilization: 0 });
+    // No known scope, such as a provider without one: GPU use from its program only.
+    expect(shareOf("thread-n")).toEqual({ gpuMemoryBytes: GiB, gpuUtilization: 0.25 });
   });
 });
 
@@ -173,14 +231,10 @@ describe("ThreadLoad.read", () => {
             controlGroups: Effect.succeed({
               slice: "/t3.slice",
               scopes: [{ path: "/t3.slice/agent-a.scope", threadId: "thread-a", agent: "claude" }],
-              sharedThreads: [],
+              threadScopes: new Map([["thread-a", "own" as const]]),
             }),
           }),
-          options.queue === false
-            ? Layer.empty
-            : Layer.succeed(HeavyRunQueue.HeavyRunQueue, {
-                runningGroups: Effect.succeed([]),
-              } as unknown as HeavyRunQueue.HeavyRunQueue["Service"]),
+          options.queue === false ? Layer.empty : idleQueue(path.join(root, "queue")),
         ).pipe(Layer.provideMerge(gpus)),
       ),
     );
@@ -279,6 +333,27 @@ describe("ThreadLoad.read", () => {
         });
         expect(yield* read(input)).toEqual({ ...machine, thread: {} });
         expect(smiCalls).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("never reads the card less busy than its processes kept it", () =>
+    run(
+      Effect.gen(function* () {
+        const { read } = yield* threadLoadOn({
+          nvidiaSmi: (args) =>
+            Effect.succeed(
+              args[0] === "pmon"
+                ? "# gpu pid type sm mem\n    0  10  C  40  5\n    0  99  C  20  5\n"
+                : args[0] === "-q"
+                  ? PIDS
+                  : "GPU, 8192, 2048, 25\n",
+            ),
+        });
+        const snapshot = yield* read(input);
+        // Every process the card lists, not only this thread's.
+        expect(snapshot.gpu?.utilization).toBeCloseTo(0.6);
+        expect(snapshot.thread?.gpuUtilization).toBeCloseTo(0.4);
       }),
     ),
   );

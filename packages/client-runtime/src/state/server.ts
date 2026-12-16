@@ -1236,6 +1236,7 @@ export function recordFetchedWorkspaceSnapshot(
 }
 
 const USAGE_STALE_TIME_MS = 2 * 60_000;
+const LIVE_HOST_RESOURCES_STALE_MS = 15_000;
 const USAGE_IDLE_TTL_MS = 30 * 60_000;
 const USAGE_MAX_STALE_MS = 60_000;
 
@@ -2027,6 +2028,8 @@ export function createServerEnvironmentAtoms<R, E>(
     Atom.make<{
       readonly session: RpcSession;
       readonly snapshot: HostResourcesSnapshot;
+      /** This client's clock when the reply arrived; the server's `sampledAt` is another's. */
+      readonly receivedAt: number;
     } | null>(null).pipe(
       Atom.setIdleTTL(15_000),
       Atom.withLabel(`environment-data:server:machine-samples:${environmentId}`),
@@ -2042,13 +2045,20 @@ export function createServerEnvironmentAtoms<R, E>(
       ? null
       : Option.getOrNull(current[1]);
   };
-  // Only while the session that answered is still the live one: never a reading from before a
-  // reconnect.
+  // Only while the session that answered is still the live one, and no older than the live
+  // query keeps its own: never a reading from before a reconnect, or from minutes ago.
   const lastMachineHostResources = Atom.family((environmentId: EnvironmentId) =>
     Atom.make((get) => {
       const sample = get(machineSamples(environmentId));
       const session = connectedSession(get(environmentConnectionAtom(runtime, environmentId)));
-      return sample !== null && sample.session === session ? sample.snapshot : null;
+      if (sample === null || sample.session !== session) return null;
+      // oxlint-disable-next-line effecttsgo/global-date -- atom read functions are synchronous
+      const freshFor = LIVE_HOST_RESOURCES_STALE_MS - (Date.now() - sample.receivedAt);
+      if (freshFor <= 0) return null;
+      // oxlint-disable-next-line effecttsgo/global-timers -- expires a mounted atom outside Effect
+      const expiry = setTimeout(() => get.refreshSelf(), freshFor);
+      get.addFinalizer(() => clearTimeout(expiry));
+      return sample.snapshot;
     }).pipe(Atom.withLabel(`environment-data:server:last-machine-host-resources:${environmentId}`)),
   );
 
@@ -2225,18 +2235,20 @@ export function createServerEnvironmentAtoms<R, E>(
     liveHostResources: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:server:live-host-resources",
       idleTtlMs: 0,
-      staleTimeMs: 15_000,
+      staleTimeMs: LIVE_HOST_RESOURCES_STALE_MS,
       refreshIntervalMs: 15_000,
       onAnswer: (target, { gpu: _gpu, thread: _thread, ...snapshot }, registry) =>
-        Effect.sync(() => {
-          const session = connectedSession(
-            registry.get(environmentConnectionAtom(runtime, target.environmentId)),
-          );
-          registry.set(
-            machineSamples(target.environmentId),
-            session === null ? null : { session, snapshot },
-          );
-        }),
+        Clock.currentTimeMillis.pipe(
+          Effect.map((receivedAt) => {
+            const session = connectedSession(
+              registry.get(environmentConnectionAtom(runtime, target.environmentId)),
+            );
+            registry.set(
+              machineSamples(target.environmentId),
+              session === null ? null : { session, snapshot, receivedAt },
+            );
+          }),
+        ),
       execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetHostResources>) =>
         request(WS_METHODS.serverGetHostResources, input).pipe(Effect.timeout("5 seconds")),
     }),

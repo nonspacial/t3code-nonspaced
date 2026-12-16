@@ -1376,6 +1376,8 @@ describe("live host resources", () => {
               input: {},
             });
             const unmount = registry.mount(live);
+            const machine = atoms.lastMachineHostResources(TARGET.environmentId);
+            registry.mount(machine);
             const initial = yield* AtomRegistry.getResult(registry, live, {
               suspendOnWaiting: true,
             });
@@ -1390,10 +1392,15 @@ describe("live host resources", () => {
 
             yield* Effect.promise(() => vi.advanceTimersByTimeAsync(1));
             expect(reads).toBe(2);
+            expect(registry.get(machine)?.sampledAt).toBe(1);
 
             unmount();
-            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(30_000));
+            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(14_999));
+            expect(registry.get(machine)?.sampledAt).toBe(1);
+            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(15_001));
             expect(reads).toBe(2);
+            // Hidden past the live query's stale time, its last reply no longer stands in.
+            expect(registry.get(machine)).toBeNull();
           }),
         );
       } finally {
