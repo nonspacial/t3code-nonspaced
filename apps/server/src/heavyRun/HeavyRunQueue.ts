@@ -1121,6 +1121,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       return;
     }
 
+    let processSaved = false;
     // One step: an interrupt during the launch finds a started run, left going if detached and
     // stopped if not, never a running one taken for a waiting one and removed from the queue.
     const launched = yield* Effect.uninterruptible(
@@ -1137,6 +1138,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           use((state) =>
             state.transaction(() =>
               state.setRunProcess(id, started.process.pid, started.process.startTime),
+            ),
+          ).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                processSaved = true;
+              }),
             ),
           ),
         );
@@ -1161,6 +1168,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         budgetBytes,
         localCancel,
         launched,
+        processSaved,
         onDone: () => {
           phase = "done";
         },
@@ -1184,6 +1192,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       readonly budgetBytes: number;
       readonly localCancel: Deferred.Deferred<void>;
       readonly launched: HeavyRunHost.LaunchedRun;
+      /** False when its process is not yet in its row: the samples write it until it is. */
+      readonly processSaved: boolean;
       readonly onDone: () => void;
       /** When it ended, if not now: a run that ended before it was adopted. */
       readonly endedAt?: () => number | undefined;
@@ -1206,6 +1216,14 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     let peak = 0;
     let populated = false;
     let controlGroup: string | undefined;
+    // A write that failed, as when another home holds the file's lock, is tried again each sample.
+    let processSaved = run.processSaved;
+    let groupSaved = false;
+    const saved = (write: Effect.Effect<void, HeavyRunStateError>) =>
+      write.pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
     // The run appends to its output, so cutting the file in place leaves its next write at the
     // new end. What it writes between the read and the cut is lost, as is all but the tail.
     const output = run.output;
@@ -1232,14 +1250,20 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       Effect.forkScoped,
     );
     const sample = Effect.gen(function* () {
-      if (controlGroup === undefined) {
-        controlGroup = yield* launched.controlGroup;
-        if (controlGroup !== undefined) {
-          const found = controlGroup;
-          yield* use((state) => state.transaction(() => state.setControlGroup(id, found)));
-        }
+      if (!processSaved) {
+        const { pid, startTime } = launched.process;
+        processSaved = yield* saved(
+          use((state) => state.transaction(() => state.setRunProcess(id, pid, startTime))),
+        );
       }
+      if (controlGroup === undefined) controlGroup = yield* launched.controlGroup;
       if (controlGroup === undefined) return;
+      if (!groupSaved) {
+        const found = controlGroup;
+        groupSaved = yield* saved(
+          use((state) => state.transaction(() => state.setControlGroup(id, found))),
+        );
+      }
       const memory = yield* host.readMemory(controlGroup);
       unreclaimablePeak = Math.max(unreclaimablePeak, memory.unreclaimable ?? 0);
       peak = Math.max(peak, memory.peak ?? 0, memory.current ?? 0);
@@ -1514,6 +1538,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           exitCode,
           stop: host.stopScope(unit).pipe(Effect.asVoid),
         },
+        processSaved: true,
         onDone: () => {},
         endedAt: () => endedAt,
         peakSoFar: input.peakBytes,
