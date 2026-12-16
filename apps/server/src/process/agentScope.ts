@@ -512,9 +512,16 @@ export const make = Effect.gen(function* () {
       sliceControlGroup = controlGroup;
     }
     const ownedControlGroup = path.join(sliceControlGroup, ownedSlice);
+    // Missing until an agent starts in it; any other failure leaves every scope unknown.
     const entries = yield* fileSystem
       .readDirectory(path.join("/sys/fs/cgroup", ownedControlGroup))
-      .pipe(Effect.orElseSucceed((): ReadonlyArray<string> => []));
+      .pipe(
+        Effect.catchReason("PlatformError", "NotFound", () =>
+          Effect.succeed<ReadonlyArray<string>>([]),
+        ),
+        Effect.orElseSucceed(() => undefined),
+      );
+    if (entries === undefined) return undefined;
     const threadByUnit = new Map(
       [...scopeByThread].flatMap(([threadId, tracked]) =>
         tracked.shared ? [] : [[tracked.unit, threadId] as const],

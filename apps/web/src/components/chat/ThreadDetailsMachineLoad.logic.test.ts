@@ -1,7 +1,7 @@
 import type { HostGpuSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { percentText, threadGpuLoad } from "./ThreadDetailsMachineLoad.logic";
+import { percentText, threadGpuLoad, usageSplit } from "./ThreadDetailsMachineLoad.logic";
 
 const GiB = 1024 ** 3;
 const gpu: HostGpuSnapshot = {
@@ -46,5 +46,13 @@ describe("threadGpuLoad", () => {
     expect(busy?.minePercent).toBe(30);
     expect(other?.minePercent).toBeCloseTo(10);
     expect(percentText(0.08 * 100 - 0.07 * 100)).toBe("1");
+  });
+});
+
+describe("usageSplit", () => {
+  it("gives the bar and its lead one scale, so a thread holding all used memory fills it", () => {
+    const split = usageSplit(0.504 * 32 * GiB, 32 * GiB, 0.504 * 32 * GiB);
+    expect(split?.minePercent).toBe(split?.usedPercent);
+    expect(split?.usedPercent).toBeCloseTo(50.4);
   });
 });

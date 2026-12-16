@@ -60,7 +60,8 @@ export interface AgentScopeShape {
   readonly kill: (threadId: string) => Effect.Effect<boolean>;
   /**
    * Where agents' memory can be read: the cgroup of the agents slice and of each
-   * live agent scope, with the thread that owns it. Undefined without scopes.
+   * live agent scope, with the thread that owns it. Undefined without scopes,
+   * or while they can't be listed.
    */
   readonly controlGroups: Effect.Effect<AgentControlGroups | undefined>;
   /**

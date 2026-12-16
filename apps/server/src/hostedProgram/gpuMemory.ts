@@ -483,7 +483,6 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       };
       return [{ index, card }];
     });
-    // A listing missing a counted card would read its processes as idle.
     const covered = busy !== undefined && indexed.every(({ index }) => busy.cards.has(index));
     if (!covered) yield* Effect.logDebug("nvidia-smi pmon didn't list every card; busy unknown");
     return {
@@ -523,7 +522,6 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       ...drmCards.filter((card) => card !== undefined && card !== null),
     ];
     const omitted = nvidiaPart.omitted || drmCards.includes(undefined);
-    // Per-process use is known only where every counted card is NVIDIA's.
     return nvidiaPart.busyByPid !== undefined && drmCards.every((card) => card === null)
       ? { cards, busyByPid: nvidiaPart.busyByPid, omitted }
       : { cards, omitted };

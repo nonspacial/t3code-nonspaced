@@ -149,7 +149,6 @@ export const threadShares = (input: {
       return;
     }
     for (const pid of pids) {
-      // Unlisted holds none; listed as null is unknown.
       const bytes = input.gpuMemoryByPid?.get(pid);
       if (bytes === null) {
         sum.gpuMemory = undefined;
@@ -260,7 +259,6 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
     if (runs === undefined) {
       yield* Effect.logDebug("The heavy-run queue can't be read; threads' shares are unknown");
     }
-    // A scope several threads share counts to none of them, so it isn't read.
     const ownedScopes = groups.scopes.filter((scope) => scope.threadId !== undefined);
     const [agents, heavyRuns] = yield* Effect.all([
       Effect.forEach(ownedScopes, (scope) => groupUse(scope.threadId, scope.path), {
@@ -296,8 +294,6 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
 
   const sample = Effect.gen(function* () {
     const processes = yield* owned();
-    // Without agent scopes a thread's own processes can't be told from the rest, so the GPU
-    // rows, which show only beside a thread's share, can't show.
     if (processes === undefined) return { gpu: undefined, shareOf: undefined } satisfies Reading;
     const programs = yield* budgets.uses;
     const pids = [...processes.agents, ...(processes.heavyRuns ?? [])].flatMap(
@@ -314,17 +310,18 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
       }),
     });
     const heldByOne = programs.filter((program) => program.holders.length === 1);
-    // With nothing any thread could be given, the GPU isn't read, nor woken.
+    // Reading the GPU for nothing a thread could be given would wake a sleeping card.
     if (processes.heavyRuns === undefined || (pids.length === 0 && heldByOne.length === 0)) {
       return withoutGpu();
     }
-    // nvidia-smi runs even for no pids, and its failure would hide the programs' own reading.
-    const gpuMemoryByPid =
+    const listed =
       pids.length === 0 ? new Map<number, number | null>() : yield* gpus.processes(pids);
-    // The cards are read only when some thread holds GPU memory, or may.
+    // Unknown for these pids only: programs are measured on their own.
+    const gpuMemoryByPid: ReadonlyMap<number, number | null> =
+      listed ?? new Map(pids.map((pid) => [pid, null]));
     const holdsGpu =
       pids.some((pid) => {
-        const bytes = gpuMemoryByPid === undefined ? null : gpuMemoryByPid.get(pid);
+        const bytes = gpuMemoryByPid.get(pid);
         return bytes === null || (bytes ?? 0) > 0;
       }) ||
       heldByOne.some(
@@ -339,7 +336,7 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
     if (cards !== undefined && !whole) {
       yield* Effect.logDebug("A GPU can't be read; threads' GPU shares are unknown");
     }
-    const gpu = cards !== undefined && whole ? withProcessBusy(cards, load.busyByPid) : cards;
+    const gpu = whole ? withProcessBusy(cards, load.busyByPid) : undefined;
     const shareOf = threadShares({
       ...processes,
       programs,

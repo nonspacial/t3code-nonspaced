@@ -121,6 +121,28 @@ describe("threadShares", () => {
     expect(shareOf("thread-a")).toEqual({});
   });
 
+  it("keeps a program's GPU memory known while its threads' process list can't be read", () => {
+    const shareOf = threadShares({
+      agents: [{ threadId: "thread-a", pids: [10], memoryBytes: GiB }],
+      programs: [{ holders: ["thread-p"], pids: [40], memoryBytes: GiB, gpuMemoryBytes: 2 * GiB }],
+      heavyRuns: [],
+      // nvidia-smi failed for the agents' pids; the program was measured on its own.
+      gpuMemoryByPid: new Map([[10, null]]),
+      busyByPid: new Map(),
+      cardCount: 1,
+      threadScopes: new Map([
+        ["thread-a", "own"],
+        ["thread-p", "own"],
+      ]),
+    });
+    expect(shareOf("thread-a")).toEqual({ memoryBytes: GiB, gpuUtilization: 0 });
+    expect(shareOf("thread-p")).toEqual({
+      memoryBytes: GiB,
+      gpuMemoryBytes: 2 * GiB,
+      gpuUtilization: 0,
+    });
+  });
+
   it("counts only what a thread alone holds while its agent shares a scope, and no agent memory without one", () => {
     const shareOf = threadShares({
       // A Codex app-server: its scope names no thread.
@@ -358,7 +380,7 @@ describe("ThreadLoad.read", () => {
     ),
   );
 
-  it.effect("leaves the thread's GPU share out while a card is left out of the totals", () =>
+  it.effect("leaves the GPU and the thread's GPU share out while a card is left out", () =>
     run(
       Effect.gen(function* () {
         const { read } = yield* threadLoadOn({
@@ -371,16 +393,7 @@ describe("ThreadLoad.read", () => {
                   : "GPU, 8192, 2048, 25\nGPU, [N/A], [N/A], 0\n",
             ),
         });
-        expect(yield* read(input)).toEqual({
-          ...machine,
-          gpu: {
-            names: ["GPU"],
-            usedMemoryBytes: 2 * GiB,
-            totalMemoryBytes: 8 * GiB,
-            utilization: 0.25,
-          },
-          thread: { memoryBytes: 1 * GiB },
-        });
+        expect(yield* read(input)).toEqual({ ...machine, thread: { memoryBytes: 1 * GiB } });
       }),
     ),
   );

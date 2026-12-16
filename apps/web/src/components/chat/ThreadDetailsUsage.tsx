@@ -661,7 +661,7 @@ export function UsageRow({
               <span
                 className={cn(
                   "absolute inset-y-0 left-0 bg-primary forced-colors:bg-[Highlight]",
-                  lead >= fill ? "rounded-full" : "rounded-s-full",
+                  lead >= fill ? "rounded-full" : "rounded-l-full",
                 )}
                 // All of the fill takes the fill's minimum, so a tiny bar isn't half grey.
                 style={{ width: `max(${Math.min(lead, fill)}%, ${lead >= fill ? 6 : 3}px)` }}
