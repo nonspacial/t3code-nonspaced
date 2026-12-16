@@ -22,12 +22,15 @@ import {
 } from "@t3tools/contracts";
 import { expect } from "@effect/vitest";
 import * as Cause from "effect/Cause";
+import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
+import * as TestClock from "effect/testing/TestClock";
 import { AsyncResult, AtomRegistry, type Atom } from "effect/reactivity";
 import { vi } from "vite-plus/test";
 
@@ -127,6 +130,7 @@ interface ServerBootOptions {
 
 interface ServerHostContext {
   readonly rpcLogs: Map<string, Array<unknown>>;
+  readonly heldRpcArrivals: Map<string, Queue.Queue<void>>;
   readonly mountedAtoms: Map<
     ServerQueryKey,
     { readonly atom: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>; detach: () => void }
@@ -179,7 +183,7 @@ const hostCtx = (state: ClientStoryState, host: HostRef): ServerHostContext => {
   const { hosts } = storyStore.get(state);
   let ctx = hosts.get(host.environmentId);
   if (ctx === undefined) {
-    ctx = { rpcLogs: new Map(), mountedAtoms: new Map() };
+    ctx = { rpcLogs: new Map(), heldRpcArrivals: new Map(), mountedAtoms: new Map() };
     hosts.set(host.environmentId, ctx);
   }
   return ctx;
@@ -515,6 +519,78 @@ export const Server = {
     return doStep(`advance polling timers by ${ms}ms`, () =>
       Effect.promise(() => vi.advanceTimersByTimeAsync(ms)),
     );
+  },
+
+  /**
+   * Fakes `Date` with the polling timers, starting at the TestClock's time, for code that reads
+   * the time from both: an Effect `Clock` when a reply lands and `Date.now()` in an atom.
+   */
+  useFakeWallClock(): StoryStep {
+    return doStep("enable a fake wall clock that follows the TestClock", () =>
+      Effect.acquireRelease(
+        Clock.currentTimeMillis.pipe(
+          Effect.map((now) =>
+            vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"], now }),
+          ),
+        ),
+        () => Effect.sync(() => vi.useRealTimers()),
+      ).pipe(Effect.asVoid),
+    );
+  },
+
+  advanceWallClock(ms: number): StoryStep {
+    return doStep(`advance the TestClock and wall clock by ${ms}ms`, () =>
+      TestClock.adjust(ms).pipe(
+        Effect.andThen(Effect.promise(() => vi.advanceTimersByTimeAsync(ms))),
+      ),
+    );
+  },
+
+  /** Answers nothing for `method` from now on; `awaitHeldRpc` waits for each request to land. */
+  holdRpc(host: HostRef, method: string): StoryStep {
+    return doStep(`hold RPC ${method} on ${host.environmentId}`, (state) =>
+      Effect.gen(function* () {
+        const ctx = hostCtx(state, host);
+        const arrived = yield* Queue.unbounded<void>();
+        ctx.heldRpcArrivals.set(method, arrived);
+        const log = ctx.rpcLogs.get(method) ?? [];
+        ctx.rpcLogs.set(method, log);
+        state.host(host).setRpcHandler(method, ({ request, interrupted }) =>
+          Effect.gen(function* () {
+            log.push(request.payload);
+            yield* Queue.offer(arrived, undefined);
+            yield* Deferred.await(interrupted);
+          }),
+        );
+      }),
+    );
+  },
+
+  awaitHeldRpc(host: HostRef, method: string): StoryStep {
+    return doStep(`await held RPC ${method} on ${host.environmentId}`, (state) => {
+      const arrived = hostCtx(state, host).heldRpcArrivals.get(method);
+      if (arrived === undefined) throw new Error(`Call Server.holdRpc(host, "${method}") first.`);
+      return Queue.take(arrived);
+    });
+  },
+
+  mountLastMachineHostResources(host: HostRef): StoryStep {
+    return doStep(`mount lastMachineHostResources on ${host.environmentId}`, (state) =>
+      Effect.gen(function* () {
+        const { atoms, registry } = booted(state);
+        const unmount = registry.mount(atoms.lastMachineHostResources(host.environmentId));
+        yield* Effect.addFinalizer(() => Effect.sync(unmount));
+      }),
+    );
+  },
+
+  /** What the panel shows right now: the reading's `sampledAt`, or `null` for none. */
+  expectLastMachineHostResources(host: HostRef, sampledAt: number | null): StoryStep {
+    return expectStep(`${host.environmentId} lastMachineHostResources is ${sampledAt}`, (state) => {
+      const { atoms, registry } = booted(state);
+      const machine = registry.get(atoms.lastMachineHostResources(host.environmentId));
+      expect(machine?.sampledAt ?? null).toBe(sampledAt);
+    });
   },
 
   replyRpc<S extends Schema.Encoder<unknown>, Input = unknown>(
