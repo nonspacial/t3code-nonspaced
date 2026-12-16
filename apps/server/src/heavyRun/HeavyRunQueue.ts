@@ -12,6 +12,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
+import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -20,6 +21,7 @@ import * as HeavyRunHost from "./HeavyRunHost.ts";
 import {
   HeavyRunClaims,
   HeavyRunState,
+  isBusy,
   jobKeyOf,
   type LearnedJob,
   type ProgramPeaks,
@@ -333,6 +335,10 @@ const SAMPLE_INTERVAL = "1 second";
 // A rise in a run's peak worth passing on: a twentieth of it, or 256 MB, whichever is less.
 const PEAK_STEP = 0.05;
 const PEAK_STEP_BYTES = 256 * 1024 ** 2;
+// How long a write waits for another process's lock on the shared files before failing, and
+// how often it tries again: the wait sleeps, so the event loop goes on meanwhile.
+const BUSY_DEADLINE = "5 seconds";
+const BUSY_RETRY = "10 millis";
 // A run's cgroup is saved within a sample of its launch; one unsaved past this lost its owner.
 const UNSAVED_GROUP_GRACE_MS = 30_000;
 
@@ -595,6 +601,15 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const unmeasured = settings.unmeasuredBytes ?? Math.round(host.totalMemory / 2);
   const agingMs = Duration.toMillis(Duration.fromInputUnsafe(settings.agingLimit ?? AGING_LIMIT));
   const stateError = (cause: unknown) => new HeavyRunStateError({ stateDir, cause });
+  // A busy body's transaction was rolled back and it runs again whole, so a body changes
+  // nothing but the file.
+  const attempt = <A>(body: () => A) =>
+    Effect.try({ try: body, catch: stateError }).pipe(
+      Effect.retry({
+        while: (error) => isBusy(error.cause),
+        schedule: Schedule.spaced(BUSY_RETRY).pipe(Schedule.upTo({ duration: BUSY_DEADLINE })),
+      }),
+    );
   const logFile = path.join(stateDir, "runs.jsonl");
 
   // Without scopes nothing is queued, so a folder this process can't write (a sandbox) must not
@@ -607,12 +622,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const queueFile = path.join(stateDir, "queue.sqlite");
   const state = host.scopes
     ? yield* Effect.acquireRelease(
-        Effect.try({ try: () => HeavyRunState.open(queueFile), catch: stateError }),
+        attempt(() => HeavyRunState.open(queueFile)),
         (opened) => Effect.sync(() => opened.close()),
       )
     : undefined;
   const claimsFile = path.join(stateDir, "claims.sqlite");
-  const openClaims = Effect.try({ try: () => HeavyRunClaims.open(claimsFile), catch: stateError });
+  const openClaims = attempt(() => HeavyRunClaims.open(claimsFile));
   // Journals are every server's of the home, scopes or not, so who reports a run is decided
   // here for all of them. Without scopes, a claims file that can't be opened claims nothing.
   const claims: HeavyRunClaims | undefined = yield* Effect.acquireRelease(
@@ -670,7 +685,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const use = <A>(body: (state: HeavyRunState) => A) =>
     state === undefined
       ? Effect.die("The heavy-run queue is off on this machine.")
-      : Effect.try({ try: () => body(state), catch: stateError });
+      : attempt(() => body(state));
 
   // Liveness and memory are read before the lock is taken, so the lock never waits on I/O.
   // A run that appears after this read counts as alive and unread, at its whole budget.
@@ -1657,18 +1672,13 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const release: HeavyRunQueue["Service"]["release"] = (id) =>
     claims === undefined
       ? Effect.void
-      : Effect.try({ try: () => claims.release(id, host.self), catch: stateError }).pipe(
-          Effect.ignore,
-        );
+      : attempt(() => claims.release(id, host.self)).pipe(Effect.ignore);
 
   const claim: HeavyRunQueue["Service"]["claim"] = Effect.fn("HeavyRunQueue.claim")(function* (id) {
     if (claims === undefined) return false;
     // The claims file decides, row or not, so a claim taken before a run's row exists, or kept
     // after it is gone, still holds. A row's owner is moved too, for whoever stops the run.
-    const owner = yield* Effect.try({
-      try: () => claims.owner(id),
-      catch: stateError,
-    }).pipe(Effect.option);
+    const owner = yield* attempt(() => claims.owner(id)).pipe(Effect.option);
     if (Option.isNone(owner)) return false;
     if (owner.value !== undefined && isSelf(owner.value)) return true;
     if (yield* heldByOther(owner.value)) return false;
@@ -1684,10 +1694,9 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         : { pid: row.value.ownerPid, startTime: row.value.ownerStart };
     // A row whose owner lives and took no claim, as an older build leaves it.
     if (yield* heldByOther(rowOwner)) return false;
-    const took = yield* Effect.try({
-      try: () => claims.claim(id, owner.value, host.self),
-      catch: stateError,
-    }).pipe(Effect.orElseSucceed(() => false));
+    const took = yield* attempt(() => claims.claim(id, owner.value, host.self)).pipe(
+      Effect.orElseSucceed(() => false),
+    );
     if (!took || rowOwner === undefined || isSelf(rowOwner)) return took;
     const moved = yield* use((opened) =>
       opened.transaction(() => opened.claimRun(id, rowOwner, host.self)),

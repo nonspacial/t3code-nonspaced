@@ -1266,6 +1266,38 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect(
+    "waits out another process's lock on the queue file without blocking, then writes",
+    () =>
+      withState((stateDir) =>
+        Effect.gen(function* () {
+          const queue = yield* makeQueue(new FakeMachine(), stateDir, 1001);
+          const seed = (script: string) =>
+            queue.seed({ holder: "A", script, peakBytes: GiB, durationMs: 1 });
+          // Another T3 build mid-transaction, as one frozen under swap would be.
+          const other = new NodeSqlite.DatabaseSync(`${stateDir}/queue.sqlite`);
+          other.exec("BEGIN IMMEDIATE");
+
+          // Waiting synchronously, the write would finish or fail before the fork returned.
+          const waiting = yield* seed("a.py").pipe(Effect.forkChild);
+          yield* TestClock.adjust("4 seconds");
+          expect(waiting.pollUnsafe()).toBeUndefined();
+          other.exec("ROLLBACK");
+          yield* TestClock.adjust("10 millis");
+          expect(yield* Fiber.join(waiting)).toBe(true);
+
+          // Held past the deadline, the write fails as it always has.
+          other.exec("BEGIN IMMEDIATE");
+          const late = yield* seed("b.py").pipe(Effect.forkChild);
+          yield* TestClock.adjust("6 seconds");
+          const failed = yield* Fiber.await(late);
+          other.exec("ROLLBACK");
+          other.close();
+          expect(Exit.isFailure(failed) && String(failed.cause)).toContain("database is locked");
+        }),
+      ),
+  );
+
   it.effect("takes no run whose claim it couldn't write", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
