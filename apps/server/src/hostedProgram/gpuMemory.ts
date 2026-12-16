@@ -50,6 +50,8 @@ export interface GpuLoad {
    * missing kept no card busy. Absent where it can't be read (NVIDIA only, through `pmon`).
    */
   readonly busyByPid?: ReadonlyMap<number, number>;
+  /** A card whose memory can't be read is left out of `cards`, though its processes are read. */
+  readonly omitted: boolean;
 }
 
 const MiB = 1024 ** 2;
@@ -423,14 +425,18 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
       ],
       { concurrency: "unbounded" },
     );
-    const cards = rows.flatMap(([name, total, used, busy]): ReadonlyArray<GpuLoadCard> => {
-      const totalBytes = mibField(total);
-      const usedBytes = mibField(used);
-      if (name === undefined || totalBytes === undefined || usedBytes === undefined) return [];
-      const percent = busy !== undefined && /^\d+$/.test(busy) ? Number(busy) : undefined;
-      return [{ name, totalBytes, usedBytes, busy: percent === undefined ? null : percent / 100 }];
-    });
-    return { cards, busyByPid };
+    const cards: ReadonlyArray<GpuLoadCard> = rows.flatMap(
+      ([name, total, used, busy]): ReadonlyArray<GpuLoadCard> => {
+        const totalBytes = mibField(total);
+        const usedBytes = mibField(used);
+        if (name === undefined || totalBytes === undefined || usedBytes === undefined) return [];
+        const percent = busy !== undefined && /^\d+$/.test(busy) ? Number(busy) : undefined;
+        return [
+          { name, totalBytes, usedBytes, busy: percent === undefined ? null : percent / 100 },
+        ];
+      },
+    );
+    return { cards, busyByPid, omitted: rows.length === 0 || cards.length < rows.length };
   });
 
   /** amdgpu's card-wide counters; xe and i915 say nothing of use, so they don't count. */
@@ -452,13 +458,16 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
   });
 
   const load: GpuMemory["Service"]["load"] = Effect.gen(function* () {
-    const nvidiaPart = nvidia ? yield* nvidiaLoad : { cards: [], busyByPid: undefined };
+    const nvidiaPart = nvidia
+      ? yield* nvidiaLoad
+      : { cards: [], busyByPid: undefined, omitted: false };
     const drmCards = yield* Effect.forEach([...counted.values()], drmLoad);
     const cards = [...nvidiaPart.cards, ...drmCards.filter((card) => card !== undefined)];
+    const omitted = nvidiaPart.omitted || drmCards.includes(undefined);
     // Per-process use is known only where every counted card is NVIDIA's.
     return nvidiaPart.busyByPid !== undefined && drmCards.length === 0
-      ? { cards, busyByPid: nvidiaPart.busyByPid }
-      : { cards };
+      ? { cards, busyByPid: nvidiaPart.busyByPid, omitted }
+      : { cards, omitted };
   }).pipe(Effect.withSpan("GpuMemory.load"));
 
   return GpuMemory.of({ processes, cards, load });

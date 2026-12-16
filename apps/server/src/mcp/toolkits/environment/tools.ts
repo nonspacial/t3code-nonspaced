@@ -17,7 +17,6 @@ import { Tool, Toolkit } from "effect/ai";
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
-import * as ThreadLoad from "../../../resourceTelemetry/ThreadLoad.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Project from "../../../project/ProjectService.ts";
@@ -47,7 +46,6 @@ const shared = {
     Settings.ServerSettingsService,
     ThreadCommandExecutor.ThreadCommandExecutor,
     HostResources.HostResources,
-    ThreadLoad.ThreadLoad,
     McpSignIn.McpSignIn,
   ],
 };
@@ -66,14 +64,6 @@ const Machine = Schema.Struct({
   memoryAvailableGb: Schema.Number,
   memoryTotalGb: Schema.Number,
   diskFreeGb: Schema.NullOr(Schema.Number),
-  gpu: Schema.optionalKey(
-    Schema.Struct({
-      names: Schema.Array(Schema.String),
-      usedPercent: Schema.NullOr(Schema.Number),
-      memoryUsedGb: Schema.Number,
-      memoryTotalGb: Schema.Number,
-    }).annotate({ description: "Summed over the GPUs; absent where none can be read." }),
-  ),
 });
 const EnvironmentReadTool = Tool.make("t3_environment_read", {
   ...shared,
