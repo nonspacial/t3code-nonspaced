@@ -111,13 +111,13 @@ export const HostedProgramToolCopyBackInput = Schema.Struct({
   objects: Schema.optionalKey(
     Schema.Array(TrimmedNonEmptyString).annotate({
       description:
-        "Blender, always: the objects you changed or added, `[]` if you only deleted or changed settings. Used only when T3 merges, as your copy no longer mirrors the master: each, with everything it uses, then replaces the master's of the same name.",
+        "Blender: the objects you changed or added (`[]` if none). When T3 merges, each replaces the master's of the same name, with what it uses.",
     }),
   ),
   wholeFile: Schema.optionalKey(
     Schema.Boolean.annotate({
       description:
-        "Only when the user asks: save the whole working copy over the master even where it changed, keeping the old one as `<name>.backup-<time>`.",
+        "Only when the user asks: save the whole working copy over the master, keeping the old one as `<name>.backup-<time>`.",
     }),
   ),
   masterRevision: Schema.optionalKey(
