@@ -246,8 +246,8 @@ export function ServerUpdateSection(props: {
     setBusy("check");
     setError(null);
     setNotice(null);
-    let fromVersion = version;
-    if (props.outdated || fromVersion === null) {
+    let source = props.outdated ? undefined : config?.environment;
+    if (source === undefined) {
       const described = await runAtomCommand(
         appAtomRegistry,
         describeOutdatedServer,
@@ -258,9 +258,10 @@ export function ServerUpdateSection(props: {
         setError(failureText(described, mNow));
         return;
       }
-      fromVersion = described.value.serverVersion;
+      source = described.value;
     }
-    const result = await runAtomCommand(appAtomRegistry, checkEnvironmentUpdate, fromVersion);
+    const fromVersion = source.serverVersion;
+    const result = await runAtomCommand(appAtomRegistry, checkEnvironmentUpdate, source);
     setBusy(null);
     if (result._tag === "Success") setCheck({ fromVersion, targetVersion: result.value });
     else setError(failureText(result, mNow));
