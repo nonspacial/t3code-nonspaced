@@ -814,7 +814,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         );
         // Only a copy T3 made is ever held, deleted or copied back; one there may be the person's.
         if (created) {
-          const { lastMerged: _lastMerged, ...recorded } = workingCopies.get(id) ?? {
+          const recorded = workingCopies.get(id) ?? {
             profile: profile.id,
             threadId,
             master,
@@ -822,7 +822,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
             relativePath,
             state: "live" as const,
           };
-          yield* writeWorkingCopy({ ...recorded, copiedFrom }).pipe(
+          yield* writeWorkingCopy({ ...recorded, copiedFrom, lastMerged: false }).pipe(
             Effect.catch((cause) =>
               Effect.logWarning("couldn't record a hosted Blender working copy", { cause }),
             ),
@@ -1178,7 +1178,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
                 const prepared = yield* prepare;
                 if (prepared.asked !== null) return { done: prepared.asked };
                 const { record, before } = prepared;
-                if (before === record.copiedFrom && record.lastMerged !== true) {
+                if (before === record.copiedFrom && record.lastMerged === false) {
                   return {
                     done: yield* saveWholeFile(record, (now) =>
                       now === before ? null : masterChanged(record, id, now),
@@ -1333,10 +1333,10 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
       sameRevisionContents(installed, stagedRevision);
     // The master was replaced whatever follows: a record that can't be written only
     // means the next copy-back asks first.
-    const { lastMerged: _lastMerged, ...mirrors } = record;
     yield* writeWorkingCopy({
-      ...(input.merged ? { ...record, lastMerged: true } : mirrors),
+      ...record,
       copiedFrom: ours ? installed : null,
+      lastMerged: input.merged,
     }).pipe(
       Effect.catch((cause) =>
         Effect.logWarning("copied back, but couldn't record the master's revision", {

@@ -130,8 +130,9 @@ export const WorkingCopyRecord = Schema.Struct({
    */
   copiedFrom: Schema.optional(Schema.NullOr(Schema.String)),
   /**
-   * The last copy-back merged objects into the master, so the copy no longer mirrors it: the next
-   * merges again rather than saving the copy whole. Absent, the copy mirrors the master.
+   * false: the copy mirrors the master (made from it, or last saved whole over it), so a copy-back
+   * over an unchanged master saves it whole. true, or absent as older builds wrote it after a
+   * merge too: the master may hold others' work the copy lacks, so copy-back merges.
    */
   lastMerged: Schema.optional(Schema.Boolean),
 });
