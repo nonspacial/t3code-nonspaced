@@ -206,13 +206,20 @@ describe("AgentScope service", () => {
   it.effect(
     "keeps shared Codex scopes running without attributing their OOM to the launch thread",
     () =>
-      withFakeSystemd(({ scope, units, calls }) =>
+      withFakeSystemd(({ scope, units, calls, cgroupRoot, stateDir }) =>
         Effect.gen(function* () {
           units.set("app-t3code-agents.slice", {
             activeState: "active",
             result: "success",
             controlGroup: "/agents.slice",
           });
+          // Not made yet: no scopes. Unreadable: unknown, not none.
+          expect((yield* scope.controlGroups)?.scopes).toEqual([]);
+          const owned = NodePath.join(cgroupRoot, "agents.slice", ownedAgentSlice(stateDir));
+          NodeFS.mkdirSync(NodePath.dirname(owned), { recursive: true });
+          NodeFS.writeFileSync(owned, "");
+          expect(yield* scope.controlGroups).toBeUndefined();
+          NodeFS.rmSync(owned);
           const threadScopes = scope.controlGroups.pipe(
             Effect.map((groups) => groups?.threadScopes),
           );

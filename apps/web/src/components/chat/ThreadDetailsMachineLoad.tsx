@@ -299,7 +299,11 @@ export function ThreadDetailsMachineLoad({
         <UsageRow
           label={gt({ context: "machine load row label" })`Memory`}
           fill={
-            snapshot.totalMemoryBytes > 0 ? percentOf(usedMemory / snapshot.totalMemoryBytes) : null
+            memorySplit !== null
+              ? memorySplit.usedPercent
+              : snapshot.totalMemoryBytes > 0
+                ? percentOf(usedMemory / snapshot.totalMemoryBytes)
+                : null
           }
           lead={memorySplit?.minePercent ?? null}
           tone={memoryTone}

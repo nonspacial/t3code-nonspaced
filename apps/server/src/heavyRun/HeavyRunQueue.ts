@@ -314,7 +314,8 @@ export class HeavyRunQueue extends Context.Service<
     /**
      * Running runs' cgroups, relative to the cgroup root, with who holds each: read from the
      * queue alone, without the liveness checks `status` makes. Empty without scopes. Null for a
-     * launched run whose cgroup isn't saved yet.
+     * launched run whose cgroup isn't saved yet; one still unsaved after a grace period is left
+     * out, as its owner died before saving it.
      */
     readonly runningGroups: Effect.Effect<
       ReadonlyArray<{ readonly holder: string; readonly controlGroup: string | null }>,
@@ -332,6 +333,8 @@ const SAMPLE_INTERVAL = "1 second";
 // A rise in a run's peak worth passing on: a twentieth of it, or 256 MB, whichever is less.
 const PEAK_STEP = 0.05;
 const PEAK_STEP_BYTES = 256 * 1024 ** 2;
+// A run's cgroup is saved within a sample of its launch; one unsaved past this lost its owner.
+const UNSAVED_GROUP_GRACE_MS = 30_000;
 
 /** A change in a held amount worth passing on: a twentieth of it, or 256 MB, whichever is less. */
 export const worthReporting = (now: number, before: number) =>
@@ -1930,14 +1933,18 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const runningGroups: HeavyRunQueue["Service"]["runningGroups"] =
     state === undefined
       ? Effect.succeed([])
-      : use((opened) =>
-          opened
-            .runs()
-            .flatMap((row) =>
-              row.state === "running"
-                ? [{ holder: row.holder, controlGroup: row.controlGroup }]
-                : [],
-            ),
+      : Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          use((opened) =>
+            opened
+              .runs()
+              .flatMap((row) =>
+                row.state === "running" &&
+                (row.controlGroup !== null ||
+                  now - (row.startedAt ?? row.askedAt) < UNSAVED_GROUP_GRACE_MS)
+                  ? [{ holder: row.holder, controlGroup: row.controlGroup }]
+                  : [],
+              ),
+          ),
         );
 
   return HeavyRunQueue.of({
