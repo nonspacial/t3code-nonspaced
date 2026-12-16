@@ -114,7 +114,7 @@ export interface UsageSplit {
   readonly others: number;
   readonly free: number;
   readonly total: number;
-  /** The bar, 0 to 100. */
+  /** The bar, 0 to 100, unrounded. */
   readonly usedPercent: number;
   /** Its leading segment, 0 to 100; never longer than the bar. */
   readonly minePercent: number;
@@ -129,8 +129,9 @@ export function usageSplit(used: number, total: number, mine: number): UsageSpli
     others: usedBytes - mineBytes,
     free: total - usedBytes,
     total,
-    usedPercent: percentUsed(usedBytes, total),
-    minePercent: percentUsed(mineBytes, total),
+    // Unrounded: a thread under half a percent still gets its segment.
+    usedPercent: (usedBytes / total) * 100,
+    minePercent: (mineBytes / total) * 100,
   };
 }
 
