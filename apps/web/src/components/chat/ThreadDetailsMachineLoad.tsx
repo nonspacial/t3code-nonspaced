@@ -11,6 +11,7 @@ import { useGT, plural, part } from "gt-react";
 import { use, useState, useSyncExternalStore } from "react";
 
 import { formatBytes } from "../../lib/formatBytes";
+import { cn } from "../../lib/utils";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
 import { HiddenThreadContext } from "./backgroundThread";
@@ -149,15 +150,21 @@ function DiskTooltip({
   );
 }
 
-function Swatch({ mine }: { readonly mine: boolean }) {
+/** This thread's colour, or everything else's in the bar's tone, as `UsageRow` fills them. */
+function Swatch({ mine, tone }: { readonly mine: boolean; readonly tone: UsageTone }) {
   return (
     <span
       aria-hidden
-      className={
+      className={cn(
+        "me-1.5 inline-block size-2 rounded-xs",
         mine
-          ? "me-1.5 inline-block size-2 rounded-xs bg-primary"
-          : "me-1.5 inline-block size-2 rounded-xs bg-muted-foreground"
-      }
+          ? "bg-primary"
+          : tone === "error"
+            ? "bg-error"
+            : tone === "warning"
+              ? "bg-warning"
+              : "bg-muted-foreground",
+      )}
     />
   );
 }
@@ -189,17 +196,19 @@ function useSplitLines() {
 function SplitTooltip({
   heading,
   lines,
+  tone = null,
 }: {
   readonly heading?: string | undefined;
   /** This thread, everything else, and an optional muted line after them. */
   readonly lines: ReadonlyArray<string>;
+  readonly tone?: UsageTone;
 }) {
   return (
     <>
       {heading === undefined ? null : <span className="text-foreground">{heading}</span>}
       {lines.map((line, index) => (
         <span key={line} className={index < 2 ? "text-foreground" : "text-muted-foreground"}>
-          {index < 2 ? <Swatch mine={index === 0} /> : null}
+          {index < 2 ? <Swatch mine={index === 0} tone={tone} /> : null}
           {line}
         </span>
       ))}
@@ -232,6 +241,7 @@ export function ThreadDetailsMachineLoad({
       ? serverEnvironment.liveHostResources({ environmentId, input: { threadId } })
       : IDLE_HOST_RESOURCES_ATOM,
   );
+  const machineSample = useAtomValue(serverEnvironment.lastMachineHostResources(environmentId));
   const pressure = useAtomValue(environmentHostPressureAtom, (pressures) =>
     pressures.get(environmentId),
   );
@@ -239,9 +249,11 @@ export function ThreadDetailsMachineLoad({
     environmentPresentations.presentationsAtom,
     (presentations) => presentations.get(environmentId)?.connection.phase === "connected",
   );
+  // Until this thread's first reply, the machine's last reading shows without a thread split.
   // A reconnecting query keeps its last sample, also briefly after it reconnects. Live gauges
   // stay hidden until a sample newer than the one held when the connection dropped arrives.
-  const sample = result._tag === "Success" ? result.value : null;
+  const sample =
+    result._tag === "Success" ? result.value : result._tag === "Initial" ? machineSample : null;
   const [staleSample, setStaleSample] = useState<typeof sample>(null);
   if (!connected && sample !== null && sample !== staleSample) setStaleSample(sample);
   if (!connected || sample === null || sample === staleSample) return null;
@@ -251,6 +263,7 @@ export function ThreadDetailsMachineLoad({
     snapshot.thread?.memoryBytes === undefined
       ? null
       : usageSplit(usedMemory, snapshot.totalMemoryBytes, snapshot.thread.memoryBytes);
+  const memoryTone = toneOf(pressure?.memory);
   const memoryCalm = pressure?.memory === undefined || pressure.memory === "none";
   const storage = summarizeHostStorage(snapshot);
   const gpu = threadGpuLoad(snapshot);
@@ -300,7 +313,7 @@ export function ThreadDetailsMachineLoad({
             snapshot.totalMemoryBytes > 0 ? percentOf(usedMemory / snapshot.totalMemoryBytes) : null
           }
           lead={memorySplit?.minePercent ?? null}
-          tone={toneOf(pressure?.memory)}
+          tone={memoryTone}
           muted
           value={`${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`}
           description={memorySplit === null ? [] : splitLines.bytes(memorySplit)}
@@ -317,6 +330,7 @@ export function ThreadDetailsMachineLoad({
                   memoryCalm ? undefined : gt`Agents keep waiting while the system frees up memory.`
                 }
                 lines={splitLines.bytes(memorySplit)}
+                tone={memoryTone}
               />
             )
           }

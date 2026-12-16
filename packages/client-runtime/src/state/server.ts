@@ -9,6 +9,7 @@ import {
 import {
   type DesktopUpdateChannel,
   type EnvironmentId,
+  type HostResourcesSnapshot,
   type ProviderInstanceId,
   SERVER_SETTINGS_DEFAULTS_DIGEST,
   type ServerConfig,
@@ -2019,6 +2020,14 @@ export function createServerEnvironmentAtoms<R, E>(
         }),
       ).pipe(Atom.withLabel("environment-data:server:workflows:about-everywhere")),
   );
+  // The machine is the same for every thread, so a thread shown for the first time shows its
+  // CPU, memory and disk from another's last reply until its own arrives.
+  const lastMachineHostResources = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make<HostResourcesSnapshot | null>(null).pipe(
+      Atom.setIdleTTL(15_000),
+      Atom.withLabel(`environment-data:server:last-machine-host-resources:${environmentId}`),
+    ),
+  );
 
   return {
     configValueAtom,
@@ -2187,12 +2196,16 @@ export function createServerEnvironmentAtoms<R, E>(
       execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetHostResources>) =>
         request(WS_METHODS.serverGetHostResources, input).pipe(Effect.timeout("5 seconds")),
     }),
+    /** The last `liveHostResources` reply on an environment, without its GPU or thread share. */
+    lastMachineHostResources,
     /** The same snapshot, refreshed while a thread's details card shows machine load. */
     liveHostResources: createEnvironmentQueryAtomFamily(runtime, {
       label: "environment-data:server:live-host-resources",
       idleTtlMs: 0,
       staleTimeMs: 15_000,
       refreshIntervalMs: 15_000,
+      onAnswer: (target, { gpu: _gpu, thread: _thread, ...snapshot }, registry) =>
+        Effect.sync(() => registry.set(lastMachineHostResources(target.environmentId), snapshot)),
       execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetHostResources>) =>
         request(WS_METHODS.serverGetHostResources, input).pipe(Effect.timeout("5 seconds")),
     }),

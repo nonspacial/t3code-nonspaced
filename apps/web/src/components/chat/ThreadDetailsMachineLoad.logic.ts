@@ -5,8 +5,11 @@ const unroundedPercentOf = (fraction: number) => Math.max(0, Math.min(1, fractio
 export const percentOf = (fraction: number) => Math.round(unroundedPercentOf(fraction));
 
 /** A percent as the panel prints it: whole, and a share under 1% as `<1`. */
-export const percentText = (percent: number) =>
-  percent > 0 && percent < 1 ? "<1" : String(Math.round(percent));
+export const percentText = (percent: number) => {
+  // Float noise, as in 8% − 7% = 0.9999…%, isn't a share under 1%.
+  const value = Math.round(percent * 1e6) / 1e6;
+  return value > 0 && value < 1 ? "<1" : String(Math.round(value));
+};
 
 const percentUsed = (used: number, total: number) => (total > 0 ? percentOf(used / total) : 0);
 
@@ -168,16 +171,18 @@ export function threadGpuLoad(
   if ((mineMemory ?? 0) <= 0 && (mineBusy ?? 0) <= 0) return null;
   const memory = usageSplit(gpu.usedMemoryBytes, gpu.totalMemoryBytes, mineMemory);
   if (memory === null) return null;
-  const usedPercent = gpu.utilization === null ? null : unroundedPercentOf(gpu.utilization);
+  const cardPercent = gpu.utilization === null ? null : unroundedPercentOf(gpu.utilization);
+  const minePercent = mineBusy === undefined ? null : unroundedPercentOf(mineBusy);
   return {
     names: gpu.names,
     busy:
-      usedPercent === null
+      cardPercent === null
         ? null
         : {
-            usedPercent,
-            minePercent:
-              mineBusy === undefined ? null : Math.min(usedPercent, unroundedPercentOf(mineBusy)),
+            // Card and thread come from separate nvidia-smi calls, which can disagree; the card
+            // is never less busy than one of its threads.
+            usedPercent: Math.max(cardPercent, minePercent ?? 0),
+            minePercent,
           },
     memory,
   };

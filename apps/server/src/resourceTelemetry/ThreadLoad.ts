@@ -204,6 +204,9 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
       readText(`${CGROUP_ROOT}${controlGroup}/memory.stat`),
     ]);
     if (procs === null) return undefined;
+    if (procs === undefined || typeof stat !== "string") {
+      yield* Effect.logDebug("A cgroup can't be read; its share is unknown", { controlGroup });
+    }
     return {
       threadId,
       pids: procs === undefined ? undefined : pidsOf(procs),
@@ -211,12 +214,15 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
     } satisfies ProcessUse;
   });
 
-  const owned = Effect.gen(function* () {
+  const owned = Effect.fn("ThreadLoad.owned")(function* () {
     const groups = yield* agentScope.controlGroups;
     if (groups === undefined) return undefined;
     const runs = Option.isNone(queue)
-      ? []
+      ? undefined
       : yield* queue.value.runningGroups.pipe(Effect.orElseSucceed(() => undefined));
+    if (runs === undefined) {
+      yield* Effect.logDebug("The heavy-run queue can't be read; threads' shares are unknown");
+    }
     // A scope several threads share counts to none of them, so it isn't read.
     const ownedScopes = groups.scopes.filter((scope) => scope.threadId !== undefined);
     const [agents, heavyRuns] = yield* Effect.all([
@@ -236,25 +242,38 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
   });
 
   const sample = Effect.gen(function* () {
-    const processes = yield* owned;
-    // Without agent scopes a thread's own processes can't be told from the rest.
-    if (processes === undefined) {
-      return { gpu: gpuSnapshot((yield* gpus.load).cards), shareOf: undefined };
-    }
-    const [load, gpuMemoryByPid, programs] = yield* Effect.all(
-      [
-        gpus.load,
-        gpus.processes(
-          [...processes.agents, ...(processes.heavyRuns ?? [])].flatMap((use) => use.pids ?? []),
-        ),
-        budgets.uses,
-      ],
-      { concurrency: "unbounded" },
+    const processes = yield* owned();
+    // Without agent scopes a thread's own processes can't be told from the rest, so the GPU
+    // rows, which show only beside a thread's share, can't show.
+    if (processes === undefined) return { gpu: undefined, shareOf: undefined };
+    const programs = yield* budgets.uses;
+    const pids = [...processes.agents, ...(processes.heavyRuns ?? [])].flatMap(
+      (use) => use.pids ?? [],
     );
+    // With nothing any thread could be given, the GPU isn't read, nor woken.
+    const attributable =
+      processes.heavyRuns !== undefined &&
+      (pids.length > 0 || programs.some((program) => program.holders.length === 1));
+    if (!attributable) {
+      const shareOf = threadShares({
+        ...processes,
+        programs,
+        gpuMemoryByPid: undefined,
+        busyByPid: undefined,
+        cardCount: 0,
+      });
+      return { gpu: undefined, shareOf };
+    }
+    const [load, gpuMemoryByPid] = yield* Effect.all([gpus.load, gpus.processes(pids)], {
+      concurrency: "unbounded",
+    });
     const gpu = gpuSnapshot(load.cards);
     // Process readings cover every card the readers see, so with one left out of the totals a
     // thread's GPU share would count against the others.
     const whole = gpu !== undefined && !load.omitted && gpu.names.length === load.cards.length;
+    if (gpu !== undefined && !whole) {
+      yield* Effect.logDebug("A GPU can't be read; threads' GPU shares are unknown");
+    }
     const shareOf = threadShares({
       ...processes,
       programs,
