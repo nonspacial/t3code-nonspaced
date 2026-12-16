@@ -313,10 +313,11 @@ export class HeavyRunQueue extends Context.Service<
     readonly programPeaks: (profile: string) => Effect.Effect<ProgramPeaks, HeavyRunStateError>;
     /**
      * Running runs' cgroups, relative to the cgroup root, with who holds each: read from the
-     * queue alone, without the liveness checks `status` makes. Empty without scopes.
+     * queue alone, without the liveness checks `status` makes. Empty without scopes. Null for a
+     * launched run whose cgroup isn't saved yet.
      */
     readonly runningGroups: Effect.Effect<
-      ReadonlyArray<{ readonly holder: string; readonly controlGroup: string }>,
+      ReadonlyArray<{ readonly holder: string; readonly controlGroup: string | null }>,
       HeavyRunStateError
     >;
   }
@@ -1933,7 +1934,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           opened
             .runs()
             .flatMap((row) =>
-              row.state === "running" && row.controlGroup !== null
+              row.state === "running"
                 ? [{ holder: row.holder, controlGroup: row.controlGroup }]
                 : [],
             ),

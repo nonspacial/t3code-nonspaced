@@ -73,6 +73,8 @@ export const threadShares = (input: {
   readonly programs: ReadonlyArray<ProgramBudgets.ProgramUse>;
   /** Undefined when the queue can't be read: then no thread's share is known. */
   readonly heavyRuns: ReadonlyArray<ProcessUse> | undefined;
+  /** Threads whose agent runs in a scope other threads share: their memory is unknown. */
+  readonly sharedThreads: ReadonlyArray<string>;
   /** Undefined where no GPU's per-process memory can be read. */
   readonly gpuMemoryByPid: ReadonlyMap<number, number | null> | undefined;
   /** Undefined where per-process GPU time can't be read. */
@@ -147,10 +149,11 @@ export const threadShares = (input: {
   }
 
   const busyKnown = input.busyByPid !== undefined && input.cardCount > 0;
+  const shared = new Set(input.sharedThreads);
   return (threadId) => {
     const sum = sums.get(threadId) ?? emptySum();
     return {
-      ...(sum.memory === undefined ? {} : { memoryBytes: sum.memory }),
+      ...(sum.memory === undefined || shared.has(threadId) ? {} : { memoryBytes: sum.memory }),
       ...(sum.gpuMemory === undefined ? {} : { gpuMemoryBytes: sum.gpuMemory }),
       ...(busyKnown && sum.busy !== undefined
         ? { gpuUtilization: Math.min(1, sum.busy / input.cardCount) }
@@ -171,6 +174,12 @@ const unreclaimableOf = (stat: string) => {
   const anon = field("anon");
   return anon === undefined ? undefined : Number(anon) + Number(field("shmem") ?? 0);
 };
+
+/** One sample of the GPUs and every thread's share; undefined parts couldn't be read. */
+interface Reading {
+  readonly gpu: HostGpuSnapshot | undefined;
+  readonly shareOf: ((threadId: string) => HostThreadShare) | undefined;
+}
 
 const READING_TTL = "5 seconds";
 // Well inside the client's 5 s limit on the request; nvidia-smi may take up to 5 s a call.
@@ -231,42 +240,70 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
       }),
       runs === undefined
         ? Effect.undefined
-        : Effect.forEach(runs, (run) => groupUse(run.holder, run.controlGroup), {
-            concurrency: 4,
-          }),
+        : Effect.forEach(
+            runs,
+            (run) =>
+              // A launched run whose cgroup isn't saved yet is still the holder's, size unknown.
+              run.controlGroup === null
+                ? Effect.succeed<ProcessUse>({
+                    threadId: run.holder,
+                    pids: undefined,
+                    memoryBytes: undefined,
+                  })
+                : groupUse(run.holder, run.controlGroup),
+            { concurrency: 4 },
+          ),
     ]);
     return {
       agents: agents.filter((use) => use !== undefined),
       heavyRuns: heavyRuns?.filter((use) => use !== undefined),
+      sharedThreads: groups.sharedThreads,
     };
   });
+
+  // Kept so a GPU slower than the wait still shows, a poll behind, instead of never.
+  const lastReading = yield* Ref.make<{ readonly at: number; readonly value: Reading } | undefined>(
+    undefined,
+  );
 
   const sample = Effect.gen(function* () {
     const processes = yield* owned();
     // Without agent scopes a thread's own processes can't be told from the rest, so the GPU
     // rows, which show only beside a thread's share, can't show.
-    if (processes === undefined) return { gpu: undefined, shareOf: undefined };
+    if (processes === undefined) return { gpu: undefined, shareOf: undefined } satisfies Reading;
     const programs = yield* budgets.uses;
     const pids = [...processes.agents, ...(processes.heavyRuns ?? [])].flatMap(
       (use) => use.pids ?? [],
     );
-    // With nothing any thread could be given, the GPU isn't read, nor woken.
-    const attributable =
-      processes.heavyRuns !== undefined &&
-      (pids.length > 0 || programs.some((program) => program.holders.length === 1));
-    if (!attributable) {
-      const shareOf = threadShares({
+    const withoutGpu = (): Reading => ({
+      gpu: undefined,
+      shareOf: threadShares({
         ...processes,
         programs,
         gpuMemoryByPid: undefined,
         busyByPid: undefined,
         cardCount: 0,
-      });
-      return { gpu: undefined, shareOf };
-    }
-    const [load, gpuMemoryByPid] = yield* Effect.all([gpus.load, gpus.processes(pids)], {
-      concurrency: "unbounded",
+      }),
     });
+    const heldByOne = programs.filter((program) => program.holders.length === 1);
+    // With nothing any thread could be given, the GPU isn't read, nor woken.
+    if (processes.heavyRuns === undefined || (pids.length === 0 && heldByOne.length === 0)) {
+      return withoutGpu();
+    }
+    // nvidia-smi runs even for no pids, and its failure would hide the programs' own reading.
+    const gpuMemoryByPid =
+      pids.length === 0 ? new Map<number, number | null>() : yield* gpus.processes(pids);
+    // The cards are read only when some thread holds GPU memory, or may.
+    const holdsGpu =
+      pids.some((pid) => {
+        const bytes = gpuMemoryByPid === undefined ? null : gpuMemoryByPid.get(pid);
+        return bytes === null || (bytes ?? 0) > 0;
+      }) ||
+      heldByOne.some(
+        (program) => program.gpuMemoryBytes === undefined || program.gpuMemoryBytes > 0,
+      );
+    if (!holdsGpu) return withoutGpu();
+    const load = yield* gpus.load;
     const gpu = gpuSnapshot(load.cards);
     // Process readings cover every card the readers see, so with one left out of the totals a
     // thread's GPU share would count against the others.
@@ -281,23 +318,20 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
       busyByPid: whole ? load.busyByPid : undefined,
       cardCount: gpu?.names.length ?? 0,
     });
-    return { gpu, shareOf };
-  }).pipe(Effect.withSpan("ThreadLoad.sample"));
+    return { gpu, shareOf } satisfies Reading;
+  }).pipe(
+    Effect.tap((value) =>
+      Clock.currentTimeMillis.pipe(Effect.flatMap((at) => Ref.set(lastReading, { at, value }))),
+    ),
+    Effect.withSpan("ThreadLoad.sample"),
+  );
 
   const cache = yield* Cache.make({
     capacity: 1,
     lookup: (_key: "machine") => sample,
     timeToLive: READING_TTL,
   });
-  // Kept so a GPU slower than the wait still shows, a poll behind, instead of never.
-  const lastReading = yield* Ref.make<
-    { readonly at: number; readonly value: Effect.Success<typeof sample> } | undefined
-  >(undefined);
-  const reading = Cache.get(cache, "machine").pipe(
-    Effect.tap((value) =>
-      Clock.currentTimeMillis.pipe(Effect.flatMap((at) => Ref.set(lastReading, { at, value }))),
-    ),
-  );
+  const reading = Cache.get(cache, "machine");
   const lastFresh = Effect.gen(function* () {
     const last = yield* Ref.get(lastReading);
     const now = yield* Clock.currentTimeMillis;

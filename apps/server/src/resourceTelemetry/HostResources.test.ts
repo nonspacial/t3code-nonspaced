@@ -232,7 +232,11 @@ describe("HostResources.layer", () => {
           Layer.provide(
             Layer.succeed(AgentScope.AgentScope, {
               ...AgentScope.AgentScope.defaultValue(),
-              controlGroups: Effect.succeed({ slice: "/t3-agents.slice", scopes: [] }),
+              controlGroups: Effect.succeed({
+                slice: "/t3-agents.slice",
+                scopes: [],
+                sharedThreads: [],
+              }),
             }),
           ),
         ),
@@ -737,6 +741,7 @@ describe("HostResources pressure on Linux", () => {
           controlGroups: Effect.succeed({
             slice: "/agents",
             scopes: [{ path: scope, threadId: "thread-1", agent: "claude" }],
+            sharedThreads: [],
           }),
         }),
       ),
