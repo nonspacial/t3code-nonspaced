@@ -164,8 +164,8 @@ export function threadGpuLoad(
   if (gpu === undefined || thread === undefined) return null;
   const mineMemory = thread.gpuMemoryBytes ?? null;
   const mineBusy = thread.gpuUtilization;
-  // Unknown memory counts as use, so the rows don't come and go with each busy reading.
-  if (mineMemory !== null && mineMemory <= 0 && (mineBusy ?? 0) <= 0) return null;
+  // Shown only where the thread measurably uses the GPU; unknown memory alone is not use.
+  if ((mineMemory ?? 0) <= 0 && (mineBusy ?? 0) <= 0) return null;
   const memory = usageSplit(gpu.usedMemoryBytes, gpu.totalMemoryBytes, mineMemory);
   if (memory === null) return null;
   const usedPercent = gpu.utilization === null ? null : unroundedPercentOf(gpu.utilization);

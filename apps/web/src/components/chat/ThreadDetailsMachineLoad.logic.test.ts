@@ -21,8 +21,9 @@ describe("threadGpuLoad", () => {
     const load = threadGpuLoad({ gpu, thread: { gpuUtilization: 0.2 } });
     expect(load?.memory).toMatchObject({ mine: null, others: null, minePercent: null });
     expect(load?.memory.free).toBe(16 * GiB);
-    // Still there while the thread is idle, so the rows don't come and go.
-    expect(threadGpuLoad({ gpu, thread: { gpuUtilization: 0 } })).not.toBeNull();
+    // Unknown memory alone isn't use: an idle thread, or one whose shares can't be read, shows none.
+    expect(threadGpuLoad({ gpu, thread: { gpuUtilization: 0 } })).toBeNull();
+    expect(threadGpuLoad({ gpu, thread: {} })).toBeNull();
   });
 
   it("keeps a lead for a share under half a percent and a fractional busy share", () => {
