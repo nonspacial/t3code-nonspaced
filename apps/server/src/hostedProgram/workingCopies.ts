@@ -130,11 +130,11 @@ export const WorkingCopyRecord = Schema.Struct({
    */
   copiedFrom: Schema.optional(Schema.NullOr(Schema.String)),
   /**
-   * false: the copy mirrors the master (made from it, or last saved whole over it), so a copy-back
-   * over an unchanged master saves it whole. true, or absent as older builds wrote it after a
-   * merge too: the master may hold others' work the copy lacks, so copy-back merges.
+   * true: the copy mirrors the master (made from it, or last saved whole over it), so a copy-back
+   * over an unchanged master saves it whole. false after a merge, or absent as older builds wrote
+   * it after one too: the master may hold others' work the copy lacks, so copy-back merges.
    */
-  lastMerged: Schema.optional(Schema.Boolean),
+  mirrorsMaster: Schema.optional(Schema.Boolean),
 });
 export type WorkingCopyRecord = typeof WorkingCopyRecord.Type;
 const WorkingCopyRecordJson = Schema.fromJsonString(WorkingCopyRecord);

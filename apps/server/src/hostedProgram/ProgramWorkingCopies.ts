@@ -425,7 +425,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     ...(record.relativePath === undefined ? {} : { relativePath: record.relativePath }),
     state: "live",
     ...(record.copiedFrom === undefined ? {} : { copiedFrom: record.copiedFrom }),
-    ...(record.lastMerged === undefined ? {} : { lastMerged: record.lastMerged }),
+    ...(record.mirrorsMaster === undefined ? {} : { mirrorsMaster: record.mirrorsMaster }),
   });
   /**
    * Whether a copy's files being gone means they were removed: its workspace is there, and so is
@@ -822,7 +822,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
             relativePath,
             state: "live" as const,
           };
-          yield* writeWorkingCopy({ ...recorded, copiedFrom, lastMerged: false }).pipe(
+          yield* writeWorkingCopy({ ...recorded, copiedFrom, mirrorsMaster: true }).pipe(
             Effect.catch((cause) =>
               Effect.logWarning("couldn't record a hosted Blender working copy", { cause }),
             ),
@@ -1178,7 +1178,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
                 const prepared = yield* prepare;
                 if (prepared.asked !== null) return { done: prepared.asked };
                 const { record, before } = prepared;
-                if (before === record.copiedFrom && record.lastMerged === false) {
+                if (before === record.copiedFrom && record.mirrorsMaster === true) {
                   return {
                     done: yield* saveWholeFile(record, (now) =>
                       now === before ? null : masterChanged(record, id, now),
@@ -1336,7 +1336,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     yield* writeWorkingCopy({
       ...record,
       copiedFrom: ours ? installed : null,
-      lastMerged: input.merged,
+      mirrorsMaster: !input.merged,
     }).pipe(
       Effect.catch((cause) =>
         Effect.logWarning("copied back, but couldn't record the master's revision", {

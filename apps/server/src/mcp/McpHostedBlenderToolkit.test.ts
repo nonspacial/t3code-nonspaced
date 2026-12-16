@@ -33,6 +33,7 @@ import { McpSchema, McpServer } from "effect/ai";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
+import type { BlenderCopyBackReport } from "../hostedProgram/blenderCopyBack.ts";
 import * as HostedProgram from "../hostedProgram/HostedProgram.ts";
 import * as HostedBlenderAgents from "../hostedProgram/HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "../hostedProgram/HostedBlenderSetup.ts";
@@ -878,40 +879,60 @@ const programLayerFor = (input: {
               ),
             ),
           programs: () => Effect.succeed(input.programs ?? []),
-          copyBack: (copy, options) =>
-            Effect.suspend(() => {
-              const stops = input.copyBackStops;
-              if (stops !== undefined) {
-                return Effect.forEach(
-                  stops.phases,
-                  (phase) => options?.onPhase?.(phase) ?? Effect.void,
-                ).pipe(
-                  Effect.andThen(Effect.sync(() => stops.after?.())),
-                  Effect.andThen(Effect.never),
-                );
-              }
-              input.copyBacks?.push({
-                merge: options?.merge !== undefined,
-                backup: options?.backup,
-              });
-              if (input.copyBackRefused !== undefined) {
-                return Effect.fail(new HostedBlenderError({ reason: input.copyBackRefused }));
-              }
-              // As the service does: a merge runs only for a changed master the user agreed to.
-              return options?.merge === undefined || copy.masterRevision === undefined
-                ? Effect.succeed({ status: "copied" as const, backup: `${workspace}/hero.blend1` })
-                : Effect.succeed({
-                    status: "copied" as const,
-                    backup: `${workspace}/hero.blend1`,
-                    merged: {
+          copyBack: <R, E>(
+            copy: Parameters<HostedProgram.HostedProgram["Service"]["copyBack"]>[0],
+            options?: HostedProgram.CopyBackOptions<R, E>,
+          ) =>
+            Effect.suspend(
+              (): Effect.Effect<HostedProgram.CopyBackResult<R>, HostedBlenderError | E> => {
+                const stops = input.copyBackStops;
+                if (stops !== undefined) {
+                  return Effect.forEach(
+                    stops.phases,
+                    (phase) => options?.onPhase?.(phase) ?? Effect.void,
+                  ).pipe(
+                    Effect.andThen(Effect.sync(() => stops.after?.())),
+                    Effect.andThen(Effect.never),
+                  );
+                }
+                input.copyBacks?.push({
+                  merge: options?.merge !== undefined,
+                  backup: options?.backup,
+                });
+                if (input.copyBackRefused !== undefined) {
+                  return Effect.fail(new HostedBlenderError({ reason: input.copyBackRefused }));
+                }
+                // A stand-in for the service's choice: here a merge runs only with `masterRevision`,
+                // and `merges` runs the caller's own merge, as the service would.
+                if (options?.merge !== undefined && copy.masterRevision === "merges") {
+                  return options
+                    .merge({
+                      master: "/m.blend",
+                      copy: "/c.blend",
+                      out: "/o.blend",
+                      program: "blender",
+                    })
+                    .pipe(Effect.map((merged) => ({ status: "copied" as const, merged })));
+                }
+                return options?.merge === undefined || copy.masterRevision === undefined
+                  ? Effect.succeed({
                       status: "copied" as const,
-                      replaced: ["Cube"],
-                      added: [],
-                      alsoReplaced: [],
-                      sceneCollection: [],
-                    },
-                  });
-            }),
+                      backup: `${workspace}/hero.blend1`,
+                    })
+                  : Effect.succeed({
+                      status: "copied" as const,
+                      backup: `${workspace}/hero.blend1`,
+                      // Blender's report, the merge result only the agent tools' merge names.
+                      merged: {
+                        status: "copied",
+                        replaced: ["Cube"],
+                        added: [],
+                        alsoReplaced: [],
+                        sceneCollection: [],
+                      } satisfies BlenderCopyBackReport as unknown as R,
+                    });
+              },
+            ),
           // The caller's session holds a live grant, as it does while its MCP reaches Blender.
           agentGrant: () => Effect.succeed({ _tag: "granted", grant: "launch-1", port: 41234 }),
           keptPrograms: () => Effect.succeed([]),
@@ -1155,6 +1176,25 @@ describe("program_* tools", () => {
           { merge: false, backup: "timestamped" },
         ]);
         expect(opens, "no Blender opened for it").toEqual([]);
+        // Only deletions or settings: `[]` copies the whole file while the copy mirrors the
+        // master, and says so where T3 would have to merge, since nothing merges by name.
+        const deletedOnly = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: [] },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        expect(deletedOnly.structuredContent).toMatchObject({
+          status: "copied",
+          mode: "wholeFile",
+        });
+        const nothingToMerge = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: [], masterRevision: "merges" },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        expect(nothingToMerge.isError).toBe(true);
+        expect(JSON.stringify(nothingToMerge.content)).toContain("nothing to merge by name");
+        expect(JSON.stringify(nothingToMerge.content)).toContain("wholeFile");
         const open = yield* call(
           "program_copy_back",
           { profile: "blender", objects: ["Cube"] },
@@ -1172,7 +1212,7 @@ describe("program_* tools", () => {
           programsCaller,
         ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, plan: true })));
         expect(planned.isError).toBe(true);
-        expect(copyBacks).toHaveLength(4);
+        expect(copyBacks).toHaveLength(6);
       });
     },
   );

@@ -179,12 +179,15 @@ still the revision the copy was made from (or last copied back over); otherwise 
 revision the person saw, once they agree, so a change made meanwhile is never overwritten unseen. A
 save of the copy between staging and the rename leaves the master alone. A hosted program with the
 master open refuses it, since its next save would undo it. An agent's Blender copy-back
-(`program_copy_back` with `objects`) takes this path whenever the master is still that revision:
-nobody else wrote it, so the copy as approved, deletions and scene settings included, is exactly what
-the master should be, and no Blender starts. Only on the person's word does an agent save the copy
-over a master that changed (`wholeFile`), keeping the old master beside it under a timestamped name.
+(`program_copy_back` with `objects`) takes this path while the copy mirrors the master: made from
+it or last saved whole over it, and the master unchanged since. Then the copy as approved,
+deletions and scene settings included, is exactly what the master should be, and no Blender starts.
+After a merge the copy no longer mirrors the master, so saving it whole would drop others' work;
+the working-copy record says which (`mirrorsMaster`), and a record without it counts as merged.
+Only on the person's word does an agent save the copy over a master that changed (`wholeFile`),
+keeping the old master beside it under a timestamped name.
 
-Blender's object-by-object copy-back runs only for a master that changed, once the person agrees
+Otherwise Blender copies back object by object, once the person agrees where the master changed
 (`objects` with `masterRevision`). It takes the same checks and the same rename. What it renames
 over the master is a file `blender -b` writes
 ([`blenderCopyBack.ts`](../../apps/server/src/hostedProgram/blenderCopyBack.ts)): the master with

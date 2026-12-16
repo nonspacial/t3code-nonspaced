@@ -12,7 +12,7 @@ To change a \`.blend\` file, work in a hosted working copy unless the user says 
 
 Copy back only work that is proven, or that the user approved or asked for:
 1. Remove scratch you added to the working copy (reference planes, helper empties, test cameras and lights), and save it.
-2. Call \`program_copy_back\` with \`profile: "blender"\` and \`objects\`, the names of the objects you changed or added. T3 picks how from the master's revision: if the master is unchanged since your copy was made or last copied back, the saved working copy replaces it whole, deletions and scene settings included, and no Blender starts. The answer's \`mode\` says which way it copied back (\`wholeFile\` or \`objects\`), and the master's last version is kept as \`<name>.blend1\`.
+2. Call \`program_copy_back\` with \`profile: "blender"\` and \`objects\`, the objects you changed or added (\`[]\` if you only deleted or changed settings). While your copy mirrors the master (made from it or last saved whole over it, and the master unchanged since), the saved copy replaces it whole, deletions and scene settings included, and no Blender starts; otherwise T3 copies only \`objects\`. The answer's \`mode\` says which (\`wholeFile\` or \`objects\`), and the master's last version is kept as \`<name>.blend1\`.
 3. Reload the master's library in any open Blender linking it, and tell the user what you copied back and which way.
 
 When it answers:
