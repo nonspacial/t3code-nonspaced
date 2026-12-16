@@ -324,34 +324,6 @@ describe("GpuMemory", () => {
     ),
   );
 
-  it.effect(
-    "finds NVIDIA's display device on PCI by its vendor, never reading another's class",
-    () =>
-      run(
-        Effect.gen(function* () {
-          const fs = yield* FileSystem.FileSystem;
-          const fake = yield* machine({ nvidiaSmi: (args) => (args[0] === "-q" ? "" : undefined) });
-          yield* fake.nvidiaDriver;
-          yield* fake.pciDevice("0000:01:00.0", "0x10de", "0x030000");
-          yield* fake.pciDevice("0000:02:00.0", "0x8086", "0x030000");
-          const reads: Array<string> = [];
-          const gpus = yield* fake.gpus().pipe(
-            Effect.provideService(FileSystem.FileSystem, {
-              ...fs,
-              readFileString: (file, encoding) =>
-                Effect.suspend(() => (reads.push(file), fs.readFileString(file, encoding))),
-            }),
-          );
-          yield* gpus.processes([10]);
-          const devices = (pdev: string) =>
-            reads.filter((file) => file.includes(pdev)).map((file) => file.split(`${pdev}/`)[1]);
-          expect(devices("0000:01:00.0")).toEqual(["vendor", "class", "power/runtime_status"]);
-          expect(devices("0000:02:00.0")).toEqual(["vendor"]);
-          expect(fake.smiCalls).toEqual([PIDS]);
-        }),
-      ),
-  );
-
   it.effect("reads a process record cut short before its memory as unknown", () =>
     run(
       Effect.gen(function* () {

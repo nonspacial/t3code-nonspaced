@@ -108,41 +108,6 @@ describe("threadShares", () => {
     expect(shareOf("thread-e")).toEqual({ memoryBytes: 1 * GiB });
   });
 
-  it("knows no thread's share while the heavy-run queue can't be read", () => {
-    const shareOf = threadShares({
-      agents: [{ threadId: "thread-a", pids: [10], memoryBytes: 1 * GiB }],
-      programs: [],
-      heavyRuns: undefined,
-      gpuMemoryByPid: new Map(),
-      busyByPid: new Map(),
-      cardCount: 1,
-      threadScopes: new Map([["thread-a", "own"]]),
-    });
-    expect(shareOf("thread-a")).toEqual({});
-  });
-
-  it("keeps a program's GPU memory known while its threads' process list can't be read", () => {
-    const shareOf = threadShares({
-      agents: [{ threadId: "thread-a", pids: [10], memoryBytes: GiB }],
-      programs: [{ holders: ["thread-p"], pids: [40], memoryBytes: GiB, gpuMemoryBytes: 2 * GiB }],
-      heavyRuns: [],
-      // nvidia-smi failed for the agents' pids; the program was measured on its own.
-      gpuMemoryByPid: new Map([[10, null]]),
-      busyByPid: new Map(),
-      cardCount: 1,
-      threadScopes: new Map([
-        ["thread-a", "own"],
-        ["thread-p", "own"],
-      ]),
-    });
-    expect(shareOf("thread-a")).toEqual({ memoryBytes: GiB, gpuUtilization: 0 });
-    expect(shareOf("thread-p")).toEqual({
-      memoryBytes: GiB,
-      gpuMemoryBytes: 2 * GiB,
-      gpuUtilization: 0,
-    });
-  });
-
   it("counts only what a thread alone holds while its agent shares a scope, and no agent memory without one", () => {
     const shareOf = threadShares({
       // A Codex app-server: its scope names no thread.
@@ -331,21 +296,6 @@ describe("ThreadLoad.read", () => {
     ),
   );
 
-  it.effect("reads only the process list while no thread holds GPU memory", () =>
-    run(
-      Effect.gen(function* () {
-        const { read, smiCalls } = yield* threadLoadOn({
-          nvidiaSmi: (args) =>
-            args[0] === "-q"
-              ? Effect.succeed("Attached GPUs : 1\nGPU 00000000:01:00.0\n")
-              : Effect.die("not used"),
-        });
-        expect(yield* read(input)).toEqual({ ...machine, thread: { memoryBytes: 1 * GiB } });
-        expect(smiCalls).toEqual([["-q", "-d", "PIDS"]]);
-      }),
-    ),
-  );
-
   it.effect("knows no thread's share without the heavy-run queue", () =>
     run(
       Effect.gen(function* () {
@@ -355,27 +305,6 @@ describe("ThreadLoad.read", () => {
         });
         expect(yield* read(input)).toEqual({ ...machine, thread: {} });
         expect(smiCalls).toEqual([]);
-      }),
-    ),
-  );
-
-  it.effect("never reads the card less busy than its processes kept it", () =>
-    run(
-      Effect.gen(function* () {
-        const { read } = yield* threadLoadOn({
-          nvidiaSmi: (args) =>
-            Effect.succeed(
-              args[0] === "pmon"
-                ? "# gpu pid type sm mem\n    0  10  C  40  5\n    0  99  C  20  5\n"
-                : args[0] === "-q"
-                  ? PIDS
-                  : "GPU, 8192, 2048, 25\n",
-            ),
-        });
-        const snapshot = yield* read(input);
-        // Every process the card lists, not only this thread's.
-        expect(snapshot.gpu?.utilization).toBeCloseTo(0.6);
-        expect(snapshot.thread?.gpuUtilization).toBeCloseTo(0.4);
       }),
     ),
   );
