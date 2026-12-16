@@ -127,6 +127,14 @@ describe("blender shim", () => {
           { encoding: "utf8", timeout: 60_000, env: shimEnv },
         );
         expect(inScope.stdout).toBe("blender\n");
+        // Unset, as for real users: this file's slice sits under the real heavy-run slice.
+        const { T3CODE_HEAVY_RUN_SLICE: _named, ...unnamedEnv } = process.env;
+        const inScopeUnnamed = NodeChildProcess.spawnSync(
+          "systemd-run",
+          ["--user", "--scope", "--quiet", "--collect", `--slice=${SHIM_SLICE}`, "--", shim, "-b"],
+          { encoding: "utf8", timeout: 60_000, env: unnamedEnv },
+        );
+        expect(inScopeUnnamed.stdout).toBe("blender\n");
         expect(
           NodeChildProcess.spawnSync(shim, ["-b"], { encoding: "utf8", env: shimEnv }).stdout,
         ).toBe("t3\n");
@@ -198,7 +206,6 @@ describe("blender shim", () => {
         const env = {
           T3CODE_HEAVY_RUN_DIR: queueDir,
           T3CODE_THREAD_ID: "thread-blender-shim",
-          T3CODE_HEAVY_RUN_SLICE: SHIM_SLICE,
         };
         const records = () =>
           NodeFS.readFileSync(NodePath.join(queueDir, "runs.jsonl"), "utf8")
