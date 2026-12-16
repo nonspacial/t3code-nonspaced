@@ -30,8 +30,29 @@ export class GpuMemory extends Context.Service<
     ) => Effect.Effect<ReadonlyMap<number, number | null> | undefined>;
     /** Every GPU with its size and use where they can be read, for an admission or Settings. */
     readonly cards: Effect.Effect<ReadonlyArray<HostedProgramGpu>>;
+    /** The discrete cards whose memory can be read, how busy they are, and who keeps them busy. */
+    readonly load: Effect.Effect<GpuLoad>;
   }
 >()("t3/hostedProgram/gpuMemory") {}
+
+export interface GpuLoadCard {
+  readonly name: string;
+  readonly totalBytes: number;
+  readonly usedBytes: number;
+  /** 0 to 1; null when the driver doesn't say. */
+  readonly busy: number | null;
+}
+
+export interface GpuLoad {
+  readonly cards: ReadonlyArray<GpuLoadCard>;
+  /**
+   * Each process's share of one card's time, 0 to 1, summed over the cards it uses; a process
+   * missing kept no card busy. Absent where it can't be read (NVIDIA only, through `pmon`).
+   */
+  readonly busyByPid?: ReadonlyMap<number, number>;
+  /** A card whose memory can't be read is left out of `cards`, though its processes are read. */
+  readonly omitted: boolean;
+}
 
 const MiB = 1024 ** 2;
 const GiB = 1024 ** 3;
@@ -97,10 +118,37 @@ const cardName = (card: DrmCard) =>
 // Graphics clients too, which `--query-compute-apps` leaves out: a viewport is one.
 const PROCESSES = ["-q", "-d", "PIDS"];
 const CARD_TOTALS = ["--query-gpu=name,memory.total,memory.used", "--format=csv,noheader,nounits"];
+const CARD_LOAD = [
+  "--query-gpu=name,memory.total,memory.used,utilization.gpu",
+  "--format=csv,noheader,nounits",
+];
+// One sample of each process's SM use; about 60 ms on an RTX 4090.
+const PROCESS_LOAD = ["pmon", "-c", "1", "-s", "u"];
+
+/**
+ * `nvidia-smi pmon -s u` rows: `gpu pid type sm mem ...`, `-` where a process was idle, and the
+ * cards it listed, an idle card as a row of `-`. A listing with no header was cut short:
+ * unknown, not idle.
+ */
+const processBusy = (text: string) => {
+  if (!/^#\s*gpu\s+pid\s+type\s+sm\b/m.test(text)) return undefined;
+  const byPid = new Map<number, number>();
+  const cards = new Set<number>();
+  for (const line of text.split("\n")) {
+    const match = /^\s*(\d+)\s+(\d+|-)\s+\S+\s+(\d+|-)\s/.exec(line);
+    if (match === null) continue;
+    cards.add(Number(match[1]));
+    if (match[2] === "-" || match[3] === "-") continue;
+    const pid = Number(match[2]);
+    byPid.set(pid, (byPid.get(pid) ?? 0) + Number(match[3]) / 100);
+  }
+  return { byPid, cards };
+};
 
 /**
  * Each process's memory in `nvidia-smi -q -d PIDS`, over every GPU; null where the driver says
- * N/A. Only the `Process ID` and `Used GPU Memory` lines are read: a name may hold anything.
+ * N/A or its record ends without one. Only the `Process ID` and `Used GPU Memory` lines are
+ * read: a name may hold anything.
  */
 const processMemory = (text: string) => {
   // A listing without its header was cut short: unknown, not a machine with nothing on its GPU.
@@ -110,6 +158,7 @@ const processMemory = (text: string) => {
   for (const line of text.split("\n")) {
     const id = /^\s*Process ID\s*:\s*(\d+)\s*$/.exec(line)?.[1];
     if (id !== undefined) {
+      if (pid !== undefined) byPid.set(pid, null);
       pid = Number(id);
       continue;
     }
@@ -120,6 +169,7 @@ const processMemory = (text: string) => {
     byPid.set(pid, mib === undefined || before === null ? null : (before ?? 0) + Number(mib) * MiB);
     pid = undefined;
   }
+  if (pid !== undefined) byPid.set(pid, null);
   return byPid;
 };
 
@@ -167,11 +217,37 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
     }),
   );
   const cardsFound = found.filter((card) => card !== undefined);
+  /** A card the kernel has powered down is idle; reading it, nvidia-smi included, wakes it. */
+  const asleep = (pdev: string) =>
+    readText(path.join(sysRoot, "bus", "pci", "devices", pdev, "power", "runtime_status")).pipe(
+      Effect.map((status) => status?.trim() === "suspended"),
+    );
+  const nvidiaDrm = cardsFound.filter((card) => card.driver === "nvidia");
   const nvidia =
-    cardsFound.some((card) => card.driver === "nvidia") ||
+    nvidiaDrm.length > 0 ||
     (yield* fileSystem
       .exists(path.join(procRoot, "driver", "nvidia", "version"))
       .pipe(Effect.orElseSucceed(() => false)));
+  // Without nvidia_drm there are no DRM cards, so NVIDIA's display controllers are found on PCI.
+  const pciDevices = path.join(sysRoot, "bus", "pci", "devices");
+  const nvidiaPci = !nvidia
+    ? []
+    : nvidiaDrm.length > 0
+      ? nvidiaDrm.map((card) => card.pdev)
+      : (yield* Effect.forEach(
+          yield* fileSystem.readDirectory(pciDevices).pipe(Effect.orElseSucceed(() => [])),
+          Effect.fnUntraced(function* (pdev) {
+            const vendor = yield* readText(path.join(pciDevices, pdev, "vendor"));
+            if (vendor?.trim() !== "0x10de") return [];
+            const pciClass = yield* readText(path.join(pciDevices, pdev, "class"));
+            return pciClass?.trim().startsWith("0x03") === true ? [pdev] : [];
+          }),
+        )).flat();
+  // nvidia-smi reads every card, so it waits until one is awake.
+  const nvidiaAsleep =
+    nvidiaPci.length === 0
+      ? Effect.succeed(false)
+      : Effect.forEach(nvidiaPci, asleep).pipe(Effect.map((states) => states.every(Boolean)));
 
   /** A non-NVIDIA card: what sysfs says of its size and use, or what can't be read. */
   const drmCard = Effect.fnUntraced(function* (card: DrmCard) {
@@ -289,21 +365,30 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
         const before = byPid.get(pid);
         byPid.set(pid, bytes === null || before === null ? null : (before ?? 0) + bytes);
       };
-      const listed = nvidia
-        ? yield* settings.nvidiaSmi(PROCESSES).pipe(
-            Effect.map(processMemory),
-            Effect.orElseSucceed(() => undefined),
-          )
-        : undefined;
+      const listed = !nvidia
+        ? undefined
+        : (yield* nvidiaAsleep)
+          ? new Map<number, number | null>()
+          : yield* settings.nvidiaSmi(PROCESSES).pipe(
+              Effect.map(processMemory),
+              Effect.orElseSucceed(() => undefined),
+            );
       // An NVIDIA GPU nvidia-smi can't read leaves every program's GPU use unknown.
-      if (nvidia && listed === undefined) return undefined;
+      if (nvidia && listed === undefined) {
+        yield* Effect.logDebug("nvidia-smi listed no processes; their GPU memory is unknown");
+        return undefined;
+      }
       for (const [pid, used] of listed ?? []) {
         if (asked.has(pid)) add(pid, used);
       }
       if (counted.size > 0) {
         const seen = new Set<string>();
-        for (const pid of pids) {
-          const clients = yield* drmClientsOf(pid);
+        const clientsByPid = yield* Effect.forEach(
+          pids,
+          (pid) => drmClientsOf(pid).pipe(Effect.map((clients) => ({ pid, clients }))),
+          { concurrency: 8 },
+        );
+        for (const { pid, clients } of clientsByPid) {
           if (clients === null) {
             add(pid, null);
             continue;
@@ -368,7 +453,81 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
     });
   }).pipe(Effect.withSpan("GpuMemory.cards"));
 
-  return GpuMemory.of({ processes, cards });
+  const nvidiaLoad = Effect.gen(function* () {
+    if (yield* nvidiaAsleep) return { cards: [], busyByPid: undefined, omitted: false };
+    const [rows, busy] = yield* Effect.all(
+      [
+        settings.nvidiaSmi(CARD_LOAD).pipe(
+          Effect.map(csvRows),
+          Effect.orElseSucceed(() => []),
+        ),
+        settings.nvidiaSmi(PROCESS_LOAD).pipe(
+          Effect.map(processBusy),
+          Effect.orElseSucceed(() => undefined),
+        ),
+      ],
+      { concurrency: "unbounded" },
+    );
+    // nvidia-smi lists cards in index order, the index pmon names them by.
+    const indexed = rows.flatMap(([name, total, used, utilization], index) => {
+      const totalBytes = mibField(total);
+      const usedBytes = mibField(used);
+      if (name === undefined || totalBytes === undefined || usedBytes === undefined) return [];
+      const percent =
+        utilization !== undefined && /^\d+$/.test(utilization) ? Number(utilization) : undefined;
+      const card: GpuLoadCard = {
+        name,
+        totalBytes,
+        usedBytes,
+        busy: percent === undefined ? null : percent / 100,
+      };
+      return [{ index, card }];
+    });
+    const covered = busy !== undefined && indexed.every(({ index }) => busy.cards.has(index));
+    if (!covered) yield* Effect.logDebug("nvidia-smi pmon didn't list every card; busy unknown");
+    return {
+      cards: indexed.map(({ card }) => card),
+      busyByPid: covered ? busy.byPid : undefined,
+      omitted: rows.length === 0 || indexed.length < rows.length,
+    };
+  });
+
+  /** amdgpu's card-wide counters; xe and i915 say nothing of use, so they don't count. */
+  const drmLoad = Effect.fn("GpuMemory.drmLoad")(function* (card: DrmCard) {
+    if (card.driver !== "amdgpu") return undefined;
+    if (yield* asleep(card.pdev)) return null;
+    const device = path.join(drm, card.card, "device");
+    const [totalBytes, usedBytes, busy] = yield* Effect.all([
+      readNumber(path.join(device, "mem_info_vram_total")),
+      readNumber(path.join(device, "mem_info_vram_used")),
+      readNumber(path.join(device, "gpu_busy_percent")),
+    ]);
+    if (totalBytes === undefined || usedBytes === undefined) return undefined;
+    return {
+      name: cardName(card),
+      totalBytes,
+      usedBytes,
+      busy: busy === undefined ? null : busy / 100,
+    } satisfies GpuLoadCard;
+  });
+
+  const load: GpuMemory["Service"]["load"] = Effect.gen(function* () {
+    const nvidiaPart = nvidia
+      ? yield* nvidiaLoad
+      : { cards: [], busyByPid: undefined, omitted: false };
+    const drmCards = yield* Effect.forEach([...counted.values()], drmLoad);
+    // A sleeping card is idle and holds nothing, so it is left out without being omitted.
+    const cards = [
+      ...nvidiaPart.cards,
+      ...drmCards.filter((card) => card !== undefined && card !== null),
+    ];
+    const omitted = nvidiaPart.omitted || drmCards.includes(undefined);
+    return nvidiaPart.busyByPid !== undefined && drmCards.every((card) => card === null)
+      ? { cards, busyByPid: nvidiaPart.busyByPid, omitted }
+      : { cards, omitted };
+  }).pipe(Effect.withSpan("GpuMemory.load"));
+
+  return GpuMemory.of({ processes, cards, load });
 });
 
 /** The machine's own /proc and /sys, and its nvidia-smi. */

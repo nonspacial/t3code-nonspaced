@@ -1376,6 +1376,8 @@ describe("live host resources", () => {
               input: {},
             });
             const unmount = registry.mount(live);
+            const machine = atoms.lastMachineHostResources(TARGET.environmentId);
+            registry.mount(machine);
             const initial = yield* AtomRegistry.getResult(registry, live, {
               suspendOnWaiting: true,
             });
@@ -1390,16 +1392,93 @@ describe("live host resources", () => {
 
             yield* Effect.promise(() => vi.advanceTimersByTimeAsync(1));
             expect(reads).toBe(2);
+            expect(registry.get(machine)?.sampledAt).toBe(1);
 
             unmount();
-            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(30_000));
+            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(14_999));
+            expect(registry.get(machine)?.sampledAt).toBe(1);
+            yield* Effect.promise(() => vi.advanceTimersByTimeAsync(15_001));
             expect(reads).toBe(2);
+            // Hidden past the live query's stale time, its last reply no longer stands in.
+            expect(registry.get(machine)).toBeNull();
           }),
         );
       } finally {
         vi.useRealTimers();
       }
     }),
+  );
+  it.effect("shows the machine from the last reply only while its session is live", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        let reads = 0;
+        // Only the first session answers: the new one's reply hasn't come back yet.
+        const client = {
+          [WS_METHODS.serverGetHostResources]: () =>
+            reads++ === 0
+              ? Effect.succeed({
+                  sampledAt: 1,
+                  cpuUtilization: 0.25,
+                  cpuCount: 8,
+                  availableMemoryBytes: 8_000,
+                  totalMemoryBytes: 16_000,
+                })
+              : Effect.never,
+        } as unknown as WsRpcProtocolClient;
+        const sessionRef = yield* SubscriptionRef.make(Option.some(session(client)));
+        const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
+          target: TARGET,
+          state: yield* SubscriptionRef.make<SupervisorConnectionState>({
+            ...AVAILABLE_CONNECTION_STATE,
+            phase: "connected",
+          }),
+          session: sessionRef,
+          prepared: yield* SubscriptionRef.make(Option.none<PreparedConnection>()),
+          connect: Effect.void,
+          disconnect: Effect.void,
+          retryNow: Effect.void,
+        });
+        const environments = EnvironmentRegistry.EnvironmentRegistry.of({
+          run: (_id, effect) =>
+            Effect.provideService(effect, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+          followStream: (_id, stream) =>
+            Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
+        } as EnvironmentRegistry.EnvironmentRegistry["Service"]);
+        const runtime = Atom.runtime(
+          Layer.merge(
+            Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environments),
+            Layer.succeed(Persistence.EnvironmentCacheStore, {
+              loadServerConfig: () => Effect.succeedNone,
+            } as unknown as Persistence.EnvironmentCacheStore["Service"]),
+          ),
+        );
+        const atoms = createServerEnvironmentAtoms(runtime, {
+          initialConfigValueAtom: () => Atom.make(CONFIG),
+        });
+        const registry = yield* Effect.acquireRelease(Effect.sync(AtomRegistry.make), (value) =>
+          Effect.sync(() => value.dispose()),
+        );
+        const live = atoms.liveHostResources({
+          environmentId: TARGET.environmentId,
+          input: {},
+        });
+        const machine = atoms.lastMachineHostResources(TARGET.environmentId);
+        registry.mount(live);
+        registry.mount(machine);
+        yield* AtomRegistry.getResult(registry, live, { suspendOnWaiting: true });
+        expect(registry.get(machine)?.sampledAt).toBe(1);
+
+        // A reconnect: the sample came from the session before it.
+        const cleared = new Promise<void>((resolve) =>
+          registry.subscribe(machine, (value) => {
+            if (value === null) resolve();
+          }),
+        );
+        yield* SubscriptionRef.set(sessionRef, Option.some(session(client)));
+        yield* Effect.promise(() => cleared);
+        expect(registry.get(machine)).toBeNull();
+      }),
+    ),
   );
 });
 

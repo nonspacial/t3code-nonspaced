@@ -105,6 +105,18 @@ const machine = Effect.fnUntraced(function* (options?: {
       yield* fs.makeDirectory(path.join(sysRoot, "class", "drm", card), { recursive: true });
       yield* fs.symlink(device, path.join(sysRoot, "class", "drm", card, "device"));
     }),
+    /** The kernel has powered down the PCI device at `pdev`. */
+    asleep: (pdev: string) =>
+      write(
+        path.join(sysRoot, "bus", "pci", "devices", pdev, "power", "runtime_status"),
+        "suspended\n",
+      ),
+    /** A PCI device with no DRM card, as a GPU is without its DRM driver. */
+    pciDevice: Effect.fnUntraced(function* (pdev: string, vendor: string, pciClass: string) {
+      const device = path.join(sysRoot, "bus", "pci", "devices", pdev);
+      yield* write(path.join(device, "vendor"), `${vendor}\n`);
+      yield* write(path.join(device, "class"), `${pciClass}\n`);
+    }),
     /** A connector or a virtual card, which isn't a GPU. */
     virtualCard: Effect.fnUntraced(function* (card: string) {
       yield* fs.makeDirectory(path.join(sysRoot, "class", "drm", card, "device"), {
@@ -211,6 +223,161 @@ describe("GpuMemory", () => {
           ]);
         }),
       ),
+  );
+
+  it.effect(
+    "reads NVIDIA's load: each card's busy share, and each process's from pmon over every card",
+    () =>
+      run(
+        Effect.gen(function* () {
+          let pmon = [
+            "# gpu         pid   type     sm    mem    enc    dec    jpg    ofa    command ",
+            "# Idx           #    C/G      %      %      %      %      %      %    name ",
+            "    0       4690   C+G      -      -      -      0      -      -    kwin_wayland   ",
+            "    0      70670   C+G     15      4      -      -      -      -    blender        ",
+            "    1      70670     C     40      9      -      -      -      -    blender        ",
+            "    1          -     -      -      -      -      -      -      -    -              ",
+            "",
+          ].join("\n");
+          let cards =
+            "NVIDIA GeForce RTX 4090, 24564, 6614, 31\nNVIDIA RTX A2000, 12282, 100, [N/A]\n";
+          const fake = yield* machine({
+            nvidiaSmi: (args) =>
+              args[0] === "pmon"
+                ? pmon
+                : args.includes("--query-gpu=name,memory.total,memory.used,utilization.gpu")
+                  ? cards
+                  : undefined,
+          });
+          yield* fake.nvidiaDriver;
+          const gpus = yield* fake.gpus();
+          // An idle process (`-`) kept no card busy, so it is left out, not unknown.
+          expect(yield* gpus.load).toEqual({
+            cards: [
+              {
+                name: "NVIDIA GeForce RTX 4090",
+                totalBytes: 24564 * MiB,
+                usedBytes: 6614 * MiB,
+                busy: 0.31,
+              },
+              {
+                name: "NVIDIA RTX A2000",
+                totalBytes: 12282 * MiB,
+                usedBytes: 100 * MiB,
+                busy: null,
+              },
+            ],
+            busyByPid: new Map([[70670, 0.15 + 0.4]]),
+            omitted: false,
+          });
+          // A listing that leaves a card out would read that card's processes as idle: unknown.
+          pmon = pmon
+            .split("\n")
+            .filter((line) => !/^\s+1\s/.test(line))
+            .join("\n");
+          expect((yield* gpus.load).busyByPid).toBeUndefined();
+          // A listing cut short before its header is unknown, never idle.
+          pmon = "";
+          expect((yield* gpus.load).busyByPid).toBeUndefined();
+          // A card whose memory can't be read is left out, and says so.
+          cards = "NVIDIA GeForce RTX 4090, 24564, 6614, 31\nNVIDIA RTX A2000, [N/A], [N/A], 0\n";
+          expect((yield* gpus.load).omitted).toBe(true);
+        }),
+      ),
+  );
+
+  it.effect("doesn't wake a sleeping card: no nvidia-smi or sysfs reads, nothing on it", () =>
+    run(
+      Effect.gen(function* () {
+        const fake = yield* machine({ nvidiaSmi: () => "" });
+        yield* fake.nvidiaDriver;
+        yield* fake.card("card0", "0000:01:00.0", "nvidia");
+        yield* fake.card("card1", "0000:03:00.0", "amdgpu", {
+          mem_info_vram_total: `${8 * GiB}\n`,
+          mem_info_vram_used: `${1 * GiB}\n`,
+        });
+        const gpus = yield* fake.gpus();
+        yield* fake.asleep("0000:01:00.0");
+        yield* fake.asleep("0000:03:00.0");
+        // The amdgpu counters would read if asked; a sleeping card isn't asked.
+        expect(yield* gpus.load).toEqual({ cards: [], omitted: false });
+        expect(yield* gpus.processes([10])).toEqual(new Map());
+        expect(fake.smiCalls).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("doesn't wake a sleeping NVIDIA card found without nvidia_drm", () =>
+    run(
+      Effect.gen(function* () {
+        const fake = yield* machine({ nvidiaSmi: () => "" });
+        yield* fake.nvidiaDriver;
+        // No DRM card: the GPU and its audio function are found on PCI alone.
+        yield* fake.pciDevice("0000:01:00.0", "0x10de", "0x030000");
+        yield* fake.pciDevice("0000:01:00.1", "0x10de", "0x040300");
+        yield* fake.asleep("0000:01:00.0");
+        const gpus = yield* fake.gpus();
+        expect(yield* gpus.load).toEqual({ cards: [], omitted: false });
+        expect(yield* gpus.processes([10])).toEqual(new Map());
+        expect(fake.smiCalls).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect(
+    "finds NVIDIA's display device on PCI by its vendor, never reading another's class",
+    () =>
+      run(
+        Effect.gen(function* () {
+          const fs = yield* FileSystem.FileSystem;
+          const fake = yield* machine({ nvidiaSmi: (args) => (args[0] === "-q" ? "" : undefined) });
+          yield* fake.nvidiaDriver;
+          yield* fake.pciDevice("0000:01:00.0", "0x10de", "0x030000");
+          yield* fake.pciDevice("0000:02:00.0", "0x8086", "0x030000");
+          const reads: Array<string> = [];
+          const gpus = yield* fake.gpus().pipe(
+            Effect.provideService(FileSystem.FileSystem, {
+              ...fs,
+              readFileString: (file, encoding) =>
+                Effect.suspend(() => (reads.push(file), fs.readFileString(file, encoding))),
+            }),
+          );
+          yield* gpus.processes([10]);
+          const devices = (pdev: string) =>
+            reads.filter((file) => file.includes(pdev)).map((file) => file.split(`${pdev}/`)[1]);
+          expect(devices("0000:01:00.0")).toEqual(["vendor", "class", "power/runtime_status"]);
+          expect(devices("0000:02:00.0")).toEqual(["vendor"]);
+          expect(fake.smiCalls).toEqual([PIDS]);
+        }),
+      ),
+  );
+
+  it.effect("reads a process record cut short before its memory as unknown", () =>
+    run(
+      Effect.gen(function* () {
+        const fake = yield* machine({
+          nvidiaSmi: () =>
+            [
+              "Attached GPUs : 1",
+              "GPU 00000000:01:00.0",
+              "    Process ID : 10",
+              "    Process ID : 11",
+              "        Used GPU Memory : 5 MiB",
+              "    Process ID : 12",
+              "",
+            ].join("\n"),
+        });
+        yield* fake.nvidiaDriver;
+        const gpus = yield* fake.gpus();
+        expect(yield* gpus.processes([10, 11, 12])).toEqual(
+          new Map([
+            [10, null],
+            [11, 5 * MiB],
+            [12, null],
+          ]),
+        );
+      }),
+    ),
   );
 
   it.effect("states an NVIDIA card nvidia-smi can't read, and reads no processes from it", () =>

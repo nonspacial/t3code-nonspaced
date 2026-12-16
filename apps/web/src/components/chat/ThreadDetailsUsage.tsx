@@ -579,10 +579,22 @@ function LimitRow({
   );
 }
 
+/** A bar's fill colour for its tone; the split tooltip's swatch matches it. */
+export function toneFillClass(tone: UsageTone, muted: boolean) {
+  return tone === "error"
+    ? "bg-error"
+    : tone === "warning"
+      ? "bg-warning"
+      : muted
+        ? "bg-muted-foreground"
+        : "bg-foreground/80";
+}
+
 /** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
 export function UsageRow({
   label,
   fill,
+  lead = null,
   tone,
   tick = null,
   value,
@@ -595,6 +607,8 @@ export function UsageRow({
   readonly label: string;
   /** Bar fill from 0 to 100. Null hides the bar. */
   readonly fill: number | null;
+  /** The first part of the fill in the primary color, from 0 to `fill`, such as this thread's share. */
+  readonly lead?: number | null;
   readonly tone: UsageTone;
   /** A marker on the bar, from 0 to 100. */
   readonly tick?: number | null;
@@ -638,15 +652,19 @@ export function UsageRow({
                 className={cn(
                   "absolute inset-y-0 left-0 rounded-full",
                   "forced-colors:bg-[Highlight]",
-                  tone === "error"
-                    ? "bg-error"
-                    : tone === "warning"
-                      ? "bg-warning"
-                      : muted
-                        ? "bg-muted-foreground"
-                        : "bg-foreground/80",
+                  toneFillClass(tone, muted),
                 )}
                 style={{ width: `max(${fill}%, 6px)` }}
+              />
+            ) : null}
+            {lead !== null && lead > 0 ? (
+              <span
+                className={cn(
+                  "absolute inset-y-0 left-0 bg-primary forced-colors:bg-[Highlight]",
+                  lead >= fill ? "rounded-full" : "rounded-l-full",
+                )}
+                // All of the fill takes the fill's minimum, so a tiny bar isn't half grey.
+                style={{ width: `max(${Math.min(lead, fill)}%, ${lead >= fill ? 6 : 3}px)` }}
               />
             ) : null}
             {tick !== null ? (

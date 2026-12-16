@@ -311,6 +311,16 @@ export class HeavyRunQueue extends Context.Service<
     readonly unreserveProgram: (id: string) => Effect.Effect<void, HeavyRunStateError>;
     /** A profile's learned peaks; empty until one of its programs has run. */
     readonly programPeaks: (profile: string) => Effect.Effect<ProgramPeaks, HeavyRunStateError>;
+    /**
+     * Running runs' cgroups, relative to the cgroup root, with who holds each: read from the
+     * queue alone, without the liveness checks `status` makes. Empty without scopes. Null for a
+     * launched run whose cgroup isn't saved yet; one still unsaved after a grace period is left
+     * out, as its owner died before saving it.
+     */
+    readonly runningGroups: Effect.Effect<
+      ReadonlyArray<{ readonly holder: string; readonly controlGroup: string | null }>,
+      HeavyRunStateError
+    >;
   }
 >()("t3/heavyRun/HeavyRunQueue") {}
 
@@ -323,6 +333,8 @@ const SAMPLE_INTERVAL = "1 second";
 // A rise in a run's peak worth passing on: a twentieth of it, or 256 MB, whichever is less.
 const PEAK_STEP = 0.05;
 const PEAK_STEP_BYTES = 256 * 1024 ** 2;
+// A run's cgroup is saved within a sample of its launch; one unsaved past this lost its owner.
+const UNSAVED_GROUP_GRACE_MS = 30_000;
 
 /** A change in a held amount worth passing on: a twentieth of it, or 256 MB, whichever is less. */
 export const worthReporting = (now: number, before: number) =>
@@ -1109,6 +1121,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       return;
     }
 
+    let processSaved = false;
     // One step: an interrupt during the launch finds a started run, left going if detached and
     // stopped if not, never a running one taken for a waiting one and removed from the queue.
     const launched = yield* Effect.uninterruptible(
@@ -1125,6 +1138,12 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           use((state) =>
             state.transaction(() =>
               state.setRunProcess(id, started.process.pid, started.process.startTime),
+            ),
+          ).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                processSaved = true;
+              }),
             ),
           ),
         );
@@ -1149,6 +1168,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
         budgetBytes,
         localCancel,
         launched,
+        processSaved,
         onDone: () => {
           phase = "done";
         },
@@ -1172,6 +1192,8 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       readonly budgetBytes: number;
       readonly localCancel: Deferred.Deferred<void>;
       readonly launched: HeavyRunHost.LaunchedRun;
+      /** False when its process is not yet in its row: the samples write it until it is. */
+      readonly processSaved: boolean;
       readonly onDone: () => void;
       /** When it ended, if not now: a run that ended before it was adopted. */
       readonly endedAt?: () => number | undefined;
@@ -1194,6 +1216,14 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     let peak = 0;
     let populated = false;
     let controlGroup: string | undefined;
+    // A write that failed, as when another home holds the file's lock, is tried again each sample.
+    let processSaved = run.processSaved;
+    let groupSaved = false;
+    const saved = (write: Effect.Effect<void, HeavyRunStateError>) =>
+      write.pipe(
+        Effect.as(true),
+        Effect.orElseSucceed(() => false),
+      );
     // The run appends to its output, so cutting the file in place leaves its next write at the
     // new end. What it writes between the read and the cut is lost, as is all but the tail.
     const output = run.output;
@@ -1220,14 +1250,20 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
       Effect.forkScoped,
     );
     const sample = Effect.gen(function* () {
-      if (controlGroup === undefined) {
-        controlGroup = yield* launched.controlGroup;
-        if (controlGroup !== undefined) {
-          const found = controlGroup;
-          yield* use((state) => state.transaction(() => state.setControlGroup(id, found)));
-        }
+      if (!processSaved) {
+        const { pid, startTime } = launched.process;
+        processSaved = yield* saved(
+          use((state) => state.transaction(() => state.setRunProcess(id, pid, startTime))),
+        );
       }
+      if (controlGroup === undefined) controlGroup = yield* launched.controlGroup;
       if (controlGroup === undefined) return;
+      if (!groupSaved) {
+        const found = controlGroup;
+        groupSaved = yield* saved(
+          use((state) => state.transaction(() => state.setControlGroup(id, found))),
+        );
+      }
       const memory = yield* host.readMemory(controlGroup);
       unreclaimablePeak = Math.max(unreclaimablePeak, memory.unreclaimable ?? 0);
       peak = Math.max(peak, memory.peak ?? 0, memory.current ?? 0);
@@ -1502,6 +1538,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
           exitCode,
           stop: host.stopScope(unit).pipe(Effect.asVoid),
         },
+        processSaved: true,
         onDone: () => {},
         endedAt: () => endedAt,
         peakSoFar: input.peakBytes,
@@ -1918,6 +1955,23 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
   const programPeaks: HeavyRunQueue["Service"]["programPeaks"] = (profile) =>
     state === undefined ? Effect.succeed({}) : use((opened) => opened.programPeaks(profile));
 
+  const runningGroups: HeavyRunQueue["Service"]["runningGroups"] =
+    state === undefined
+      ? Effect.succeed([])
+      : Effect.flatMap(Clock.currentTimeMillis, (now) =>
+          use((opened) =>
+            opened
+              .runs()
+              .flatMap((row) =>
+                row.state === "running" &&
+                (row.controlGroup !== null ||
+                  now - (row.startedAt ?? row.askedAt) < UNSAVED_GROUP_GRACE_MS)
+                  ? [{ holder: row.holder, controlGroup: row.controlGroup }]
+                  : [],
+              ),
+          ),
+        );
+
   return HeavyRunQueue.of({
     request,
     status,
@@ -1932,6 +1986,7 @@ const make = Effect.fn("HeavyRunQueue.make")(function* (settings: HeavyRunSettin
     reserveProgram,
     unreserveProgram,
     programPeaks,
+    runningGroups,
   });
 });
 

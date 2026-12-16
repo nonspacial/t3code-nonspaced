@@ -66,6 +66,7 @@ class FakeGpus {
           return new Map([...this.byPid].filter(([pid]) => pids.includes(pid)));
         }),
       cards: Effect.sync(() => this.cards),
+      load: Effect.die("not used"),
     });
   }
 }
@@ -137,7 +138,7 @@ const setup = Effect.fnUntraced(function* () {
         profile,
         file,
         program: `${profile.name} (show)`,
-        holder: () => holder,
+        holders: () => holder.split(", "),
         root: () => root,
         onSample: (sample) => Queue.offer(samples, sample).pipe(Effect.asVoid),
       })

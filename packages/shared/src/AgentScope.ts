@@ -60,7 +60,8 @@ export interface AgentScopeShape {
   readonly kill: (threadId: string) => Effect.Effect<boolean>;
   /**
    * Where agents' memory can be read: the cgroup of the agents slice and of each
-   * live agent scope, with the thread that owns it. Undefined without scopes.
+   * live agent scope, with the thread that owns it. Undefined without scopes,
+   * or while they can't be listed.
    */
   readonly controlGroups: Effect.Effect<AgentControlGroups | undefined>;
   /**
@@ -96,6 +97,11 @@ export interface AgentControlGroups {
     /** What launched it, such as `claude` or `codex`. */
     readonly agent: string;
   }>;
+  /**
+   * How each thread's agent last ran: in its own scope, or in one other threads share. A thread
+   * missing has no known scope, so its agent can't be measured.
+   */
+  readonly threadScopes: ReadonlyMap<string, "own" | "shared">;
 }
 
 export interface AgentScopeCommand {

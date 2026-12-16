@@ -262,6 +262,7 @@ import * as ServiceLauncherClient from "./cloud/serviceLauncherClient.ts";
 import * as ProcessDiagnostics from "./diagnostics/ProcessDiagnostics.ts";
 import * as HistoryReads from "./diagnostics/HistoryReads.ts";
 import * as HostResources from "./resourceTelemetry/HostResources.ts";
+import * as ThreadLoad from "./resourceTelemetry/ThreadLoad.ts";
 import * as ProcessResourceMonitor from "./diagnostics/ProcessResourceMonitor.ts";
 import * as TraceDiagnostics from "./diagnostics/TraceDiagnostics.ts";
 import * as TriageService from "./triage/TriageService.ts";
@@ -386,14 +387,6 @@ const layerUsage = UsageService.layer.pipe(
     ).pipe(Layer.provide(ProviderHostLive.layer.pipe(Layer.provide(ServerSecretStore.layer)))),
   ),
   Layer.provide(layerServerSettings),
-);
-
-const layerResourceDiagnostics = Layer.mergeAll(
-  HostResources.layer.pipe(Layer.provide(layerNativeTelemetry)),
-  layerResourceTelemetry,
-  ProcessDiagnostics.layer.pipe(Layer.provide(layerResourceTelemetry)),
-  ProcessResourceMonitor.layer.pipe(Layer.provide(layerResourceTelemetry)),
-  ProcessGroupMetrics.layer.pipe(Layer.provide(layerResourceTelemetry)),
 );
 
 const layerRelayClient = Layer.unwrap(
@@ -646,6 +639,22 @@ const layerHeavyRunQueue = HeavyRunQueue.layerMachine.pipe(
 const layerProgramBudgets = ProgramBudgets.layer.pipe(
   Layer.provide(GpuMemory.layer),
   Layer.provide(layerHeavyRunQueue),
+);
+
+const layerHostResources = HostResources.layer.pipe(Layer.provide(layerNativeTelemetry));
+
+const layerResourceDiagnostics = Layer.mergeAll(
+  layerHostResources,
+  // The same host reader, GPU reader and program budgets as elsewhere, memoized by reference.
+  ThreadLoad.layer.pipe(
+    Layer.provide(
+      Layer.mergeAll(layerHostResources, GpuMemory.layer, layerProgramBudgets, layerHeavyRunQueue),
+    ),
+  ),
+  layerResourceTelemetry,
+  ProcessDiagnostics.layer.pipe(Layer.provide(layerResourceTelemetry)),
+  ProcessResourceMonitor.layer.pipe(Layer.provide(layerResourceTelemetry)),
+  ProcessGroupMetrics.layer.pipe(Layer.provide(layerResourceTelemetry)),
 );
 
 // A launch that matched its window rule and answered a close marks its profile tested.

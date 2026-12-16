@@ -38,6 +38,16 @@ export interface ProgramShortfall {
   readonly holders: ReadonlyArray<HostedProgramMemoryHolder>;
 }
 
+/** A running program's last sample: whose it is, its processes, and what they use. */
+export interface ProgramUse {
+  /** As `TrackedProgram.holders` gave them then. */
+  readonly holders: ReadonlyArray<string>;
+  readonly pids: ReadonlyArray<number>;
+  readonly memoryBytes: number;
+  /** Absent where it couldn't be read. */
+  readonly gpuMemoryBytes?: number | undefined;
+}
+
 export interface TrackedProgram {
   /** Its place in the queue: the instance id, or the id its admitted open waited under. */
   readonly id: string;
@@ -46,7 +56,7 @@ export interface TrackedProgram {
   /** The program, and its file when it has one. */
   readonly program: string;
   /** The threads using it, read at each sample: a shared program is one holder naming them. */
-  readonly holder: () => string;
+  readonly holders: () => ReadonlyArray<string>;
   /** The root of its process tree (the hidden-display helper), once it has started. */
   readonly root: () => number | null;
   readonly onSample: (sample: ProgramSample) => Effect.Effect<void>;
@@ -105,6 +115,8 @@ export class ProgramBudgets extends Context.Service<
     readonly report: (
       profiles: ReadonlyArray<HostedProgramProfile>,
     ) => Effect.Effect<HostedProgramMemoryReport>;
+    /** Every tracked program's last sample, read from the sampler without sampling again. */
+    readonly uses: Effect.Effect<ReadonlyArray<ProgramUse>>;
   }
 >()("t3/hostedProgram/ProgramBudgets") {}
 
@@ -125,6 +137,9 @@ const unreclaimableOf = (status: string) => {
 };
 
 const formatSize = HeavyRunQueue.formatSize;
+
+/** How the queue names a program's holders: `thread-1, thread-2`. */
+const holderOf = (holders: ReadonlyArray<string>) => holders.join(", ");
 
 const runHolder = (run: HeavyRun): HostedProgramMemoryHolder => ({
   kind: "heavyRun",
@@ -332,6 +347,7 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
     readonly program: TrackedProgram;
     readonly hold: HeavyRunQueue.ProgramHold | undefined;
     rootStart: { readonly pid: number; readonly startTime: string } | undefined;
+    lastUse: ProgramUse | undefined;
   }
   const tracked = new Map<string, Tracked>();
 
@@ -371,9 +387,11 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
         readings === undefined || readings.includes(null)
           ? undefined
           : readings.reduce<number>((sum, bytes) => sum + (bytes ?? 0), 0);
+      const holders = entry.program.holders();
+      entry.lastUse = { holders, pids, memoryBytes, gpuMemoryBytes };
       if (entry.hold !== undefined) {
         yield* entry.hold.report({
-          holder: entry.program.holder(),
+          holder: holderOf(holders),
           process: entry.rootStart,
           usedBytes: memoryBytes,
           gpuUsedBytes: gpuMemoryBytes,
@@ -405,14 +423,14 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
         : yield* queue.value
             .holdProgram({
               id: program.id,
-              holder: program.holder(),
+              holder: holderOf(program.holders()),
               program: program.program,
               profile: learnedUnder(program.profile, program.file),
               budgetBytes: budget.memoryBytes,
               gpuBudgetBytes: budget.gpuMemoryBytes,
             })
             .pipe(logged("count a hosted program", undefined));
-      tracked.set(program.id, { program, hold, rootStart: undefined });
+      tracked.set(program.id, { program, hold, rootStart: undefined, lastUse: undefined });
       yield* Effect.addFinalizer(() => Effect.sync(() => tracked.delete(program.id)));
       yield* Deferred.succeed(wake, undefined);
     },
@@ -437,6 +455,11 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
     cancel,
     track,
     report,
+    uses: Effect.sync(() =>
+      [...tracked.values()].flatMap((entry) =>
+        entry.lastUse === undefined ? [] : [entry.lastUse],
+      ),
+    ),
   });
 });
 
