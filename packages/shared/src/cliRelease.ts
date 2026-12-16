@@ -5,7 +5,7 @@ import { compareSemverVersions } from "./semver.ts";
 
 declare const __T3CODE_BUILD_RELEASE_REPOSITORY__: string | undefined;
 
-const UPSTREAM_RELEASE_REPOSITORY = "pingdotgg/t3code";
+export const UPSTREAM_RELEASE_REPOSITORY = "pingdotgg/t3code";
 /** The GitHub `owner/repo` whose releases this build updates from, its desktop feed's repository.
  * The build checks the value (scripts/lib/public-config.ts); empty means upstream's. */
 export const CLI_RELEASE_REPOSITORY =
@@ -14,7 +14,12 @@ export const CLI_RELEASE_REPOSITORY =
     : __T3CODE_BUILD_RELEASE_REPOSITORY__) || UPSTREAM_RELEASE_REPOSITORY;
 /** Upstream's releases also ship to npm and t3.codes; a fork's exist only on its GitHub releases. */
 export const usesUpstreamReleases = CLI_RELEASE_REPOSITORY === UPSTREAM_RELEASE_REPOSITORY;
-export const CLI_RELEASES_PAGE_URL = `https://github.com/${CLI_RELEASE_REPOSITORY}/releases`;
+/** `repository`'s releases page. A client checking another server's updates passes the
+ * `releaseRepository` that server reports. */
+export function cliReleasesPageUrl(repository: string = CLI_RELEASE_REPOSITORY): string {
+  return `https://github.com/${repository}/releases`;
+}
+export const CLI_RELEASES_PAGE_URL = cliReleasesPageUrl();
 export const CLI_RELEASE_CHECKSUMS_FILE = "SHA256SUMS";
 export const CLI_RELEASE_BASE_URL_ENV = "T3CODE_RELEASE_BASE_URL";
 
@@ -149,8 +154,12 @@ export function acceptsTrackSwitchRelease(
 }
 
 /** Page until the channel matches; nightlies can push preview/stable releases past the first page. */
-export function cliReleaseIndexPageUrl(page: number, pageSize = 100): string {
-  return `https://api.github.com/repos/${CLI_RELEASE_REPOSITORY}/releases?per_page=${pageSize}&page=${page}`;
+export function cliReleaseIndexPageUrl(
+  page: number,
+  pageSize = 100,
+  repository: string = CLI_RELEASE_REPOSITORY,
+): string {
+  return `https://api.github.com/repos/${repository}/releases?per_page=${pageSize}&page=${page}`;
 }
 
 /** Draft assets are not publicly downloadable; include them only when authenticated. */

@@ -6,10 +6,11 @@ import {
   type ServerProvider,
 } from "@t3tools/contracts";
 import {
-  CLI_RELEASES_PAGE_URL,
   cliReleaseChannelOf,
   cliReleaseIndexPageUrl,
+  cliReleasesPageUrl,
   newestCliReleaseVersion,
+  UPSTREAM_RELEASE_REPOSITORY,
 } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { getMessages, msg } from "gt-react-native";
@@ -66,11 +67,17 @@ async function fetchReleases(url: string, accept: string, signal: AbortSignal) {
   return response;
 }
 
-export async function findEnvironmentUpdate(currentVersion: string, signal: AbortSignal) {
+/** `releaseRepository` is the one the server reports it updates from; absent means upstream's. */
+export async function findEnvironmentUpdate(
+  currentVersion: string,
+  signal: AbortSignal,
+  releaseRepository = UPSTREAM_RELEASE_REPOSITORY,
+) {
   const channel = cliReleaseChannelOf(currentVersion);
+  const releasesPage = cliReleasesPageUrl(releaseRepository);
   // Public release pages avoid the anonymous API quota shared by devices on the same network.
   const response = await fetchReleases(
-    channel === "stable" ? `${CLI_RELEASES_PAGE_URL}/latest` : `${CLI_RELEASES_PAGE_URL}.atom`,
+    channel === "stable" ? `${releasesPage}/latest` : `${releasesPage}.atom`,
     channel === "stable" ? "application/json" : "application/atom+xml",
     signal,
   );
@@ -88,7 +95,7 @@ export async function findEnvironmentUpdate(currentVersion: string, signal: Abor
   // The feed only includes ten releases, so later nightlies can displace a published preview.
   for (let page = 1; version === undefined; page++) {
     const response = await fetchReleases(
-      cliReleaseIndexPageUrl(page),
+      cliReleaseIndexPageUrl(page, 100, releaseRepository),
       "application/vnd.github+json",
       signal,
     );
