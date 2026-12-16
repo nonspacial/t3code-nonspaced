@@ -17,6 +17,7 @@ import { HiddenThreadContext } from "./backgroundThread";
 import {
   type HostStorageSummary,
   percentOf,
+  percentText,
   summarizeHostStorage,
   threadGpuLoad,
   type UsageSplit,
@@ -161,18 +162,26 @@ function Swatch({ mine }: { readonly mine: boolean }) {
   );
 }
 
-/** This thread · everything else, then what is left: the lines a split bar's tooltip shows. */
+/**
+ * This thread · everything else, then what is left: the lines a split bar's tooltip shows. Only
+ * what is left when this thread's part can't be read.
+ */
 function useSplitLines() {
   const gt = useGT();
   return {
-    bytes: (split: UsageSplit) => [
-      gt`This thread · ${{ bytes: formatBytes(split.mine) }}`,
-      gt`Everything else · ${{ bytes: formatBytes(split.others) }}`,
-      gt`${{ free: formatBytes(split.free) }} free of ${{ total: formatBytes(split.total) }}`,
-    ],
+    bytes: (split: UsageSplit) => {
+      const free = gt`${{ free: formatBytes(split.free) }} free of ${{ total: formatBytes(split.total) }}`;
+      return split.mine === null || split.others === null
+        ? [free]
+        : [
+            gt`This thread · ${{ bytes: formatBytes(split.mine) }}`,
+            gt`Everything else · ${{ bytes: formatBytes(split.others) }}`,
+            free,
+          ];
+    },
     percent: (mine: number, used: number) => [
-      gt`This thread · ${{ percent: mine }}%`,
-      gt`Everything else · ${{ percent: Math.max(0, used - mine) }}%`,
+      gt`This thread · ${{ percent: percentText(mine) }}%`,
+      gt`Everything else · ${{ percent: percentText(Math.max(0, used - mine)) }}%`,
     ],
   };
 }
@@ -339,7 +348,7 @@ export function ThreadDetailsMachineLoad({
                 lead={gpu.busy.minePercent}
                 tone={null}
                 muted
-                value={`${gpu.busy.usedPercent}%`}
+                value={`${percentText(gpu.busy.usedPercent)}%`}
                 description={
                   gpu.busy.minePercent === null
                     ? [gpuName]
@@ -350,7 +359,7 @@ export function ThreadDetailsMachineLoad({
                     <>
                       <span className="text-foreground">{gpuName}</span>
                       <span className="text-muted-foreground">
-                        {gt`${{ percent: gpu.busy.usedPercent }}% busy`}
+                        {gt`${{ percent: percentText(gpu.busy.usedPercent) }}% busy`}
                       </span>
                     </>
                   ) : (
@@ -370,7 +379,16 @@ export function ThreadDetailsMachineLoad({
               muted
               value={`${formatBytes(gpu.memory.total - gpu.memory.free)} / ${formatBytes(gpu.memory.total)}`}
               description={[gpuName, ...splitLines.bytes(gpu.memory)]}
-              tooltip={<SplitTooltip heading={gpuName} lines={splitLines.bytes(gpu.memory)} />}
+              tooltip={
+                gpu.memory.mine === null ? (
+                  <>
+                    <span className="text-foreground">{gpuName}</span>
+                    <span className="text-muted-foreground">{splitLines.bytes(gpu.memory)[0]}</span>
+                  </>
+                ) : (
+                  <SplitTooltip heading={gpuName} lines={splitLines.bytes(gpu.memory)} />
+                )
+              }
             />
           </>
         ) : null}

@@ -227,12 +227,14 @@ describe("GpuMemory", () => {
             "    1          -     -      -      -      -      -      -      -    -              ",
             "",
           ].join("\n");
+          let cards =
+            "NVIDIA GeForce RTX 4090, 24564, 6614, 31\nNVIDIA RTX A2000, 12282, 100, [N/A]\n";
           const fake = yield* machine({
             nvidiaSmi: (args) =>
               args[0] === "pmon"
                 ? pmon
                 : args.includes("--query-gpu=name,memory.total,memory.used,utilization.gpu")
-                  ? "NVIDIA GeForce RTX 4090, 24564, 6614, 31\nNVIDIA RTX A2000, 12282, 100, [N/A]\n"
+                  ? cards
                   : undefined,
           });
           yield* fake.nvidiaDriver;
@@ -254,10 +256,14 @@ describe("GpuMemory", () => {
               },
             ],
             busyByPid: new Map([[70670, 0.15 + 0.4]]),
+            omitted: false,
           });
           // A listing cut short before its header is unknown, never idle.
           pmon = "";
           expect((yield* gpus.load).busyByPid).toBeUndefined();
+          // A card whose memory can't be read is left out, and says so.
+          cards = "NVIDIA GeForce RTX 4090, 24564, 6614, 31\nNVIDIA RTX A2000, [N/A], [N/A], 0\n";
+          expect((yield* gpus.load).omitted).toBe(true);
         }),
       ),
   );
