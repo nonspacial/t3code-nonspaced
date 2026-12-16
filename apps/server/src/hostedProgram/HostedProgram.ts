@@ -3286,15 +3286,15 @@ const make = Effect.gen(function* () {
       );
       // Blender and labwc write here; unread, it would pile up in memory for the whole session.
       // A helper that refuses its options says why in its first line, before its usage text.
-      let firstOutput: string | undefined;
-      let lastOutput: string | undefined;
-      const output = yield* handle.stderr.pipe(
+      let firstStderrLine: string | undefined;
+      let lastStderrLine: string | undefined;
+      const readingStderr = yield* handle.stderr.pipe(
         Stream.decodeText(),
         Stream.splitLines,
         Stream.runForEach((line) => {
           if (line.trim() !== "") {
-            firstOutput ??= line;
-            lastOutput = line;
+            firstStderrLine ??= line;
+            lastStderrLine = line;
           }
           return Effect.logDebug("hosted Blender output", { line });
         }),
@@ -3378,12 +3378,12 @@ const make = Effect.gen(function* () {
       }));
       if (exitCode !== 0) {
         if (typeof exitCode === "number") {
-          yield* Fiber.await(output).pipe(Effect.timeoutOption(CONTROL_DRAIN_TIMEOUT));
+          yield* Fiber.await(readingStderr).pipe(Effect.timeoutOption(CONTROL_DRAIN_TIMEOUT));
         }
         yield* Effect.logWarning("a hosted program's hidden display exited", {
           exitCode,
-          firstOutput,
-          lastOutput,
+          firstStderrLine,
+          lastStderrLine,
         });
       }
       // Without a hook that quits it, the helper's last packet, the program's exit status,
@@ -3403,9 +3403,9 @@ const make = Effect.gen(function* () {
         typeof exitCode === "number" &&
         exitCode !== 0 &&
         instance.lastOutput === undefined &&
-        firstOutput !== undefined
+        firstStderrLine !== undefined
       ) {
-        instance.lastOutput = [...new Set([firstOutput, lastOutput ?? firstOutput])];
+        instance.lastOutput = [...new Set([firstStderrLine, lastStderrLine ?? firstStderrLine])];
       }
     },
     Effect.scoped,
