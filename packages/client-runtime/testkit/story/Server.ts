@@ -130,7 +130,7 @@ interface ServerBootOptions {
 
 interface ServerHostContext {
   readonly rpcLogs: Map<string, Array<unknown>>;
-  readonly heldRpcs: Map<string, Queue.Queue<void>>;
+  readonly heldRpcArrivals: Map<string, Queue.Queue<void>>;
   readonly mountedAtoms: Map<
     ServerQueryKey,
     { readonly atom: Atom.Atom<AsyncResult.AsyncResult<unknown, unknown>>; detach: () => void }
@@ -183,7 +183,7 @@ const hostCtx = (state: ClientStoryState, host: HostRef): ServerHostContext => {
   const { hosts } = storyStore.get(state);
   let ctx = hosts.get(host.environmentId);
   if (ctx === undefined) {
-    ctx = { rpcLogs: new Map(), heldRpcs: new Map(), mountedAtoms: new Map() };
+    ctx = { rpcLogs: new Map(), heldRpcArrivals: new Map(), mountedAtoms: new Map() };
     hosts.set(host.environmentId, ctx);
   }
   return ctx;
@@ -552,11 +552,12 @@ export const Server = {
       Effect.gen(function* () {
         const ctx = hostCtx(state, host);
         const arrived = yield* Queue.unbounded<void>();
-        ctx.heldRpcs.set(method, arrived);
-        const log = ctx.rpcLogs.get(method);
+        ctx.heldRpcArrivals.set(method, arrived);
+        const log = ctx.rpcLogs.get(method) ?? [];
+        ctx.rpcLogs.set(method, log);
         state.host(host).setRpcHandler(method, ({ request, interrupted }) =>
           Effect.gen(function* () {
-            log?.push(request.payload);
+            log.push(request.payload);
             yield* Queue.offer(arrived, undefined);
             yield* Deferred.await(interrupted);
           }),
@@ -567,7 +568,7 @@ export const Server = {
 
   awaitHeldRpc(host: HostRef, method: string): StoryStep {
     return doStep(`await held RPC ${method} on ${host.environmentId}`, (state) => {
-      const arrived = hostCtx(state, host).heldRpcs.get(method);
+      const arrived = hostCtx(state, host).heldRpcArrivals.get(method);
       if (arrived === undefined) throw new Error(`Call Server.holdRpc(host, "${method}") first.`);
       return Queue.take(arrived);
     });
