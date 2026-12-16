@@ -27,6 +27,22 @@ const normalizeAvailability = (
 ): T3CodeToolAvailability =>
   typeof availability === "boolean" ? { browser: availability, device: false } : availability;
 
+/** Whole paragraphs packed into values within the cap, so a long section is never cut mid-step. */
+const withinCap = (section: string): ReadonlyArray<string> =>
+  section.split("\n\n").reduce<Array<string>>((values, paragraph) => {
+    const last = values.at(-1);
+    const joined = last === undefined ? paragraph : `${last}\n\n${paragraph}`;
+    if (
+      last !== undefined &&
+      Buffer.byteLength(joined, "utf8") <= CODEX_ADDITIONAL_CONTEXT_VALUE_MAX_BYTES
+    ) {
+      values[values.length - 1] = joined;
+    } else {
+      values.push(paragraph);
+    }
+    return values;
+  }, []);
+
 /** Instructions for unavailable tools would steer the model away from its remaining automation. */
 const toolInstructions = (tools: T3CodeToolAvailability): string =>
   [
@@ -69,10 +85,12 @@ export function buildCodexAdditionalContext(
     // Entries of their own: with the browser and device text they would pass the per-entry cap.
     ...(hostedBlender
       ? Object.fromEntries(
-          hostedProgramInstructions(T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS).map((value, index) => [
-            `t3_code_hosted_programs_${String(index + 1).padStart(2, "0")}`,
-            { kind: "application" as const, value },
-          ]),
+          hostedProgramInstructions(T3_CODE_HOSTED_PROGRAMS_INSTRUCTIONS)
+            .flatMap(withinCap)
+            .map((value, index) => [
+              `t3_code_hosted_programs_${String(index + 1).padStart(2, "0")}`,
+              { kind: "application" as const, value },
+            ]),
         )
       : {}),
   };
