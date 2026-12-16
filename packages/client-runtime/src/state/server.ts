@@ -64,6 +64,7 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
   createEnvironmentSubscriptionAtomFamily,
   createRuntimeCommand,
+  environmentConnectionAtom,
 } from "./runtime.ts";
 import type { ConnectionTarget } from "../connection/model.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
@@ -2022,11 +2023,33 @@ export function createServerEnvironmentAtoms<R, E>(
   );
   // The machine is the same for every thread, so a thread shown for the first time shows its
   // CPU, memory and disk from another's last reply until its own arrives.
-  const lastMachineHostResources = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make<HostResourcesSnapshot | null>(null).pipe(
+  const machineSamples = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make<{
+      readonly session: RpcSession;
+      readonly snapshot: HostResourcesSnapshot;
+    } | null>(null).pipe(
       Atom.setIdleTTL(15_000),
-      Atom.withLabel(`environment-data:server:last-machine-host-resources:${environmentId}`),
+      Atom.withLabel(`environment-data:server:machine-samples:${environmentId}`),
     ),
+  );
+  const connectedSession = (
+    connection: AsyncResult.AsyncResult<
+      readonly [{ readonly phase: string }, Option.Option<RpcSession>] | null
+    >,
+  ) => {
+    const current = AsyncResult.getOrElse(connection, () => null);
+    return current === null || current[0].phase !== "connected"
+      ? null
+      : Option.getOrNull(current[1]);
+  };
+  // Only while the session that answered is still the live one: never a reading from before a
+  // reconnect.
+  const lastMachineHostResources = Atom.family((environmentId: EnvironmentId) =>
+    Atom.make((get) => {
+      const sample = get(machineSamples(environmentId));
+      const session = connectedSession(get(environmentConnectionAtom(runtime, environmentId)));
+      return sample !== null && sample.session === session ? sample.snapshot : null;
+    }).pipe(Atom.withLabel(`environment-data:server:last-machine-host-resources:${environmentId}`)),
   );
 
   return {
@@ -2205,7 +2228,15 @@ export function createServerEnvironmentAtoms<R, E>(
       staleTimeMs: 15_000,
       refreshIntervalMs: 15_000,
       onAnswer: (target, { gpu: _gpu, thread: _thread, ...snapshot }, registry) =>
-        Effect.sync(() => registry.set(lastMachineHostResources(target.environmentId), snapshot)),
+        Effect.sync(() => {
+          const session = connectedSession(
+            registry.get(environmentConnectionAtom(runtime, target.environmentId)),
+          );
+          registry.set(
+            machineSamples(target.environmentId),
+            session === null ? null : { session, snapshot },
+          );
+        }),
       execute: (input: EnvironmentRpcInput<typeof WS_METHODS.serverGetHostResources>) =>
         request(WS_METHODS.serverGetHostResources, input).pipe(Effect.timeout("5 seconds")),
     }),

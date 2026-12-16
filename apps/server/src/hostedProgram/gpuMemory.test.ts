@@ -111,6 +111,12 @@ const machine = Effect.fnUntraced(function* (options?: {
         path.join(sysRoot, "bus", "pci", "devices", pdev, "power", "runtime_status"),
         "suspended\n",
       ),
+    /** A PCI device with no DRM card, as a GPU is without its DRM driver. */
+    pciDevice: Effect.fnUntraced(function* (pdev: string, vendor: string, pciClass: string) {
+      const device = path.join(sysRoot, "bus", "pci", "devices", pdev);
+      yield* write(path.join(device, "vendor"), `${vendor}\n`);
+      yield* write(path.join(device, "class"), `${pciClass}\n`);
+    }),
     /** A connector or a virtual card, which isn't a GPU. */
     virtualCard: Effect.fnUntraced(function* (card: string) {
       yield* fs.makeDirectory(path.join(sysRoot, "class", "drm", card, "device"), {
@@ -297,6 +303,51 @@ describe("GpuMemory", () => {
         expect(yield* gpus.load).toEqual({ cards: [], omitted: false });
         expect(yield* gpus.processes([10])).toEqual(new Map());
         expect(fake.smiCalls).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("doesn't wake a sleeping NVIDIA card found without nvidia_drm", () =>
+    run(
+      Effect.gen(function* () {
+        const fake = yield* machine({ nvidiaSmi: () => "" });
+        yield* fake.nvidiaDriver;
+        // No DRM card: the GPU and its audio function are found on PCI alone.
+        yield* fake.pciDevice("0000:01:00.0", "0x10de", "0x030000");
+        yield* fake.pciDevice("0000:01:00.1", "0x10de", "0x040300");
+        yield* fake.asleep("0000:01:00.0");
+        const gpus = yield* fake.gpus();
+        expect(yield* gpus.load).toEqual({ cards: [], omitted: false });
+        expect(yield* gpus.processes([10])).toEqual(new Map());
+        expect(fake.smiCalls).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("reads a process record cut short before its memory as unknown", () =>
+    run(
+      Effect.gen(function* () {
+        const fake = yield* machine({
+          nvidiaSmi: () =>
+            [
+              "Attached GPUs : 1",
+              "GPU 00000000:01:00.0",
+              "    Process ID : 10",
+              "    Process ID : 11",
+              "        Used GPU Memory : 5 MiB",
+              "    Process ID : 12",
+              "",
+            ].join("\n"),
+        });
+        yield* fake.nvidiaDriver;
+        const gpus = yield* fake.gpus();
+        expect(yield* gpus.processes([10, 11, 12])).toEqual(
+          new Map([
+            [10, null],
+            [11, 5 * MiB],
+            [12, null],
+          ]),
+        );
       }),
     ),
   );

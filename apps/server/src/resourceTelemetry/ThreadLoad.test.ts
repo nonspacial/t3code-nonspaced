@@ -61,6 +61,7 @@ describe("threadShares", () => {
         [60, 0.2],
       ]),
       cardCount: 2,
+      sharedThreads: [],
     });
     expect(shareOf("thread-a")).toEqual({
       memoryBytes: 12 * GiB,
@@ -83,8 +84,27 @@ describe("threadShares", () => {
       gpuMemoryByPid: new Map(),
       busyByPid: new Map(),
       cardCount: 1,
+      sharedThreads: [],
     });
     expect(shareOf("thread-a")).toEqual({});
+  });
+
+  it("knows no memory for a thread whose agent shares its scope, but keeps its GPU use", () => {
+    const shareOf = threadShares({
+      // A Codex app-server: its scope names no thread.
+      agents: [{ threadId: undefined, pids: [20], memoryBytes: 3 * GiB }],
+      programs: [{ holders: ["thread-a"], pids: [40], memoryBytes: GiB, gpuMemoryBytes: 2 * GiB }],
+      heavyRuns: [
+        // Launched, its cgroup not saved yet.
+        { threadId: "thread-b", pids: undefined, memoryBytes: undefined },
+      ],
+      gpuMemoryByPid: new Map(),
+      busyByPid: new Map([[40, 0.5]]),
+      cardCount: 1,
+      sharedThreads: ["thread-a"],
+    });
+    expect(shareOf("thread-a")).toEqual({ gpuMemoryBytes: 2 * GiB, gpuUtilization: 0.5 });
+    expect(shareOf("thread-b")).toEqual({});
   });
 });
 
@@ -153,6 +173,7 @@ describe("ThreadLoad.read", () => {
             controlGroups: Effect.succeed({
               slice: "/t3.slice",
               scopes: [{ path: "/t3.slice/agent-a.scope", threadId: "thread-a", agent: "claude" }],
+              sharedThreads: [],
             }),
           }),
           options.queue === false
@@ -230,6 +251,21 @@ describe("ThreadLoad.read", () => {
         // The thread's memory is still known.
         expect(yield* read(input)).toEqual({ ...machine, thread: { memoryBytes: 1 * GiB } });
         expect(smiCalls).toEqual([]);
+      }),
+    ),
+  );
+
+  it.effect("reads only the process list while no thread holds GPU memory", () =>
+    run(
+      Effect.gen(function* () {
+        const { read, smiCalls } = yield* threadLoadOn({
+          nvidiaSmi: (args) =>
+            args[0] === "-q"
+              ? Effect.succeed("Attached GPUs : 1\nGPU 00000000:01:00.0\n")
+              : Effect.die("not used"),
+        });
+        expect(yield* read(input)).toEqual({ ...machine, thread: { memoryBytes: 1 * GiB } });
+        expect(smiCalls).toEqual([["-q", "-d", "PIDS"]]);
       }),
     ),
   );

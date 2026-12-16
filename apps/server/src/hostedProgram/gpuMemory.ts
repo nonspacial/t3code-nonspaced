@@ -147,7 +147,8 @@ const processBusy = (text: string) => {
 
 /**
  * Each process's memory in `nvidia-smi -q -d PIDS`, over every GPU; null where the driver says
- * N/A. Only the `Process ID` and `Used GPU Memory` lines are read: a name may hold anything.
+ * N/A or its record ends without one. Only the `Process ID` and `Used GPU Memory` lines are
+ * read: a name may hold anything.
  */
 const processMemory = (text: string) => {
   // A listing without its header was cut short: unknown, not a machine with nothing on its GPU.
@@ -157,6 +158,7 @@ const processMemory = (text: string) => {
   for (const line of text.split("\n")) {
     const id = /^\s*Process ID\s*:\s*(\d+)\s*$/.exec(line)?.[1];
     if (id !== undefined) {
+      if (pid !== undefined) byPid.set(pid, null);
       pid = Number(id);
       continue;
     }
@@ -167,6 +169,7 @@ const processMemory = (text: string) => {
     byPid.set(pid, mib === undefined || before === null ? null : (before ?? 0) + Number(mib) * MiB);
     pid = undefined;
   }
+  if (pid !== undefined) byPid.set(pid, null);
   return byPid;
 };
 
@@ -215,16 +218,31 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
   );
   const cardsFound = found.filter((card) => card !== undefined);
   /** A card the kernel has powered down is idle; reading it, nvidia-smi included, wakes it. */
-  const asleep = (card: DrmCard) =>
-    readText(
-      path.join(sysRoot, "bus", "pci", "devices", card.pdev, "power", "runtime_status"),
-    ).pipe(Effect.map((status) => status?.trim() === "suspended"));
+  const asleep = (pdev: string) =>
+    readText(path.join(sysRoot, "bus", "pci", "devices", pdev, "power", "runtime_status")).pipe(
+      Effect.map((status) => status?.trim() === "suspended"),
+    );
   const nvidiaDrm = cardsFound.filter((card) => card.driver === "nvidia");
+  // Without nvidia_drm there are no DRM cards, so NVIDIA's display controllers are found on PCI.
+  const pciDevices = path.join(sysRoot, "bus", "pci", "devices");
+  const nvidiaPci =
+    nvidiaDrm.length > 0
+      ? nvidiaDrm.map((card) => card.pdev)
+      : (yield* Effect.forEach(
+          yield* fileSystem.readDirectory(pciDevices).pipe(Effect.orElseSucceed(() => [])),
+          Effect.fnUntraced(function* (pdev) {
+            const vendor = yield* readText(path.join(pciDevices, pdev, "vendor"));
+            const pciClass = yield* readText(path.join(pciDevices, pdev, "class"));
+            return vendor?.trim() === "0x10de" && pciClass?.trim().startsWith("0x03") === true
+              ? [pdev]
+              : [];
+          }),
+        )).flat();
   // nvidia-smi reads every card, so it waits until one is awake.
   const nvidiaAsleep =
-    nvidiaDrm.length === 0
+    nvidiaPci.length === 0
       ? Effect.succeed(false)
-      : Effect.forEach(nvidiaDrm, asleep).pipe(Effect.map((states) => states.every(Boolean)));
+      : Effect.forEach(nvidiaPci, asleep).pipe(Effect.map((states) => states.every(Boolean)));
   const nvidia =
     cardsFound.some((card) => card.driver === "nvidia") ||
     (yield* fileSystem
@@ -475,7 +493,7 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
   /** amdgpu's card-wide counters; xe and i915 say nothing of use, so they don't count. */
   const drmLoad = Effect.fn("GpuMemory.drmLoad")(function* (card: DrmCard) {
     if (card.driver !== "amdgpu") return undefined;
-    if (yield* asleep(card)) return null;
+    if (yield* asleep(card.pdev)) return null;
     const device = path.join(drm, card.card, "device");
     const [totalBytes, usedBytes, busy] = yield* Effect.all([
       readNumber(path.join(device, "mem_info_vram_total")),

@@ -10,7 +10,9 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import { useGT, plural, part } from "gt-react";
 import { use, useState, useSyncExternalStore } from "react";
 
+import { getDocumentActivity, subscribeDocumentActivity } from "../../lib/documentActivity";
 import { formatBytes } from "../../lib/formatBytes";
+import { useOwnerWindow } from "../../lib/ownerWindow";
 import { cn } from "../../lib/utils";
 import { environmentHostPressureAtom, environmentPresentations } from "../../state/presentation";
 import { serverEnvironment } from "../../state/server";
@@ -25,21 +27,11 @@ import {
   usageSplit,
 } from "./ThreadDetailsMachineLoad.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
-import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
+import { toneFillClass, UsageRow, type UsageTone } from "./ThreadDetailsUsage";
 
 const IDLE_HOST_RESOURCES_ATOM = Atom.make(
   AsyncResult.initial<HostResourcesSnapshot, never>(),
 ).pipe(Atom.withLabel("thread-details:machine-load:idle"));
-
-function subscribeDocumentVisibility(onStoreChange: () => void): () => void {
-  if (typeof document === "undefined") return () => {};
-  document.addEventListener("visibilitychange", onStoreChange);
-  return () => document.removeEventListener("visibilitychange", onStoreChange);
-}
-
-function readDocumentVisible(): boolean {
-  return typeof document === "undefined" || document.visibilityState !== "hidden";
-}
 
 const readServerDocumentVisible = () => true;
 
@@ -157,13 +149,8 @@ function Swatch({ mine, tone }: { readonly mine: boolean; readonly tone: UsageTo
       aria-hidden
       className={cn(
         "me-1.5 inline-block size-2 rounded-xs",
-        mine
-          ? "bg-primary"
-          : tone === "error"
-            ? "bg-error"
-            : tone === "warning"
-              ? "bg-warning"
-              : "bg-muted-foreground",
+        // Machine-load rows are muted.
+        mine ? "bg-primary" : toneFillClass(tone, true),
       )}
     />
   );
@@ -230,9 +217,11 @@ export function ThreadDetailsMachineLoad({
   const gt = useGT();
   const splitLines = useSplitLines();
   const hiddenThread = use(HiddenThreadContext);
+  // A pop-out's own window, which can be hidden while the main one shows.
+  const view = useOwnerWindow();
   const documentVisible = useSyncExternalStore(
-    subscribeDocumentVisibility,
-    readDocumentVisible,
+    (onStoreChange) => subscribeDocumentActivity(onStoreChange, view),
+    () => getDocumentActivity(view).visible,
     readServerDocumentVisible,
   );
   const pollingActive = !hiddenThread && documentVisible;

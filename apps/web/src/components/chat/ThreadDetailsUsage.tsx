@@ -579,6 +579,17 @@ function LimitRow({
   );
 }
 
+/** A bar's fill colour for its tone; the split tooltip's swatch matches it. */
+export function toneFillClass(tone: UsageTone, muted: boolean) {
+  return tone === "error"
+    ? "bg-error"
+    : tone === "warning"
+      ? "bg-warning"
+      : muted
+        ? "bg-muted-foreground"
+        : "bg-foreground/80";
+}
+
 /** One label, hairline, and value row; the whole row opens the details tooltip. With `opensUsage` it links to the usage page. */
 export function UsageRow({
   label,
@@ -641,13 +652,7 @@ export function UsageRow({
                 className={cn(
                   "absolute inset-y-0 left-0 rounded-full",
                   "forced-colors:bg-[Highlight]",
-                  tone === "error"
-                    ? "bg-error"
-                    : tone === "warning"
-                      ? "bg-warning"
-                      : muted
-                        ? "bg-muted-foreground"
-                        : "bg-foreground/80",
+                  toneFillClass(tone, muted),
                 )}
                 style={{ width: `max(${fill}%, 6px)` }}
               />
