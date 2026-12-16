@@ -213,6 +213,55 @@ describe("GpuMemory", () => {
       ),
   );
 
+  it.effect(
+    "reads NVIDIA's load: each card's busy share, and each process's from pmon over every card",
+    () =>
+      run(
+        Effect.gen(function* () {
+          let pmon = [
+            "# gpu         pid   type     sm    mem    enc    dec    jpg    ofa    command ",
+            "# Idx           #    C/G      %      %      %      %      %      %    name ",
+            "    0       4690   C+G      -      -      -      0      -      -    kwin_wayland   ",
+            "    0      70670   C+G     15      4      -      -      -      -    blender        ",
+            "    1      70670     C     40      9      -      -      -      -    blender        ",
+            "    1          -     -      -      -      -      -      -      -    -              ",
+            "",
+          ].join("\n");
+          const fake = yield* machine({
+            nvidiaSmi: (args) =>
+              args[0] === "pmon"
+                ? pmon
+                : args.includes("--query-gpu=name,memory.total,memory.used,utilization.gpu")
+                  ? "NVIDIA GeForce RTX 4090, 24564, 6614, 31\nNVIDIA RTX A2000, 12282, 100, [N/A]\n"
+                  : undefined,
+          });
+          yield* fake.nvidiaDriver;
+          const gpus = yield* fake.gpus();
+          // An idle process (`-`) kept no card busy, so it is left out, not unknown.
+          expect(yield* gpus.load).toEqual({
+            cards: [
+              {
+                name: "NVIDIA GeForce RTX 4090",
+                totalBytes: 24564 * MiB,
+                usedBytes: 6614 * MiB,
+                busy: 0.31,
+              },
+              {
+                name: "NVIDIA RTX A2000",
+                totalBytes: 12282 * MiB,
+                usedBytes: 100 * MiB,
+                busy: null,
+              },
+            ],
+            busyByPid: new Map([[70670, 0.15 + 0.4]]),
+          });
+          // A listing cut short before its header is unknown, never idle.
+          pmon = "";
+          expect((yield* gpus.load).busyByPid).toBeUndefined();
+        }),
+      ),
+  );
+
   it.effect("states an NVIDIA card nvidia-smi can't read, and reads no processes from it", () =>
     run(
       Effect.gen(function* () {

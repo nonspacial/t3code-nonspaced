@@ -38,6 +38,16 @@ export interface ProgramShortfall {
   readonly holders: ReadonlyArray<HostedProgramMemoryHolder>;
 }
 
+/** A running program's last sample: whose it is, its processes, and what they use. */
+export interface ProgramUse {
+  /** As `TrackedProgram.holder` gave it then. */
+  readonly holder: string;
+  readonly pids: ReadonlyArray<number>;
+  readonly memoryBytes: number;
+  /** Absent where it couldn't be read. */
+  readonly gpuMemoryBytes?: number | undefined;
+}
+
 export interface TrackedProgram {
   /** Its place in the queue: the instance id, or the id its admitted open waited under. */
   readonly id: string;
@@ -105,6 +115,8 @@ export class ProgramBudgets extends Context.Service<
     readonly report: (
       profiles: ReadonlyArray<HostedProgramProfile>,
     ) => Effect.Effect<HostedProgramMemoryReport>;
+    /** Every tracked program's last sample, read from the sampler without sampling again. */
+    readonly uses: Effect.Effect<ReadonlyArray<ProgramUse>>;
   }
 >()("t3/hostedProgram/ProgramBudgets") {}
 
@@ -332,6 +344,7 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
     readonly program: TrackedProgram;
     readonly hold: HeavyRunQueue.ProgramHold | undefined;
     rootStart: { readonly pid: number; readonly startTime: string } | undefined;
+    lastUse: ProgramUse | undefined;
   }
   const tracked = new Map<string, Tracked>();
 
@@ -371,9 +384,11 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
         readings === undefined || readings.includes(null)
           ? undefined
           : readings.reduce<number>((sum, bytes) => sum + (bytes ?? 0), 0);
+      const holder = entry.program.holder();
+      entry.lastUse = { holder, pids, memoryBytes, gpuMemoryBytes };
       if (entry.hold !== undefined) {
         yield* entry.hold.report({
-          holder: entry.program.holder(),
+          holder,
           process: entry.rootStart,
           usedBytes: memoryBytes,
           gpuUsedBytes: gpuMemoryBytes,
@@ -412,7 +427,7 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
               gpuBudgetBytes: budget.gpuMemoryBytes,
             })
             .pipe(logged("count a hosted program", undefined));
-      tracked.set(program.id, { program, hold, rootStart: undefined });
+      tracked.set(program.id, { program, hold, rootStart: undefined, lastUse: undefined });
       yield* Effect.addFinalizer(() => Effect.sync(() => tracked.delete(program.id)));
       yield* Deferred.succeed(wake, undefined);
     },
@@ -437,6 +452,11 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
     cancel,
     track,
     report,
+    uses: Effect.sync(() =>
+      [...tracked.values()].flatMap((entry) =>
+        entry.lastUse === undefined ? [] : [entry.lastUse],
+      ),
+    ),
   });
 });
 

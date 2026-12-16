@@ -233,6 +233,7 @@ const roomyBudgets = ProgramBudgets.ProgramBudgets.of({
   cancel: () => Effect.succeed(false),
   track: (program) => program.onSample({ memoryBytes: 64 * 1024 ** 2 }),
   report: () => Effect.die("not used"),
+  uses: Effect.succeed([]),
 });
 
 const layerFor = (host: Host) =>
@@ -17303,6 +17304,7 @@ const fakeBudgets = Effect.fn(function* (options: {
         yield* program.onSample({ memoryBytes: 300 * 1024 ** 2, gpuMemoryBytes: 64 * 1024 ** 2 });
       }),
     report: () => Effect.die("not used"),
+    uses: Effect.succeed([]),
   });
   return {
     service,

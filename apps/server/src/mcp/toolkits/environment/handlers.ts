@@ -11,6 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
+import * as ThreadLoad from "../../../resourceTelemetry/ThreadLoad.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as Project from "../../../project/ProjectService.ts";
@@ -268,9 +269,11 @@ const gigabytes = (bytes: number) => Math.round((bytes / GB) * 10) / 10;
 
 const machine = Effect.gen(function* () {
   const hostResources = yield* HostResources.HostResources;
-  const [snapshot, pressure] = yield* Effect.all([hostResources.read, hostResources.readPressure], {
-    concurrency: "unbounded",
-  });
+  const threadLoad = yield* ThreadLoad.ThreadLoad;
+  const [snapshot, pressure, gpu] = yield* Effect.all(
+    [hostResources.read, hostResources.readPressure, threadLoad.gpu],
+    { concurrency: "unbounded" },
+  );
   return {
     pressure: {
       memory: pressure.memory,
@@ -287,6 +290,16 @@ const machine = Effect.gen(function* () {
       snapshot.diskFreeBytes === undefined || snapshot.diskFreeBytes === null
         ? null
         : gigabytes(snapshot.diskFreeBytes),
+    ...(gpu === undefined
+      ? {}
+      : {
+          gpu: {
+            names: gpu.names,
+            usedPercent: gpu.utilization === null ? null : Math.round(gpu.utilization * 100),
+            memoryUsedGb: gigabytes(gpu.usedMemoryBytes),
+            memoryTotalGb: gigabytes(gpu.totalMemoryBytes),
+          },
+        }),
   };
 });
 

@@ -3,6 +3,7 @@ import {
   type EnvironmentId,
   type HostPressureLevel,
   type HostResourcesSnapshot,
+  type ThreadId,
   worstHostPressureLevel,
 } from "@t3tools/contracts";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -17,6 +18,9 @@ import {
   type HostStorageSummary,
   percentOf,
   summarizeHostStorage,
+  threadGpuLoad,
+  type UsageSplit,
+  usageSplit,
 } from "./ThreadDetailsMachineLoad.logic";
 import { ThreadDetailsSection } from "./ThreadDetailsSection";
 import { UsageRow, type UsageTone } from "./ThreadDetailsUsage";
@@ -144,13 +148,69 @@ function DiskTooltip({
   );
 }
 
-/** CPU, memory and disk on the machine the thread runs on, colored by whether work there stalls. */
+function Swatch({ mine }: { readonly mine: boolean }) {
+  return (
+    <span
+      aria-hidden
+      className={
+        mine
+          ? "me-1.5 inline-block size-2 rounded-xs bg-primary"
+          : "me-1.5 inline-block size-2 rounded-xs bg-muted-foreground"
+      }
+    />
+  );
+}
+
+/** This thread · everything else, then what is left: the lines a split bar's tooltip shows. */
+function useSplitLines() {
+  const gt = useGT();
+  return {
+    bytes: (split: UsageSplit) => [
+      gt`This thread · ${{ bytes: formatBytes(split.mine) }}`,
+      gt`Everything else · ${{ bytes: formatBytes(split.others) }}`,
+      gt`${{ free: formatBytes(split.free) }} free of ${{ total: formatBytes(split.total) }}`,
+    ],
+    percent: (mine: number, used: number) => [
+      gt`This thread · ${{ percent: mine }}%`,
+      gt`Everything else · ${{ percent: Math.max(0, used - mine) }}%`,
+    ],
+  };
+}
+
+function SplitTooltip({
+  heading,
+  lines,
+}: {
+  readonly heading?: string | undefined;
+  /** This thread, everything else, and an optional muted line after them. */
+  readonly lines: ReadonlyArray<string>;
+}) {
+  return (
+    <>
+      {heading === undefined ? null : <span className="text-foreground">{heading}</span>}
+      {lines.map((line, index) => (
+        <span key={line} className={index < 2 ? "text-foreground" : "text-muted-foreground"}>
+          {index < 2 ? <Swatch mine={index === 0} /> : null}
+          {line}
+        </span>
+      ))}
+    </>
+  );
+}
+
+/**
+ * CPU, memory, disk and, where this thread uses one, the GPU on the machine the thread runs on,
+ * colored by whether work there stalls. Memory and GPU bars start with this thread's share.
+ */
 export function ThreadDetailsMachineLoad({
   environmentId,
+  threadId,
 }: {
   readonly environmentId: EnvironmentId;
+  readonly threadId: ThreadId;
 }) {
   const gt = useGT();
+  const splitLines = useSplitLines();
   const hiddenThread = use(HiddenThreadContext);
   const documentVisible = useSyncExternalStore(
     subscribeDocumentVisibility,
@@ -160,7 +220,7 @@ export function ThreadDetailsMachineLoad({
   const pollingActive = !hiddenThread && documentVisible;
   const result = useAtomValue(
     pollingActive
-      ? serverEnvironment.liveHostResources({ environmentId, input: {} })
+      ? serverEnvironment.liveHostResources({ environmentId, input: { threadId } })
       : IDLE_HOST_RESOURCES_ATOM,
   );
   const pressure = useAtomValue(environmentHostPressureAtom, (pressures) =>
@@ -178,7 +238,16 @@ export function ThreadDetailsMachineLoad({
   if (!connected || sample === null || sample === staleSample) return null;
   const snapshot = sample;
   const usedMemory = snapshot.totalMemoryBytes - snapshot.availableMemoryBytes;
+  const memorySplit =
+    snapshot.thread?.memoryBytes === undefined
+      ? null
+      : usageSplit(usedMemory, snapshot.totalMemoryBytes, snapshot.thread.memoryBytes);
+  const memoryCalm = pressure?.memory === undefined || pressure.memory === "none";
   const storage = summarizeHostStorage(snapshot);
+  const gpu = threadGpuLoad(snapshot);
+  const gpuName = gpu === null ? "" : gpu.names.join(", ");
+  const gpuLabel = gt({ context: "machine load row label" })`GPU`;
+  const gpuMemoryLabel = gt({ context: "machine load row label" })`GPU memory`;
   // CPU and storage stalls both slow work down, so the CPU row carries the worse of the two.
   const cpuTone =
     pressure === undefined
@@ -221,15 +290,26 @@ export function ThreadDetailsMachineLoad({
           fill={
             snapshot.totalMemoryBytes > 0 ? percentOf(usedMemory / snapshot.totalMemoryBytes) : null
           }
+          lead={memorySplit?.minePercent ?? null}
           tone={toneOf(pressure?.memory)}
           muted
           value={`${formatBytes(usedMemory)} / ${formatBytes(snapshot.totalMemoryBytes)}`}
+          description={memorySplit === null ? [] : splitLines.bytes(memorySplit)}
           tooltip={
-            <span className="text-foreground">
-              {pressure?.memory === undefined || pressure.memory === "none"
-                ? gt`${{ available: formatBytes(snapshot.availableMemoryBytes) }} available`
-                : gt`Agents keep waiting while the system frees up memory.`}
-            </span>
+            memorySplit === null ? (
+              <span className="text-foreground">
+                {memoryCalm
+                  ? gt`${{ available: formatBytes(snapshot.availableMemoryBytes) }} available`
+                  : gt`Agents keep waiting while the system frees up memory.`}
+              </span>
+            ) : (
+              <SplitTooltip
+                heading={
+                  memoryCalm ? undefined : gt`Agents keep waiting while the system frees up memory.`
+                }
+                lines={splitLines.bytes(memorySplit)}
+              />
+            )
           }
         />
         {storage !== null ? (
@@ -248,6 +328,51 @@ export function ThreadDetailsMachineLoad({
               />
             }
           />
+        ) : null}
+        {gpu !== null ? (
+          <>
+            <div aria-hidden className="col-span-3 h-1.5" />
+            {gpu.busy !== null ? (
+              <UsageRow
+                label={gpuLabel}
+                fill={gpu.busy.usedPercent}
+                lead={gpu.busy.minePercent}
+                tone={null}
+                muted
+                value={`${gpu.busy.usedPercent}%`}
+                description={
+                  gpu.busy.minePercent === null
+                    ? [gpuName]
+                    : [gpuName, ...splitLines.percent(gpu.busy.minePercent, gpu.busy.usedPercent)]
+                }
+                tooltip={
+                  gpu.busy.minePercent === null ? (
+                    <>
+                      <span className="text-foreground">{gpuName}</span>
+                      <span className="text-muted-foreground">
+                        {gt`${{ percent: gpu.busy.usedPercent }}% busy`}
+                      </span>
+                    </>
+                  ) : (
+                    <SplitTooltip
+                      heading={gpuName}
+                      lines={splitLines.percent(gpu.busy.minePercent, gpu.busy.usedPercent)}
+                    />
+                  )
+                }
+              />
+            ) : null}
+            <UsageRow
+              label={gpuMemoryLabel}
+              fill={gpu.memory.usedPercent}
+              lead={gpu.memory.minePercent}
+              tone={null}
+              muted
+              value={`${formatBytes(gpu.memory.total - gpu.memory.free)} / ${formatBytes(gpu.memory.total)}`}
+              description={[gpuName, ...splitLines.bytes(gpu.memory)]}
+              tooltip={<SplitTooltip heading={gpuName} lines={splitLines.bytes(gpu.memory)} />}
+            />
+          </>
         ) : null}
       </div>
     </ThreadDetailsSection>

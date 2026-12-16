@@ -66,6 +66,7 @@ class FakeGpus {
           return new Map([...this.byPid].filter(([pid]) => pids.includes(pid)));
         }),
       cards: Effect.sync(() => this.cards),
+      load: Effect.die("not used"),
     });
   }
 }

@@ -107,3 +107,65 @@ export function summarizeHostStorage(
 
   return null;
 }
+
+/** A bar's split: this thread's part of what is used, everything else, and what is left. */
+export interface UsageSplit {
+  readonly mine: number;
+  readonly others: number;
+  readonly free: number;
+  readonly total: number;
+  /** The bar, 0 to 100. */
+  readonly usedPercent: number;
+  /** Its leading segment, 0 to 100; never longer than the bar. */
+  readonly minePercent: number;
+}
+
+export function usageSplit(used: number, total: number, mine: number): UsageSplit | null {
+  if (total <= 0) return null;
+  const usedBytes = Math.min(total, Math.max(0, used));
+  const mineBytes = Math.min(usedBytes, Math.max(0, mine));
+  return {
+    mine: mineBytes,
+    others: usedBytes - mineBytes,
+    free: total - usedBytes,
+    total,
+    usedPercent: percentUsed(usedBytes, total),
+    minePercent: percentUsed(mineBytes, total),
+  };
+}
+
+export interface ThreadGpuLoad {
+  readonly names: ReadonlyArray<string>;
+  /** Null when the cards don't say how busy they are. */
+  readonly busy: {
+    readonly usedPercent: number;
+    /** Null when this thread's part can't be read. */
+    readonly minePercent: number | null;
+  } | null;
+  readonly memory: UsageSplit;
+}
+
+/** The GPU rows, only where a GPU can be read and this thread uses it. */
+export function threadGpuLoad(
+  snapshot: Pick<HostResourcesSnapshot, "gpu" | "thread">,
+): ThreadGpuLoad | null {
+  const { gpu, thread } = snapshot;
+  if (gpu === undefined || thread === undefined) return null;
+  const mineMemory = thread.gpuMemoryBytes ?? 0;
+  const mineBusy = thread.gpuUtilization;
+  if (mineMemory <= 0 && (mineBusy ?? 0) <= 0) return null;
+  const memory = usageSplit(gpu.usedMemoryBytes, gpu.totalMemoryBytes, mineMemory);
+  if (memory === null) return null;
+  const usedPercent = gpu.utilization === null ? null : percentOf(gpu.utilization);
+  return {
+    names: gpu.names,
+    busy:
+      usedPercent === null
+        ? null
+        : {
+            usedPercent,
+            minePercent: mineBusy === undefined ? null : Math.min(usedPercent, percentOf(mineBusy)),
+          },
+    memory,
+  };
+}
