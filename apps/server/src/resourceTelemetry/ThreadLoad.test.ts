@@ -94,10 +94,11 @@ describe("ThreadLoad.read", () => {
   };
 
   it.effect(
-    "answers with the machine alone while the GPU is slow, and has it on the next poll",
+    "answers with the machine alone while the GPU is slow, then with its last reading",
     () =>
       Effect.gen(function* () {
         const gpuAnswers = yield* Deferred.make<void>();
+        const laterAnswers = yield* Deferred.make<void>();
         let readings = 0;
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
@@ -115,7 +116,7 @@ describe("ThreadLoad.read", () => {
                 ? Effect.succeed("")
                 : Effect.suspend(() => {
                     readings += 1;
-                    return Deferred.await(gpuAnswers);
+                    return Deferred.await(readings === 1 ? gpuAnswers : laterAnswers);
                   }).pipe(Effect.as("GPU, 8192, 2048, 25\n")),
           }),
         );
@@ -153,6 +154,12 @@ describe("ThreadLoad.read", () => {
           });
           // The first reading kept going rather than starting over.
           expect(readings).toBe(1);
+          // Once that reading expires, a GPU that is always slow still shows, a reading behind.
+          yield* TestClock.adjust("6 seconds");
+          const later = yield* Effect.forkChild(read(input));
+          yield* TestClock.adjust("2 seconds");
+          expect((yield* Fiber.join(later)).gpu?.usedMemoryBytes).toBe(2 * GiB);
+          expect(readings).toBe(2);
         }).pipe(Effect.provide(threadLoad));
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

@@ -6,12 +6,14 @@ import type {
 } from "@t3tools/contracts";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as Cache from "effect/Cache";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Ref from "effect/Ref";
 
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as GpuMemory from "../hostedProgram/gpuMemory.ts";
@@ -173,6 +175,8 @@ const unreclaimableOf = (stat: string) => {
 const READING_TTL = "5 seconds";
 // Well inside the client's 5 s limit on the request; nvidia-smi may take up to 5 s a call.
 const READING_WAIT = "1500 millis";
+// How old a finished reading may be to stand in for one still running.
+const LAST_READING_MAX_AGE_MS = 60_000;
 
 const make = Effect.fn("ThreadLoad.make")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -266,13 +270,28 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
     lookup: (_key: "machine") => sample,
     timeToLive: READING_TTL,
   });
-  const reading = Cache.get(cache, "machine");
+  // Kept so a GPU slower than the wait still shows, a poll behind, instead of never.
+  const lastReading = yield* Ref.make<
+    { readonly at: number; readonly value: Effect.Success<typeof sample> } | undefined
+  >(undefined);
+  const reading = Cache.get(cache, "machine").pipe(
+    Effect.tap((value) =>
+      Clock.currentTimeMillis.pipe(Effect.flatMap((at) => Ref.set(lastReading, { at, value }))),
+    ),
+  );
+  const lastFresh = Effect.gen(function* () {
+    const last = yield* Ref.get(lastReading);
+    const now = yield* Clock.currentTimeMillis;
+    return last !== undefined && now - last.at <= LAST_READING_MAX_AGE_MS
+      ? Option.some(last.value)
+      : Option.none();
+  });
 
   return ThreadLoad.of({
     read: Effect.fn("ThreadLoad.read")(function* (input) {
       if (input.threadId === undefined) return yield* hostResources.read;
-      // A slow GPU reading answers with the machine alone; it keeps going in the layer's scope,
-      // so the next poll has it.
+      // A slow GPU reading answers with the last one, or the machine alone; it keeps going in the
+      // layer's scope, so a later poll has it.
       const [snapshot, sampled] = yield* Effect.all(
         [
           hostResources.read,
@@ -283,8 +302,9 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
         ],
         { concurrency: "unbounded" },
       );
-      if (Option.isNone(sampled)) return snapshot;
-      const { gpu, shareOf } = sampled.value;
+      const usable = Option.isSome(sampled) ? sampled : yield* lastFresh;
+      if (Option.isNone(usable)) return snapshot;
+      const { gpu, shareOf } = usable.value;
       return {
         ...snapshot,
         ...(gpu === undefined ? {} : { gpu }),
