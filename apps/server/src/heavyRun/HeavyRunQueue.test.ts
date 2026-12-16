@@ -860,6 +860,44 @@ describe("HeavyRunQueue", () => {
     ),
   );
 
+  it.effect("saves a run's process and cgroup on a later sample when the first save fails", () =>
+    withState((stateDir) =>
+      Effect.gen(function* () {
+        const machine = new FakeMachine();
+        const queue = yield* makeQueue(machine, stateDir, 1001);
+        const file = (yield* Path.Path).join(stateDir, "queue.sqlite");
+        const row = () => {
+          const db = new NodeSqlite.DatabaseSync(file);
+          try {
+            return db.prepare("SELECT runPid, controlGroup FROM runs").get();
+          } finally {
+            db.close();
+          }
+        };
+        // Another home holding the file's lock past the busy timeout fails these writes too.
+        const db = new NodeSqlite.DatabaseSync(file);
+        db.exec(
+          "CREATE TRIGGER refuse BEFORE UPDATE OF runPid, controlGroup ON runs BEGIN SELECT RAISE(ABORT, 'busy'); END;",
+        );
+        const a = yield* start(queue, job("A", "job-a", 8 * GiB));
+        yield* a.next;
+        yield* TestClock.adjust("1 second");
+        expect(row()).toEqual({ runPid: null, controlGroup: null });
+
+        db.exec("DROP TRIGGER refuse");
+        db.close();
+        yield* TestClock.adjust("31 seconds");
+        expect(row()).toEqual({
+          runPid: machine.run("job-a").pid,
+          controlGroup: expect.any(String),
+        });
+        expect(yield* queue.runningGroups).toEqual([
+          { holder: "A", controlGroup: expect.any(String) },
+        ]);
+      }),
+    ),
+  );
+
   it.effect("a recheck that hangs, or a cancel that comes during it, never starts the run", () =>
     withState((stateDir) =>
       Effect.gen(function* () {
