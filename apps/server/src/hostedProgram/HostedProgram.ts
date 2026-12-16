@@ -3285,10 +3285,19 @@ const make = Effect.gen(function* () {
         Effect.forkScoped,
       );
       // Blender and labwc write here; unread, it would pile up in memory for the whole session.
-      yield* handle.stderr.pipe(
+      // A helper that refuses its options says why in its first line, before its usage text.
+      let firstOutput: string | undefined;
+      let lastOutput: string | undefined;
+      const output = yield* handle.stderr.pipe(
         Stream.decodeText(),
         Stream.splitLines,
-        Stream.runForEach((line) => Effect.logDebug("hosted Blender output", { line })),
+        Stream.runForEach((line) => {
+          if (line.trim() !== "") {
+            firstOutput ??= line;
+            lastOutput = line;
+          }
+          return Effect.logDebug("hosted Blender output", { line });
+        }),
         Effect.ignore,
         Effect.forkScoped,
       );
@@ -3368,7 +3377,14 @@ const make = Effect.gen(function* () {
         phase: quit.phase,
       }));
       if (exitCode !== 0) {
-        yield* Effect.logWarning("a hosted program's hidden display exited", { exitCode });
+        if (typeof exitCode === "number") {
+          yield* Fiber.await(output).pipe(Effect.timeoutOption(CONTROL_DRAIN_TIMEOUT));
+        }
+        yield* Effect.logWarning("a hosted program's hidden display exited", {
+          exitCode,
+          firstOutput,
+          lastOutput,
+        });
       }
       // Without a hook that quits it, the helper's last packet, the program's exit status,
       // decides how it ended, and can still be unread as the helper exits.
@@ -3380,6 +3396,16 @@ const make = Effect.gen(function* () {
       const control = instance.control;
       if (control !== null) {
         yield* Deferred.await(control.closed).pipe(Effect.timeoutOption(CONTROL_DRAIN_TIMEOUT));
+      }
+      // A helper that failed before the program ran reports no output of its own; its stderr
+      // is then the only reason a failed start can show.
+      if (
+        typeof exitCode === "number" &&
+        exitCode !== 0 &&
+        instance.lastOutput === undefined &&
+        firstOutput !== undefined
+      ) {
+        instance.lastOutput = [...new Set([firstOutput, lastOutput ?? firstOutput])];
       }
     },
     Effect.scoped,
