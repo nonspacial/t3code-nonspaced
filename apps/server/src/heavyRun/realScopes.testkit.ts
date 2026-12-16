@@ -19,8 +19,8 @@ export const userScopes =
   ]).status === 0;
 
 /**
- * A test file's own slice, under the live heavy-run slice so the shim still knows a heavy run,
- * and never shared with another file or another run of it, so cleaning it up touches nothing else.
+ * A test file's own slice, named by `T3CODE_HEAVY_RUN_SLICE`, and never shared with another file
+ * or another run of it, so cleaning it up touches nothing else.
  */
 export const testSlice = (file: string) => `app-t3code-heavy-test${file}${process.pid}.slice`;
 

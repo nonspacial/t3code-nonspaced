@@ -22,6 +22,9 @@ const GiB = 1024 ** 3;
 const HELD_BYTES = 300 * 1024 ** 2;
 const realBlender = userScopes && NodeFS.existsSync(REAL_BLENDER);
 
+// The shim's slice is this file's, so a suite that itself runs as a heavy run still queues.
+const shimEnv = { ...process.env, T3CODE_HEAVY_RUN_SLICE: SHIM_SLICE };
+
 const writeExecutable = (path: string, text: string) =>
   NodeFS.writeFileSync(path, text, { mode: 0o755 });
 
@@ -33,7 +36,7 @@ const runOnPath = (
   env: Record<string, string> = {},
 ) =>
   NodeChildProcess.spawnSync(command, args, {
-    env: { ...process.env, PATH: `${dir}:${process.env.PATH}`, ...env },
+    env: { ...shimEnv, PATH: `${dir}:${process.env.PATH}`, ...env },
     encoding: "utf8",
     timeout: 120_000,
   });
@@ -117,14 +120,16 @@ describe("blender shim", () => {
           shim,
           renderBlenderShim({ blender, t3: { command: t3, entrypoint: "/app/bin.mjs" } }),
         );
-        // In a scope of this file's slice, which sits under the heavy-run slice.
+        // In a scope of this file's slice.
         const inScope = NodeChildProcess.spawnSync(
           "systemd-run",
           ["--user", "--scope", "--quiet", "--collect", `--slice=${SHIM_SLICE}`, "--", shim, "-b"],
-          { encoding: "utf8", timeout: 60_000 },
+          { encoding: "utf8", timeout: 60_000, env: shimEnv },
         );
         expect(inScope.stdout).toBe("blender\n");
-        expect(NodeChildProcess.spawnSync(shim, ["-b"], { encoding: "utf8" }).stdout).toBe("t3\n");
+        expect(
+          NodeChildProcess.spawnSync(shim, ["-b"], { encoding: "utf8", env: shimEnv }).stdout,
+        ).toBe("t3\n");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );
 
