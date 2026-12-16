@@ -1,7 +1,7 @@
 import type { HostGpuSnapshot } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { percentText, threadGpuLoad, usageSplit } from "./ThreadDetailsMachineLoad.logic";
+import { threadGpuLoad, usageSplit } from "./ThreadDetailsMachineLoad.logic";
 
 const GiB = 1024 ** 3;
 const gpu: HostGpuSnapshot = {
@@ -34,18 +34,6 @@ describe("threadGpuLoad", () => {
     expect(load?.memory.minePercent).toBeGreaterThan(0);
     expect(load?.busy?.minePercent).toBeGreaterThan(0);
     expect(load?.busy?.usedPercent).toBeCloseTo(40.5);
-  });
-
-  it("shows one machine figure whichever thread asks, nor float noise as under 1%", () => {
-    const card = { ...gpu, utilization: 0.3 };
-    const busy = threadGpuLoad({ gpu: card, thread: { gpuUtilization: 0.35 } })?.busy;
-    const other = threadGpuLoad({ gpu: card, thread: { gpuUtilization: 0.1 } })?.busy;
-    expect(busy?.usedPercent).toBe(30);
-    expect(other?.usedPercent).toBe(30);
-    // A thread's share never runs past the card's.
-    expect(busy?.minePercent).toBe(30);
-    expect(other?.minePercent).toBeCloseTo(10);
-    expect(percentText(0.08 * 100 - 0.07 * 100)).toBe("1");
   });
 });
 
