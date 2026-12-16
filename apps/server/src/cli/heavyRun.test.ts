@@ -391,8 +391,8 @@ it.live.skipIf(!userScopes)(
         "-c",
         `echo ran >> '${marker}'`,
       ]);
-      // Reported as the CLI reports any failure, through its logger.
-      const said = yield* run.seen("stdout", "could not use its state folder");
+      // Reported as the CLI reports any failure: on stderr, through its logger.
+      const said = yield* run.seen("stderr", "could not use its state folder");
       expect(Number(yield* run.child.exitCode)).not.toBe(0);
       yield* Deferred.await(said);
       expect(NodeFS.existsSync(marker)).toBe(false);
