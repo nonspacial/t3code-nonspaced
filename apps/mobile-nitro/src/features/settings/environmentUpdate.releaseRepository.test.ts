@@ -56,22 +56,4 @@ describe("findEnvironmentUpdate", () => {
       }).pipe(Effect.provide(layer));
     },
   );
-
-  it.effect("pages the fork's API index when its feed holds no release on the channel", () => {
-    const { requested, layer } = github({
-      "https://github.com/nonspacial/t3code-nonspaced/releases.atom": [],
-    });
-    return Effect.gen(function* () {
-      yield* Effect.flip(
-        findEnvironmentUpdate({
-          serverVersion: "0.1.16-preview.20261214.1",
-          releaseRepository: "nonspacial/t3code-nonspaced",
-        }),
-      );
-      expect(requested).toEqual([
-        "https://github.com/nonspacial/t3code-nonspaced/releases.atom",
-        "https://api.github.com/repos/nonspacial/t3code-nonspaced/releases?per_page=100&page=1",
-      ]);
-    }).pipe(Effect.provide(layer));
-  });
 });

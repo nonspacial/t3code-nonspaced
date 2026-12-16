@@ -4,6 +4,7 @@ import {
   cliReleaseIndexPageUrl,
   cliReleasesPageUrl,
   newestCliReleaseVersion,
+  UPSTREAM_RELEASE_REPOSITORY,
 } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import * as Effect from "effect/Effect";
@@ -57,13 +58,13 @@ const get = (url: string, accept: string) =>
   );
 
 /**
- * The RN app's release lookup: public release pages first, which avoid the anonymous API quota
+ * A server's release lookup: public release pages first, which avoid the anonymous API quota
  * shared by devices on one network, then the API index when the feed holds no release on the channel.
  * It reads the releases of the repository the server reports it updates from, else upstream's.
  */
 export const findEnvironmentUpdate = Effect.fn("NitroSettings.findEnvironmentUpdate")(function* ({
   serverVersion: currentVersion,
-  releaseRepository,
+  releaseRepository = UPSTREAM_RELEASE_REPOSITORY,
 }: EnvironmentReleaseSource) {
   const releasesPage = cliReleasesPageUrl(releaseRepository);
   const stable = cliReleaseChannelOf(currentVersion) === "stable";

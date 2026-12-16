@@ -10,6 +10,7 @@ import {
   cliReleaseIndexPageUrl,
   cliReleasesPageUrl,
   newestCliReleaseVersion,
+  UPSTREAM_RELEASE_REPOSITORY,
 } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import { getMessages, msg } from "gt-react-native";
@@ -70,7 +71,7 @@ async function fetchReleases(url: string, accept: string, signal: AbortSignal) {
 export async function findEnvironmentUpdate(
   currentVersion: string,
   signal: AbortSignal,
-  releaseRepository?: string,
+  releaseRepository = UPSTREAM_RELEASE_REPOSITORY,
 ) {
   const channel = cliReleaseChannelOf(currentVersion);
   const releasesPage = cliReleasesPageUrl(releaseRepository);

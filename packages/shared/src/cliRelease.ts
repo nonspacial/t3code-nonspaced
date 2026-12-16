@@ -5,7 +5,7 @@ import { compareSemverVersions } from "./semver.ts";
 
 declare const __T3CODE_BUILD_RELEASE_REPOSITORY__: string | undefined;
 
-const UPSTREAM_RELEASE_REPOSITORY = "pingdotgg/t3code";
+export const UPSTREAM_RELEASE_REPOSITORY = "pingdotgg/t3code";
 /** The GitHub `owner/repo` whose releases this build updates from, its desktop feed's repository.
  * The build checks the value (scripts/lib/public-config.ts); empty means upstream's. */
 export const CLI_RELEASE_REPOSITORY =

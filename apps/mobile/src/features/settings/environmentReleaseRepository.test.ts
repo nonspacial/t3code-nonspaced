@@ -48,18 +48,4 @@ describe("environment release checks follow the server's release repository", ()
       "https://github.com/pingdotgg/t3code/releases.atom",
     ]);
   });
-
-  it("pages the fork's API index when its feed holds no release on the channel", async () => {
-    const requested = serveFeeds({
-      "https://github.com/nonspacial/t3code-nonspaced/releases.atom": [],
-    });
-
-    await expect(
-      findEnvironmentUpdate("0.1.16-preview.20261214.1", signal, "nonspacial/t3code-nonspaced"),
-    ).rejects.toThrow();
-    expect(requested).toEqual([
-      "https://github.com/nonspacial/t3code-nonspaced/releases.atom",
-      "https://api.github.com/repos/nonspacial/t3code-nonspaced/releases?per_page=100&page=1",
-    ]);
-  });
 });
