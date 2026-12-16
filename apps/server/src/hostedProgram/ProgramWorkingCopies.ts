@@ -425,6 +425,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     ...(record.relativePath === undefined ? {} : { relativePath: record.relativePath }),
     state: "live",
     ...(record.copiedFrom === undefined ? {} : { copiedFrom: record.copiedFrom }),
+    ...(record.lastMerged === undefined ? {} : { lastMerged: record.lastMerged }),
   });
   /**
    * Whether a copy's files being gone means they were removed: its workspace is there, and so is
@@ -813,17 +814,15 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         );
         // Only a copy T3 made is ever held, deleted or copied back; one there may be the person's.
         if (created) {
-          yield* writeWorkingCopy({
-            ...(workingCopies.get(id) ?? {
-              profile: profile.id,
-              threadId,
-              master,
-              path: copyPath,
-              relativePath,
-              state: "live",
-            }),
-            copiedFrom,
-          }).pipe(
+          const { lastMerged: _lastMerged, ...recorded } = workingCopies.get(id) ?? {
+            profile: profile.id,
+            threadId,
+            master,
+            path: copyPath,
+            relativePath,
+            state: "live" as const,
+          };
+          yield* writeWorkingCopy({ ...recorded, copiedFrom }).pipe(
             Effect.catch((cause) =>
               Effect.logWarning("couldn't record a hosted Blender working copy", { cause }),
             ),
@@ -1147,6 +1146,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
           record,
           source: mediaFileRevision(opened.info),
           staged,
+          merged: false,
           askInstead,
           backup: options?.backup,
           onPhase: options?.onPhase,
@@ -1168,8 +1168,8 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
 
       // A merge may take minutes, and holds nothing other copy-backs or opens wait on: only what
       // it read is replaced, so the master's revision then is checked again as it is. A master
-      // still the revision the copy came from has nothing of its own to keep, so the copy
-      // replaces it whole and the merge never runs.
+      // the copy still mirrors (made from it, or last saved whole over it) has nothing of its own
+      // to keep, so the copy replaces it whole and the merge never runs; after a merge it merges.
       return yield* Effect.scoped(
         Effect.gen(function* () {
           const ready = yield* locked(
@@ -1178,7 +1178,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
                 const prepared = yield* prepare;
                 if (prepared.asked !== null) return { done: prepared.asked };
                 const { record, before } = prepared;
-                if (before === record.copiedFrom) {
+                if (before === record.copiedFrom && record.lastMerged !== true) {
                   return {
                     done: yield* saveWholeFile(record, (now) =>
                       now === before ? null : masterChanged(record, id, now),
@@ -1226,6 +1226,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
               record,
               source,
               staged: out,
+              merged: true,
               askInstead: (now) => (now === before ? null : masterChanged(record, id, now)),
               backup: options?.backup,
               onPhase: options?.onPhase,
@@ -1261,6 +1262,8 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     /** The copy's revision as read: a save since means the master would get the older one. */
     readonly source: string;
     readonly staged: string;
+    /** Whether `staged` is a merge, after which the copy no longer mirrors the master. */
+    readonly merged: boolean;
     /** The question to ask instead, given the master's revision now, or null to go ahead. */
     readonly askInstead: (now: string) => ReturnType<typeof masterChanged> | null;
     readonly backup: CopyBackOptions<unknown, unknown>["backup"];
@@ -1330,7 +1333,11 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
       sameRevisionContents(installed, stagedRevision);
     // The master was replaced whatever follows: a record that can't be written only
     // means the next copy-back asks first.
-    yield* writeWorkingCopy({ ...record, copiedFrom: ours ? installed : null }).pipe(
+    const { lastMerged: _lastMerged, ...mirrors } = record;
+    yield* writeWorkingCopy({
+      ...(input.merged ? { ...record, lastMerged: true } : mirrors),
+      copiedFrom: ours ? installed : null,
+    }).pipe(
       Effect.catch((cause) =>
         Effect.logWarning("copied back, but couldn't record the master's revision", {
           cause,

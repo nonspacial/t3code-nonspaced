@@ -13310,6 +13310,14 @@ describe("Open modes and working copies for any program", () => {
         ).toEqual({ status: "copied", merged: "merged", backup: `${master}1` });
         expect(read(master)).toBe("theirs+mine\n");
         expect(read(`${master}1`)).toBe("theirs\n");
+        // The copy no longer mirrors that master, so the next copy-back merges again, unasked,
+        // never putting the copy whole over the other thread's work.
+        NodeFS.writeFileSync(copy, "more\n");
+        expect(yield* service.copyBack({ profile: "fakecad", threadId }, merging("again"))).toEqual(
+          { status: "copied", merged: "again", backup: `${master}1` },
+        );
+        expect(read(master)).toBe("theirs+mine+more\n");
+        expect(read(`${master}1`)).toBe("theirs+mine\n");
 
         // Saved while the merge ran, the master is never replaced: the person is asked first.
         NodeFS.writeFileSync(master, "theirs again\n");
@@ -13323,9 +13331,9 @@ describe("Open modes and working copies for any program", () => {
           merging("late", () => NodeFS.writeFileSync(master, "saved meanwhile\n")),
         );
         assert(asked.status === "masterChanged");
-        expect(merges).toEqual(["merged", "late"]);
+        expect(merges).toEqual(["merged", "again", "late"]);
         expect(read(master)).toBe("saved meanwhile\n");
-        expect(read(`${master}1`)).toBe("theirs\n");
+        expect(read(`${master}1`)).toBe("theirs+mine\n");
         expect(NodeFS.readdirSync(dir).filter((name) => name.startsWith(".t3-copy-back-"))).toEqual(
           [],
         );
@@ -13344,12 +13352,19 @@ describe("Open modes and working copies for any program", () => {
           { backup: "timestamped" },
         );
         assert(whole.status === "copied" && whole.backup !== undefined);
-        expect(read(master)).toBe("mine\n");
+        expect(read(master)).toBe("more\n");
         expect(NodePath.basename(whole.backup)).toMatch(
           /^drawing\.backup-\d{4}-\d\d-\d\d-\d{6}Z(-\d+)?\.fcad$/,
         );
         expect(read(whole.backup)).toBe("saved meanwhile\n");
         expect(earlier.map(read)).toEqual(earlier.map(() => "an earlier backup\n"));
+        // Saved whole, the copy mirrors the master again: whole from then on.
+        NodeFS.writeFileSync(copy, "last\n");
+        expect(
+          yield* service.copyBack({ profile: "fakecad", threadId }, merging("mirrors again")),
+        ).toEqual({ status: "copied", backup: `${master}1` });
+        expect(read(master)).toBe("last\n");
+        expect(merges).toEqual(["merged", "again", "late"]);
         expect(launches()).toHaveLength(programsBefore);
       }).pipe(Effect.scoped),
   );

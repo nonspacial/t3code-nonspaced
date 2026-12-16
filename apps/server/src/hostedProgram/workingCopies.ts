@@ -129,6 +129,11 @@ export const WorkingCopyRecord = Schema.Struct({
    * one changed since, so copy-back asks. Absent or null, T3 can't tell, and asks too.
    */
   copiedFrom: Schema.optional(Schema.NullOr(Schema.String)),
+  /**
+   * The last copy-back merged objects into the master, so the copy no longer mirrors it: the next
+   * merges again rather than saving the copy whole. Absent, the copy mirrors the master.
+   */
+  lastMerged: Schema.optional(Schema.Boolean),
 });
 export type WorkingCopyRecord = typeof WorkingCopyRecord.Type;
 const WorkingCopyRecordJson = Schema.fromJsonString(WorkingCopyRecord);
