@@ -527,7 +527,9 @@ const copyBackText = (done: HostedProgramToolCopyBackResult) => {
   switch (done.status) {
     case "copied":
       return [
-        `program_copy_back copied back into ${done.master ?? "the master"}.`,
+        done.mode === "objects"
+          ? `program_copy_back copied your objects back into ${done.master ?? "the master"}.`
+          : `program_copy_back saved your working copy whole over ${done.master ?? "the master"}.`,
         ...(done.replaced === undefined
           ? []
           : [
@@ -541,6 +543,7 @@ const copyBackText = (done: HostedProgramToolCopyBackResult) => {
         ...(done.backup === undefined
           ? []
           : [`The master's last version is kept as ${done.backup}.`]),
+        ...(done.next === undefined ? [] : [done.next]),
       ].join(" ");
     default:
       return `program_copy_back: ${done.status}. ${done.next ?? ""}${done.masterRevision === undefined ? "" : ` masterRevision: ${done.masterRevision}`}`;
@@ -1228,10 +1231,11 @@ const make = Effect.gen(function* () {
       const { profile } = yield* changing(call, "program_copy_back");
       const objects = [...new Set(call.objects ?? [])];
       const wholeFile = call.wholeFile === true;
-      if (wholeFile === objects.length > 0) {
+      // `objects: []` is work with nothing to merge by name: deletions, or scene settings.
+      if (wholeFile === (call.objects !== undefined)) {
         return yield* new HostedProgramToolError({
           reason:
-            "Pass `objects`, the names of the objects you changed, or `wholeFile: true` when the user asked to save the working copy over the master; one of them.",
+            "Pass `objects`, the names of the objects you changed (`[]` if you only deleted or changed settings), or `wholeFile: true` when the user asked to save the working copy over the master; one of them.",
         });
       }
       if (!wholeFile && profile.id !== BLENDER_PROFILE_ID) {
@@ -1264,6 +1268,35 @@ const make = Effect.gen(function* () {
           ...(master === undefined ? {} : { master }),
           ...fields,
         }) satisfies HostedProgramToolCopyBackResult;
+      const copiedResult = (
+        merged: BlenderCopyBackReport | undefined,
+        backup: string | undefined,
+      ) =>
+        result({
+          status: "copied",
+          ...(merged === undefined
+            ? {
+                mode: "wholeFile",
+                next: [
+                  "The master is now your working copy as saved, and you keep working in this copy.",
+                  ...(profile.id === BLENDER_PROFILE_ID
+                    ? ["Reload the master's library in any open Blender linking it."]
+                    : []),
+                  "Tell the user the whole file was copied back.",
+                ].join(" "),
+              }
+            : {
+                mode: "objects",
+                replaced: merged.replaced,
+                added: merged.added,
+                alsoReplaced: merged.alsoReplaced,
+                ...(merged.sceneCollection.length === 0
+                  ? {}
+                  : { sceneCollection: merged.sceneCollection }),
+                next: "Only the objects in replaced and added, with what they use, reached the master; deletions and scene or world changes did not. Reload the master's library in any open Blender linking it. Tell the user which objects were copied back, and that the rest stayed in your copy.",
+              }),
+          ...(backup === undefined ? {} : { backup }),
+        });
       const merge = Option.match(queue, {
         onNone: () => undefined,
         onSome:
@@ -1283,12 +1316,17 @@ const make = Effect.gen(function* () {
       let entry: CopyBackJournal = {
         threadId: call.threadId,
         ...(master === undefined ? {} : { master }),
-        ...(wholeFile ? {} : { objects }),
+        ...(wholeFile || objects.length === 0 ? {} : { objects }),
         phase: "started",
       };
       yield* journal(id, entry);
       const onPhase = (phase: HostedProgram.CopyBackPhase) => {
-        entry = { ...entry, ...phase };
+        // An install no merge came before puts the whole working copy over the master.
+        const { objects: _objects, ...whole } = entry;
+        entry = {
+          ...(phase.phase === "installing" && entry.phase !== "merging" ? whole : entry),
+          ...phase,
+        };
         return journal(id, entry);
       };
       const work = hostedPrograms
@@ -1304,17 +1342,24 @@ const make = Effect.gen(function* () {
                 backup: "previous",
                 onPhase,
                 merge: (input) =>
-                  merge!(input).pipe(
-                    Effect.mapError(
-                      (stopped) =>
+                  objects.length === 0
+                    ? Effect.fail(
                         new HostedProgramToolError({
                           reason:
-                            stopped.output === undefined
-                              ? stopped.message
-                              : `${stopped.message} The end of Blender's output:\n${stopped.output}`,
+                            "Nothing was copied: `objects` is empty, so there is nothing to merge by name, and T3 has to merge because the master may hold work your copy lacks. Deletions and scene settings reach it only with `wholeFile: true`, which saves your whole copy over the master and keeps a timestamped backup. Tell the user, and call that only if they agree.",
                         }),
-                    ),
-                  ),
+                      )
+                    : merge!(input).pipe(
+                        Effect.mapError(
+                          (stopped) =>
+                            new HostedProgramToolError({
+                              reason:
+                                stopped.output === undefined
+                                  ? stopped.message
+                                  : `${stopped.message} The end of Blender's output:\n${stopped.output}`,
+                            }),
+                        ),
+                      ),
               },
         )
         .pipe(
@@ -1323,22 +1368,12 @@ const make = Effect.gen(function* () {
               ? result({
                   status: "masterChanged",
                   masterRevision: done.masterRevision,
-                  next: "The master changed since your working copy was made, so nothing was copied: T3 can't tell what changed in it. Tell the user, and only if they agree, call program_copy_back again with this masterRevision: your objects and the data they use then replace the master's, even where the master changed them.",
+                  next:
+                    wholeFile || objects.length === 0
+                      ? "The master changed since your working copy was made, so nothing was copied. Tell the user, and only if they agree, call program_copy_back again with wholeFile and this masterRevision: your working copy then replaces the master whole, and the master as it is now is kept as a timestamped backup."
+                      : "The master changed since your working copy was made, so nothing was copied: T3 can't tell what changed in it. Tell the user, and only if they agree, call program_copy_back again with this masterRevision: your objects and the data they use then replace the master's, even where the master changed them, in a background Blender.",
                 })
-              : result({
-                  status: "copied",
-                  ...(done.merged === undefined
-                    ? {}
-                    : {
-                        replaced: done.merged.replaced,
-                        added: done.merged.added,
-                        alsoReplaced: done.merged.alsoReplaced,
-                        ...(done.merged.sceneCollection.length === 0
-                          ? {}
-                          : { sceneCollection: done.merged.sceneCollection }),
-                      }),
-                  ...(done.backup === undefined ? {} : { backup: done.backup }),
-                }),
+              : copiedResult(done.merged, done.backup),
           ),
           Effect.catchTags({
             HostedBlenderError: (error) =>

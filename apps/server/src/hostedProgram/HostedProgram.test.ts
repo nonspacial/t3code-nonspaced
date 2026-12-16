@@ -65,6 +65,7 @@ import {
 } from "./workingCopies.ts";
 import { CONTROL_ADDON_SOURCE } from "./controlAddon.ts";
 import * as DesktopBlender from "./DesktopBlender.ts";
+import { readFileRevision } from "../assets/MediaFile.ts";
 import { AfterBackupCopy } from "./ProgramWorkingCopies.ts";
 import { FAKECAD_WITH_MCP } from "./fixtures/fakeProgramMcp.ts";
 import * as BlenderHook from "./blenderHook.ts";
@@ -8696,9 +8697,14 @@ describe("Master Blenders' endings", () => {
       yield* awaitState((state) => state.status === "running");
       yield* service.quit({ threadId, save: false, discard: true });
       yield* awaitState((state) => state.status !== "running" && state.status !== "starting");
+      // Another thread copied back since: only a merge, once agreed, replaces the master now.
+      NodeFS.writeFileSync(`${master}.theirs`, "master\n");
+      NodeFS.renameSync(`${master}.theirs`, master);
+      const changed = yield* service.copyBack({ threadId }, { merge: () => Effect.void });
+      assert(changed.status === "masterChanged");
       const refused = yield* service
         .copyBack(
-          { threadId },
+          { threadId, masterRevision: changed.masterRevision },
           {
             merge: ({ out }) =>
               Effect.sync(() => {
@@ -8716,7 +8722,7 @@ describe("Master Blenders' endings", () => {
       desktop.set({ _tag: "none" });
       const late = yield* service
         .copyBack(
-          { threadId },
+          { threadId, masterRevision: changed.masterRevision },
           {
             merge: ({ out }) => Effect.sync(() => NodeFS.writeFileSync(out, "merged\n")),
             onPhase: ({ phase }) =>
@@ -8738,7 +8744,7 @@ describe("Master Blenders' endings", () => {
         desktop.set({ _tag: "none" });
         const refusedWithBackup = yield* service
           .copyBack(
-            { threadId },
+            { threadId, masterRevision: changed.masterRevision },
             {
               backup,
               merge: ({ out }) => Effect.sync(() => NodeFS.writeFileSync(out, "merged\n")),
@@ -8761,7 +8767,7 @@ describe("Master Blenders' endings", () => {
       desktop.set({ _tag: "none" });
       const whileCopying = yield* service
         .copyBack(
-          { threadId },
+          { threadId, masterRevision: changed.masterRevision },
           {
             backup: "previous",
             merge: ({ out }) => Effect.sync(() => NodeFS.writeFileSync(out, "merged\n")),
@@ -13235,7 +13241,7 @@ describe("Open modes and working copies for any program", () => {
   );
 
   it.live(
-    "a merged copy-back replaces only the master its merge read, keeping the master's last version",
+    "a copy-back saves the whole copy over an unchanged master and merges only into one that changed, keeping the master's last version",
     () =>
       Effect.gen(function* () {
         const { dir, service, awaitState, launches } = yield* fakecad(
@@ -13251,8 +13257,9 @@ describe("Open modes and working copies for any program", () => {
         // Only the working copy's program runs: a copy-back starts none.
         const programsBefore = launches().length;
         const master = NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad");
+        const copy = NodePath.join(dir, copyName);
         const read = (file: string) => NodeFS.readFileSync(file, "utf8");
-        NodeFS.writeFileSync(NodePath.join(dir, copyName), "edited\n");
+        const merges: Array<string> = [];
         // A stand-in for Blender's merge: the master and the copy, read as it runs.
         const merging = (said: string, meanwhile = () => {}) => ({
           backup: "previous" as const,
@@ -13262,26 +13269,72 @@ describe("Open modes and working copies for any program", () => {
             readonly out: string;
           }) =>
             Effect.sync(() => {
+              merges.push(said);
               const text = `${read(input.master).trim()}+${read(input.copy).trim()}\n`;
               meanwhile();
               NodeFS.writeFileSync(input.out, text);
               return said;
             }),
         });
+        // Nobody wrote the master since the copy was made: the copy replaces it whole, unmerged.
+        NodeFS.writeFileSync(copy, "edited\n");
         expect(
-          yield* service.copyBack({ profile: "fakecad", threadId }, merging("merged")),
-        ).toEqual({ status: "copied", merged: "merged", backup: `${master}1` });
-        expect(read(master)).toBe("drawing+edited\n");
+          yield* service.copyBack({ profile: "fakecad", threadId }, merging("unchanged")),
+        ).toEqual({ status: "copied", backup: `${master}1` });
+        expect(read(master)).toBe("edited\n");
         expect(read(`${master}1`)).toBe("drawing\n");
+        // Still the revision it was last copied back over: whole again.
+        NodeFS.writeFileSync(copy, "edited twice\n");
+        expect(
+          yield* service.copyBack({ profile: "fakecad", threadId }, merging("still unchanged")),
+        ).toEqual({ status: "copied", backup: `${master}1` });
+        expect(read(master)).toBe("edited twice\n");
+        expect(read(`${master}1`)).toBe("edited\n");
+        expect(merges).toEqual([]);
+
+        // Another thread wrote the master since: asked first, and nothing merges unasked.
+        NodeFS.writeFileSync(master, "theirs\n");
+        NodeFS.writeFileSync(copy, "mine\n");
+        const changed = yield* service.copyBack(
+          { profile: "fakecad", threadId },
+          merging("unasked"),
+        );
+        assert(changed.status === "masterChanged");
+        expect(merges).toEqual([]);
+        expect(read(master)).toBe("theirs\n");
+        // Agreed, only the merge reaches the master.
+        expect(
+          yield* service.copyBack(
+            { profile: "fakecad", threadId, masterRevision: changed.masterRevision },
+            merging("merged"),
+          ),
+        ).toEqual({ status: "copied", merged: "merged", backup: `${master}1` });
+        expect(read(master)).toBe("theirs+mine\n");
+        expect(read(`${master}1`)).toBe("theirs\n");
+        // The copy no longer mirrors that master, so the next copy-back merges again, unasked,
+        // never putting the copy whole over the other thread's work.
+        NodeFS.writeFileSync(copy, "more\n");
+        expect(yield* service.copyBack({ profile: "fakecad", threadId }, merging("again"))).toEqual(
+          { status: "copied", merged: "again", backup: `${master}1` },
+        );
+        expect(read(master)).toBe("theirs+mine+more\n");
+        expect(read(`${master}1`)).toBe("theirs+mine\n");
 
         // Saved while the merge ran, the master is never replaced: the person is asked first.
-        const asked = yield* service.copyBack(
+        NodeFS.writeFileSync(master, "theirs again\n");
+        const before = yield* service.copyBack(
           { profile: "fakecad", threadId },
+          merging("unasked"),
+        );
+        assert(before.status === "masterChanged");
+        const asked = yield* service.copyBack(
+          { profile: "fakecad", threadId, masterRevision: before.masterRevision },
           merging("late", () => NodeFS.writeFileSync(master, "saved meanwhile\n")),
         );
         assert(asked.status === "masterChanged");
+        expect(merges).toEqual(["merged", "again", "late"]);
         expect(read(master)).toBe("saved meanwhile\n");
-        expect(read(`${master}1`)).toBe("drawing\n");
+        expect(read(`${master}1`)).toBe("theirs+mine\n");
         expect(NodeFS.readdirSync(dir).filter((name) => name.startsWith(".t3-copy-back-"))).toEqual(
           [],
         );
@@ -13300,13 +13353,83 @@ describe("Open modes and working copies for any program", () => {
           { backup: "timestamped" },
         );
         assert(whole.status === "copied" && whole.backup !== undefined);
-        expect(read(master)).toBe("edited\n");
+        expect(read(master)).toBe("more\n");
         expect(NodePath.basename(whole.backup)).toMatch(
           /^drawing\.backup-\d{4}-\d\d-\d\d-\d{6}Z(-\d+)?\.fcad$/,
         );
         expect(read(whole.backup)).toBe("saved meanwhile\n");
         expect(earlier.map(read)).toEqual(earlier.map(() => "an earlier backup\n"));
+        // Saved whole, the copy mirrors the master again: whole from then on.
+        NodeFS.writeFileSync(copy, "last\n");
+        expect(
+          yield* service.copyBack({ profile: "fakecad", threadId }, merging("mirrors again")),
+        ).toEqual({ status: "copied", backup: `${master}1` });
+        expect(read(master)).toBe("last\n");
+        expect(merges).toEqual(["merged", "again", "late"]);
         expect(launches()).toHaveLength(programsBefore);
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "a copy-back over a record an older build wrote after a merge merges again, never saving the copy whole",
+    () =>
+      Effect.gen(function* () {
+        const { dir, layer } = yield* fakecad("copy-back-older-record", { hook: {} }, HOOKED);
+        const master = NodePath.join(NodeFS.realpathSync(dir), "drawing.fcad");
+        const copy = NodePath.join(NodeFS.realpathSync(dir), copyName);
+        const read = (file: string) => NodeFS.readFileSync(file, "utf8");
+        // As an older build left it after an agreed merge: the master has the other thread's work,
+        // the copy only this thread's, and the merged master recorded as last copied back over.
+        NodeFS.writeFileSync(master, "theirs+mine\n");
+        NodeFS.writeFileSync(copy, "mine\n");
+        const id = NodeCrypto.createHash("sha256").update(`${threadId}\n${copy}`).digest("hex");
+        const records = NodePath.join(
+          dir,
+          "userdata",
+          "hosted-programs",
+          "fakecad",
+          "working-copies",
+        );
+        NodeFS.mkdirSync(NodePath.join(records, id), { recursive: true });
+        NodeFS.writeFileSync(
+          NodePath.join(records, id, "record.json"),
+          JSON.stringify({
+            profile: "fakecad",
+            threadId,
+            master,
+            path: copy,
+            relativePath: copyName,
+            state: "live",
+            copiedFrom: yield* readFileRevision(master),
+          }),
+        );
+        const service = yield* serviceFor(layer);
+        const awaitState = yield* statesOf(service, threadId);
+        yield* service.open(
+          { threadId, relativePath: "drawing.fcad", workingCopy: true },
+          { profile: HOOKED },
+        );
+        yield* awaitState(knownClean);
+        const merges: Array<string> = [];
+        expect(
+          yield* service.copyBack(
+            { profile: "fakecad", threadId },
+            {
+              backup: "previous",
+              merge: (input) =>
+                Effect.sync(() => {
+                  merges.push("merged");
+                  NodeFS.writeFileSync(
+                    input.out,
+                    `${read(input.master).trim()}+${read(input.copy).trim()}\n`,
+                  );
+                  return "merged";
+                }),
+            },
+          ),
+        ).toEqual({ status: "copied", merged: "merged", backup: `${master}1` });
+        expect(merges).toEqual(["merged"]);
+        expect(read(master)).toBe("theirs+mine+mine\n");
       }).pipe(Effect.scoped),
   );
 

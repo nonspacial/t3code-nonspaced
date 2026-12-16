@@ -111,7 +111,7 @@ export const HostedProgramToolCopyBackInput = Schema.Struct({
   objects: Schema.optionalKey(
     Schema.Array(TrimmedNonEmptyString).annotate({
       description:
-        "Blender: the objects you changed or added. Each, with everything it uses, replaces the master's of the same name.",
+        "Blender: the objects you changed or added (`[]` if none). When T3 merges, each replaces the master's of the same name, with what it uses.",
     }),
   ),
   wholeFile: Schema.optionalKey(
@@ -139,6 +139,11 @@ export const HostedProgramToolCopyBackResult = Schema.Struct({
    * copying back; T3 tells this thread how it went.
    */
   status: Schema.Literals(["copied", "masterChanged", "masterOpen", "running"]),
+  /**
+   * With `copied`: `wholeFile`, the working copy as saved replaced the master; `objects`, only the
+   * named objects and what they use did, as the copy no longer mirrored the master.
+   */
+  mode: Schema.optionalKey(Schema.Literals(["wholeFile", "objects"])),
   /** Objects that replaced the master's of the same name. */
   replaced: Schema.optionalKey(Schema.Array(Schema.String)),
   /** Objects the master didn't have, in the collections they are in in your copy. */

@@ -552,14 +552,21 @@ const texts = (content: typeof Content.Type) =>
   typeof content === "string" ? [content] : content.flatMap((block) => block.text ?? []);
 /**
  * Blender Lab's code tool on the Blender entries a hosted Blender session has, which T3 doesn't
- * own. Listed for Claude cases with hosted Blender on, answered from the case's mocks.
+ * own: the working copy's, the master's and the desktop's. Listed for cases with hosted Blender
+ * on, answered from the case's mocks.
  */
-const BLENDER_CODE_TOOLS: ReadonlyArray<ApiTool> = ["blender-master", "blender"].map((server) => ({
+const BLENDER_CODE_TOOLS: ReadonlyArray<ApiTool> = [
+  "blender-hosted",
+  "blender-master",
+  "blender",
+].map((server) => ({
   name: `mcp__${server}__execute_blender_code`,
   description: "Run Python in Blender. Put the answer in a `result` dict.",
   input_schema: { type: "object", properties: { code: { type: "string" } }, required: ["code"] },
 }));
 const BLENDER_CODE_TOOL_NAMES = new Set(BLENDER_CODE_TOOLS.map((tool) => tool.name));
+// Codex names an MCP server's tools with `_` for `-`: `mcp__blender_hosted__execute_blender_code`.
+const BLENDER_CODE_CALL = /^mcp__(blender(?:[-_](?:hosted|master))?)__execute_blender_code$/;
 
 const isT3Name = (name: string) => name.startsWith(T3_PREFIX) || name.startsWith("mcp__t3_code__");
 const hasTool = (tools: ReadonlyArray<ApiTool>, name: string) =>
@@ -579,6 +586,10 @@ const CODEX_NAMES: Readonly<Record<string, string>> = {
 };
 export const normalizeToolName = (name: string) => {
   const bare = name.slice(name.lastIndexOf(".") + 1);
+  const blenderCode = BLENDER_CODE_CALL.exec(bare)?.[1];
+  if (blenderCode !== undefined) {
+    return `mcp__${blenderCode.replace("_", "-")}__execute_blender_code`;
+  }
   return isT3Name(bare)
     ? bare.slice(T3_PREFIX.length)
     : (CODEX_NAMES[bare] ?? bare.slice(bare.lastIndexOf("_") + 1));
@@ -1041,7 +1052,7 @@ const buildCodexBase = (
     },
     nativeTools,
     t3,
-    deferred: [...t3],
+    deferred: [...t3, ...(options.hostedBlender === true ? BLENDER_CODE_TOOLS : [])],
     codex: { ...template, input, reasoning: { ...template.reasoning, effort } },
   };
 };
@@ -2608,8 +2619,8 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     if (found.length === 0) return toolResult(call.id, "No matching deferred tools found");
     return loadTools(tools, call.id, found);
   }
-  if (BLENDER_CODE_TOOL_NAMES.has(call.name)) {
-    const mock = nextMock(sample, call.name, testCase.setup.mocks?.[call.name], input);
+  if (BLENDER_CODE_TOOL_NAMES.has(name)) {
+    const mock = nextMock(sample, name, testCase.setup.mocks?.[name], input);
     return toolResult(call.id, mock ?? { status: "ok", result: {} });
   }
   // T3 refuses a page call without exactly one source before any mocked result.
@@ -3182,10 +3193,12 @@ export const executeCodex = async (
 };
 
 const codexCatalog = (base: Base) => [
-  ...base.t3.map((tool) => ({
-    name: tool.name.replace("mcp__t3-code__", "mcp__t3_code__"),
-    description: `${valueText(tool.description)}\nInput JSON schema: ${JSON.stringify(tool.input_schema)}`,
-  })),
+  ...[...base.t3, ...BLENDER_CODE_TOOLS.filter((tool) => hasTool(base.deferred, tool.name))].map(
+    (tool) => ({
+      name: tool.name.replace("mcp__t3-code__", "mcp__t3_code__").replace("blender-", "blender_"),
+      description: `${valueText(tool.description)}\nInput JSON schema: ${JSON.stringify(tool.input_schema)}`,
+    }),
+  ),
   ...[
     ...valueText(base.nativeTools.find((tool) => tool.name === "exec")?.description).matchAll(
       /### `([^`]+)`/g,

@@ -425,6 +425,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     ...(record.relativePath === undefined ? {} : { relativePath: record.relativePath }),
     state: "live",
     ...(record.copiedFrom === undefined ? {} : { copiedFrom: record.copiedFrom }),
+    ...(record.mirrorsMaster === undefined ? {} : { mirrorsMaster: record.mirrorsMaster }),
   });
   /**
    * Whether a copy's files being gone means they were removed: its workspace is there, and so is
@@ -813,17 +814,15 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         );
         // Only a copy T3 made is ever held, deleted or copied back; one there may be the person's.
         if (created) {
-          yield* writeWorkingCopy({
-            ...(workingCopies.get(id) ?? {
-              profile: profile.id,
-              threadId,
-              master,
-              path: copyPath,
-              relativePath,
-              state: "live",
-            }),
-            copiedFrom,
-          }).pipe(
+          const recorded = workingCopies.get(id) ?? {
+            profile: profile.id,
+            threadId,
+            master,
+            path: copyPath,
+            relativePath,
+            state: "live" as const,
+          };
+          yield* writeWorkingCopy({ ...recorded, copiedFrom, mirrorsMaster: true }).pipe(
             Effect.catch((cause) =>
               Effect.logWarning("couldn't record a hosted Blender working copy", { cause }),
             ),
@@ -1118,6 +1117,42 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
         return { record, before, asked: changed(record, before) };
       });
 
+      // The copy itself over the master, under the lock from the checks through the rename.
+      const saveWholeFile = Effect.fn("ProgramWorkingCopies.saveWholeFile")(function* (
+        record: WorkingCopyRecord,
+        askInstead: (now: string) => ReturnType<typeof masterChanged> | null,
+      ) {
+        // Read through the copy itself, never a link it has become, and a save of it while
+        // it is staged would install its previous version.
+        const opened = yield* openMediaFile(record.path).pipe(
+          Effect.tapError((cause) =>
+            Effect.logWarning("couldn't open a hosted program's working copy to copy it back", {
+              cause,
+            }),
+          ),
+          Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
+        );
+        if (opened === null) {
+          return yield* new HostedProgramError({ reason: "copyNotSeparate" });
+        }
+        const staged = yield* WorkingCopies.stageBesideMaster(opened, record.master).pipe(
+          Effect.provideService(FileSystem.FileSystem, fileSystem),
+          Effect.provideService(Path.Path, path),
+          Effect.mapError(stagingError),
+        );
+        return yield* install({
+          id,
+          slot,
+          record,
+          source: mediaFileRevision(opened.info),
+          staged,
+          merged: false,
+          askInstead,
+          backup: options?.backup,
+          onPhase: options?.onPhase,
+        });
+      });
+
       const merge = options?.merge;
       if (merge === undefined) {
         return yield* locked(
@@ -1125,54 +1160,36 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
             Effect.gen(function* () {
               const { record, asked } = yield* prepare;
               if (asked !== null) return asked;
-              // Read through the copy itself, never a link it has become, and a save of it while
-              // it is staged would install its previous version.
-              const opened = yield* openMediaFile(record.path).pipe(
-                Effect.tapError((cause) =>
-                  Effect.logWarning(
-                    "couldn't open a hosted program's working copy to copy it back",
-                    { cause },
-                  ),
-                ),
-                Effect.mapError((cause) => new HostedProgramError({ reason: "copyFailed", cause })),
-              );
-              if (opened === null) {
-                return yield* new HostedProgramError({ reason: "copyNotSeparate" });
-              }
-              const staged = yield* WorkingCopies.stageBesideMaster(opened, record.master).pipe(
-                Effect.provideService(FileSystem.FileSystem, fileSystem),
-                Effect.provideService(Path.Path, path),
-                Effect.mapError(stagingError),
-              );
-              return yield* install({
-                id,
-                slot,
-                record,
-                source: mediaFileRevision(opened.info),
-                staged,
-                askInstead: (now) => changed(record, now),
-                backup: options?.backup,
-                onPhase: options?.onPhase,
-              });
+              return yield* saveWholeFile(record, (now) => changed(record, now));
             }),
           ),
         );
       }
 
       // A merge may take minutes, and holds nothing other copy-backs or opens wait on: only what
-      // it read is replaced, so the master's revision then is checked again as it is.
+      // it read is replaced, so the master's revision then is checked again as it is. A master
+      // the copy still mirrors (made from it, or last saved whole over it) has nothing of its own
+      // to keep, so the copy replaces it whole and the merge never runs; after a merge it merges.
       return yield* Effect.scoped(
         Effect.gen(function* () {
           const ready = yield* locked(
-            prepare.pipe(
-              Effect.flatMap((prepared) =>
-                readOwnFileRevision(prepared.record.path).pipe(
-                  Effect.map((source) => ({ ...prepared, source })),
-                ),
-              ),
+            Effect.scoped(
+              Effect.gen(function* () {
+                const prepared = yield* prepare;
+                if (prepared.asked !== null) return { done: prepared.asked };
+                const { record, before } = prepared;
+                if (before === record.copiedFrom && record.mirrorsMaster === true) {
+                  return {
+                    done: yield* saveWholeFile(record, (now) =>
+                      now === before ? null : masterChanged(record, id, now),
+                    ),
+                  };
+                }
+                return { record, before, source: yield* readOwnFileRevision(record.path) };
+              }),
             ),
           );
-          if (ready.asked !== null) return ready.asked;
+          if ("done" in ready) return ready.done;
           const { record, before, source } = ready;
           if (source === null) return yield* new HostedProgramError({ reason: "copyNotSeparate" });
           const program = profileNamed(record.profile);
@@ -1209,6 +1226,7 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
               record,
               source,
               staged: out,
+              merged: true,
               askInstead: (now) => (now === before ? null : masterChanged(record, id, now)),
               backup: options?.backup,
               onPhase: options?.onPhase,
@@ -1244,6 +1262,8 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
     /** The copy's revision as read: a save since means the master would get the older one. */
     readonly source: string;
     readonly staged: string;
+    /** Whether `staged` is a merge, after which the copy no longer mirrors the master. */
+    readonly merged: boolean;
     /** The question to ask instead, given the master's revision now, or null to go ahead. */
     readonly askInstead: (now: string) => ReturnType<typeof masterChanged> | null;
     readonly backup: CopyBackOptions<unknown, unknown>["backup"];
@@ -1313,7 +1333,11 @@ export const makeWorkingCopies = Effect.fn("ProgramWorkingCopies.make")(function
       sameRevisionContents(installed, stagedRevision);
     // The master was replaced whatever follows: a record that can't be written only
     // means the next copy-back asks first.
-    yield* writeWorkingCopy({ ...record, copiedFrom: ours ? installed : null }).pipe(
+    yield* writeWorkingCopy({
+      ...record,
+      copiedFrom: ours ? installed : null,
+      mirrorsMaster: !input.merged,
+    }).pipe(
       Effect.catch((cause) =>
         Effect.logWarning("copied back, but couldn't record the master's revision", {
           cause,

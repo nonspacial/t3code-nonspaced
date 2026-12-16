@@ -33,6 +33,7 @@ import { McpSchema, McpServer } from "effect/ai";
 import { SpawnExecutableResolution } from "@t3tools/shared/shell";
 
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
+import type { BlenderCopyBackReport } from "../hostedProgram/blenderCopyBack.ts";
 import * as HostedProgram from "../hostedProgram/HostedProgram.ts";
 import * as HostedBlenderAgents from "../hostedProgram/HostedBlenderAgents.ts";
 import * as HostedBlenderSetup from "../hostedProgram/HostedBlenderSetup.ts";
@@ -878,26 +879,60 @@ const programLayerFor = (input: {
               ),
             ),
           programs: () => Effect.succeed(input.programs ?? []),
-          copyBack: (_copy, options) =>
-            Effect.suspend(() => {
-              const stops = input.copyBackStops;
-              if (stops !== undefined) {
-                return Effect.forEach(
-                  stops.phases,
-                  (phase) => options?.onPhase?.(phase) ?? Effect.void,
-                ).pipe(
-                  Effect.andThen(Effect.sync(() => stops.after?.())),
-                  Effect.andThen(Effect.never),
-                );
-              }
-              input.copyBacks?.push({
-                merge: options?.merge !== undefined,
-                backup: options?.backup,
-              });
-              return input.copyBackRefused === undefined
-                ? Effect.succeed({ status: "copied" as const, backup: `${workspace}/hero.blend1` })
-                : Effect.fail(new HostedBlenderError({ reason: input.copyBackRefused }));
-            }),
+          copyBack: <R, E>(
+            copy: Parameters<HostedProgram.HostedProgram["Service"]["copyBack"]>[0],
+            options?: HostedProgram.CopyBackOptions<R, E>,
+          ) =>
+            Effect.suspend(
+              (): Effect.Effect<HostedProgram.CopyBackResult<R>, HostedBlenderError | E> => {
+                const stops = input.copyBackStops;
+                if (stops !== undefined) {
+                  return Effect.forEach(
+                    stops.phases,
+                    (phase) => options?.onPhase?.(phase) ?? Effect.void,
+                  ).pipe(
+                    Effect.andThen(Effect.sync(() => stops.after?.())),
+                    Effect.andThen(Effect.never),
+                  );
+                }
+                input.copyBacks?.push({
+                  merge: options?.merge !== undefined,
+                  backup: options?.backup,
+                });
+                if (input.copyBackRefused !== undefined) {
+                  return Effect.fail(new HostedBlenderError({ reason: input.copyBackRefused }));
+                }
+                // A stand-in for the service's choice: here a merge runs only with `masterRevision`,
+                // and `merges` runs the caller's own merge, as the service would.
+                if (options?.merge !== undefined && copy.masterRevision === "merges") {
+                  return options
+                    .merge({
+                      master: "/m.blend",
+                      copy: "/c.blend",
+                      out: "/o.blend",
+                      program: "blender",
+                    })
+                    .pipe(Effect.map((merged) => ({ status: "copied" as const, merged })));
+                }
+                return options?.merge === undefined || copy.masterRevision === undefined
+                  ? Effect.succeed({
+                      status: "copied" as const,
+                      backup: `${workspace}/hero.blend1`,
+                    })
+                  : Effect.succeed({
+                      status: "copied" as const,
+                      backup: `${workspace}/hero.blend1`,
+                      // Blender's report, the merge result only the agent tools' merge names.
+                      merged: {
+                        status: "copied",
+                        replaced: ["Cube"],
+                        added: [],
+                        alsoReplaced: [],
+                        sceneCollection: [],
+                      } satisfies BlenderCopyBackReport as unknown as R,
+                    });
+              },
+            ),
           // The caller's session holds a live grant, as it does while its MCP reaches Blender.
           agentGrant: () => Effect.succeed({ _tag: "granted", grant: "launch-1", port: 41234 }),
           keptPrograms: () => Effect.succeed([]),
@@ -1115,19 +1150,51 @@ describe("program_* tools", () => {
           { profile: "blender", objects: ["Cube", "Cube"] },
           programsCaller,
         ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
-        expect(copied.structuredContent).toMatchObject({ status: "copied" });
-        // Merged headless, keeping the master's last version; the whole file only on request.
+        // The agent hears which way it copied back: the whole file over an unchanged master.
+        expect(copied.structuredContent).toMatchObject({ status: "copied", mode: "wholeFile" });
+        expect(copied.structuredContent).not.toHaveProperty("replaced");
+        const merged = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: ["Cube"], masterRevision: "1:2:3" },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        expect(merged.structuredContent).toMatchObject({
+          status: "copied",
+          mode: "objects",
+          replaced: ["Cube"],
+        });
+        // Each keeps the master's last version as `<name>1`; the whole file on request, by time.
         const whole = yield* call(
           "program_copy_back",
           { profile: "blender", wholeFile: true },
           programsCaller,
         ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
-        expect(whole.isError).toBe(false);
+        expect(whole.structuredContent).toMatchObject({ status: "copied", mode: "wholeFile" });
         expect(copyBacks).toEqual([
+          { merge: true, backup: "previous" },
           { merge: true, backup: "previous" },
           { merge: false, backup: "timestamped" },
         ]);
         expect(opens, "no Blender opened for it").toEqual([]);
+        // Only deletions or settings: `[]` copies the whole file while the copy mirrors the
+        // master, and says so where T3 would have to merge, since nothing merges by name.
+        const deletedOnly = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: [] },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        expect(deletedOnly.structuredContent).toMatchObject({
+          status: "copied",
+          mode: "wholeFile",
+        });
+        const nothingToMerge = yield* call(
+          "program_copy_back",
+          { profile: "blender", objects: [], masterRevision: "merges" },
+          programsCaller,
+        ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, opens })));
+        expect(nothingToMerge.isError).toBe(true);
+        expect(JSON.stringify(nothingToMerge.content)).toContain("nothing to merge by name");
+        expect(JSON.stringify(nothingToMerge.content)).toContain("wholeFile");
         const open = yield* call(
           "program_copy_back",
           { profile: "blender", objects: ["Cube"] },
@@ -1145,7 +1212,7 @@ describe("program_* tools", () => {
           programsCaller,
         ).pipe(Effect.provide(programLayerFor({ state: fakecadState, copyBacks, plan: true })));
         expect(planned.isError).toBe(true);
-        expect(copyBacks).toHaveLength(3);
+        expect(copyBacks).toHaveLength(6);
       });
     },
   );
@@ -1251,7 +1318,8 @@ describe("program_* tools", () => {
           ),
         );
         const landed = yield* Effect.provide(Queue.take(sends), restarted);
-        expect(landed.text).toContain("the master has Cape now");
+        // No merge came before the rename: the master has the whole working copy.
+        expect(landed.text).toContain("the master has your working copy now");
         expect(NodeFS.existsSync(installing)).toBe(false);
         // Told once: a later start finds nothing left to tell.
         yield* Effect.provide(Effect.void, restarted);

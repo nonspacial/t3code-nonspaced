@@ -147,7 +147,7 @@ const ProgramOpenTool = Tool.make("program_open", {
 
 const ProgramCopyBackTool = Tool.make("program_copy_back", {
   description:
-    "Copy proven changes from your working copy into its master. Blender: T3 copies `objects` from the saved working copy in a background Blender (no window, queued with the machine's heavy runs) and keeps the master's last version as `<name>.blend1`. It never deletes objects. `masterChanged`: the master changed since your copy, so nothing was copied; tell the user, and pass `masterRevision` only if they agree. `masterOpen`: a Blender has the master open (the user's Master in the Programs pane, or their desktop Blender); copy back inside it with `program_master_open`. `running`: T3 tells this thread how it went.",
+    'Copy proven or approved changes from your saved working copy to its master. Blender: pass `objects` (`[]` if you only deleted or changed settings). While your copy mirrors an unchanged master, it replaces the master whole, no Blender (`mode: "wholeFile"`); otherwise T3 merges `objects` in a headless Blender (`mode: "objects"`). The old master is kept as `<name>.blend1`. `masterChanged`: nothing was copied; tell the user, and pass `masterRevision` only if they agree. `masterOpen`: copy back inside the open master with `program_master_open`. `running`: T3 reports back later.',
   parameters: HostedProgramToolCopyBackInput,
   success: HostedProgramToolCopyBackResult,
   failure: HostedBlenderToolFailure,
