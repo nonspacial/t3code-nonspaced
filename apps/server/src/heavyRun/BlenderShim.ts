@@ -14,7 +14,7 @@ import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
 
 import * as BlenderDetection from "../blend/BlenderDetection.ts";
-import { HEAVY_RUN_SLICE } from "./HeavyRunHost.ts";
+import { HEAVY_RUN_SLICE, SLICE_OVERRIDE } from "./HeavyRunHost.ts";
 import * as ServerSettings from "../serverSettings.ts";
 
 /**
@@ -42,7 +42,7 @@ export const renderBlenderShim = (input: {
     "done",
     // Inside a heavy run, Blender is already in that run's budget: no CLI to start.
     "case $(cat /proc/self/cgroup 2>/dev/null) in",
-    `  */${HEAVY_RUN_SLICE}/*) queue= ;;`,
+    `  */"\${${SLICE_OVERRIDE}:-${HEAVY_RUN_SLICE}}"/*) queue= ;;`,
     "esac",
     '[ -n "$queue" ] || exec "$blender" "$@"',
     'if [ ! -x "$t3" ]; then',

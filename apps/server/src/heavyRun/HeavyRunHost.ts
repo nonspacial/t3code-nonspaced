@@ -113,8 +113,9 @@ export class HeavyRunHost extends Context.Service<
 // Under app-t3code.slice beside the agents, outside any server's own slice, so a server
 // restart leaves runs alone.
 export const HEAVY_RUN_SLICE = "app-t3code-heavy.slice";
-// Tests name a slice of their own, under this one so the shim still knows a heavy run.
-const SLICE_OVERRIDE = "T3CODE_HEAVY_RUN_SLICE";
+// Tests name a slice of their own. Only a process in the slice in use is inside a heavy run, so a
+// test suite that itself runs as a heavy run still queues its own runs.
+export const SLICE_OVERRIDE = "T3CODE_HEAVY_RUN_SLICE";
 const SCOPE_OPTIONS = ["--collect", "--property=TimeoutStopSec=10s"];
 const OUTPUT_GRACE = "2 seconds";
 
@@ -517,7 +518,7 @@ const make = Effect.gen(function* () {
     : "";
   return HeavyRunHost.of({
     scopes: systemd !== undefined,
-    insideHeavyRun: ownGroup.includes(`/${HEAVY_RUN_SLICE}/`),
+    insideHeavyRun: ownGroup.includes(`/${slice}/`),
     totalMemory: NodeOS.totalmem(),
     availableMemory,
     self: {
