@@ -30,7 +30,9 @@ When it answers:
 
 To save the working copy over the master even where it changed, only when the user asks for that, call \`program_copy_back\` with \`wholeFile: true\`; T3 keeps the old master as \`<name>.backup-<time>.blend\`.
 
-After you edit a file open in the user's desktop Blender, run \`bpy.ops.ed.undo_push(message="…")\` so the change can be undone and counts as unsaved.`;
+After you edit a file open in the user's desktop Blender, run \`bpy.ops.ed.undo_push(message="…")\` so the change can be undone and counts as unsaved.
+
+To put a model into a scene, link the top collection of the model's master into the scene file and add a library override (\`override_hierarchy_create\`); never append it. The scene's animation then lives in the scene file, and one master can be animated differently in many scenes. Mark custom properties a scene animates as library-overridable in the part's file. Copy a part into the scene's folder only when the user asks to freeze the scene against later changes to the part, or when the scene needs its own edits to the part's mesh, which overrides can't hold. Never rename objects, collections or bones in a file that scenes link to: on reload, the scenes' overrides and animation no longer find them. If the user asks to, tell them that first and rename only once they confirm.`;
 
 /**
  * Blender, the first shipped profile. Its extension (`BlenderLaunch.ts`, the control add-on)
