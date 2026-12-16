@@ -36,6 +36,29 @@ const SEED_HOLDER_PREFIX = "\u001fstopgap ";
 export const seedKeyOf = (holder: string, script: string) =>
   jobKeyOf(`${SEED_HOLDER_PREFIX}${holder}`, script);
 
+/** Another process holds the file's lock: worth trying again shortly. */
+export const isBusy = (error: unknown) =>
+  typeof error === "object" &&
+  error !== null &&
+  "errcode" in error &&
+  typeof error.errcode === "number" &&
+  (error.errcode & 0xff) === 5;
+
+/**
+ * No busy timeout: SQLite waits for a lock synchronously, which would stall the whole server
+ * behind another process's transaction. A busy call throws at once and the caller retries.
+ */
+const openShared = (file: string, schema: string) => {
+  const db = new NodeSqlite.DatabaseSync(file, { timeout: 0 });
+  try {
+    db.exec(schema);
+    return db;
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+};
+
 /** A server process, told apart from a later one that reuses its pid. */
 export interface Owner {
   readonly pid: number;
@@ -54,11 +77,12 @@ export class HeavyRunClaims {
   }
 
   static open(file: string): HeavyRunClaims {
-    const db = new NodeSqlite.DatabaseSync(file, { timeout: 5_000 });
-    db.exec(
-      "CREATE TABLE IF NOT EXISTS claims (id TEXT PRIMARY KEY, ownerPid INTEGER NOT NULL, ownerStart TEXT NOT NULL)",
+    return new HeavyRunClaims(
+      openShared(
+        file,
+        "CREATE TABLE IF NOT EXISTS claims (id TEXT PRIMARY KEY, ownerPid INTEGER NOT NULL, ownerStart TEXT NOT NULL)",
+      ),
     );
-    return new HeavyRunClaims(db);
   }
 
   close(): void {
@@ -200,10 +224,8 @@ export class HeavyRunState {
 
   static open(file: string): HeavyRunState {
     // The default rollback journal: switching a new file to WAL fails with SQLITE_BUSY when
-    // two processes open it at once, before the busy timeout can help.
-    const db = new NodeSqlite.DatabaseSync(file, { timeout: 5_000 });
-    db.exec(SCHEMA);
-    return new HeavyRunState(db);
+    // two processes open it at once, before any retry can help.
+    return new HeavyRunState(openShared(file, SCHEMA));
   }
 
   close(): void {
