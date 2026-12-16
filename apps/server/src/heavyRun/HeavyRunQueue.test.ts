@@ -1293,7 +1293,8 @@ describe("HeavyRunQueue", () => {
           const failed = yield* Fiber.await(late);
           other.exec("ROLLBACK");
           other.close();
-          expect(Exit.isFailure(failed) && String(failed.cause)).toContain("database is locked");
+          expect(Exit.isFailure(failed)).toBe(true);
+          expect(String(Exit.isFailure(failed) && failed.cause)).toContain("database is locked");
         }),
       ),
   );
