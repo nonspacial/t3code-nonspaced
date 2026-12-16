@@ -3513,7 +3513,6 @@ const layerWsRpc = (
         );
         const processDiagnostics = yield* ProcessDiagnostics.ProcessDiagnostics;
         const triage = yield* TriageService.TriageService;
-        const hostResources = yield* HostResources.HostResources;
         const threadLoad = yield* ThreadLoad.ThreadLoad;
         const processResourceMonitor = yield* ProcessResourceMonitor.ProcessResourceMonitor;
         const relayClient = yield* RelayClient.RelayClient;
@@ -4389,12 +4388,7 @@ const layerWsRpc = (
               maxFiles: config.traceMaxFiles,
             }),
           [WS_METHODS.serverGetProcessDiagnostics]: (_input) => processDiagnostics.read,
-          [WS_METHODS.serverGetHostResources]: (input) =>
-            input.threadId === undefined
-              ? hostResources.read
-              : Effect.all([hostResources.read, threadLoad.read(input.threadId)], {
-                  concurrency: "unbounded",
-                }).pipe(Effect.map(([snapshot, load]) => ({ ...snapshot, ...load }))),
+          [WS_METHODS.serverGetHostResources]: (input) => threadLoad.read(input),
           [WS_METHODS.serverGetProcessResourceHistory]: (input) =>
             processResourceMonitor.readHistory(input),
           [WS_METHODS.serverGetUsageSummary]: (input) => usage.readSummary(input),

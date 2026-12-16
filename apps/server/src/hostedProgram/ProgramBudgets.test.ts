@@ -138,7 +138,7 @@ const setup = Effect.fnUntraced(function* () {
         profile,
         file,
         program: `${profile.name} (show)`,
-        holder: () => holder,
+        holders: () => holder.split(", "),
         root: () => root,
         onSample: (sample) => Queue.offer(samples, sample).pipe(Effect.asVoid),
       })

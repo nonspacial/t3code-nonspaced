@@ -434,7 +434,7 @@ export const make = Effect.fn("GpuMemory.make")(function* (settings: GpuSettings
   });
 
   /** amdgpu's card-wide counters; xe and i915 say nothing of use, so they don't count. */
-  const drmLoad = Effect.fnUntraced(function* (card: DrmCard) {
+  const drmLoad = Effect.fn("GpuMemory.drmLoad")(function* (card: DrmCard) {
     if (card.driver !== "amdgpu") return undefined;
     const device = path.join(drm, card.card, "device");
     const [totalBytes, usedBytes, busy] = yield* Effect.all([

@@ -641,11 +641,15 @@ const layerProgramBudgets = ProgramBudgets.layer.pipe(
   Layer.provide(layerHeavyRunQueue),
 );
 
+const layerHostResources = HostResources.layer.pipe(Layer.provide(layerNativeTelemetry));
+
 const layerResourceDiagnostics = Layer.mergeAll(
-  HostResources.layer.pipe(Layer.provide(layerNativeTelemetry)),
-  // The same GPU reader and program budgets hosted programs use, memoized by reference.
+  layerHostResources,
+  // The same host reader, GPU reader and program budgets as elsewhere, memoized by reference.
   ThreadLoad.layer.pipe(
-    Layer.provide(Layer.mergeAll(GpuMemory.layer, layerProgramBudgets, layerHeavyRunQueue)),
+    Layer.provide(
+      Layer.mergeAll(layerHostResources, GpuMemory.layer, layerProgramBudgets, layerHeavyRunQueue),
+    ),
   ),
   layerResourceTelemetry,
   ProcessDiagnostics.layer.pipe(Layer.provide(layerResourceTelemetry)),

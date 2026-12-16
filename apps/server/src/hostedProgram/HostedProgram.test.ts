@@ -17371,7 +17371,7 @@ describe("Memory budgets", () => {
       yield* awaitState((state) => state.status === "running");
       const [tracked] = budgets.tracked;
       expect(tracked?.program).toBe("FakeCAD (drawing.fcad)");
-      expect(tracked?.holder()).toBe(threadId);
+      expect(tracked?.holders()).toEqual([threadId]);
       // Counted by its whole process tree, from the helper down.
       expect(tracked?.root()).toEqual(expect.any(Number));
       const running = yield* service.runningPrograms.pipe(

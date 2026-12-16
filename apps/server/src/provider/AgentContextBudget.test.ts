@@ -206,11 +206,7 @@ const layerIdentityAndStores = Layer.mergeAll(
   AnalyticsService.layer,
   DocumentText.layer,
   EnvironmentThemeService.layer,
-  HostResources.layer,
-  Layer.succeed(
-    ThreadLoad.ThreadLoad,
-    ThreadLoad.ThreadLoad.of({ read: () => Effect.succeed({}), gpu: Effect.undefined }),
-  ),
+  ThreadLoad.layerTest.pipe(Layer.provideMerge(HostResources.layer)),
   ProjectStore.layer,
   ProjectionStoreV2.layer,
   PendingSettleScripts.layer,

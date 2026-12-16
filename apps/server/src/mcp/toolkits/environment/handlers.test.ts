@@ -158,13 +158,13 @@ const layerEnvironment = (
           capabilities: new Set(["orchestration" as const]),
           issuedAt: 0,
         }),
-        HostResources.layer.pipe(
-          Layer.provide(NativeTelemetryClient.layerTest()),
-          Layer.provide(layerSignIn),
-        ),
-        Layer.succeed(
-          ThreadLoad.ThreadLoad,
-          ThreadLoad.ThreadLoad.of({ read: () => Effect.succeed({}), gpu: Effect.undefined }),
+        ThreadLoad.layerTest.pipe(
+          Layer.provideMerge(
+            HostResources.layer.pipe(
+              Layer.provide(NativeTelemetryClient.layerTest()),
+              Layer.provide(layerSignIn),
+            ),
+          ),
         ),
       ),
     ),

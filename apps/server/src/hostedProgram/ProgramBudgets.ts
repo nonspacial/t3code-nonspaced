@@ -40,8 +40,8 @@ export interface ProgramShortfall {
 
 /** A running program's last sample: whose it is, its processes, and what they use. */
 export interface ProgramUse {
-  /** As `TrackedProgram.holder` gave it then. */
-  readonly holder: string;
+  /** As `TrackedProgram.holders` gave them then. */
+  readonly holders: ReadonlyArray<string>;
   readonly pids: ReadonlyArray<number>;
   readonly memoryBytes: number;
   /** Absent where it couldn't be read. */
@@ -56,7 +56,7 @@ export interface TrackedProgram {
   /** The program, and its file when it has one. */
   readonly program: string;
   /** The threads using it, read at each sample: a shared program is one holder naming them. */
-  readonly holder: () => string;
+  readonly holders: () => ReadonlyArray<string>;
   /** The root of its process tree (the hidden-display helper), once it has started. */
   readonly root: () => number | null;
   readonly onSample: (sample: ProgramSample) => Effect.Effect<void>;
@@ -137,6 +137,9 @@ const unreclaimableOf = (status: string) => {
 };
 
 const formatSize = HeavyRunQueue.formatSize;
+
+/** How the queue names a program's holders: `thread-1, thread-2`. */
+const holderOf = (holders: ReadonlyArray<string>) => holders.join(", ");
 
 const runHolder = (run: HeavyRun): HostedProgramMemoryHolder => ({
   kind: "heavyRun",
@@ -384,11 +387,11 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
         readings === undefined || readings.includes(null)
           ? undefined
           : readings.reduce<number>((sum, bytes) => sum + (bytes ?? 0), 0);
-      const holder = entry.program.holder();
-      entry.lastUse = { holder, pids, memoryBytes, gpuMemoryBytes };
+      const holders = entry.program.holders();
+      entry.lastUse = { holders, pids, memoryBytes, gpuMemoryBytes };
       if (entry.hold !== undefined) {
         yield* entry.hold.report({
-          holder,
+          holder: holderOf(holders),
           process: entry.rootStart,
           usedBytes: memoryBytes,
           gpuUsedBytes: gpuMemoryBytes,
@@ -420,7 +423,7 @@ export const make = Effect.fn("ProgramBudgets.make")(function* (settings: {
         : yield* queue.value
             .holdProgram({
               id: program.id,
-              holder: program.holder(),
+              holder: holderOf(program.holders()),
               program: program.program,
               profile: learnedUnder(program.profile, program.file),
               budgetBytes: budget.memoryBytes,

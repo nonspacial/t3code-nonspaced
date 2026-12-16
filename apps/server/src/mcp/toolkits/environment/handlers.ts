@@ -270,10 +270,11 @@ const gigabytes = (bytes: number) => Math.round((bytes / GB) * 10) / 10;
 const machine = Effect.gen(function* () {
   const hostResources = yield* HostResources.HostResources;
   const threadLoad = yield* ThreadLoad.ThreadLoad;
-  const [snapshot, pressure, gpu] = yield* Effect.all(
-    [hostResources.read, hostResources.readPressure, threadLoad.gpu],
+  const [snapshot, pressure] = yield* Effect.all(
+    [threadLoad.readMachine, hostResources.readPressure],
     { concurrency: "unbounded" },
   );
+  const gpu = snapshot.gpu;
   return {
     pressure: {
       memory: pressure.memory,

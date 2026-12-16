@@ -1,4 +1,9 @@
-import type { HostGpuSnapshot, HostThreadShare, ThreadId } from "@t3tools/contracts";
+import type {
+  HostGpuSnapshot,
+  HostResourcesInput,
+  HostResourcesSnapshot,
+  HostThreadShare,
+} from "@t3tools/contracts";
 import * as AgentScope from "@t3tools/shared/AgentScope";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";
@@ -10,27 +15,27 @@ import * as Option from "effect/Option";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as GpuMemory from "../hostedProgram/gpuMemory.ts";
 import * as ProgramBudgets from "../hostedProgram/ProgramBudgets.ts";
-
-export interface ThreadLoadReading {
-  readonly gpu?: HostGpuSnapshot;
-  readonly thread?: HostThreadShare;
-}
+import * as HostResources from "./HostResources.ts";
 
 /**
- * The machine's GPUs and what each thread's own processes use of them and of memory. One reading
- * serves every thread and client for a few seconds, and nothing reads while nobody asks.
+ * The machine's resources with its GPUs, and what each thread's own processes use of them and
+ * of memory. One GPU reading serves every thread and client for a few seconds, and nothing reads
+ * the GPU while nobody asks.
  */
 export class ThreadLoad extends Context.Service<
   ThreadLoad,
   {
-    readonly read: (threadId: ThreadId) => Effect.Effect<ThreadLoadReading>;
-    readonly gpu: Effect.Effect<HostGpuSnapshot | undefined>;
+    /** The machine's resources; naming a thread adds the GPUs and that thread's share. */
+    readonly read: (input: HostResourcesInput) => Effect.Effect<HostResourcesSnapshot>;
+    /** The machine's resources and GPUs, for agents comparing machines. */
+    readonly readMachine: Effect.Effect<HostResourcesSnapshot>;
   }
 >()("t3/resourceTelemetry/ThreadLoad") {}
 
 const CGROUP_ROOT = "/sys/fs/cgroup";
 
-export interface AgentUse {
+/** An agent's scope or a heavy run's: its processes and what they hold. */
+export interface ProcessUse {
   /** Undefined for a process several threads share. */
   readonly threadId: string | undefined;
   readonly pids: ReadonlyArray<number>;
@@ -62,9 +67,9 @@ const gpuSnapshot = (cards: ReadonlyArray<GpuMemory.GpuLoadCard>): HostGpuSnapsh
  * field out rather than reading smaller.
  */
 export const threadShares = (input: {
-  readonly agents: ReadonlyArray<AgentUse>;
+  readonly agents: ReadonlyArray<ProcessUse>;
   readonly programs: ReadonlyArray<ProgramBudgets.ProgramUse>;
-  readonly heavyRuns: ReadonlyArray<{ readonly holder: string; readonly usedBytes?: number }>;
+  readonly heavyRuns: ReadonlyArray<ProcessUse>;
   /** Undefined where no GPU's per-process memory can be read. */
   readonly gpuMemoryByPid: ReadonlyMap<number, number | null> | undefined;
   /** Undefined where per-process GPU time can't be read. */
@@ -76,27 +81,42 @@ export const threadShares = (input: {
     gpuMemory: number | undefined;
     busy: number;
   }
+  const emptySum = (): Sum => ({
+    memory: 0,
+    gpuMemory: input.gpuMemoryByPid === undefined ? undefined : 0,
+    busy: 0,
+  });
   const sums = new Map<string, Sum>();
   const sumOf = (threadId: string) => {
     let sum = sums.get(threadId);
     if (sum === undefined) {
-      sum = { memory: 0, gpuMemory: input.gpuMemoryByPid === undefined ? undefined : 0, busy: 0 };
+      sum = emptySum();
       sums.set(threadId, sum);
     }
     return sum;
   };
-  const addPids = (
+  /** `gpuMemory` is what the processes hold when already read, else read from their pids. */
+  const add = (
     sum: Sum,
-    pids: ReadonlyArray<number>,
-    gpuMemory: "fromPids" | number | undefined,
+    use: {
+      readonly pids: ReadonlyArray<number>;
+      readonly memoryBytes: number | undefined;
+      readonly gpuMemoryBytes?: number | undefined;
+    },
+    gpuMemory: "fromPids" | "given",
   ) => {
-    for (const pid of pids) sum.busy += input.busyByPid?.get(pid) ?? 0;
+    sum.memory =
+      sum.memory === undefined || use.memoryBytes === undefined
+        ? undefined
+        : sum.memory + use.memoryBytes;
+    for (const pid of use.pids) sum.busy += input.busyByPid?.get(pid) ?? 0;
     if (sum.gpuMemory === undefined) return;
-    if (gpuMemory !== "fromPids") {
-      sum.gpuMemory = gpuMemory === undefined ? undefined : sum.gpuMemory + gpuMemory;
+    if (gpuMemory === "given") {
+      sum.gpuMemory =
+        use.gpuMemoryBytes === undefined ? undefined : sum.gpuMemory + use.gpuMemoryBytes;
       return;
     }
-    for (const pid of pids) {
+    for (const pid of use.pids) {
       // Unlisted holds none; listed as null is unknown.
       const bytes = input.gpuMemoryByPid?.get(pid);
       if (bytes === null) {
@@ -106,30 +126,17 @@ export const threadShares = (input: {
       sum.gpuMemory += bytes ?? 0;
     }
   };
-  const addMemory = (sum: Sum, bytes: number | undefined) => {
-    sum.memory = sum.memory === undefined || bytes === undefined ? undefined : sum.memory + bytes;
-  };
-  for (const agent of input.agents) {
-    if (agent.threadId === undefined) continue;
-    const sum = sumOf(agent.threadId);
-    addMemory(sum, agent.memoryBytes);
-    addPids(sum, agent.pids, "fromPids");
+  for (const owned of [...input.agents, ...input.heavyRuns]) {
+    if (owned.threadId !== undefined) add(sumOf(owned.threadId), owned, "fromPids");
   }
-  // A program's holder names every thread using it; it is a thread's only when it names just one.
   for (const program of input.programs) {
-    const sum = sumOf(program.holder);
-    addMemory(sum, program.memoryBytes);
-    addPids(sum, program.pids, program.gpuMemoryBytes);
+    const [only, ...others] = program.holders;
+    if (only !== undefined && others.length === 0) add(sumOf(only), program, "given");
   }
-  for (const run of input.heavyRuns) addMemory(sumOf(run.holder), run.usedBytes ?? 0);
 
   const busyKnown = input.busyByPid !== undefined && input.cardCount > 0;
   return (threadId) => {
-    const sum = sums.get(threadId) ?? {
-      memory: 0,
-      gpuMemory: input.gpuMemoryByPid === undefined ? undefined : 0,
-      busy: 0,
-    };
+    const sum = sums.get(threadId) ?? emptySum();
     return {
       ...(sum.memory === undefined ? {} : { memoryBytes: sum.memory }),
       ...(sum.gpuMemory === undefined ? {} : { gpuMemoryBytes: sum.gpuMemory }),
@@ -156,54 +163,67 @@ const READING_TTL = "5 seconds";
 const make = Effect.fn("ThreadLoad.make")(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
   const agentScope = yield* AgentScope.AgentScope;
+  const hostResources = yield* HostResources.HostResources;
   const gpus = yield* GpuMemory.GpuMemory;
-  const budgets = yield* Effect.serviceOption(ProgramBudgets.ProgramBudgets);
+  const budgets = yield* ProgramBudgets.ProgramBudgets;
+  // The machine's queue is left out when its state folder can't be opened (server.ts).
   const queue = yield* Effect.serviceOption(HeavyRunQueue.HeavyRunQueue);
   const readText = (file: string) =>
     fileSystem.readFileString(file).pipe(Effect.orElseSucceed(() => undefined));
 
-  const agents = Effect.gen(function* () {
+  /** A cgroup's processes and what they can't give back; undefined once the cgroup is gone. */
+  const groupUse = Effect.fn("ThreadLoad.groupUse")(function* (
+    threadId: string | undefined,
+    controlGroup: string,
+  ) {
+    const [procs, stat] = yield* Effect.all([
+      readText(`${CGROUP_ROOT}${controlGroup}/cgroup.procs`),
+      readText(`${CGROUP_ROOT}${controlGroup}/memory.stat`),
+    ]);
+    if (procs === undefined) return undefined;
+    return {
+      threadId,
+      pids: pidsOf(procs),
+      memoryBytes: stat === undefined ? undefined : unreclaimableOf(stat),
+    } satisfies ProcessUse;
+  });
+
+  const owned = Effect.gen(function* () {
     const groups = yield* agentScope.controlGroups;
     if (groups === undefined) return undefined;
-    return yield* Effect.forEach(
-      groups.scopes,
-      (scope) =>
-        Effect.all([
-          readText(`${CGROUP_ROOT}${scope.path}/cgroup.procs`),
-          readText(`${CGROUP_ROOT}${scope.path}/memory.stat`),
-        ]).pipe(
-          Effect.map(([procs, stat]): AgentUse => ({
-            threadId: scope.threadId,
-            pids: pidsOf(procs ?? ""),
-            memoryBytes: stat === undefined ? undefined : unreclaimableOf(stat),
-          })),
-        ),
-      { concurrency: 4 },
-    );
+    const runs = Option.isNone(queue)
+      ? []
+      : yield* queue.value.runningGroups.pipe(Effect.orElseSucceed(() => []));
+    const [agents, heavyRuns] = yield* Effect.all([
+      Effect.forEach(groups.scopes, (scope) => groupUse(scope.threadId, scope.path), {
+        concurrency: 4,
+      }),
+      Effect.forEach(runs, (run) => groupUse(run.holder, run.controlGroup), { concurrency: 4 }),
+    ]);
+    return {
+      agents: agents.filter((use) => use !== undefined),
+      heavyRuns: heavyRuns.filter((use) => use !== undefined),
+    };
   });
 
   const sample = Effect.gen(function* () {
-    const agentUses = yield* agents;
+    const processes = yield* owned;
     // Without agent scopes a thread's own processes can't be told from the rest.
-    if (agentUses === undefined) {
+    if (processes === undefined) {
       return { gpu: gpuSnapshot((yield* gpus.load).cards), shareOf: undefined };
     }
-    const [load, gpuMemoryByPid, programs, status] = yield* Effect.all(
+    const [load, gpuMemoryByPid, programs] = yield* Effect.all(
       [
         gpus.load,
-        gpus.processes(agentUses.flatMap((agent) => agent.pids)),
-        Option.isNone(budgets) ? Effect.succeed([]) : budgets.value.uses,
-        Option.isNone(queue)
-          ? Effect.undefined
-          : queue.value.status.pipe(Effect.orElseSucceed(() => undefined)),
+        gpus.processes([...processes.agents, ...processes.heavyRuns].flatMap((use) => use.pids)),
+        budgets.uses,
       ],
       { concurrency: "unbounded" },
     );
     const gpu = gpuSnapshot(load.cards);
     const shareOf = threadShares({
-      agents: agentUses,
+      ...processes,
       programs,
-      heavyRuns: status?.running ?? [],
       gpuMemoryByPid: gpu === undefined ? undefined : gpuMemoryByPid,
       busyByPid: gpu === undefined ? undefined : load.busyByPid,
       cardCount: gpu?.names.length ?? 0,
@@ -219,15 +239,36 @@ const make = Effect.fn("ThreadLoad.make")(function* () {
   const reading = Cache.get(cache, "machine");
 
   return ThreadLoad.of({
-    read: Effect.fn("ThreadLoad.read")(function* (threadId) {
-      const { gpu, shareOf } = yield* reading;
+    read: Effect.fn("ThreadLoad.read")(function* (input) {
+      if (input.threadId === undefined) return yield* hostResources.read;
+      const [snapshot, { gpu, shareOf }] = yield* Effect.all([hostResources.read, reading], {
+        concurrency: "unbounded",
+      });
       return {
+        ...snapshot,
         ...(gpu === undefined ? {} : { gpu }),
-        ...(shareOf === undefined ? {} : { thread: shareOf(threadId) }),
+        ...(shareOf === undefined ? {} : { thread: shareOf(input.threadId) }),
       };
     }),
-    gpu: reading.pipe(Effect.map(({ gpu }) => gpu)),
+    readMachine: Effect.all([hostResources.read, reading], { concurrency: "unbounded" }).pipe(
+      Effect.map(([snapshot, { gpu }]) => (gpu === undefined ? snapshot : { ...snapshot, gpu })),
+      Effect.withSpan("ThreadLoad.readMachine"),
+    ),
   });
 });
 
 export const layer = Layer.effect(ThreadLoad, make());
+
+/** The machine's resources as `HostResources` reads them, with no GPU and no thread share. */
+export const layerTest = Layer.effect(
+  ThreadLoad,
+  Effect.gen(function* () {
+    const hostResources = yield* HostResources.HostResources;
+    return ThreadLoad.of({
+      read: Effect.fn("ThreadLoad.read")(function* () {
+        return yield* hostResources.read;
+      }),
+      readMachine: hostResources.read,
+    });
+  }),
+);
