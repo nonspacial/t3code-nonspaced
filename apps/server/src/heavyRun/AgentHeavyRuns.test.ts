@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Checks for a systemd user manager before the suite runs, and makes real folders.
+// oxlint-disable effecttsgo/node-builtin-import -- Checks for a systemd user manager before the suite runs, makes real folders, and watches what real processes write in them.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -6,20 +6,32 @@ import * as NodePath from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import { ThreadId } from "@t3tools/contracts";
+import {
+  EventId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import { ServerConfig } from "../config.ts";
-import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
-import type * as ThreadManagementTypes from "../orchestration-v2/ThreadManagementService.ts";
+import { idleThreadProjection, liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
+import { CodexProviderCapabilities } from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
+import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -31,6 +43,7 @@ import { cleanUpSlices, removeSlice, testSlice, userScopes } from "./realScopes.
 import { watchedFiles } from "./watchedFiles.testkit.ts";
 
 const threadId = ThreadId.make("thread-heavy-run-restart");
+const projectId = ProjectId.make("project-heavy-run-restart");
 
 const systemPath = process.env.PATH ?? "";
 
@@ -56,12 +69,86 @@ const folders = Effect.acquireRelease(
 );
 
 /**
- * One T3 server of one home: the real queue and host, the thread and its messages faked.
+ * The home's threads: a real orchestrator over its own database, holding one idle thread in
+ * Full access whose workspace is `root`. Every server of the home in a test shares it.
+ */
+const threadsOf = (root: string) =>
+  Effect.gen(function* () {
+    // The thread's provider, which no test asks to run a turn.
+    const provider = McpToolkitSupport.makeScriptedProviderAdapter({
+      instanceId: ProviderInstanceId.make("codex"),
+      driver: ProviderDriverKind.make("codex"),
+      model: "gpt-5",
+      cwd: root,
+      capabilities: CodexProviderCapabilities,
+      turns: [],
+    });
+    const context = yield* Layer.build(
+      McpToolkitSupport.makeMcpTestBaseLayer({
+        name: "agent-heavy-runs",
+        baseDir: root,
+        adapterRegistry: ProviderAdapterRegistry.layerSingle(provider),
+      }),
+    );
+    const at = DateTime.makeUnsafe(0);
+    yield* Context.get(context, ProjectStore.ProjectStoreV2).apply({
+      sequence: 1,
+      eventId: EventId.make("seed:project:heavy-run"),
+      aggregateKind: "project",
+      aggregateId: projectId,
+      occurredAt: DateTime.formatIso(at),
+      commandId: null,
+      causationEventId: null,
+      correlationId: null,
+      metadata: {},
+      type: "project.created",
+      payload: {
+        projectId,
+        title: "Project",
+        workspaceRoot: root,
+        defaultModelSelection: null,
+        scripts: [],
+        createdAt: DateTime.formatIso(at),
+        updatedAt: DateTime.formatIso(at),
+      },
+    });
+    yield* Context.get(context, EventSink.EventSinkV2).write({
+      events: [
+        {
+          id: EventId.make("seed:thread:heavy-run"),
+          type: "thread.created",
+          threadId,
+          occurredAt: at,
+          payload: idleThreadProjection({
+            ...liveThreadShell(threadId, { activeRunId: null }),
+            projectId,
+            worktreePath: root,
+          }).thread,
+        },
+      ],
+    });
+    return Context.pick(
+      ThreadManagement.ThreadManagementService,
+      ProjectService.ProjectService,
+      ServerSettings.ServerSettingsService,
+      ServerConfig,
+    )(context);
+  });
+type Threads = Effect.Success<ReturnType<typeof threadsOf>>;
+
+/** What the home's servers told the thread. */
+const sentTo = (threads: Threads) =>
+  Context.get(threads, ThreadManagement.ThreadManagementService)
+    .getThreadRecords(threadId, ["messages"])
+    .pipe(Effect.map(({ messages }) => messages.map((message) => message.text)));
+
+/**
+ * One T3 server of one home: the real queue and host, over the home's real threads.
  * `agentBin` is T3's folder of commands for agents, such as its `blender` shim.
  */
 const server = (
   root: string,
-  sends: Array<ThreadManagementTypes.ThreadManagementSendInput>,
+  threads: Threads,
   agentBin?: string,
   /** Told of each journal this server removes, once it is gone. */
   forgotten?: Queue.Queue<string>,
@@ -77,20 +164,7 @@ const server = (
     ),
     Layer.provide(
       Layer.mergeAll(
-        Layer.mock(ThreadManagement.ThreadManagementService)({
-          getThreadShell: (id) => Effect.succeed({ ...liveThreadShell(id), worktreePath: root }),
-          // No turn is ever stopped here.
-          getThreadRecords: () => Effect.succeed({ turnItems: [] } as never),
-          // The test reads only what was sent, not what a landed send returns.
-          sendToThread: (send) =>
-            Effect.sync(() => {
-              sends.push(send);
-              return {} as ThreadManagementTypes.ThreadManagementSendResult;
-            }),
-        }),
-        Layer.mock(ProjectService.ProjectService)({}),
-        Layer.mock(ServerSettings.ServerSettingsService)({ managedPolicy: undefined }),
-        ServerConfig.layerTest(root, NodePath.join(root, "home")),
+        Layer.succeedContext(threads),
         SecureRandom.layerWebCrypto,
         Layer.succeed(AgentScope, {
           ...AgentScope.defaultValue(),
@@ -111,22 +185,24 @@ const server = (
   );
 
 /**
- * A real process's file, such as the log its wrapper opens or the exit code it leaves, within
- * `seconds`. Only for what a process outside the test writes: what T3 does is waited on.
+ * Once `check` holds of what a real process wrote under `root`, such as the log its wrapper
+ * opens or the exit code it leaves: looked at again as each change there lands. Only for what a
+ * process outside the test writes: what T3 does is waited on.
  */
-const eventually = (check: () => boolean, seconds = 30) =>
-  Effect.promise(() => expect.poll(check, { timeout: seconds * 1000 }).toBe(true)).pipe(
-    Effect.as(true),
-  );
-
-/** What T3 does in reply to a real process, such as reporting it once it ends, within `seconds`. */
-const within = <A, E, R>(seconds: number, effect: Effect.Effect<A, E, R>) =>
-  effect.pipe(
-    Effect.timeoutOrElse({
-      duration: `${seconds} seconds`,
-      orElse: () => Effect.die(`not done within ${seconds} s`),
-    }),
-  );
+const written = (root: string, check: () => boolean) =>
+  Effect.gen(function* () {
+    const held = yield* Deferred.make<void>();
+    const look = () => {
+      if (check()) Deferred.doneUnsafe(held, Effect.void);
+    };
+    // Watching before the first look, so no change between the two goes unseen.
+    yield* Effect.acquireRelease(
+      Effect.sync(() => NodeFS.watch(root, { recursive: true }, look)),
+      (watcher) => Effect.sync(() => watcher.close()),
+    );
+    look();
+    yield* Deferred.await(held);
+  }).pipe(Effect.scoped);
 
 /** A server of another process on a machine it finds without scopes, such as a sandboxed one. */
 const scopelessHost = Layer.effect(
@@ -146,9 +222,9 @@ it.live.skipIf(!userScopes)(
   () =>
     Effect.gen(function* () {
       const root = yield* folders;
-      const sends: Array<ThreadManagementTypes.ThreadManagementSendInput> = [];
+      const threads = yield* threadsOf(root);
       const runs = Context.get(
-        yield* Layer.build(server(root, sends)),
+        yield* Layer.build(server(root, threads)),
         AgentHeavyRuns.AgentHeavyRuns,
       );
       const go = NodePath.join(root, "go");
@@ -163,21 +239,21 @@ it.live.skipIf(!userScopes)(
         NodeFS.existsSync(output)
           ? NodeFS.readdirSync(output).find((name) => name.endsWith(".log"))
           : undefined;
-      yield* eventually(
+      yield* written(
+        root,
         () =>
           log() !== undefined &&
           NodeFS.readFileSync(NodePath.join(output, log()!), "utf8").includes("started"),
-        20,
       );
       const id = log()!.replace(/\.log$/, "");
       // Another server of the home starts without scopes while the run goes on.
-      yield* Layer.build(server(root, sends, undefined, undefined, scopelessHost));
+      yield* Layer.build(server(root, threads, undefined, undefined, scopelessHost));
       expect(NodeFS.readdirSync(output).toSorted()).toEqual([`${id}.json`, `${id}.log`]);
       NodeFS.writeFileSync(go, "");
-      const ended = yield* within(30, Fiber.join(call));
+      const ended = yield* Fiber.join(call);
       expect(ended).toMatchObject({ id, status: "finished", exitCode: 0 });
       expect(ended.output).toContain("done");
-      expect(sends).toEqual([]);
+      expect(yield* sentTo(threads)).toEqual([]);
     }).pipe(Effect.scoped),
 );
 
@@ -195,10 +271,10 @@ it.live.skipIf(!userScopes)(
   () =>
     Effect.gen(function* () {
       const root = yield* folders;
-      const sends: Array<ThreadManagementTypes.ThreadManagementSendInput> = [];
+      const threads = yield* threadsOf(root);
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const context = yield* Layer.build(server(root, sends));
+          const context = yield* Layer.build(server(root, threads));
           const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
           const call = yield* runs.run({ threadId, command: "sleep 60" }).pipe(Effect.forkChild);
           const output = NodePath.join(root, "queue", "output");
@@ -207,7 +283,7 @@ it.live.skipIf(!userScopes)(
               ? NodeFS.readdirSync(output).filter((name) => name.endsWith(".log"))
               : [];
           // The wrapper, a real process, opens the run's log once the command is launched.
-          yield* eventually(() => logs().length > 0, 20);
+          yield* written(root, () => logs().length > 0);
           const id = logs()[0]!.replace(/\.log$/, "");
           const asked = yield* runs.cancel({ threadId, id });
           expect(asked.next).toContain("Cancel requested");
@@ -216,7 +292,7 @@ it.live.skipIf(!userScopes)(
         }),
       );
       expect(lastRecord(root)).toMatchObject({ outcome: "cancelled", exitCode: 143 });
-      expect(sends).toEqual([]);
+      expect(yield* sentTo(threads)).toEqual([]);
     }),
 );
 
@@ -256,7 +332,7 @@ it.live.skipIf(!userScopes)(
   () =>
     Effect.gen(function* () {
       const root = yield* folders;
-      const context = yield* Layer.build(server(root, []));
+      const context = yield* Layer.build(server(root, yield* threadsOf(root)));
       const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
       const ended = yield* runs.run({ threadId, command: "HF_TOKEN=secret123 sh -c 'exit 3'" });
       expect(ended).toMatchObject({ status: "finished", exitCode: 3 });
@@ -274,7 +350,7 @@ it.live.skipIf(!userScopes)(
 it.live.skipIf(!userScopes)("keeps a tool run's journal, output and exit code to its user", () =>
   Effect.gen(function* () {
     const root = yield* folders;
-    const context = yield* Layer.build(server(root, []));
+    const context = yield* Layer.build(server(root, yield* threadsOf(root)));
     const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
     const queue = Context.get(context, HeavyRunQueue.HeavyRunQueue);
     const output = NodePath.join(root, "queue", "output");
@@ -282,7 +358,7 @@ it.live.skipIf(!userScopes)("keeps a tool run's journal, output and exit code to
     const files = () => (NodeFS.existsSync(output) ? NodeFS.readdirSync(output) : []);
     const call = yield* runs.run({ threadId, command: "sleep 60" }).pipe(Effect.forkChild);
     // The wrapper, a real process, opens the run's log once the command is launched.
-    yield* eventually(() => files().some((name) => name.endsWith(".log")), 20);
+    yield* written(root, () => files().some((name) => name.endsWith(".log")));
     const id = files()
       .find((name) => name.endsWith(".log"))!
       .replace(/\.log$/, "");
@@ -311,7 +387,7 @@ it.live.skipIf(!userScopes)(
   () =>
     Effect.gen(function* () {
       const root = yield* folders;
-      const sends: Array<ThreadManagementTypes.ThreadManagementSendInput> = [];
+      const threads = yield* threadsOf(root);
       const output = NodePath.join(root, "queue", "output");
       const named = (suffix: string) =>
         NodeFS.existsSync(output)
@@ -322,7 +398,7 @@ it.live.skipIf(!userScopes)(
       // The first server starts a run, its call goes away while it runs, and the server stops.
       yield* Effect.scoped(
         Effect.gen(function* () {
-          const context = yield* Layer.build(server(root, sends));
+          const context = yield* Layer.build(server(root, threads));
           const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
           const call = yield* runs
             .run({
@@ -333,13 +409,13 @@ it.live.skipIf(!userScopes)(
             .pipe(Effect.forkChild);
           // Launched, though the tool may not have seen it start: the run is the thread's now.
           // The wrapper, a real process, opens the log; systemd can be slow to start it here.
-          yield* eventually(() => named(".log").length > 0, 60);
+          yield* written(root, () => named(".log").length > 0);
           yield* Fiber.interrupt(call);
         }),
       );
       NodeFS.writeFileSync(go, "");
       // The real process sees the file within its 0.2 s loop and leaves its exit code.
-      yield* eventually(() => named(".exit").length > 0, 30);
+      yield* written(root, () => named(".exit").length > 0);
       const id = named(".exit")[0]!.replace(/\.exit$/, "");
       // Another home reads the queue: the run is over, so its row goes.
       const other = yield* Layer.build(
@@ -355,11 +431,11 @@ it.live.skipIf(!userScopes)(
       const forgotten = yield* Queue.unbounded<string>();
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* Layer.build(server(root, sends, undefined, forgotten));
-          expect(yield* within(30, Queue.take(forgotten))).toBe(id);
+          yield* Layer.build(server(root, threads, undefined, forgotten));
+          expect(yield* Queue.take(forgotten)).toBe(id);
         }),
       );
-      expect(sends[0]!.text).toMatch(/finished with exit code 5\b/);
+      expect((yield* sentTo(threads))[0]).toMatch(/finished with exit code 5\b/);
       const records = NodeFS.readFileSync(NodePath.join(root, "queue", "runs.jsonl"), "utf8")
         .trim()
         .split("\n")
@@ -384,7 +460,7 @@ it.live.skipIf(!userScopes)("a tool run finds T3's commands first, as the agent'
     NodeFS.writeFileSync(NodePath.join(agentBin, "blender"), '#!/bin/sh\necho "T3 blender $*"\n', {
       mode: 0o755,
     });
-    const context = yield* Layer.build(server(root, [], agentBin));
+    const context = yield* Layer.build(server(root, yield* threadsOf(root), agentBin));
     const runs = Context.get(context, AgentHeavyRuns.AgentHeavyRuns);
     for (const command of ["blender -b scene.blend", "blender -b scene.blend && true"]) {
       const ended = yield* runs.run({ threadId, command });
@@ -437,35 +513,63 @@ it.live.skipIf(!userScopes)(
     }).pipe(Effect.scoped),
 );
 
-it.live.skipIf(!userScopes)("runs a relative command as the shell would, through a symlink", () =>
-  Effect.gen(function* () {
-    const root = yield* folders;
-    const work = NodePath.join(root, "work");
-    NodeFS.mkdirSync(NodePath.join(root, "real", "sub"), { recursive: true });
-    NodeFS.mkdirSync(work);
-    NodeFS.symlinkSync(NodePath.join(root, "real", "sub"), NodePath.join(work, "alias"));
-    const script = (said: string) => `#!/bin/sh\necho ${said}\n`;
-    NodeFS.writeFileSync(NodePath.join(root, "real", "job"), script("real"), { mode: 0o755 });
-    NodeFS.writeFileSync(NodePath.join(work, "job"), script("wrong"), { mode: 0o755 });
-    const context = yield* Layer.build(
-      HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
-        Layer.provide(hostOn(TEST_SLICE)),
-        Layer.provide(SecureRandom.layerWebCrypto),
-        Layer.provideMerge(NodeServices.layer),
-      ),
-    );
-    const chunks: Array<Uint8Array> = [];
-    yield* Context.get(context, HeavyRunQueue.HeavyRunQueue)
-      .request({
-        holder: "spelling test",
-        command: "./alias/../job",
-        args: [],
-        cwd: work,
-        onOutput: (chunk) => Effect.sync(() => chunks.push(chunk)),
-      })
-      .pipe(Stream.runDrain);
-    expect(Buffer.concat(chunks).toString()).toBe("real\n");
-  }).pipe(Effect.scoped),
+it.live.skipIf(!userScopes)(
+  "runs a relative command, or one on an empty or relative PATH entry, as the shell would in the run's folder, through a symlink",
+  () =>
+    Effect.gen(function* () {
+      const root = yield* folders;
+      const work = NodePath.join(root, "work");
+      NodeFS.mkdirSync(NodePath.join(root, "real", "sub"), { recursive: true });
+      NodeFS.mkdirSync(work);
+      NodeFS.symlinkSync(NodePath.join(root, "real", "sub"), NodePath.join(work, "alias"));
+      const script = (said: string) => `#!/bin/sh\necho ${said}\n`;
+      NodeFS.writeFileSync(NodePath.join(root, "real", "job"), script("real"), { mode: 0o755 });
+      NodeFS.writeFileSync(NodePath.join(work, "job"), script("wrong"), { mode: 0o755 });
+      const tool = (folder: string, said: string) => {
+        for (const at of [folder, NodePath.join(folder, "bin")]) {
+          NodeFS.mkdirSync(at, { recursive: true });
+          NodeFS.writeFileSync(NodePath.join(at, "tool"), script(said), { mode: 0o755 });
+        }
+      };
+      tool(work, "run folder");
+      // The server's own folder has a tool of that name too.
+      const server = NodePath.join(root, "server");
+      tool(server, "server folder");
+      const context = yield* Layer.build(
+        HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
+          Layer.provide(hostOn(TEST_SLICE)),
+          Layer.provide(SecureRandom.layerWebCrypto),
+          Layer.provideMerge(NodeServices.layer),
+        ),
+      );
+      // Only after the queue is built: the working directory it reads is kept for the whole
+      // process, and this folder is gone once the case ends.
+      const before = process.cwd();
+      process.chdir(server);
+      yield* Effect.addFinalizer(() => Effect.sync(() => process.chdir(before)));
+      const said = Effect.fnUntraced(function* (command: string, env?: Record<string, string>) {
+        const chunks: Array<Uint8Array> = [];
+        yield* Context.get(context, HeavyRunQueue.HeavyRunQueue)
+          .request({
+            holder: "spelling test",
+            command,
+            args: [],
+            cwd: work,
+            ...(env === undefined ? {} : { env }),
+            onOutput: (chunk) => Effect.sync(() => chunks.push(chunk)),
+          })
+          .pipe(Stream.runDrain);
+        return Buffer.concat(chunks).toString();
+      });
+      expect(yield* said("./alias/../job")).toBe("real\n");
+      // An empty entry is the folder itself; a relative one, a folder under it.
+      for (const entries of [`:${systemPath}`, `bin:${systemPath}`]) {
+        expect([entries.split(":")[0], yield* said("tool", { PATH: entries })]).toEqual([
+          entries.split(":")[0],
+          "run folder\n",
+        ]);
+      }
+    }).pipe(Effect.scoped),
 );
 
 it.live.skipIf(!userScopes)(
@@ -506,54 +610,5 @@ it.live.skipIf(!userScopes)(
       // Cut in place: the same file, and the run's next line went to its new end, leaving no hole.
       expect(kept.includes(0)).toBe(false);
       expect(inodes[1]).toBe(inodes[0]);
-    }).pipe(Effect.scoped),
-);
-
-it.live.skipIf(!userScopes)(
-  "finds a command on an empty or relative PATH entry in the run's folder",
-  () =>
-    Effect.gen(function* () {
-      const root = yield* folders;
-      const tool = (folder: string, said: string) => {
-        for (const at of [folder, NodePath.join(folder, "bin")]) {
-          NodeFS.mkdirSync(at, { recursive: true });
-          NodeFS.writeFileSync(NodePath.join(at, "tool"), `#!/bin/sh\necho ${said}\n`, {
-            mode: 0o755,
-          });
-        }
-      };
-      const work = NodePath.join(root, "work");
-      tool(work, "run folder");
-      // The server's own folder has a tool of that name too.
-      const server = NodePath.join(root, "server");
-      tool(server, "server folder");
-      const before = process.cwd();
-      process.chdir(server);
-      yield* Effect.addFinalizer(() => Effect.sync(() => process.chdir(before)));
-      const context = yield* Layer.build(
-        HeavyRunQueue.layer({ stateDir: NodePath.join(root, "queue") }).pipe(
-          Layer.provide(hostOn(TEST_SLICE)),
-          Layer.provide(SecureRandom.layerWebCrypto),
-          Layer.provideMerge(NodeServices.layer),
-        ),
-      );
-      // An empty entry is the folder itself; a relative one, a folder under it.
-      for (const entries of [`:${systemPath}`, `bin:${systemPath}`]) {
-        const chunks: Array<Uint8Array> = [];
-        yield* Context.get(context, HeavyRunQueue.HeavyRunQueue)
-          .request({
-            holder: "path test",
-            command: "tool",
-            args: [],
-            cwd: work,
-            env: { PATH: entries },
-            onOutput: (chunk) => Effect.sync(() => chunks.push(chunk)),
-          })
-          .pipe(Stream.runDrain);
-        expect([entries.split(":")[0], Buffer.concat(chunks).toString()]).toEqual([
-          entries.split(":")[0],
-          "run folder\n",
-        ]);
-      }
     }).pipe(Effect.scoped),
 );

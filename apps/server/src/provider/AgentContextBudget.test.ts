@@ -15,6 +15,7 @@ import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 import { HttpClient, HttpClientResponse } from "effect/http";
 
+import * as HostedProgramServices from "../../testkit/HostedProgramServices.ts";
 import * as AssetSigner from "../assets/AssetSigner.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
@@ -31,11 +32,6 @@ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
 import * as IssueService from "../issue/IssueService.ts";
 import * as IssueTrackerConnections from "../issue/IssueTrackerConnections.ts";
 import * as IssueTrackerRegistry from "../issue/IssueTrackerRegistry.ts";
-import * as HostedBlenderAgents from "../hostedProgram/HostedBlenderAgents.ts";
-import * as HostedProgram from "../hostedProgram/HostedProgram.ts";
-import * as HostedProgramProfiles from "../hostedProgram/HostedProgramProfiles.ts";
-import * as ProgramAgentSettings from "../hostedProgram/ProgramAgentSettings.ts";
-import * as ProgramMcpProxy from "../hostedProgram/ProgramMcpProxy.ts";
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import * as McpSessionRegistryTestkit from "../mcp/McpSessionRegistry.testkit.ts";
@@ -308,19 +304,12 @@ const layerPeersAndHandoff = Layer.mergeAll(
   ThreadIssueService.layer,
 ).pipe(Layer.provideMerge(layerPeerForwarding));
 
-// Only the hosted program tools' descriptions are measured; nothing here runs a program.
-const layerUnusedHostedPrograms = Layer.mergeAll(
-  Layer.mock(HostedProgram.HostedProgram)({}),
-  Layer.mock(HostedBlenderAgents.HostedBlenderAgents)({}),
-  Layer.mock(ProgramAgentSettings.ProgramAgentSettings)({}),
-  Layer.mock(ProgramMcpProxy.ProgramMcpProxy)({}),
-  Layer.mock(HostedProgramProfiles.HostedProgramProfiles)({}),
-);
-
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(layerPeersAndHandoff),
-  Layer.provide(layerUnusedHostedPrograms),
+  Layer.provide(
+    HostedProgramServices.layerHostedProgramServices.pipe(Layer.provide(layerPeersAndHandoff)),
+  ),
 );
 
 const utf8Bytes = (text: string) => Buffer.byteLength(text, "utf8");

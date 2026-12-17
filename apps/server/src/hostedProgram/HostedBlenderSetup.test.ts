@@ -1,85 +1,20 @@
-// oxlint-disable effecttsgo/node-builtin-import -- the tests write stand-in tools and a fake /etc and /dev to a temp folder.
+// oxlint-disable effecttsgo/node-builtin-import -- the tests write stand-in MCP servers into the fake host.
 import * as NodeFS from "node:fs";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, describe, expect, it } from "@effect/vitest";
-import {
-  type HostedBlenderSetupState,
-  type ServerSettingsPatch,
-  ProjectId,
-} from "@t3tools/contracts";
-import * as HostProcess from "@t3tools/shared/HostProcess";
-import { applyServerSettingsPatch } from "@t3tools/shared/serverSettings";
+import { assert, expect, it } from "@effect/vitest";
+import { type HostedBlenderSetupState } from "@t3tools/contracts";
 import * as Context from "effect/Context";
-import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
-import * as BlenderDetection from "../blend/BlenderDetection.ts";
-import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
-import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import * as ProcessRunner from "../processRunner.ts";
-import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import * as ProjectService from "../project/ProjectService.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
-import * as ServerConfig from "../config.ts";
+import * as HostedBlenderHost from "../../testkit/HostedBlenderHost.ts";
+import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import * as HiddenDisplayBinary from "./HiddenDisplayBinary.ts";
 import * as HostedBlenderSetup from "./HostedBlenderSetup.ts";
-
-const scratchProjectId = ProjectId.make("project-scratch");
-
-const tempDir = Effect.acquireRelease(
-  Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-hosted-setup-"))),
-  (dir) => Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
-);
-
-const script = (file: string, body: string) => {
-  NodeFS.mkdirSync(NodePath.dirname(file), { recursive: true });
-  NodeFS.writeFileSync(file, `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-  return file;
-};
-
-/**
- * An Arch host with a GPU, labwc 0.9 and GStreamer 1.26. The helper's probe logs each run to
- * `probes` and answers x264enc; `labwc` is removable to show "Check again" seeing the change.
- */
-const fakeHost = (dir: string) => {
-  const bin = NodePath.join(dir, "bin");
-  const root = NodePath.join(dir, "root");
-  const probes = NodePath.join(dir, "probes");
-  script(NodePath.join(bin, "labwc"), 'echo "labwc 0.9.2 (+xwayland)"');
-  script(
-    NodePath.join(bin, "gst-inspect-1.0"),
-    'echo "gst-inspect-1.0 version 1.26.5"; echo "GStreamer 1.26.5"',
-  );
-  const helper = script(
-    NodePath.join(dir, "helper"),
-    // Shell builtins only: the check runs it without a PATH.
-    `[ "$1" = probe ] || exit 2\necho run >> "${probes}"\necho '{"encoder":"x264enc"}'`,
-  );
-  NodeFS.mkdirSync(NodePath.join(root, "etc"), { recursive: true });
-  NodeFS.writeFileSync(
-    NodePath.join(root, "etc", "os-release"),
-    'ID=arch\nPRETTY_NAME="Arch Linux"\n',
-  );
-  NodeFS.mkdirSync(NodePath.join(root, "dev", "dri"), { recursive: true });
-  NodeFS.writeFileSync(NodePath.join(root, "dev", "dri", "renderD128"), "");
-  const blender = script(NodePath.join(dir, "blender"), "exit 0");
-  return {
-    bin,
-    root,
-    helper,
-    blender,
-    probeCount: () =>
-      NodeFS.existsSync(probes) ? NodeFS.readFileSync(probes, "utf8").split("\n").length - 1 : 0,
-  };
-};
 
 /**
  * Blender Lab's `blmcp`, as far as setup sees it: it answers `initialize` and `tools/list` over
@@ -147,105 +82,31 @@ const consoleScript = (file: string, module: string) => {
 };
 
 interface Options {
-  readonly host: ReturnType<typeof fakeHost>;
-  readonly home: string;
-  readonly platform?: NodeJS.Platform;
+  readonly host: HostedBlenderHost.FakeBlenderHost;
   readonly enabled?: boolean;
   readonly blenderMcpPath?: string;
-  /** T3 ships no hidden display helper for this host, as on a musl or riscv64 Linux. */
-  readonly helperUnsupported?: boolean;
-  /** Settings written while the service runs, as the Settings page's switch does. */
-  readonly settingsChanges?: Queue.Queue<ServerSettingsPatch>;
 }
 
-/** Settings whose changes reach `subscribeChanges`, which `layerTest` never streams. */
-const changingSettings = (
-  initial: ServerSettingsPatch,
-  changes: Queue.Queue<ServerSettingsPatch>,
-) =>
-  Layer.effect(
-    ServerSettings.ServerSettingsService,
-    Effect.gen(function* () {
-      const base = yield* ServerSettings.ServerSettingsService;
-      let current = applyServerSettingsPatch(yield* base.getSettings, initial);
-      return {
-        ...base,
-        getSettings: Effect.sync(() => current),
-        subscribeChanges: Effect.succeed(
-          Stream.fromQueue(changes).pipe(
-            Stream.map((patch) => {
-              current = applyServerSettingsPatch(current, patch);
-              return current;
-            }),
-          ),
-        ),
-      };
-    }),
-  ).pipe(Layer.provide(ServerSettings.ServerSettingsService.layerTest()));
+/** T3's own thread, project and settings services, which every setup here starts over. */
+const support = McpToolkitSupport.makeMcpTestBaseLayer({
+  prefix: "t3-hosted-setup-",
+  name: "hosted-setup",
+});
 
-const setupFor = (options: Options) =>
-  Layer.effect(
-    HostedBlenderSetup.HostedBlenderSetup,
-    HostedBlenderSetup.makeWith({ systemRoot: options.host.root }),
-  ).pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ProcessRunner.layer,
-        options.settingsChanges
-          ? changingSettings(
-              { hostedBlenderEnabled: options.enabled ?? true },
-              options.settingsChanges,
-            )
-          : ServerSettings.ServerSettingsService.layerTest({
-              hostedBlenderEnabled: options.enabled ?? true,
-              blenderMcpPath: options.blenderMcpPath ?? "",
-            }),
-        Layer.succeed(BlenderDetection.BlenderDetection, {
-          find: Effect.succeed({ path: options.host.blender, version: "5.0.1" }),
-        }),
-        Layer.succeed(HiddenDisplayBinary.HiddenDisplayBinary, {
-          resolve: options.helperUnsupported
-            ? Effect.fail(
-                new HiddenDisplayBinary.HiddenDisplayBinaryUnsupported({
-                  platform: "linux",
-                  architecture: "riscv64",
-                }),
-              )
-            : Effect.succeed(options.host.helper),
-        }),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          namedProjectsRoot: "/unused",
-          ensureScratchProject: Effect.succeed({ projectId: scratchProjectId }),
-        }),
-        Layer.mock(ProjectService.ProjectService)({
-          getById: (projectId) =>
-            Effect.succeedSome({
-              id: projectId,
-              workspaceRoot: options.home,
-              title: "No project",
-            } as never),
-        }),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-        Layer.mock(ThreadLaunch.ThreadLaunchService)({
-          launch: () => Effect.die("not used"),
-        }),
-        Layer.mock(ThreadManagement.ThreadManagementService)({
-          waitForThread: () => Effect.never,
-        }),
-        SecureRandom.layerWebCrypto,
-        Layer.succeed(HostProcess.Platform, options.platform ?? "linux"),
-        Layer.succeed(HostProcess.Environment, { PATH: options.host.bin }),
-        Layer.succeed(HostProcess.HomeDirectory, options.home),
-        ServerConfig.layerTest(options.home, NodePath.join(options.home, "t3")),
-      ),
+/** A setup as the server starts it on the fake host, with settings as the person left them. */
+const serviceFor = Effect.fnUntraced(function* (options: Options) {
+  const base = yield* Effect.context<Layer.Success<typeof support>>();
+  yield* Context.get(base, ServerSettings.ServerSettingsService).updateSettings({
+    hostedBlenderEnabled: options.enabled ?? true,
+    blenderMcpPath: options.blenderMcpPath ?? "",
+  });
+  const context = yield* Layer.build(
+    HostedBlenderHost.layerHostedBlenderSetup(options.host).pipe(
+      Layer.provide(Layer.succeedContext(base)),
     ),
-    Layer.provideMerge(NodeServices.layer),
   );
-
-const serviceFor = (options: Options) =>
-  Layer.build(setupFor(options)).pipe(
-    Effect.map((context) => Context.get(context, HostedBlenderSetup.HostedBlenderSetup)),
-  );
+  return Context.get(context, HostedBlenderSetup.HostedBlenderSetup);
+});
 
 /** Collects the service's state into a queue, and waits for a state matching `until`. */
 const watch = (service: HostedBlenderSetup.HostedBlenderSetup["Service"]) =>
@@ -264,12 +125,13 @@ const checkedResult = (state: HostedBlenderSetupState) => {
   return state.result;
 };
 
-describe("HostedBlenderSetup", () => {
-  it.live("checks on first use, with a test encode through the helper, and remembers it", () =>
+// Live services: the checks run real processes under their own timeouts.
+it.layer(support, { excludeTestServices: true })("HostedBlenderSetup", (it) => {
+  it.effect("checks on first use, with a test encode through the helper, and remembers it", () =>
     Effect.gen(function* () {
-      const dir = yield* tempDir;
-      const host = fakeHost(dir);
-      const service = yield* serviceFor({ host, home: dir });
+      const dir = yield* HostedBlenderHost.tempDir("t3-hosted-setup-");
+      const host = HostedBlenderHost.makeFakeBlenderHost(dir);
+      const service = yield* serviceFor({ host });
       const next = yield* watch(service);
       yield* service.ensureChecked;
       const result = checkedResult(yield* next((state) => state.result !== null));
@@ -283,7 +145,7 @@ describe("HostedBlenderSetup", () => {
       expect(host.probeCount()).toBe(1);
 
       // labwc goes away, but the remembered result stands until "Check again".
-      NodeFS.rmSync(NodePath.join(host.bin, "labwc"));
+      host.removeLabwc();
       yield* service.ensureChecked;
       const again = yield* watch(service);
       expect(checkedResult(yield* again((state) => state.result !== null)).ready).toBe(true);
@@ -298,7 +160,7 @@ describe("HostedBlenderSetup", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("reports an official server that doesn't answer as failed, giving agents nothing", () =>
+  it.effect("reports an official server that doesn't answer as failed, giving agents nothing", () =>
     Effect.gen(function* () {
       // Silent, or answering in any way agents couldn't use.
       for (const marker of [
@@ -311,11 +173,11 @@ describe("HostedBlenderSetup", () => {
         "badtool",
         "badschema",
       ]) {
-        const dir = yield* tempDir;
-        const host = fakeHost(dir);
+        const dir = yield* HostedBlenderHost.tempDir("t3-hosted-setup-");
+        const host = HostedBlenderHost.makeFakeBlenderHost(dir);
         const mcp = consoleScript(NodePath.join(dir, ".local", "bin", "blender-mcp"), "blmcp");
         NodeFS.writeFileSync(NodePath.join(dir, ".local", "bin", marker), "");
-        const service = yield* serviceFor({ host, home: dir });
+        const service = yield* serviceFor({ host });
         yield* service.ensureChecked;
         const result = checkedResult(
           yield* (yield* watch(service))((state) => state.result !== null),
@@ -332,17 +194,17 @@ describe("HostedBlenderSetup", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("hands agents the official Blender MCP, never the third-party one", () =>
+  it.effect("hands agents the official Blender MCP, never the third-party one", () =>
     Effect.gen(function* () {
-      const dir = yield* tempDir;
-      const host = fakeHost(dir);
+      const dir = yield* HostedBlenderHost.tempDir("t3-hosted-setup-");
+      const host = HostedBlenderHost.makeFakeBlenderHost(dir);
       const official = consoleScript(NodePath.join(dir, "tools", "blender-mcp"), "blmcp");
       const lookalike = consoleScript(
         NodePath.join(dir, "other", "blender-mcp"),
         "blender_mcp.server",
       );
       const readinessWith = Effect.fnUntraced(function* (blenderMcpPath: string) {
-        const service = yield* serviceFor({ host, home: dir, blenderMcpPath });
+        const service = yield* serviceFor({ host, blenderMcpPath });
         yield* service.ensureChecked;
         return Option.getOrThrow(yield* Stream.runHead(service.readiness));
       });
@@ -354,7 +216,7 @@ describe("HostedBlenderSetup", () => {
         NodePath.join(dir, ".local", "bin", "blender-mcp"),
         "blender_mcp.server",
       );
-      const service = yield* serviceFor({ host, home: dir });
+      const service = yield* serviceFor({ host });
       yield* service.ensureChecked;
       const result = checkedResult(
         yield* (yield* watch(service))((state) => state.result !== null),
@@ -368,11 +230,11 @@ describe("HostedBlenderSetup", () => {
     }).pipe(Effect.scoped),
   );
 
-  it.live("keeps the pane at setup needed while switched off, without checking anything", () =>
+  it.effect("keeps the pane at setup needed while switched off, without checking anything", () =>
     Effect.gen(function* () {
-      const dir = yield* tempDir;
-      const host = fakeHost(dir);
-      const off = yield* serviceFor({ host, home: dir, enabled: false });
+      const dir = yield* HostedBlenderHost.tempDir("t3-hosted-setup-");
+      const host = HostedBlenderHost.makeFakeBlenderHost(dir);
+      const off = yield* serviceFor({ host, enabled: false });
       assert.deepStrictEqual(Option.getOrThrow(yield* Stream.runHead(off.readiness)), {
         status: "notSetUp",
         missing: ["enabled"],
@@ -381,7 +243,7 @@ describe("HostedBlenderSetup", () => {
 
       // Switched on but never checked: a watcher runs nothing, and the pane says so instead of
       // waiting.
-      const watched = yield* serviceFor({ host, home: dir });
+      const watched = yield* serviceFor({ host });
       assert.deepStrictEqual(yield* (yield* watch(watched))(() => true), {
         result: null,
         checking: false,
@@ -393,7 +255,7 @@ describe("HostedBlenderSetup", () => {
       });
       expect(host.probeCount(), "a watcher runs no probe").toBe(0);
 
-      const on = yield* serviceFor({ host, home: dir });
+      const on = yield* serviceFor({ host });
       yield* on.ensureChecked;
       assert.deepStrictEqual(Option.getOrThrow(yield* Stream.runHead(on.readiness)), {
         status: "ok",
@@ -405,7 +267,7 @@ describe("HostedBlenderSetup", () => {
       });
 
       NodeFS.rmSync(NodePath.join(host.bin, "gst-inspect-1.0"));
-      const missing = yield* serviceFor({ host, home: dir });
+      const missing = yield* serviceFor({ host });
       yield* missing.ensureChecked;
       assert.deepStrictEqual(Option.getOrThrow(yield* Stream.runHead(missing.readiness)), {
         status: "notSetUp",

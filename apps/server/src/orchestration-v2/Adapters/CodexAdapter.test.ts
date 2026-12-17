@@ -2,6 +2,7 @@ import * as Path from "effect/Path";
 import * as CodexSampleUsage from "../../usage/CodexSampleUsage.ts";
 import { ServerConfig } from "../../config.ts";
 import * as ServerSettings from "../../serverSettings.ts";
+import { BLENDER_PROGRAM_MCP, codexHostedBlenderConfig } from "../../provider/hostedBlenderMcp.ts";
 import { historyResponseItems } from "@t3tools/provider-core/server/handoffBudget";
 import { recordCodexSteers } from "./CodexSteerReceipts.ts";
 import {
@@ -935,6 +936,77 @@ describe("CodexAdapter session lifecycle & initialize", () => {
 });
 
 describe("CodexAdapter model, approvals, MCP & steering", () => {
+  it.effect("loads the thread again when the hosted Blender approvals cross full access", () =>
+    Effect.gen(function* () {
+      // Codex reads MCP config only when it loads a thread, so a turn that leaves or reaches full
+      // access must unload and resume the thread before Blender's write tools ask (or stop asking).
+      const scenario = "codex-hosted-blender-approvals";
+      const mcpSession = {
+        environmentId: EnvironmentId.make("environment-codex-hosted-blender"),
+        threadId: ThreadId.make(`thread-${scenario}`),
+        providerSessionId: `provider-session-${scenario}`,
+        providerInstanceId: ProviderInstanceId.make("codex"),
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer secret-codex-token",
+        browserToolsAvailable: true,
+        hostedBlender: {
+          command: "/home/user/.local/bin/blender-mcp",
+          blenderPath: "/usr/bin/blender",
+          masterPort: 41002,
+          tmpDir: "/tmp/t3hb-mcp",
+        },
+        programMcps: [BLENDER_PROGRAM_MCP],
+      };
+      yield* (yield* McpProviderSessions.McpProviderSessions).set(mcpSession);
+      const { thread, controller, nativeThreadId } = yield* openCodexHarness({
+        scenario,
+        runtimePolicy: { runtimeMode: "full-access" },
+      });
+      const blenderApprovalsOf = (
+        runtimeMode: ProviderAdapter.ProviderAdapterRuntimePolicy["runtimeMode"],
+      ) =>
+        codexHostedBlenderConfig(mcpSession, { ...CODEX_TEST_RUNTIME_POLICY, runtimeMode })[
+          "mcp_servers.blender-hosted"
+        ];
+      const loads = () =>
+        controller
+          .requests()
+          .filter((request) => request.method === "thread/resume")
+          .map((request) => {
+            const params = request.params as {
+              readonly threadId: string;
+              readonly config?: Record<string, unknown>;
+            };
+            return {
+              threadId: params.threadId,
+              blender: params.config?.["mcp_servers.blender-hosted"],
+            };
+          });
+      const unloads = () =>
+        controller.requests().filter((request) => request.method === "thread/unsubscribe").length;
+      // Approval-required and auto both ask, so only crossing full access reloads.
+      const unloadsAfterTurn: Array<number> = [];
+      for (const runtimeMode of [
+        "full-access",
+        "approval-required",
+        "auto",
+        "full-access",
+      ] as const) {
+        yield* thread.turn("Edit the hero.", { runtimePolicy: { runtimeMode } });
+        unloadsAfterTurn.push(unloads());
+      }
+      assert.deepEqual(unloadsAfterTurn, [0, 1, 1, 2]);
+      assert.deepEqual(loads(), [
+        { threadId: nativeThreadId(), blender: blenderApprovalsOf("approval-required") },
+        { threadId: nativeThreadId(), blender: blenderApprovalsOf("full-access") },
+      ]);
+      assert.notDeepEqual(
+        blenderApprovalsOf("approval-required"),
+        blenderApprovalsOf("full-access"),
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   // regression: #53556 a resume that moves a thread to another model sends no thread/settings/updated
   it.effect("records the model Codex resumed the thread on over an older settings update", () =>
     Effect.gen(function* () {
