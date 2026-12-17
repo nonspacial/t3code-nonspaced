@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- the test packs a compressed .blend with Node's zstd, makes .blend files with a real Blender, and talks to its stand-in through named pipes.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 import * as NodeStream from "node:stream";
 import * as NodeZlib from "node:zlib";
@@ -49,9 +50,9 @@ const cacheFileNameOf = (relativeUrl: string): string =>
     .fileName;
 
 /**
- * A stand-in for Blender, run as T3 runs Blender. Each script logs its arguments to `runs`,
- * then does what the test says, with `$out` the GLB it is asked to write. It says it started
- * and is released through named pipes, so the test waits on it rather than on time.
+ * A stand-in for Blender, run as T3 runs Blender: it logs its arguments to `runs`, then does
+ * what the test says, `$out` being the GLB to write. Named pipes, held open at both ends without
+ * blocking until the test ends, carry "started" and "release", so no wait outlives the test.
  */
 const standIn = Effect.gen(function* () {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -62,9 +63,45 @@ const standIn = Effect.gen(function* () {
   for (const pipe of ["started", "release", "stopped"]) {
     NodeChildProcess.execFileSync("mkfifo", [at(pipe)]);
   }
+  const { O_RDONLY, O_WRONLY, O_NONBLOCK } = NodeFS.constants;
+  /** Each line the stand-in writes to `pipe`, as it arrives. */
+  const lines = (pipe: string) =>
+    Effect.acquireRelease(
+      Effect.gen(function* () {
+        const heard = yield* Queue.unbounded<void>();
+        const socket = new NodeNet.Socket({
+          fd: NodeFS.openSync(at(pipe), O_RDONLY | O_NONBLOCK),
+          readable: true,
+          writable: false,
+        });
+        // Our own writer, so the read end never sees the end of the pipe between runs.
+        const held = NodeFS.openSync(at(pipe), O_WRONLY | O_NONBLOCK);
+        socket.on("data", (chunk: Buffer) => {
+          for (const byte of chunk) if (byte === 0x0a) Queue.offerUnsafe(heard, undefined);
+        });
+        return { heard, socket, held };
+      }),
+      ({ socket, held }) =>
+        Effect.sync(() => {
+          socket.destroy();
+          NodeFS.closeSync(held);
+        }),
+    ).pipe(Effect.map(({ heard }) => Queue.take(heard)));
+  const started = yield* lines("started");
+  const stopped = yield* lines("stopped");
+  // A reader held open lets the write end open at once. Closing the write end ends any wait.
+  const release = yield* Effect.acquireRelease(
+    Effect.sync(() => {
+      const held = NodeFS.openSync(at("release"), O_RDONLY | O_NONBLOCK);
+      return { held, write: NodeFS.openSync(at("release"), O_WRONLY | O_NONBLOCK) };
+    }),
+    ({ held, write }) =>
+      Effect.sync(() => {
+        NodeFS.closeSync(write);
+        NodeFS.closeSync(held);
+      }),
+  );
   let scripts = 0;
-  const heard = (pipe: string) =>
-    Effect.promise(() => NodeFS.promises.readFile(at(pipe))).pipe(Effect.asVoid);
   return {
     script: (body: string, version = "5.3.0") =>
       Effect.sync(() => {
@@ -87,11 +124,11 @@ const standIn = Effect.gen(function* () {
     /** Where no Blender is. */
     missing: at("missing"),
     /** A run has started. */
-    started: heard("started"),
+    started,
     /** A run was stopped before it was released. */
-    stopped: heard("stopped"),
-    /** Releases the run waiting to be. */
-    release: Effect.promise(() => NodeFS.promises.writeFile(at("release"), "")),
+    stopped,
+    /** Releases one run waiting to be. */
+    release: Effect.sync(() => void NodeFS.writeSync(release.write, "\n")),
     runs: Effect.sync(() =>
       NodeFS.existsSync(at("runs"))
         ? NodeFS.readFileSync(at("runs"), "utf8").trim().split("\n")
@@ -104,7 +141,7 @@ const standIn = Effect.gen(function* () {
 /** Writes a small GLB where Blender would, as a finished export does. */
 const WRITE_GLB = 'printf 0123456789 > "$out"';
 const SAY_STARTED = 'echo > "$C/started"';
-const WAIT_FOR_RELEASE = 'cat "$C/release" > /dev/null';
+const WAIT_FOR_RELEASE = 'read -r _ < "$C/release"';
 
 /** A watcher the test drives: it hears each watch begin and says when files may have changed. */
 const makeWatcher = Effect.gen(function* () {
@@ -308,9 +345,8 @@ describe("BlendConversion", () => {
           expect(yield* blender.runs).toHaveLength(2);
 
           // Cancelling a running conversion stops Blender.
-          const stopped = yield* blender.stopped.pipe(Effect.forkChild);
           yield* Fiber.interrupt(c.fiber);
-          yield* Fiber.join(stopped);
+          yield* blender.stopped;
         }).pipe(Effect.provide(layerFor({ blender: path })));
       }).pipe(Effect.provide(NodeServices.layer)),
   );
