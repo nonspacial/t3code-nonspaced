@@ -124,13 +124,14 @@ if blender:
                                             "agentListener": listener[0]}) + "\n").encode())
         connected[0] = connection
         def later():
-            # A report the test asks for once Blender runs, such as another file opened.
+            # Each report the test asks for once Blender runs, such as another file opened.
             path = os.path.join(folder, "next-state.json")
-            while not os.path.exists(path):
-                time.sleep(0.05)
-            shown.update(json.load(open(path)))
-            os.remove(path)
-            state()
+            while True:
+                while not os.path.exists(path):
+                    time.sleep(0.05)
+                shown.update(json.load(open(path)))
+                os.remove(path)
+                state()
         threading.Thread(target=later, daemon=True).start()
         state()
         for line in connection.makefile():

@@ -22,8 +22,10 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Deferred from "effect/Deferred";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
+import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
@@ -32,14 +34,11 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import { Machine, type MachineRun } from "../../testkit/HeavyRunMachine.ts";
 import { makeHostedProgramHost } from "../../testkit/HostedProgramHarness.ts";
-import { readFileRevision } from "../assets/MediaFile.ts";
-import * as ServerConfig from "../config.ts";
 import * as HeavyRunHost from "../heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as HostedProgramProfileConfirmations from "../hostedProgram/HostedProgramProfileConfirmations.ts";
 import * as HostedProgramProfiles from "../hostedProgram/HostedProgramProfiles.ts";
 import { SetupGates } from "../hostedProgram/setupGates.ts";
-import { writeCopyBackJournal } from "../hostedProgram/copyBackJournal.ts";
 import { AgentWaitTimings } from "../hostedProgram/ProgramAgents.ts";
 import { OrchestratorCommandPreviouslyRejectedError } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
@@ -141,6 +140,8 @@ interface ToolsOptions {
   readonly sends?: Queue.Queue<{ readonly commandId: string; readonly text: string }>;
   /** T3 holds the first message id it is sent as rejected, as it does a spent one. */
   readonly spentFirstId?: { first?: string };
+  /** The server stops as it clears a copy-back's journal: `stopsAt` opens, the journal stays. */
+  readonly stopsAt?: Deferred.Deferred<void>;
 }
 
 /** Each host's mode changes, counted so each command's id is its own. */
@@ -239,9 +240,26 @@ const toolsOn = (host: Host, options: ToolsOptions = {}) => {
         recheck: Duration.seconds(10),
       }),
     ),
+    Layer.provideMerge(journalsUntil(options.stopsAt)),
     Layer.provideMerge(Layer.succeedContext(host.context)),
   );
 };
+
+const journalsUntil = (stopsAt: Deferred.Deferred<void> | undefined) =>
+  Layer.effect(
+    FileSystem.FileSystem,
+    Effect.map(FileSystem.FileSystem, (fs) =>
+      stopsAt === undefined
+        ? fs
+        : ({
+            ...fs,
+            remove: (path, options) =>
+              NodePath.basename(NodePath.dirname(path)) === "copy-backs" && path.endsWith(".json")
+                ? Deferred.succeed(stopsAt, undefined).pipe(Effect.andThen(Effect.never))
+                : fs.remove(path, options),
+          } satisfies FileSystem.FileSystem),
+    ),
+  );
 
 /** The helper's launches, each one's arguments, setup's probes left out. */
 const launchesOf = (host: Host) =>
@@ -1667,6 +1685,17 @@ describe("program_copy_back", () => {
           toolsOn(host, { heavyRuns: machineQueue(dir, machine), sends, ...options });
 
         yield* startBlender("cube.blend").pipe(Effect.provide(tools({})), Effect.scoped);
+        // Refused within the call (its copy unsaved): the call said so, and nothing is left to tell.
+        host.marker("next-state.json", { dirty: true });
+        yield* working(host, (state) => state.status === "running" && state.dirty === true);
+        const unsaved = yield* copyBack({ objects: ["Torus"] }).pipe(
+          Effect.provide(tools({})),
+          Effect.scoped,
+        );
+        expect(unsaved.isError).toBe(true);
+        expect(JSON.stringify(unsaved.content)).toContain("unsaved changes");
+        host.marker("next-state.json", { dirty: false });
+        yield* working(host, (state) => state.status === "running" && state.dirty === false);
         // Its master changed, so the copy-back merges in Blender; the server dies meanwhile, so
         // nothing of it finishes: its scope never closes.
         const died = yield* Scope.make();
@@ -1705,35 +1734,26 @@ describe("program_copy_back", () => {
         ).toEqual([]);
         expect(NodeFS.readFileSync(master, "utf8")).toBe("the person's edit\n");
 
-        // A server that stopped just after it renamed the merged master into place.
-        const config = Context.get(host.context, ServerConfig.ServerConfig);
-        const installing = inWorkspace(host, ".t3-copy-back-two");
-        NodeFS.mkdirSync(installing);
-        const before = (yield* readFileRevision(master).pipe(Effect.provide(NodeServices.layer)))!;
-        NodeFS.writeFileSync(NodePath.join(installing, "cube.blend"), "merged\n");
-        const stagedRevision = yield* readFileRevision(
-          NodePath.join(installing, "cube.blend"),
-        ).pipe(Effect.provide(NodeServices.layer));
-        NodeFS.renameSync(NodePath.join(installing, "cube.blend"), master);
-        yield* Effect.provide(
-          writeCopyBackJournal(
-            NodePath.join(config.stateDir, "hosted-programs", "copy-backs"),
-            "earlier-server",
-            {
-              threadId,
-              master,
-              phase: "installing",
-              staging: installing,
-              before,
-              staged: stagedRevision,
-            },
-          ),
-          NodeServices.layer,
+        // A server that stopped just after it put the whole working copy over the master: its own
+        // journal says it was installing, and it never cleared it.
+        const whole = yield* copyBack({ wholeFile: true }).pipe(
+          Effect.provide(tools({})),
+          Effect.scoped,
         );
+        const stopsAt = yield* Deferred.make<void>();
+        yield* copyBack({ wholeFile: true, masterRevision: copiedBy(whole).masterRevision }).pipe(
+          Effect.provide(yield* Layer.buildWithScope(tools({ stopsAt }), died)),
+          Effect.forkIn(died),
+        );
+        yield* Deferred.await(stopsAt);
+        const copied = NodeFS.readFileSync(inWorkspace(host, wip("cube")), "utf8");
+        expect(NodeFS.readFileSync(master, "utf8")).toBe(copied);
         const landed = yield* Queue.take(sends).pipe(Effect.provide(tools({})), Effect.scoped);
         // No merge came before the rename: the master has the whole working copy.
         expect(landed.text).toContain("the master has your working copy now");
-        expect(NodeFS.existsSync(installing)).toBe(false);
+        expect(
+          NodeFS.readdirSync(host.workspace).filter((name) => name.startsWith(".t3-copy-back")),
+        ).toEqual([]);
         // Told once: a later start finds nothing left to tell.
         yield* Effect.void.pipe(Effect.provide(tools({})), Effect.scoped);
         expect(yield* Queue.size(sends)).toBe(0);
