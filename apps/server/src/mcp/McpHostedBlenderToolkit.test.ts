@@ -17,6 +17,7 @@ import {
   ThreadId,
 } from "@t3tools/contracts";
 import { SpawnExecutableResolution, type SpawnExecutableResolver } from "@t3tools/shared/shell";
+import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
@@ -994,15 +995,58 @@ describe("blender_status", () => {
           const runs = yield* Layer.build(queue).pipe(
             Effect.map(Context.get(HeavyRunQueue.HeavyRunQueue)),
           );
+          // The queue reads the time from each run's fiber: these run on a clock `ago` behind, so
+          // each is asked for that long before the status read, and moving `ago` on moves time on.
+          const real = yield* Clock.Clock;
+          let ago = 0;
+          const behind: Clock.Clock = {
+            monotonicTimeNanos: real.monotonicTimeNanos,
+            monotonicTimeNanosUnsafe: () => real.monotonicTimeNanosUnsafe(),
+            sleep: (duration) => real.sleep(duration),
+            currentTimeMillisUnsafe: () => real.currentTimeMillisUnsafe() - ago,
+            currentTimeMillis: Effect.sync(() => real.currentTimeMillisUnsafe() - ago),
+            currentTimeNanosUnsafe: () => real.currentTimeNanosUnsafe() - BigInt(ago) * 1_000_000n,
+            currentTimeNanos: Effect.sync(
+              () => real.currentTimeNanosUnsafe() - BigInt(ago) * 1_000_000n,
+            ),
+          };
           // Each one that fits has started, holding what it holds, before the next is asked for.
-          const run = (input: HeavyRunQueue.HeavyRunRequest, holding: number | undefined) =>
+          const run = (
+            input: HeavyRunQueue.HeavyRunRequest,
+            holding: number | undefined,
+            minutesAgo: number,
+          ) =>
             Effect.gen(function* () {
+              ago = minutesAgo * 60_000;
               if (holding !== undefined) {
                 machine.holding = { unreclaimable: holding, current: holding };
               }
-              yield* runs.request(input).pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
+              const asked = yield* runs
+                .request(input)
+                .pipe(
+                  Stream.runDrain,
+                  Effect.ignore,
+                  Effect.provideService(Clock.Clock, behind),
+                  Effect.forkScoped,
+                );
               if (holding !== undefined) yield* Queue.take(launches);
+              return asked;
             });
+          // An earlier rig_chain.py of this thread's ran 40 minutes, so the queue expects as much.
+          const earlier = yield* run(
+            {
+              id: "a0",
+              holder: threadId,
+              command: "python3",
+              args: ["rig_chain.py"],
+              budgetBytes: 30 * GiB,
+            },
+            12 * GiB,
+            54,
+          );
+          ago = 14 * 60_000;
+          yield* machine.end(machine.runs.get("heavy/a0")!, 0);
+          yield* Fiber.join(earlier);
           yield* run(
             {
               id: "a1",
@@ -1012,6 +1056,7 @@ describe("blender_status", () => {
               budgetBytes: 30 * GiB,
             },
             12 * GiB,
+            14,
           );
           yield* run(
             {
@@ -1022,6 +1067,7 @@ describe("blender_status", () => {
               budgetBytes: 48 * GiB,
             },
             40 * GiB,
+            5,
           );
           // A label from another T3 home's shell, as long as `--who` was given, waiting for room.
           machine.available = 30 * GiB;
@@ -1034,20 +1080,23 @@ describe("blender_status", () => {
               budgetBytes: 64 * GiB,
             },
             undefined,
+            3,
           );
-          const shown = yield* blenderStatus.pipe(
+          yield* blenderStatus.pipe(
             Effect.repeat({
               until: (result) =>
                 ((result.structuredContent as { heavyRuns?: ReadonlyArray<string> }).heavyRuns
                   ?.length ?? 0) === 3,
             }),
           );
+          ago = 0;
+          const shown = yield* blenderStatus;
           expect(shown.structuredContent).toEqual({
             blenders: [expect.objectContaining({ role: "working", status: "running" })],
             heavyRuns: [
-              "[a1] this thread (rig_chain.py) uses 12.0 GB, running 0 min",
-              "[b2] thread-other (render.py) uses 40.0 GB, running 0 min",
-              `[c3] check-suite ${"x".repeat(47)}… (check_all.py) needs 64.0 GB, waiting 0 min`,
+              "[a1] this thread (rig_chain.py) uses 12.0 GB, running 14 min, about 26 min left",
+              "[b2] thread-other (render.py) uses 40.0 GB, running 5 min",
+              `[c3] check-suite ${"x".repeat(47)}… (check_all.py) needs 64.0 GB, waiting 3 min`,
             ],
           });
         }),
