@@ -1241,20 +1241,27 @@ describe("blender_status", () => {
   it.live("reports each file's waiting copy under its own file, beside the running Blender", () =>
     withTools({ ready: true }, (host) =>
       Effect.gen(function* () {
-        // Two other files' Blenders crashed before this one started; newest first.
+        // Two other files' Blenders crashed before this one started, newest first: one with its
+        // working copy open, one after the person opened a file from outside the workspace.
+        const elsewhere = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-elsewhere-"));
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => NodeFS.rmSync(elsewhere, { recursive: true, force: true })),
+        );
+        const outside = NodePath.join(elsewhere, "outside.blend");
+        NodeFS.writeFileSync(outside, "");
         yield* startBlender("other.blend");
         yield* crash(host, wip("other"));
         yield* startBlender("scene.blend");
+        marker(host, "next-state.json", { filepath: outside, dirty: true });
+        yield* working(
+          host,
+          (state) => state.status === "running" && state.openFile?.kind === "outside",
+        );
         yield* crash(host, wip("scene"));
         yield* startBlender("cube.blend");
         expect(blendersOf(yield* blenderStatus)).toEqual([
           expect.objectContaining({ role: "working", status: "running" }),
-          {
-            role: "working",
-            status: "crashed",
-            file: inWorkspace(host, wip("scene")),
-            recovery: true,
-          },
+          { role: "working", status: "crashed", file: outside, recovery: true },
           {
             role: "working",
             status: "crashed",
