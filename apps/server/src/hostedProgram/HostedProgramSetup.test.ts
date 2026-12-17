@@ -274,7 +274,8 @@ const harness = Effect.gen(function* () {
       });
     });
   /** A turn ends in the thread, whoever started it, and T3 has handled it; an idle one gets one. */
-  const endTurn = (threadId: ThreadId) =>
+  /** The provider ends the thread's turn; an idle thread gets one from the person first. */
+  const finishTurn = (threadId: ThreadId) =>
     Effect.gen(function* () {
       yield* worker.drain();
       if ((yield* openRun(threadId)) === undefined) {
@@ -314,13 +315,17 @@ const harness = Effect.gen(function* () {
           threadDisposition: "reusable",
         },
       ]);
-      // The turn's checkpoint is captured after it ends, and its run updated again with it.
-      yield* handledWhere(
-        eventsHandled,
-        (event) => event.type === "checkpoint.captured" && event.runId === run.id,
-      );
-      yield* settle;
+      return run.id;
     });
+  /** The setup has handled the run's end, and everything after it. */
+  const heard = (runId: string) =>
+    // The turn's checkpoint is captured after it ends, and its run updated again with it.
+    handledWhere(
+      eventsHandled,
+      (event) => event.type === "checkpoint.captured" && event.runId === runId,
+    ).pipe(Effect.andThen(settle));
+  /** A turn ends in the thread, whoever started it, and T3 has handled it. */
+  const endTurn = (threadId: ThreadId) => finishTurn(threadId).pipe(Effect.flatMap(heard));
   const turnStarted = (threadId: ThreadId) =>
     SubscriptionRef.changes(started).pipe(
       Stream.filter((turns) => turns.some((entry) => entry.turn.threadId === threadId)),
@@ -454,6 +459,12 @@ const harness = Effect.gen(function* () {
         ),
         Effect.andThen(settle),
       ),
+    /** The thread's turn ends while T3's setup hears of it only once `hear` runs, as when it lags. */
+    endTurnUnheard: (threadId: ThreadId) =>
+      eventsFlow.close.pipe(
+        Effect.andThen(finishTurn(threadId)),
+        Effect.map((runId) => ({ hear: eventsFlow.open.pipe(Effect.andThen(heard(runId))) })),
+      ),
     /** Blender's own setup has done the check it runs once its install thread's turn ends. */
     blenderCheckedAfterInstall: blenderSetup.state.pipe(
       Stream.filter((state) => state.installThreadId === null),
@@ -581,6 +592,7 @@ describe("HostedProgramSetup", () => {
           setup,
           setupThreads,
           endTurn,
+          endTurnUnheard,
           launched,
           blenderHost,
           blenderReadiness,
@@ -594,13 +606,18 @@ describe("HostedProgramSetup", () => {
           threadId: first.threadId,
           kind: "install",
         });
-        // Its first turn asks for approval; the person's next turn installs labwc, which T3 sees.
-        yield* endTurn(first.threadId);
+        // Its first turn installs labwc. Blender's own setup checks once the turn ends, here
+        // before labwc is in, so only the check of the turn's end, heard later, can see it.
+        const firstTurn = yield* endTurnUnheard(first.threadId);
         yield* blenderCheckedAfterInstall;
         expect(yield* blenderReadiness).toEqual({ status: "notSetUp", missing: ["labwc"] });
         blenderHost.installLabwc();
-        yield* endTurn(first.threadId);
+        yield* firstTurn.hear;
         expect(yield* blenderReadiness).toMatchObject({ status: "ok" });
+        // The person's next turn removes it again, and that turn's end is checked too.
+        blenderHost.removeLabwc();
+        yield* endTurn(first.threadId);
+        expect(yield* blenderReadiness).toEqual({ status: "notSetUp", missing: ["labwc"] });
         expect(yield* setup.installWithAgent("blender")).toEqual(first);
         expect(yield* launched).toHaveLength(1);
       }).pipe(Effect.scoped),

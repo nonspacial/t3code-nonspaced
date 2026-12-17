@@ -888,6 +888,11 @@ it.layer(support)("hosted program profiles", (it) => {
           yield* found(host.blender, "5.1.0");
           expect(yield* testedNow).toBeUndefined();
           yield* found(elsewhere, "5.0.1");
+          expect(Option.getOrThrow(yield* Stream.runHead(setup.readiness))).toMatchObject({
+            status: "ok",
+            blender: elsewhere,
+            blenderVersion: "5.0.1",
+          });
           expect(yield* testedNow).toBeUndefined();
         }).pipe(
           Effect.provide(

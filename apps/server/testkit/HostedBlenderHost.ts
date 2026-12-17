@@ -11,7 +11,6 @@ import * as BlenderDetection from "../src/blend/BlenderDetection.ts";
 import * as HiddenDisplayBinary from "../src/hostedProgram/HiddenDisplayBinary.ts";
 import * as HostedBlenderSetup from "../src/hostedProgram/HostedBlenderSetup.ts";
 
-/** A temp folder for the scope, removed with it. */
 export const tempDir = (prefix: string) =>
   Effect.acquireRelease(
     Effect.sync(() =>
@@ -52,7 +51,7 @@ export const makeFakeBlenderHost = (dir: string) => {
   const helper = script(
     NodePath.join(dir, "helper"),
     // Shell builtins only: the check runs it without a PATH.
-    `if [ "$1" != probe ]; then echo "$*" >> "${launches}"; exit 1; fi\necho run >> "${probes}"\necho '{"encoder":"x264enc"}'`,
+    `if [ "$1" != probe ]; then printf '%s\\0' "$@" >> "${launches}"; echo >> "${launches}"; exit 1; fi\necho run >> "${probes}"\necho '{"encoder":"x264enc"}'`,
   );
   NodeFS.mkdirSync(NodePath.join(root, "etc"), { recursive: true });
   NodeFS.writeFileSync(
@@ -71,8 +70,8 @@ export const makeFakeBlenderHost = (dir: string) => {
     installLabwc,
     removeLabwc: () => NodeFS.rmSync(labwc),
     probeCount: () => linesOf(probes).length,
-    /** Each launch's arguments, as one line. */
-    launches: () => linesOf(launches),
+    /** Each launch's arguments. */
+    launches: () => linesOf(launches).map((line) => line.split("\0").slice(0, -1)),
   };
 };
 

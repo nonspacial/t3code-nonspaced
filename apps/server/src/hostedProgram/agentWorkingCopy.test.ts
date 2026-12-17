@@ -4,7 +4,13 @@ import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
 import { assert, expect, it } from "@effect/vitest";
-import { CommandId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  EnvironmentId,
+  ProjectId,
+  ProviderInstanceId,
+  ThreadId,
+} from "@t3tools/contracts";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -12,6 +18,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Stream from "effect/Stream";
 
@@ -22,23 +29,22 @@ import * as ServerConfig from "../config.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import { startAgentWorkingCopy } from "./agentWorkingCopy.ts";
 import * as HostedProgram from "./HostedProgram.ts";
-import { workingCopyName } from "./workingCopies.ts";
+import { createWorkingCopy, workingCopyName } from "./workingCopies.ts";
 
 /** T3's own threads, projects and settings, which each case's hosted Blender runs over. */
 const support = McpToolkitSupport.makeMcpTestBaseLayer({
   prefix: "t3-wip-",
   name: "agent-working-copy",
-  settings: { hostedBlenderEnabled: true },
+  settings: { hostedBlenderEnabled: true, hostedBlenderAllowAgents: true },
 });
 
-let threads = 0;
-
 /**
- * What `blender_start` answers once it has copied and opened, with no agent session holding the
- * thread's hosted Blender MCP and a helper that exits at once: that the agent can't reach it,
- * in whichever words fit how far the launch got when it asked.
+ * What `blender_start` answers once it has copied and opened for the agent: its Blender was given
+ * the agent's listener, but the helper here exits before Blender Lab's add-on listens, so the
+ * answer is a Blender lost or one that never listened, by how far the launch got when it asked.
  */
-const NO_ACCESS = /^\S+ is open|^T3 lost its connection to the hosted Blender/;
+const NEVER_LISTENED =
+  /^T3 lost its connection to the hosted Blender|did not start listening for you/;
 
 /**
  * A thread whose workspace is a temp folder, and the real hosted Blender service on a host whose
@@ -56,8 +62,8 @@ const workspace = Effect.fnUntraced(function* (
   const hostDir = yield* HostedBlenderHost.tempDir("t3-wip-host-");
   const root = yield* HostedBlenderHost.tempDir("t3-wip-");
   const host = HostedBlenderHost.makeFakeBlenderHost(hostDir);
-  // Named so its working copies are `<name>.wip-3c4d5e6f.blend`.
-  const threadId = ThreadId.make(`thread-${++threads}-1a2b3c4d5e6f`);
+  // One per case, named so its working copies are `<name>.wip-3c4d5e6f.blend`.
+  const threadId = ThreadId.make(`thread-${NodePath.basename(root)}-1a2b3c4d5e6f`);
   yield* Context.get(base, Orchestrator.OrchestratorV2).dispatch({
     type: "thread.create",
     commandId: CommandId.make(`create-${threadId}`),
@@ -88,12 +94,28 @@ const workspace = Effect.fnUntraced(function* (
           }),
           Layer.succeed(HostProcess.HomeDirectory, host.dir),
           Layer.succeed(FileSystem.FileSystem, files),
-          McpProviderSessions.layer,
         ),
       ),
+      Layer.provideMerge(McpProviderSessions.layer),
       Layer.provide(Layer.succeedContext(base)),
     ),
   );
+  // The agent calling `blender_start`: its session holds the thread's hosted Blender MCP.
+  yield* Context.get(hosted, McpProviderSessions.McpProviderSessions).set({
+    environmentId: EnvironmentId.make("environment-wip"),
+    threadId,
+    providerSessionId: `provider-session-${threadId}`,
+    providerInstanceId: ProviderInstanceId.make("codex"),
+    endpoint: "http://127.0.0.1:1/mcp",
+    authorizationHeader: "Bearer unused",
+    browserToolsAvailable: false,
+    hostedBlender: {
+      command: NodePath.join(host.bin, "blender-mcp"),
+      blenderPath: host.blender,
+      masterPort: 1,
+      tmpDir: host.dir,
+    },
+  });
   const service = Context.get(hosted, HostedProgram.HostedProgram);
   const context = Context.add(Context.merge(base, hosted), FileSystem.FileSystem, files);
   const start = (path: string) =>
@@ -108,11 +130,14 @@ const workspace = Effect.fnUntraced(function* (
     start,
     state,
     master,
-    /** `blender_start`, answered once it has copied and opened: the agent has no access. */
+    /** Runs on the files the thread's hosted Blender sees. */
+    withFiles: <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Path.Path>) =>
+      effect.pipe(Effect.provideContext(context)),
+    /** `blender_start`, answered once it has copied and opened for the agent. */
     startWithoutAccess: (path: string) =>
       start(path).pipe(
         Effect.flip,
-        Effect.tap((error) => Effect.sync(() => expect(error.reason).toMatch(NO_ACCESS))),
+        Effect.tap((error) => Effect.sync(() => expect(error.reason).toMatch(NEVER_LISTENED))),
         // Each launch ends at once, as the helper's does here, before the next one.
         Effect.andThen(
           service.threadState(threadId).pipe(
@@ -129,12 +154,30 @@ const workspace = Effect.fnUntraced(function* (
     /** The files the thread's Blender was launched with, in order, relative to the workspace. */
     opened: () =>
       host.launches().map((args) => {
-        const file = args.split(" ").find((arg) => /\.blend$/i.test(arg));
+        const file = args.find((arg) => /\.blend$/i.test(arg));
         return file === undefined ? undefined : NodePath.relative(root, file);
       }),
     /** Whether each launch asked Blender to restore the copy it kept. */
-    restored: () => host.launches().map((args) => args.split(" ").includes("--t3-recover")),
+    restored: () => host.launches().map((args) => args.includes("--t3-recover")),
+    /** Whether each launch had Blender Lab's add-on listen for the thread's agent. */
+    listening: () => host.launches().map((args) => args.includes("--t3-mcp-listen")),
   };
+});
+
+/** A drive that refuses every hard link, as exFAT, FAT32 and many SMB mounts do. */
+const noHardLinks = (base: FileSystem.FileSystem): FileSystem.FileSystem => ({
+  ...base,
+  link: (from: string) =>
+    Effect.fail(
+      PlatformError.systemError({
+        _tag: "Unknown",
+        module: "FileSystem",
+        method: "link",
+        pathOrDescriptor: from,
+        syscall: "link",
+        cause: Object.assign(new Error("EPERM"), { code: "EPERM" }),
+      }),
+    ),
 });
 
 const writeMaster = (root: string, relative: string, body = "master") => {
@@ -184,12 +227,24 @@ it.layer(support, { excludeTestServices: true })("startAgentWorkingCopy", (it) =
           writeMaster(thread.root, "hero.blend");
           writeMaster(thread.root, copy, "agent edits");
           yield* thread.startWithoutAccess("hero.blend");
-          return { opened: thread.opened(), restored: thread.restored() };
+          return {
+            opened: thread.opened(),
+            restored: thread.restored(),
+            listening: thread.listening(),
+          };
         });
         // The work a reload kept is older than the file on disk, so the agent gets the file.
-        assert.deepEqual(yield* start(true), { opened: [copy], restored: [false] });
+        assert.deepEqual(yield* start(true), {
+          opened: [copy],
+          restored: [false],
+          listening: [true],
+        });
         // Its own quit without saving keeps work only it can get back, which it gets.
-        assert.deepEqual(yield* start(false), { opened: [copy], restored: [true] });
+        assert.deepEqual(yield* start(false), {
+          opened: [copy],
+          restored: [true],
+          listening: [true],
+        });
       }).pipe(Effect.scoped),
   );
 
@@ -200,8 +255,9 @@ it.layer(support, { excludeTestServices: true })("startAgentWorkingCopy", (it) =
       const ended = yield* thread.startWithoutAccess("models/hero.blend");
       const copy = NodePath.join(thread.root, "models", "hero.wip-3c4d5e6f.blend");
       assert.equal(NodeFS.readFileSync(copy, "utf8"), "master");
-      // Always Blender's, whatever program the thread knew its master by.
+      // Always Blender's, whatever program the thread knew its master by, and the agent's to use.
       assert.deepEqual(thread.opened(), ["models/hero.wip-3c4d5e6f.blend"]);
+      assert.deepEqual(thread.listening(), [true]);
       expect(Option.getOrThrow(ended)).toMatchObject({
         copyTargets: [{ profile: "blender", relativePath: "models/hero.wip-3c4d5e6f.blend" }],
       });
@@ -321,23 +377,7 @@ it.layer(support, { excludeTestServices: true })("startAgentWorkingCopy", (it) =
 
   it.effect("makes the working copy on a drive with no hard links, and reuses it after", () =>
     Effect.gen(function* () {
-      // exFAT, FAT32 and many SMB mounts refuse every hard link.
-      const thread = yield* workspace({
-        fileSystem: (base) => ({
-          ...base,
-          link: (from: string) =>
-            Effect.fail(
-              PlatformError.systemError({
-                _tag: "Unknown",
-                module: "FileSystem",
-                method: "link",
-                pathOrDescriptor: from,
-                syscall: "link",
-                cause: Object.assign(new Error("EPERM"), { code: "EPERM" }),
-              }),
-            ),
-        }),
-      });
+      const thread = yield* workspace({ fileSystem: noHardLinks });
       writeMaster(thread.root, "hero.blend");
       yield* thread.startWithoutAccess("hero.blend");
       const copy = NodePath.join(thread.root, "hero.wip-3c4d5e6f.blend");
@@ -352,20 +392,37 @@ it.layer(support, { excludeTestServices: true })("startAgentWorkingCopy", (it) =
     }).pipe(Effect.scoped),
   );
 
-  it.effect("makes one copy when two starts race, and replaces nothing", () =>
-    Effect.gen(function* () {
-      const thread = yield* workspace();
-      writeMaster(thread.root, "hero.blend");
-      const answers = yield* Effect.all(
-        Array.from({ length: 4 }, () => thread.start("hero.blend").pipe(Effect.flip)),
-        { concurrency: "unbounded" },
-      );
-      // Every start got as far as the open; none was refused a copy another one made.
-      for (const answer of answers) expect(answer.reason).toMatch(NO_ACCESS);
-      assert.deepEqual(NodeFS.readdirSync(thread.root).toSorted(), [
-        "hero.blend",
-        "hero.wip-3c4d5e6f.blend",
-      ]);
-    }).pipe(Effect.scoped),
+  it.effect.each([
+    { drive: "with hard links", fileSystem: undefined },
+    { drive: "with none", fileSystem: noHardLinks },
+  ])(
+    "makes one copy when two starts race, and replaces nothing, on a drive $drive",
+    ({ fileSystem }) =>
+      Effect.gen(function* () {
+        const thread = yield* workspace(fileSystem === undefined ? {} : { fileSystem });
+        writeMaster(thread.root, "hero.blend");
+        const answers = yield* Effect.all(
+          Array.from({ length: 4 }, () => thread.start("hero.blend").pipe(Effect.flip)),
+          { concurrency: "unbounded" },
+        );
+        // Every start got as far as the open; none was refused a copy another one made.
+        for (const answer of answers) expect(answer.reason).toMatch(NEVER_LISTENED);
+        // One server's starts take turns on a copy; two servers on one folder race to the file.
+        const master = writeMaster(thread.root, "other.blend");
+        const copy = NodePath.join(thread.root, "other.wip-3c4d5e6f.blend");
+        const created = yield* thread.withFiles(
+          Effect.all(
+            Array.from({ length: 4 }, () => createWorkingCopy(master, copy)),
+            { concurrency: "unbounded" },
+          ),
+        );
+        assert.deepEqual(created.filter(Boolean), [true]);
+        assert.deepEqual(NodeFS.readdirSync(thread.root).toSorted(), [
+          "hero.blend",
+          "hero.wip-3c4d5e6f.blend",
+          "other.blend",
+          "other.wip-3c4d5e6f.blend",
+        ]);
+      }).pipe(Effect.scoped),
   );
 });
