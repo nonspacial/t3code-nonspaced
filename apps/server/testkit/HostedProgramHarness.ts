@@ -11,14 +11,12 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
-  ProviderTurnId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
-import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -50,6 +48,7 @@ import {
   makeScriptedProviderAdapter,
   type ScriptedStartedTurn,
 } from "./McpToolkitSupport.ts";
+import { finishScriptedTurn } from "./ScriptedTurns.ts";
 
 /**
  * The display helper: Blender answers the control socket as T3's add-on does (refusing calls under
@@ -426,7 +425,6 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
     yield* createThread(threadId);
     const eventSink = Context.get(context, EventSink.EventSinkV2);
     let written = 0;
-    /** A person writes in the thread and its turn is running, as while its agent calls a tool. */
     const nextEvent = (matches: (event: OrchestrationV2DomainEvent) => boolean) =>
       eventSink.latestSequence().pipe(
         Effect.flatMap((afterSequence) =>
@@ -438,6 +436,7 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
         ),
       );
     const worker = Context.get(context, EffectWorker.OrchestrationEffectWorkerV2);
+    /** A person writes in the thread and its turn is running, as while its agent calls a tool. */
     const startTurn = (id: ThreadId) =>
       Effect.gen(function* () {
         const n = ++written;
@@ -466,40 +465,7 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
       Effect.gen(function* () {
         const started = turns.findLast((entry) => entry.turn.threadId === id);
         if (started === undefined) return yield* Effect.die(`no turn of ${id} to finish`);
-        const { turn, events } = started;
-        const ended = yield* nextEvent(
-          (event) =>
-            event.type === "run.updated" &&
-            event.payload.id === turn.runId &&
-            event.payload.status === "completed",
-        );
-        const now = yield* DateTime.now;
-        const providerTurn = {
-          id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
-          providerThreadId: turn.providerThread.id,
-          nodeId: turn.rootNodeId,
-          runAttemptId: turn.attemptId,
-          nativeTurnRef: null,
-          ordinal: turn.providerTurnOrdinal,
-          status: "completed",
-          startedAt: now,
-          completedAt: now,
-        } as const;
-        yield* Queue.offerAll(events, [
-          { type: "provider_turn.updated", driver: codex, providerTurn },
-          {
-            type: "turn.terminal",
-            driver: codex,
-            providerThreadId: providerTurn.providerThreadId,
-            providerTurnId: providerTurn.id,
-            runOrdinal: turn.runOrdinal,
-            status: "completed",
-            failure: null,
-            threadDisposition: "reusable",
-          },
-        ]);
-        yield* Fiber.join(ended);
-        yield* worker.drain();
+        yield* finishScriptedTurn(started, eventSink, worker);
       });
     const read = (name: string) => {
       const file = NodePath.join(standIn, name);
