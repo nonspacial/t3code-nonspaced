@@ -766,14 +766,14 @@ describe("program_* tools", () => {
     ({ refusal, make }) =>
       Effect.gen(function* () {
         const found = new Map([["fakeplay", "/usr/bin/fakeplay"]]);
-        // The open's own checks look FakePlay up once; the launch-time check looks again, and
-        // waits there while the test makes its change.
+        // An open's own checks look FakePlay up five times; the sixth is the launch-time check,
+        // which waits there while the test makes its change.
         const reached = yield* Queue.unbounded<() => void>();
         let armed = false;
         let lookups = 0;
         const onResolve = (command: string) =>
           new Promise<void>((resume) => {
-            if (armed && command === "fakeplay" && ++lookups === 2) {
+            if (armed && command === "fakeplay" && ++lookups === 6) {
               Queue.offerUnsafe(reached, resume);
             } else {
               resume();
