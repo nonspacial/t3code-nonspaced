@@ -40,19 +40,27 @@ import { makeHostedProgramServices } from "./HostedProgramServices.ts";
 import { makeMcpTestBaseLayer } from "./McpToolkitSupport.ts";
 
 /**
- * The hidden display helper and its program: Blender answers the control socket as T3's add-on
- * does, any other program shows one FakeCAD window. Each stdin command goes to `commands.log`
- * in `$STANDIN_DIR`, and to `commands-<file>.log` for the file it opened; a middle button hides the cursor while down, `$STANDIN_REFUSAL` makes
- * Blender's agent listener refuse every call.
+ * The display helper: Blender answers the control socket as T3's add-on does, else one FakeCAD
+ * window; stdin goes to `$STANDIN_DIR/commands*.log`. There `fail` fails a start, `state.json` and
+ * `next-state.json` set Blender's reports; SIGUSR1 crashes it, leaving an autosave.
  */
 const STAND_IN_HELPER = String.raw`
-import json, os, socket, struct, sys, threading
+import json, os, signal, socket, struct, sys, threading, time
 args = sys.argv[1:]
 if args[:1] == ["probe"]:
     print(json.dumps({"encoder": "x264enc"}))
     sys.exit(0)
 folder = os.environ["STANDIN_DIR"]
+if os.path.exists(os.path.join(folder, "fail")):
+    os.remove(os.path.join(folder, "fail"))
+    sys.exit(1)
+own = args[:args.index("--")] if "--" in args else []
+tmp = os.path.join(own[own.index("--state-dir") + 1], "tmp") if "--state-dir" in own else folder
+os.makedirs(tmp, exist_ok=True)
 lock = threading.Lock()
+PIXEL = bytes.fromhex(
+    "89504e470d0a1a0a0000000d4948445200000001000000010802000000907753de"
+    "0000000c4944415408d763f8cfc0000003010100c9fe92ef0000000049454e44ae426082")
 def packet(kind, data):
     with lock:
         try:
@@ -75,6 +83,12 @@ if blender:
     event({"type": "windowCaptured", "title": "3D Viewport"})
     blend = next(arg for arg in args if arg.endswith(".blend"))
     listener = ["starting" if "--t3-mcp-listen" in args else "off"]
+    shown = {"filepath": blend, "dirty": False}
+    marker = os.path.join(folder, "state.json")
+    if os.path.exists(marker):
+        shown.update(json.load(open(marker)))
+        if "agentListener" in shown:
+            listener[0] = shown.pop("agentListener")
     def refuse_calls():
         # Blender Lab's listener on the port T3 gave it (JSON, NUL-terminated), refusing every
         # call as the add-on does for a file changed on disk and not loaded yet.
@@ -98,8 +112,27 @@ if blender:
         server.listen(1)
         connection, _ = server.accept()
         def state():
-            connection.sendall((json.dumps({"type": "state", "filepath": blend, "dirty": False,
+            connection.sendall((json.dumps({"type": "state", "filepath": shown["filepath"],
+                                            "dirty": shown["dirty"],
                                             "agentListener": listener[0]}) + "\n").encode())
+        def crash(*_args):
+            stem = os.path.basename(shown["filepath"])[:-len(".blend")] if shown["filepath"] else ""
+            open(os.path.join(tmp, ("%s_4242_autosave.blend" % stem) if stem else "4242_autosave.blend"), "w").write("autosave")
+            try:
+                connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+            event({"type": "exited", "process": "blender", "code": None, "signal": 11})
+        signal.signal(signal.SIGUSR1, lambda *_args: threading.Thread(target=crash).start())
+        def later():
+            # A report the test asks for once Blender runs, such as another file opened.
+            path = os.path.join(folder, "next-state.json")
+            while not os.path.exists(path):
+                time.sleep(0.05)
+            shown.update(json.load(open(path)))
+            os.remove(path)
+            state()
+        threading.Thread(target=later, daemon=True).start()
         state()
         for line in connection.makefile():
             command = json.loads(line)
@@ -114,8 +147,11 @@ if blender:
                 listener[0] = "off"
                 state()
             if kind in ("quit", "quitIfClean"):
-                connection.sendall((json.dumps({"type": "quitting", "filepath": blend, "dirty": False,
+                connection.sendall((json.dumps({"type": "quitting", "filepath": shown["filepath"],
+                                                "dirty": shown["dirty"],
                                                 "id": command.get("id")}) + "\n").encode())
+                if kind == "quit" and not command.get("save"):
+                    open(os.path.join(tmp, "quit.blend"), "w").write("quit copy")
                 exited()
     threading.Thread(target=control, daemon=True).start()
 else:
@@ -140,6 +176,10 @@ for line in sys.stdin:
     if kind == "close":
         event({"type": "closing", "id": command.get("id"), "window": 1})
         exited()
+    if kind == "captureFrame":
+        with open(command["path"], "wb") as out:
+            out.write(PIXEL)
+        event({"type": "frameCaptured", "path": command["path"], "width": 1, "height": 1})
     if kind == "quit":
         exited()
 exited()
@@ -351,6 +391,9 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
       ),
       orchestrator,
       createThread,
+      /** The whole server's services, for a layer built over them, such as the MCP tools. */
+      context,
+      standIn,
       /** Every process the host started, oldest first; `spawns` has each as it starts. */
       spawned,
       spawns,
