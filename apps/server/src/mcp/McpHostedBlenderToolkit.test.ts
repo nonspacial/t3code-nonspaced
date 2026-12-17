@@ -1252,8 +1252,9 @@ describe("blender_status", () => {
   it.live("reports each file's waiting copy under its own file, beside the running Blender", () =>
     withTools({ ready: true }, (host) =>
       Effect.gen(function* () {
-        // Two other files' Blenders crashed before this one started, newest first: one with its
-        // working copy open, one after the person opened a file from outside the workspace.
+        // Three Blenders crashed before this one started, newest first: one with its working copy
+        // open, one after the person opened a file from outside the workspace, and one on an
+        // untitled scene before its first autosave.
         const elsewhere = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-elsewhere-"));
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => NodeFS.rmSync(elsewhere, { recursive: true, force: true })),
@@ -1269,9 +1270,18 @@ describe("blender_status", () => {
           (state) => state.status === "running" && state.openFile?.kind === "outside",
         );
         yield* crash(host, wip("scene"));
+        NodeFS.writeFileSync(inWorkspace(host, "sketch.blend"), "");
+        yield* startBlender("sketch.blend");
+        host.marker("next-state.json", { filepath: "", dirty: true, autosaved: false });
+        yield* working(
+          host,
+          (state) => state.status === "running" && state.openFile?.kind === "untitled",
+        );
+        yield* crash(host, wip("sketch"));
         yield* startBlender("cube.blend");
         expect(blendersOf(yield* blenderStatus)).toEqual([
           expect.objectContaining({ role: "working", status: "running" }),
+          { role: "working", status: "crashed", recovery: false },
           { role: "working", status: "crashed", file: outside, recovery: true },
           {
             role: "working",
@@ -1530,6 +1540,9 @@ describe("program_copy_back", () => {
             expect((yield* Queue.take(merges)).input.args).toEqual(
               expect.arrayContaining(["-b", master]),
             );
+            // The merge keeps the master's last version beside it too.
+            expect(merged.structuredContent).toMatchObject({ backup: `${master}1` });
+            expect(NodeFS.readFileSync(`${master}1`, "utf8")).toBe("the person's edit\n");
 
             // The whole file on request, over a master that changed: kept by time.
             NodeFS.writeFileSync(master, "edited again\n");

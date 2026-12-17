@@ -156,9 +156,11 @@ if blender:
     open(os.path.join(folder, "pid-%s" % os.path.basename(blend)), "w").write(str(os.getpid()))
     connected = [None]
     def crash():
-        # Blender dies: its autosave of the file it has open stays, as Blender names it.
+        # Blender dies: its autosave of the file it has open stays, as Blender names it, unless
+        # it died before its first ("autosaved": false in state).
         stem = os.path.basename(shown["filepath"])[:-len(".blend")] if shown["filepath"] else ""
-        open(os.path.join(tmp, ("%s_4242_autosave.blend" % stem) if stem else "4242_autosave.blend"), "w").write("autosave")
+        if shown.get("autosaved", True):
+            open(os.path.join(tmp, ("%s_4242_autosave.blend" % stem) if stem else "4242_autosave.blend"), "w").write("autosave")
         if connected[0] is not None:
             try:
                 connected[0].shutdown(socket.SHUT_RDWR)
