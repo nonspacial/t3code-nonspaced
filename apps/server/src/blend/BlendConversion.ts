@@ -37,7 +37,7 @@ import {
 } from "./blendFile.ts";
 
 /** A first conversion stops here and offers Keep trying, which has no limit. */
-export const CONVERSION_TIME_LIMIT = Duration.seconds(60);
+const CONVERSION_TIME_LIMIT = Duration.seconds(60);
 const CACHE_MAX_BYTES = 2 * 1024 * 1024 * 1024;
 /** The 3D viewer's own limit: a larger GLB is never shown, so it never enters the cache. */
 const VIEWER_MAX_BYTES = 1024 * 1024 * 1024;
