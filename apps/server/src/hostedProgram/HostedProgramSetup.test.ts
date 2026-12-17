@@ -273,7 +273,6 @@ const harness = Effect.gen(function* () {
         creationSource: "web",
       });
     });
-  /** A turn ends in the thread, whoever started it, and T3 has handled it; an idle one gets one. */
   /** The provider ends the thread's turn; an idle thread gets one from the person first. */
   const finishTurn = (threadId: ThreadId) =>
     Effect.gen(function* () {

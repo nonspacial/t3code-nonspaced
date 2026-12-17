@@ -6,19 +6,26 @@ import * as NodePath from "node:path";
 import {
   CommandId,
   type HostedProgramProfileId,
+  MessageId,
+  type OrchestrationV2DomainEvent,
   ProjectId,
+  ProviderDriverKind,
   ProviderInstanceId,
+  ProviderTurnId,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import { ChildProcessSpawner } from "effect/process";
 
 import * as HostedBlenderAgents from "../src/hostedProgram/HostedBlenderAgents.ts";
@@ -29,12 +36,20 @@ import * as HostedProgramProfiles from "../src/hostedProgram/HostedProgramProfil
 import * as HostedProgramSetup from "../src/hostedProgram/HostedProgramSetup.ts";
 import * as ProgramMcpProxy from "../src/hostedProgram/ProgramMcpProxy.ts";
 import { AgentProfiles } from "../src/hostedProgram/profileRoute.ts";
+import { CodexProviderCapabilities } from "../src/orchestration-v2/Adapters/CodexAdapterSupport.ts";
+import * as EffectWorker from "../src/orchestration-v2/EffectWorker.ts";
+import * as EventSink from "../src/orchestration-v2/EventSink.ts";
 import * as Orchestrator from "../src/orchestration-v2/Orchestrator.ts";
+import * as ProviderAdapterRegistry from "../src/orchestration-v2/ProviderAdapterRegistry.ts";
 import * as ProjectService from "../src/project/ProjectService.ts";
 import * as ServerSettings from "../src/serverSettings.ts";
 import { makeFakeBlenderHost, script, tempDir } from "./HostedBlenderHost.ts";
 import { makeHostedProgramServices } from "./HostedProgramServices.ts";
-import { makeMcpTestBaseLayer } from "./McpToolkitSupport.ts";
+import {
+  makeMcpTestBaseLayer,
+  makeScriptedProviderAdapter,
+  type ScriptedStartedTurn,
+} from "./McpToolkitSupport.ts";
 
 /**
  * The display helper: Blender answers the control socket as T3's add-on does (refusing calls under
@@ -218,9 +233,8 @@ def main():
     return 0
 `;
 
-const python = NodeChildProcess.execFileSync("sh", ["-c", "command -v python3"], {
-  encoding: "utf8",
-}).trim();
+const python = () =>
+  NodeChildProcess.execFileSync("sh", ["-c", "command -v python3"], { encoding: "utf8" }).trim();
 
 /**
  * Blender Lab's console script beside its environment's metadata, which setup reads its build
@@ -239,7 +253,7 @@ export const installBlenderLab = (dir: string, source = BLENDER_LAB) => {
   const command = NodePath.join(bin, "blender-mcp");
   NodeFS.writeFileSync(
     command,
-    `#!${python}\nimport sys\nfrom blmcp import main\nif __name__ == "__main__":\n    sys.exit(main())\n`,
+    `#!${python()}\nimport sys\nfrom blmcp import main\nif __name__ == "__main__":\n    sys.exit(main())\n`,
     { mode: 0o755 },
   );
   return { command, folder: bin };
@@ -252,6 +266,8 @@ export interface HostedProgramHostOptions {
   readonly blenderMcp?: string | { readonly install: "blenderLab" };
   /** More of the server's own environment, which reaches every program it starts. */
   readonly env?: Readonly<Record<string, string>>;
+  /** Threads' turns run on a scripted Codex once a person writes, as `startTurn` has them do. */
+  readonly turns?: boolean;
 }
 
 /** A process the host started, as the spawner was asked for it. */
@@ -279,7 +295,7 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
     script(NodePath.join(bin, "fakecad"), "exit 1");
     // The helper runs programs here, so it is this host's own rather than setup's probe-only one.
     const helper = NodePath.join(dir, "stand-in-helper");
-    NodeFS.writeFileSync(helper, `#!${python}\n${STAND_IN_HELPER}`, { mode: 0o755 });
+    NodeFS.writeFileSync(helper, `#!${python()}\n${STAND_IN_HELPER}`, { mode: 0o755 });
     for (const [name, contents] of [
       ["cube.blend", ""],
       ["other.blend", ""],
@@ -301,9 +317,25 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
     const allowAgents = options.allowAgents ?? ["blender"];
     const blenderMcp =
       typeof options.blenderMcp === "object" ? installBlenderLab(dir).command : options.blenderMcp;
+    const codex = ProviderDriverKind.make("codex");
+    const turns: Array<ScriptedStartedTurn> = [];
+    const provider =
+      options.turns === true
+        ? makeScriptedProviderAdapter({
+            instanceId: ProviderInstanceId.make("codex"),
+            driver: codex,
+            model: "gpt-5",
+            cwd: workspace,
+            capabilities: CodexProviderCapabilities,
+            turns,
+          })
+        : undefined;
     const base = makeMcpTestBaseLayer({
       baseDir: dir,
       prefix: "t3-hosted-host-state-",
+      ...(provider === undefined
+        ? {}
+        : { adapterRegistry: ProviderAdapterRegistry.layerSingle(provider) }),
       settings: {
         blenderPath: blender,
         hostedPrograms: {
@@ -392,6 +424,83 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
         worktreePath: null,
       });
     yield* createThread(threadId);
+    const eventSink = Context.get(context, EventSink.EventSinkV2);
+    let written = 0;
+    /** A person writes in the thread and its turn is running, as while its agent calls a tool. */
+    const nextEvent = (matches: (event: OrchestrationV2DomainEvent) => boolean) =>
+      eventSink.latestSequence().pipe(
+        Effect.flatMap((afterSequence) =>
+          eventSink.stream({ afterSequence }).pipe(
+            Stream.filter(({ event }) => matches(event)),
+            Stream.runHead,
+            Effect.forkChild,
+          ),
+        ),
+      );
+    const worker = Context.get(context, EffectWorker.OrchestrationEffectWorkerV2);
+    const startTurn = (id: ThreadId) =>
+      Effect.gen(function* () {
+        const n = ++written;
+        const running = yield* nextEvent(
+          (event) =>
+            event.threadId === id &&
+            event.type === "provider-turn.updated" &&
+            event.payload.status === "running",
+        );
+        yield* orchestrator.dispatch({
+          type: "message.dispatch",
+          commandId: CommandId.make(`command:hosted-host:turn:${n}`),
+          threadId: id,
+          messageId: MessageId.make(`message:hosted-host:turn:${n}`),
+          text: "Go ahead.",
+          attachments: [],
+          dispatchMode: { type: "start_immediately" },
+          createdBy: "user",
+          creationSource: "web",
+        });
+        yield* worker.drain();
+        yield* Fiber.join(running);
+      });
+    /** The provider ends the thread's latest turn, and T3 has handled its end. */
+    const finishTurn = (id: ThreadId) =>
+      Effect.gen(function* () {
+        const started = turns.findLast((entry) => entry.turn.threadId === id);
+        if (started === undefined) return yield* Effect.die(`no turn of ${id} to finish`);
+        const { turn, events } = started;
+        const ended = yield* nextEvent(
+          (event) =>
+            event.type === "run.updated" &&
+            event.payload.id === turn.runId &&
+            event.payload.status === "completed",
+        );
+        const now = yield* DateTime.now;
+        const providerTurn = {
+          id: ProviderTurnId.make(`provider-turn:${turn.attemptId}`),
+          providerThreadId: turn.providerThread.id,
+          nodeId: turn.rootNodeId,
+          runAttemptId: turn.attemptId,
+          nativeTurnRef: null,
+          ordinal: turn.providerTurnOrdinal,
+          status: "completed",
+          startedAt: now,
+          completedAt: now,
+        } as const;
+        yield* Queue.offerAll(events, [
+          { type: "provider_turn.updated", driver: codex, providerTurn },
+          {
+            type: "turn.terminal",
+            driver: codex,
+            providerThreadId: providerTurn.providerThreadId,
+            providerTurnId: providerTurn.id,
+            runOrdinal: turn.runOrdinal,
+            status: "completed",
+            failure: null,
+            threadDisposition: "reusable",
+          },
+        ]);
+        yield* Fiber.join(ended);
+        yield* worker.drain();
+      });
     const read = (name: string) => {
       const file = NodePath.join(standIn, name);
       return NodeFS.existsSync(file)
@@ -427,6 +536,8 @@ export const makeHostedProgramHost = Effect.fn("HostedProgramHarness.makeHostedP
       ),
       orchestrator,
       createThread,
+      startTurn,
+      finishTurn,
       /** The whole server's services, for a layer built over them, such as the MCP tools. */
       context,
       standIn,

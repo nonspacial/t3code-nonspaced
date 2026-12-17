@@ -317,9 +317,9 @@ describe("BlendConversion", () => {
         // Each run says it started and waits to be released, telling the test if it's stopped first.
         const path = yield* blender.script(
           [
-            SAY_STARTED,
             "trap 'kill $wait 2>/dev/null; echo > \"$C/stopped\"; exit 143' TERM",
             `${WAIT_FOR_RELEASE} & wait=$!`,
+            SAY_STARTED,
             "wait $wait",
             WRITE_GLB,
           ].join("\n"),

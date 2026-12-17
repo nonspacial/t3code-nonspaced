@@ -2,7 +2,6 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
@@ -11,8 +10,8 @@ import {
   EnvironmentId,
   type HostedBlenderThreadState,
   type HostedProgramProfile,
+  type MessageId,
   ProviderInstanceId,
-  RunId,
   type RuntimeMode,
   ThreadId,
 } from "@t3tools/contracts";
@@ -27,6 +26,7 @@ import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
@@ -34,6 +34,8 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import { HeavyRunMachine, type MachineRun } from "../../testkit/HeavyRunMachine.ts";
 import { makeHostedProgramHost } from "../../testkit/HostedProgramHarness.ts";
+import { ServerConfig } from "../config.ts";
+import { watchedFiles } from "../heavyRun/watchedFiles.testkit.ts";
 import * as HeavyRunHost from "../heavyRun/HeavyRunHost.ts";
 import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as HostedProgramProfileConfirmations from "../hostedProgram/HostedProgramProfileConfirmations.ts";
@@ -136,12 +138,20 @@ interface ToolsOptions {
   readonly heavyRuns?: Layer.Layer<HeavyRunQueue.HeavyRunQueue, HeavyRunQueue.HeavyRunStateError>;
   /** How long a call waits on its program before it answers; 30 seconds by default. */
   readonly callBudget?: Duration.Input;
-  /** Each message T3 sends the thread, as it is sent. */
-  readonly sends?: Queue.Queue<{ readonly commandId: string; readonly text: string }>;
+  /** Each message T3 has sent the thread. */
+  readonly sends?: Queue.Queue<Told>;
+  /** Offered as a restart's claim on a copy-back's journal goes, told or handed back. */
+  readonly claimsGone?: Queue.Queue<void>;
   /** T3 holds the first message id it is sent as rejected, as it does a spent one. */
   readonly spentFirstId?: { first?: string };
   /** The server stops as it clears a copy-back's journal: `stopsAt` opens, the journal stays. */
   readonly stopsAt?: Deferred.Deferred<void>;
+}
+
+interface Told {
+  readonly commandId: string;
+  readonly messageId: MessageId;
+  readonly text: string;
 }
 
 /** Each host's mode changes, counted so each command's id is its own. */
@@ -176,8 +186,8 @@ const setModes = (
 
 /**
  * The hosted program and Blender tools over the harness's real server. The calling thread is the
- * host's own, read through the real thread service; only its turn is taken to be running, as it
- * is while its agent calls a tool. `find` resolves through `found`.
+ * host's own, read through the real thread service, its turn running as `startTurn` left it.
+ * `find` resolves through `found`.
  */
 const toolsOn = (host: Host, options: ToolsOptions = {}) => {
   const threads = Layer.effect(
@@ -188,15 +198,7 @@ const toolsOn = (host: Host, options: ToolsOptions = {}) => {
         getThreadShell: (id) =>
           options.shellReads !== undefined && ++options.shellReads.count > 1
             ? Effect.succeed(null)
-            : real
-                .getThreadShell(id)
-                .pipe(
-                  Effect.map((shell) =>
-                    shell === null
-                      ? null
-                      : { ...shell, activeRunId: shell.activeRunId ?? RunId.make("run:tools") },
-                  ),
-                ),
+            : real.getThreadShell(id),
         sendToThread: (send) => {
           const spent = options.spentFirstId;
           if (spent !== undefined) {
@@ -211,10 +213,17 @@ const toolsOn = (host: Host, options: ToolsOptions = {}) => {
               );
             }
           }
-          return options.sends === undefined
+          const sends = options.sends;
+          return sends === undefined
             ? real.sendToThread(send)
-            : Queue.offer(options.sends, { commandId: send.commandId, text: send.text }).pipe(
-                Effect.andThen(real.sendToThread(send)),
+            : real.sendToThread(send).pipe(
+                Effect.tap(() =>
+                  Queue.offer(sends, {
+                    commandId: send.commandId,
+                    messageId: send.messageId,
+                    text: send.text,
+                  }),
+                ),
               );
         },
       }),
@@ -240,10 +249,24 @@ const toolsOn = (host: Host, options: ToolsOptions = {}) => {
         recheck: Duration.seconds(10),
       }),
     ),
+    Layer.provideMerge(claimsWatched(options.claimsGone)),
     Layer.provideMerge(journalsUntil(options.stopsAt)),
     Layer.provideMerge(Layer.succeedContext(host.context)),
   );
 };
+
+/** A restart's claim on a journal is removed once told, or renamed back to its journal if not. */
+const claimsWatched = (gone: Queue.Queue<void> | undefined) =>
+  gone === undefined
+    ? Layer.empty
+    : watchedFiles((op, path) =>
+        (op === "remove" && NodePath.basename(path).includes(".reporting-")) ||
+        (op === "rename" &&
+          NodePath.basename(NodePath.dirname(path)) === "copy-backs" &&
+          path.endsWith(".json"))
+          ? Queue.offer(gone, undefined)
+          : Effect.void,
+      );
 
 const journalsUntil = (stopsAt: Deferred.Deferred<void> | undefined) =>
   Layer.effect(
@@ -326,6 +349,7 @@ const withTools = <A, E, R>(
   Effect.gen(function* () {
     const host = yield* makeHostedProgramHost(threadId, {
       allowAgents: options.allowAgents ?? everyProfile,
+      turns: true,
       ...(options.ready === true ? { blenderMcp: { install: "blenderLab" as const } } : {}),
     });
     yield* setModes(host, {
@@ -333,6 +357,8 @@ const withTools = <A, E, R>(
       plan: options.plan,
     });
     yield* host.createThread(otherThreadId);
+    yield* host.startTurn(threadId);
+    yield* host.startTurn(otherThreadId);
     const found = options.found ?? new Map([["fakeplay", "/usr/bin/fakeplay"]]);
     yield* personSavesFakecad(host, found);
     if (options.ready === true) yield* setUp(host);
@@ -902,27 +928,28 @@ const crash = (host: Host, file: string, role: "working" | "master" = "working")
     }
   });
 /**
- * The thread settles, and T3 closes its Blender as the thread settlement service does: what
- * Blender says as it quits decides what is kept.
+ * The thread's turn ends and the thread settles, and T3 closes its Blender as the thread
+ * settlement service does: what Blender says as it quits decides what is kept.
  */
 const settle = (host: Host) =>
-  host.orchestrator
-    .dispatch({
-      type: "thread.settle",
-      commandId: CommandId.make("command:tools:settle"),
-      threadId,
-    })
-    .pipe(
-      Effect.andThen(host.service.closeOnSettle({ threadId })),
-      Effect.andThen(working(host, (state) => state.status !== "running")),
-      // Settled once its working copy is held out of the project, a moment after Blender ends.
-      Effect.andThen(
-        host.service.heldCopies.pipe(
-          Stream.filter((held) => held.some((copy) => copy.threadId === threadId)),
-          Stream.runHead,
-        ),
+  host.finishTurn(threadId).pipe(
+    Effect.andThen(
+      host.orchestrator.dispatch({
+        type: "thread.settle",
+        commandId: CommandId.make("command:tools:settle"),
+        threadId,
+      }),
+    ),
+    Effect.andThen(host.service.closeOnSettle({ threadId })),
+    Effect.andThen(working(host, (state) => state.status !== "running")),
+    // Settled once its working copy is held out of the project, a moment after Blender ends.
+    Effect.andThen(
+      host.service.heldCopies.pipe(
+        Stream.filter((held) => held.some((copy) => copy.threadId === threadId)),
+        Stream.runHead,
       ),
-    );
+    ),
+  );
 /** The person opens the thread's master in the pane, and the agent's session reaches it. */
 const openMaster = (host: Host, file = "scene.blend") =>
   host.service
@@ -1111,10 +1138,10 @@ describe("blender_status", () => {
   );
 
   it.live.each([
-    { why: "no heavy runs", scopes: true, locked: false },
-    { why: "a machine where heavy runs aren't queued", scopes: false, locked: false },
-    { why: "a heavy-run queue it can't read", scopes: true, locked: true },
-  ])("reports only its Blenders for $why", ({ scopes, locked }) =>
+    { why: "no heavy runs", scopes: true, unreadable: false },
+    { why: "a machine where heavy runs aren't queued", scopes: false, unreadable: false },
+    { why: "a heavy-run queue it can't read", scopes: true, unreadable: true },
+  ])("reports only its Blenders for $why", ({ scopes, unreadable }) =>
     Effect.gen(function* () {
       const machine = yield* HeavyRunMachine.make(undefined, { scopes });
       const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-status-queue-"));
@@ -1125,19 +1152,9 @@ describe("blender_status", () => {
       yield* withTools({ ready: true, heavyRuns: queue }, (host) =>
         Effect.gen(function* () {
           yield* startBlender("cube.blend");
-          // Another process holds the queue's file past the queue's deadline for it.
-          if (locked) {
-            const db = new NodeSqlite.DatabaseSync(NodePath.join(dir, "queue.sqlite"), {
-              timeout: 0,
-            });
-            db.exec("BEGIN EXCLUSIVE");
-            yield* Effect.addFinalizer(() =>
-              Effect.sync(() => {
-                db.exec("ROLLBACK");
-                db.close();
-              }),
-            );
-          }
+          // Something else wrote over the queue's file: it is no database now.
+          if (unreadable)
+            NodeFS.writeFileSync(NodePath.join(dir, "queue.sqlite"), "x".repeat(4096));
           expect((yield* blenderStatus).structuredContent).toEqual({
             blenders: [
               {
@@ -1385,6 +1402,7 @@ describe("blender_status", () => {
             branch: null,
             worktreePath: linked,
           });
+          yield* host.startTurn(linkedThread);
           const caller = {
             ...blenderCaller,
             thread: { ...blenderCaller.thread!, threadId: linkedThread },
@@ -1660,21 +1678,44 @@ describe("program_copy_back", () => {
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
         );
-        const sends = yield* Queue.unbounded<{
-          readonly commandId: string;
-          readonly text: string;
-        }>();
+        const sends = yield* Queue.unbounded<Told>();
         const host = yield* makeHostedProgramHost(threadId, {
           allowAgents: everyProfile,
           blenderMcp: { install: "blenderLab" },
+          turns: true,
         });
         yield* setModes(host, { runtimeMode: "full-access" });
+        yield* host.startTurn(threadId);
         yield* setUp(host);
         yield* startSession(host);
         const master = inWorkspace(host, "cube.blend");
         NodeFS.writeFileSync(master, "master\n");
         const tools = (options: ToolsOptions) =>
           toolsOn(host, { heavyRuns: machineQueue(dir, machine), sends, ...options });
+        const journals = NodePath.join(
+          Context.get(host.context, ServerConfig).stateDir,
+          "hosted-programs",
+          "copy-backs",
+        );
+        /**
+         * The next start, open until its claim on the journal has gone, and what it told the
+         * thread: the thread has the message, and no journal or claim is left to tell again.
+         */
+        const restart = (options: ToolsOptions = {}) =>
+          Effect.gen(function* () {
+            const claimsGone = yield* Queue.unbounded<void>();
+            yield* Queue.take(claimsGone).pipe(
+              Effect.provide(tools({ ...options, claimsGone })),
+              Effect.scoped,
+            );
+            const told = yield* Queue.poll(sends);
+            expect(Option.isSome(told), "the thread was told").toBe(true);
+            const message = Option.getOrThrow(told);
+            const kept = yield* host.orchestrator.getMessagesById(threadId, [message.messageId]);
+            expect(kept.get(message.messageId)?.text).toBe(message.text);
+            expect(NodeFS.readdirSync(journals), "what is left to tell").toEqual([]);
+            return message;
+          });
 
         yield* startBlender("cube.blend").pipe(Effect.provide(tools({})), Effect.scoped);
         // Refused within the call (its copy unsaved): the call said so, and nothing is left to tell.
@@ -1714,10 +1755,7 @@ describe("program_copy_back", () => {
 
         // The next start tells the thread, under a fresh id where its first was spent.
         const spent: { first?: string } = {};
-        const stopped = yield* Queue.take(sends).pipe(
-          Effect.provide(tools({ spentFirstId: spent })),
-          Effect.scoped,
-        );
+        const stopped = yield* restart({ spentFirstId: spent });
         expect(stopped.commandId).not.toBe(spent.first);
         expect(stopped.text).toContain("before it replaced the master, so the master is as it was");
         expect(stopped.text).toContain("Cape");
@@ -1740,7 +1778,7 @@ describe("program_copy_back", () => {
         yield* Deferred.await(stopsAt);
         const copied = NodeFS.readFileSync(inWorkspace(host, wip("cube")), "utf8");
         expect(NodeFS.readFileSync(master, "utf8")).toBe(copied);
-        const landed = yield* Queue.take(sends).pipe(Effect.provide(tools({})), Effect.scoped);
+        const landed = yield* restart();
         // No merge came before the rename: the master has the whole working copy.
         expect(landed.text).toContain("the master has your working copy now");
         expect(

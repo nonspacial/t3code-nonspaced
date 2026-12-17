@@ -277,6 +277,8 @@ const homeThreads = (root: string) =>
     const turn = (yield* threads.getThreadShell(threadId))?.activeRunId ?? undefined;
     if (turn === undefined) return yield* Effect.die("the home's turn never ran");
     return {
+      /** The home's services, which every server of the home runs over. */
+      context,
       threads,
       turn,
       interactionMode: (interactionMode: ProviderInteractionMode) =>
@@ -466,26 +468,26 @@ const observedThreads = (input: ServerInput, home: Home) =>
  * threads, whose sends and stop-record reads `input` watches and fails.
  */
 const serverWith = <A, E, R>(input: ServerInput, queue: Layer.Layer<A, E, R>) => {
-  const threads =
-    input.home === undefined
-      ? Layer.unwrap(Effect.map(homeThreads(input.root), (home) => observedThreads(input, home)))
-      : observedThreads(input, input.home);
   const watch = input.watch;
-  return McpHttpServer.layerHeavyRunToolkit.pipe(
-    Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provideMerge(queue),
-    Layer.provide(input.startup ?? Layer.empty),
-    // Merged: the tool's caller checks read the thread from the caller's context.
-    Layer.provideMerge(threads),
-    Layer.provide(ServerConfig.layerTest(input.root, homeDir(input.root))),
-    Layer.provide(
-      watch === undefined
-        ? Layer.empty
-        : watchedFiles((op, path) => Queue.offer(watch, { kind: "file", op, path })),
-    ),
-    Layer.provide(input.pause === undefined ? Layer.empty : pausedFile(input.pause)),
-    Layer.provideMerge(McpToolkitSupport.makeMcpTestBaseLayer({ prefix: "t3-heavy-run-test-" })),
-  );
+  const over = (home: Home) =>
+    McpHttpServer.layerHeavyRunToolkit.pipe(
+      Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
+      Layer.provideMerge(queue),
+      Layer.provide(input.startup ?? Layer.empty),
+      // Merged: the tool's caller checks read the thread from the caller's context.
+      Layer.provideMerge(observedThreads(input, home)),
+      Layer.provide(ServerConfig.layerTest(input.root, homeDir(input.root))),
+      Layer.provide(
+        watch === undefined
+          ? Layer.empty
+          : watchedFiles((op, path) => Queue.offer(watch, { kind: "file", op, path })),
+      ),
+      Layer.provide(input.pause === undefined ? Layer.empty : pausedFile(input.pause)),
+      Layer.provideMerge(Layer.succeedContext(home.context)),
+    );
+  return input.home === undefined
+    ? Layer.unwrap(Effect.map(homeThreads(input.root), over))
+    : over(input.home);
 };
 const serverLayer = (input: ServerInput) => serverWith(input, serverQueue(input));
 /** A server whose queue folder couldn't be opened, so it has no queue. */

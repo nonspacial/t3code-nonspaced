@@ -101,6 +101,12 @@ import * as LoopbackPeer from "./loopbackPeer.ts";
 const threadId = ThreadId.make("thread-hosted-blender");
 const otherThreadId = ThreadId.make("thread-same-workspace");
 
+interface AccessEnd {
+  readonly threadId: ThreadId;
+  readonly role: HostedBlenderAgents.HostedBlenderRole;
+  readonly grant: string;
+}
+
 interface Host {
   readonly helper?: string | null;
   /** What setup reports; by default ready with `helper` and the first Blender on PATH. */
@@ -121,12 +127,10 @@ interface Host {
    * that ended), or null for "Allow agents" switched off in Settings.
    */
   readonly revocations?: Stream.Stream<HostedBlenderAgents.HostedBlenderRevocation | null>;
+  /** Each revocation, once the service has handled it and asks for the next. */
+  readonly revocationsHandled?: Queue.Queue<HostedBlenderAgents.HostedBlenderRevocation | null>;
   /** Each role's agent access ending, as the agents service streams it. */
-  readonly accessEnded?: Queue.Queue<{
-    readonly threadId: ThreadId;
-    readonly role: HostedBlenderAgents.HostedBlenderRole;
-    readonly grant: string;
-  }>;
+  readonly accessEnded?: Queue.Queue<AccessEnd>;
   /** Each thread's `blender-master` port, held by its agent session. */
   readonly masterPorts?: ReadonlyMap<ThreadId, number>;
   /** Runs before a master's relay looks up a thread's port, to make that bookkeeping slow. */
@@ -416,14 +420,27 @@ const sessionConfig = (
 const layerAgentSessions = (host: Host) => {
   const before = host.beforeMasterPort;
   const reserved = host.privatePorts;
+  const handled = host.revocationsHandled;
   const agents =
-    before === undefined && reserved === undefined
+    before === undefined && reserved === undefined && handled === undefined
       ? HostedBlenderAgents.layer
       : Layer.effect(
           HostedBlenderAgents.HostedBlenderAgents,
           Effect.map(HostedBlenderAgents.HostedBlenderAgents, (real) =>
             HostedBlenderAgents.HostedBlenderAgents.of({
               ...real,
+              revocations:
+                handled === undefined
+                  ? real.revocations
+                  : real.revocations.pipe(
+                      Stream.flatMap((revocation) =>
+                        Stream.make(revocation).pipe(
+                          Stream.concat(
+                            Stream.fromEffect(Queue.offer(handled, revocation)).pipe(Stream.drain),
+                          ),
+                        ),
+                      ),
+                    ),
               masterListenerPort: (id) =>
                 (before === undefined ? Effect.void : Effect.suspend(before)).pipe(
                   Effect.andThen(real.masterListenerPort(id)),
@@ -8104,6 +8121,12 @@ const ping = (port: number) =>
     socket.on("close", () => resume(Effect.succeed(answer)));
   });
 
+/** A master relay of `threadId`'s has closed: that thread's access to the master has ended. */
+const masterAccessEnded = (accessEnded: Queue.Queue<AccessEnd>, threadId: ThreadId) =>
+  Queue.take(accessEnded).pipe(
+    Effect.repeat({ until: (end) => end.threadId === threadId && end.role === "master" }),
+  );
+
 const masterHost = Effect.fn(function* (
   host: Pick<
     Host,
@@ -8582,10 +8605,12 @@ liveShared("Master Blenders", (it) => {
         ]);
         const revoked =
           yield* Queue.unbounded<HostedBlenderAgents.HostedBlenderRevocation | null>();
+        const accessEnded = yield* Queue.unbounded<AccessEnd>();
         const privatePorts: Array<number> = [];
         const host = yield* masterHost({
           masterPorts: ports,
           revocations: Stream.fromQueue(revoked),
+          accessEnded,
           privatePorts,
         });
         const { service } = host;
@@ -8616,9 +8641,7 @@ liveShared("Master Blenders", (it) => {
         expect(host.controlLog().match(/grantAgentListener/g)).toHaveLength(1);
 
         yield* Queue.offer(revoked, { threadId: threadId, session: undefined });
-        yield* service
-          .agentListener(threadId, { role: "master" })
-          .pipe(Effect.repeat({ until: (report) => report?.state === "off" }));
+        yield* masterAccessEnded(accessEnded, threadId);
         expect(yield* service.agentListener(threadId, { role: "master" })).toMatchObject({
           state: "off",
           ended: "revoked",
@@ -8656,11 +8679,7 @@ liveShared("Master Blenders", (it) => {
         ]);
         const revoked =
           yield* Queue.unbounded<HostedBlenderAgents.HostedBlenderRevocation | null>();
-        const accessEnded = yield* Queue.unbounded<{
-          readonly threadId: ThreadId;
-          readonly role: HostedBlenderAgents.HostedBlenderRole;
-          readonly grant: string;
-        }>();
+        const accessEnded = yield* Queue.unbounded<AccessEnd>();
         let installed = "";
         const host = yield* masterHost({
           masterPorts: ports,
@@ -8678,9 +8697,10 @@ liveShared("Master Blenders", (it) => {
         });
         const { service } = host;
         const offWhen = (id: ThreadId) =>
-          service
-            .agentListener(id, { role: "master" })
-            .pipe(Effect.repeat({ until: (report) => report?.state === "off" }));
+          masterAccessEnded(accessEnded, id).pipe(
+            Effect.andThen(service.agentListener(id, { role: "master" })),
+            Effect.map((report) => expect(report?.state).toBe("off")),
+          );
         const join = (id: ThreadId, session: string) =>
           Effect.gen(function* () {
             yield* host.session(id, session);
@@ -8722,7 +8742,7 @@ liveShared("Master Blenders", (it) => {
         // A relay serves only the session it was opened for, and a revocation ends only what
         // that session was granted: one for a session replaced before this one ends nothing.
         yield* join(threadId, "session-3");
-        yield* Queue.takeAll(accessEnded);
+        yield* Queue.clear(accessEnded);
         const relay = yield* service.agentGrant({
           threadId: otherThreadId,
           role: "master",
@@ -8735,15 +8755,17 @@ liveShared("Master Blenders", (it) => {
         ).toBe("none");
         yield* Queue.offer(revoked, { threadId, session: "session-0" });
         yield* Queue.offer(revoked, { threadId: otherThreadId, session: "session-1" });
-        yield* offWhen(otherThreadId);
-        expect(yield* ping(ports.get(threadId)!), "an older session's revocation").toBe("pong");
-        expect(yield* ping(ports.get(otherThreadId)!)).toBe("ECONNREFUSED");
         // Its relay's closing stops that session's Blender Lab server too, and no other.
         expect(yield* Queue.take(accessEnded)).toEqual({
           threadId: otherThreadId,
           role: "master",
           grant: relay._tag === "granted" ? relay.grant : "",
         });
+        expect((yield* service.agentListener(otherThreadId, { role: "master" }))?.state).toBe(
+          "off",
+        );
+        expect(yield* ping(ports.get(threadId)!), "an older session's revocation").toBe("pong");
+        expect(yield* ping(ports.get(otherThreadId)!)).toBe("ECONNREFUSED");
         expect(yield* Queue.size(accessEnded)).toBe(0);
 
         // A session that is no longer the one that asked loses its relay at the next change.
@@ -10080,6 +10102,7 @@ const fakecad = Effect.fn(function* (
     | "launchRecordGate"
     | "threadSettled"
     | "revocations"
+    | "revocationsHandled"
     | "budgets"
     | "beforeThreadLookup"
     | "programTested"
@@ -10137,6 +10160,9 @@ const fakecad = Effect.fn(function* (
     ...(host.launchRecordGate === undefined ? {} : { launchRecordGate: host.launchRecordGate }),
     ...(host.threadSettled === undefined ? {} : { threadSettled: host.threadSettled }),
     ...(host.revocations === undefined ? {} : { revocations: host.revocations }),
+    ...(host.revocationsHandled === undefined
+      ? {}
+      : { revocationsHandled: host.revocationsHandled }),
     ...(host.runtimeMode === undefined ? {} : { runtimeMode: host.runtimeMode }),
     ...(host.noBlenderMcp === true ? { noBlenderMcp: true } : {}),
     settings: { hostedPrograms: { programs: { [profile.id]: { allowAgents: true } } } },
@@ -11139,8 +11165,10 @@ liveShared("A program without a hook", (it) => {
     Effect.gen(function* () {
       const revocations =
         yield* Queue.unbounded<HostedBlenderAgents.HostedBlenderRevocation | null>();
+      const handled = yield* Queue.unbounded<HostedBlenderAgents.HostedBlenderRevocation | null>();
       const { service } = yield* fakecad("hookless-mcp-master-switch", {}, FAKECAD_WITH_MCP, {
         revocations: Stream.fromQueue(revocations),
+        revocationsHandled: handled,
       });
       yield* service.openMaster(
         { threadId, relativePath: "drawing.fcad" },
@@ -11153,17 +11181,15 @@ liveShared("A program without a hook", (it) => {
       yield* Queue.offer(revocations, null);
       // The revocation is handled in turn; a session's own end still takes the grant.
       yield* Queue.offer(revocations, { threadId: otherThreadId, session: "other" });
-      yield* Effect.yieldNow;
+      yield* Queue.takeN(handled, 2);
       const grant = () =>
         service
           .programGrant({ threadId, role: "master", profile: "fakecad", session: "session-1" })
           .pipe(Effect.map((granted) => granted._tag));
       expect(yield* grant()).toBe("granted");
       yield* Queue.offer(revocations, { threadId, session: "session-1" });
-      yield* Effect.yieldNow;
-      expect(
-        yield* grant().pipe(Effect.repeat({ until: (tag) => tag === "none", times: 50 })),
-      ).toBe("none");
+      yield* Queue.take(handled);
+      expect(yield* grant()).toBe("none");
     }).pipe(Effect.scoped),
   );
 

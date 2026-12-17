@@ -119,11 +119,12 @@ const streamServer = Effect.fn(function* (service: HostedProgram.HostedProgram["
 /**
  * The real service with each viewer's `input`, `ack` and `setVisible` watched: every message
  * handed to them, as it is handed, and the most handled at once. Each takes a moment, as input
- * does while the helper's stdin is full.
+ * does while the helper's stdin is full. Each attach is noted as it is asked for.
  */
 const watchingInput = Effect.fn(function* (service: HostedProgram.HostedProgram["Service"]) {
   const inputs = yield* Queue.unbounded<unknown>();
   const handled: Array<unknown> = [];
+  const attaches: Array<readonly [string, string | undefined, string | undefined]> = [];
   let running = 0;
   let mostAtOnce = 0;
   const watch = <A, E>(message: unknown, handle: Effect.Effect<A, E>) =>
@@ -141,7 +142,10 @@ const watchingInput = Effect.fn(function* (service: HostedProgram.HostedProgram[
   const watched: HostedProgram.HostedProgram["Service"] = {
     ...service,
     attachViewer: (id, options) =>
-      service.attachViewer(id, options).pipe(
+      Effect.suspend(() => {
+        attaches.push([id, options.role, options.profile]);
+        return service.attachViewer(id, options);
+      }).pipe(
         Effect.map((attached) =>
           attached._tag !== "attached"
             ? attached
@@ -165,6 +169,8 @@ const watchingInput = Effect.fn(function* (service: HostedProgram.HostedProgram[
     /** The next message handed to a viewer's input, ack or visibility. */
     nextInput: Queue.take(inputs),
     mostAtOnce: () => mostAtOnce,
+    /** Each attach asked for: its thread, role and profile. */
+    attaches,
   };
 });
 
@@ -225,7 +231,9 @@ const liveness = (viewer: Viewer) =>
 
 it.live("serves each profile's program on its own route, and only Blender on the old route", () =>
   Effect.gen(function* () {
-    const { connect, service, helperCommands } = yield* runningBlender();
+    const { connect, service, helperCommands, watched } = yield* runningBlender({
+      watchInput: true,
+    });
     // The thread's master too, which only a viewer asking for it reaches.
     yield* service.openMaster({ threadId, relativePath: "scene.blend" });
     yield* service.masterState(threadId).pipe(
@@ -265,6 +273,12 @@ it.live("serves each profile's program on its own route, and only Blender on the
       "/api/hosted-program-stream/freecad",
     );
     expect(yield* freecad.closed).toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
+    expect(watched.attaches).toEqual([
+      [threadId, "working", "blender"],
+      [threadId, "master", "blender"],
+      [threadId, "working", "blender"],
+      [threadId, "working", "freecad"],
+    ]);
     for (const unknown of [
       "/api/hosted-program-stream",
       "/api/hosted-program-stream/blender/more",
@@ -273,6 +287,7 @@ it.live("serves each profile's program on its own route, and only Blender on the
       const viewer = yield* connect([AuthOrchestrationReadScope], unknown);
       expect(yield* viewer.closed, unknown).not.toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
     }
+    expect(watched.attaches, "attached for a route no program has").toHaveLength(4);
   }).pipe(Effect.scoped),
 );
 
@@ -287,9 +302,10 @@ it.live("closes with the stopped code when the thread has no hosted Blender", ()
 
 it.live("refuses sessions that can't read threads", () =>
   Effect.gen(function* () {
-    const { connect } = yield* runningBlender();
+    const { connect, watched } = yield* runningBlender({ watchInput: true });
     const refused = yield* connect([AuthTerminalReadScope]);
     expect(yield* refused.closed).not.toBe(HOSTED_BLENDER_STREAM_STOPPED_CLOSE_CODE);
+    expect(watched.attaches).toEqual([]);
   }).pipe(Effect.scoped),
 );
 
