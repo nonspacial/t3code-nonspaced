@@ -2786,7 +2786,7 @@ it.effect(
 );
 
 it.effect(
-  "ProviderSessionManagerV2 revokes no hosted Blender access when the MCP credential is unchanged",
+  "ProviderSessionManagerV2 keeps hosted Blender access while the MCP credential is unchanged, and ends it when the credential is revoked",
   () =>
     Effect.gen(function* () {
       const state = yield* Ref.make(emptyState);
@@ -2794,13 +2794,32 @@ it.effect(
         ReadonlyArray<McpProviderSession.McpProviderSessionConfig | undefined>
       >([]);
       const ended: Array<string> = [];
+      // What the thread's MCP session was when its access ended.
+      const credentialAtEnd: Array<string | undefined> = [];
+      let readCredential: Effect.Effect<string | undefined> = Effect.succeed("unread");
       const settings = hostedBlenderSettings();
+      const agentsLayer = layerHostedBlenderAgents({
+        settings,
+        readiness: BLENDER_READY,
+        ended: (threadId, session) =>
+          Effect.suspend(() => readCredential).pipe(
+            Effect.map((credential) => {
+              ended.push(`${threadId} ${session}`);
+              credentialAtEnd.push(credential);
+            }),
+          ),
+      });
       const effect = Effect.gen(function* () {
         const eventSink = yield* EventSink.EventSinkV2;
         const idAllocator = yield* IdAllocator.IdAllocatorV2;
         const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+        const mcpSessions = yield* McpProviderSessions.McpProviderSessions;
+        const agents = yield* HostedBlenderAgents.HostedBlenderAgents;
         const now = yield* DateTime.now;
         const threadId = ThreadId.make("thread-provider-session-manager-blender-refresh");
+        readCredential = mcpSessions
+          .read(threadId)
+          .pipe(Effect.map((config) => config?.providerSessionId));
         const providerSessionId = yield* idAllocator.allocate.providerSession({
           providerInstanceId: modelSelection.instanceId,
           threadId,
@@ -2827,21 +2846,35 @@ it.effect(
         assert.equal(configs.length, 2);
         assert.equal(configs.at(-1)?.providerSessionId, first?.providerSessionId);
         assert.deepEqual(ended, []);
+
+        // Archiving or deleting the thread revokes its credential, and its agent loses Blender.
+        const routeEnds = yield* agents.routeEnds;
+        yield* manager.detach({
+          providerSessionId: nextSessionId,
+          threadId,
+          revokeMcpCredential: true,
+        });
+        assert.deepEqual(yield* routeEnds.pipe(Stream.take(1), Stream.runCollect), [
+          { threadId, session: first?.providerSessionId },
+        ]);
+        assert.deepEqual(ended, [`${threadId} ${first?.providerSessionId}`]);
+        assert.deepEqual(credentialAtEnd, [undefined]);
       });
+      // The test reads the agents service the manager uses.
       yield* effect.pipe(
+        Effect.scoped,
         Effect.provide(
-          layerTest({
-            state,
-            idleTimeoutMs: 1_000,
-            capabilities: ExclusiveCapabilities,
-            mcpConfigs,
-            serverSettingsLayer: settings,
-            hostedBlenderAgentsLayer: layerHostedBlenderAgents({
-              settings,
-              readiness: BLENDER_READY,
-              ended: (threadId) => Effect.sync(() => ended.push(threadId)),
+          Layer.merge(
+            agentsLayer,
+            layerTest({
+              state,
+              idleTimeoutMs: 1_000,
+              capabilities: ExclusiveCapabilities,
+              mcpConfigs,
+              serverSettingsLayer: settings,
+              hostedBlenderAgentsLayer: agentsLayer,
             }),
-          }),
+          ),
         ),
       );
     }),
