@@ -19,7 +19,6 @@ import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import * as FiberSet from "effect/FiberSet";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
@@ -28,6 +27,7 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { McpSchema, McpServer } from "effect/ai";
 
+import { Machine, type MachineRun } from "../../testkit/HeavyRunMachine.ts";
 import * as McpToolkitSupport from "../../testkit/McpToolkitSupport.ts";
 import { ServerConfig } from "../config.ts";
 import * as HeavyRunHost from "../heavyRun/HeavyRunHost.ts";
@@ -101,17 +101,6 @@ const filesOf = (root: string, id: string) => ({
   exit: NodePath.join(outputDir(root), `${id}.exit`),
 });
 
-type LaunchInput = Parameters<HeavyRunHost.HeavyRunHost["Service"]["launch"]>[0];
-
-/** A command the machine runs: it holds memory until it ends, as the wrapper leaves it. */
-interface MachineRun {
-  readonly id: string;
-  readonly pid: number;
-  readonly input: LaunchInput;
-  readonly exit: Deferred.Deferred<number>;
-  memory: HeavyRunHost.RunMemory;
-}
-
 type Sent = ThreadManagementTypes.ThreadManagementSendInput;
 
 /** What the machine, the files and the thread saw, in order: a test waits on these, never on a poll. */
@@ -153,111 +142,6 @@ const untilJournal = (watch: Watch, known: ReadonlyArray<string> = []) =>
   });
 /** A run's files are gone: its journal is removed last. */
 const untilForgotten = (watch: Watch, id: string) => untilFile(watch, "remove", `${id}.json`);
-
-/**
- * The machine every queue of a test runs on, the one boundary faked here: its free memory, which
- * processes are alive, and the commands it runs in their scopes. A run holds `holding` from its
- * start and ends only when the test ends it, writing its output and exit code to its files as
- * the real wrapper does; its process outlives the server that started it.
- */
-class Machine {
-  available = 100 * GiB;
-  holding: HeavyRunHost.RunMemory = { unreclaimable: 2 * GiB, current: 2 * GiB };
-  readonly dead = new Set<number>();
-  readonly runs = new Map<string, MachineRun>();
-  /** How each command runs once launched: what it prints and how it ends; never ends by default. */
-  onLaunch: ((run: MachineRun) => Effect.Effect<void>) | undefined;
-  /** Held open just after a launch has started its run, until the test opens it. */
-  launchGate: Deferred.Deferred<void> | undefined;
-  /** Runs as the queue asks whether a process is alive, before it answers. */
-  onAlive: ((process: HeavyRunHost.ProcessRef) => Effect.Effect<void>) | undefined;
-  /** Holds every read of free memory, as a machine too loaded to answer would. */
-  memoryGate: Deferred.Deferred<void> | undefined;
-  private nextPid = 5000;
-  private readonly processes: FiberSet.FiberSet<unknown, unknown>;
-  private readonly watch: Watch | undefined;
-
-  constructor(processes: FiberSet.FiberSet<unknown, unknown>, watch: Watch | undefined) {
-    this.processes = processes;
-    this.watch = watch;
-  }
-
-  static make = (watch?: Watch) =>
-    Effect.map(FiberSet.make(), (processes) => new Machine(processes, watch));
-
-  /** The run's command ends: what it printed and its exit code land in its files, then it exits. */
-  end(run: MachineRun, code: number, output = "") {
-    return Effect.sync(() => {
-      const files = run.input.files;
-      if (files !== undefined) {
-        NodeFS.appendFileSync(files.output, output);
-        NodeFS.writeFileSync(files.exit, `${code}\n`);
-      }
-      this.dead.add(run.pid);
-    }).pipe(Effect.andThen(Deferred.succeed(run.exit, code)), Effect.asVoid);
-  }
-
-  host(pid: number): HeavyRunHost.HeavyRunHost["Service"] {
-    const machine = this;
-    const groupOf = (unit: string) => unit.replace(/^t3-heavy-run-(.+)\.scope$/, "heavy/$1");
-    return HeavyRunHost.HeavyRunHost.of({
-      scopes: true,
-      insideHeavyRun: false,
-      totalMemory: 125 * GiB,
-      availableMemory: Effect.suspend(() =>
-        machine.memoryGate === undefined ? Effect.void : Deferred.await(machine.memoryGate),
-      ).pipe(Effect.map(() => machine.available)),
-      self: { pid, startTime: "boot" },
-      isAlive: (process) =>
-        (machine.onAlive?.(process) ?? Effect.void).pipe(
-          Effect.map(() => !machine.dead.has(process.pid)),
-        ),
-      isStopped: () => Effect.succeed(false),
-      readMemory: (group) => Effect.sync(() => machine.runs.get(group)?.memory ?? {}),
-      findScope: (unit) =>
-        Effect.sync(() => {
-          const run = machine.runs.get(groupOf(unit));
-          return run === undefined || machine.dead.has(run.pid) ? undefined : groupOf(unit);
-        }),
-      stopScope: (unit) =>
-        Effect.suspend(() => {
-          const run = machine.runs.get(groupOf(unit));
-          return run === undefined || machine.dead.has(run.pid)
-            ? Effect.void
-            : machine.end(run, 143);
-        }).pipe(Effect.as(true)),
-      launch: (input) =>
-        Effect.gen(function* () {
-          const group = groupOf(input.unit);
-          const run: MachineRun = {
-            id: group.slice("heavy/".length),
-            pid: machine.nextPid++,
-            input,
-            exit: yield* Deferred.make<number>(),
-            memory: { ...machine.holding },
-          };
-          machine.runs.set(group, run);
-          // As the wrapper does, the output file is there from the start.
-          if (input.files !== undefined) NodeFS.appendFileSync(input.files.output, "");
-          if (machine.watch !== undefined) {
-            yield* Queue.offer(machine.watch, { kind: "launched", run });
-          }
-          if (machine.launchGate !== undefined) yield* Deferred.await(machine.launchGate);
-          if (machine.onLaunch !== undefined) {
-            yield* FiberSet.run(machine.processes)(machine.onLaunch(run));
-          }
-          return {
-            process: { pid: run.pid, startTime: "boot" },
-            controlGroup: Effect.succeed(group),
-            exitCode: Deferred.await(run.exit),
-            stop: Deferred.isDone(run.exit).pipe(
-              Effect.flatMap((done) => (done ? Effect.void : machine.end(run, 143))),
-            ),
-          };
-        }),
-    });
-  }
-}
 
 const queueSettings = (root: string): HeavyRunQueue.HeavyRunSettings => ({
   stateDir: queueDir(root),
@@ -521,7 +405,7 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       const sends: Array<Sent> = [];
       yield* Effect.gen(function* () {
         const pending = yield* call({
@@ -576,7 +460,7 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       machine.onLaunch = (run) => machine.end(run, 0);
       yield* call({ command }).pipe(
         Effect.scoped,
@@ -595,7 +479,7 @@ describe("heavy_run", () => {
         const root = yield* workspace;
         const sends: Array<Sent> = [];
         const watch = yield* watching;
-        const machine = yield* Machine.make(watch);
+        const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
         yield* Effect.gen(function* () {
           const other = yield* holdMemory(machine, watch, {
             usedBytes: 58 * GiB,
@@ -652,7 +536,7 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       yield* Effect.gen(function* () {
         const pending = yield* call({ command: "make docs" }).pipe(Effect.forkChild);
         const run = yield* untilLaunched(watch);
@@ -671,7 +555,7 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       machine.memoryGate = yield* Deferred.make<void>();
       yield* Effect.gen(function* () {
         const pending = yield* call({ command: "make check" }).pipe(Effect.forkChild);
@@ -695,7 +579,7 @@ describe("heavy_run", () => {
         const root = yield* workspace;
         const sends: Array<Sent> = [];
         const watch = yield* watching;
-        const machine = yield* Machine.make(watch);
+        const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
         machine.onLaunch = (run) =>
           Effect.gen(function* () {
             yield* Effect.sleep(endsAfter);
@@ -721,7 +605,7 @@ describe("heavy_run", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       yield* Effect.gen(function* () {
         yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -759,7 +643,7 @@ describe("heavy_run", () => {
       const root = yield* workspace;
       const thread: ThreadNow = {};
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       yield* Effect.gen(function* () {
         yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -789,7 +673,7 @@ describe("heavy_run", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       yield* Effect.gen(function* () {
         const queue = yield* HeavyRunQueue.HeavyRunQueue;
         // This thread's run, which another server of the home follows.
@@ -823,7 +707,7 @@ describe("heavy_run", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       yield* Effect.gen(function* () {
         yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -855,7 +739,7 @@ describe("heavy_run", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       yield* Effect.gen(function* () {
         const other = yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -900,7 +784,7 @@ describe("heavy_run", () => {
       const sends: Array<Sent> = [];
       const thread: ThreadNow = {};
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       yield* Effect.gen(function* () {
         const other = yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -931,7 +815,7 @@ describe("heavy_run", () => {
         const sends: Array<Sent> = [];
         const thread: ThreadNow = {};
         const watch = yield* watching;
-        const machine = yield* Machine.make(watch);
+        const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
         yield* Effect.gen(function* () {
           // The first run starts and holds the memory the second needs.
           machine.holding = { unreclaimable: 50 * GiB, current: 50 * GiB };
@@ -989,7 +873,7 @@ describe("heavy_run", () => {
       const sends: Array<Sent> = [];
       const thread: ThreadNow = {};
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       yield* Effect.gen(function* () {
         const other = yield* holdMemory(machine, watch, {
           usedBytes: 50 * GiB,
@@ -1026,7 +910,7 @@ describe("heavy_run", () => {
       const sends: Array<Sent> = [];
       const thread: ThreadNow = {};
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       yield* Effect.gen(function* () {
         const pending = yield* call({ command: "make render" }).pipe(Effect.forkChild);
         const run = yield* untilLaunched(watch);
@@ -1168,7 +1052,7 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const home = yield* homeStateDir(root);
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       // Still running when its server stopped: the queue adopts it.
       const adopted = yield* leftRunning({ root, machine, watch, pid: 8, command: "make rig" });
       // Ended while no server was up: only its files are left.
@@ -1233,7 +1117,7 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const home = yield* homeStateDir(root);
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       // Another server of the home still follows this one; this one's server died.
       const live = yield* leftRunning({
         root,
@@ -1263,7 +1147,7 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       const orphan = yield* leftRunning({ root, machine, watch, pid: 8, command: "make orphan" });
       const adopted: Record<number, Array<Adopted>> = { 1: [], 2: [] };
       const reached = yield* Deferred.make<void>();
@@ -1295,7 +1179,7 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       machine.onLaunch = (run) => machine.end(run, 7);
       const reached = yield* Deferred.make<void>();
       const resume = yield* Deferred.make<void>();
@@ -1331,7 +1215,7 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       const sending = yield* Deferred.make<void>();
       const land = yield* Deferred.make<void>();
       // Its report waits to land, its queue row already gone.
@@ -1368,7 +1252,7 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       const first = yield* Layer.build(serverLayer({ root, machine, pid: 1, sends, watch }));
       const pending = yield* call({ command: "make render" }).pipe(
         Effect.provide(first),
@@ -1479,7 +1363,7 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       // Another server of the home started it, and is alive when this one starts.
       const theirs = yield* leftRunning({
         root,
@@ -1512,7 +1396,7 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       // The first server sees the run hold 12 GB, then stops while it runs.
       machine.holding = { unreclaimable: 12 * GiB, current: 12 * GiB };
       const run = yield* leftRunning({
@@ -1541,7 +1425,7 @@ describe("heavy runs after a restart", () => {
     Effect.gen(function* () {
       const root = yield* workspace;
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       // Its server died before it saw the run hold anything.
       machine.holding = {};
       const run = yield* leftRunning({ root, machine, watch, pid: 8, command: "make orphan" });
@@ -1661,7 +1545,7 @@ describe("heavy runs after a restart", () => {
         const root = yield* workspace;
         const home = yield* homeStateDir(root);
         const watch = yield* watching;
-        const machine = yield* Machine.make(watch);
+        const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
         const eightDaysAgo = (now - 8 * 24 * 60 * 60_000) / 1000;
         const journal = (id: string, of: string, options: { ended?: boolean; old?: boolean }) => {
           writeJournal(root, {
@@ -1728,7 +1612,7 @@ describe("heavy runs after a restart", () => {
       const root = yield* workspace;
       const sends: Array<Sent> = [];
       const watch = yield* watching;
-      const machine = yield* Machine.make(watch);
+      const machine = yield* Machine.make((run) => Queue.offer(watch, { kind: "launched", run }));
       // As at a start before the orchestrator had recovered: the dispatch fails, and then, if
       // T3 kept the id as rejected, says so.
       const answer = (send: Sent) =>

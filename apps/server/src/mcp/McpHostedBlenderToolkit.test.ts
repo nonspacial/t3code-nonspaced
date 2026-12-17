@@ -1,11 +1,15 @@
 // oxlint-disable effecttsgo/node-builtin-import -- tests write files in the host's workspace and read its stand-in's folder.
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
 
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
+  type HostedBlenderThreadState,
   type HostedProgramProfile,
   ProviderInstanceId,
   RunId,
@@ -14,22 +18,34 @@ import {
 } from "@t3tools/contracts";
 import { SpawnExecutableResolution, type SpawnExecutableResolver } from "@t3tools/shared/shell";
 import * as Context from "effect/Context";
+import * as SecureRandom from "effect/crypto/SecureRandom";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
+import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
 
+import { Machine, type MachineRun } from "../../testkit/HeavyRunMachine.ts";
 import { makeHostedProgramHost } from "../../testkit/HostedProgramHarness.ts";
-import type * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
+import { readFileRevision } from "../assets/MediaFile.ts";
+import * as ServerConfig from "../config.ts";
+import * as HeavyRunHost from "../heavyRun/HeavyRunHost.ts";
+import * as HeavyRunQueue from "../heavyRun/HeavyRunQueue.ts";
 import * as HostedProgramProfileConfirmations from "../hostedProgram/HostedProgramProfileConfirmations.ts";
 import * as HostedProgramProfiles from "../hostedProgram/HostedProgramProfiles.ts";
 import { SetupGates } from "../hostedProgram/setupGates.ts";
+import { writeCopyBackJournal } from "../hostedProgram/copyBackJournal.ts";
+import { AgentWaitTimings } from "../hostedProgram/ProgramAgents.ts";
+import { OrchestratorCommandPreviouslyRejectedError } from "../orchestration-v2/Orchestrator.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
 import * as McpHttpServer from "./McpHttpServer.ts";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 
+const GiB = 1024 ** 3;
 const environmentId = EnvironmentId.make("environment-hosted-blender-test");
 const threadId = ThreadId.make("thread-hosted-blender-test");
 const providerSessionId = "provider-session-hosted-blender-test";
@@ -117,7 +133,13 @@ interface ToolsOptions {
   /** Runs as a `find` entry resolves, before it answers. */
   readonly onResolve?: (command: string) => Promise<void>;
   /** The machine's heavy-run queue, which only the tools' registration has. */
-  readonly heavyRuns?: Layer.Layer<HeavyRunQueue.HeavyRunQueue>;
+  readonly heavyRuns?: Layer.Layer<HeavyRunQueue.HeavyRunQueue, HeavyRunQueue.HeavyRunStateError>;
+  /** How long a call waits on its program before it answers; 30 seconds by default. */
+  readonly callBudget?: Duration.Input;
+  /** Each message T3 sends the thread, as it is sent. */
+  readonly sends?: Queue.Queue<{ readonly commandId: string; readonly text: string }>;
+  /** T3 holds the first message id it is sent as rejected, as it does a spent one. */
+  readonly spentFirstId?: { first?: string };
 }
 
 let modeChanges = 0;
@@ -167,6 +189,26 @@ const toolsOn = (host: Host, options: ToolsOptions = {}) => {
                       : { ...shell, activeRunId: shell.activeRunId ?? RunId.make("run:tools") },
                   ),
                 ),
+        sendToThread: (send) => {
+          const spent = options.spentFirstId;
+          if (spent !== undefined) {
+            spent.first ??= send.commandId;
+            if (spent.first === send.commandId) {
+              return Effect.fail(
+                new OrchestratorCommandPreviouslyRejectedError({
+                  commandId: send.commandId,
+                  commandType: "thread.send",
+                  detail: "spent",
+                }),
+              );
+            }
+          }
+          return options.sends === undefined
+            ? real.sendToThread(send)
+            : Queue.offer(options.sends, { commandId: send.commandId, text: send.text }).pipe(
+                Effect.andThen(real.sendToThread(send)),
+              );
+        },
       }),
     ),
   );
@@ -184,6 +226,12 @@ const toolsOn = (host: Host, options: ToolsOptions = {}) => {
     // Merged: the tools' caller checks read the thread from the caller's context.
     Layer.provideMerge(threads),
     Layer.provideMerge(Layer.succeed(SpawnExecutableResolution, resolve)),
+    Layer.provideMerge(
+      Layer.succeed(AgentWaitTimings, {
+        callBudget: options.callBudget ?? Duration.seconds(30),
+        recheck: Duration.seconds(10),
+      }),
+    ),
     Layer.provideMerge(Layer.succeedContext(host.context)),
   );
 };
@@ -216,7 +264,12 @@ const setUp = (host: Host) =>
   host.setup.check.pipe(
     Effect.andThen(
       host.setup.progress.pipe(
-        Stream.filter((progress) => !progress.checking && progress.readiness.status === "ok"),
+        Stream.filter(
+          (progress) =>
+            !progress.checking &&
+            progress.readiness.status === "ok" &&
+            progress.readiness.blenderMcpCapture !== null,
+        ),
         Stream.runHead,
       ),
     ),
@@ -248,6 +301,7 @@ const withTools = <A, E, R>(
   Effect.gen(function* () {
     const host = yield* makeHostedProgramHost(threadId, {
       allowAgents: options.allowAgents ?? everyProfile,
+      blenderLab: options.ready === true,
     });
     yield* setModes(host, {
       runtimeMode: options.runtimeMode ?? "full-access",
@@ -788,5 +842,822 @@ describe("program_* tools", () => {
           );
         }),
       ),
+  );
+});
+
+/** A marker the stand-in Blender reads in its folder: see the harness's helper. */
+const marker = (host: Host, name: string, value: object) =>
+  NodeFS.writeFileSync(NodePath.join(host.standIn, name), JSON.stringify(value));
+const inWorkspace = (host: Host, file: string) => NodePath.join(host.workspace, file);
+const wip = (stem: string) => `${stem}.wip-ndertest.blend`;
+const blendersOf = (result: { readonly structuredContent?: unknown }) =>
+  (result.structuredContent as { blenders: ReadonlyArray<object> }).blenders;
+const blenderStatus = call("blender_status", {}, blenderCaller);
+
+/** The agent starts its Blender on `file`, as `blender_start` opens it. */
+const startBlender = (file: string) =>
+  call("blender_start", { path: file }, blenderCaller).pipe(
+    Effect.tap((started) =>
+      Effect.sync(() => expect(started.isError, JSON.stringify(started.content)).not.toBe(true)),
+    ),
+  );
+/** The thread's working Blender reaches a state that `matches`. */
+const working = (host: Host, matches: (state: HostedBlenderThreadState) => boolean) =>
+  host.service.threadState(threadId).pipe(Stream.filter(matches), Stream.runHead);
+/** Blender with `file` open crashes, and T3 has kept what it left. */
+const crash = (host: Host, file: string, role: "working" | "master" = "working") =>
+  Effect.gen(function* () {
+    process.kill(
+      Number(NodeFS.readFileSync(NodePath.join(host.standIn, `pid-${file}`), "utf8")),
+      "SIGUSR1",
+    );
+    if (role === "working") {
+      yield* working(host, (state) => state.status === "crashed");
+    } else {
+      yield* host.service.masterState(threadId).pipe(
+        Stream.filter((state) => state.status === "crashed"),
+        Stream.runHead,
+      );
+    }
+  });
+/**
+ * The thread settles, and T3 closes its Blender as the thread settlement service does: what
+ * Blender says as it quits decides what is kept.
+ */
+const settle = (host: Host) =>
+  host.orchestrator
+    .dispatch({
+      type: "thread.settle",
+      commandId: CommandId.make("command:tools:settle"),
+      threadId,
+    })
+    .pipe(
+      Effect.andThen(host.service.closeOnSettle({ threadId })),
+      Effect.andThen(working(host, (state) => state.status !== "running")),
+    );
+/** The person opens the thread's master in the pane, and the agent's session reaches it. */
+const openMaster = (host: Host, file = "scene.blend") =>
+  host.service
+    .openMaster({ threadId, relativePath: file }, { agentSession: providerSessionId })
+    .pipe(
+      Effect.andThen(
+        host.service.masterState(threadId).pipe(
+          Stream.filter((state) => state.status === "running"),
+          Stream.runHead,
+        ),
+      ),
+      Effect.andThen(host.service.agentListener(threadId, { role: "master" })),
+    );
+
+/** The machine's real queue, on a fake machine: only the tools' registration reads it. */
+const machineQueue = (dir: string, machine: Machine) =>
+  HeavyRunQueue.layer({ stateDir: dir, floorBytes: 20 * GiB, unmeasuredBytes: 4 * GiB }).pipe(
+    Layer.provide(Layer.succeed(HeavyRunHost.HeavyRunHost, machine.host(4321))),
+    Layer.provide(SecureRandom.layerWebCrypto),
+    Layer.provide(NodeServices.layer),
+  );
+
+describe("blender_status", () => {
+  it.live("reports a failed start beside the recovery copy an earlier Blender left", () =>
+    withTools({ ready: true }, (host) =>
+      Effect.gen(function* () {
+        yield* startBlender("cube.blend");
+        yield* crash(host, wip("cube"));
+        // Another file's start fails before Blender shows.
+        marker(host, "fail", {});
+        const failed = yield* call("blender_start", { path: "other.blend" }, blenderCaller);
+        expect(failed.isError, JSON.stringify(failed.content)).toBe(true);
+        const shown = yield* blenderStatus.pipe(
+          Effect.repeat({
+            until: (result) =>
+              blendersOf(result).some(
+                (blender) => "status" in blender && blender.status === "failed",
+              ),
+          }),
+          Effect.timeout("20 seconds"),
+          Effect.option,
+          Effect.andThen(blenderStatus),
+        );
+        expect(blendersOf(shown)).toEqual([
+          { role: "working", status: "failed" },
+          {
+            role: "working",
+            status: "crashed",
+            file: inWorkspace(host, wip("cube")),
+            recovery: true,
+          },
+        ]);
+      }),
+    ),
+  );
+
+  it.live("reports the thread's working Blender", () =>
+    withTools({ ready: true }, (host) =>
+      Effect.gen(function* () {
+        marker(host, "state.json", { dirty: true });
+        yield* startBlender("cube.blend");
+        expect((yield* blenderStatus).structuredContent).toEqual({
+          blenders: [
+            {
+              role: "working",
+              status: "running",
+              file: inWorkspace(host, wip("cube")),
+              unsavedChanges: true,
+              agentAccess: true,
+            },
+          ],
+        });
+      }),
+    ),
+  );
+
+  it.live("reports the machine's heavy runs, this thread's and others', running and waiting", () =>
+    Effect.gen(function* () {
+      const launches = yield* Queue.unbounded<string>();
+      const machine = yield* Machine.make((run) => Queue.offer(launches, run.id));
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-status-queue-"));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+      );
+      const queue = machineQueue(dir, machine);
+      yield* withTools({ ready: true, heavyRuns: queue }, () =>
+        Effect.gen(function* () {
+          yield* startBlender("cube.blend");
+          const runs = yield* Layer.build(queue).pipe(
+            Effect.map(Context.get(HeavyRunQueue.HeavyRunQueue)),
+          );
+          // Each one that fits has started, holding what it holds, before the next is asked for.
+          const run = (input: HeavyRunQueue.HeavyRunRequest, holding: number | undefined) =>
+            Effect.gen(function* () {
+              if (holding !== undefined) {
+                machine.holding = { unreclaimable: holding, current: holding };
+              }
+              yield* runs.request(input).pipe(Stream.runDrain, Effect.ignore, Effect.forkScoped);
+              if (holding !== undefined) yield* Queue.take(launches);
+            });
+          yield* run(
+            {
+              id: "a1",
+              holder: threadId,
+              command: "python3",
+              args: ["rig_chain.py"],
+              budgetBytes: 30 * GiB,
+            },
+            12 * GiB,
+          );
+          yield* run(
+            {
+              id: "b2",
+              holder: "thread-other",
+              command: "python3",
+              args: ["render.py"],
+              budgetBytes: 48 * GiB,
+            },
+            40 * GiB,
+          );
+          // A label from another T3 home's shell, as long as `--who` was given, waiting for room.
+          machine.available = 30 * GiB;
+          yield* run(
+            {
+              id: "c3",
+              holder: `check-suite ${"x".repeat(200)}`,
+              command: "python3",
+              args: ["check_all.py"],
+              budgetBytes: 64 * GiB,
+            },
+            undefined,
+          );
+          const shown = yield* blenderStatus.pipe(
+            Effect.repeat({
+              until: (result) =>
+                ((result.structuredContent as { heavyRuns?: ReadonlyArray<string> }).heavyRuns
+                  ?.length ?? 0) === 3,
+            }),
+          );
+          expect(shown.structuredContent).toEqual({
+            blenders: [expect.objectContaining({ role: "working", status: "running" })],
+            heavyRuns: [
+              "[a1] this thread (rig_chain.py) uses 12.0 GB, running 0 min",
+              "[b2] thread-other (render.py) uses 40.0 GB, running 0 min",
+              `[c3] check-suite ${"x".repeat(47)}… (check_all.py) needs 64.0 GB, waiting 0 min`,
+            ],
+          });
+        }),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live.each([
+    { why: "no heavy runs", scopes: true, locked: false },
+    { why: "a machine where heavy runs aren't queued", scopes: false, locked: false },
+    { why: "a heavy-run queue it can't read", scopes: true, locked: true },
+  ])("reports only its Blenders for $why", ({ scopes, locked }) =>
+    Effect.gen(function* () {
+      const machine = yield* Machine.make();
+      machine.scopes = scopes;
+      const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-status-queue-"));
+      yield* Effect.addFinalizer(() =>
+        Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+      );
+      const queue = machineQueue(dir, machine);
+      yield* withTools({ ready: true, heavyRuns: queue }, (host) =>
+        Effect.gen(function* () {
+          yield* startBlender("cube.blend");
+          // Another process holds the queue's file past the queue's deadline for it.
+          if (locked) {
+            const db = new NodeSqlite.DatabaseSync(NodePath.join(dir, "queue.sqlite"), {
+              timeout: 0,
+            });
+            db.exec("BEGIN EXCLUSIVE");
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => {
+                db.exec("ROLLBACK");
+                db.close();
+              }),
+            );
+          }
+          expect((yield* blenderStatus).structuredContent).toEqual({
+            blenders: [
+              {
+                role: "working",
+                status: "running",
+                file: inWorkspace(host, wip("cube")),
+                unsavedChanges: false,
+                agentAccess: true,
+              },
+            ],
+          });
+        }),
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("reports no agent access until Blender Lab's listener is ready", () =>
+    withTools({ ready: true }, (host) =>
+      Effect.gen(function* () {
+        marker(host, "state.json", { agentListener: "starting", holdGrant: true });
+        yield* host.service.open(
+          { threadId, relativePath: "cube.blend", workingCopy: true },
+          { agentWorkingCopy: true },
+        );
+        yield* working(host, (state) => state.status === "running");
+        const status = yield* blenderStatus;
+        expect(status.structuredContent).toMatchObject({ blenders: [{ agentAccess: false }] });
+        // Nothing to do yet but wait.
+        expect(JSON.stringify(status.structuredContent)).not.toContain("agentAccessHelp");
+      }),
+    ),
+  );
+
+  it.live("reports no agent access, and why, while setup has no current read of the server", () =>
+    withTools({ ready: true }, (host) =>
+      Effect.gen(function* () {
+        yield* startBlender("cube.blend");
+        yield* openMaster(host);
+        // Blender Lab changes after setup read it.
+        const packages = NodePath.join(
+          host.workspace,
+          "..",
+          "blender-lab",
+          "lib",
+          "python3.12",
+          "site-packages",
+        );
+        NodeFS.writeFileSync(
+          NodePath.join(packages, "blender_mcp-1.0.3.dist-info", "METADATA"),
+          "Name: blender-mcp\nVersion: 1.0.4\n",
+        );
+        NodeFS.renameSync(
+          NodePath.join(packages, "blender_mcp-1.0.3.dist-info"),
+          NodePath.join(packages, "blender_mcp-1.0.4.dist-info"),
+        );
+        const why = yield* host.proxy.unavailable({ threadId, providerSessionId });
+        expect(why).toContain("changed since T3 Code checked it");
+        expect((yield* blenderStatus).structuredContent).toMatchObject({
+          blenders: [
+            { role: "working", agentAccess: false, agentAccessHelp: why },
+            { role: "master", agentAccess: false, agentAccessHelp: why },
+          ],
+        });
+      }),
+    ),
+  );
+
+  it.live("reports a working copy held outside the project, which blender_start puts back", () =>
+    withTools({ ready: true }, (host) =>
+      Effect.gen(function* () {
+        yield* startBlender("cube.blend");
+        // The agent's work is in its copy when the thread settles: the copy leaves the project.
+        NodeFS.writeFileSync(inWorkspace(host, wip("cube")), "the agent's work");
+        yield* settle(host);
+        const held = yield* blenderStatus.pipe(
+          Effect.repeat({ until: (result) => blendersOf(result).length > 0 }),
+        );
+        expect(held.structuredContent).toEqual({
+          blenders: [{ role: "working", status: "held", file: inWorkspace(host, wip("cube")) }],
+        });
+        expect(NodeFS.existsSync(inWorkspace(host, wip("cube")))).toBe(false);
+      }),
+    ),
+  );
+
+  it.live("reports the file Blender has open and why access ended", () =>
+    withTools({ ready: true }, (host) =>
+      Effect.gen(function* () {
+        yield* startBlender("cube.blend");
+        marker(host, "next-state.json", { filepath: inWorkspace(host, "other.blend") });
+        yield* working(
+          host,
+          (state) =>
+            state.status === "running" &&
+            state.openFile?.kind === "workspace" &&
+            state.openFile.relativePath === "other.blend",
+        );
+        expect((yield* blenderStatus).structuredContent).toMatchObject({
+          blenders: [
+            {
+              file: inWorkspace(host, "other.blend"),
+              agentAccess: false,
+              agentAccessEnded: "otherFile",
+              // What blender_start would say, so an agent that only asks for status knows the way back.
+              agentAccessHelp: expect.stringContaining(
+                "call blender_quit with save: true, then blender_start",
+              ),
+            },
+          ],
+        });
+      }),
+    ),
+  );
+
+  it.live.each(["crashed", "closed"] as const)(
+    "reports a %s working Blender, and whether its recovery copy can be restored",
+    (status) =>
+      withTools({ ready: true }, (host) =>
+        Effect.gen(function* () {
+          marker(host, "state.json", { dirty: true });
+          yield* startBlender("cube.blend");
+          if (status === "crashed") yield* crash(host, wip("cube"));
+          else yield* settle(host);
+          expect((yield* blenderStatus).structuredContent).toEqual({
+            blenders: [
+              { role: "working", status, file: inWorkspace(host, wip("cube")), recovery: true },
+            ],
+          });
+        }),
+      ),
+  );
+
+  it.live(
+    "reports the master's one copy under the master role, and working copies under theirs",
+    () =>
+      withTools({ ready: true }, (host) =>
+        Effect.gen(function* () {
+          marker(host, "state.json", { dirty: true });
+          yield* startBlender("cube.blend");
+          yield* settle(host);
+          yield* openMaster(host);
+          yield* crash(host, "scene.blend", "master");
+          expect(blendersOf(yield* blenderStatus)).toEqual([
+            {
+              role: "working",
+              status: "closed",
+              file: inWorkspace(host, wip("cube")),
+              recovery: true,
+            },
+            // The settled thread's copy itself, out of the project, beside its quit copy.
+            { role: "working", status: "held", file: inWorkspace(host, wip("cube")) },
+            {
+              role: "master",
+              status: "crashed",
+              file: inWorkspace(host, "scene.blend"),
+              recovery: true,
+            },
+          ]);
+        }),
+      ),
+  );
+
+  it.live("reports each file's waiting copy under its own file, beside the running Blender", () =>
+    withTools({ ready: true }, (host) =>
+      Effect.gen(function* () {
+        // Two other files' Blenders crashed before this one started; newest first.
+        yield* startBlender("other.blend");
+        yield* crash(host, wip("other"));
+        yield* startBlender("scene.blend");
+        yield* crash(host, wip("scene"));
+        yield* startBlender("cube.blend");
+        expect(blendersOf(yield* blenderStatus)).toEqual([
+          expect.objectContaining({ role: "working", status: "running" }),
+          {
+            role: "working",
+            status: "crashed",
+            file: inWorkspace(host, wip("scene")),
+            recovery: true,
+          },
+          {
+            role: "working",
+            status: "crashed",
+            file: inWorkspace(host, wip("other")),
+            recovery: true,
+          },
+        ]);
+      }),
+    ),
+  );
+
+  it.live("reports no file for an untitled scene", () =>
+    withTools({ ready: true }, (host) =>
+      Effect.gen(function* () {
+        marker(host, "state.json", { filepath: "" });
+        yield* call("blender_start", { path: "cube.blend" }, blenderCaller);
+        yield* working(
+          host,
+          (state) => state.status === "running" && state.openFile?.kind === "untitled",
+        );
+        expect(blendersOf(yield* blenderStatus)[0]).not.toHaveProperty("file");
+      }),
+    ),
+  );
+
+  it.live(
+    "reports Blender's file under the workspace as configured, through a symlinked root",
+    () =>
+      withTools({ ready: true }, (host) =>
+        Effect.gen(function* () {
+          // A thread whose worktree is reached through a link to the project's folder.
+          const linked = `${host.workspace}-link`;
+          NodeFS.symlinkSync(host.workspace, linked);
+          yield* Effect.addFinalizer(() => Effect.sync(() => NodeFS.rmSync(linked)));
+          const linkedThread = ThreadId.make("thread-linked");
+          yield* host.orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("command:tools:linked-thread"),
+            threadId: linkedThread,
+            projectId: (yield* host.orchestrator.getThreadShell(threadId))!.projectId,
+            title: "linked",
+            modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: linked,
+          });
+          const caller = {
+            ...blenderCaller,
+            thread: { ...blenderCaller.thread!, threadId: linkedThread },
+          };
+          const hostedBlender = yield* host.agents.sessionLaunch(linkedThread);
+          yield* host.sessions.set({
+            environmentId,
+            threadId: linkedThread,
+            providerSessionId,
+            providerInstanceId: ProviderInstanceId.make("codex"),
+            endpoint: "http://127.0.0.1:1/mcp",
+            authorizationHeader: "Bearer unused",
+            browserToolsAvailable: false,
+            ...(hostedBlender === undefined ? {} : { hostedBlender }),
+          });
+          expect((yield* call("blender_start", { path: "cube.blend" }, caller)).isError).toBe(
+            false,
+          );
+          expect((yield* call("blender_status", {}, caller)).structuredContent).toMatchObject({
+            blenders: [
+              {
+                file: expect.stringMatching(
+                  new RegExp(`^${NodePath.join(linked, "cube")}\\.wip-[a-z0-9]+\\.blend$`),
+                ),
+              },
+            ],
+          });
+        }).pipe(Effect.scoped),
+      ),
+  );
+
+  it.live("reports an untested Blender Lab version's refusal", () =>
+    withTools({ ready: true }, (host) =>
+      Effect.gen(function* () {
+        marker(host, "state.json", { agentListener: "untested" });
+        yield* call("blender_start", { path: "cube.blend" }, blenderCaller);
+        yield* working(host, (state) => state.status === "running");
+        yield* openMaster(host);
+        expect((yield* blenderStatus).structuredContent).toMatchObject({
+          blenders: [
+            {
+              role: "working",
+              agentAccess: false,
+              agentAccessRefused: "untestedBlenderLab",
+              agentAccessHelp: expect.stringContaining("blender_start"),
+            },
+            {
+              role: "master",
+              agentAccess: false,
+              agentAccessRefused: "untestedBlenderLab",
+              agentAccessHelp: expect.stringContaining("then call program_copy_back"),
+            },
+          ],
+        });
+      }),
+    ),
+  );
+
+  it.live("reports the master Blender beside the working one", () =>
+    withTools({ ready: true }, (host) =>
+      Effect.gen(function* () {
+        yield* startBlender("cube.blend");
+        marker(host, "state.json", { dirty: true });
+        yield* openMaster(host);
+        expect((yield* blenderStatus).structuredContent).toMatchObject({
+          blenders: [
+            { role: "working", status: "running" },
+            {
+              role: "master",
+              status: "running",
+              file: inWorkspace(host, "scene.blend"),
+              unsavedChanges: true,
+              agentAccess: true,
+            },
+          ],
+        });
+      }),
+    ),
+  );
+});
+
+describe("program_* tools on running programs", () => {
+  it.live("never name Blender's private listener port in status", () =>
+    withTools({ ready: true }, () =>
+      Effect.gen(function* () {
+        yield* startBlender("cube.blend");
+        const result = yield* call("program_status", {}, programsCaller);
+        const [blender] = (result.structuredContent as { programs: ReadonlyArray<object> })
+          .programs;
+        expect(blender).toMatchObject({ profile: "blender", agentAccess: true });
+        expect(blender).not.toHaveProperty("port");
+        expect(JSON.stringify(result.structuredContent)).not.toMatch(/"port"/);
+      }),
+    ),
+  );
+
+  it.live("send input in screenshot pixels and answer a new screenshot, never in Plan mode", () =>
+    withTools({}, (host) =>
+      Effect.gen(function* () {
+        const actions = [
+          { type: "click", x: 12, y: 30 },
+          { type: "key", keys: "Ctrl+S" },
+        ];
+        const opened = yield* call(
+          "program_open",
+          { profile: "fakecad", path: "drawing.fcad" },
+          programsCaller,
+        );
+        expect(opened.isError, JSON.stringify(opened.content)).not.toBe(true);
+        yield* host.service.programs(threadId).pipe(
+          Effect.repeat({
+            until: (programs) => programs.some((program) => program.status === "running"),
+          }),
+        );
+        const sent = yield* call("program_input", { profile: "fakecad", actions }, programsCaller);
+        expect(sent.isError, JSON.stringify(sent.content)).toBe(false);
+        expect(sent.content.at(-1)).toMatchObject({ type: "image" });
+        const commands = host.helperCommands("drawing.fcad");
+        expect(commands.map((command) => command.type)).toEqual(
+          expect.arrayContaining(["pointerButton", "key", "captureFrame"]),
+        );
+        yield* setModes(host, { plan: true });
+        const planned = yield* call(
+          "program_input",
+          { profile: "fakecad", actions },
+          programsCaller,
+        );
+        expect(planned.isError).toBe(true);
+        expect(JSON.stringify(planned.content)).toContain("Plan mode");
+        expect(host.helperCommands("drawing.fcad")).toHaveLength(commands.length);
+      }),
+    ),
+  );
+});
+
+/**
+ * Blender on the machine, as its copy-back script runs in it: the merged master is the working
+ * copy, and it reports the objects it replaced as the script prints them.
+ */
+const mergesInBlender = (machine: Machine) => (run: MachineRun) =>
+  Effect.gen(function* () {
+    const { copy, objects, out } = JSON.parse(run.input.args.at(-1)!) as {
+      readonly copy: string;
+      readonly objects: ReadonlyArray<string>;
+      readonly out: string;
+    };
+    NodeFS.copyFileSync(copy, out);
+    const report = {
+      status: "copied",
+      replaced: objects,
+      added: [],
+      alsoReplaced: [],
+      sceneCollection: [],
+    };
+    yield* (
+      run.input.onOutput?.(
+        new TextEncoder().encode(`T3_COPY_BACK_RESULT ${JSON.stringify(report)}\n`),
+      ) ?? Effect.void
+    );
+    yield* machine.end(run, 0);
+  });
+
+const copyBack = (args: Record<string, unknown>) =>
+  call("program_copy_back", { profile: "blender", ...args }, programsCaller);
+const copiedBy = (result: { readonly structuredContent?: unknown }) =>
+  result.structuredContent as { readonly status: string; readonly masterRevision?: string };
+
+describe("program_copy_back", () => {
+  it.live(
+    "copy back without opening a master Blender, and leave a master a Blender has open to it",
+    () =>
+      Effect.gen(function* () {
+        const merges = yield* Queue.unbounded<MachineRun>();
+        const machine = yield* Machine.make((run) => Queue.offer(merges, run));
+        machine.onLaunch = mergesInBlender(machine);
+        const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-copy-back-queue-"));
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+        );
+        yield* withTools({ ready: true, heavyRuns: machineQueue(dir, machine) }, (host) =>
+          Effect.gen(function* () {
+            const master = inWorkspace(host, "cube.blend");
+            NodeFS.writeFileSync(master, "master\n");
+            yield* startBlender("cube.blend");
+            const blenders = () => launchesOf(host).filter((launch) => launch.includes(".blend"));
+            // The copy mirrors the master: the whole file goes over it, and no Blender starts.
+            const copied = yield* copyBack({ objects: ["Cube", "Cube"] });
+            expect(copied.structuredContent).toMatchObject({ status: "copied", mode: "wholeFile" });
+            expect(copied.structuredContent).not.toHaveProperty("replaced");
+            expect(NodeFS.existsSync(`${master}1`), "the master's last version").toBe(true);
+            expect(yield* Queue.size(merges)).toBe(0);
+
+            // The master changed since: T3 asks first, then merges the objects in Blender.
+            NodeFS.writeFileSync(master, "the person's edit\n");
+            const asked = yield* copyBack({ objects: ["Cube"] });
+            expect(copiedBy(asked).status).toBe("masterChanged");
+            const merged = yield* copyBack({
+              objects: ["Cube"],
+              masterRevision: copiedBy(asked).masterRevision,
+            });
+            expect(merged.structuredContent).toMatchObject({
+              status: "copied",
+              mode: "objects",
+              replaced: ["Cube"],
+            });
+            expect((yield* Queue.take(merges)).input.args).toEqual(
+              expect.arrayContaining(["-b", master]),
+            );
+
+            // The whole file on request, over a master that changed: kept by time.
+            NodeFS.writeFileSync(master, "edited again\n");
+            const wholeAsked = yield* copyBack({ wholeFile: true });
+            expect(copiedBy(wholeAsked).status).toBe("masterChanged");
+            const whole = yield* copyBack({
+              wholeFile: true,
+              masterRevision: copiedBy(wholeAsked).masterRevision,
+            });
+            expect(whole.structuredContent).toMatchObject({ status: "copied", mode: "wholeFile" });
+            expect(
+              NodeFS.readdirSync(host.workspace).some((name) =>
+                /^cube\.backup-.+\.blend$/.test(name),
+              ),
+            ).toBe(true);
+
+            // Only deletions or settings: `[]` copies the whole file while the copy mirrors the
+            // master, and says so where T3 would have to merge, since nothing merges by name.
+            const deletedOnly = yield* copyBack({ objects: [] });
+            expect(deletedOnly.structuredContent).toMatchObject({
+              status: "copied",
+              mode: "wholeFile",
+            });
+            NodeFS.writeFileSync(master, "and again\n");
+            const changed = yield* copyBack({ objects: [] });
+            const nothingToMerge = yield* copyBack({
+              objects: [],
+              masterRevision: copiedBy(changed).masterRevision,
+            });
+            expect(nothingToMerge.isError).toBe(true);
+            expect(JSON.stringify(nothingToMerge.content)).toContain("nothing to merge by name");
+            expect(JSON.stringify(nothingToMerge.content)).toContain("wholeFile");
+            expect(blenders(), "no master Blender opened for any of them").toHaveLength(1);
+
+            // A Blender has the master open: the copy-back goes inside it.
+            yield* openMaster(host, "cube.blend");
+            const open = yield* copyBack({ objects: ["Cube"] });
+            expect(open.structuredContent).toMatchObject({ status: "masterOpen" });
+            expect(JSON.stringify(open.structuredContent)).toContain("program_master_open");
+
+            yield* setModes(host, { plan: true });
+            expect((yield* copyBack({ objects: ["Cube"] })).isError).toBe(true);
+            expect(yield* Queue.size(merges)).toBe(0);
+          }),
+        );
+      }).pipe(Effect.scoped),
+  );
+
+  it.live(
+    "tell the thread how a copy-back a server stop ended went, and clear what it staged",
+    () =>
+      Effect.gen(function* () {
+        const merges = yield* Queue.unbounded<MachineRun>();
+        // Blender takes its time merging: the server stops first.
+        const machine = yield* Machine.make((run) => Queue.offer(merges, run));
+        const dir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-copy-back-queue-"));
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => NodeFS.rmSync(dir, { recursive: true, force: true })),
+        );
+        const sends = yield* Queue.unbounded<{
+          readonly commandId: string;
+          readonly text: string;
+        }>();
+        const host = yield* makeHostedProgramHost(threadId, {
+          allowAgents: everyProfile,
+          blenderLab: true,
+        });
+        yield* setModes(host, { runtimeMode: "full-access" });
+        yield* setUp(host);
+        yield* startSession(host);
+        const master = inWorkspace(host, "cube.blend");
+        NodeFS.writeFileSync(master, "master\n");
+        const tools = (options: ToolsOptions) =>
+          toolsOn(host, { heavyRuns: machineQueue(dir, machine), sends, ...options });
+
+        yield* startBlender("cube.blend").pipe(Effect.provide(tools({})), Effect.scoped);
+        // Its master changed, so the copy-back merges in Blender; the server dies meanwhile, so
+        // nothing of it finishes: its scope never closes.
+        const died = yield* Scope.make();
+        // Once the test is over, what the dead server left running goes too.
+        yield* Effect.addFinalizer(() => Scope.close(died, Exit.void));
+        const dying = yield* Layer.buildWithScope(
+          tools({ callBudget: Duration.millis(200) }),
+          died,
+        );
+        yield* Effect.gen(function* () {
+          NodeFS.writeFileSync(master, "the person's edit\n");
+          const asked = yield* copyBack({ objects: ["Cape"] });
+          const running = yield* copyBack({
+            objects: ["Cape"],
+            masterRevision: copiedBy(asked).masterRevision,
+          });
+          expect(running.structuredContent).toMatchObject({ status: "running" });
+          yield* Queue.take(merges);
+        }).pipe(Effect.provide(dying));
+        const staged = NodeFS.readdirSync(host.workspace).filter((name) =>
+          name.startsWith(".t3-copy-back"),
+        );
+        expect(staged, "what the merge staged beside the master").not.toEqual([]);
+
+        // The next start tells the thread, under a fresh id where its first was spent.
+        const spent: { first?: string } = {};
+        const stopped = yield* Queue.take(sends).pipe(
+          Effect.provide(tools({ spentFirstId: spent })),
+          Effect.scoped,
+        );
+        expect(stopped.commandId).not.toBe(spent.first);
+        expect(stopped.text).toContain("before it replaced the master, so the master is as it was");
+        expect(stopped.text).toContain("Cape");
+        expect(
+          NodeFS.readdirSync(host.workspace).filter((name) => name.startsWith(".t3-copy-back")),
+        ).toEqual([]);
+        expect(NodeFS.readFileSync(master, "utf8")).toBe("the person's edit\n");
+
+        // A server that stopped just after it renamed the merged master into place.
+        const config = Context.get(host.context, ServerConfig.ServerConfig);
+        const installing = inWorkspace(host, ".t3-copy-back-two");
+        NodeFS.mkdirSync(installing);
+        const before = (yield* readFileRevision(master).pipe(Effect.provide(NodeServices.layer)))!;
+        NodeFS.writeFileSync(NodePath.join(installing, "cube.blend"), "merged\n");
+        const stagedRevision = yield* readFileRevision(
+          NodePath.join(installing, "cube.blend"),
+        ).pipe(Effect.provide(NodeServices.layer));
+        NodeFS.renameSync(NodePath.join(installing, "cube.blend"), master);
+        yield* Effect.provide(
+          writeCopyBackJournal(
+            NodePath.join(config.stateDir, "hosted-programs", "copy-backs"),
+            "earlier-server",
+            {
+              threadId,
+              master,
+              phase: "installing",
+              staging: installing,
+              before,
+              staged: stagedRevision,
+            },
+          ),
+          NodeServices.layer,
+        );
+        const landed = yield* Queue.take(sends).pipe(Effect.provide(tools({})), Effect.scoped);
+        // No merge came before the rename: the master has the whole working copy.
+        expect(landed.text).toContain("the master has your working copy now");
+        expect(NodeFS.existsSync(installing)).toBe(false);
+        // Told once: a later start finds nothing left to tell.
+        yield* Effect.void.pipe(Effect.provide(tools({})), Effect.scoped);
+        expect(yield* Queue.size(sends)).toBe(0);
+      }).pipe(Effect.scoped),
   );
 });
