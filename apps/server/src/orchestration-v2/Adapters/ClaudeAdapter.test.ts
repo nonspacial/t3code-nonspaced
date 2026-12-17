@@ -952,6 +952,36 @@ describe("ClaudeAdapter query policy, launch args, MCP config & redaction", () =
       assert.notEqual(keyFor(policyFor("full-access")), keyFor(policyFor("auto")));
       assert.notEqual(keyFor(policyFor("auto")), keyFor(policyFor("auto", "plan")));
     });
+
+    it.effect(
+      "asks before a hosted Blender write in Auto, which Claude would forward as allowed",
+      () =>
+        Effect.gen(function* () {
+          yield* (yield* McpProviderSessions.McpProviderSessions).set(withBlender);
+          const h = yield* makeClaudeHarness({ threadId, runtimePolicy: policyFor("auto") });
+          yield* h.startTurn("Make the cape red.");
+          const decision = yield* h.claude
+            .requestToolPermission({
+              toolName: "mcp__blender-hosted__execute_blender_code",
+              toolInput: { code: "bpy.data.materials['Cape'].diffuse_color = (1, 0, 0, 1)" },
+              toolUseID: "tool-blender-write",
+            })
+            .pipe(Effect.forkScoped);
+          const first = yield* Effect.raceFirst(
+            h.harness.awaitRequest().pipe(Effect.map((req) => ({ type: "request", req }) as const)),
+            Fiber.join(decision).pipe(
+              Effect.map((result) => ({ type: "decision", result }) as const),
+            ),
+          );
+          assert.equal(first.type, "request", "the Blender write ran without asking");
+          if (first.type !== "request") return;
+          yield* h.runtime.respondToRuntimeRequest({
+            requestId: first.req.id,
+            decision: "decline",
+          });
+          assert.equal((yield* Fiber.join(decision))?.behavior, "deny");
+        }).pipe(Effect.provide(layerAdapterTest)),
+    );
   });
 
   it("adds user servers and skill switches next to t3-code, and reopens when they change", () => {
