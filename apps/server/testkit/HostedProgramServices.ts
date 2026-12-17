@@ -46,7 +46,7 @@ export interface FixedGpu {
  * NVIDIA driver, nvidia-smi answering for `card`, and no process on it. By default one 24 GB card
  * with nothing used, so no test waits on what the machine running it has open.
  */
-export const layerFixedGpuMemory = (card: FixedGpu = { totalMiB: 24 * 1024, usedMiB: 0 }) =>
+const layerFixedGpuMemory = (card: FixedGpu = { totalMiB: 24 * 1024, usedMiB: 0 }) =>
   Layer.effect(
     GpuMemory.GpuMemory,
     Effect.gen(function* () {
@@ -73,10 +73,13 @@ export const layerFixedGpuMemory = (card: FixedGpu = { totalMiB: 24 * 1024, used
   );
 
 const layerProgramBudgets = (
-  gpuMemory: Layer.Layer<GpuMemory.GpuMemory, never, FileSystem.FileSystem | Path.Path>,
+  gpu: FixedGpu | undefined,
   heavyRunQueue: Layer.Layer<HeavyRunQueue.HeavyRunQueue> | undefined,
 ) =>
-  ProgramBudgets.layer.pipe(Layer.provide(gpuMemory), Layer.provide(heavyRunQueue ?? Layer.empty));
+  ProgramBudgets.layer.pipe(
+    Layer.provide(layerFixedGpuMemory(gpu)),
+    Layer.provide(heavyRunQueue ?? Layer.empty),
+  );
 
 const layerProgramTested = Layer.effect(
   HostedProgram.ProgramTested,
@@ -122,8 +125,8 @@ export const makeHostedProgramServices = (options?: {
   readonly desktopBlender?: DesktopBlenderLayer;
   /** Where setup reads the host's `/etc`, `/dev` and `/proc`; the machine's own by default. */
   readonly systemRoot?: string;
-  /** The GPUs budgets read, for a test of budgets; one empty 24 GB card by default. */
-  readonly gpuMemory?: Layer.Layer<GpuMemory.GpuMemory, never, FileSystem.FileSystem | Path.Path>;
+  /** The GPU budgets read, for a test of budgets; one empty 24 GB card by default. */
+  readonly gpu?: FixedGpu;
   /** The queue opens wait in, with the machine's free memory; none by default, so none waits. */
   readonly heavyRunQueue?: Layer.Layer<HeavyRunQueue.HeavyRunQueue>;
 }) =>
@@ -132,7 +135,7 @@ export const makeHostedProgramServices = (options?: {
       layerHostedProgram(
         options?.desktopBlender ?? DesktopBlender.layer,
         options?.systemRoot ?? "/",
-        layerProgramBudgets(options?.gpuMemory ?? layerFixedGpuMemory(), options?.heavyRunQueue),
+        layerProgramBudgets(options?.gpu, options?.heavyRunQueue),
       ),
     ),
     Layer.provideMerge(layerProfiles),
